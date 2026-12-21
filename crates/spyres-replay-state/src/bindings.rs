@@ -215,7 +215,14 @@ fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
             *flag = int(r, name)? > 0;
         }
     }
-    m.replace_controls_pre_freeze(c);
+    m.restore_controls_snapshot(
+        "replay",
+        "spyres_replay_state:flags_from_indices",
+        Some(c),
+        None,
+        None,
+        None,
+    );
     Ok(())
 }
 

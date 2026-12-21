@@ -311,8 +311,8 @@ fn test_rsp_grid_invariants_eos_prad_and_calc_chi_match_mesa_26_4_1() {
     let ctrl = delta_scuti_controls();
     let mut m = read_mod_str(&raw, ctrl.clone(), base_job(false))
         .expect("parse delta scuti mod");
-    m.replace_eos_config_pre_freeze(EosConfig::default());
-    m.replace_kap_config_pre_freeze(a09_kap(ctrl.rsp_z));
+    m.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
+    m.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(a09_kap(ctrl.rsp_z)));
     rsp_setup_model(&mut m, false, false).expect("rsp setup");
 
     let nz = m.nz;
@@ -1106,8 +1106,8 @@ fn setup_stah_case_model(
     let net = get_or_load_net("o18_and_ne22.net", None).expect("load net");
     let nzn = ctrl.rsp.nz;
     let mut model = StarModel::new(nzn, net.chem_id.clone(), job, ctrl);
-    model.replace_eos_config_pre_freeze(EosConfig::default());
-    model.replace_kap_config_pre_freeze(a09_kap(model.controls.rsp_z));
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(a09_kap(model.controls.rsp_z)));
     let tau_factor = if model.controls.rsp.use_atm_grey_with_kap_for_psurf {
         model.controls.rsp.tau_surf_for_atm_grey_with_kap / model.tau_base
     } else {

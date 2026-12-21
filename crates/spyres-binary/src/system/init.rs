@@ -477,7 +477,12 @@ impl BinarySystem {
             env_old_by_star: [0.0; 2],
             xtra_old: crate::system::photo_mesa_build::BinaryXtra::default(),
             implicit_function_lo_hi: [None; 2],
-            controls: FrozenControls::freeze_default(controls, "stage_1"),
+            controls: FrozenControls::freeze_initial(
+                controls,
+                "stage_1",
+                "binary_controls",
+                "BinarySystem::from_controls",
+            ),
             point_mass_i,
             donor_i,
             ignore_rlof_flag: false,
@@ -871,7 +876,12 @@ impl BinarySystem {
             env_by_star: [o[26], o[28]],
             env_old_by_star: [o[27], o[29]],
             implicit_function_lo_hi: [None; 2],
-            controls: FrozenControls::freeze_default(controls, "stage_1"),
+            controls: FrozenControls::freeze_initial(
+                controls,
+                "stage_1",
+                "binary_controls",
+                "BinarySystem::from_mesa_binary_photo",
+            ),
             point_mass_i: pm_i,
             donor_i: d_i,
             ignore_rlof_flag: p.ignore_rlof_flag[0],
@@ -1108,7 +1118,11 @@ pub(crate) fn init_binary_star_component_from_bundle(
             &mut star_extras,
         )?,
     };
-    model.replace_job_pre_freeze(init_bundle.job.clone());
+    model.with_internal_job_diff(
+        "run_binary_support:component_job",
+        "binary/private/run_binary_support.f90",
+        |j| j.clone_from(&init_bundle.job),
+    );
     apply_binary_controls_to_star(&mut model, 3);
     Ok(model)
 }

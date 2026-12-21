@@ -492,12 +492,12 @@ pub fn visit_reals_mut(
 
 
 def wrap_frozen_setter(path: str, setter: str) -> str:
-    """Routes setters targeting frozen `StarModel` control fields through pre-freeze replacement."""
-    for field, helper in (
-        ("controls", "replace_controls_pre_freeze"),
-        ("job", "replace_job_pre_freeze"),
-        ("eos_config", "replace_eos_config_pre_freeze"),
-        ("kap_config", "replace_kap_config_pre_freeze"),
+    """Routes frozen ``StarModel`` control setters via snapshot restore."""
+    for field, args_fmt in (
+        ("controls", "Some(frozen_cfg), None, None, None"),
+        ("job", "None, Some(frozen_cfg), None, None"),
+        ("eos_config", "None, None, Some(frozen_cfg), None"),
+        ("kap_config", "None, None, None, Some(frozen_cfg)"),
     ):
         prefix = f"{field}."
         if path.startswith(prefix):
@@ -505,22 +505,25 @@ def wrap_frozen_setter(path: str, setter: str) -> str:
             return (
                 f"{{ let mut frozen_cfg = (*m.{field}).clone(); "
                 f"let res = {updated}; "
-                f"if res.is_ok() {{ m.{helper}(frozen_cfg); }} res }}"
+                f"if res.is_ok() {{ "
+                f'm.restore_controls_snapshot("replay", '
+                f'"spyres_replay_state:generated", {args_fmt}); '
+                f"}} res }}"
             )
     return setter
 
 
 def wrap_frozen_lines(lines: list[str], paths: list[str]) -> list[str]:
-    """Batches mutable access to frozen `StarModel` control fields via clone and pre-freeze replace."""
+    """Batches frozen ``StarModel`` control writes via snapshot restore."""
     frozen_defs = (
-        ("controls", "replace_controls_pre_freeze"),
-        ("job", "replace_job_pre_freeze"),
-        ("eos_config", "replace_eos_config_pre_freeze"),
-        ("kap_config", "replace_kap_config_pre_freeze"),
+        ("controls", "Some(frozen_cfg), None, None, None"),
+        ("job", "None, Some(frozen_cfg), None, None"),
+        ("eos_config", "None, None, Some(frozen_cfg), None"),
+        ("kap_config", "None, None, None, Some(frozen_cfg)"),
     )
     plain: list[str] = []
     grouped: dict[str, list[str]] = {}
-    for line, path in zip(lines, paths):
+    for line, path in zip(lines, paths, strict=True):
         matched = None
         for field, _ in frozen_defs:
             if path.startswith(f"{field}."):
@@ -533,13 +536,16 @@ def wrap_frozen_lines(lines: list[str], paths: list[str]) -> list[str]:
                 line.replace(f"m.{matched}.", "frozen_cfg.")
             )
     out = list(plain)
-    for field, helper in frozen_defs:
+    for field, args_fmt in frozen_defs:
         body = grouped.get(field)
         if not body:
             continue
         out.append(f"    let mut frozen_cfg = (*m.{field}).clone();")
         out.extend(body)
-        out.append(f"    m.{helper}(frozen_cfg);")
+        out.append(
+            f'    m.restore_controls_snapshot("replay", '
+            f'"spyres_replay_state:generated", {args_fmt});'
+        )
     return out
 
 

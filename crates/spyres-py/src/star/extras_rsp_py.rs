@@ -366,8 +366,14 @@ impl PyRspBuildContext {
         job.net_name.clone_from(&net.net_filename);
 
         let mut model = StarModel::new(nz, net.chem_id.clone(), job, controls);
-        model.replace_eos_config_pre_freeze(self.bundle.eos_config);
-        model.replace_kap_config_pre_freeze(self.bundle.kap_config.clone());
+        model.restore_controls_snapshot(
+            "stage_1",
+            "spyres_py:extras_rsp_bundle",
+            None,
+            None,
+            Some(self.bundle.eos_config),
+            Some(self.bundle.kap_config.clone()),
+        );
         model.m_center = m_center;
         model.r_center = r_center;
         model.l_center = l_center;

@@ -13,16 +13,19 @@ pub(crate) use hooks::apply_params_to_bundle;
 pub use hooks::{zero_best_info, AsteroCaseHooks};
 pub use run::{
     run_star_astero, run_star_astero_from_bundle_with_case_hooks,
-    run_star_astero_with_case_hooks, run_star_astero_with_logs,
-    run_star_astero_with_options,
+    run_star_astero_from_frozen_bundle_with_case_hooks,
+    run_star_astero_frozen_with_case_hooks, run_star_astero_with_case_hooks,
+    run_star_astero_with_logs, run_star_astero_with_options,
 };
 #[cfg(test)]
 pub(crate) use track::failed_sample_result;
 pub use track::{
-    init_obs_controls_for_bundle, run_single_astero_track_with_case_hooks,
-    validate_astero_case_controls,
+    init_obs_controls_for_bundle,
+    run_single_astero_track_from_frozen_with_case_hooks,
+    run_single_astero_track_with_case_hooks, validate_astero_case_controls,
 };
 
+use spyres_schema::provenance::ControlWriteLog;
 use spyres_star::inlist::runner::StageRunReport;
 use spyres_star::state::model::StarModel;
 
@@ -49,4 +52,6 @@ pub struct AsteroSearchReport {
     pub last_termination: String,
     /// Final model of the last evaluated track (for restart parity checks).
     pub last_model: Option<StarModel>,
+    /// Propagated session write log covering `mesa_dir`, caps, and `init_obs`.
+    pub astero_write_log: Option<ControlWriteLog>,
 }

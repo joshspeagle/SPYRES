@@ -315,8 +315,12 @@ pub fn create_merger_model(
         model.controls.get().clone(),
         model.job.get().clone(),
     )?;
-    aux.replace_eos_config_pre_freeze(*model.eos_config.get());
-    aux.replace_kap_config_pre_freeze(model.kap_config.get().clone());
+    aux.set_initial_eos_kap(
+        "stage_1",
+        saved_model_2,
+        model.eos_config.get(),
+        model.kap_config.get().clone(),
+    );
     finish_load_model(&mut aux, extras)?;
 
     let steps = model.job.num_steps_to_relax_composition;

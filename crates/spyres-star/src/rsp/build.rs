@@ -271,8 +271,12 @@ pub(crate) fn new_rsp_star_with_extras(
         "star/private/rsp_build.f90",
         |j| j.net_name = net_name,
     );
-    model.replace_eos_config_pre_freeze(*eos_config);
-    model.replace_kap_config_pre_freeze(kap_config);
+    model.set_initial_eos_kap(
+        "stage_1",
+        "rsp_build",
+        eos_config,
+        kap_config,
+    );
     // `do_star_job_controls_before` sets `s% tau_base` before the model is
     // built (`star/job/run_star_support.f90:1546`).
     model.tau_base =

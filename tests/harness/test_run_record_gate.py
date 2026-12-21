@@ -608,3 +608,116 @@ def test_static_check_rejects_missing_deref_impl(
     prov.write_text("pub struct FrozenControls<T>(T);\n", encoding="utf-8")
     viols = run_record_gate.check_zero_unrecorded_writes(tmp_path)
     assert any("missing Deref impl" in v for v in viols)
+
+
+def test_static_check_rejects_interior_mutability_in_control_structs(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Interior mutability in control structs and sub-structs fails audit."""
+    _seed_clean_fake_crates(tmp_path)
+    ctrl_mod = tmp_path / "crates" / "spyres-star" / "src" / "controls"
+    ctrl_mod.mkdir(parents=True)
+    ctrl_rs = ctrl_mod / "mod.rs"
+    ctrl_rs.write_text(
+        "pub struct StarControls {\n"
+        "    pub mass: f64,\n"
+        "    pub hidden: std::cell::Cell<bool>,\n"
+        "    pub nested: SubCache,\n"
+        "}\n"
+        "pub struct SubCtrl {\n"
+        "    pub flag: std::sync::atomic::AtomicBool,\n"
+        "}\n"
+        "// pub struct CommentedCtrl { pub x: RefCell<i32> }\n"
+        'const DOC: &str = "Mutex<f64>";\n'
+        "#[cfg(test)]\n"
+        "pub struct TestOnlyCtrl { pub lock: std::sync::Mutex<u8> }\n",
+        encoding="utf-8",
+    )
+    sub_rs = tmp_path / "crates" / "spyres-star" / "src" / "sub_cache.rs"
+    sub_rs.write_text(
+        "pub struct SubCache(std::sync::OnceLock<f64>);\n",
+        encoding="utf-8",
+    )
+    viols = run_record_gate.check_zero_unrecorded_writes(tmp_path)
+    assert any("StarControls" in v and "Cell" in v for v in viols)
+    assert any("SubCtrl" in v and "AtomicBool" in v for v in viols)
+    assert any("SubCache" in v and "OnceLock" in v for v in viols)
+    assert not any("CommentedCtrl" in v for v in viols)
+    assert not any("TestOnlyCtrl" in v for v in viols)
+    assert not any("Mutex" in v for v in viols)
+
+
+def test_static_check_allows_clean_control_struct(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Plain control structs and non-control runtime locks pass audit."""
+    _seed_clean_fake_crates(tmp_path)
+    ctrl_mod = tmp_path / "crates" / "spyres-star" / "src" / "controls"
+    ctrl_mod.mkdir(parents=True)
+    (ctrl_mod / "mod.rs").write_text(
+        "pub struct StarControls {\n"
+        "    pub mass: f64,\n"
+        "    // Mentions Cell and RefCell in comment only.\n"
+        "}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    struct Scratch { lock: std::sync::RwLock<i32> }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    rt_rs = tmp_path / "crates" / "spyres-star" / "src" / "runtime_cache.rs"
+    rt_rs.write_text(
+        "pub struct TableCache { pub data: std::sync::Mutex<Vec<f64>> }\n",
+        encoding="utf-8",
+    )
+    assert run_record_gate.check_zero_unrecorded_writes(tmp_path) == []
+
+
+def test_static_check_rejects_public_frozen_constructors_outside_provenance(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unapproved FrozenControls constructors, rebuilders, and returns fail."""
+    star_lib = _seed_clean_fake_crates(tmp_path)
+    star_lib.write_text(
+        "pub fn rebuild(&mut self, c: i32) {\n"
+        '    let _ = FrozenControls::freeze_default(c, "stage_1");\n'
+        "}\n"
+        "pub fn rebuild_initial(&mut self, c: i32) {\n"
+        '    let _ = FrozenControls::freeze_initial(c, "s", "controls", "x");\n'
+        "}\n"
+        "pub fn wrap(c: i32) -> FrozenControls<i32> {\n"
+        "    unimplemented!()\n"
+        "}\n"
+        "pub fn fresh_ok(c: i32) {\n"
+        '    let _ = FrozenControls::freeze_initial(c, "s", "controls", "x");\n'
+        "}\n"
+        "pub fn restore_controls_snapshot(&mut self, c: i32) {\n"
+        "    let _ = FrozenControls::restore_snapshot(\n"
+        '        c, "s", "controls", "p"\n'
+        "    );\n"
+        "}\n"
+        "pub fn old_helper(&mut self) { self.replace_controls_pre_freeze(); }\n"
+        "fn private_helper(c: i32) {\n"
+        "    let _ = FrozenControls::freeze(c, ());\n"
+        "}\n"
+        "fn private_default(c: i32) {\n"
+        '    let _ = FrozenControls::freeze_default(c, "s");\n'
+        "}\n"
+        "#[cfg(test)]\n"
+        "pub fn test_only(c: i32) -> FrozenControls<i32> {\n"
+        '    FrozenControls::freeze_default(c, "test")\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    viols = run_record_gate.check_zero_unrecorded_writes(tmp_path)
+    assert any("freeze_default" in v and ":2:" in v for v in viols)
+    assert any("freeze_default" in v and ":23:" in v for v in viols)
+    assert any(
+        "`rebuild_initial`" in v and "freeze_initial" in v for v in viols
+    )
+    assert any("`wrap`" in v and "returns FrozenControls" in v for v in viols)
+    assert any("replace_controls_pre_freeze" in v for v in viols)
+    assert not any("fresh_ok" in v for v in viols)
+    assert not any("restore_controls_snapshot" in v for v in viols)
+    assert not any("private_helper" in v for v in viols)
+    assert not any("test_only" in v for v in viols)

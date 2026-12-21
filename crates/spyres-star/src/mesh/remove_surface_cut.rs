@@ -521,8 +521,12 @@ impl PreCutCarriedState {
         // (`star/private/ctrls_io.f90:600-711`).
         new.controls_namelist = old.controls_namelist.take();
 
-        new.replace_eos_config_pre_freeze(self.eos_config);
-        new.replace_kap_config_pre_freeze(self.kap_config.clone());
+        new.set_initial_eos_kap(
+            "stage_1",
+            "remove_surface_cut",
+            &self.eos_config,
+            self.kap_config.clone(),
+        );
         // `s% Teff` (`init.f90:708`) and cached `photosphere_*` scalars keep
         // their pre-cut values across `load_zams_model` until `finish_load_model
         // -> do_report -> set_phot_info` (`read_model.f90:198`,

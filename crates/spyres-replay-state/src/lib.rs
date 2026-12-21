@@ -614,7 +614,14 @@ fn set_string_control(
         } else {
             spyres_star::EnergyEqnOption::Dedt
         };
-        m.replace_controls_pre_freeze(c);
+        m.restore_controls_snapshot(
+            "replay",
+            "spyres_replay_state:set_string_control",
+            Some(c),
+            None,
+            None,
+            None,
+        );
         return Some(Ok(()));
     }
     let Value::Str(tok) = v else { return None };
@@ -640,7 +647,14 @@ fn set_string_control(
         _ => return None,
     };
     if res.is_ok() {
-        m.replace_controls_pre_freeze(c);
+        m.restore_controls_snapshot(
+            "replay",
+            "spyres_replay_state:set_string_control",
+            Some(c),
+            None,
+            None,
+            None,
+        );
     }
     Some(res)
 }
@@ -758,7 +772,14 @@ fn replay_call(
     );
     poison_all(&mut m);
     if let Some(cfg) = eos {
-        m.replace_eos_config_pre_freeze(*cfg);
+        m.restore_controls_snapshot(
+            "replay",
+            "spyres_replay_state:replay_call",
+            None,
+            None,
+            Some(*cfg),
+            None,
+        );
     }
     let mut hydrate_failed = false;
     // Entry fields given a value (a dropped field counts: it stays

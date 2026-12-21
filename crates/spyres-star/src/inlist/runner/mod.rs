@@ -21,7 +21,10 @@ pub use self::helpers::{
 pub(crate) use self::stage_stepper::StageStepper;
 pub use self::stage_stepper::{
     run_do_one_stage, run_do_one_stage_from_bundle,
-    run_do_one_stage_from_config_stage, run_inlist_stage,
+    run_do_one_stage_from_bundle_with_stage_id,
+    run_do_one_stage_from_config_stage,
+    run_do_one_stage_from_config_stage_with_stage_id,
+    run_do_one_stage_with_stage_id, run_inlist_stage,
     run_inlist_stage_with_logs, run_multi_stars_stage,
     run_multi_stars_stage_from_config, verify_photo_restart_parity,
     MultiStarStageOutcome, StarStageOutcome,
