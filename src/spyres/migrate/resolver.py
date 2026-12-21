@@ -516,6 +516,12 @@ class ResolutionResult:
                 "history": [ev.to_dict() for ev in hist],
             }
 
+        rt_overrides = [
+            w.to_dict()
+            for w in self.warnings
+            if w.rule in ("CFG-RTW-001", "CFG-RTW-002")
+        ]
+        notes = [w.to_dict() for w in self.warnings if w.severity == "note"]
         return {
             "schema": "spyres-run-record/1",
             "spyres_version": "0.2.0",
@@ -530,6 +536,8 @@ class ResolutionResult:
             "warnings_emitted": emitted,
             "warnings_acknowledged": acked,
             "stale_acknowledgements": stale,
+            "runtime_overrides": rt_overrides,
+            "internal_write_notes": notes,
             "errors": list(self.errors),
             "provenance": prov,
         }

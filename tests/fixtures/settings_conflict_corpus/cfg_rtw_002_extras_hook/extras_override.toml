@@ -1,0 +1,14 @@
+schema = "spyres-extras-runtime-spec/1"
+api = "star_apply_extras_updates"
+
+[[calls]]
+kind = "ExtrasHook"
+model_number = 12
+stage_id = "stage_1"
+namelist = "controls"
+key = "varcontrol_target"
+old_value = 1.0e-4
+new_value = 5.0e-5
+actor = "extras:extras_check_model"
+reason = "adjust varcontrol_target from extras_check_model"
+retry_context = "accepted"

@@ -12,15 +12,6 @@
 
 [[test_gaps]]
 kind = "python_xfail"
-file = "tests/migrate/test_settings_policy.py"
-test_name = "test_runtime_write_corpus_cases_xfail_until_v2_s5"
-issue = "#1815"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "Runtime-write CFG-RTW-* diagnostics land in V2-S5 (#1815)."
-
-[[test_gaps]]
-kind = "python_xfail"
 file = "tests/physics/test_bench.py"
 test_name = "test_wave1_interp_2d_stages_agree"
 issue = "#295"

@@ -20,10 +20,13 @@ from spyres.testing.harness import gap_markers
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORPUS_DIR = REPO_ROOT / "tests" / "fixtures" / "settings_conflict_corpus"
 
-_S5_BLOCKED_CASES: tuple[str, ...] = (
+_S5_BLOCKED_CASES: tuple[str, ...] = ()
+
+_RTW_PROVENANCE_CASES: tuple[str, ...] = (
     "cfg_incon_003_competing_rotation_targets",
     "cfg_rtw_001_star_job_set_irradiation",
     "cfg_rtw_002_extras_and_override_control",
+    "cfg_rtw_002_extras_hook",
     "cfg_rtw_003_mesa_internal_max_timestep",
 )
 
@@ -103,15 +106,15 @@ def _assert_corpus_case_matches_expected(
     )
 
 
-def test_corpus_manifest_partitions_into_17_active_and_4_s5_cases() -> None:
-    """Manifest partitions disjointly into 17 active and 4 V2-S5 cases."""
+def test_corpus_manifest_partitions_into_22_active_and_0_s5_cases() -> None:
+    """Manifest has all 22 corpus cases active after V2-S5a lifts 4 xfails."""
     active_set = set(_ACTIVE_CORPUS_CASES)
     s5_set = set(_S5_BLOCKED_CASES)
     assert active_set.isdisjoint(s5_set)
-    assert len(active_set) == 17
-    assert len(s5_set) == 4
+    assert len(active_set) == 22
+    assert len(s5_set) == 0
     assert (active_set | s5_set) == set(_CORPUS_MANIFEST.keys())
-    assert len(_CORPUS_MANIFEST) == 21
+    assert len(_CORPUS_MANIFEST) == 22
 
 
 @pytest.mark.parametrize("case_id", _ACTIVE_CORPUS_CASES)
@@ -120,22 +123,162 @@ def test_active_corpus_case_matches_expected_exit_code_and_warning_ids(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Each non-S5 corpus case matches exit code and exact warning ID set."""
+    """Every corpus case matches exit code and exact warning ID set."""
     _assert_corpus_case_matches_expected(case_id, tmp_path, capsys)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Runtime-write CFG-RTW-* diagnostics land in V2-S5 (#1815).",
-)
-@pytest.mark.parametrize("case_id", _S5_BLOCKED_CASES)
-def test_runtime_write_corpus_cases_xfail_until_v2_s5(
+@pytest.mark.parametrize("case_id", _RTW_PROVENANCE_CASES)
+def test_runtime_write_cases_match_details_and_provenance(
     case_id: str,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Four S5-blocked corpus cases remain strict xfail until #1815."""
-    _assert_corpus_case_matches_expected(case_id, tmp_path, capsys)
+    """Verify severities, actors, site IDs, values, and provenance writes."""
+    mesa_dir = gap_markers.require_mesa_test_inputs_dir()
+    item = _CORPUS_MANIFEST[case_id]
+    cdir = CORPUS_DIR / str(item["path"])
+    exp = tomllib.loads(
+        (CORPUS_DIR / str(item["expected_file"])).read_text(encoding="utf-8")
+    )
+    rec_path = tmp_path / f"{case_id}.rtw.run_record.json"
+    argv = [
+        "map",
+        "resolve",
+        str(cdir),
+        "--run-record",
+        str(rec_path),
+        "--quiet",
+    ]
+    if mesa_dir is not None:
+        argv.extend(["--mesa-dir", str(mesa_dir)])
+    if exp["strict_config"]:
+        argv.append("--strict-config")
+
+    rc = root_cli.main(argv)
+    capsys.readouterr()
+    assert rc == exp["expected_exit_code"], f"{case_id}: rc={rc}"
+    rec = _load_json(rec_path)
+
+    by_id = {w["id"]: w for w in rec["triggered_warnings"]}
+    for exp_w in exp["expected_warnings"]:
+        wid = f"{exp_w['id']}:{exp_w['subject']}"
+        assert wid in by_id, f"{case_id}: missing {wid}"
+        got = by_id[wid]
+        assert got["severity"] == exp_w["severity"]
+        details = got["details"]
+        if "actor" in exp_w:
+            assert details["actor"] == exp_w["actor"]
+        if "site_id" in exp_w:
+            assert details["site_id"] == exp_w["site_id"]
+        if "reason" in exp_w:
+            assert details["reason"] == exp_w["reason"]
+        if "effective_value" in exp_w:
+            assert details["effective_value"] == exp_w["effective_value"]
+        if "prior_value" in exp_w:
+            assert details["prior_value"] == exp_w["prior_value"]
+        if "model_number" in exp_w:
+            assert details["model_number"] == exp_w["model_number"]
+
+    rt_ids = {w["id"] for w in rec["runtime_overrides"]}
+    note_ids = {w["id"] for w in rec["internal_write_notes"]}
+    exp_rt = {
+        f"{e['id']}:{e['subject']}"
+        for e in exp["expected_warnings"]
+        if e["id"] in ("CFG-RTW-001", "CFG-RTW-002")
+    }
+    exp_notes = {
+        f"{e['id']}:{e['subject']}"
+        for e in exp["expected_warnings"]
+        if e["id"] == "CFG-RTW-003"
+    }
+    assert rt_ids == exp_rt
+    assert note_ids == exp_notes
+
+    for exp_prov in exp.get("expected_provenance", []):
+        pkey = exp_prov["key"]
+        assert pkey in rec["provenance"], f"{case_id}: missing {pkey}"
+        got_prov = rec["provenance"][pkey]
+        assert got_prov["effective_value"] == exp_prov["effective_value"]
+        got_hist = got_prov["history"]
+        exp_writes = exp_prov["writes"]
+        assert len(got_hist) == len(exp_writes), (
+            f"{case_id}:{pkey} hist={got_hist}"
+        )
+        prev_seq = 0
+        for g_ev, e_ev in zip(got_hist, exp_writes, strict=True):
+            assert g_ev["seq"] > prev_seq
+            prev_seq = g_ev["seq"]
+            assert g_ev["stage_id"] == e_ev["stage_id"]
+            assert g_ev["kind"] == e_ev["kind"]
+            assert g_ev["value"] == e_ev["value"]
+            assert g_ev["file"] == e_ev["file"]
+            assert g_ev["line"] == e_ev["line"]
+
+
+def test_load_extras_overrides_fails_closed_on_blank_reason_or_actor(
+    tmp_path: Path,
+) -> None:
+    """ExplicitOverride requires non-empty actor and reason; ExtrasHook not."""
+    bad_reason = _write(
+        tmp_path / "bad_reason.toml",
+        """
+        schema = "spyres-extras-runtime-spec/1"
+        api = "override_control"
+
+        [[calls]]
+        kind = "ExplicitOverride"
+        model_number = 5
+        stage_id = "stage_1"
+        namelist = "controls"
+        key = "varcontrol_target"
+        new_value = 5.0e-5
+        actor = "notebook:cell_1"
+        reason = "   "
+        """,
+    )
+    with pytest.raises(ValueError, match="actor and reason"):
+        conflict_rules.load_extras_overrides(bad_reason, base_dir=tmp_path)
+
+    bad_actor = _write(
+        tmp_path / "bad_actor.toml",
+        """
+        schema = "spyres-extras-runtime-spec/1"
+        api = "override_control"
+
+        [[calls]]
+        kind = "ExplicitOverride"
+        model_number = 5
+        stage_id = "stage_1"
+        namelist = "controls"
+        key = "varcontrol_target"
+        new_value = 5.0e-5
+        actor = ""
+        reason = "tighten step"
+        """,
+    )
+    with pytest.raises(ValueError, match="actor and reason"):
+        conflict_rules.load_extras_overrides(bad_actor, base_dir=tmp_path)
+
+    ok_hook = _write(
+        tmp_path / "ok_hook.toml",
+        """
+        schema = "spyres-extras-runtime-spec/1"
+        api = "star_apply_extras_updates"
+
+        [[calls]]
+        kind = "ExtrasHook"
+        model_number = 5
+        stage_id = "stage_1"
+        namelist = "controls"
+        key = "varcontrol_target"
+        new_value = 5.0e-5
+        actor = "extras:extras_check_model"
+        reason = ""
+        """,
+    )
+    calls = conflict_rules.load_extras_overrides(ok_hook, base_dir=tmp_path)
+    assert len(calls) == 1
+    assert calls[0].kind == "ExtrasHook"
 
 
 def test_stale_ack_fails_strict_and_passes_when_overridden_to_warn(
@@ -172,6 +315,7 @@ def test_stale_ack_fails_strict_and_passes_when_overridden_to_warn(
     assert clean_rec["warnings_emitted"] == []
     assert clean_rec["warnings_acknowledged"] == []
     assert clean_rec["stale_acknowledgements"] == []
+    assert clean_rec["runtime_overrides"] == []
     assert clean_rec["internal_write_notes"] == []
     assert clean_rec["errors"] == []
 
@@ -377,6 +521,7 @@ def test_incon_001_ack_records_full_payload_and_error_never_silenced(
         "warnings_emitted",
         "warnings_acknowledged",
         "stale_acknowledgements",
+        "runtime_overrides",
         "internal_write_notes",
         "errors",
         "provenance",
@@ -392,6 +537,7 @@ def test_incon_001_ack_records_full_payload_and_error_never_silenced(
     }
     assert i1_data["warnings_emitted"] == []
     assert i1_data["stale_acknowledgements"] == []
+    assert i1_data["runtime_overrides"] == []
     assert i1_data["internal_write_notes"] == []
     assert i1_data["errors"] == []
     assert i1_data["warnings_acknowledged"] == [

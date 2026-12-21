@@ -10,7 +10,12 @@ description = "Declarative MESA .defaults and columns.list schema parser and For
 [lints]
 workspace = true
 
+[features]
+default = []
+serde = ["dep:serde"]
+
 [dependencies]
+serde = { workspace = true, optional = true }
 spyres-utils = { path = "../spyres-utils" }
 
 [dev-dependencies]

@@ -857,11 +857,7 @@ def _run_corpus_check(mesa_dir: Path | None) -> None:
         )
 
         emitted = rec["warnings_emitted"]
-        exp_warnings = [
-            e
-            for e in exp.get("expected_warnings", [])
-            if not e["id"].startswith("CFG-RTW-")
-        ]
+        exp_warnings = list(exp.get("expected_warnings", []))
         if item["id"] == "clean_strict_pass":
             assert emitted == []
             continue

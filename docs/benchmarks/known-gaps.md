@@ -38,13 +38,12 @@ Cases lacking a committed MESA `26.4.1` baseline report `no reference yet` and c
 | Suite | Case | Issue | Expected Term | Baseline Outcome | Mechanism |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 
-## Declared Test-Suite Gaps (`[[test_gaps]]`, 36 Markers)
+## Declared Test-Suite Gaps (`[[test_gaps]]`, 35 Markers)
 
 Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tracked bijectively in `benchmarks/history_harness/known_gaps.toml` (`#144`):
 
 | Kind | File | Test | Role | Issue | Reason |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `python_xfail` | `tests/migrate/test_settings_policy.py` | `test_runtime_write_corpus_cases_xfail_until_v2_s5` | `physics_gap` | [#1815](https://github.com/joshspeagle/SPYRES/issues/1815) | Runtime-write CFG-RTW-* diagnostics land in V2-S5 (#1815). |
 | `python_xfail` | `tests/physics/test_bench.py` | `test_wave1_interp_2d_stages_agree` | `physics_gap` | [#295](https://github.com/joshspeagle/SPYRES/issues/295) | Rust interp_evbicub_db in strict mode now reproduces MESA 26.4.1 fvbicub_db implicit-REAL (f32) basis scalars (interp_2d/private/bicub_db.f:24,1371-1698; #672, #680), whereas the frozen JAX twin keeps pure f64 basis scalars; measured cross-stage max_rel_err is 2.980e-8 (N=4) and 2.980e-8 (N=8) against 1.0e-12. |
 | `python_xfail` | `tests/physics/test_bench.py` | `test_wave2_ion_fe56_stages_agree` | `physics_gap` | [#295](https://github.com/joshspeagle/SPYRES/issues/295) | Rust Fe56He4Table uses MESA 26.4.1 fvbicub_db implicit f32 basis scalars (interp_2d/private/bicub_db.f:1371-1575; #413), whereas the frozen JAX twin keeps f64 basis scalars; measured cross-stage max_rel_err is 3.250e-8 against 1.0e-12. |
 | `python_xfail` | `tests/physics/test_bench.py` | `test_wave3a_eos_pc_stages_agree` | `physics_gap` | [#295](https://github.com/joshspeagle/SPYRES/issues/295) | Rust PC uses the MESA 26.4.1 EXCOR7 bicubic spline table (eos/private/pc_eos.f90:1895, create_EXCOR7_table.f90:136 THETA > 0.005; #161), whereas the frozen JAX twin keeps analytical EXCOR7 (THETA > 0.04); measured cross-stage max_rel_err is 3.716e-9 against 2.0e-9. |

@@ -1023,7 +1023,7 @@ def test_manifest_and_case_directories_are_bijective() -> None:
     assert manifest.get("issue") == "#1812"
 
     raw_cases = manifest.get("cases")
-    assert isinstance(raw_cases, list) and len(raw_cases) == 21
+    assert isinstance(raw_cases, list) and len(raw_cases) == 22
 
     seen_ids: set[str] = set()
     seen_paths: set[str] = set()

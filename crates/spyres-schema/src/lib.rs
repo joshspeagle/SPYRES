@@ -8,6 +8,7 @@
 //! schemas in 100% Safe Rust.
 
 pub mod namelist;
+pub mod provenance;
 pub mod validation;
 
 mod defaults;
@@ -21,6 +22,11 @@ pub use namelist::{
     default_mesa_lower_bound, parse_namelist_file, parse_namelist_text,
     parse_namelist_text_with_lower_bounds, validate_namelist_block,
     NamelistAssignment, NamelistBlock,
+};
+pub use provenance::{
+    ControlWriteLog, FrozenControls, InternalWriteNote, LogCheckpoint,
+    OverrideError, ProvenanceValue, SourceLocation, WriteEvent, WriteKind,
+    WriteRecord,
 };
 pub use types::{
     ColumnEntry, ControlDefault, ControlType, ControlValue, SchemaError,

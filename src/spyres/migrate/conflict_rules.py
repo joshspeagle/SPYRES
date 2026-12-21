@@ -779,6 +779,515 @@ def load_cli_overrides(
     return out
 
 
+EXTRAS_RUNTIME_SPEC_SCHEMA = "spyres-extras-runtime-spec/1"
+_JULIAN_YEAR_SEC = 31557600.0
+_RTW_WRITE_KINDS: frozenset[str] = frozenset({"ExplicitOverride", "ExtrasHook"})
+
+
+@dataclass(frozen=True)
+class ExtrasRuntimeCall:
+    """One runtime override or extras hook from ``extras_override.toml``."""
+
+    kind: str
+    model_number: int | None
+    stage_id: str
+    namelist: str
+    key: str
+    old_value: Any
+    new_value: Any
+    actor: str
+    reason: str
+    retry_context: str
+    key_source: SourceLocation
+    value_source: SourceLocation
+    key_line_text: str
+    value_line_text: str
+
+
+def _parse_call_line_spans(
+    raw_text: str, rel: str
+) -> list[dict[str, tuple[int, str]]]:
+    """Capture 1-based line spans and text for each ``[[calls]]`` block."""
+    blocks: list[dict[str, tuple[int, str]]] = []
+    cur: dict[str, tuple[int, str]] | None = None
+    for idx, ln in enumerate(raw_text.splitlines(), start=1):
+        if re.match(r"^\s*\[\[calls\]\]\s*$", ln):
+            cur = {}
+            blocks.append(cur)
+            continue
+        if cur is None:
+            continue
+        if re.match(r"^\s*\[", ln):
+            cur = None
+            continue
+        m = re.match(r"^\s*([A-Za-z0-9_]+)\s*=", ln)
+        if m:
+            cur[m.group(1).lower()] = (idx, ln.strip())
+    _ = rel
+    return blocks
+
+
+def load_extras_overrides(
+    overrides_path: Path, *, base_dir: Path | None = None
+) -> list[ExtrasRuntimeCall]:
+    """Load ``extras_override.toml`` (``spyres-extras-runtime-spec/1``)."""
+    from spyres.migrate.resolver import SourceLocation
+
+    if not overrides_path.is_file():
+        return []
+    raw_text = overrides_path.read_text(encoding="utf-8", errors="replace")
+    data = tomllib.loads(raw_text)
+    schema = data.get("schema")
+    if schema != EXTRAS_RUNTIME_SPEC_SCHEMA:
+        raise ValueError(
+            f"{overrides_path}: expected schema "
+            f"{EXTRAS_RUNTIME_SPEC_SCHEMA!r}, got {schema!r}."
+        )
+    rel = overrides_path.name
+    if base_dir is not None:
+        try:
+            rel = (
+                overrides_path.resolve()
+                .relative_to(base_dir.resolve())
+                .as_posix()
+            )
+        except ValueError:
+            rel = str(overrides_path)
+
+    raw_calls = data.get("calls", [])
+    if not isinstance(raw_calls, list):
+        raise ValueError(f"{overrides_path}: 'calls' must be a list.")
+    spans = _parse_call_line_spans(raw_text, rel)
+    out: list[ExtrasRuntimeCall] = []
+    for i, item in enumerate(raw_calls):
+        if not isinstance(item, Mapping):
+            raise ValueError(
+                f"{overrides_path}: calls[{i}] must be a TOML table."
+            )
+        kind = str(item.get("kind", "")).strip()
+        if kind not in _RTW_WRITE_KINDS:
+            raise ValueError(
+                f"{overrides_path}: calls[{i}].kind {kind!r} must be one of "
+                f"{sorted(_RTW_WRITE_KINDS)}."
+            )
+        nl = str(item.get("namelist", "")).strip().lower()
+        key = str(item.get("key", "")).strip()
+        actor = str(item.get("actor", "")).strip()
+        reason = str(item.get("reason", "")).strip()
+        if not nl or not key:
+            raise ValueError(
+                f"{overrides_path}: calls[{i}] requires non-empty "
+                "namelist and key."
+            )
+        if kind == "ExplicitOverride" and (not actor or not reason):
+            raise ValueError(
+                f"{overrides_path}: calls[{i}] ExplicitOverride requires "
+                "non-empty actor and reason."
+            )
+        raw_mn = item.get("model_number")
+        model_number = (
+            raw_mn
+            if isinstance(raw_mn, int) and not isinstance(raw_mn, bool)
+            else None
+        )
+        span = spans[i] if i < len(spans) else {}
+        key_ln, key_txt = span.get("key", (1, f'key = "{key}"'))
+        val_ln, val_txt = span.get("new_value", (key_ln, ""))
+        out.append(
+            ExtrasRuntimeCall(
+                kind=kind,
+                model_number=model_number,
+                stage_id=str(item.get("stage_id", "stage_1")).strip()
+                or "stage_1",
+                namelist=nl,
+                key=key,
+                old_value=item.get("old_value"),
+                new_value=item.get("new_value"),
+                actor=actor,
+                reason=reason,
+                retry_context=str(item.get("retry_context", "accepted")),
+                key_source=SourceLocation(rel, key_ln, nl),
+                value_source=SourceLocation(rel, val_ln, nl),
+                key_line_text=key_txt,
+                value_line_text=val_txt,
+            )
+        )
+    return out
+
+
+def _next_stage_seq(stage: StageResolution) -> int:
+    """Return the next monotonic sequence number across resolved entries."""
+    best = 0
+    for ctrl in stage.resolved.values():
+        for ev in ctrl.history:
+            if ev.seq > best:
+                best = ev.seq
+    return best + 1
+
+
+def _append_runtime_write(
+    stage: StageResolution,
+    *,
+    namelist: str,
+    key: str,
+    value: Any,
+    raw_token: str,
+    kind: Any,
+    source: SourceLocation,
+    model_number: int | None,
+    reason: str | None = None,
+    actor: str | None = None,
+) -> ControlProvenance:
+    """Append one runtime write event and update effective value in place."""
+    from spyres.migrate.resolver import ControlProvenance, WriteEvent
+
+    nl_l = namelist.lower()
+    key_l = key.lower()
+    pair = (nl_l, key_l)
+    entry = stage.resolved.get(pair)
+    if entry is None:
+        entry = ControlProvenance(
+            key=key_l,
+            namelist=nl_l,
+            effective_value=value,
+            display_key=key,
+        )
+        stage.resolved[pair] = entry
+    ev = WriteEvent(
+        seq=_next_stage_seq(stage),
+        stage_id=stage.stage_id,
+        model_number=model_number,
+        kind=kind,
+        subscript=None,
+        value=value,
+        raw_token=raw_token,
+        source=source,
+        reason=reason,
+        actor=actor,
+    )
+    entry.history.append(ev)
+    entry.effective_value = value
+    return entry
+
+
+def _evaluate_rtw_001(
+    stage: StageResolution,
+    rules: ConflictRuleTable,
+    ctx: RuntimeStageContext,
+    reg: Mapping[tuple[str, str], MigrationEntry],
+) -> list[ConflictWarning]:
+    """Emit Class 5 ``CFG-RTW-001`` diagnostics for ``star_job`` actions."""
+    from spyres.migrate.resolver import ConflictWarning, WriteKind
+
+    if ctx.is_binary_component:
+        return []
+    defaults = rules.defaults
+    warnings: list[ConflictWarning] = []
+
+    irrad_flag: str | None = None
+    for cand in ("set_irradiation", "set_initial_irradiation"):
+        if bool(_eff_val(stage, "star_job", cand, defaults)):
+            irrad_flag = cand
+            break
+    if irrad_flag is not None and _is_explicit(
+        stage, "star_job", "set_to_this_irrad_flux"
+    ):
+        new_flux = _eff_val(
+            stage, "star_job", "set_to_this_irrad_flux", defaults
+        )
+        prior_flux = _eff_val(stage, "controls", "irradiation_flux", defaults)
+        if new_flux != prior_flux:
+            flag_src = _last_source(stage, "star_job", irrad_flag)
+            target_src = _last_source(
+                stage, "star_job", "set_to_this_irrad_flux"
+            )
+            prior_src = _last_source(stage, "controls", "irradiation_flux")
+            if target_src is not None:
+                _append_runtime_write(
+                    stage,
+                    namelist="controls",
+                    key="irradiation_flux",
+                    value=new_flux,
+                    raw_token=repr(new_flux),
+                    kind=WriteKind.STAR_JOB_ACTION,
+                    source=target_src,
+                    model_number=0,
+                    reason=f"star_job:{irrad_flag}",
+                    actor=f"star_job:{irrad_flag}",
+                )
+            subj = "controls.irradiation_flux"
+            srcs = tuple(
+                s for s in (flag_src, target_src, prior_src) if s is not None
+            )
+            warnings.append(
+                ConflictWarning(
+                    warning_id=f"CFG-RTW-001:{subj}",
+                    rule="CFG-RTW-001",
+                    subject=subj,
+                    warning_class="runtime_write",
+                    severity="warn",
+                    stage_id=stage.stage_id,
+                    message=(
+                        f"star_job {irrad_flag} overwrites {subj} "
+                        f"({prior_flux!r} -> {new_flux!r}) at model_number 0."
+                    ),
+                    sources=srcs,
+                    details={
+                        "effective_value": new_flux,
+                        "prior_value": prior_flux,
+                        "model_number": 0,
+                        "actor": f"star_job:{irrad_flag}",
+                        "upstream_ref": (
+                            "star/job/run_star_support.f90:2357-2362"
+                        ),
+                    },
+                )
+            )
+
+    omega_flag = bool(_eff_val(stage, "star_job", "set_omega", defaults)) or (
+        bool(_eff_val(stage, "star_job", "set_initial_omega", defaults))
+    )
+    surf_flag_name: str | None = None
+    for cand in ("set_surface_rotation_v", "set_initial_surface_rotation_v"):
+        if bool(_eff_val(stage, "star_job", cand, defaults)):
+            surf_flag_name = cand
+            break
+    if (
+        omega_flag
+        and surf_flag_name is not None
+        and _is_explicit(stage, "star_job", "new_omega")
+    ):
+        prior_omega = _eff_val(stage, "star_job", "new_omega", defaults)
+        surf_v = _eff_val(stage, "star_job", "new_surface_rotation_v", defaults)
+        ctrl_omega = stage.resolved.get(("star_job", "new_omega"))
+        subj = _canon_subject("star_job", "new_omega", ctrl_omega, reg)
+        srcs = tuple(
+            s
+            for s in (
+                _last_source(stage, "star_job", "new_omega"),
+                _last_source(stage, "star_job", surf_flag_name),
+                _last_source(stage, "star_job", "new_surface_rotation_v"),
+            )
+            if s is not None
+        )
+        warnings.append(
+            ConflictWarning(
+                warning_id=f"CFG-RTW-001:{subj}",
+                rule="CFG-RTW-001",
+                subject=subj,
+                warning_class="runtime_write",
+                severity="warn",
+                stage_id=stage.stage_id,
+                message=(
+                    f"star_job {surf_flag_name} overwrites {subj} "
+                    f"({prior_omega!r}) from new_surface_rotation_v "
+                    f"({surf_v!r}) at model_number 0."
+                ),
+                sources=srcs,
+                details={
+                    "effective_value": {
+                        "star_job.new_surface_rotation_v": surf_v,
+                        "derived_expr": "new_surface_rotation_v*1e5/r(1)",
+                    },
+                    "prior_value": prior_omega,
+                    "model_number": 0,
+                    "actor": f"star_job:{surf_flag_name}",
+                    "upstream_ref": "star/job/run_star_support.f90:2158-2165",
+                },
+            )
+        )
+    return warnings
+
+
+def _evaluate_rtw_002(
+    stage: StageResolution,
+    rules: ConflictRuleTable,
+    ctx: RuntimeStageContext,
+) -> list[ConflictWarning]:
+    """Emit Class 5 ``CFG-RTW-002`` warnings from ``extras_override.toml``."""
+    from spyres.migrate.resolver import ConflictWarning, WriteKind
+
+    if ctx.is_binary_component:
+        return []
+    calls = load_extras_overrides(
+        ctx.base_dir / "extras_override.toml", base_dir=ctx.base_dir
+    )
+    if not calls:
+        return []
+    warnings: list[ConflictWarning] = []
+    defaults = rules.defaults
+    for call in calls:
+        prior_val = (
+            _eff_val(stage, call.namelist, call.key, defaults)
+            if call.old_value is None
+            else call.old_value
+        )
+        prior_src = _last_source(stage, call.namelist, call.key)
+        wkind = (
+            WriteKind.EXPLICIT_OVERRIDE
+            if call.kind == "ExplicitOverride"
+            else WriteKind.EXTRAS_HOOK
+        )
+        _append_runtime_write(
+            stage,
+            namelist=call.namelist,
+            key=call.key,
+            value=call.new_value,
+            raw_token=repr(call.new_value),
+            kind=wkind,
+            source=call.value_source,
+            model_number=call.model_number,
+            reason=call.reason or None,
+            actor=call.actor or None,
+        )
+        subj = f"{call.namelist}.{call.key}"
+        srcs = tuple(
+            s
+            for s in (prior_src, call.key_source, call.value_source)
+            if s is not None
+        )
+        details: dict[str, Any] = {
+            "effective_value": call.new_value,
+            "prior_value": prior_val,
+            "model_number": call.model_number,
+            "kind": call.kind,
+            "retry_context": call.retry_context,
+            "upstream_ref": "star/job/run_star_support.f90:212,733",
+        }
+        if call.actor:
+            details["actor"] = call.actor
+        if call.reason:
+            details["reason"] = call.reason
+        warnings.append(
+            ConflictWarning(
+                warning_id=f"CFG-RTW-002:{subj}",
+                rule="CFG-RTW-002",
+                subject=subj,
+                warning_class="runtime_write",
+                severity="warn",
+                stage_id=stage.stage_id,
+                message=(
+                    f"{call.kind} mutates {subj} "
+                    f"({prior_val!r} -> {call.new_value!r}) "
+                    f"at model_number {call.model_number}."
+                ),
+                sources=srcs,
+                details=details,
+            )
+        )
+    return warnings
+
+
+def _evaluate_rtw_003(
+    stage: StageResolution,
+    rules: ConflictRuleTable,
+    ctx: RuntimeStageContext,
+) -> list[ConflictWarning]:
+    """Emit Class 5 ``CFG-RTW-003`` note diagnostics for internal writes."""
+    from spyres.migrate.resolver import ConflictWarning, WriteKind
+
+    if ctx.is_binary_component:
+        return []
+    defaults = rules.defaults
+    hi_t_lim = _eff_val(stage, "controls", "max_timestep_hi_t_limit", defaults)
+    if (
+        not isinstance(hi_t_lim, (int, float))
+        or isinstance(hi_t_lim, bool)
+        or float(hi_t_lim) <= 0.0
+        or not _is_explicit(stage, "controls", "hi_t_max_years_for_timestep")
+    ):
+        return []
+    hi_t_yrs = _eff_val(
+        stage, "controls", "hi_t_max_years_for_timestep", defaults
+    )
+    if not isinstance(hi_t_yrs, (int, float)) or isinstance(hi_t_yrs, bool):
+        return []
+    prior_yrs = _eff_val(stage, "controls", "max_years_for_timestep", defaults)
+    if prior_yrs == hi_t_yrs:
+        return []
+
+    prior_ts = _eff_val(stage, "controls", "max_timestep", defaults)
+    if prior_ts is None:
+        prior_ts = 0.0
+    new_ts = _JULIAN_YEAR_SEC * float(hi_t_yrs)
+    src_yrs = _last_source(stage, "controls", "max_years_for_timestep")
+    src_lim = _last_source(stage, "controls", "max_timestep_hi_t_limit")
+    src_hi = _last_source(stage, "controls", "hi_t_max_years_for_timestep")
+
+    if src_hi is not None:
+        _append_runtime_write(
+            stage,
+            namelist="controls",
+            key="max_years_for_timestep",
+            value=float(hi_t_yrs),
+            raw_token=repr(float(hi_t_yrs)),
+            kind=WriteKind.MESA_INTERNAL_WRITE,
+            source=src_hi,
+            model_number=None,
+            reason="evolve:hi_t_max_timestep",
+            actor="mesa:evolve.f90:705-709",
+        )
+        _append_runtime_write(
+            stage,
+            namelist="controls",
+            key="max_timestep",
+            value=new_ts,
+            raw_token=repr(new_ts),
+            kind=WriteKind.MESA_INTERNAL_WRITE,
+            source=src_hi,
+            model_number=None,
+            reason="evolve:hi_t_max_timestep",
+            actor="mesa:evolve.f90:705-710",
+        )
+
+    site_id = "evolve:hi_t_max_timestep"
+    return [
+        ConflictWarning(
+            warning_id=(
+                "CFG-RTW-003:controls.max_years_for_timestep@evolve_hi_t_limit"
+            ),
+            rule="CFG-RTW-003",
+            subject="controls.max_years_for_timestep@evolve_hi_t_limit",
+            warning_class="runtime_write",
+            severity="note",
+            stage_id=stage.stage_id,
+            message=(
+                f"MESA internal site {site_id} updates "
+                f"controls.max_years_for_timestep ({prior_yrs!r} -> "
+                f"{float(hi_t_yrs)!r})."
+            ),
+            sources=tuple(
+                s for s in (src_yrs, src_lim, src_hi) if s is not None
+            ),
+            details={
+                "effective_value": float(hi_t_yrs),
+                "prior_value": prior_yrs,
+                "site_id": site_id,
+                "upstream_ref": "star/private/evolve.f90:705-709",
+            },
+        ),
+        ConflictWarning(
+            warning_id="CFG-RTW-003:controls.max_timestep@evolve_hi_t_limit",
+            rule="CFG-RTW-003",
+            subject="controls.max_timestep@evolve_hi_t_limit",
+            warning_class="runtime_write",
+            severity="note",
+            stage_id=stage.stage_id,
+            message=(
+                f"MESA internal site {site_id} updates "
+                f"controls.max_timestep ({prior_ts!r} -> {new_ts!r})."
+            ),
+            sources=tuple(s for s in (src_lim, src_hi) if s is not None),
+            details={
+                "effective_value": new_ts,
+                "prior_value": prior_ts,
+                "site_id": site_id,
+                "upstream_ref": "star/private/evolve.f90:705-710",
+            },
+        ),
+    ]
+
+
 def _canon_name(
     nl: str,
     key: str,
@@ -3188,6 +3697,9 @@ def _evaluate_stage_conflicts_impl(
     warnings.extend(_evaluate_incon_003(stage, rules, ctx, reg))
     warnings.extend(_evaluate_incon_004(stage, rules, ctx, reg))
     warnings.extend(_evaluate_incon_005(stage, rules, ctx, reg))
+    warnings.extend(_evaluate_rtw_001(stage, rules, ctx, reg))
+    warnings.extend(_evaluate_rtw_002(stage, rules, ctx))
+    warnings.extend(_evaluate_rtw_003(stage, rules, ctx))
 
     for comp_key, comp_stage in sorted(stage.components.items()):
         comp_lbl = _component_label(comp_key, comp_stage)

@@ -1430,7 +1430,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::col
 python_name = ""
 status = "inert_unless_enabled"
 transform = "rename:column_depth_for_irradiation"
-read_when = "relax_irradiation or relax_initial_irradiation (star/job/run_star_support.f90:2558)"
+read_when = "set_irradiation or set_initial_irradiation or relax_irradiation or relax_initial_irradiation (star/job/run_star_support.f90:2357-2362,2558)"
 evidence = "crates/spyres-star/src/controls/star_job.rs; strict_cases=1 (star/irradiated_planet)"
 issues = []
 
