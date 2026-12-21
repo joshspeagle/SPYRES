@@ -27,6 +27,12 @@ reference_sha256 = "124cdc0a3ff2c7521bbd09ba6f51e163a5cf66d07b97a6d512c53d31962d
 rows = 465
 rows_differing_under_coverage = []
 
+[[source]]
+reference = "mesa_module_hex:star/history_exact_hex.tsv"
+reference_sha256 = "bundle-member"
+rows = 0
+rows_differing_under_coverage = []
+
 [[routine]]
 id = "star/other/other_accreting_state.f90::null_other_accreting_state"
 case_taken_count = 0
@@ -418,6 +424,30 @@ unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/star_core_r2_oracles/mesa_26_4_1_star_core_r2_oracles.tsv"]
 unmeasured_sources = []
+
+[[routine]]
+id = "star/private/history.f90::do_get_data_for_history_columns"
+case_taken_count = 1
+unreached_count = 1
+unreached = [44]
+sources = ["mesa_module_hex:star/history_exact_hex.tsv"]
+unmeasured_sources = ["mesa_module_hex:star/exact_tested_values.tsv"]
+
+[[routine]]
+id = "star/private/history_specs.f90::do1_history_spec"
+case_taken_count = 40
+unreached_count = 11
+unreached = [535, 581, 584, 585, 587, 590, 593, 596, 599, 602, 603]
+sources = ["mesa_module_hex:star/history_exact_hex.tsv"]
+unmeasured_sources = ["mesa_module_hex:star/exact_tested_values.tsv"]
+
+[[routine]]
+id = "star/private/report.f90::do_report"
+case_taken_count = 156
+unreached_count = 39
+unreached = [197, 198, 204, 206, 248, 302, 304, 333, 334, 336, 337, 387, 388, 390, 392, 394, 396, 397, 400, 401, 402, 403, 404, 406, 408, 410, 411, 412, 421, 422, 424, 425, 426, 427, 428, 431, 433, 436, 440]
+sources = ["mesa_module_hex:star/history_exact_hex.tsv"]
+unmeasured_sources = ["mesa_module_hex:star/exact_tested_values.tsv"]
 
 [[routine]]
 id = "star/private/star_utils.f90::QHSE_time_scale"

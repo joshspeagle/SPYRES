@@ -34,6 +34,12 @@ rows = 2911
 rows_differing_under_coverage = []
 
 [[source]]
+reference = "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"
+reference_sha256 = "0ea8c1667484b19263687afde05db87ed6fbe9d1d6be980c2586f9f7b285e784"
+rows = 590
+rows_differing_under_coverage = []
+
+[[source]]
 reference = "mesa_module_hex:net/exact_tested_values.tsv"
 reference_sha256 = "bundle-member"
 rows = 0
@@ -228,7 +234,7 @@ id = "net/private/net_approx21.f90::set_approx21"
 case_taken_count = 6
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv", "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -269,6 +275,70 @@ case_taken_count = 2
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn.f90::burn_1_zone"
+case_taken_count = 60
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn.f90::burn_1_zone::burner_derivs"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn.f90::burn_1_zone::burner_jakob"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn.f90::burn_1_zone::jakob_or_derivs"
+case_taken_count = 36
+unreached_count = 2
+unreached = [374, 375]
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn_const_p.f90::burn_1_zone_const_P"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn_const_p.f90::burn_1_zone_const_P::burn_derivs"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn_const_p.f90::burn_1_zone_const_P::burn_jacob"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/private/net_burn_const_p.f90::burn_1_zone_const_P::do_isolve"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -588,7 +658,7 @@ id = "net/private/net_initialize.f90::check_for_hardwired_pairs"
 case_taken_count = 30
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv", "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -596,7 +666,7 @@ id = "net/private/net_initialize.f90::check_pair"
 case_taken_count = 6
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv", "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -796,7 +866,7 @@ id = "net/private/net_initialize.f90::set_reaction_kinds"
 case_taken_count = 97
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv", "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -1008,6 +1078,22 @@ sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.ts
 unmeasured_sources = []
 
 [[routine]]
+id = "net/public/net_lib.f90::net_1_zone_burn"
+case_taken_count = 2
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "net/public/net_lib.f90::net_1_zone_burn_const_P"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:net/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "net/public/net_lib.f90::net_add_iso"
 case_taken_count = 0
 unreached_count = 0
@@ -1181,4 +1267,28 @@ case_taken_count = 1
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/net_r2_oracles/mesa_26_4_1_net_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "rates/private/rates_support.f90::reaction_filename"
+case_taken_count = 9
+unreached_count = 2
+unreached = [327, 328]
+sources = ["benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "rates/private/rates_support.f90::read_reaction_from_cache"
+case_taken_count = 27
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "rates/private/rates_support.f90::write_reaction_to_cache"
+case_taken_count = 19
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"]
 unmeasured_sources = []

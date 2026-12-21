@@ -398,12 +398,19 @@ def run_module_test(
     The module's ``test/`` directory is copied into a scratch tree whose other
     entries link into the overlay (the test makefile finds the
     overlay's libraries through ``MESA_DIR = ../../..``), rebuilt with the
-    overlay's coverage flags, and run with ``./rn``. Nothing in the overlay is
-    written other than what the overlay safety check watches.
+    overlay's coverage flags, and run with ``./rn`` (or, when ``test/rn`` is
+    absent and ``test/ck`` exists, such as ``adipls/test/ck`` at MESA
+    ``26.4.1``, run directly with ``./ck`` against the overlay's prebuilt
+    instrumented binaries). Nothing in the overlay is written other than what
+    the overlay safety check watches.
     """
     mod = reference[len(MODULE_HEX_PREFIX) :].split("/", 1)[0]
-    if not (overlay / mod / "test" / "rn").is_file():
-        raise SystemExit(f"{reference}: no {mod}/test/rn in the overlay")
+    has_rn = (overlay / mod / "test" / "rn").is_file()
+    has_ck = (overlay / mod / "test" / "ck").is_file()
+    if not has_rn and not has_ck:
+        raise SystemExit(
+            f"{reference}: no {mod}/test/rn or {mod}/test/ck in the overlay"
+        )
     tree = private_tree(overlay, work / f"{mod}_module_test" / "mesa", skip=mod)
     (tree / mod).mkdir()
     for ent in (overlay / mod).iterdir():
@@ -421,8 +428,13 @@ def run_module_test(
     env.pop("MESA_DIR", None)
     before = overlay_cache_files(overlay)
     before_build = overlay_build_files(overlay)
-    subprocess.run(["make", "-C", str(tdir / "make")], env=env, check=True)
-    subprocess.run(["bash", "./rn"], cwd=tdir, env=env, check=True)
+    if has_rn:
+        subprocess.run(["make", "-C", str(tdir / "make")], env=env, check=True)
+        subprocess.run(["bash", "./rn"], cwd=tdir, env=env, check=True)
+    else:
+        # `adipls/test/ck` at MESA 26.4.1 runs prebuilt binaries in
+        # `../adipack.c/bin` and checks `obs.txt` against `obs.test.txt`.
+        subprocess.run(["bash", "./ck"], cwd=tdir, env=env, check=True)
     check_unchanged(overlay, before, before_build, mod)
     check_links(tree.parent, overlay)
     return {

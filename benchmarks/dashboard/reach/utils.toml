@@ -22,6 +22,12 @@ case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64
 taken_unit = "body_statements"
 
 [[source]]
+reference = "benchmarks/fortran_mesa/utils_append_oracles/mesa_26_4_1_utils_append_oracles.tsv"
+reference_sha256 = "d95e0e9cd61a08dbba7bca6095a9d1bdceb07dfd53aa2a6c73b1226bd7efebf0"
+rows = 10
+rows_differing_under_coverage = []
+
+[[source]]
 reference = "benchmarks/fortran_mesa/utils_dict_oracles/mesa_26_4_1_utils_dict_oracles.tsv"
 reference_sha256 = "27e979cb16fe7297d3976646940d263ec8e6945aa83087721296336fc3f8cc4b"
 rows = 253
@@ -535,6 +541,30 @@ case_taken_count = 0
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/utils_r2_oracles/mesa_26_4_1_utils_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "utils/public/utils_lib.f90::append_data"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/utils_append_oracles/mesa_26_4_1_utils_append_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "utils/public/utils_lib.f90::append_data_filter_badnums"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/utils_append_oracles/mesa_26_4_1_utils_append_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "utils/public/utils_lib.f90::append_line"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/utils_append_oracles/mesa_26_4_1_utils_append_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
