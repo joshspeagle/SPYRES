@@ -13,7 +13,8 @@ use spyres_star::pulse::write::fortran_1pe;
 use spyres_star::state::model::StarModel;
 
 use crate::eval::mode_scan::{
-    apply_surface_corr, eval_alt_surface_corr, eval_radial_chi2, DegreeScanner,
+    apply_surface_corr, eval_alt_surface_corr, eval_radial_chi2, AltDirection,
+    DegreeScanner,
 };
 use crate::eval::ratios_chi2::{
     eval_astero_chi2, eval_frequency_ratios_with_trimming,
@@ -126,6 +127,33 @@ pub struct AsteroSampleResult {
     /// Whether `get_freq_corr` ran during this evaluation and set `surf_coef1/2`
     /// (`extras_support.f90:377,558`).
     pub freq_corr_applied: bool,
+}
+
+impl AsteroSampleResult {
+    /// Returns the surface-corrected `alt_up` frequencies, failing loudly
+    /// under `correction_scheme = "cubic"` when `#1579` left the array empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns `StarError::InvalidInput` citing `#1579` when `scheme` is
+    /// `"cubic"` and `model_freqs_corr_alt_up` was never populated because
+    /// upstream `get_cubic_freq_corr_alt_up` writes `model_freq_corr` instead
+    /// of `model_freq_corr_alt_up` (`astero/private/astero_support.f90:915-919`).
+    pub fn alt_up_freqs_corr(
+        &self,
+        scheme: &str,
+    ) -> Result<&[Vec<f64>; 4], StarError> {
+        if scheme.trim().eq_ignore_ascii_case("cubic")
+            && self.model_freqs_corr_alt_up.iter().all(Vec::is_empty)
+        {
+            return Err(StarError::InvalidInput(String::from(
+                "cubic model_freq_corr_alt_up is left uninitialized because \
+                 get_cubic_freq_corr_alt_up writes model_freq_corr instead \
+                 (astero/private/astero_support.f90:915-919; #1579)",
+            )));
+        }
+        Ok(&self.model_freqs_corr_alt_up)
+    }
 }
 
 /// Spectroscopic terms of $\chi^2$ in `constraint_name` index order, with the
@@ -561,9 +589,13 @@ pub fn eval_model_astero_sample_with_output_root(
                     sc_all.corrected[offset..offset + n].to_vec();
                 offset += n;
             }
+            let mut cubic_a3 = 0.0_f64;
+            let is_cubic =
+                ctrl.correction_scheme.trim().eq_ignore_ascii_case("cubic");
             if ctrl.save_next_best_at_higher_frequency {
-                model_freqs_corr_alt_up = eval_alt_surface_corr(
+                eval_alt_surface_corr(
                     ctrl,
+                    AltDirection::Up,
                     &model_freqs,
                     &model_inertias,
                     &model_freqs_alt_up,
@@ -574,11 +606,15 @@ pub fn eval_model_astero_sample_with_output_root(
                     nu_max_uhz,
                     a_div_r,
                     false,
+                    &mut model_freqs_corr,
+                    &mut model_freqs_corr_alt_up,
+                    &mut cubic_a3,
                 )?;
             }
             if ctrl.save_next_best_at_lower_frequency {
-                model_freqs_corr_alt_down = eval_alt_surface_corr(
+                eval_alt_surface_corr(
                     ctrl,
+                    AltDirection::Down,
                     &model_freqs,
                     &model_inertias,
                     &model_freqs_alt_down,
@@ -589,12 +625,49 @@ pub fn eval_model_astero_sample_with_output_root(
                     nu_max_uhz,
                     a_div_r,
                     false,
+                    &mut model_freqs_corr,
+                    &mut model_freqs_corr_alt_down,
+                    &mut cubic_a3,
                 )?;
+            }
+            if is_cubic && ctrl.save_next_best_at_higher_frequency {
+                // Mirror `get_freq_corr` re-calling `get_cubic_freq_corr`
+                // (`astero/private/astero_support.f90:1299`) after `alt_up`
+                // overwrote `model_freq_corr` (`#1579`).
+                let sc_restore = apply_surface_corr(
+                    ctrl,
+                    &model_freqs[0],
+                    &model_inertias[0],
+                    &all_obs,
+                    &all_sig,
+                    &all_mod,
+                    &all_in,
+                    surf_dnu_obs,
+                    surf_numax_obs,
+                    nu_max_uhz,
+                    model_nu_max_sun,
+                    &mut delta_nu_uhz,
+                )?;
+                (a_div_r, correction_r) =
+                    (sc_restore.a_div_r, sc_restore.correction_r);
+                (surf_coef1, surf_coef2) =
+                    (sc_restore.surf_coef1, sc_restore.surf_coef2);
+                let mut offset = 0usize;
+                for l in 0..4 {
+                    let n = model_freqs[l].len();
+                    model_freqs_corr[l] =
+                        sc_restore.corrected[offset..offset + n].to_vec();
+                    offset += n;
+                }
             }
         } else if !mode_match_failed {
+            let mut cubic_a3 = 0.0_f64;
+            let is_cubic =
+                ctrl.correction_scheme.trim().eq_ignore_ascii_case("cubic");
             if ctrl.save_next_best_at_higher_frequency {
-                model_freqs_corr_alt_up = eval_alt_surface_corr(
+                eval_alt_surface_corr(
                     ctrl,
+                    AltDirection::Up,
                     &model_freqs,
                     &model_inertias,
                     &model_freqs_alt_up,
@@ -605,11 +678,15 @@ pub fn eval_model_astero_sample_with_output_root(
                     nu_max_uhz,
                     a_div_r,
                     true,
+                    &mut model_freqs_corr,
+                    &mut model_freqs_corr_alt_up,
+                    &mut cubic_a3,
                 )?;
             }
             if ctrl.save_next_best_at_lower_frequency {
-                model_freqs_corr_alt_down = eval_alt_surface_corr(
+                eval_alt_surface_corr(
                     ctrl,
+                    AltDirection::Down,
                     &model_freqs,
                     &model_inertias,
                     &model_freqs_alt_down,
@@ -620,7 +697,34 @@ pub fn eval_model_astero_sample_with_output_root(
                     nu_max_uhz,
                     a_div_r,
                     true,
+                    &mut model_freqs_corr,
+                    &mut model_freqs_corr_alt_down,
+                    &mut cubic_a3,
                 )?;
+            }
+            if is_cubic && ctrl.save_next_best_at_higher_frequency {
+                // Mirror `get_freq_corr` re-calling `get_cubic_freq_corr`
+                // (`astero/private/astero_support.f90:1299`) after `alt_up`
+                // overwrote `model_freq_corr` (`#1579`).
+                let sc_restore = apply_surface_corr(
+                    ctrl,
+                    &model_freqs[0],
+                    &model_inertias[0],
+                    &ctrl.freq_target[0],
+                    &ctrl.freq_sigma[0],
+                    &model_freqs[0],
+                    &model_inertias[0],
+                    surf_dnu_obs,
+                    surf_numax_obs,
+                    nu_max_uhz,
+                    model_nu_max_sun,
+                    &mut delta_nu_uhz,
+                )?;
+                (a_div_r, correction_r) =
+                    (sc_restore.a_div_r, sc_restore.correction_r);
+                (surf_coef1, surf_coef2) =
+                    (sc_restore.surf_coef1, sc_restore.surf_coef2);
+                model_freqs_corr[0] = sc_restore.corrected;
             }
         }
     }
