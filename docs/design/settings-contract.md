@@ -30,7 +30,7 @@ Severity levels have three distinct tiers so user mistakes never drown in expect
 
 - **`error`** (never silent; blocks execution even without `--strict-config`): parse/type errors, unknown keys under strict resolution, cyclic `read_extra_*_inlist` includes beyond depth limit, missing `override_control` reason, or direct unrecorded mutation in tests/harnesses.
 - **`warn`** (printed and recorded; becomes fatal under `--strict-config` unless acknowledged by ID): Classes 1 to 4 and user/adapter Class 5 (`star_job` / `extras`) writes.
-- **`note`** (printed and recorded separately from user warnings; does **not** trigger `--strict-config` by default unless `--strict-internal-writes` is passed, or explicitly referenced by rule): MESA-internal `s% <ctrl> =` mutations (`CFG-RTW-003`).
+- **`note`** (printed and recorded separately from user warnings; does **not** trigger `--strict-config` by default unless `--strict-notes` is passed, or explicitly referenced by rule): MESA-internal `s% <ctrl> =` mutations (`CFG-RTW-003`).
 
 ### Class 1: Overwrite (`CFG-OVR-*`)
 
@@ -40,8 +40,10 @@ Reproduces MESA `26.4.1` gfortran namelist precedence (`-std=f2008` leading-elem
 |---|---|---|---|
 | `CFG-OVR-001` | Repeated scalar or same-element assignment in the same namelist block | `(file_a, line_1)` -> `(file_a, line_2)` | Last assignment in file order wins (exact gfortran behavior) |
 | `CFG-OVR-002` | Nested `read_extra_*_inlist` include overrides parent or sibling file | `(parent_file, line_p)` <-> `(extra_file, line_e)` + full `include_chain` | Reproduces MESA's exact before/after include traversal (`read_extra_*` cleared after read) |
-| `CFG-OVR-003` | Overlapping array slice or element override (`a(:) = x` followed by `a(1) = y`, or `.defaults` override replaced by inlist) | Slice/element spans `(subscript_span_1)` vs `(subscript_span_2)` | Trailing assignment wins per index; reports only overridden indices |
+| `CFG-OVR-003` | Overlapping array slice or element override within user inputs (`a(:) = x` followed by `a(1) = y`) | Slice/element spans `(subscript_span_1)` vs `(subscript_span_2)` | Trailing assignment wins per index; reports only overridden indices |
 | `CFG-OVR-004` | Multi-source config or CLI/Python kwargs overriding converted base TOML | Base config item `(file, line)` -> programmatic/CLI override `(caller_site, arg)` | Programmatic override wins; distinguishes explicit API override vs silent file clash |
+
+*(Note: Replacing a value that came only from a MESA `.defaults` file never emits `CFG-OVR-003`, whatever the default value; `#1816`.)*
 
 ### Class 2: Inert or Ignored (`CFG-INERT-*`)
 
@@ -220,7 +222,10 @@ Written at run initialization (pre-step header + warnings) and finalized on run 
   "config_digest_sha256": "<sha256-of-canonical-resolved-settings-and-stage>",
   "policy": {
     "mode": "warn",
-    "acknowledged_ids": ["CFG-OVR-002:controls.mesh_delta_coeff"]
+    "strict_config": false,
+    "strict_notes": false,
+    "acknowledged_ids": ["CFG-OVR-002:controls.mesh_delta_coeff"],
+    "config_path": "spyres.toml"
   },
   "inputs": [
     {
@@ -229,6 +234,22 @@ Written at run initialization (pre-step header + warnings) and finalized on run 
       "path": "inlist_project",
       "sha256": "<sha256>",
       "includes": ["inlist_common", "inlist_pgstar"]
+    }
+  ],
+  "triggered_warnings": [
+    {
+      "id": "CFG-INCON-001:controls.initial_z+kap.Zbase",
+      "rule": "CFG-INCON-001",
+      "class": "inconsistent",
+      "severity": "warn",
+      "stage": "stage_1",
+      "message": "controls.initial_z (0.02) differs from kap.Zbase (0.014) without use_Zbase_for_Type1",
+      "sources": [
+        {"file": "inlist_project", "line": 42, "namelist": "controls", "value": 0.02, "mesa_ref": "star/private/init.f90:892"},
+        {"file": "inlist_project", "line": 71, "namelist": "kap", "value": 0.014, "mesa_ref": "star/private/micro.f90:710"}
+      ],
+      "effective_value": {"controls.initial_z": 0.02, "kap.Zbase": 0.014},
+      "acknowledged": false
     }
   ],
   "warnings_emitted": [
@@ -253,10 +274,11 @@ Written at run initialization (pre-step header + warnings) and finalized on run 
       "rule": "CFG-OVR-002",
       "class": "overwrite",
       "severity": "warn",
-      "acknowledged_by": "config.policy.acknowledge"
+      "acknowledged_by": "CFG-OVR-002:controls.mesh_delta_coeff"
     }
   ],
   "stale_acknowledgements": [],
+  "errors": [],
   "runtime_overrides": [
     {
       "id": "CFG-RTW-002:controls.varcontrol_target",
