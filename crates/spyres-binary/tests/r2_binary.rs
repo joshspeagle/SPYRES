@@ -40,7 +40,7 @@ use spyres_binary::inlist::namelist_io::{
     binary_get_control_namelist, binary_get_star_job_namelist,
     binary_set_control_namelist, binary_set_star_job_namelist,
     do_write_binary_job, get_binary_control, get_binary_job,
-    write_binary_controls,
+    set_binary_control, set_binary_job, write_binary_controls,
 };
 use spyres_binary::other::accreted_material_j::null_other_accreted_material_j;
 use spyres_binary::other::adjust_mdots::null_other_adjust_mdots;
@@ -2482,9 +2482,13 @@ fn verify_io_photos_def_support_other(
         "&binary_job\n   evolve_both_stars = .false.\n   change_m1 = .true.\n   new_m1 = 2.5d0\n/\n&binary_controls\n   m1 = 2.5d0\n   m2 = 1.4d0\n   initial_period_in_days = 1.25d0\n   mdot_scheme = \"Kolb\"\n/\n",
     )
     .expect("write inlist");
-    let parsed =
+    let mut parsed =
         BinaryInlistControls::from_inlist_file(&scratch, "inlist_test")
             .expect("parse inlist");
+    set_binary_control(&mut parsed, "jdot_multiplier", "2.0d0 ")
+        .expect("set_binary_control");
+    set_binary_job(&mut parsed, "new_eccentricity", "0.25d0 ")
+        .expect("set_binary_job");
     let mut b_io = build_binary_fixture(
         parsed.evolve_both_stars,
         2,
@@ -2501,8 +2505,6 @@ fn verify_io_photos_def_support_other(
     );
     binary_set_control_namelist(&mut b_io, "initial_eccentricity", "0.15d0 ")
         .expect("set_control_namelist");
-    binary_set_control_namelist(&mut b_io, "jdot_multiplier", "2.0d0 ")
-        .expect("set_binary_control");
     let _ = binary_get_control_namelist(&b_io, "m1").expect("get m1");
     let _ = get_binary_control(&b_io.controls, "jdot_multiplier")
         .expect("get jmult");
@@ -2518,8 +2520,6 @@ fn verify_io_photos_def_support_other(
 
     binary_set_star_job_namelist(&mut b_io, "new_m2", "1.8d0 ")
         .expect("set_star_job_namelist");
-    binary_set_star_job_namelist(&mut b_io, "new_eccentricity", "0.25d0 ")
-        .expect("set_binary_job");
     let _ = binary_get_star_job_namelist(&b_io, "new_m2").expect("get new_m2");
     let _ = get_binary_job(&b_io.controls, "new_eccentricity")
         .expect("get new_ecc");
