@@ -105,7 +105,6 @@ nav:
       - Interacting Binaries: concepts/binaries.md
       - Asteroseismology: concepts/asteroseismology.md
   - Guides:
-      - Settings & Conflict Contract: design/settings-contract.md
       - Overview: guides/index.md
       - Inlists, Models & Data Caches: guides/inlists-and-models.md
       - Custom Physics Hooks: guides/custom-physics-hooks.md
@@ -142,6 +141,10 @@ nav:
       - Notation & Units: reference/notation.md
       - Bibliography: reference/bibliography.md
       - Citing SPYRES: reference/citing.md
+      - Writing the Docs: writing.md
+      - Design & Brand: design/brand.md
+      - Settings Contract (v0.2.0): design/settings-contract.md
+      - Config Schema v1 (v0.2.0): design/config-schema-v1.md
   - Verification:
       - Live Progress Dashboard: benchmarks/progress-dashboard.md
       - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md
@@ -154,7 +157,3 @@ nav:
       - PGSTAR & PGBINARY Coverage: benchmarks/pgstar-coverage.md
       - Tolerance & Discrepancy Ledger: benchmarks/tolerance-and-discrepancy-ledger.md
       - Internal Testing & Benchmark API: reference/api/internal-testing-bench.md
-      - Project Standards:
-          - Writing the Docs: writing.md
-          - Design & Brand: design/brand.md
-          - Config Schema v1 (v0.2.0): design/config-schema-v1.md
