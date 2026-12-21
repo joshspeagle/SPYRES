@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_schema::provenance::FrozenControls;
 use spyres_star::{
     center_avg_x_by_name, eval_total_energy_integrals,
     init_model_from_zams_seed, init_or_update_model_from_bundle,
@@ -440,7 +441,7 @@ impl BinarySystem {
             env_old_by_star: [0.0; 2],
             xtra_old: crate::system::photo_mesa_build::BinaryXtra::default(),
             implicit_function_lo_hi: [None; 2],
-            controls,
+            controls: FrozenControls::freeze_default(controls, "stage_1"),
             point_mass_i,
             donor_i,
             ignore_rlof_flag: false,
@@ -834,7 +835,7 @@ impl BinarySystem {
             env_by_star: [o[26], o[28]],
             env_old_by_star: [o[27], o[29]],
             implicit_function_lo_hi: [None; 2],
-            controls,
+            controls: FrozenControls::freeze_default(controls, "stage_1"),
             point_mass_i: pm_i,
             donor_i: d_i,
             ignore_rlof_flag: p.ignore_rlof_flag[0],

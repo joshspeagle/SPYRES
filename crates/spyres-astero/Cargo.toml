@@ -12,7 +12,7 @@ spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-const = { path = "../spyres-const" }
 spyres-math = { path = "../spyres-math" }
 spyres-num = { path = "../spyres-num" }
-spyres-schema = { path = "../spyres-schema" }
+spyres-schema = { path = "../spyres-schema", features = ["serde"] }
 spyres-adipls = { path = "../spyres-adipls" }
 spyres-gyre = { path = "../spyres-gyre" }
 spyres-star = { path = "../spyres-star" }

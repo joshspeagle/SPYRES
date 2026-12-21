@@ -24,6 +24,9 @@ use spyres_adipls::{
     SrdistState, StoreAmdlOutput, COMGRP_NNMAX, IAA_ARG, IVARMD,
 };
 use spyres_const::{RSUN, STANDARD_CGRAV};
+use spyres_schema::provenance::{
+    ControlWriteLog, ProvenanceValue, SourceLocation, WriteKind, WriteRecord,
+};
 use spyres_star::cached_photosphere_info;
 use spyres_star::controls::StarError;
 use spyres_star::pulse::pulse::{
@@ -155,9 +158,16 @@ pub struct AsteroAdipls {
     trace_time_in_oscillation_code: bool,
     last_oscillation_elapsed_sec: Option<f64>,
     total_time_in_oscillation_code: f64,
+    write_log: ControlWriteLog,
 }
 
 impl AsteroAdipls {
+    /// Returns the append-only runtime write log for copied control fields.
+    #[must_use]
+    pub const fn write_log(&self) -> &ControlWriteLog {
+        &self.write_log
+    }
+
     /// Start a new astero run in `case_dir` (upstream `run_adipls` with
     /// `first_time = .true.` at the start of a process): the next
     /// [`Self::init`] starts from a fresh solver, and every later `init` for
@@ -240,6 +250,7 @@ impl AsteroAdipls {
             trace_time_in_oscillation_code: ctrl.trace_time_in_oscillation_code,
             last_oscillation_elapsed_sec: None,
             total_time_in_oscillation_code: 0.0,
+            write_log: ControlWriteLog::new("stage_1"),
         })
     }
 
@@ -789,9 +800,70 @@ impl AsteroAdipls {
         nsel: i32,
         dels: f64,
     ) -> Result<Vec<OscResult>, StarError> {
-        self.el_to_save = l;
-        self.order_to_save = order_to_save_in;
-        self.save_mode_filename = String::from(save_mode_filename_in);
+        let mn = i64::try_from(model.model_number).ok();
+        if self.el_to_save != l {
+            let old = ProvenanceValue::Int(i64::from(self.el_to_save));
+            self.el_to_save = l;
+            self.write_log.record_write(WriteRecord {
+                kind: WriteKind::MesaInternalWrite,
+                namelist: "astero_search_controls",
+                key: "el_to_save",
+                subscript: None,
+                old_value: Some(old),
+                value: ProvenanceValue::Int(i64::from(l)),
+                model_number: mn,
+                source: SourceLocation::new(
+                    "astero/private/adipls_support.f90:97",
+                    None,
+                    "astero_search_controls",
+                ),
+                reason: None,
+                actor: None,
+                site_id: Some("adipls_support:el_to_save:l97"),
+            });
+        }
+        if self.order_to_save != order_to_save_in {
+            let old = ProvenanceValue::Int(i64::from(self.order_to_save));
+            self.order_to_save = order_to_save_in;
+            self.write_log.record_write(WriteRecord {
+                kind: WriteKind::MesaInternalWrite,
+                namelist: "astero_search_controls",
+                key: "order_to_save",
+                subscript: None,
+                old_value: Some(old),
+                value: ProvenanceValue::Int(i64::from(order_to_save_in)),
+                model_number: mn,
+                source: SourceLocation::new(
+                    "astero/private/adipls_support.f90:98",
+                    None,
+                    "astero_search_controls",
+                ),
+                reason: None,
+                actor: None,
+                site_id: Some("adipls_support:order_to_save:l98"),
+            });
+        }
+        if self.save_mode_filename != save_mode_filename_in {
+            let old = ProvenanceValue::String(self.save_mode_filename.clone());
+            self.save_mode_filename = String::from(save_mode_filename_in);
+            self.write_log.record_write(WriteRecord {
+                kind: WriteKind::MesaInternalWrite,
+                namelist: "astero_search_controls",
+                key: "save_mode_filename",
+                subscript: None,
+                old_value: Some(old),
+                value: ProvenanceValue::String(self.save_mode_filename.clone()),
+                model_number: mn,
+                source: SourceLocation::new(
+                    "astero/private/adipls_support.f90:99",
+                    None,
+                    "astero_search_controls",
+                ),
+                reason: None,
+                actor: None,
+                site_id: Some("adipls_support:save_mode_filename:l99"),
+            });
+        }
         let sig_fac = sig_fac_adipls_support(r_cm, g_cgs, m_g);
         self.run_adipls_one_el_with_caller_flags(
             model,
@@ -1490,6 +1562,73 @@ mod.osc.cst.int.out
                 && err.to_string().contains("#1921"),
             "{err}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn do_adipls_get_one_el_info_records_control_write_log_entries() {
+        let dir = test_temp_dir("write_log");
+        std::fs::write(
+            dir.join("adipls.c.pruned.in"),
+            MINIMAL_ADIPLS_PRUNED_IN,
+        )
+        .expect("write pruned.in");
+        let ctrl = AsteroSearchControls {
+            oscillation_code: String::from("adipls"),
+            ..AsteroSearchControls::default()
+        };
+        let mut adipls = AsteroAdipls::init(&dir, &ctrl).expect("init");
+        let model = StarModel::new(
+            2,
+            Vec::new(),
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        adipls.stored_model = Some(StoreAmdlOutput {
+            nn: 2,
+            iturpr: 0,
+            data: [0.0; 8],
+            x: vec![0.0, 1.0],
+            aa: AmdlAa::new_unset(2),
+        });
+        adipls.set_other_adipls_mode_info(true, None);
+        let _ = adipls.do_adipls_get_one_el_info_full(
+            &model,
+            2,
+            100.0,
+            200.0,
+            10,
+            6.957e10,
+            2.74e4,
+            1.988e33,
+            135.0,
+            false,
+            false,
+            false,
+            false,
+            true,
+            7,
+            "mode_l2_n7.eig",
+            0,
+            0.0,
+        );
+        let events = adipls.write_log().events();
+        assert_eq!(events.len(), 3);
+        assert_eq!(
+            events[0].site_id.as_deref(),
+            Some("adipls_support:el_to_save:l97")
+        );
+        assert_eq!(
+            events[1].site_id.as_deref(),
+            Some("adipls_support:order_to_save:l98")
+        );
+        assert_eq!(
+            events[2].site_id.as_deref(),
+            Some("adipls_support:save_mode_filename:l99")
+        );
+        assert_eq!(adipls.el_to_save, 2);
+        assert_eq!(adipls.order_to_save, 7);
+        assert_eq!(adipls.save_mode_filename, "mode_l2_n7.eig");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

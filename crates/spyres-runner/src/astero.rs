@@ -7,11 +7,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use spyres_astero::inlist::overrides::{
+    override_astero_control, FrozenAsteroControls,
+};
 use spyres_astero::inlist::parser::parse_astero_search_controls_with_options;
 use spyres_astero::search::driver::{
     run_star_astero_with_case_hooks, validate_astero_case_controls,
     AsteroCaseHooks, AsteroSearchReport,
 };
+use spyres_schema::provenance::ProvenanceValue;
 use spyres_star::controls::StarError;
 use spyres_star::init::rn_parser::{parse_rn_stages, RnStage};
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
@@ -338,10 +342,22 @@ pub(crate) fn run_astero_search_case(
     let case_dir = staging.staged_dir.as_path();
     let _rates_run =
         spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
-    let mut ctrl =
+    let ctrl =
         parse_astero_search_controls_with_options(case_dir, inlist_opts)?;
-    if ctrl.mesa_dir.is_none() {
-        ctrl.mesa_dir = resolve_mesa_dir_env();
+    let mut frozen_ctrl = FrozenAsteroControls::freeze_default(ctrl, "stage_1");
+    if frozen_ctrl.mesa_dir.is_none() {
+        if let Some(mesa_dir) = resolve_mesa_dir_env() {
+            override_astero_control(
+                &mut frozen_ctrl,
+                "astero_search_controls",
+                "mesa_dir",
+                None,
+                &ProvenanceValue::String(mesa_dir.to_string_lossy().into_owned()),
+                "runner:mesa_dir_env",
+                "MESA_DIR environment fallback",
+            )
+            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        }
     }
 
     let pre_snapshot = if logs_opts.output_root.is_some() {
@@ -354,7 +370,7 @@ pub(crate) fn run_astero_search_case(
         case_dir,
         "inlist",
         max_steps_per_stage,
-        &ctrl,
+        &frozen_ctrl,
         logs_opts,
         inlist_opts,
         set_param,

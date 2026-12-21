@@ -224,11 +224,11 @@ fn test_fj_hard_retry_applies_j_reduction_after_dt_floor_check() {
 
     // `cur_dt = 500`, `retry_factor = 0.5 -> 250 > dt_floor = 100`, then
     // `dt_reduction_factor_for_j = 0.2` reduces trial 2 to `50 * SECYER`.
-    sys.controls.fj = 1.0e-3;
-    sys.controls.fj_hard = 1.0e-12;
+    sys.override_control("binary_controls", "fj", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-3), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "fj_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-12), "test:binary_evolve", "test setup").unwrap();
     sys.donor.controls.min_timestep_limit = 100.0 * SECYER;
     sys.donor.controls.ts_stop.timestep_factor_for_retries = 0.5;
-    sys.controls.dt_reduction_factor_for_j = 0.2;
+    sys.override_control("binary_controls", "dt_reduction_factor_for_j", None, &spyres_schema::provenance::ProvenanceValue::float(0.2), "test:binary_evolve", "test setup").unwrap();
 
     let mut sys_fail = sys.clone();
     let mut probe = JRetryProbe {
@@ -316,7 +316,7 @@ fn test_implicit_first_try_runs_unclamped_mtransfer_rate_before_clamp() {
     let raw_rate = -1.0e-3 * MSUN / SECYER;
     let cap_msun_yr = 1.0e-5;
     let cap_rate = -cap_msun_yr * MSUN / SECYER;
-    sys.controls.max_implicit_abs_mdot = cap_msun_yr;
+    sys.override_control("binary_controls", "max_implicit_abs_mdot", None, &spyres_schema::provenance::ProvenanceValue::float(cap_msun_yr), "test:binary_evolve", "test setup").unwrap();
     sys.mtransfer_rate = raw_rate;
 
     let mut probe = MdotProbe {
@@ -542,7 +542,7 @@ fn star2_donor_wind_skip_counts(
     let mut sys = two_star_binary(1.2, 1.0, 5.0, 5);
     sys.rl_relative_gap = [-0.5, -0.2];
     assert!(sys.check_donor_switch(false).expect("donor switch"));
-    sys.controls.keep_donor_fixed = true;
+    sys.override_control("binary_controls", "keep_donor_fixed", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
     assert_eq!(sys.donor_i, 2);
     let mut probe = FlagProbe {
         donor_flag,
@@ -594,9 +594,9 @@ fn test_wind_accreting_donor_swaps_part2_order_and_transfers_xa_removed() {
     }
 
     let mut sys = two_star_binary(1.0, 2.0, 3.0, 0);
-    sys.controls.do_wind_mass_transfer_2 = true;
-    sys.controls.wind_bh_alpha_2 = 10.0;
-    sys.controls.max_wind_transfer_fraction_2 = 0.9;
+    sys.override_control("binary_controls", "do_wind_mass_transfer_2", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "wind_bh_alpha_2", None, &spyres_schema::provenance::ProvenanceValue::float(10.0), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_wind_transfer_fraction_2", None, &spyres_schema::provenance::ProvenanceValue::float(0.9), "test:binary_evolve", "test setup").unwrap();
 
     // Enrich star 2 surface c12 so `s2.aux.xa_removed` is distinct from star 1.
     let c12_idx = sys
@@ -650,10 +650,10 @@ fn test_adjust_mdots_unclamped_fixed_xfer_and_unconditional_do_j_accretion() {
     }
 
     let mut sys = two_star_binary(1.5, 1.2, 5.0, 0);
-    sys.controls.mass_transfer_alpha = 0.6;
-    sys.controls.mass_transfer_beta = 0.5;
-    sys.controls.mass_transfer_delta = 0.1;
-    sys.controls.do_j_accretion = true;
+    sys.override_control("binary_controls", "mass_transfer_alpha", None, &spyres_schema::provenance::ProvenanceValue::float(0.6), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "mass_transfer_beta", None, &spyres_schema::provenance::ProvenanceValue::float(0.5), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "mass_transfer_delta", None, &spyres_schema::provenance::ProvenanceValue::float(0.1), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "do_j_accretion", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
     let mtr = -1.0e-7 * MSUN / SECYER;
 
     let acc = match sys.companion {
@@ -820,7 +820,7 @@ fn test_850_donor_started_implicit_wind_and_star_check_redo_skip_accretor() {
     let mut sys = two_star_binary(1.2, 1.0, 5.0, 20);
     sys.rl_relative_gap = [-0.5, -0.2];
     assert!(sys.check_donor_switch(false).expect("donor switch"));
-    sys.controls.keep_donor_fixed = true;
+    sys.override_control("binary_controls", "keep_donor_fixed", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
     assert_eq!(sys.donor_i, 2);
 
     // Force `was_in_implicit_wind_limit = true` during donor part1 on try 1
@@ -877,8 +877,8 @@ fn test_1048_off_cadence_star_limit_redo_latches_logs_to_disk() {
         s2.controls.use_other_wind = false;
         s2.controls.output.log_directory = String::from("LOGS2");
     }
-    sys.controls.history_interval = 10;
-    sys.controls.append_to_star_history = false;
+    sys.override_control("binary_job", "history_interval", None, &spyres_schema::provenance::ProvenanceValue::Int(10), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_job", "append_to_star_history", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:binary_evolve", "test setup").unwrap();
     sys.donor.model_number = 10;
     sys.donor.doing_first_model_of_run = false;
     sys.donor.controls.output.history_interval = 10;

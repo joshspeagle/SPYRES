@@ -5,6 +5,9 @@
 use std::collections::BTreeMap;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_schema::provenance::{
+    ProvenanceValue, SourceLocation, WriteKind, WriteRecord,
+};
 use spyres_star::{StarError, StarModel};
 
 use crate::physics::edd_wind::bh_initial_equatorial_mass;
@@ -386,7 +389,7 @@ impl BinarySystem {
         &mut self,
         restart: bool,
     ) -> Result<(), StarError> {
-        let c = self.controls.clone();
+        let c = self.controls.get().clone();
         let mut changed = false;
         if (c.change_ignore_rlof_flag
             || (c.change_initial_ignore_rlof_flag && !restart))
@@ -501,7 +504,46 @@ impl BinarySystem {
         // `binary/private/binary_evolve.f90:142-150`: once `point_mass_i /= 0`
         // is active, clamp `initial_bh_spin` in place to `[0, 1]` before
         // computing `eq_initial_bh_mass`.
-        self.controls.clamp_initial_bh_spin();
+        let old_spin = self.controls.initial_bh_spin;
+        if let Some((site_id, mesa_ref, clamped)) = if old_spin < 0.0 {
+            Some((
+                "binary_evolve:initial_bh_spin:l145",
+                "binary/private/binary_evolve.f90:145",
+                0.0,
+            ))
+        } else if old_spin > 1.0 {
+            Some((
+                "binary_evolve:initial_bh_spin:l148",
+                "binary/private/binary_evolve.f90:148",
+                1.0,
+            ))
+        } else {
+            None
+        } {
+            let mn = i64::try_from(self.model_number).ok();
+            self.controls.apply_internal_write(
+                WriteRecord {
+                    kind: WriteKind::MesaInternalWrite,
+                    namelist: "binary_controls",
+                    key: "initial_bh_spin",
+                    subscript: None,
+                    old_value: Some(ProvenanceValue::float(old_spin)),
+                    value: ProvenanceValue::float(clamped),
+                    model_number: mn,
+                    source: SourceLocation::new(
+                        mesa_ref,
+                        None,
+                        "binary_controls",
+                    ),
+                    reason: None,
+                    actor: None,
+                    site_id: Some(site_id),
+                },
+                |ctrl| {
+                    let _ = ctrl.clamp_initial_bh_spin();
+                },
+            );
+        }
         let pm_mass = self.star_masses_g()[new_point_mass_i - 1];
         let m_bh_eq =
             bh_initial_equatorial_mass(pm_mass, self.controls.initial_bh_spin);

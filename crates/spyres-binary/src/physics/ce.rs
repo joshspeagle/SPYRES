@@ -221,7 +221,14 @@ pub fn ce_init(
 
     // `binary/private/binary_ce.f90:79`: `b% keep_donor_fixed` is the
     // `&binary_controls` value the donor switch reads.
-    sys.controls.keep_donor_fixed = true;
+    sys.sync_internal_binary_control_bool(
+        "binary_ce:keep_donor_fixed:l79",
+        "binary/private/binary_ce.f90:79",
+        "keep_donor_fixed",
+        true,
+        |c| c.keep_donor_fixed,
+        |c, v| c.keep_donor_fixed = v,
+    );
     ce.keep_donor_fixed = true;
     ce.ce_init = true;
 
@@ -557,7 +564,14 @@ pub fn ce_binary_finish_step(
                     i64::try_from(acc.model_number).unwrap_or(i64::MAX);
             }
         }
-        sys.controls.keep_donor_fixed = false;
+        sys.sync_internal_binary_control_bool(
+            "binary_ce:keep_donor_fixed:l364",
+            "binary/private/binary_ce.f90:364",
+            "keep_donor_fixed",
+            false,
+            |c| c.keep_donor_fixed,
+            |c, v| c.keep_donor_fixed = v,
+        );
         ce.keep_donor_fixed = false;
     }
 
@@ -641,7 +655,7 @@ impl BinarySystem {
         restart: bool,
         extras: &mut dyn BinaryExtras,
     ) -> Result<(), StarError> {
-        let ctrl = BinaryCeControls::from(&self.controls);
+        let ctrl = BinaryCeControls::from(self.controls.get());
         let mut ce = std::mem::take(&mut self.ce);
         let r = ce_init(self, &ctrl, &mut ce, restart, extras.ce_other_hooks());
         self.ce = ce;
@@ -656,7 +670,7 @@ impl BinarySystem {
         &mut self,
         extras: &mut dyn BinaryExtras,
     ) -> Result<f64, StarError> {
-        let ctrl = BinaryCeControls::from(&self.controls);
+        let ctrl = BinaryCeControls::from(self.controls.get());
         ce_rlo_mdot(self, &ctrl, extras.ce_other_hooks())
     }
 
@@ -668,7 +682,7 @@ impl BinarySystem {
         &mut self,
         extras: &mut dyn BinaryExtras,
     ) -> Result<BinaryExtrasAction, StarError> {
-        let ctrl = BinaryCeControls::from(&self.controls);
+        let ctrl = BinaryCeControls::from(self.controls.get());
         let mut ce = std::mem::take(&mut self.ce);
         let r = ce_binary_evolve_step(
             self,
@@ -688,7 +702,7 @@ impl BinarySystem {
         &mut self,
         extras: &mut dyn BinaryExtras,
     ) -> Result<BinaryExtrasAction, StarError> {
-        let ctrl = BinaryCeControls::from(&self.controls);
+        let ctrl = BinaryCeControls::from(self.controls.get());
         let mut ce = std::mem::take(&mut self.ce);
         let r = ce_binary_finish_step(
             self,

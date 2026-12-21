@@ -73,6 +73,10 @@ pub use inlist::controls::{
     AsteroParamSet, AsteroSearchControls, AsteroSearchParam, SpectroConstraint,
     MAX_CONSTRAINTS,
 };
+pub use inlist::overrides::{
+    apply_astero_extras_control_write, override_astero_control,
+    FrozenAsteroControls,
+};
 pub use inlist::inventory::{
     copy_cleaned_astero_case, supported_astero_control_inventory,
     validate_astero_sections_with_pgstar, AsteroControlInventory,

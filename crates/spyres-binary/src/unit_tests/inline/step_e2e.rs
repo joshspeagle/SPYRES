@@ -694,7 +694,15 @@ fn test_start_step_terminate_exits_evolve_loop_without_history_or_terminate_save
     s1.job.save_model_when_terminate = true;
     s1.job.save_model_filename = String::from("should_not_exist.mod");
     let mut bin = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
-    bin.controls.history_interval = 1;
+    bin.override_control(
+        "binary_job",
+        "history_interval",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Int(1),
+        "test:step_e2e",
+        "emit every history step",
+    )
+    .unwrap();
 
     let mut extras = StartStopExtras {
         finish_calls: 0,

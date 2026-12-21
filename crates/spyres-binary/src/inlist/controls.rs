@@ -717,18 +717,38 @@ impl BinaryInlistControls {
     /// Clamps `initial_bh_spin` to `[0, 1]` in place using MESA's two-branch
     /// test (`binary/private/binary_evolve.f90:144-150`) so `NaN` and `-0.0`
     /// pass through unchanged, printing the upstream notice when modified.
-    pub(crate) fn clamp_initial_bh_spin(&mut self) {
+    ///
+    /// Returns `(site_id, mesa_ref, old_value, new_value)` when clamped.
+    pub(crate) fn clamp_initial_bh_spin(
+        &mut self,
+    ) -> Option<(&'static str, &'static str, f64, f64)> {
         #[allow(clippy::manual_clamp)]
         if self.initial_bh_spin < 0.0 {
+            let old = self.initial_bh_spin;
             self.initial_bh_spin = 0.0;
             println!(
                 " initial_bh_spin is smaller than zero. It has been set to zero."
             );
+            Some((
+                "binary_evolve:initial_bh_spin:l145",
+                "binary/private/binary_evolve.f90:145",
+                old,
+                0.0,
+            ))
         } else if self.initial_bh_spin > 1.0 {
+            let old = self.initial_bh_spin;
             self.initial_bh_spin = 1.0;
             println!(
                 " initial_bh_spin is larger than one. It has been set to one."
             );
+            Some((
+                "binary_evolve:initial_bh_spin:l148",
+                "binary/private/binary_evolve.f90:148",
+                old,
+                1.0,
+            ))
+        } else {
+            None
         }
     }
 }

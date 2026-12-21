@@ -117,9 +117,11 @@ fn test_binary_history_model0_tsync_zero_and_nonrotating_p_rot_div_p_orb() {
     spyres_star::io::report::set_phot_info(&mut s2);
 
     let mut sys_two = BinarySystem::new_two_stars(s1.clone(), s2, 3.0, 0.25);
-    sys_two.controls.do_tidal_sync = true;
-    sys_two.controls.sync_type_1 = String::from("Hut_conv");
-    sys_two.controls.sync_type_2 = String::from("Hut_conv");
+    let pv_true = spyres_schema::provenance::ProvenanceValue::Bool(true);
+    let pv_hut = spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_conv"));
+    sys_two.override_control("binary_controls", "do_tidal_sync", None, &pv_true, "test:binary_evolve_hist_160", "enable tidal sync").unwrap();
+    sys_two.override_control("binary_controls", "sync_type_1", None, &pv_hut, "test:binary_evolve_hist_160", "set sync_type_1").unwrap();
+    sys_two.override_control("binary_controls", "sync_type_2", None, &pv_hut, "test:binary_evolve_hist_160", "set sync_type_2").unwrap();
 
     let specs = parse_binary_history_columns(
         "lg_t_sync_1\nlg_t_sync_2\nP_rot_div_P_orb_1\nP_rot_div_P_orb_2\n\
@@ -297,8 +299,24 @@ fn test_binary_history_star_column_order_and_append() {
         ..OutputControls::default()
     };
     let mut sys = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
-    sys.controls.history_interval = 5;
-    sys.controls.append_to_star_history = true;
+    sys.override_control(
+        "binary_job",
+        "history_interval",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Int(5),
+        "test:binary_evolve_hist_160",
+        "set history_interval",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_job",
+        "append_to_star_history",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:binary_evolve_hist_160",
+        "enable append_to_star_history",
+    )
+    .unwrap();
     sys.model_number = 1;
     sys.donor.model_number = 1;
     // First model: `need_to_update_history_now = doing_first_model_of_run`
@@ -434,8 +452,24 @@ fn test_system_binary_job_overrides_preserve_start_and_old() {
     sys.donor.generations = 2;
     let saved_mstar_start = sys.donor.mstar_start;
     sys.donor.aux.step_hist.teff_old = 12345.0;
-    sys.controls.change_m2 = true;
-    sys.controls.new_m2 = 1.8;
+    sys.override_control(
+        "binary_job",
+        "change_m2",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:binary_evolve_hist_160",
+        "trigger m2 override",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_job",
+        "new_m2",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::float(1.8),
+        "test:binary_evolve_hist_160",
+        "set new_m2",
+    )
+    .unwrap();
     sys.apply_binary_job_controls_after(false)
         .expect("apply_binary_job_controls_after");
     assert!(
@@ -474,8 +508,26 @@ fn test_system_binary_job_overrides_preserve_start_and_old() {
         }
         BinaryCompanion::PointMass { .. } => unreachable!("expected two stars"),
     };
-    sys_two.controls.change_initial_ignore_rlof_flag = true;
-    sys_two.controls.new_ignore_rlof_flag = true;
+    sys_two
+        .override_control(
+            "binary_job",
+            "change_initial_ignore_rlof_flag",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(true),
+            "test:binary_evolve_hist_160",
+            "override initial ignore_rlof_flag",
+        )
+        .unwrap();
+    sys_two
+        .override_control(
+            "binary_job",
+            "new_ignore_rlof_flag",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(true),
+            "test:binary_evolve_hist_160",
+            "set new_ignore_rlof_flag",
+        )
+        .unwrap();
     sys_two
         .apply_binary_job_controls_after(false)
         .expect("two-star ignore_rlof_flag override");
