@@ -965,6 +965,210 @@ def test_convert_runtime_generated_include_detected(
         convert.convert_case(cdir, mesa_dir=mesa, repo_root=REPO_ROOT)
 
 
+def test_convert_status_reports_markdown_json_and_zero_unclassified(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Markdown and JSON reports classify all items into the 5 statuses."""
+    mesa = _make_minimal_mesa_defaults(tmp_path / "mesa")
+    cdir = tmp_path / "rep_case"
+    _write(cdir / "history_columns.list", "model_number\n")
+    _write(
+        cdir / "inlist",
+        "&controls\n  initial_mass = 1.0d0\n  mesh_delta_coeff = 0.5d0\n"
+        "  mesh_delta_coeff = 0.8d0\n/\n"
+        "&pgstar\n  HR_win_flag = .true.\n/\n",
+    )
+    rep_json = tmp_path / "report.json"
+    rep_md = tmp_path / "report.md"
+    rc = cli.main(
+        [
+            "convert",
+            "resolve",
+            str(cdir),
+            "--mesa-dir",
+            str(mesa),
+            "--report-json",
+            str(rep_json),
+            "--report-md",
+            str(rep_md),
+            "--markdown",
+        ]
+    )
+    assert rc == 0
+    stdout_md = capsys.readouterr().out
+    assert rep_md.read_text(encoding="utf-8") == stdout_md
+    assert "## Status Summary" in stdout_md
+    for label in convert.REPORT_STATUS_LABELS.values():
+        assert f"| `{label}` |" in stdout_md
+    assert "## unclassified" not in stdout_md
+
+    payload = json.loads(rep_json.read_text(encoding="utf-8"))
+    assert payload["report_schema"] == convert.REPORT_SCHEMA_TAG
+    assert payload["unclassified_count"] == 0
+    assert set(payload["report_status_counts"]) == set(convert.REPORT_STATUSES)
+    assert sum(payload["report_status_counts"].values()) == len(
+        payload["items"]
+    )
+    assert payload["report_status_counts"]["na_headless"] >= 1
+    assert payload["report_status_counts"]["mapped_with_note"] >= 1
+    assert payload["report_status_counts"]["conflict"] >= 1
+    assert payload["report_status_counts"]["exact"] >= 1
+    assert convert.classify_conversion_item("bogus_category") == ""
+
+
+def test_convert_fails_closed_on_unimplemented_control_with_issue_citation(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Unimplemented controls fail closed and cite their tracking issue."""
+    mesa = _make_minimal_mesa_defaults(tmp_path / "mesa")
+    _write(
+        mesa / "binary/defaults/binary_controls.defaults",
+        "read_extra_binary_controls_inlist(1) = .false.\n"
+        "extra_binary_controls_inlist_name(1) = 'undefined'\n"
+        "m1 = 1.0d0\n"
+        "use_other_e2 = .false.\n",
+    )
+    cdir = tmp_path / "bin_unimpl"
+    _write(
+        cdir / "inlist",
+        "&binary_job\n  evolve_both_stars = .true.\n/\n"
+        "&binary_controls\n  use_other_e2 = .true.\n/\n",
+    )
+    with pytest.raises(convert.ConversionConfigError) as exc_info:
+        convert.convert_case(
+            cdir, mesa_dir=mesa, repo_root=REPO_ROOT, validate=True
+        )
+    msg = str(exc_info.value)
+    assert "use_other_e2" in msg
+    assert "#1711" in msg
+
+    out_dir = tmp_path / "out_unimpl"
+    rc = cli.main(
+        [
+            "convert",
+            "resolve",
+            str(cdir),
+            "--mesa-dir",
+            str(mesa),
+            "--out",
+            str(out_dir),
+        ]
+    )
+    assert rc == 1
+    assert "#1711" in capsys.readouterr().err
+    assert not (out_dir / "spyres.toml").exists()
+
+    rep_res = convert.convert_case(
+        cdir, mesa_dir=mesa, repo_root=REPO_ROOT, validate=False
+    )
+    unimpl = [i for i in rep_res.items if i.category == "unimplemented"]
+    assert len(unimpl) == 1
+    assert unimpl[0].report_status == "unsupported"
+    assert "#1711" in unimpl[0].issues
+    md = convert.format_conversion_report_markdown(rep_res)
+    assert "#1711" in md
+    assert "## unsupported (" in md
+
+
+def test_convert_custom_fortran_extras_refusal_and_stock_none(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stock extras emit language='none'; custom Fortran triggers refusal."""
+    mesa = _make_minimal_mesa_defaults(tmp_path / "mesa")
+    stock_src = (
+        "module run_star_extras\ncontains\n"
+        "subroutine extras_controls(id, ierr)\n"
+        "  integer, intent(in) :: id\n  integer, intent(out) :: ierr\n"
+        "  ierr = 0\nend subroutine extras_controls\n"
+        "end module run_star_extras\n"
+    )
+    _write(mesa / "star/work/src/run_star_extras.f90", stock_src)
+    _write(mesa / "star/test_suite/t1/src/run_star_extras.f90", stock_src)
+    _write(mesa / "star/test_suite/t2/src/run_star_extras.f90", stock_src)
+
+    stock_case = tmp_path / "stock_extras_case"
+    _write(stock_case / "inlist", "&controls\n  initial_mass = 1.0d0\n/\n")
+    _write(stock_case / "src/run_star_extras.f90", stock_src)
+    r_stock = convert.convert_case(
+        stock_case, mesa_dir=mesa, repo_root=REPO_ROOT
+    )
+    assert r_stock.parsed_config["extras"] == {"language": "none"}
+    assert not r_stock.extras_refusals
+    convert.refuse_unported_fortran_extras(r_stock.parsed_config)
+
+    custom_case = tmp_path / "custom_extras_case"
+    _write(custom_case / "inlist", "&controls\n  initial_mass = 1.0d0\n/\n")
+    _write(
+        custom_case / "src/run_star_extras.f90",
+        "module run_star_extras\ncontains\n"
+        "subroutine extras_controls(id, ierr)\n"
+        "  integer, intent(in) :: id\n  integer, intent(out) :: ierr\n"
+        "  ierr = 0\n  s% other_wind => my_wind\n"
+        "end subroutine extras_controls\n"
+        "subroutine my_wind(id, L, M, R, T, X, Y, Z, w, ierr)\n"
+        "  integer, intent(in) :: id\n  integer, intent(out) :: ierr\n"
+        "  real :: L, M, R, T, X, Y, Z, w\n  w = 0.0\n  ierr = 0\n"
+        "end subroutine my_wind\n"
+        "end module run_star_extras\n",
+    )
+    r_custom = convert.convert_case(
+        custom_case, mesa_dir=mesa, repo_root=REPO_ROOT
+    )
+    ext = r_custom.parsed_config["extras"]
+    assert ext["language"] == "rust"
+    assert ext["status"] == "unported_fortran_stub"
+    assert ext["fortran_source"] == "src/run_star_extras.f90"
+    assert len(ext["fortran_sha256"]) == 64
+    assert "other_wind" in ext["detected_hooks"]
+    assert ext["stub_path"] == "extras/extras_skeleton.rs"
+    assert len(r_custom.extras_refusals) == 1
+    assert r_custom.report_status_counts["unsupported"] == 1
+
+    with pytest.raises(convert.UnportedFortranExtrasError) as exc_info:
+        convert.refuse_unported_fortran_extras(
+            r_custom.parsed_config, case_label="custom_extras_case"
+        )
+    refusal_msg = str(exc_info.value)
+    assert "src/run_star_extras.f90" in refusal_msg
+    assert "other_wind" in refusal_msg
+    assert "--lang rust" in refusal_msg
+    assert "--lang python" in refusal_msg
+
+    out_dir = tmp_path / "strict_out"
+    rc = cli.main(
+        [
+            "convert",
+            "resolve",
+            str(custom_case),
+            "--mesa-dir",
+            str(mesa),
+            "--out",
+            str(out_dir),
+            "--strict-extras",
+        ]
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "unported custom Fortran extras" in err
+    assert not (out_dir / "spyres.toml").exists()
+
+    stub_dir = tmp_path / "gen_stubs"
+    rc_stub = cli.main(
+        [
+            "convert",
+            "resolve",
+            str(custom_case),
+            "--mesa-dir",
+            str(mesa),
+            "--emit-stubs",
+            str(stub_dir),
+        ]
+    )
+    assert rc_stub == 0
+    assert (stub_dir / "extras_skeleton.rs").is_file()
+    assert (stub_dir / "extras_skeleton.py").is_file()
+
+
 def test_convert_manifest_106_cases_round_trip() -> None:
     """Convert and validate all 106 MESA 26.4.1 manifest cases."""
     mesa_dir = gap_markers.require_mesa_test_inputs_dir()
@@ -976,6 +1180,7 @@ def test_convert_manifest_106_cases_round_trip() -> None:
     cases = list(resolver.iter_case_manifest_dirs(REPO_ROOT, mesa_dir))
     assert len(cases) == 106
     omitted_total = 0
+    refusal_cases = 0
     for suite, case, cdir in cases:
         r1 = convert.convert_case(
             cdir, mesa_dir=mesa_dir, repo_root=REPO_ROOT, validate=True
@@ -989,6 +1194,31 @@ def test_convert_manifest_106_cases_round_trip() -> None:
         assert not r1.validation_errors, (
             f"{suite}/{case}: {r1.validation_errors}"
         )
+        assert r1.unclassified_count == 0, f"{suite}/{case}"
+        assert sum(r1.report_status_counts.values()) == len(r1.items), (
+            f"{suite}/{case}"
+        )
+        rep1 = json.loads(json.dumps(r1.to_report_dict()))
+        rep2 = json.loads(json.dumps(r2.to_report_dict()))
+        assert rep1 == rep2, f"{suite}/{case}"
+        assert rep1["report_schema"] == convert.REPORT_SCHEMA_TAG
+        assert rep1["unclassified_count"] == 0
+        md1 = convert.format_conversion_report_markdown(r1)
+        md2 = convert.format_conversion_report_markdown(r2)
+        assert md1 == md2, f"{suite}/{case}"
+        assert "## Status Summary" in md1
+        assert "## unclassified" not in md1
+        if r1.extras_refusals:
+            refusal_cases += 1
+            with pytest.raises(convert.UnportedFortranExtrasError):
+                convert.refuse_unported_fortran_extras(
+                    r1.parsed_config, case_label=case
+                )
+        else:
+            convert.refuse_unported_fortran_extras(
+                r1.parsed_config, case_label=case
+            )
+
         prov = tomllib.loads(r1.provenance_toml)
         assert prov["schema"] == convert.PROVENANCE_SCHEMA_TAG
         assert prov["config_sha256"] == r1.config_sha256
@@ -1083,3 +1313,4 @@ def test_convert_manifest_106_cases_round_trip() -> None:
                     )
 
     assert omitted_total > 0
+    assert refusal_cases > 0
