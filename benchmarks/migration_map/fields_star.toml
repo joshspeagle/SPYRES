@@ -6443,8 +6443,8 @@ rust_target = "crates/spyres-star/src/state/hydro_state.rs::HydroAuxState::mesh_
 python_name = "mesh_adjust_Eturb_conservation"
 status = "ported"
 transform = "field:aux.mesh_adjust_eturb_conservation"
-evidence = "crates/spyres-star/src/state/hydro_state.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Stored on HydroAuxState::mesh_adjust_eturb_conservation (rust_only)."
 
 [[rows]]
@@ -9419,8 +9419,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::delta_mag"
 python_name = "RSP2_DeltaMag"
 status = "ported"
 transform = "shared:aux.rsp.delta_mag"
-evidence = "crates/spyres-star/src/rsp/def.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Tracked in RspState::delta_mag (rust_only)."
 
 [[rows]]
@@ -9431,8 +9431,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::delta_r"
 python_name = "RSP2_DeltaR"
 status = "ported"
 transform = "shared:aux.rsp.delta_r"
-evidence = "crates/spyres-star/src/rsp/def.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Tracked in RspState::delta_r (rust_only)."
 
 [[rows]]
@@ -9455,8 +9455,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::grekm"
 python_name = "RSP2_GREKM"
 status = "ported"
 transform = "shared:aux.rsp.grekm"
-evidence = "crates/spyres-star/src/rsp/def.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Tracked in RspState::grekm (rust_only)."
 
 [[rows]]
@@ -9467,8 +9467,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::grekm_avg_abs"
 python_name = "RSP2_GREKM_avg_abs"
 status = "ported"
 transform = "shared:aux.rsp.grekm_avg_abs"
-evidence = "crates/spyres-star/src/rsp/def.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Tracked in RspState::grekm_avg_abs (rust_only)."
 
 [[rows]]
@@ -9479,8 +9479,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::grpdv"
 python_name = "RSP2_GRPDV"
 status = "ported"
 transform = "shared:aux.rsp.grpdv"
-evidence = "crates/spyres-star/src/rsp/def.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Tracked in RspState::grpdv (rust_only)."
 
 [[rows]]
@@ -9491,8 +9491,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::num_periods"
 python_name = "RSP2_num_periods"
 status = "ported"
 transform = "shared:aux.rsp.num_periods"
-evidence = "crates/spyres-star/src/rsp/def.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Tracked in RspState::num_periods for RSP/RSP2 diagnostics (rust_only)."
 
 [[rows]]
@@ -9503,8 +9503,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::period"
 python_name = "RSP2_period"
 status = "ported"
 transform = "shared:aux.rsp.period"
-evidence = "crates/spyres-star/src/rsp/def.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Tracked in RspState::period for RSP/RSP2 diagnostics (rust_only)."
 
 [[rows]]
@@ -11147,8 +11147,8 @@ rust_target = "crates/spyres-star/src/state/aux_hooks.rs::TlimDiagnostics::tlim_
 python_name = "Tlim_dXnuc_cell"
 status = "ported"
 transform = "rename:tlim_dxnuc_drop_cell"
-evidence = "crates/spyres-star/src/state/aux_hooks.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Stored on TlimDiagnostics (rust_only)."
 
 [[rows]]
@@ -11183,8 +11183,8 @@ rust_target = "crates/spyres-star/src/state/aux_hooks.rs::TlimDiagnostics::tlim_
 python_name = "Tlim_dXnuc_species"
 status = "ported"
 transform = "rename:tlim_dxnuc_drop_species"
-evidence = "crates/spyres-star/src/state/aux_hooks.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Stored on TlimDiagnostics (rust_only)."
 
 [[rows]]
@@ -12527,8 +12527,8 @@ rust_target = "crates/spyres-star/src/evolve/evolve.rs::PreAttemptScalars::was_i
 python_name = ""
 status = "ported"
 transform = "snapshot:PreAttemptScalars::was_in_limit"
-evidence = "crates/spyres-star/src/evolve/evolve.rs; rust_only"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Previous-attempt was_in_implicit_wind_limit saved in PreAttemptScalars::was_in_limit (rust_only)."
 
 [[rows]]

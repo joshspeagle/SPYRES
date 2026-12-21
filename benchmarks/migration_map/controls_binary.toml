@@ -580,8 +580,8 @@ python_name = "binary_controls.extra_binary_controls_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:binary_controls"
 read_when = "read_extra_binary_controls_inlist (binary/private/binary_ctrls_io.f90:319)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
-issues = []
+evidence = ""
+issues = ["#2058"]
 
 [[rows]]
 kind = "control"
@@ -1586,8 +1586,8 @@ rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls
 python_name = "binary_controls.read_extra_binary_controls_inlist"
 status = "ported"
 transform = "include_directive:binary_controls"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
-issues = []
+evidence = ""
+issues = ["#2058"]
 
 [[rows]]
 kind = "control"
@@ -2597,8 +2597,8 @@ python_name = "binary_job.extra_binary_job_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:binary_job"
 read_when = "read_extra_binary_job_inlist (binary/private/binary_job_ctrls_io.f90:131)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
-issues = []
+evidence = ""
+issues = ["#2058"]
 
 [[rows]]
 kind = "control"
@@ -2793,8 +2793,8 @@ rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls
 python_name = "binary_job.read_extra_binary_job_inlist"
 status = "ported"
 transform = "include_directive:binary_job"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
-issues = []
+evidence = ""
+issues = ["#2058"]
 
 [[rows]]
 kind = "control"

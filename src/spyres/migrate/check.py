@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from spyres.migrate import schema, store
 
 DEFAULT_EVIDENCE_ALLOWLIST_NAME: str = "migration_map_evidence_allowlist.toml"
+DEFAULT_UNEVIDENCED_RATCHET_NAME: str = "migration_map_unevidenced_ratchet.toml"
+DEFAULT_UNEVIDENCED_ISSUE: str = "#2058"
 DEFAULT_CASE_MANIFEST_RELPATH: pathlib.Path = (
     pathlib.Path("benchmarks") / "history_harness" / "case_manifest.toml"
 )
@@ -47,6 +49,19 @@ _ALLOWLIST_ALLOWED_KEYS: frozenset[str] = frozenset(
         "fragments",
         "fragment_max_warnings",
     }
+)
+_RATCHET_ALLOWED_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version",
+        "tracking_issue",
+        "max_unevidenced",
+    }
+)
+_VALID_RATCHET_KINDS: frozenset[str] = frozenset(
+    {k.value for k in schema.EntryKind} | {"internal_write"}
+)
+_VALID_RATCHET_STATUSES: frozenset[str] = frozenset(
+    s.value for s in schema.EVIDENCE_REQUIRED_STATUSES
 )
 
 _RUST_KEYWORDS: frozenset[str] = frozenset(
@@ -135,6 +150,9 @@ class ValidationReport:
     warnings_by_fragment: dict[str, int] = dataclasses.field(
         default_factory=dict
     )
+    unevidenced_by_kind_status: dict[str, int] = dataclasses.field(
+        default_factory=dict
+    )
 
     def to_dict(self) -> dict[str, object]:
         """Convert this report into a JSON-serializable dictionary."""
@@ -156,6 +174,10 @@ class ValidationReport:
             "warning_count": len(self.warnings),
             "warnings_by_fragment": dict(
                 sorted(self.warnings_by_fragment.items())
+            ),
+            "unevidenced_count": sum(self.unevidenced_by_kind_status.values()),
+            "unevidenced_by_kind_status": dict(
+                sorted(self.unevidenced_by_kind_status.items())
             ),
         }
 
@@ -215,6 +237,20 @@ class EvidenceAllowlist:
     fragments: frozenset[str]
     fragment_max_warnings: Mapping[str, int]
     remove_in_issue: str = ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UnevidencedRatchet:
+    """Downward-only ratchet for evidence-requiring rows lacking IDs.
+
+    Attributes:
+        tracking_issue: Tracker issue required on every unevidenced row
+            (``#2058``).
+        max_unevidenced: Exact ceilings keyed by ``"<kind>:<status>"``.
+    """
+
+    tracking_issue: str
+    max_unevidenced: Mapping[str, int]
 
 
 def _extract_brace_body(text: str, open_brace_idx: int) -> str | None:
@@ -780,38 +816,190 @@ def check_allowlist_ratchet(
     return errors
 
 
+def parse_unevidenced_ratchet_text(
+    text: str,
+    *,
+    origin: str = DEFAULT_UNEVIDENCED_RATCHET_NAME,
+) -> tuple[UnevidencedRatchet | None, list[str]]:
+    """Parse and validate a ``migration_map_unevidenced_ratchet.toml`` text."""
+    errors: list[str] = []
+    try:
+        raw = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        return (
+            None,
+            [f"{origin}: failed to read/parse unevidenced ratchet: {exc}"],
+        )
+
+    extra = sorted(set(raw) - _RATCHET_ALLOWED_KEYS)
+    if extra:
+        errors.append(f"{origin}: unknown top-level key(s): {extra}")
+
+    ver = raw.get("schema_version")
+    if "schema_version" not in raw:
+        errors.append(f"{origin}: missing required 'schema_version'")
+    elif type(ver) is not int or ver != schema.SCHEMA_VERSION:
+        errors.append(
+            f"{origin}: 'schema_version' must equal "
+            f"{schema.SCHEMA_VERSION}, got {ver!r}"
+        )
+
+    tracking_issue = ""
+    if "tracking_issue" not in raw:
+        errors.append(f"{origin}: missing required 'tracking_issue'")
+    elif not isinstance(raw["tracking_issue"], str):
+        errors.append(f"{origin}: 'tracking_issue' must be str")
+    else:
+        try:
+            tracking_issue = schema.validate_issue_ref(raw["tracking_issue"])
+        except ValueError as exc:
+            errors.append(f"{origin}: {exc}")
+
+    caps_raw = raw.get("max_unevidenced")
+    caps: dict[str, int] = {}
+    caps_ok = isinstance(caps_raw, Mapping)
+    if "max_unevidenced" not in raw:
+        errors.append(f"{origin}: missing required 'max_unevidenced'")
+    elif not isinstance(caps_raw, Mapping):
+        errors.append(f"{origin}: 'max_unevidenced' must be a TOML table")
+    else:
+        for bucket, cap in caps_raw.items():
+            if not isinstance(bucket, str) or bucket.count(":") != 1:
+                errors.append(
+                    f"{origin}: invalid bucket key {bucket!r}; expected "
+                    "'<kind>:<status>'"
+                )
+                continue
+            b_kind, b_status = bucket.split(":", 1)
+            if (
+                b_kind not in _VALID_RATCHET_KINDS
+                or b_status not in _VALID_RATCHET_STATUSES
+            ):
+                errors.append(
+                    f"{origin}: invalid bucket key {bucket!r}; unknown kind or "
+                    "non-evidence-requiring status"
+                )
+                continue
+            if type(cap) is not int or cap < 0:
+                errors.append(
+                    f"{origin}: ceiling for {bucket!r} must be a non-negative "
+                    "integer"
+                )
+                continue
+            caps[bucket] = cap
+
+    if not caps_ok or not tracking_issue:
+        return (None, errors)
+    return (
+        UnevidencedRatchet(
+            tracking_issue=tracking_issue,
+            max_unevidenced=caps,
+        ),
+        errors,
+    )
+
+
+def load_unevidenced_ratchet(
+    path: pathlib.Path,
+) -> tuple[UnevidencedRatchet | None, list[str]]:
+    """Load and validate ``migration_map_unevidenced_ratchet.toml``."""
+    if not path.is_file():
+        return (None, [f"unevidenced ratchet is not a file: {path}"])
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return (
+            None,
+            [f"{path.name}: failed to read/parse unevidenced ratchet: {exc}"],
+        )
+    return parse_unevidenced_ratchet_text(text, origin=path.name)
+
+
+def check_unevidenced_ratchet(
+    base: UnevidencedRatchet | None,
+    current: UnevidencedRatchet | None,
+) -> list[str]:
+    """Ensure unevidenced bucket ceilings never increase vs ``base``.
+
+    Initial introduction (``base is None``) and deletion (``current is None``)
+    are allowed. Once present in ``base``, no new bucket may be added and no
+    existing bucket ceiling may increase.
+    """
+    if base is None or current is None:
+        return []
+    errors: list[str] = []
+    for bucket, cap in sorted(current.max_unevidenced.items()):
+        if bucket not in base.max_unevidenced:
+            errors.append(
+                f"new unevidenced bucket {bucket!r} added; ratchet may only "
+                "shrink"
+            )
+            continue
+        base_cap = base.max_unevidenced[bucket]
+        if cap > base_cap:
+            errors.append(
+                f"unevidenced ceiling for {bucket!r} increased from "
+                f"{base_cap} to {cap}; ceiling may only go down"
+            )
+    return errors
+
+
 def _check_evidence(
     raw_evidence: str,
     *,
     origin: str,
-    identity_key: tuple[str, ...] | str,
+    kind_value: str,
+    status: schema.MigrationStatus,
+    issues: tuple[str, ...],
     valid_cases: frozenset[str] | None,
-    allowlisted_fragments: frozenset[str],
+    ratchet: UnevidencedRatchet | None,
     errors: list[str],
-    warnings: list[str],
-    warnings_by_fragment: dict[str, int],
+    unevidenced_counts: dict[str, int],
 ) -> None:
-    reason = schema.find_source_path_evidence(
-        raw_evidence,
-        valid_cases=valid_cases,
+    tracking_issue = (
+        ratchet.tracking_issue
+        if ratchet is not None
+        else DEFAULT_UNEVIDENCED_ISSUE
     )
-    if reason is None:
+    if raw_evidence.strip():
+        reason = schema.find_source_path_evidence(
+            raw_evidence,
+            valid_cases=valid_cases,
+        )
+        if reason is not None:
+            errors.append(
+                f"{origin}: evidence must be a case, oracle, or test id, "
+                f"never a source path or free text: {raw_evidence!r} ({reason})"
+            )
+        if tracking_issue and tracking_issue in issues:
+            errors.append(
+                f"{origin}: row has non-empty evidence and must not cite "
+                f"{tracking_issue!r} in issues"
+            )
         return
-    frag_name = origin.split("#", 1)[0]
-    is_seed = identity_key in M0_SEED_IDENTITY_KEYS
-    if frag_name in allowlisted_fragments and not is_seed:
-        warnings.append(
-            f"{origin}: non-conforming evidence {raw_evidence!r} ({reason}) is "
-            "allowlisted transitionally pending V2-M7 (#2004)"
-        )
-        warnings_by_fragment[frag_name] = (
-            warnings_by_fragment.get(frag_name, 0) + 1
-        )
-    else:
+
+    if status not in schema.EVIDENCE_REQUIRED_STATUSES:
+        if tracking_issue and tracking_issue in issues:
+            errors.append(
+                f"{origin}: non-evidence-requiring status {status.value!r} "
+                f"must not cite {tracking_issue!r} in issues"
+            )
+        return
+
+    if ratchet is None:
         errors.append(
-            f"{origin}: evidence must be a case, oracle, or test id, never a "
-            f"source path or free text: {raw_evidence!r} ({reason})"
+            f"{origin}: empty evidence on status {status.value!r} requires "
+            f"{DEFAULT_UNEVIDENCED_RATCHET_NAME}"
         )
+        return
+    if tracking_issue not in issues:
+        errors.append(
+            f"{origin}: empty evidence on status {status.value!r} requires "
+            f"{tracking_issue!r} in issues"
+        )
+        return
+    bucket = f"{kind_value}:{status.value}"
+    unevidenced_counts[bucket] = unevidenced_counts.get(bucket, 0) + 1
 
 
 def check_migration_map(
@@ -822,6 +1010,7 @@ def check_migration_map(
     include_routines: bool = True,
     github_snapshot: pathlib.Path | None = None,
     evidence_allowlist: pathlib.Path | None = None,
+    unevidenced_ratchet: pathlib.Path | None = None,
 ) -> ValidationReport:
     """Validate migration-map fragments against schema and repository sources.
 
@@ -834,17 +1023,21 @@ def check_migration_map(
             entries built from ``benchmarks/dashboard/``.
         github_snapshot: Optional path to an offline GitHub snapshot JSON file
             (defaults to ``benchmarks/dashboard/github_snapshot.json``).
-        evidence_allowlist: Optional path to a transitional evidence allowlist
-            TOML file. When omitted, ``map_dir.parent /
-            migration_map_evidence_allowlist.toml`` is loaded if present.
+        evidence_allowlist: Deprecated unused option retained for CLI/API
+            compatibility after retiring ``migration_map_evidence_allowlist``.
+        unevidenced_ratchet: Optional path to an unevidenced ratchet TOML file
+            (defaults to ``map_dir.parent /
+            migration_map_unevidenced_ratchet.toml`` if present).
 
     Returns:
         :class:`ValidationReport` summarizing pass/fail status, counts, and
-        all collected errors and warnings.
+        all collected errors and unevidenced ratchet counts.
     """
+    del evidence_allowlist
     errors: list[str] = []
     warnings: list[str] = []
     warnings_by_fragment: dict[str, int] = {}
+    unevidenced_counts: dict[str, int] = {}
     if not repo_root.is_dir():
         errors.append(f"repository root is not a directory: {repo_root}")
         return ValidationReport(
@@ -862,6 +1055,7 @@ def check_migration_map(
             ),
             warnings=(),
             warnings_by_fragment={},
+            unevidenced_by_kind_status={},
         )
 
     if mesa_dir is not None and not mesa_dir.is_dir():
@@ -870,21 +1064,18 @@ def check_migration_map(
     valid_cases, manifest_errors = load_case_manifest_ids(repo_root)
     errors.extend(manifest_errors)
 
-    allowlist: EvidenceAllowlist | None = None
-    allowlist_name = DEFAULT_EVIDENCE_ALLOWLIST_NAME
-    if evidence_allowlist is not None:
-        allowlist_name = evidence_allowlist.name
-        allowlist, al_errors = load_evidence_allowlist(evidence_allowlist)
-        errors.extend(al_errors)
+    ratchet: UnevidencedRatchet | None = None
+    ratchet_name = DEFAULT_UNEVIDENCED_RATCHET_NAME
+    if unevidenced_ratchet is not None:
+        ratchet_name = unevidenced_ratchet.name
+        ratchet, r_errors = load_unevidenced_ratchet(unevidenced_ratchet)
+        errors.extend(r_errors)
     else:
-        candidate = map_dir.parent / DEFAULT_EVIDENCE_ALLOWLIST_NAME
+        candidate = map_dir.parent / DEFAULT_UNEVIDENCED_RATCHET_NAME
         if candidate.exists():
-            allowlist_name = candidate.name
-            allowlist, al_errors = load_evidence_allowlist(candidate)
-            errors.extend(al_errors)
-    allowlisted_fragments: frozenset[str] = (
-        allowlist.fragments if allowlist is not None else frozenset()
-    )
+            ratchet_name = candidate.name
+            ratchet, r_errors = load_unevidenced_ratchet(candidate)
+            errors.extend(r_errors)
 
     loaded, load_errors = store.collect_map_state(
         map_dir,
@@ -917,12 +1108,13 @@ def check_migration_map(
         _check_evidence(
             entry.evidence,
             origin=origin,
-            identity_key=entry.identity_key,
+            kind_value=entry.kind.value,
+            status=entry.status,
+            issues=entry.issues,
             valid_cases=valid_cases,
-            allowlisted_fragments=allowlisted_fragments,
+            ratchet=ratchet,
             errors=errors,
-            warnings=warnings,
-            warnings_by_fragment=warnings_by_fragment,
+            unevidenced_counts=unevidenced_counts,
         )
         if mesa_dir is not None and resolved_mesa is not None:
             _check_mesa_source_file(
@@ -953,12 +1145,13 @@ def check_migration_map(
         _check_evidence(
             iw.evidence,
             origin=origin,
-            identity_key=iw.identity_key,
+            kind_value="internal_write",
+            status=iw.status,
+            issues=iw.issues,
             valid_cases=valid_cases,
-            allowlisted_fragments=allowlisted_fragments,
+            ratchet=ratchet,
             errors=errors,
-            warnings=warnings,
-            warnings_by_fragment=warnings_by_fragment,
+            unevidenced_counts=unevidenced_counts,
         )
         if mesa_dir is not None and resolved_mesa is not None:
             _check_mesa_source_file(
@@ -972,32 +1165,30 @@ def check_migration_map(
                 errors=errors,
             )
 
-    if allowlist is not None:
-        checked_frags = sorted(
-            set(warnings_by_fragment) | set(allowlist.fragment_max_warnings)
+    if ratchet is not None:
+        checked_buckets = sorted(
+            set(unevidenced_counts) | set(ratchet.max_unevidenced)
         )
-        for frag in checked_frags:
-            actual = warnings_by_fragment.get(frag, 0)
-            if frag not in allowlist.fragment_max_warnings:
+        for bucket in checked_buckets:
+            actual = unevidenced_counts.get(bucket, 0)
+            if bucket not in ratchet.max_unevidenced:
                 if actual > 0:
                     errors.append(
-                        f"{frag}: {actual} allowlisted evidence warning(s) "
-                        f"have no committed ceiling in {allowlist_name}; "
-                        f"add {frag!r} = {actual} under "
-                        "[fragment_max_warnings] (generate with "
-                        "'spyres map check --warning-counts')"
+                        f"{bucket}: {actual} unevidenced row(s) have no "
+                        f"committed ceiling in {ratchet_name}; add "
+                        f"{bucket!r} = {actual} under [max_unevidenced]"
                     )
                 continue
-            cap = allowlist.fragment_max_warnings[frag]
+            cap = ratchet.max_unevidenced[bucket]
             if actual > cap:
                 errors.append(
-                    f"{frag}: allowlisted evidence warnings ({actual}) "
-                    f"exceed committed ceiling ({cap}) in {allowlist_name}"
+                    f"{bucket}: unevidenced row count ({actual}) exceeds "
+                    f"committed ceiling ({cap}) in {ratchet_name}"
                 )
             elif actual < cap:
                 errors.append(
-                    f"{frag}: allowlisted evidence warnings ({actual}) are "
-                    f"below committed ceiling ({cap}) in {allowlist_name}; "
+                    f"{bucket}: unevidenced row count ({actual}) is below "
+                    f"committed ceiling ({cap}) in {ratchet_name}; "
                     f"lower ceiling to {actual}"
                 )
 
@@ -1017,4 +1208,5 @@ def check_migration_map(
         github_snapshot=loaded.github_snapshot,
         warnings=tuple(warnings),
         warnings_by_fragment=dict(sorted(warnings_by_fragment.items())),
+        unevidenced_by_kind_status=dict(sorted(unevidenced_counts.items())),
     )

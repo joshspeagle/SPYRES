@@ -1187,8 +1187,8 @@ rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary
 python_name = ""
 status = "ported"
 transform = "fn_port:extras_binary_controls"
-evidence = "crates/spyres-binary/src/work/run_binary_extras.rs"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Ported as work/run_binary_extras::extras_binary_controls; dynamic BinaryExtras trait registration replaces runtime pointer setup. (PyO3 adapter registration deferred; trait freeze in #1833)."
 
 [[rows]]

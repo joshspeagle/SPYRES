@@ -1150,10 +1150,10 @@ def _entry_display_id(spec: FragmentSpec, entry: Mapping[str, Any]) -> str:
 def _patch_fragment_lines(
     original_text: str,
     table_name: str,
-    updates_by_index: Mapping[int, Mapping[str, str]],
+    updates_by_index: Mapping[int, Mapping[str, str | list[str]]],
     inserts_by_index: Mapping[int, Mapping[str, str]] | None = None,
 ) -> str:
-    """Replace or insert generated basic-string lines in targeted blocks."""
+    """Replace or insert generated basic-string or list lines in blocks."""
     has_inserts = bool(inserts_by_index)
     if not updates_by_index and not has_inserts:
         return original_text
@@ -1399,6 +1399,8 @@ class EvidenceContext:
 
     valid_cases: frozenset[str] | None
     has_nonruntime_test: bool
+    has_unevidenced_ratchet: bool
+    unevidenced_issue: str
     star_field_readable: Mapping[str, bool]
     binary_field_readable: Mapping[str, bool]
     all_columns_matches: frozenset[str]
@@ -1815,6 +1817,13 @@ def _build_evidence_context(
 ) -> EvidenceContext:
     valid_cases, _ = check.load_case_manifest_ids(repo_root)
     has_nonruntime = (repo_root / NONRUNTIME_TEST_REL).is_file()
+    ratchet_path = map_dir.parent / check.DEFAULT_UNEVIDENCED_RATCHET_NAME
+    has_ratchet = ratchet_path.is_file()
+    ratchet_issue = check.DEFAULT_UNEVIDENCED_ISSUE
+    if has_ratchet:
+        loaded_r, _ = check.load_unevidenced_ratchet(ratchet_path)
+        if loaded_r is not None:
+            ratchet_issue = loaded_r.tracking_issue
     star_readable = _parse_field_catalog_readability(
         repo_root / STAR_FIELD_ACCESSOR_REL
     )
@@ -1839,6 +1848,8 @@ def _build_evidence_context(
     return EvidenceContext(
         valid_cases=valid_cases,
         has_nonruntime_test=has_nonruntime,
+        has_unevidenced_ratchet=has_ratchet,
+        unevidenced_issue=ratchet_issue,
         star_field_readable=star_readable,
         binary_field_readable=bin_readable,
         all_columns_matches=all_col_matches,
@@ -1990,7 +2001,8 @@ def _derive_evidence(
         ]
     combined = [*other_final, *case_final]
     if not combined:
-        # Leave unresolvable implemented rows untouched pending Josh's ruling.
+        if ev_ctx.has_unevidenced_ratchet:
+            return ""
         return None
     return " ".join(combined)
 
@@ -2057,7 +2069,7 @@ def regenerate_fragment(
         )
 
     changes: list[FieldChange] = []
-    updates_by_index: dict[int, dict[str, str]] = {}
+    updates_by_index: dict[int, dict[str, str | list[str]]] = {}
     inserts_by_index: dict[int, dict[str, str]] = {}
     types_cache = (
         namelist_types_cache if namelist_types_cache is not None else {}
@@ -2071,7 +2083,7 @@ def regenerate_fragment(
             continue
         entry_id = _entry_display_id(spec, entry)
         origin = f"{spec.filename}#{spec.table_name}[{idx}] ({entry_id})"
-        row_updates: dict[str, str] = {}
+        row_updates: dict[str, str | list[str]] = {}
 
         mesa_name = str(entry.get("mesa_name", ""))
         transform = str(entry.get("transform", ""))
@@ -2193,6 +2205,7 @@ def regenerate_fragment(
                         has_mesa_dir=(resolved_mesa is not None),
                     )
                     raw_ev = str(entry.get("evidence", ""))
+                    final_ev = new_ev if new_ev is not None else raw_ev
                     if new_ev is not None and new_ev != raw_ev:
                         row_updates["evidence"] = new_ev
                         changes.append(
@@ -2204,6 +2217,40 @@ def regenerate_fragment(
                                 new_value=new_ev,
                             )
                         )
+                    if (
+                        evidence_context.has_unevidenced_ratchet
+                        and "issues" in entry
+                        and isinstance(entry["issues"], list)
+                    ):
+                        raw_issues = [str(x) for x in entry["issues"]]
+                        track = evidence_context.unevidenced_issue
+                        status_val = str(entry.get("status", ""))
+                        need_track = not final_ev.strip() and status_val in {
+                            s.value for s in schema.EVIDENCE_REQUIRED_STATUSES
+                        }
+                        if need_track:
+                            new_issues = (
+                                raw_issues
+                                if track in raw_issues
+                                else [*raw_issues, track]
+                            )
+                        else:
+                            new_issues = [x for x in raw_issues if x != track]
+                        if new_issues != raw_issues:
+                            row_updates["issues"] = new_issues
+                            changes.append(
+                                FieldChange(
+                                    fragment=spec.filename,
+                                    entry_id=entry_id,
+                                    field="issues",
+                                    old_value=json.dumps(
+                                        raw_issues, ensure_ascii=False
+                                    ),
+                                    new_value=json.dumps(
+                                        new_issues, ensure_ascii=False
+                                    ),
+                                )
+                            )
 
         if row_updates:
             updates_by_index[idx] = row_updates

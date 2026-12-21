@@ -282,24 +282,27 @@ def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
     ]
     valid_cases, manifest_errs = check.load_case_manifest_ids(REPO_ROOT)
     assert not manifest_errs
+    assert valid_cases is not None
     conforming_count = 0
     residual_count = 0
     all_col_count = 0
     for entry in entries:
         ev = entry.evidence.strip()
-        assert ev
+        if not ev:
+            assert "#2058" in entry.issues, entry.mesa_name
+            residual_count += 1
+            continue
+        assert "#2058" not in entry.issues, entry.mesa_name
         if "oracle:all_columns_oracle" in ev.split():
             all_col_count += 1
         reason = schema.find_source_path_evidence(ev, valid_cases=valid_cases)
-        if reason is None:
-            conforming_count += 1
-            for tok in ev.split():
-                if tok.startswith("case:"):
-                    assert tok.removeprefix("case:") in passing_cases or (
-                        tok.removeprefix("case:") in valid_cases
-                    )
-        else:
-            residual_count += 1
+        assert reason is None, (entry.mesa_name, ev, reason)
+        conforming_count += 1
+        for tok in ev.split():
+            if tok.startswith("case:"):
+                assert tok.removeprefix("case:") in passing_cases or (
+                    tok.removeprefix("case:") in valid_cases
+                )
 
     assert all_col_count == 590
     assert conforming_count + residual_count == len(entries)
@@ -369,7 +372,7 @@ def test_count_migration_map_script_matches_columns_toml() -> None:
         ev_low = entry.evidence.lower()
         if "format only; value masked (provenance skip)" in ev_low:
             expected_summary["format_only"] += 1
-        elif "not exercised" in ev_low:
+        elif "not exercised" in ev_low or not ev_low.strip():
             expected_summary["not_exercised"] += 1
             if st == "ported":
                 expected_summary["ported_not_exercised"] += 1

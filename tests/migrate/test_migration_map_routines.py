@@ -57,12 +57,12 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
         '[[cases]]\nsuite = "star"\ncase = "demo"\n',
     )
     _write(
-        root / "benchmarks" / "migration_map_evidence_allowlist.toml",
+        root / "benchmarks" / "migration_map_unevidenced_ratchet.toml",
         "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["routines.toml"]\n\n'
-        "[fragment_max_warnings]\n"
-        '"routines.toml" = 2\n',
+        'tracking_issue = "#2058"\n\n'
+        "[max_unevidenced]\n"
+        '"routine:partial" = 1\n'
+        '"routine:ported" = 1\n',
     )
 
     dash_dir = root / "benchmarks" / "dashboard"
@@ -428,13 +428,13 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
 
     full = loaded.get_routine("star/private/mod_a.f90", "full_fn")
     assert full is not None
-    assert full.issues == ("#901",)
+    assert full.issues == ("#2058", "#901")
     assert full.transform == "split:sym_one+sym_two"
 
     part = loaded.get_routine("star/private/mod_a.f90", "part_fn")
     assert part is not None
     assert part.status == schema.MigrationStatus.PARTIAL
-    assert part.issues == ("#286", "#902")
+    assert part.issues == ("#286", "#2058", "#902")
 
     unmapped = loaded.get_routine("star/private/mod_a.f90", "unmapped_fn")
     assert unmapped is not None
@@ -483,14 +483,10 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
     assert alt_unmapped is not None and alt_unmapped.issues == ("#777",)
 
     # --no-routines validates fragment rows only.
-    no_routines_allowlist = tmp_path / "no_routines_allowlist.toml"
+    no_routines_ratchet = tmp_path / "no_routines_ratchet.toml"
     _write(
-        no_routines_allowlist,
-        "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["routines.toml"]\n\n'
-        "[fragment_max_warnings]\n"
-        '"routines.toml" = 0\n',
+        no_routines_ratchet,
+        'schema_version = 1\ntracking_issue = "#2058"\n\n[max_unevidenced]\n',
     )
     rc_no = cli.main(
         [
@@ -500,8 +496,8 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
             str(map_dir),
             "--repo-root",
             str(tmp_path),
-            "--evidence-allowlist",
-            str(no_routines_allowlist),
+            "--unevidenced-ratchet",
+            str(no_routines_ratchet),
             "--no-routines",
             "--json",
         ]
@@ -518,12 +514,12 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
         store.dump_fragment_toml(loaded.by_kind(schema.EntryKind.ROUTINE)),
     )
     _write(
-        rt_dir.parent / "migration_map_evidence_allowlist.toml",
+        rt_dir.parent / "migration_map_unevidenced_ratchet.toml",
         "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["routines.toml"]\n\n'
-        "[fragment_max_warnings]\n"
-        '"routines.toml" = 2\n',
+        'tracking_issue = "#2058"\n\n'
+        "[max_unevidenced]\n"
+        '"routine:partial" = 1\n'
+        '"routine:ported" = 1\n',
     )
     rt_report = check.check_migration_map(
         rt_dir, tmp_path, include_routines=False

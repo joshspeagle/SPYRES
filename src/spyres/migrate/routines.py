@@ -30,6 +30,7 @@ NONRUNTIME_NOT_APPLICABLE_TEST: str = (
     "test:tests/migrate/test_migration_map_nonruntime.py::"
     "test_not_applicable_rows_accepted_with_no_runtime_effect"
 )
+UNEVIDENCED_TRACKING_ISSUE: str = "#2058"
 MAX_CASE_EVIDENCE_TOKENS: int = 3
 _ORACLE_CLAIMS_CACHE: dict[tuple[Any, ...], dict[str, tuple[str, ...]]] = {}
 _INVENTORY_REL: pathlib.Path = (
@@ -709,41 +710,40 @@ def _record_to_entry(
     if rec.level == "full":
         rust_target = _normalize_rust_target(rec.rust_target)
         transform = _derive_transform(rec.routine, rust_target)
-        evidence = derived_evidence or _rust_file_from_target(rust_target)
+        evidence = derived_evidence
+        extra_issues: tuple[str, ...] = (
+            () if derived_evidence else (UNEVIDENCED_TRACKING_ISSUE,)
+        )
         if unwired_info is not None:
             cls, call_path, issue = unwired_info
             if cls == "engine_called":
                 status = schema.MigrationStatus.PARTIAL
-                issues = _merge_issue_tags((issue,), deferred_tags)
+                issues = _merge_issue_tags(
+                    (issue, *extra_issues), deferred_tags
+                )
                 notes = (
                     f"Unwired in SPYRES; MESA 26.4.1 engine calls via "
                     f"{call_path}."
                 )
             else:
                 status = schema.MigrationStatus.PORTED
-                issues = _merge_issue_tags((), deferred_tags)
+                issues = _merge_issue_tags(extra_issues, deferred_tags)
                 notes = (
                     "Library entry point (not called by MESA 26.4.1 engine; "
                     "unwired standalone port)."
                 )
         else:
             status = schema.MigrationStatus.PORTED
-            issues = _merge_issue_tags((), deferred_tags)
+            issues = _merge_issue_tags(extra_issues, deferred_tags)
             notes = ""
     elif rec.level == "partial":
         status = schema.MigrationStatus.PARTIAL
         rust_target = _normalize_rust_target(rec.rust_target)
         transform = _derive_transform(rec.routine, rust_target)
-        rust_file = _rust_file_from_target(rust_target)
-        if rec.unported_issues:
-            fallback_ev = (
-                f"{rust_file}; benchmarks/dashboard/unported_branches.toml"
-            )
-            base_issues: tuple[str, ...] = rec.unported_issues
-        else:
-            fallback_ev = f"{rust_file}; benchmarks/dashboard/port_manifest/"
-            base_issues = ()
-        evidence = derived_evidence or fallback_ev
+        evidence = derived_evidence
+        base_issues = rec.unported_issues if rec.unported_issues else ()
+        if not derived_evidence:
+            base_issues = (*base_issues, UNEVIDENCED_TRACKING_ISSUE)
         issues = _merge_issue_tags(base_issues, deferred_tags)
         reasons = tuple(getattr(rec, "unported_reasons", ()))
         if reasons:

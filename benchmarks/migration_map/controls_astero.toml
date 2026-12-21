@@ -1312,8 +1312,8 @@ rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls
 python_name = "astero_search_controls.em_to_save"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-astero/src/inlist/controls.rs"
-issues = []
+evidence = ""
+issues = ["#2058"]
 
 [[rows]]
 kind = "control"
@@ -1487,8 +1487,8 @@ python_name = "astero_search_controls.gyre_non_ad"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "oscillation_code == 'gyre' (astero/private/astero_run_support.f90:109)"
-evidence = "crates/spyres-astero/src/inlist/controls.rs"
-issues = []
+evidence = ""
+issues = ["#2058"]
 
 [[rows]]
 kind = "control"

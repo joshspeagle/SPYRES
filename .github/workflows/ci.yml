@@ -163,10 +163,37 @@ jobs:
             cargo test ${{ matrix.packages }} --profile ci
           fi
 
+  examples-extras:
+    name: Standalone Rust Extras (examples/extras)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain and data bundles
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          rust-cache-key: examples-extras
+
+      - name: Clippy, rustdoc, and test examples/extras
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-examples
+        run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
+          export SPYRES_HISTORIES_DIR="$HOME/.cache/spyres/mesa_histories"
+          cargo clippy --manifest-path examples/extras/Cargo.toml --all-targets --profile ci -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path examples/extras/Cargo.toml --no-deps
+          cargo test --manifest-path examples/extras/Cargo.toml --profile ci
+
   rust:
     name: Safe Rust Workspace & Golden Oracles
     if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
-    needs: [changes, rust-lint, rust-tests]
+    needs: [changes, rust-lint, rust-tests, examples-extras]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -175,7 +202,7 @@ jobs:
           # "skipped" means the change cannot affect Rust (see `changes`),
           # which is only believed when the selection job itself succeeded.
           test "${{ needs.changes.result }}" = "success"
-          for r in "${{ needs.rust-lint.result }}" "${{ needs.rust-tests.result }}"; do
+          for r in "${{ needs.rust-lint.result }}" "${{ needs.rust-tests.result }}" "${{ needs.examples-extras.result }}"; do
             test "$r" = "success" || test "$r" = "skipped"
           done
 
@@ -200,6 +227,8 @@ jobs:
         run: |
           git rev-parse --verify --quiet origin/main >/dev/null || \
             git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git cat-file -e 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1^{commit} 2>/dev/null || \
+            git fetch --no-tags --depth=1 origin 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1
 
       - name: Set up SPYRES (debug + JAX cache)
         uses: ./.github/actions/setup-spyres

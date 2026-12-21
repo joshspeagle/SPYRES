@@ -11,8 +11,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:abs_mag"
-evidence = "crates/spyres-star/src/io/history/parser.rs; not exercised in current strict case column lists"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -361,8 +361,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:bc"
-evidence = "crates/spyres-star/src/io/history/parser.rs; not exercised in current strict case column lists"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -1693,8 +1693,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/history/eval.rs; not exercised in current strict case column lists"
-issues = []
+evidence = ""
+issues = ["#2058"]
 
 [[rows]]
 kind = "column"
@@ -3054,8 +3054,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:log_lum_band"
-evidence = "crates/spyres-star/src/io/history/parser.rs; not exercised in current strict case column lists"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -3198,8 +3198,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/history/eval.rs; not exercised in current strict case column lists"
-issues = ["#467"]
+evidence = ""
+issues = ["#467", "#2058"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -3685,8 +3685,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:lum_band"
-evidence = "crates/spyres-star/src/io/history/parser.rs; not exercised in current strict case column lists"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -4653,8 +4653,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/history/eval.rs; not exercised in current strict case column lists"
-issues = ["#467"]
+evidence = ""
+issues = ["#467", "#2058"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -4810,8 +4810,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/history/eval.rs; not exercised in current strict case column lists"
-issues = ["#467"]
+evidence = ""
+issues = ["#467", "#2058"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -4844,8 +4844,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/history/eval.rs; not exercised in current strict case column lists"
-issues = ["#467"]
+evidence = ""
+issues = ["#467", "#2058"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -9272,8 +9272,8 @@ rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; not exercised in current strict case column lists"
-issues = ["#169"]
+evidence = ""
+issues = ["#169", "#2058"]
 notes = "Returns explicit StarError when include_composition_in_eps_grav is enabled and eps_grav_composition_term is unpopulated (#169)."
 
 [[rows]]
@@ -9506,8 +9506,8 @@ rust_target = "crates/spyres-star/src/io/profile/columns.rs::do1_profile_spec_to
 python_name = ""
 status = "ported"
 transform = "prefix:extra"
-evidence = "crates/spyres-star/src/io/profile/columns.rs; not exercised in current strict case column lists"
-issues = ["#169"]
+evidence = ""
+issues = ["#169", "#2058"]
 notes = "Parameterized profile directive/prefix extra resolved in do1_profile_spec_tokens and evaluated in profile_getval_extra.rs; returns explicit StarError when profile_extra(k, i) is unset (#169)."
 
 [[rows]]
@@ -10005,8 +10005,8 @@ rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; not exercised in current strict case column lists"
-issues = ["#2055"]
+evidence = ""
+issues = ["#2055", "#2058"]
 notes = "Mismatch in all_columns_oracle (1.5M_with_diffusion, profile3.data): MESA 26.4.1 reports 5.6392103912006961E-011 (zone 1), 6.2246679383477095E-010 (zone 419), and 4.4341986202404349E-008 (zone 837), while SPYRES outputs 0.0 at all 5 sampled zones (model.aux.dxh_v / if_rot_ad)."
 
 [[rows]]
@@ -12353,8 +12353,8 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = "crates/spyres-star/src/io/profile/writer.rs; not exercised in current strict case column lists"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
 [[rows]]
@@ -13172,8 +13172,8 @@ rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; not exercised in current strict case column lists"
-issues = ["#1583"]
+evidence = ""
+issues = ["#1583", "#2058"]
 notes = "Returns -99.0 when tidal_deformation is disabled; errors when tidal_deformation is enabled because upstream roche_psi reads uninitialized locals (#1583)."
 
 [[rows]]
@@ -13217,8 +13217,8 @@ rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; not exercised in current strict case column lists"
-issues = ["#2055"]
+evidence = ""
+issues = ["#2055", "#2058"]
 notes = "Mismatch in all_columns_oracle (1.5M_with_diffusion, profile3.data): MESA 26.4.1 reports nonzero values from 6.8970008773927320E+003 (zone 1) down to 6.5615830622656061E-010 (zone 1673), while SPYRES outputs 0.0 at all 5 sampled zones (model.aux.rsp.qq_rsp)."
 
 [[rows]]
@@ -14092,8 +14092,8 @@ rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; not exercised in current strict case column lists"
-issues = ["#2055"]
+evidence = ""
+issues = ["#2055", "#2058"]
 notes = "Mismatch in all_columns_oracle (1.5M_with_diffusion, profile3.data): zone 1 is 6.4001527211031675E+007 in MESA 26.4.1 vs 6.4001527211031690E+007 in SPYRES (2 ULPs, max_rel 2.328e-16); zones 419, 837, 1255, and 1673 match bit-for-bit."
 
 [[rows]]
@@ -14319,8 +14319,8 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = "crates/spyres-star/src/io/profile/writer.rs; not exercised in current strict case column lists"
-issues = []
+evidence = ""
+issues = ["#2058"]
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
 [[rows]]

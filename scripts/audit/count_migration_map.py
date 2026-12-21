@@ -130,12 +130,13 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
         if is_columns_fragment:
             ev_lower = entry.evidence.lower()
             is_fmt = "format only; value masked (provenance skip)" in ev_lower
-            is_not = "not exercised" in ev_lower
+            is_not = "not exercised" in ev_lower or not ev_lower.strip()
             is_ex = (
                 "exercised bit-identically" in ev_lower
                 or "exercised via" in ev_lower
                 or (
-                    not is_fmt
+                    bool(ev_lower.strip())
+                    and not is_fmt
                     and not is_not
                     and schema.find_source_path_evidence(entry.evidence) is None
                 )

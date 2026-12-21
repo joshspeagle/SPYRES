@@ -136,6 +136,7 @@ nav:
           - Foundational Numerics & Convection (constants, math, interp, mtx, num, turb): reference/api/numerics.md
           - I/O, Schemas & Plotting (schema, data, plotting): reference/api/io-plotting.md
       - Rust Crates: reference/rust-crates.md
+      - Rust Extras API: reference/rust-extras-api.md
       - Controls & Defaults: reference/defaults.md
       - Warnings, Errors & Gaps: reference/warnings.md
       - Glossary: reference/glossary.md
