@@ -785,7 +785,9 @@ jobs:
           if logs_dir.is_dir():
               for p in sorted(logs_dir.rglob("*")):
                   if p.is_file() and (
-                      p.name.endswith(".data") or p.name.endswith(".stepdump")
+                      p.name.endswith(".data")
+                      or p.name.endswith(".stepdump")
+                      or p.name == "run_record.json"
                   ):
                       rel = p.relative_to(logs_dir)
                       lines.append(f"{p.stat().st_size}\t{rel.as_posix()}")
@@ -847,12 +849,21 @@ jobs:
             --harness-json "$OUT_DIR/case_table.json" \
             --markdown-out "$OUT_DIR/known_gaps_gate.md" \
             --json-out "$OUT_DIR/known_gaps_gate.json" || gate_rc=$?
+          python -m spyres.testing.harness.run_record_gate \
+            --shards-dir "${{ runner.temp }}/canary-shards" \
+            --harness-json "$OUT_DIR/case_table.json" \
+            --require-all-measured \
+            --check-zero-unrecorded-writes \
+            --markdown-out "$OUT_DIR/run_record_gate.md" \
+            --json-out "$OUT_DIR/run_record_gate.json" || rr_rc=$?
           {
             cat "$OUT_DIR/case_table.md"
             echo ""
             cat "$OUT_DIR/known_gaps_gate.md"
+            echo ""
+            cat "$OUT_DIR/run_record_gate.md"
           } >> "$GITHUB_STEP_SUMMARY" || true
-          if [ "${merge_rc:-0}" -ne 0 ] || [ "${gate_rc:-0}" -ne 0 ]; then
+          if [ "${merge_rc:-0}" -ne 0 ] || [ "${gate_rc:-0}" -ne 0 ] || [ "${rr_rc:-0}" -ne 0 ]; then
             exit 1
           fi
 

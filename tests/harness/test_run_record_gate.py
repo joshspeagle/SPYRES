@@ -1,0 +1,610 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Pure-Python tests for `spyres.testing.harness.run_record_gate` (#1815)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import pathlib
+import re
+from typing import Any
+
+import pytest
+
+from spyres.testing.harness import run_record_gate
+
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _canonical_digest(provenance: dict[str, Any]) -> str:
+    raw = json.dumps(provenance, indent=2, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _make_finding(
+    *,
+    rule: str,
+    severity: str,
+    subject: str,
+    stage: str = "stage_1",
+    site_id: str | None = None,
+    key: str | None = None,
+    count: int | None = None,
+    first_model: int | None = None,
+    last_model: int | None = None,
+) -> dict[str, Any]:
+    details: dict[str, Any] = {}
+    if site_id is not None:
+        details["site_id"] = site_id
+    if key is not None:
+        details["key"] = key
+    if count is not None:
+        details["count"] = count
+    if first_model is not None:
+        details["first_model"] = first_model
+    if last_model is not None:
+        details["last_model"] = last_model
+    fid = f"{rule}:{subject}"
+    return {
+        "acknowledged": False,
+        "class": "runtime_write",
+        "details": details,
+        "id": fid,
+        "message": f"synthetic {fid}",
+        "rule": rule,
+        "severity": severity,
+        "sources": [
+            {"file": "synthetic:test", "line": None, "namelist": "controls"}
+        ],
+        "stage": stage,
+        "subject": subject,
+    }
+
+
+def _make_valid_record(
+    suite: str = "star",
+    case: str = "case_01",
+    *,
+    with_override: bool = False,
+    internal_count: int = 0,
+    stage: str = "stage_1",
+) -> dict[str, Any]:
+    provenance: dict[str, Any] = {}
+    triggered: list[dict[str, Any]] = []
+    overrides: list[dict[str, Any]] = []
+    notes: list[dict[str, Any]] = []
+    seq = 1
+
+    if with_override:
+        qkey = "controls.irradiation_flux"
+        provenance[qkey] = {
+            "effective_value": 1.0e8,
+            "history": [
+                {
+                    "actor": "star_job:set_irradiation",
+                    "file": "spyres:test",
+                    "kind": "StarJobAction",
+                    "line": None,
+                    "model_number": 0,
+                    "namelist": "controls",
+                    "raw_token": "1e8",
+                    "reason": "set_irradiation",
+                    "seq": seq,
+                    "stage_id": stage,
+                    "value": 1.0e8,
+                    "value_bits": "0x4197d78400000000",
+                }
+            ],
+        }
+        seq += 1
+        ov = _make_finding(
+            rule="CFG-RTW-001",
+            severity="warn",
+            subject=qkey,
+            stage=stage,
+        )
+        triggered.append(ov)
+        overrides.append(ov)
+
+    if internal_count > 0:
+        qkey = "controls.max_timestep"
+        hist = [
+            {
+                "file": "star/private/evolve.f90:710",
+                "kind": "MesaInternalWrite",
+                "line": None,
+                "model_number": idx + 1,
+                "namelist": "controls",
+                "raw_token": "1e7",
+                "seq": seq + idx,
+                "site_id": "evolve:relax_dt",
+                "stage_id": stage,
+                "value": 1.0e7,
+                "value_bits": "0x416312d000000000",
+            }
+            for idx in range(internal_count)
+        ]
+        provenance[qkey] = {
+            "effective_value": 1.0e7,
+            "history": hist,
+        }
+        note = _make_finding(
+            rule="CFG-RTW-003",
+            severity="note",
+            subject=f"{qkey}@evolve:relax_dt",
+            stage=stage,
+            site_id="evolve:relax_dt",
+            key=qkey,
+            count=internal_count,
+            first_model=1,
+            last_model=internal_count,
+        )
+        triggered.append(note)
+        notes.append(note)
+
+    return {
+        "config_digest_sha256": _canonical_digest(provenance),
+        "errors": [],
+        "inputs": [
+            {
+                "kind": f"{suite}_case",
+                "path": case,
+                "stage": stage,
+            }
+        ],
+        "internal_write_notes": notes,
+        "mesa_release": "26.4.1",
+        "policy": {
+            "acknowledged_ids": [],
+            "config_path": None,
+            "mode": "warn",
+            "strict_config": False,
+            "strict_notes": False,
+        },
+        "provenance": provenance,
+        "runtime_overrides": overrides,
+        "schema": run_record_gate.RUN_RECORD_SCHEMA,
+        "spyres_version": "0.2.0",
+        "stale_acknowledgements": [],
+        "strict_numerics": True,
+        "triggered_warnings": list(triggered),
+        "warnings_acknowledged": [],
+        "warnings_emitted": list(triggered),
+    }
+
+
+def _write_case_record(
+    shards_dir: pathlib.Path,
+    shard_name: str,
+    suite: str,
+    case: str,
+    payload: dict[str, Any],
+) -> pathlib.Path:
+    dest = shards_dir / shard_name / "logs" / suite / case / "run_record.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return dest
+
+
+def _write_harness_table(
+    path: pathlib.Path,
+    cases: list[tuple[str, str]],
+    *,
+    missing_shards: list[int] | None = None,
+    untested_cases: list[str] | None = None,
+) -> None:
+    payload = {
+        "run": {
+            "missing_shards": missing_shards or [],
+            "untested_cases": untested_cases or [],
+        },
+        "cases": [
+            {"suite": s, "case": c, "executed": True, "verdict": "pass"}
+            for s, c in cases
+        ],
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def _build_106_cases() -> list[tuple[str, str]]:
+    return (
+        [("star", f"star_{i:02d}") for i in range(90)]
+        + [("binary", f"bin_{i:02d}") for i in range(8)]
+        + [("astero", f"ast_{i:02d}") for i in range(8)]
+    )
+
+
+def test_106_case_gate_passes_with_summary_counts(
+    tmp_path: pathlib.Path,
+) -> None:
+    """All 106 valid records pass CLI with exact summary accounting."""
+    shards_dir = tmp_path / "shards"
+    cases = _build_106_cases()
+    for idx, (suite, case) in enumerate(cases):
+        shard_num = (idx % 16) + 1
+        rec = _make_valid_record(
+            suite,
+            case,
+            with_override=(idx % 10 == 0),
+            internal_count=2 if idx % 5 == 0 else 0,
+        )
+        _write_case_record(
+            shards_dir,
+            f"campaign-history-harness-shard-{shard_num}-attempt-1",
+            suite,
+            case,
+            rec,
+        )
+    table_path = tmp_path / "case_table.json"
+    md_out = tmp_path / "run_record_gate.md"
+    json_out = tmp_path / "run_record_gate.json"
+    _write_harness_table(table_path, cases)
+
+    rc = run_record_gate.main(
+        [
+            "--shards-dir",
+            str(shards_dir),
+            "--harness-json",
+            str(table_path),
+            "--require-all-measured",
+            "--expected-cases",
+            "106",
+            "--markdown-out",
+            str(md_out),
+            "--json-out",
+            str(json_out),
+        ]
+    )
+    assert rc == 0
+    out = json.loads(json_out.read_text(encoding="utf-8"))
+    assert out["ok"] is True
+    assert out["measured_cases"] == 106
+    assert out["validated_cases"] == 106
+    ps = out["provenance_summary"]
+    assert ps["runtime_overrides"] == 11
+    assert ps["internal_write_notes"] == 22
+    assert ps["internal_write_events"] == 44
+    assert ps["by_suite"]["star"]["cases"] == 90
+    assert ps["by_suite"]["binary"]["cases"] == 8
+    assert ps["by_suite"]["astero"]["cases"] == 8
+    assert "Run-Record Gate: PASS" in md_out.read_text(encoding="utf-8")
+
+
+def test_expected_cases_floor_fails_full_and_defers_partial(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Short full run fails --expected-cases; partial shard run defers it."""
+    shards_dir = tmp_path / "shards"
+    cases = _build_106_cases()[:105]
+    for suite, case in cases:
+        _write_case_record(
+            shards_dir,
+            "campaign-history-harness-shard-1-attempt-1",
+            suite,
+            case,
+            _make_valid_record(suite, case),
+        )
+    full_table = tmp_path / "full.json"
+    _write_harness_table(full_table, cases)
+    res_full = run_record_gate.verify_run_record_gate(
+        shards_dir, full_table, expected_cases=106
+    )
+    assert res_full.ok is False
+    assert any("105" in err for err in res_full.expected_count_errors)
+
+    partial_table = tmp_path / "partial.json"
+    _write_harness_table(
+        partial_table,
+        cases,
+        missing_shards=[16],
+        untested_cases=["astero/ast_07"],
+    )
+    res_partial = run_record_gate.verify_run_record_gate(
+        shards_dir, partial_table, expected_cases=106
+    )
+    assert res_partial.ok is True
+    assert res_partial.partial_shards is True
+    assert res_partial.validated_cases == 105
+
+
+def test_missing_run_record_fails_gate(tmp_path: pathlib.Path) -> None:
+    """Missing run_record.json for a measured case fails the gate."""
+    shards_dir = tmp_path / "shards"
+    _write_case_record(
+        shards_dir,
+        "train-canary-shard-1",
+        "star",
+        "present",
+        _make_valid_record("star", "present"),
+    )
+    table = tmp_path / "case_table.json"
+    _write_harness_table(table, [("star", "present"), ("star", "missing")])
+    res = run_record_gate.verify_run_record_gate(
+        shards_dir, table, require_all_measured=True
+    )
+    assert res.ok is False
+    assert res.missing_records == ("star/missing: missing run_record.json",)
+
+
+def test_bad_schema_digest_and_extra_keys_fail_validation() -> None:
+    """Schema mismatch, bad SHA-256 digest, and wrong key count all fail."""
+    rec = _make_valid_record()
+    rec["schema"] = "spyres-run-record/99"
+    rec["config_digest_sha256"] = "ABCDEF"
+    rec["extra_key"] = 1
+    errs, _stats = run_record_gate.validate_run_record(rec, label="star/bad")
+    assert any("unexpected top-level key" in e for e in errs)
+    assert any("expected schema" in e for e in errs)
+    assert any("config_digest_sha256" in e for e in errs)
+
+    missing_rec = _make_valid_record()
+    del missing_rec["provenance"]
+    errs2, _ = run_record_gate.validate_run_record(missing_rec)
+    assert any("missing top-level key" in e for e in errs2)
+
+
+def test_non_empty_errors_fails_validation() -> None:
+    """Any non-empty errors entry fails run-record validation."""
+    rec = _make_valid_record()
+    rec["errors"] = ["boom"]
+    errs, _ = run_record_gate.validate_run_record(rec, label="binary/err")
+    assert any("contains 1 error(s)" in e for e in errs)
+
+
+def test_inconsistent_provenance_and_warning_counts_fail_validation() -> None:
+    """Tampered override, note count, or warning buckets fail consistency."""
+    rec_ov = _make_valid_record(with_override=True)
+    rec_ov["runtime_overrides"] = []
+    errs_ov, _ = run_record_gate.validate_run_record(rec_ov)
+    assert any("triggered CFG-RTW-001/002" in e for e in errs_ov)
+    assert any("provenance override events" in e for e in errs_ov)
+
+    rec_note = _make_valid_record(internal_count=3)
+    rec_note["internal_write_notes"][0]["details"]["count"] = 2
+    errs_note, _ = run_record_gate.validate_run_record(rec_note)
+    assert any("provenance internal write events" in e for e in errs_note)
+
+    rec_warn = _make_valid_record(with_override=True)
+    rec_warn["warnings_emitted"] = []
+    errs_warn, _ = run_record_gate.validate_run_record(rec_warn)
+    assert any("triggered_warnings (1) !=" in e for e in errs_warn)
+
+    rec_zero = _make_valid_record(internal_count=1)
+    rec_zero["internal_write_notes"][0]["details"]["count"] = 0
+    errs_zero, _ = run_record_gate.validate_run_record(rec_zero)
+    assert any("must be a positive int" in e for e in errs_zero)
+
+    rec_rule = _make_valid_record(with_override=True)
+    rec_rule["runtime_overrides"][0]["rule"] = "CFG-BAD-999"
+    errs_rule, _ = run_record_gate.validate_run_record(rec_rule)
+    assert any("unexpected rule" in e for e in errs_rule)
+
+    rec_sev = _make_valid_record(internal_count=1)
+    rec_sev["internal_write_notes"][0]["severity"] = "warn"
+    errs_sev, _ = run_record_gate.validate_run_record(rec_sev)
+    assert any("expected 'note'" in e for e in errs_sev)
+
+
+def test_attempt_2_retry_precedence_and_same_attempt_duplicate(
+    tmp_path: pathlib.Path,
+) -> None:
+    """attempt-2 overrides attempt-1; equal-attempt duplicates fail."""
+    shards_dir = tmp_path / "shards"
+    bad_rec = _make_valid_record("star", "retried")
+    bad_rec["schema"] = "bad"
+    _write_case_record(
+        shards_dir,
+        "campaign-history-harness-shard-4-attempt-1",
+        "star",
+        "retried",
+        bad_rec,
+    )
+    _write_case_record(
+        shards_dir,
+        "campaign-history-harness-shard-4-attempt-2",
+        "star",
+        "retried",
+        _make_valid_record("star", "retried", with_override=True),
+    )
+    table = tmp_path / "case_table.json"
+    _write_harness_table(table, [("star", "retried")])
+    res = run_record_gate.verify_run_record_gate(shards_dir, table)
+    assert res.ok is True
+    assert res.retried_cases == ("star/retried (attempt-2)",)
+
+    _write_case_record(
+        shards_dir,
+        "campaign-history-harness-shard-9-attempt-2",
+        "star",
+        "retried",
+        _make_valid_record("star", "retried"),
+    )
+    res_dup = run_record_gate.verify_run_record_gate(shards_dir, table)
+    assert res_dup.ok is False
+    assert len(res_dup.duplicate_records) == 1
+
+
+def test_merge_stage_run_records_retags_stages_and_dedups_notes() -> None:
+    """Multi-stage merge preserves 15 keys, re-tags stages, and recomputes."""
+    stage1 = _make_valid_record(
+        "star", "part_one", with_override=True, internal_count=2
+    )
+    dup_note = _make_finding(
+        rule="CFG-RTW-003",
+        severity="note",
+        subject="controls.max_timestep@evolve:relax_dt",
+        stage="stage_1",
+        site_id="evolve:relax_dt",
+        key="controls.max_timestep",
+        count=1,
+        first_model=3,
+        last_model=3,
+    )
+    stage1["internal_write_notes"].append(dup_note)
+    stage1["triggered_warnings"].append(dup_note)
+    stage1["warnings_emitted"].append(dup_note)
+    stage1["provenance"]["controls.max_timestep"]["history"].append(
+        {
+            "file": "star/private/evolve.f90:710",
+            "kind": "MesaInternalWrite",
+            "line": None,
+            "model_number": 3,
+            "namelist": "controls",
+            "raw_token": "1e7",
+            "seq": 4,
+            "site_id": "evolve:relax_dt",
+            "stage_id": "stage_1",
+            "value": 1.0e7,
+            "value_bits": "0x416312d000000000",
+        }
+    )
+    stage1["stale_acknowledgements"] = ["CFG-RTW-002:old"]
+
+    stage2 = _make_valid_record(
+        "star", "part_two", with_override=False, internal_count=2
+    )
+    stage2["policy"]["mode"] = "strict"
+    stage2["policy"]["strict_config"] = True
+    stage2["policy"]["acknowledged_ids"] = ["CFG-RTW-001:controls.x"]
+    stage2["stale_acknowledgements"] = ["CFG-RTW-002:old", "CFG-RTW-001:b"]
+
+    merged = run_record_gate.merge_stage_run_records(
+        [("part_01_inlist_a", stage1), ("part_02_inlist_b", stage2)]
+    )
+    assert set(merged.keys()) == run_record_gate.RUN_RECORD_KEYS
+    assert list(merged.keys()) == sorted(merged.keys())
+    assert _SHA256_HEX_RE.match(merged["config_digest_sha256"])
+    assert merged["config_digest_sha256"] == _canonical_digest(
+        merged["provenance"]
+    )
+    assert [i["stage"] for i in merged["inputs"]] == ["stage_1", "stage_2"]
+    assert [n["stage"] for n in merged["internal_write_notes"]] == [
+        "stage_1",
+        "stage_2",
+    ]
+    assert merged["internal_write_notes"][0]["details"]["count"] == 3
+    assert merged["internal_write_notes"][0]["details"]["first_model"] == 1
+    assert merged["internal_write_notes"][0]["details"]["last_model"] == 3
+    assert merged["internal_write_notes"][1]["details"]["count"] == 2
+    assert merged["policy"]["mode"] == "strict"
+    assert merged["policy"]["strict_config"] is True
+    assert merged["policy"]["acknowledged_ids"] == ["CFG-RTW-001:controls.x"]
+    assert merged["stale_acknowledgements"] == [
+        "CFG-RTW-001:b",
+        "CFG-RTW-002:old",
+    ]
+    seqs = [
+        ev["seq"]
+        for entry in merged["provenance"].values()
+        for ev in entry["history"]
+    ]
+    assert sorted(seqs) == list(range(1, len(seqs) + 1))
+
+    errs, stats = run_record_gate.validate_run_record(merged, label="merged")
+    assert errs == []
+    assert stats["internal_write_events"] == 5
+
+    stage1_err = _make_valid_record()
+    stage1_err["errors"] = ["bad control", {"message": "fatal"}]
+    merged_err = run_record_gate.merge_stage_run_records([("p1", stage1_err)])
+    assert merged_err["errors"] == [
+        "stage_1: bad control",
+        {"message": "fatal", "stage": "stage_1"},
+    ]
+
+    with pytest.raises(ValueError, match="no stage run records"):
+        run_record_gate.merge_stage_run_records([])
+
+
+def _seed_clean_fake_crates(root: pathlib.Path) -> pathlib.Path:
+    prov = root / "crates" / "spyres-schema" / "src" / "provenance.rs"
+    prov.parent.mkdir(parents=True)
+    prov.write_text(
+        "pub struct FrozenControls<T> { inner: T }\n"
+        "impl<T> Deref for FrozenControls<T> {\n"
+        "    type Target = T;\n"
+        "    fn deref(&self) -> &T { &self.inner }\n"
+        "}\n"
+        "impl<T> FrozenControls<T> {\n"
+        "    pub fn apply_override(&mut self) {}\n"
+        "    #[cfg(test)]\n"
+        "    pub fn inner_mut_for_test(&mut self) -> &mut T {\n"
+        "        &mut self.inner\n"
+        "    }\n"
+        "}\n"
+        "// impl<T> DerefMut for FrozenControls<T> ignored in comment\n"
+        'const NOTE: &str = "inner_mut_for_test()";\n'
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    fn t(f: &mut FrozenControls<i32>) {\n"
+        "        *f.inner_mut_for_test() = 1;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    star_lib = root / "crates" / "spyres-star" / "src" / "lib.rs"
+    star_lib.parent.mkdir(parents=True)
+    star_lib.write_text("pub fn read_only() {}\n", encoding="utf-8")
+    return star_lib
+
+
+def test_live_repo_zero_unrecorded_writes_passes() -> None:
+    """Real repository passes static FrozenControls write audit cleanly."""
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    assert run_record_gate.check_zero_unrecorded_writes(repo_root) == []
+
+
+def test_static_check_rejects_deref_mut(tmp_path: pathlib.Path) -> None:
+    """Planted DerefMut impl on FrozenControls fails static audit."""
+    star_lib = _seed_clean_fake_crates(tmp_path)
+    star_lib.write_text(
+        "impl<T> DerefMut for FrozenControls<T> {\n"
+        "    fn deref_mut(&mut self) -> &mut T { unimplemented!() }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    viols = run_record_gate.check_zero_unrecorded_writes(tmp_path)
+    assert any("DerefMut" in v for v in viols)
+
+
+def test_static_check_rejects_inner_mut_for_test_leak(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Planted inner_mut_for_test call outside test code fails static audit."""
+    star_lib = _seed_clean_fake_crates(tmp_path)
+    star_lib.write_text(
+        "pub fn bypass(f: &mut FrozenControls<i32>) {\n"
+        "    *f.inner_mut_for_test() = 42;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    viols = run_record_gate.check_zero_unrecorded_writes(tmp_path)
+    assert any("inner_mut_for_test" in v for v in viols)
+
+
+def test_static_check_rejects_escaping_mut_accessor_and_external_impl(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Raw &mut controls accessor and external FrozenControls impl fail."""
+    star_lib = _seed_clean_fake_crates(tmp_path)
+    star_lib.write_text(
+        "pub fn leak(&mut self) -> &mut StarControls { unimplemented!() }\n"
+        "impl<T> FrozenControls<T> { pub fn backdoor(&mut self) {} }\n"
+        "pub fn apply_override(&mut self) {}\n",
+        encoding="utf-8",
+    )
+    viols = run_record_gate.check_zero_unrecorded_writes(tmp_path)
+    assert any("raw &mut controls accessor" in v for v in viols)
+    assert any("impl FrozenControls outside" in v for v in viols)
+    assert any("mutator definition outside" in v for v in viols)
+
+
+def test_static_check_rejects_missing_deref_impl(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing Deref impl in provenance.rs fails static audit."""
+    _seed_clean_fake_crates(tmp_path)
+    prov = tmp_path / "crates" / "spyres-schema" / "src" / "provenance.rs"
+    prov.write_text("pub struct FrozenControls<T>(T);\n", encoding="utf-8")
+    viols = run_record_gate.check_zero_unrecorded_writes(tmp_path)
+    assert any("missing Deref impl" in v for v in viols)
