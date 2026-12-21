@@ -23,6 +23,7 @@ from spyres.migrate import (
     MESA_HOOK_TO_TRAIT_METHOD,
     RUST_TRAIT_METHODS,
     RUST_TRAIT_SPECS,
+    extras_analyzer,
     generate_extras_skeleton,
     sanitize_camel_ident,
     sanitize_snake_ident,
@@ -40,6 +41,11 @@ MAP_DIR = REPO_ROOT / "benchmarks" / "migration_map"
 MANIFEST_PATH = (
     REPO_ROOT / "benchmarks" / "history_harness" / "case_manifest.toml"
 )
+EXTRAS_ROUTINES_PATH = (
+    REPO_ROOT / "benchmarks" / "history_harness" / "extras_routines.toml"
+)
+CASE_EXTRAS_DIR = REPO_ROOT / "tests" / "case_extras"
+_NON_EXECUTED_ROLES = frozenset({"output", "restart", "inert"})
 
 
 def _load_stub_module(py_path: pathlib.Path, mod_name: str) -> ModuleType:
@@ -903,3 +909,327 @@ def test_generated_rust_skeletons_compile_for_all_suites(
         f"cargo check failed (exit {proc.returncode}):\n"
         f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
     )
+
+
+def _extract_case_extras_upstream_maps() -> dict[str, dict[str, str]]:
+    """Parse ``upstream_routines`` dicts in ``tests/case_extras`` via AST."""
+    raw_maps: dict[str, dict[str, str]] = {}
+    bases_by_cls: dict[str, list[str]] = {}
+    for py_path in sorted(CASE_EXTRAS_DIR.glob("*.py")):
+        if py_path.name in ("__init__.py", "routine_diff.py", "_helpers.py"):
+            continue
+        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            up_map: dict[str, str] = {}
+            for item in node.body:
+                val: ast.expr | None = None
+                if (
+                    isinstance(item, ast.AnnAssign)
+                    and isinstance(item.target, ast.Name)
+                    and item.target.id == "upstream_routines"
+                ):
+                    val = item.value
+                elif isinstance(item, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == "upstream_routines"
+                    for t in item.targets
+                ):
+                    val = item.value
+                if isinstance(val, ast.Dict):
+                    for k, v in zip(val.keys, val.values, strict=True):
+                        if (
+                            isinstance(k, ast.Constant)
+                            and isinstance(k.value, str)
+                            and isinstance(v, ast.Constant)
+                            and isinstance(v.value, str)
+                        ):
+                            up_map[k.value.lower()] = v.value
+            raw_maps[node.name] = up_map
+            bases_by_cls[node.name] = [ast.unparse(b) for b in node.bases]
+    for _ in range(3):
+        for cls_name, bases in bases_by_cls.items():
+            for base in bases:
+                if base in raw_maps:
+                    for rk, rv in raw_maps[base].items():
+                        raw_maps[cls_name].setdefault(rk, rv)
+    return raw_maps
+
+
+def _parse_skeleton_symbols(
+    rs_code: str, py_code: str
+) -> tuple[
+    set[str],
+    set[str],
+    set[tuple[str, str]],
+    set[tuple[str, str]],
+    set[str],
+    set[str],
+]:
+    """Extract hook keys, upstream pairs, and field keys from both outputs."""
+    upstream_re = re.compile(r"Upstream:\s+\S+:\d+-\d+\s+\((\S+)\s+->\s+(\S+),")
+    field_ref_re = re.compile(r"\s*(?://|#)\s{3}(\S+)\s+\((?:read|write)")
+    rs_hooks: set[str] = set()
+    rs_upstream: set[tuple[str, str]] = set()
+    rs_fields: set[str] = set()
+    for ln in rs_code.splitlines():
+        m_port = re.search(r'todo!\("Port (.+?) from ', ln)
+        if m_port is not None:
+            rs_hooks.update(m_port.group(1).split(", "))
+        m_trap = re.search(r'todo!\("No Rust accessor for ([^ ]+) at ', ln)
+        if m_trap is not None:
+            rs_fields.add(m_trap.group(1))
+        m_ref = field_ref_re.match(ln)
+        if m_ref is not None:
+            rs_fields.add(m_ref.group(1))
+        m_up = upstream_re.search(ln)
+        if m_up is not None:
+            rs_upstream.add(
+                (m_up.group(1).split(":", 1)[-1].lower(), m_up.group(2).lower())
+            )
+
+    py_hooks: set[str] = set()
+    py_upstream: set[tuple[str, str]] = set()
+    py_fields: set[str] = set()
+    py_tree = ast.parse(py_code)
+    for node in ast.walk(py_tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for item in node.body:
+            if not isinstance(item, ast.FunctionDef) or not item.body:
+                continue
+            stmt_src = ast.unparse(item.body[0])
+            if item.name.startswith("_field_"):
+                m_pt = re.search(
+                    r"No Python accessor for ([^ ]+) at ", stmt_src
+                )
+                if m_pt is not None:
+                    py_fields.add(m_pt.group(1))
+            else:
+                m_ph = re.search(r"Port (.+?) from ", stmt_src)
+                if m_ph is not None:
+                    py_hooks.update(m_ph.group(1).split(", "))
+    for ln in py_code.splitlines():
+        m_ref = field_ref_re.match(ln)
+        if m_ref is not None:
+            py_fields.add(m_ref.group(1))
+        m_up = upstream_re.search(ln)
+        if m_up is not None:
+            py_upstream.add(
+                (m_up.group(1).split(":", 1)[-1].lower(), m_up.group(2).lower())
+            )
+    return rs_hooks, py_hooks, rs_upstream, py_upstream, rs_fields, py_fields
+
+
+def test_all_106_manifest_skeletons_cover_extras_routines_and_handlers() -> (
+    None
+):
+    """All 106 skeletons match analyzer, extras_routines.toml, and handlers."""
+    mesa_dir = gap_markers.require_mesa_test_inputs_dir()
+    if mesa_dir is None:
+        return
+    cases = tomllib.loads(MANIFEST_PATH.read_text(encoding="utf-8"))["cases"]
+    routines_rows = tomllib.loads(
+        EXTRAS_ROUTINES_PATH.read_text(encoding="utf-8")
+    )["cases"]
+    assert len(cases) == 106
+    assert len(routines_rows) == 106
+    routines_by_case = {
+        (str(row["suite"]), str(row["case"])): row for row in routines_rows
+    }
+    handler_maps = _extract_case_extras_upstream_maps()
+    mmap = store.load_migration_map(MAP_DIR)
+
+    emitted_hooks = 0
+    emitted_fields = 0
+    handlers_checked = 0
+    mismatches: list[str] = []
+
+    for entry in cases:
+        suite = str(entry["suite"])
+        case_name = str(entry["case"])
+        label = f"{suite}/{case_name}"
+        case_dir = mesa_dir / suite / "test_suite" / case_name
+        rt_row = routines_by_case[(suite, case_name)]
+        toml_routines = rt_row["routines"]
+        toml_names = {str(r["name"]).lower() for r in toml_routines}
+        handler_name = str(rt_row["handler"])
+
+        rep = extras_analyzer.analyze_case(
+            suite, case_dir, mesa_dir=mesa_dir, migration_map=mmap
+        )
+        res = generate_extras_skeleton(
+            case_dir,
+            suite=suite,
+            lang="both",
+            write_files=False,
+            mesa_dir=mesa_dir,
+            migration_map=mmap,
+        )
+        assert res.rust_code is not None and res.python_code is not None
+        (
+            rs_hooks,
+            py_hooks,
+            rs_upstream,
+            py_upstream,
+            rs_fields,
+            py_fields,
+        ) = _parse_skeleton_symbols(res.rust_code, res.python_code)
+
+        an_hooks = {h.mesa_key for h in rep.other_hooks} | {
+            o.mesa_key for o in rep.lifecycle_overrides
+        }
+        an_fields = {fld.mesa_key for fld in rep.field_accesses}
+        bound_names = {
+            h.mesa_key.split(":", 1)[-1].lower() for h in rep.other_hooks
+        } | {h.target_routine.lower() for h in rep.other_hooks}
+        bound_names |= {
+            o.mesa_key.split(":", 1)[-1].lower()
+            for o in rep.lifecycle_overrides
+        } | {o.target_routine.lower() for o in rep.lifecycle_overrides}
+
+        if rs_hooks != py_hooks or rs_hooks != an_hooks:
+            mismatches.append(
+                f"{label}: hooks rs={sorted(rs_hooks)} py={sorted(py_hooks)}"
+                f" an={sorted(an_hooks)}"
+            )
+        if rs_upstream != py_upstream:
+            mismatches.append(
+                f"{label}: upstream rs={sorted(rs_upstream)}"
+                f" py={sorted(py_upstream)}"
+            )
+        if rs_fields != py_fields or rs_fields != an_fields:
+            mismatches.append(
+                f"{label}: fields rs={sorted(rs_fields)} py={sorted(py_fields)}"
+                f" an={sorted(an_fields)}"
+            )
+
+        emitted_names = {h for h, _t in rs_upstream} | {
+            t for _h, t in rs_upstream
+        }
+        for hk, tgt in sorted(rs_upstream):
+            if hk not in toml_names and tgt not in toml_names:
+                mismatches.append(
+                    f"{label}: spurious hook {hk} -> {tgt} absent from"
+                    " extras_routines.toml"
+                )
+        for rr in toml_routines:
+            rname = str(rr["name"]).lower()
+            if rname not in emitted_names and rname in bound_names:
+                mismatches.append(
+                    f"{label}: bound routine {rname} missing from skeleton"
+                )
+
+        if handler_name != "-":
+            assert handler_name in handler_maps, (
+                f"{label}: handler {handler_name} not found in"
+                " tests/case_extras"
+            )
+            handlers_checked += 1
+            up_map = handler_maps[handler_name]
+            for rr in toml_routines:
+                rname = str(rr["name"]).lower()
+                role = str(rr["role"])
+                if role in _NON_EXECUTED_ROLES:
+                    continue
+                if rname in up_map and rname in bound_names:
+                    if rname not in emitted_names:
+                        mismatches.append(
+                            f"{label}: handler role {rname}->{role} missing"
+                        )
+
+        emitted_hooks += len(rs_hooks)
+        emitted_fields += len(rs_fields)
+
+    assert not mismatches, "\n".join(mismatches)
+    assert emitted_hooks > 0
+    assert emitted_fields > 0
+    assert handlers_checked > 0
+
+
+def test_all_106_manifest_skeletons_cover_raw_sb_field_tokens() -> None:
+    """Every s%/b% field token in extras + src/*.inc appears in both stubs.
+
+    Cross-directory ``<MESA_DIR>/<suite>/job/*.inc`` includes (such as
+    ``gyre_in_mesa_extras_finish_step.inc``) and sibling ``src/*.f90`` driver
+    files (such as ``simplex_solar_calibration``) stay outside ``EXTRAS_FILES``
+    and local ``src/`` include resolution pending a coupled follow-up with
+    ``extras_routines.toml``.
+    """
+    mesa_dir = gap_markers.require_mesa_test_inputs_dir()
+    if mesa_dir is None:
+        return
+    cases = tomllib.loads(MANIFEST_PATH.read_text(encoding="utf-8"))["cases"]
+    assert len(cases) == 106
+    mmap = store.load_migration_map(MAP_DIR)
+    hook_names = {
+        e.mesa_name.split(":", 1)[-1].lower()
+        for e in mmap.entries
+        if e.kind.value == "hook"
+    }
+    sb_re = re.compile(
+        r"\b([sb])\s*%\s*"
+        r"(?:(?:eos_rq|job|kap_rq|pg)\s*%\s*)?"
+        r"([A-Za-z_][A-Za-z0-9_]*)",
+        re.I,
+    )
+    missing: list[str] = []
+
+    for entry in cases:
+        suite = str(entry["suite"])
+        case_name = str(entry["case"])
+        label = f"{suite}/{case_name}"
+        case_dir = mesa_dir / suite / "test_suite" / case_name
+        res = generate_extras_skeleton(
+            case_dir,
+            suite=suite,
+            lang="both",
+            write_files=False,
+            mesa_dir=mesa_dir,
+            migration_map=mmap,
+        )
+        assert res.rust_code is not None and res.python_code is not None
+        _rh, _ph, _ru, _pu, rs_fields, py_fields = _parse_skeleton_symbols(
+            res.rust_code, res.python_code
+        )
+        rs_bare: set[str] = set()
+        py_bare: set[str] = set()
+        for fkey in rs_fields:
+            bare = fkey.split(":", 1)[-1].lower()
+            rs_bare.add(bare)
+            rs_bare.add(bare.split("%", 1)[0])
+        for fkey in py_fields:
+            bare = fkey.split(":", 1)[-1].lower()
+            py_bare.add(bare)
+            py_bare.add(bare.split("%", 1)[0])
+
+        for fname in extras_analyzer.EXTRAS_FILES[suite]:
+            fpath = case_dir / "src" / fname
+            if not fpath.is_file():
+                continue
+            located = scan.inline_includes(fpath, (case_dir / "src",))
+            for src_f, lno, raw in located:
+                code = scan.strip_fortran_comments(raw, blank_strings=True)
+                for match in sb_re.finditer(code):
+                    root = match.group(1).lower()
+                    name = match.group(2).lower()
+                    if name in hook_names:
+                        continue
+                    if (
+                        root == "b"
+                        and name in extras_analyzer.BINARY_STAR_ALIAS_FIELDS
+                    ):
+                        continue
+                    if re.search(
+                        rf"{re.escape(match.group(0))}\s*(?:\([^)]*\))?\s*=>",
+                        code,
+                    ):
+                        continue
+                    if name not in rs_bare or name not in py_bare:
+                        missing.append(
+                            f"{label} {pathlib.Path(src_f).name}:{lno} "
+                            f"{root}% {name} "
+                            f"(rs={name in rs_bare}, py={name in py_bare})"
+                        )
+
+    assert not missing, "\n".join(missing)
