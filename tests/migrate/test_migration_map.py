@@ -1518,3 +1518,55 @@ def test_duplicate_row_reports_its_own_origin_for_target_and_evidence_errors(
         "internal_writes_b.toml#internal_writes[0]: evidence must be a case"
         in joined
     )
+
+
+def test_schema_validates_fortran_type_on_controls_only() -> None:
+    """Valid normalized ``fortran_type`` passes on controls and rejects bad."""
+    base = {
+        "kind": "control",
+        "namelist": "controls",
+        "mesa_name": "initial_mass",
+        "mesa_source": "star/defaults/controls.defaults:36",
+        "rust_target": "",
+        "python_name": "",
+        "status": "unimplemented",
+        "transform": "",
+        "evidence": "",
+        "issues": ["#2024"],
+    }
+    for valid_ft in (
+        "real",
+        "real(dp)",
+        "integer",
+        "logical",
+        "character",
+        "character(len=strlen)",
+        "real(dp), dimension(0:3,max_nl)",
+        "character(len=64), dimension(max_rows,max_cols)",
+    ):
+        entry, errs = schema.parse_row_mapping(
+            {**base, "fortran_type": valid_ft},
+            origin="controls.toml#rows[0]",
+        )
+        assert entry is not None and entry.fortran_type == valid_ft
+        assert errs == []
+
+    bad_entry, bad_errs = schema.parse_row_mapping(
+        {**base, "fortran_type": "real(dp)(0:3)"},
+        origin="controls.toml#rows[0]",
+    )
+    assert bad_entry is None
+    assert any("malformed fortran_type" in err for err in bad_errs)
+
+    non_ctrl = {
+        **base,
+        "kind": "column",
+        "namelist": "",
+        "mesa_name": "history:model_number",
+        "fortran_type": "integer",
+    }
+    nc_entry, nc_errs = schema.parse_row_mapping(
+        non_ctrl, origin="columns.toml#rows[0]"
+    )
+    assert nc_entry is None
+    assert any("only valid for kind 'control'" in err for err in nc_errs)

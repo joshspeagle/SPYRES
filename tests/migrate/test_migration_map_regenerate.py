@@ -46,6 +46,24 @@ def _seed_internal_writes_prereqs(
     )
 
 
+def _seed_control_type_prereqs(
+    mesa_dir: pathlib.Path,
+    *,
+    controls_inc_text: str = "real(dp) :: initial_mass\n",
+) -> None:
+    """Create minimal declaring files for ``namelist /controls/`` tests."""
+    star_priv = mesa_dir / "star_data" / "private"
+    star_priv.mkdir(parents=True, exist_ok=True)
+    (star_priv / "star_controls.inc").write_text(
+        controls_inc_text,
+        encoding="utf-8",
+    )
+    (star_priv / "star_controls_dev.inc").write_text("", encoding="utf-8")
+    io_dir = mesa_dir / "star" / "private"
+    io_dir.mkdir(parents=True, exist_ok=True)
+    (io_dir / "ctrls_io.f90").write_text("", encoding="utf-8")
+
+
 def _seed_temp_repo(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     src_dir = root / "crates" / "spyres-star" / "src"
     src_dir.mkdir(parents=True, exist_ok=True)
@@ -252,6 +270,7 @@ def test_regenerate_mesa_dir_relocates_shifted_defaults_line(
         "initial_mass = 1.0\n",
         encoding="utf-8",
     )
+    _seed_control_type_prereqs(mesa_dir)
     _seed_internal_writes_prereqs(tmp_path, map_dir, mesa_dir)
 
     check_rep = regenerate.regenerate_migration_map(
@@ -276,7 +295,105 @@ def test_regenerate_mesa_dir_relocates_shifted_defaults_line(
         (map_dir / "controls.toml").read_text(encoding="utf-8")
     )["rows"][0]
     assert ctrl["mesa_source"] == "star/defaults/controls.defaults:5"
+    assert ctrl["fortran_type"] == "real(dp)"
     assert ctrl["notes"] == "Keep hand-edited note verbatim."
+
+
+def test_regenerate_populates_and_checks_fortran_type_from_declaration(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``fortran_type`` comes from declaring Fortran source, not defaults."""
+    map_dir, _src_dir = _seed_temp_repo(tmp_path)
+    mesa_dir = tmp_path / "mesa_mock"
+    defaults = mesa_dir / "star" / "defaults" / "controls.defaults"
+    defaults.parent.mkdir(parents=True, exist_ok=True)
+    # Assign an integer literal in .defaults while declaring real(dp) in .inc.
+    defaults.write_text(
+        "! hdr\n! do_evolve_step_part1\ninitial_mass = 1\n",
+        encoding="utf-8",
+    )
+    _seed_control_type_prereqs(mesa_dir)
+    _seed_internal_writes_prereqs(tmp_path, map_dir, mesa_dir)
+
+    controls_path = map_dir / "controls.toml"
+    stale = controls_path.read_text(encoding="utf-8").replace(
+        'mesa_source = "star/defaults/controls.defaults:2"',
+        'mesa_source = "star/defaults/controls.defaults:3"\n'
+        'fortran_type = "integer"',
+        1,
+    )
+    controls_path.write_text(stale, encoding="utf-8")
+
+    check_rep = regenerate.regenerate_migration_map(
+        map_dir,
+        tmp_path,
+        mesa_dir=mesa_dir,
+        check_only=True,
+        include_routines=False,
+    )
+    assert not check_rep.ok
+    assert "controls.toml" in check_rep.fragments_changed
+    assert any(
+        c.field == "fortran_type"
+        and c.old_value == "integer"
+        and c.new_value == "real(dp)"
+        for c in check_rep.changes
+    )
+
+    regen_rep = regenerate.regenerate_migration_map(
+        map_dir,
+        tmp_path,
+        mesa_dir=mesa_dir,
+        check_only=False,
+        include_routines=False,
+    )
+    assert regen_rep.ok, regen_rep.errors
+    ctrl = tomllib.loads(controls_path.read_text(encoding="utf-8"))["rows"][0]
+    assert ctrl["fortran_type"] == "real(dp)"
+
+    after_rep = regenerate.regenerate_migration_map(
+        map_dir,
+        tmp_path,
+        mesa_dir=mesa_dir,
+        check_only=True,
+        include_routines=False,
+    )
+    assert after_rep.ok, after_rep.errors
+
+
+def test_regenerate_fortran_type_fails_closed_on_missing_or_ambiguous_decl(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing or conflicting Fortran declarations fail closed."""
+    for label, inc_text, expected in (
+        ("missing", "", "missing Fortran declaration"),
+        (
+            "ambiguous",
+            "real(dp) :: initial_mass\ninteger :: initial_mass\n",
+            "ambiguous Fortran types",
+        ),
+    ):
+        case_dir = tmp_path / label
+        map_dir, _src_dir = _seed_temp_repo(case_dir)
+        mesa_dir = case_dir / "mesa_mock"
+        defaults = mesa_dir / "star" / "defaults" / "controls.defaults"
+        defaults.parent.mkdir(parents=True, exist_ok=True)
+        defaults.write_text(
+            "! hdr\n! do_evolve_step_part1\ninitial_mass = 1\n",
+            encoding="utf-8",
+        )
+        _seed_control_type_prereqs(mesa_dir, controls_inc_text=inc_text)
+        _seed_internal_writes_prereqs(case_dir, map_dir, mesa_dir)
+
+        rep = regenerate.regenerate_migration_map(
+            map_dir,
+            case_dir,
+            mesa_dir=mesa_dir,
+            check_only=True,
+            include_routines=False,
+        )
+        assert not rep.ok
+        assert any(expected in err for err in rep.errors), rep.errors
 
 
 def test_regenerate_rejects_wrong_identity_symbol_for_control(
@@ -390,6 +507,7 @@ def test_regenerate_row_set_checks_detect_missing_column_and_field(
     defaults = mesa_dir / "star" / "defaults" / "controls.defaults"
     defaults.parent.mkdir(parents=True, exist_ok=True)
     defaults.write_text("! hdr\ninitial_mass = 1.0\n", encoding="utf-8")
+    _seed_control_type_prereqs(mesa_dir)
     _seed_internal_writes_prereqs(tmp_path, map_dir, mesa_dir)
 
     (mesa_dir / "star" / "defaults" / "history_columns.list").write_text(

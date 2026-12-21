@@ -717,6 +717,20 @@ def load_control_declared_type_map(
     )
 
 
+def _base_declared_type(declared_type: str) -> str:
+    """Return the normalized type specifier before any top-level comma."""
+    text = declared_type.strip().lower()
+    depth = 0
+    for idx, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return text[:idx].strip()
+    return text
+
+
 def _coerce_value_for_declared_type(
     value: resolver.ControlScalar,
     declared_type: str | None,
@@ -724,7 +738,7 @@ def _coerce_value_for_declared_type(
     """Coerce a control scalar only when the migration map declares a type."""
     if not declared_type:
         return value, False
-    dt = declared_type.strip().lower()
+    dt = _base_declared_type(declared_type)
     if dt in {
         "real",
         "double precision",

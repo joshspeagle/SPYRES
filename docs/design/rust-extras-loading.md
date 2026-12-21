@@ -1,6 +1,6 @@
 # Rust Extras Build and Loading Model (`v0.2.0`, `#2002`)
 
-- **Status:** Design note for project lead approval (`#2002`, tracker `#1809`)
+- **Status:** Approved (D-3) (`#2002`, tracker `#1809`)
 - **Decision Date:** 2026-12-19 (project lead decision recorded in `#2002`)
 - **Companions:** [Config Schema v1](config-schema-v1.md) (`#1824`), [Settings & Conflict Contract](settings-contract.md) (`#1810`)
 - **Downstream Work:** Trait freeze (`#1833`), worked Rust examples (`#1834`), `rust-extras` campaign mode (`#1835`), `spyres run` (`#1828`)

@@ -88,8 +88,12 @@ non-empty, every element must match the tracker grammar.
 - **Required for `kind = "control"` (forbidden non-empty otherwise):**
   `namelist` (lowercase Fortran namelist identifier matching
   `^[a-z_][a-z0-9_]*$`, without leading `&`).
-- **Optional:** `read_when` (predicate string used by `V2-M1` / `CFG-INERT-*`),
-  `notes` (free-text clarification).
+- **Optional:** `fortran_type` (normalized Fortran declaration type for
+  `kind = "control"` rows, forbidden non-empty otherwise, `#2024`: `<base>` or
+  `<base>, dimension(<dims>)`, e.g. `real(dp)`, `real`, `integer`, `logical`,
+  `character(len=strlen)`, or `real(dp), dimension(0:3,max_nl)`), `read_when`
+  (predicate string used by `V2-M1` / `CFG-INERT-*`), `notes` (free-text
+  clarification).
 - **Unknown fields:** Rejected loudly (strict allowlist).
 
 **Identity keys:**
@@ -171,6 +175,7 @@ byte-for-byte across regeneration):
 | `namelist` | `controls*.toml`, `internal_writes.toml` | Generated (row identity) | Namelist block parsed from MESA `.defaults` / `ctrls_io` / `extract_internal_writes.py` |
 | `mesa_name` | All 13 fragments | Generated (row identity) | MESA identifier from `.defaults`, `*_columns.list`, `star_data*.inc`/`binary_data*.inc`, hook specs, `routine_table`, or `extract_internal_writes.py` |
 | `mesa_source` | All 13 fragments | Generated (`--mesa-dir`) | Checked against `lines[line_start-1:line_end]` for the row identifier; uniquely shifted lines are relocated on write (with `star_history_def.f90` / `star_profile_def.f90` fallback for unlisted star columns and bundle-omitted fallbacks) |
+| `fortran_type` | `controls*.toml` | Generated (`--mesa-dir`) | Derived strictly from MESA `26.4.1` declaring `.inc` / `*_def.f90` / `*_ctrls_io.f90` files (never inferred from `.defaults` literals); normalized as `<base>` or `<base>, dimension(<dims>)` (`#2024`) |
 | `rust_target` | All 13 fragments | Generated (repo-derived) | Checked for file, line bounds, owning symbol existence, and row-identity alignment (`identity`/`rename:`/`indexed_array:`/`prefix_to_enum:` leaf, hook transform symbol, or column handler); uniquely moved files are relocated on write |
 | `python_name` | `rows` (12 fragments) | Hand-edited (pending `M7b`) | Preserved verbatim until `#1832`, `#2003`, and `M7b` (`#2004`) populate canonical API names |
 | `status` | All 13 fragments | Hand-edited | Preserved verbatim across regeneration |
