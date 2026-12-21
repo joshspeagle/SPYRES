@@ -14,7 +14,7 @@ import os
 import re
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -371,6 +371,8 @@ class StageSpec:
     optional: bool = False
     script_file: str = ""
     script_line: int | None = None
+    fallback_model: str = ""
+    fallback_checkpoint: str = ""
 
 
 @dataclass
@@ -667,6 +669,19 @@ def _lower_bound_for(section: str, key: str, dim: int) -> int:
     if dim == 0 and (section.lower(), key.lower()) in ZERO_BASED_DIM0_KEYS:
         return 0
     return 1
+
+
+def _array_lower_bound_slot(
+    section: str,
+    key: str,
+    entry: ControlProvenance,
+) -> str:
+    int_keys = [
+        int(slot, 10) for slot in entry.element_values if _INT_RE.match(slot)
+    ]
+    if int_keys:
+        return str(min(int_keys))
+    return str(_lower_bound_for(section, key, 0))
 
 
 def _canonical_slot_key(subscript: str | None) -> str:
@@ -1608,6 +1623,7 @@ class _ExtraSlots:
     resets each slot immediately before descending into it
     (``star/private/ctrls_io.f90:697-708``;
     ``star/private/star_job_ctrls_io.f90:597-607``;
+    ``star/private/pgstar_ctrls_io.f90:3123-3133``;
     ``eos/private/eos_ctrls_io.f90:344-354``;
     ``kap/private/kap_ctrls_io.f90:207-217``;
     ``colors/private/colors_ctrls_io.f90:133-143``).
@@ -1620,6 +1636,9 @@ class _ExtraSlots:
         default_factory=lambda: ["undefined"] * MAX_INCLUDE_SLOTS
     )
     line: list[int] = field(default_factory=lambda: [0] * MAX_INCLUDE_SLOTS)
+    owner: list[Path | None] = field(
+        default_factory=lambda: [None] * MAX_INCLUDE_SLOTS
+    )
     aborted: bool = False
 
 
@@ -1699,12 +1718,19 @@ class _ResolutionSession:
                     display_key=item.display_key,
                     is_array=is_arr,
                 )
+                effective_sub = item.subscript
+                if effective_sub is None and (
+                    entry.is_array or entry.element_values
+                ):
+                    effective_sub = _array_lower_bound_slot(
+                        sec_l, item.key, entry
+                    )
                 ev = WriteEvent(
                     seq=self._next_seq(),
                     stage_id=self.stage_id,
                     model_number=None,
                     kind=WriteKind.MESA_DEFAULT,
-                    subscript=item.subscript,
+                    subscript=effective_sub,
                     value=item.value,
                     raw_token=item.raw_token,
                     source=src,
@@ -1713,10 +1739,10 @@ class _ResolutionSession:
                 )
                 entry.history.append(ev)
                 if not item.is_null:
-                    if item.subscript is not None:
-                        entry.element_values[item.subscript] = item.value
+                    if effective_sub is not None:
+                        entry.element_values[effective_sub] = item.value
                         entry.effective_value = dict(entry.element_values)
-                        entry.default_slots.add(item.subscript)
+                        entry.default_slots.add(effective_sub)
                     else:
                         entry.effective_value = item.value
                         entry.default_slots.add("")
@@ -1754,7 +1780,10 @@ class _ResolutionSession:
             display_key=item.display_key,
             is_array=is_arr,
         )
-        prior_same_slot = entry.slot_history(item.subscript)
+        effective_sub = item.subscript
+        if effective_sub is None and (entry.is_array or entry.element_values):
+            effective_sub = _array_lower_bound_slot(sec_l, item.key, entry)
+        prior_same_slot = entry.slot_history(effective_sub)
         non_default_prior = [
             p for p in prior_same_slot if p.kind != WriteKind.MESA_DEFAULT
         ]
@@ -1764,7 +1793,7 @@ class _ResolutionSession:
             stage_id=self.stage_id,
             model_number=None,
             kind=kind,
-            subscript=item.subscript,
+            subscript=effective_sub,
             value=item.value,
             raw_token=item.raw_token,
             source=source,
@@ -1776,8 +1805,8 @@ class _ResolutionSession:
         entry.history.append(ev)
 
         if not item.is_null:
-            if item.subscript is not None:
-                entry.element_values[item.subscript] = item.value
+            if effective_sub is not None:
+                entry.element_values[effective_sub] = item.value
                 entry.effective_value = dict(entry.element_values)
             else:
                 entry.effective_value = item.value
@@ -1785,11 +1814,10 @@ class _ResolutionSession:
         # Skip CFG-OVR-002/003 chatter for shared include trigger variables;
         # intra-block duplicates on them still trigger CFG-OVR-001.
         is_inc_directive = (
-            _parse_include_directive(sec_l, item.key, item.subscript)
-            is not None
+            _parse_include_directive(sec_l, item.key, effective_sub) is not None
         )
-        slot_id = _canonical_slot_key(item.subscript)
-        subject = _subject_for_key(sec_l, item.key, item.subscript)
+        slot_id = _canonical_slot_key(effective_sub)
+        subject = _subject_for_key(sec_l, item.key, effective_sub)
 
         if kind == WriteKind.EXPLICIT_OVERRIDE:
             if prior_same_slot:
@@ -2049,13 +2077,19 @@ class _ResolutionSession:
                 if kind_tag == "read" and isinstance(item.value, bool):
                     slots.read[idx] = item.value
                     slots.line[idx] = item.line
+                    slots.owner[idx] = (
+                        file_path.resolve() if item.value else None
+                    )
                 elif kind_tag == "name" and isinstance(item.value, str):
                     slots.name[idx] = item.value
                     if slots.line[idx] == 0:
                         slots.line[idx] = item.line
+                    slots.owner[idx] = file_path.resolve()
 
         prefix = SECTION_INCLUDE_PREFIX.get(sec_l, sec_l)
-        # Shared module-state copy-and-reset loop (ctrls_io.f90:697-708).
+        # Shared module-state copy-and-reset loop (ctrls_io.f90:697-708;
+        # pgstar_ctrls_io.f90:3123-3133; star_job_ctrls_io.f90:597-607;
+        # eos_ctrls_io.f90:344-354; kap_ctrls_io.f90:207-217).
         for slot in range(1, MAX_INCLUDE_SLOTS + 1):
             idx = slot - 1
             read_flag = slots.read[idx]
@@ -2064,6 +2098,8 @@ class _ResolutionSession:
             slots.name[idx] = "undefined"
             trig_line = slots.line[idx] or matching_block.line
             slots.line[idx] = 0
+            owner_file = slots.owner[idx]
+            slots.owner[idx] = None
 
             if not read_flag:
                 continue
@@ -2078,7 +2114,13 @@ class _ResolutionSession:
             )
             next_chain = (*include_chain, hop)
 
-            if target_path in active_stack:
+            # An inherited slot armed by an ancestor and already cleared above
+            # terminates finitely (e.g. 20M_pre_ms_to_core_collapse pgstar
+            # slots 2 and 3); only a slot armed by file_path pointing back into
+            # active_stack forms a true cycle.
+            if target_path in active_stack and (
+                owner_file == file_path.resolve()
+            ):
                 cycle_rel = _display_relpath(target_path, self.base_dir)
                 raise CyclicIncludeError(
                     f"Cyclic read_extra_{prefix}_inlist include detected: "
@@ -2567,7 +2609,9 @@ def parse_rn_stages(
     raw_lines = rn_path.read_text(
         encoding="utf-8", errors="replace"
     ).splitlines()
-    cond_stack: list[tuple[bool, bool]] = []  # (parent_active, branch_taken)
+    cond_stack: list[tuple[bool, bool, bool]] = []  # (parent_on, taken, is_opt)
+    skipped_opt_cps: list[dict[str, str]] = []
+    block_stage_indices: list[list[int]] = []
     active_flags: list[bool] = [True]
     raw_ops: list[StageSpec] = []
     effective_skip = skip_optional
@@ -2597,33 +2641,62 @@ def parse_rn_stages(
             if cond_expr.endswith(" then"):
                 cond_expr = cond_expr[:-5].strip()
             cond_val = _eval_shell_cond(cond_expr, effective_skip)
+            is_opt = _eval_shell_cond(cond_expr, True) != _eval_shell_cond(
+                cond_expr, False
+            )
             take = parent_on and cond_val
-            cond_stack.append((parent_on, take))
+            cond_stack.append((parent_on, take, is_opt))
+            skipped_opt_cps.append({})
+            block_stage_indices.append([])
             active_flags.append(take)
             continue
         if stripped.startswith("elif "):
             if cond_stack:
-                parent_on, taken = cond_stack.pop()
+                parent_on, taken, is_opt = cond_stack.pop()
                 cond_expr = stripped[5:].rstrip(";").strip()
                 if cond_expr.endswith(" then"):
                     cond_expr = cond_expr[:-5].strip()
                 cond_val = _eval_shell_cond(cond_expr, effective_skip)
+                is_opt = is_opt or (
+                    _eval_shell_cond(cond_expr, True)
+                    != _eval_shell_cond(cond_expr, False)
+                )
                 take = parent_on and (not taken) and cond_val
-                cond_stack.append((parent_on, taken or take))
+                cond_stack.append((parent_on, taken or take, is_opt))
                 active_flags[-1] = take
             continue
         if stripped == "else" or stripped.startswith("else "):
             if cond_stack:
-                parent_on, taken = cond_stack[-1]
+                parent_on, taken, _is_opt = cond_stack[-1]
                 active_flags[-1] = parent_on and (not taken)
             continue
         if stripped == "fi" or stripped.startswith("fi "):
             if cond_stack:
-                cond_stack.pop()
+                _parent_on, _taken, is_opt = cond_stack.pop()
+                fb_cps = skipped_opt_cps.pop()
+                st_idxs = block_stage_indices.pop()
                 active_flags.pop()
+                if is_opt and not effective_skip and fb_cps:
+                    for op_i in st_idxs:
+                        spec = raw_ops[op_i]
+                        fb = fb_cps.get(spec.output_mod)
+                        if fb:
+                            raw_ops[op_i] = replace(spec, fallback_model=fb)
             continue
 
         if not active_flags[-1]:
+            if (
+                cond_stack
+                and cond_stack[-1][0]
+                and cond_stack[-1][2]
+                and not effective_skip
+            ):
+                try:
+                    skip_parts = shlex.split(stripped, comments=True)
+                except ValueError:
+                    skip_parts = stripped.split()
+                if len(skip_parts) >= 3 and skip_parts[0] == "cp":
+                    skipped_opt_cps[-1][skip_parts[2]] = skip_parts[1]
             continue
 
         try:
@@ -2658,6 +2731,8 @@ def parse_rn_stages(
                     script_line=lineno,
                 )
             )
+            for idxs in block_stage_indices:
+                idxs.append(len(raw_ops) - 1)
         elif cmd == "do_one_binary":
             inl = parts[1] if len(parts) > 1 else "inlist"
             stage_idx += 1
@@ -2671,6 +2746,8 @@ def parse_rn_stages(
                     script_line=lineno,
                 )
             )
+            for idxs in block_stage_indices:
+                idxs.append(len(raw_ops) - 1)
         elif cmd == "cp" and len(parts) >= 3:
             raw_ops.append(
                 StageSpec(
