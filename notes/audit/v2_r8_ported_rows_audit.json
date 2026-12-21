@@ -1,0 +1,1664 @@
+{
+  "results": [
+    {
+      "kind": "column",
+      "module": "astero",
+      "key": "astero_track:model_number",
+      "mesa_source": "astero/public/astero_def.f90:1088",
+      "verdict": "agree",
+      "upstream_ref": "astero/public/astero_def.f90:1088",
+      "spyres_ref": "crates/spyres-astero/src/search/sample_io.rs:181,273",
+      "notes": "Header name model_number and integer field formatting match."
+    },
+    {
+      "kind": "column",
+      "module": "astero",
+      "key": "astero_track:sample",
+      "mesa_source": "astero/public/astero_def.f90:1079",
+      "verdict": "agree",
+      "upstream_ref": "astero/public/astero_def.f90:1079",
+      "spyres_ref": "crates/spyres-astero/src/search/sample_io.rs:172,263",
+      "notes": "Header name sample and integer sample_number field formatting match."
+    },
+    {
+      "kind": "column",
+      "module": "binary",
+      "key": "binary_history:mass_ratio",
+      "mesa_source": "binary/defaults/binary_history_columns.list:75",
+      "verdict": "agree",
+      "upstream_ref": "binary/private/binary_history.f90:589-590",
+      "spyres_ref": "crates/spyres-binary/src/history/eval.rs:143-145",
+      "notes": "Computes m(2) / m(1) matching bh_mass_ratio."
+    },
+    {
+      "kind": "column",
+      "module": "binary",
+      "key": "binary_history:v_orb_1",
+      "mesa_source": "binary/defaults/binary_history_columns.list:48",
+      "verdict": "agree",
+      "upstream_ref": "binary/private/binary_history.f90:646-647",
+      "spyres_ref": "crates/spyres-binary/src/history/eval.rs:232-236",
+      "notes": "Computes 2*pi*m(2)/(m(1)+m(2))*separation/period/1e5 km/s."
+    },
+    {
+      "kind": "column",
+      "module": "binary",
+      "key": "binary_history:v_orb_2",
+      "mesa_source": "binary/defaults/binary_history_columns.list:49",
+      "verdict": "agree",
+      "upstream_ref": "binary/private/binary_history.f90:648-649",
+      "spyres_ref": "crates/spyres-binary/src/history/eval.rs:237-241",
+      "notes": "Computes 2*pi*m(1)/(m(1)+m(2))*separation/period/1e5 km/s."
+    },
+    {
+      "kind": "column",
+      "module": "chem",
+      "key": "history:co56_fe56",
+      "mesa_source": "chem/public/chem_def.f90:2633",
+      "verdict": "partial_check",
+      "upstream_ref": "chem/public/chem_def.f90:2633; star/private/history.f90:3057-3065",
+      "spyres_ref": "crates/spyres-star/src/io/history/eval.rs:2494-2503",
+      "notes": "Category luminosity uses safe_log10(dot(eps_nuc_categories, dm) / L_SUN)."
+    },
+    {
+      "kind": "column",
+      "module": "chem",
+      "key": "profile:ni56_co56",
+      "mesa_source": "chem/public/chem_def.f90:2632",
+      "verdict": "partial_check",
+      "upstream_ref": "chem/public/chem_def.f90:2632; star/private/profile_getval.f90:382-384",
+      "spyres_ref": "crates/spyres-star/src/io/profile_getval_extra.rs:534-546",
+      "notes": "Profile column resolves category_name and reads eps_nuc_categories(i, k)."
+    },
+    {
+      "kind": "column",
+      "module": "colors",
+      "key": "history:Flux_bol",
+      "mesa_source": "colors/private/colors_history.f90:104",
+      "verdict": "partial_check",
+      "upstream_ref": "colors/private/colors_history.f90:104-105",
+      "spyres_ref": "crates/spyres-star/src/io/history/eval.rs:2626-2634",
+      "notes": "Emits bolometric flux from colors evaluation result."
+    },
+    {
+      "kind": "column",
+      "module": "colors",
+      "key": "history:M",
+      "mesa_source": "colors/private/colors_history.f90:113",
+      "verdict": "partial_check",
+      "upstream_ref": "colors/private/colors_history.f90:112-113",
+      "spyres_ref": "crates/spyres-colors/src/filters_data.rs:44; crates/spyres-star/src/io/history/eval.rs:2644-2655",
+      "notes": "Johnson M filter registered and emits corresponding filter magnitude."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "history:Lnuc_photo",
+      "mesa_source": "star/defaults/history_columns.list:248",
+      "verdict": "agree",
+      "upstream_ref": "star/private/history.f90:1660-1661",
+      "spyres_ref": "crates/spyres-star/src/io/history/eval.rs:743-745",
+      "notes": "Computes safe_log10(abs(power_photo)); defaults alias lowercase lnuc_photo."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "history:conv_mx1_top_r",
+      "mesa_source": "star/defaults/history_columns.list:131",
+      "verdict": "agree",
+      "upstream_ref": "star/private/history.f90:1615-1616",
+      "spyres_ref": "crates/spyres-star/src/io/history/eval.rs:716",
+      "notes": "Returns conv_mx1_top_r from mixing summary (conv_mx_r[0])."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "history:k_below_just_added",
+      "mesa_source": "star/defaults/history_columns.list:965",
+      "verdict": "agree",
+      "upstream_ref": "star/private/history.f90:2809-2811",
+      "spyres_ref": "crates/spyres-star/src/io/history/eval.rs:2213-2214",
+      "notes": "Returns integer 1-based k_below_just_added."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "history:log_mesh_adjust_PE_conservation",
+      "mesa_source": "star/defaults/history_columns.list:1062",
+      "verdict": "agree",
+      "upstream_ref": "star/private/history.f90:1797-1798",
+      "spyres_ref": "crates/spyres-star/src/io/history/eval.rs:958-960",
+      "notes": "Computes safe_log10(mesh_adjust_pe_conservation)."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "history:shock_radius_cm",
+      "mesa_source": "star/defaults/history_columns.list:722",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/history.f90:2359-2360",
+      "spyres_ref": "crates/spyres-star/src/io/history/eval.rs:2260",
+      "notes": "Computes shock radius in cm (radius_rsun * R_SUN when shock_k > 0)."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "profile:conv_vel_div_L_vel",
+      "mesa_source": "star/defaults/profile_columns.list:487",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/profile_getval.f90:1396-1397",
+      "spyres_ref": "crates/spyres-star/src/io/profile/eval.rs:2362-2364; crates/spyres-star/src/io/profile_getval_extra.rs:141",
+      "notes": "Computes conv_vel(k) / max(1.0, get_L_vel(k)) via f_max_mesa."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "profile:dlnRho_dr",
+      "mesa_source": "star/defaults/profile_columns.list:867",
+      "verdict": "agree",
+      "upstream_ref": "star/private/profile_getval.f90:2072-2075",
+      "spyres_ref": "crates/spyres-star/src/io/profile/eval.rs:3202-3209",
+      "notes": "Uses clamped klo/khi central difference (lnd[klo]-lnd[khi])/(rmid[klo]-rmid[khi])."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "profile:dlog_burn_o_dlogP",
+      "mesa_source": "star/defaults/profile_columns.list:817",
+      "verdict": "agree",
+      "upstream_ref": "star/private/profile_getval.f90:1810-1811,2402-2419",
+      "spyres_ref": "crates/spyres-star/src/io/profile/eval.rs:2432-2465; crates/spyres-star/src/io/profile_getval_extra.rs:398-429",
+      "notes": "Maps burn_o to o_alpha and matches get_dlog_eps_dlogP thresholds and floor."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "profile:eos_frac_HELM",
+      "mesa_source": "star/defaults/profile_columns.list:188",
+      "verdict": "agree",
+      "upstream_ref": "star/private/profile_getval.f90:950-951",
+      "spyres_ref": "crates/spyres-star/src/io/profile/eval.rs:702",
+      "notes": "Reads eos_res[k][I_FRAC_HELM] matching s% eos_frac_HELM(k)."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "profile:richardson_number",
+      "mesa_source": "star/defaults/profile_columns.list:565",
+      "verdict": "agree",
+      "upstream_ref": "star/private/profile_getval.f90:1563-1564",
+      "spyres_ref": "crates/spyres-star/src/io/profile/eval.rs:1766-1771",
+      "notes": "Guards rotation field with if_rot returning 0.0 when non-rotating."
+    },
+    {
+      "kind": "column",
+      "module": "star",
+      "key": "profile:rsp_Y_face",
+      "mesa_source": "star/defaults/profile_columns.list:718",
+      "verdict": "agree",
+      "upstream_ref": "star/private/profile_getval.f90:1960-1967",
+      "spyres_ref": "crates/spyres-star/src/io/profile/eval.rs:3297-3310",
+      "notes": "Uses k=2 for surface plotting when rsp_flag is set; returns 0.0 otherwise."
+    },
+    {
+      "kind": "control",
+      "module": "astero",
+      "key": "astero_search_controls::eval_chi2_at_target_age_only",
+      "mesa_source": "astero/defaults/astero_search.defaults:302",
+      "verdict": "partial_check",
+      "upstream_ref": "astero/defaults/astero_search.defaults:302; astero/private/extras_support.f90:153,510",
+      "spyres_ref": "crates/spyres-astero/src/inlist/controls.rs:442; crates/spyres-astero/src/search/track_extras.rs:512,665,693,1075",
+      "notes": "Default false and target-age chi2 gating wired in track_extras."
+    },
+    {
+      "kind": "control",
+      "module": "astero",
+      "key": "astero_search_controls::model_num_digits",
+      "mesa_source": "astero/defaults/astero_search.defaults:1097",
+      "verdict": "partial_check",
+      "upstream_ref": "astero/defaults/astero_search.defaults:1097",
+      "spyres_ref": "crates/spyres-astero/src/inlist/controls.rs:528; crates/spyres-astero/src/pulse/adipls_support.rs:146,231",
+      "notes": "Default 4 and propagated to pulse filename zero-padding width."
+    },
+    {
+      "kind": "control",
+      "module": "astero",
+      "key": "astero_search_controls::save_controls",
+      "mesa_source": "astero/defaults/astero_search.defaults:1248",
+      "verdict": "partial_check",
+      "upstream_ref": "astero/defaults/astero_search.defaults:1248",
+      "spyres_ref": "crates/spyres-astero/src/inlist/controls.rs:546; crates/spyres-astero/src/inlist/namelist_io.rs:825; crates/spyres-astero/src/search/driver/run.rs:169",
+      "notes": "Default false and invoked via write_controls_if_requested at driver startup."
+    },
+    {
+      "kind": "control",
+      "module": "binary",
+      "key": "binary_controls::max_implicit_abs_mdot",
+      "mesa_source": "binary/defaults/binary_controls.defaults:757",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/defaults/binary_controls.defaults:757",
+      "spyres_ref": "crates/spyres-binary/src/inlist/controls.rs:545; crates/spyres-binary/src/physics/mdot_implicit.rs:377; crates/spyres-binary/src/step/trial.rs:194",
+      "notes": "Default 1e99 and enforced in implicit mdot solver and trial ceiling check."
+    },
+    {
+      "kind": "control",
+      "module": "binary",
+      "key": "binary_controls::use_other_jdot_gr",
+      "mesa_source": "binary/defaults/binary_controls.defaults:1500",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/defaults/binary_controls.defaults:1500",
+      "spyres_ref": "crates/spyres-binary/src/inlist/controls.rs:614; crates/spyres-binary/src/system/jdot.rs:560-570",
+      "notes": "Default false and dispatches extras.other_jdot_gr when enabled."
+    },
+    {
+      "kind": "control",
+      "module": "binary",
+      "key": "binary_controls::use_this_for_mdot_edd",
+      "mesa_source": "binary/defaults/binary_controls.defaults:521",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/defaults/binary_controls.defaults:521",
+      "spyres_ref": "crates/spyres-binary/src/inlist/controls.rs:560; crates/spyres-binary/src/system/rlof.rs:914",
+      "notes": "Default -1.0 and passed into RLOF Eddington accretion limit calculation."
+    },
+    {
+      "kind": "control",
+      "module": "binary",
+      "key": "binary_job::new_period",
+      "mesa_source": "binary/defaults/binary_job.defaults:270",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/defaults/binary_job.defaults:270",
+      "spyres_ref": "crates/spyres-binary/src/inlist/controls.rs:513; crates/spyres-binary/src/system/mutators.rs:439,443",
+      "notes": "Default 0.0 and applied in days*SECDAY in binary mutators."
+    },
+    {
+      "kind": "control",
+      "module": "colors",
+      "key": "colors::read_extra_colors_inlist",
+      "mesa_source": "colors/defaults/colors.defaults:126",
+      "verdict": "partial_check",
+      "upstream_ref": "colors/defaults/colors.defaults:126; colors/private/colors_ctrls_io.f90:96,133-145",
+      "spyres_ref": "crates/spyres-star/src/inlist/inventory/micro_colors.rs:198; crates/spyres-star/src/inlist/parser.rs:850-888",
+      "notes": "Generic include-slot reader resolves read_extra_colors_inlist(1..5) and fails on missing include."
+    },
+    {
+      "kind": "control",
+      "module": "colors",
+      "key": "colors::use_colors",
+      "mesa_source": "colors/defaults/colors.defaults:67",
+      "verdict": "partial_check",
+      "upstream_ref": "colors/defaults/colors.defaults:67",
+      "spyres_ref": "crates/spyres-star/src/controls/mod.rs:1170; crates/spyres-colors/src/loader/mod.rs:49,54,71,76",
+      "notes": "Default false and gates colors loader execution."
+    },
+    {
+      "kind": "control",
+      "module": "eos",
+      "key": "eos::eos_logical_ctrl",
+      "mesa_source": "eos/defaults/eos.defaults:338",
+      "verdict": "agree",
+      "upstream_ref": "eos/defaults/eos.defaults:338; eos/private/eos_ctrls_io.f90:469,612",
+      "spyres_ref": "crates/spyres-eos/src/blend_dt.rs:103; crates/spyres-eos/src/eos_ctrls_io.rs:294,609,1069",
+      "notes": "Default [false; 10]; pure user pass-through array in both MESA and SPYRES."
+    },
+    {
+      "kind": "control",
+      "module": "eos",
+      "key": "eos::tiny_fuzz",
+      "mesa_source": "eos/defaults/eos.defaults:301",
+      "verdict": "partial_check",
+      "upstream_ref": "eos/defaults/eos.defaults:301",
+      "spyres_ref": "crates/spyres-eos/src/tables_4d/blend_alfa.rs:97; crates/spyres-eos/src/blend_dt.rs:249,261",
+      "notes": "Default 1e-6 and passed to both OPAL/SCVH and FreeEOS blend configs."
+    },
+    {
+      "kind": "control",
+      "module": "kap",
+      "key": "kap::kap_character_ctrl",
+      "mesa_source": "kap/defaults/kap.defaults:484",
+      "verdict": "agree",
+      "upstream_ref": "kap/defaults/kap.defaults:484; kap/private/kap_ctrls_io.f90:390,450",
+      "spyres_ref": "crates/spyres-kap/src/types.rs:247; crates/spyres-kap/src/controls_io/namelist.rs:98,403-404",
+      "notes": "Default empty strings [10]; pure user pass-through array in both MESA and SPYRES."
+    },
+    {
+      "kind": "control",
+      "module": "kap",
+      "key": "kap::kap_lowT_prefix",
+      "mesa_source": "kap/defaults/kap.defaults:162",
+      "verdict": "partial_check",
+      "upstream_ref": "kap/defaults/kap.defaults:162",
+      "spyres_ref": "crates/spyres-kap/src/types.rs:230; crates/spyres-kap/src/blend.rs:333,360; crates/spyres-kap/src/loader.rs:568",
+      "notes": "Default lowT_fa05_gs98 mapped to KapLowTOption::LowTFa05Gs98 and consumed by blend and loader."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::Gamma_lnS_eps_grav_full_on",
+      "mesa_source": "star/defaults/controls.defaults:8109",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:8109",
+      "spyres_ref": "crates/spyres-star/src/controls/defaults.rs:331; crates/spyres-star/src/hydro/eps_grav.rs:412",
+      "notes": "Default 150.0 and consumed in eps_grav blending."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation",
+      "mesa_source": "star/defaults/controls.defaults:2372",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:2372",
+      "spyres_ref": "crates/spyres-star/src/controls/defaults.rs:235; crates/spyres-star/src/hydro/tdc_hydro.rs:507",
+      "notes": "Default false and consumed in tdc_hydro momentum equation."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::Teff_upper_limit",
+      "mesa_source": "star/defaults/controls.defaults:1445",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:1445",
+      "spyres_ref": "crates/spyres-star/src/controls/defaults.rs:162; crates/spyres-star/src/evolve/termination.rs:529,866",
+      "notes": "Option::None defaults via unwrap_or(1.0e99) in termination check."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::accrete_given_mass_fractions",
+      "mesa_source": "star/defaults/controls.defaults:5622",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:5622",
+      "spyres_ref": "crates/spyres-star/src/controls/defaults.rs:140; crates/spyres-star/src/mesh/accretion_xa.rs:35,45",
+      "notes": "Default false and consumed in accretion composition selection."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::atm_irradiated_T_eq",
+      "mesa_source": "star/defaults/controls.defaults:4580",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:4580",
+      "spyres_ref": "crates/spyres-star/src/controls/defaults.rs:64; crates/spyres-star/src/hydro/brunt_surf.rs:1432",
+      "notes": "Default 100.0 and consumed in eval_irradiated_surf."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::lgL_H_drop_factor",
+      "mesa_source": "star/defaults/controls.defaults:10415",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:10415",
+      "spyres_ref": "crates/spyres-star/src/controls/timestep_stop.rs:682; crates/spyres-star/src/evolve/timestep_checks.rs:1201",
+      "notes": "Default 1.0 and passed into H-luminosity drop timestep check."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::max_timestep_hi_T_limit",
+      "mesa_source": "star/defaults/controls.defaults:9599",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:9599",
+      "spyres_ref": "crates/spyres-star/src/controls/timestep_stop.rs:613; crates/spyres-star/src/evolve/evolve.rs:2833-2837",
+      "notes": "Default -1.0 and checked when positive against central/max T."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::mesh_dlogX_dlogP_full_off",
+      "mesa_source": "star/defaults/controls.defaults:6340",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:6340",
+      "spyres_ref": "crates/spyres-star/src/controls/mix_wind.rs:1076; crates/spyres-star/src/mesh/support.rs:129",
+      "notes": "Default element 1 is 1.0 (resized to NUM_MESH_LOGX with 0.0 on populate) and consumed in mesh coef."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::mesh_dlog_other_dlogP_extra",
+      "mesa_source": "star/defaults/controls.defaults:6432",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:6432",
+      "spyres_ref": "crates/spyres-star/src/controls/mix_wind.rs:1100; crates/spyres-star/src/mesh/support.rs:352",
+      "notes": "Default 0.25 and consumed in mesh support."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "controls::stop_at_phase_O_Burn",
+      "mesa_source": "star/defaults/controls.defaults:1968",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/controls.defaults:1968",
+      "spyres_ref": "crates/spyres-star/src/controls/defaults.rs:200; crates/spyres-star/src/evolve/termination.rs:1333",
+      "notes": "Default false and checks phase == PHASE_O_BURN in termination."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "star_job::relax_mass_to_remove_H_env",
+      "mesa_source": "star/defaults/star_job.defaults:1009",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/star_job.defaults:1009",
+      "spyres_ref": "crates/spyres-star/src/controls/star_job.rs:1747; crates/spyres-star/src/init/job_init.rs:2094",
+      "notes": "Default false and consumed in job_init."
+    },
+    {
+      "kind": "control",
+      "module": "star",
+      "key": "star_job::remove_surface_by_relax_to_star_cut",
+      "mesa_source": "star/defaults/star_job_dev.defaults:44",
+      "verdict": "partial_check",
+      "upstream_ref": "star/defaults/star_job_dev.defaults:44",
+      "spyres_ref": "crates/spyres-star/src/controls/star_job.rs:1749; crates/spyres-star/src/mesh/remove_surface_cut.rs:155",
+      "notes": "Default false and branches surface removal behavior in remove_surface_cut."
+    },
+    {
+      "kind": "field",
+      "module": "binary",
+      "key": "binary:CE_initial_radius",
+      "mesa_source": "binary/public/binary_data.inc:75",
+      "verdict": "agree",
+      "upstream_ref": "binary/public/binary_data.inc:75",
+      "spyres_ref": "crates/spyres-binary/src/physics/ce.rs:113,315",
+      "notes": "Stored as f64 in cm on BinaryCeState."
+    },
+    {
+      "kind": "field",
+      "module": "binary",
+      "key": "binary:eccentricity",
+      "mesa_source": "binary/public/binary_data.inc:5-26",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/public/binary_data.inc:5-26",
+      "spyres_ref": "crates/spyres-binary/src/system/system.rs:116",
+      "notes": "Stored as public f64 field on BinarySystem."
+    },
+    {
+      "kind": "field",
+      "module": "binary",
+      "key": "binary:fixed_delta_mdot",
+      "mesa_source": "binary/public/binary_data.inc:101",
+      "verdict": "agree",
+      "upstream_ref": "binary/public/binary_data.inc:101",
+      "spyres_ref": "crates/spyres-binary/src/physics/mdot_implicit.rs:335",
+      "notes": "Stored as f64 on ImplicitMdotSolver."
+    },
+    {
+      "kind": "field",
+      "module": "binary",
+      "key": "binary:min_binary_separation",
+      "mesa_source": "binary/public/binary_data.inc:5-26",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/public/binary_data.inc:5-26",
+      "spyres_ref": "crates/spyres-binary/src/system/system.rs:268",
+      "notes": "Stored as f64 in cm on BinarySystem."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:Pgas",
+      "mesa_source": "star_data/public/star_data_step_work.inc:79",
+      "verdict": "agree",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:79",
+      "spyres_ref": "crates/spyres-star/src/state/model.rs:370",
+      "notes": "Stored as Vec<f64> on StarModel."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:Tlim_dlgL_nuc_category",
+      "mesa_source": "star_data/public/star_data_step_work.inc:939",
+      "verdict": "agree",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:939",
+      "spyres_ref": "crates/spyres-star/src/state/aux_hooks.rs:490",
+      "notes": "Stored as i32 on TlimDiagnostics."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:abs_max_corr2",
+      "mesa_source": "star_data/public/star_data_step_work.inc:998",
+      "verdict": "agree",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:998",
+      "spyres_ref": "crates/spyres-star/src/solver/norms.rs:17,34",
+      "notes": "Stored as f64 on FlailingTracker and shifted identically in shift()."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:d_extra_jdot_domega_m1",
+      "mesa_source": "star_data/public/star_data_step_work.inc:292-296",
+      "verdict": "agree",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:292-296",
+      "spyres_ref": "crates/spyres-star/src/state/hydro_state.rs:633",
+      "notes": "Stored as Vec<f64> on HydroAuxState."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:gradT_excess_min_beta",
+      "mesa_source": "star_data/public/star_data_step_work.inc:343",
+      "verdict": "agree",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:343",
+      "spyres_ref": "crates/spyres-star/src/mix/mixing_state.rs:172,243",
+      "notes": "Stored as f64 on MixingAuxState."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:ixtra_old",
+      "mesa_source": "star_data/public/star_data_step_work.inc:956",
+      "verdict": "agree",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:956",
+      "spyres_ref": "crates/spyres-star/src/state/aux_hooks.rs:132",
+      "notes": "Stored as [i32; 30] matching star_num_xtra_vals."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:model_number_for_last_retry",
+      "mesa_source": "star_data/public/star_data_step_input.inc:129",
+      "verdict": "agree",
+      "upstream_ref": "star_data/public/star_data_step_input.inc:129",
+      "spyres_ref": "crates/spyres-star/src/state/aux_hooks.rs:157",
+      "notes": "Stored as i64 initialized to 0 on StepHistoryScalars."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:num_mixing_regions",
+      "mesa_source": "star_data/public/star_data_step_work.inc:578",
+      "verdict": "partial_check",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:578",
+      "spyres_ref": "crates/spyres-star/src/io/report/summaries.rs:132",
+      "notes": "Derived via length of get_mixing_regions result."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:total_radial_kinetic_energy_end",
+      "mesa_source": "star_data/public/star_data_step_work.inc:1062-1124",
+      "verdict": "partial_check",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:1062-1124",
+      "spyres_ref": "crates/spyres-star/src/state/aux_hooks.rs:215",
+      "notes": "Stored as f64 in erg on StepHistoryScalars."
+    },
+    {
+      "kind": "field",
+      "module": "star_data",
+      "key": "star:virial_thm_P_avg",
+      "mesa_source": "star_data/public/star_data_step_work.inc:1062-1124",
+      "verdict": "partial_check",
+      "upstream_ref": "star_data/public/star_data_step_work.inc:1062-1124",
+      "spyres_ref": "crates/spyres-star/src/state/aux_hooks.rs:273,604",
+      "notes": "Stored as f64 on StepHistoryScalars."
+    },
+    {
+      "kind": "hook",
+      "module": "astero",
+      "key": "astero:data_for_extra_history_columns",
+      "mesa_source": "astero/public/astero_def.f90:645-646",
+      "verdict": "partial_check",
+      "upstream_ref": "astero/public/astero_def.f90:645-646",
+      "spyres_ref": "crates/spyres-astero/src/search/driver/hooks.rs:193",
+      "notes": "Trait hook AsteroCaseHooks::extra_history_columns wired on driver hooks."
+    },
+    {
+      "kind": "hook",
+      "module": "astero",
+      "key": "astero:extras_startup",
+      "mesa_source": "astero/public/astero_def.f90:638",
+      "verdict": "partial_check",
+      "upstream_ref": "astero/public/astero_def.f90:638",
+      "spyres_ref": "crates/spyres-astero/src/search/driver/hooks.rs:146",
+      "notes": "Trait hook AsteroCaseHooks::extras_startup wired on driver hooks."
+    },
+    {
+      "kind": "hook",
+      "module": "binary",
+      "key": "binary:extras_binary_startup",
+      "mesa_source": "binary/public/binary_data.inc:271-272",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/public/binary_data.inc:271-272",
+      "spyres_ref": "crates/spyres-binary/src/step/extras.rs:33",
+      "notes": "Trait hook BinaryExtras::startup matches extras_binary_startup."
+    },
+    {
+      "kind": "hook",
+      "module": "binary",
+      "key": "binary:other_extra_edot",
+      "mesa_source": "binary/public/binary_data.inc:247-248",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/public/binary_data.inc:247-248",
+      "spyres_ref": "crates/spyres-binary/src/step/extras.rs:427",
+      "notes": "Trait hook BinaryExtras::other_extra_edot matches other_extra_edot."
+    },
+    {
+      "kind": "hook",
+      "module": "star",
+      "key": "extras_startup",
+      "mesa_source": "star/job/standard_run_star_extras.inc:35-43",
+      "verdict": "map_inaccuracy",
+      "upstream_ref": "star/job/standard_run_star_extras.inc:35-43",
+      "spyres_ref": "crates/spyres-star/src/inlist/runner/extras_traits.rs:64",
+      "notes": "Behavior matches StarExtras::extras_startup, but benchmarks/migration_map/hooks.toml:8 is an unscoped duplicate transitional M0 seed row duplicating star:extras_startup at hooks.toml:218; retired by M7b #2004 (no separate issue)."
+    },
+    {
+      "kind": "hook",
+      "module": "star",
+      "key": "star:extras_controls",
+      "mesa_source": "star/job/standard_run_star_extras.inc:1-32",
+      "verdict": "partial_check",
+      "upstream_ref": "star/job/standard_run_star_extras.inc:1-32",
+      "spyres_ref": "crates/spyres-star/src/inlist/runner/extras_traits.rs:52",
+      "notes": "Trait hook StarExtras::extras_controls matches extras_controls."
+    },
+    {
+      "kind": "hook",
+      "module": "star_data",
+      "key": "star:other_close_gaps",
+      "mesa_source": "star_data/public/star_data_procedures.inc:131-132",
+      "verdict": "partial_check",
+      "upstream_ref": "star_data/public/star_data_procedures.inc:131-132",
+      "spyres_ref": "crates/spyres-star/src/inlist/runner/extras_traits.rs:554",
+      "notes": "Trait hook StarExtras::other_close_gaps_handle matches other_close_gaps."
+    },
+    {
+      "kind": "hook",
+      "module": "star_data",
+      "key": "star:other_mlt_results",
+      "mesa_source": "star_data/public/star_data_procedures.inc:115-116",
+      "verdict": "partial_check",
+      "upstream_ref": "star_data/public/star_data_procedures.inc:115-116",
+      "spyres_ref": "crates/spyres-star/src/inlist/runner/extras_traits.rs:538",
+      "notes": "Trait hook StarExtras::other_mlt_results_handle matches other_mlt_results."
+    },
+    {
+      "kind": "hook",
+      "module": "star_data",
+      "key": "star:other_solver_monitor",
+      "mesa_source": "star_data/public/star_data_procedures.inc:104-105",
+      "verdict": "partial_check",
+      "upstream_ref": "star_data/public/star_data_procedures.inc:104-105",
+      "spyres_ref": "crates/spyres-star/src/inlist/runner/extras_traits.rs:664",
+      "notes": "Trait hook StarExtras::other_solver_monitor_handle matches other_solver_monitor."
+    },
+    {
+      "kind": "internal_write",
+      "module": "astero",
+      "key": "extras_support:max_years_for_timestep:l111",
+      "mesa_source": "astero/private/extras_support.f90:111",
+      "verdict": "partial_check",
+      "upstream_ref": "astero/private/extras_support.f90:111",
+      "spyres_ref": "crates/spyres-astero/src/search/track_extras.rs:252,274",
+      "notes": "Divides remaining_years by step count i in apply_checking_age_dt_limit."
+    },
+    {
+      "kind": "internal_write",
+      "module": "astero",
+      "key": "extras_support:max_years_for_timestep:l99",
+      "mesa_source": "astero/private/extras_support.f90:99",
+      "verdict": "partial_check",
+      "upstream_ref": "astero/private/extras_support.f90:99",
+      "spyres_ref": "crates/spyres-astero/src/search/track_extras.rs:269,284",
+      "notes": "Sets max_years_for_timestep = remaining_years when within one max step."
+    },
+    {
+      "kind": "internal_write",
+      "module": "binary",
+      "key": "binary_irradiation:irradiation_flux:l44",
+      "mesa_source": "binary/private/binary_irradiation.f90:44",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/private/binary_irradiation.f90:44",
+      "spyres_ref": "crates/spyres-binary/src/step/irradiation.rs:50",
+      "notes": "Sets irradiation_flux = min(max_F_irr, Lx / (4*pi*separation^2))."
+    },
+    {
+      "kind": "internal_write",
+      "module": "binary",
+      "key": "binary_timestep:varcontrol_target:l297",
+      "mesa_source": "binary/private/binary_timestep.f90:297-298",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/private/binary_timestep.f90:297-298",
+      "spyres_ref": "crates/spyres-binary/src/system/init.rs:75",
+      "notes": "Updates stage varcontrol_target matching point_mass_i gate."
+    },
+    {
+      "kind": "internal_write",
+      "module": "star",
+      "key": "relax:do_element_diffusion:l1030",
+      "mesa_source": "star/private/relax.f90:1030",
+      "verdict": "agree",
+      "upstream_ref": "star/private/relax.f90:1007-1008,1030",
+      "spyres_ref": "crates/spyres-star/src/init/relax_mass_comp.rs:1622,1641,1648,1664,1746",
+      "notes": "SavedScalarRelaxState saves do_element_diffusion, sets it false during relax, and restores it afterward."
+    },
+    {
+      "kind": "internal_write",
+      "module": "star",
+      "key": "relax:max_model_number:l3054",
+      "mesa_source": "star/private/relax.f90:3054",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/relax.f90:3054",
+      "spyres_ref": "crates/spyres-star/src/init/relax_extra.rs:37,41,1120",
+      "notes": "Uses Option::None to disable max_model_number, matching upstream -111 sentinel."
+    },
+    {
+      "kind": "internal_write",
+      "module": "star",
+      "key": "relax:max_model_number:l770",
+      "mesa_source": "star/private/relax.f90:770",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/relax.f90:770",
+      "spyres_ref": "crates/spyres-star/src/init/relax_entropy.rs:466-467",
+      "notes": "Saves and restores max_model_number around do_relax_entropy."
+    },
+    {
+      "kind": "internal_write",
+      "module": "star",
+      "key": "relax:max_timestep:l1031",
+      "mesa_source": "star/private/relax.f90:1031",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/relax.f90:1031",
+      "spyres_ref": "crates/spyres-star/src/init/relax_mass_comp.rs:1766,1769,1787",
+      "notes": "Saves, temporarily overrides, and restores max_timestep in do_relax_angular_momentum."
+    },
+    {
+      "kind": "internal_write",
+      "module": "star",
+      "key": "relax:max_timestep:l1614",
+      "mesa_source": "star/private/relax.f90:1614",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/relax.f90:1614",
+      "spyres_ref": "crates/spyres-star/src/init/relax_extra.rs:382",
+      "notes": "Sets max_timestep = SECYER * (dt / SECYER) in RelaxOpacityFactor."
+    },
+    {
+      "kind": "internal_write",
+      "module": "star",
+      "key": "relax:max_timestep:l1738",
+      "mesa_source": "star/private/relax.f90:1738",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/relax.f90:1738",
+      "spyres_ref": "crates/spyres-star/src/init/relax_extra.rs:478",
+      "notes": "Sets max_timestep = SECYER * (dt / SECYER) in RelaxTsurfFactor."
+    },
+    {
+      "kind": "routine",
+      "module": "adipls",
+      "key": "adipls/adipack.c/adipls/setobs_st.c.d.f::setobs_st",
+      "mesa_source": "adipls/adipack.c/adipls/setobs_st.c.d.f:1-150",
+      "verdict": "agree",
+      "upstream_ref": "adipls/adipack.c/adipls/setobs_st.c.d.f:76-149",
+      "spyres_ref": "crates/spyres-adipls/src/postproc/summary.rs:65-149",
+      "notes": "Matches icobs_st0/icobs_st1 selection, frequency formula branches, rotation splitting storage, and nobs_stmx guard (returning error only on nobs_stmx == 0)."
+    },
+    {
+      "kind": "routine",
+      "module": "adipls",
+      "key": "adipls/adipack.c/adipls/uhx.d.f::rhskdbh",
+      "mesa_source": "adipls/adipack.c/adipls/uhx.d.f:86-130",
+      "verdict": "agree",
+      "upstream_ref": "adipls/adipack.c/adipls/uhx.d.f:86-130",
+      "spyres_ref": "crates/spyres-adipls/src/adipls_rotation/bvp.rs:15-46",
+      "notes": "Matches oms2 single-precision conversion, B1/B2/B terms, and fd/f RHS entries."
+    },
+    {
+      "kind": "routine",
+      "module": "adipls",
+      "key": "adipls/adipack.c/adipls/xlmult.d.f::xlmult",
+      "mesa_source": "adipls/adipack.c/adipls/xlmult.d.f:1-122",
+      "verdict": "partial_check",
+      "upstream_ref": "adipls/adipack.c/adipls/xlmult.d.f:1-122",
+      "spyres_ref": "crates/spyres-adipls/src/rhs/adirhs.rs:369-440",
+      "notes": "Matches zero/negative/positive x handling, cache reuse, ierr codes, and ALIMLN=85 overflow guard."
+    },
+    {
+      "kind": "routine",
+      "module": "astero",
+      "key": "astero/private/astero_support.f90::get_kjeldsen_freq_corr_alt_up",
+      "mesa_source": "astero/private/astero_support.f90:806-816",
+      "verdict": "departure",
+      "upstream_ref": "astero/private/astero_support.f90:767-768,806-816",
+      "spyres_ref": "crates/spyres-astero/src/eval/mode_scan.rs:68-74,452-457",
+      "notes": "When best_j + 1 == modes.len() leaves freqs_alt_up/inertias_alt_up at 0.0, eval_alt_surface_corr silently substitutes primary model_freqs[l][i] and model_inertias[l][i] and applies the surface correction to the primary mode. Upstream passes model_freq_alt_up(l,:) directly to get_kjeldsen_nonradial_freq_corr, which skips correcting non-positive frequencies and leaves 0.0. Filed under #2035 (sub-issue of #1064, linked from #1809)."
+    },
+    {
+      "kind": "routine",
+      "module": "astero",
+      "key": "astero/private/astero_support.f90::get_power_law_freq_corr_alt_down",
+      "mesa_source": "astero/private/astero_support.f90:1132-1137",
+      "verdict": "departure",
+      "upstream_ref": "astero/private/astero_support.f90:1132-1137,1328",
+      "spyres_ref": "crates/spyres-astero/src/eval/mode_scan.rs:68-74,445-451,588-598",
+      "notes": "When best_j == 0 leaves freqs_alt_down/inertias_alt_down at 0.0, eval_alt_surface_corr silently substitutes primary model_freqs[l][i] and model_inertias[l][i] before calling eval_power_law_corr, altering both the two-parameter fit and corrected output. Also eval_alt_surface_corr omits radial_only (currently invoked only when nl[1]+nl[2]+nl[3] > 0 at sample.rs:528). Filed under #2035 (sub-issue of #1064, linked from #1809)."
+    },
+    {
+      "kind": "routine",
+      "module": "astero",
+      "key": "astero/private/astero_support.f90::sonoi",
+      "mesa_source": "astero/private/astero_support.f90:1140-1151",
+      "verdict": "agree",
+      "upstream_ref": "astero/private/astero_support.f90:1140-1151",
+      "spyres_ref": "crates/spyres-astero/src/eval/surface_corr.rs:904-926",
+      "notes": "Matches a_ad*freq_ref*(1 - 1/(1 + (freq/freq_ref)^b_ad)) and first derivatives wrt a and b."
+    },
+    {
+      "kind": "routine",
+      "module": "astero",
+      "key": "astero/public/astero_def.f90::read_samples_from_file",
+      "mesa_source": "astero/public/astero_def.f90:1506-1582",
+      "verdict": "departure",
+      "upstream_ref": "astero/public/astero_def.f90:1559,1596-1606",
+      "spyres_ref": "crates/spyres-astero/src/search/sample_io.rs:464-580",
+      "notes": "Upstream read_samples_from_file calls read1_sample_from_file, which omits reading sample_chi2(i) before sample_param(k, i); SPYRES intentionally reads chi2 explicitly (tracked under #1389, deferred upstream bug) so restarts match show1_sample_results."
+    },
+    {
+      "kind": "routine",
+      "module": "atm",
+      "key": "atm/private/atm_t_tau_relations.f90::eval_Trampedach_solar_dq_dtau",
+      "mesa_source": "atm/private/atm_t_tau_relations.f90:342-365",
+      "verdict": "agree",
+      "upstream_ref": "atm/private/atm_t_tau_relations.f90:342-365",
+      "spyres_ref": "crates/spyres-atm/src/t_tau_relations.rs:158-181",
+      "notes": "Constants c1, a, v, b, w and expression order (c1+exp((x-a)/v))/(1+exp((x-b)/w))/tau*ILN10 match."
+    },
+    {
+      "kind": "routine",
+      "module": "atm",
+      "key": "atm/private/atm_t_tau_uniform.f90::build_T_tau_uniform::build_solout",
+      "mesa_source": "atm/private/atm_t_tau_uniform.f90:420-476",
+      "verdict": "agree",
+      "upstream_ref": "atm/private/atm_t_tau_uniform.f90:420-476",
+      "spyres_ref": "crates/spyres-atm/src/t_tau_uniform.rs:360-374",
+      "notes": "Evaluates build_data(x, y[0]), pushes point on Ok, returns SoloutAction::Stop on Err matching irtrn = -1."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_2var_order1_module.f90::dim_self_int",
+      "mesa_source": "auto_diff/private/auto_diff_real_2var_order1_module.f90:1499-1512",
+      "verdict": "partial_check",
+      "upstream_ref": "auto_diff/private/auto_diff_real_2var_order1_module.f90:1499-1512",
+      "spyres_ref": "crates/spyres-autodiff/src/overloads_gen.rs:295-297",
+      "notes": "Delegates dim_self_int(y) to dim_scalar(f64::from(y))."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_2var_order1_module.f90::tanh_self",
+      "mesa_source": "auto_diff/private/auto_diff_real_2var_order1_module.f90:869-879",
+      "verdict": "agree",
+      "upstream_ref": "auto_diff/private/auto_diff_real_2var_order1_module.f90:869-879",
+      "spyres_ref": "crates/spyres-autodiff/src/order1.rs:466-473",
+      "notes": "N=2 takes the else branch neg_scaled(q0, q0^2 - 1), matching -q1*dx with q1 = pow2(q0) - 1."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_2var_order3_module.f90::add_self_int",
+      "mesa_source": "auto_diff/private/auto_diff_real_2var_order3_module.f90:2369-2385",
+      "verdict": "partial_check",
+      "upstream_ref": "auto_diff/private/auto_diff_real_2var_order3_module.f90:2369-2385",
+      "spyres_ref": "crates/spyres-autodiff/src/overloads_gen.rs:197-199",
+      "notes": "Delegates add_self_int(y) to self + f64::from(y), preserving all derivatives up to order 3."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_4var_order1_module.f90::dim_real_self",
+      "mesa_source": "auto_diff/private/auto_diff_real_4var_order1_module.f90:1662-1675",
+      "verdict": "partial_check",
+      "upstream_ref": "auto_diff/private/auto_diff_real_4var_order1_module.f90:1662-1675",
+      "spyres_ref": "crates/spyres-autodiff/src/order1.rs:883-904",
+      "notes": "Matches q0 = x - z, val = 0.5*(z - x) + 0.5*|q0|, and q1 = -0.5 + 0.5*sgn(q0) in both factored and non-factored paths."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_4var_order1_module.f90::less_self",
+      "mesa_source": "auto_diff/private/auto_diff_real_4var_order1_module.f90:536-541",
+      "verdict": "agree",
+      "upstream_ref": "auto_diff/private/auto_diff_real_4var_order1_module.f90:536-541",
+      "spyres_ref": "crates/spyres-autodiff/src/order1_ops.rs:50-54",
+      "notes": "PartialOrd compares primal val fields directly."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_4var_order1_module.f90::tanh_self",
+      "mesa_source": "auto_diff/private/auto_diff_real_4var_order1_module.f90:933-945",
+      "verdict": "agree",
+      "upstream_ref": "auto_diff/private/auto_diff_real_4var_order1_module.f90:933-945",
+      "spyres_ref": "crates/spyres-autodiff/src/order1.rs:466-473",
+      "notes": "N=4 takes the else branch neg_scaled(q0, q0^2 - 1), matching 4var tanh_self."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_star_order1_module.f90::safe_sqrt_self",
+      "mesa_source": "auto_diff/private/auto_diff_real_star_order1_module.f90:636-643",
+      "verdict": "agree",
+      "upstream_ref": "auto_diff/private/auto_diff_real_star_order1_module.f90:636-643",
+      "spyres_ref": "crates/spyres-autodiff/src/order1.rs:273-276",
+      "notes": "Matches q0 = sqrt(x * heaviside(x)) and d1 = 0.5 * q0 * dx * powm1(x)."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_tdc_module.f90::asin_self",
+      "mesa_source": "auto_diff/private/auto_diff_real_tdc_module.f90:932-943",
+      "verdict": "partial_check",
+      "upstream_ref": "auto_diff/private/auto_diff_real_tdc_module.f90:932-943",
+      "spyres_ref": "crates/spyres-turb/src/tdc_gen.rs:1480-1502",
+      "notes": "Matches q0, q1, val, d1val1, d1Array, and d1val1_d1Array formulas."
+    },
+    {
+      "kind": "routine",
+      "module": "auto_diff",
+      "key": "auto_diff/private/auto_diff_real_tdc_module.f90::div_self_real",
+      "mesa_source": "auto_diff/private/auto_diff_real_tdc_module.f90:1342-1352",
+      "verdict": "partial_check",
+      "upstream_ref": "auto_diff/private/auto_diff_real_tdc_module.f90:1342-1352",
+      "spyres_ref": "crates/spyres-turb/src/tdc_dual.rs:338-340",
+      "notes": "Delegates div_real to tdc_gen::div_self_real multiplying val and all derivative fields by powm1(y)."
+    },
+    {
+      "kind": "routine",
+      "module": "binary",
+      "key": "binary/private/binary_history.f90::do_binary_history_info::do_val",
+      "mesa_source": "binary/private/binary_history.f90:429-442",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/private/binary_history.f90:429-442",
+      "spyres_ref": "crates/spyres-binary/src/history/formats.rs:106-110; crates/spyres-binary/src/history/writer.rs:126",
+      "notes": "Writer substitutes -1.0e99 for non-finite values before calling write_dbl, matching is_bad(val)."
+    },
+    {
+      "kind": "routine",
+      "module": "binary",
+      "key": "binary/private/binary_history.f90::do_binary_history_info::write_val",
+      "mesa_source": "binary/private/binary_history.f90:470-483",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/private/binary_history.f90:470-483",
+      "spyres_ref": "crates/spyres-binary/src/history/writer.rs:47-79",
+      "notes": "Writes header item indices, names, and formatted values via history descriptors."
+    },
+    {
+      "kind": "routine",
+      "module": "binary",
+      "key": "binary/private/binary_jdot.f90::get_jdot",
+      "mesa_source": "binary/private/binary_jdot.f90:33-93",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/private/binary_jdot.f90:33-93",
+      "spyres_ref": "crates/spyres-binary/src/system/jdot.rs:536-635",
+      "notes": "Dispatches GR, ML, LS, missing_wind, MB, and extra_jdot hooks and flags matching upstream."
+    },
+    {
+      "kind": "routine",
+      "module": "binary",
+      "key": "binary/private/binary_mdot.f90::check_implicit_rlo::report_rlo_iter",
+      "mesa_source": "binary/private/binary_mdot.f90:295-320",
+      "verdict": "partial_check",
+      "upstream_ref": "binary/private/binary_mdot.f90:295-320",
+      "spyres_ref": "crates/spyres-binary/src/physics/mdot_implicit.rs:455-487",
+      "notes": "Matches -huge/huge sentinels, Msun/secyer scaling, and Fortran column format widths."
+    },
+    {
+      "kind": "routine",
+      "module": "chem",
+      "key": "chem/public/chem_def.f90::init_A09_Przybilla_data",
+      "mesa_source": "chem/public/chem_def.f90:1619-1726",
+      "verdict": "partial_check",
+      "upstream_ref": "chem/public/chem_def.f90:1619-1726",
+      "spyres_ref": "crates/spyres-chem/src/solar_scales.rs:157-189; crates/spyres-chem/src/solar_scales_data.rs:7",
+      "notes": "A09_PRZ_EPS table entries match sampled A09_Prz_zfrac values and normalize via dominant isotope weights."
+    },
+    {
+      "kind": "routine",
+      "module": "chem",
+      "key": "chem/public/chem_lib.f90::get_partition_fcn_indx",
+      "mesa_source": "chem/public/chem_lib.f90:560-593",
+      "verdict": "agree",
+      "upstream_ref": "chem/public/chem_lib.f90:560-593; chem/public/chem_def.f90:66",
+      "spyres_ref": "crates/spyres-chem/src/elements.rs:190-208",
+      "notes": "npart=24 guarantees binary search terminates within 8 iterations, so upstream indx=high+1 without return is always overwritten; SPYRES matches effective output."
+    },
+    {
+      "kind": "routine",
+      "module": "colors",
+      "key": "colors/private/colors_utils.f90::build_unique_grids::extract_unique_sorted",
+      "mesa_source": "colors/private/colors_utils.f90:700-739",
+      "verdict": "partial_check",
+      "upstream_ref": "colors/private/colors_utils.f90:700-739",
+      "spyres_ref": "crates/spyres-colors/src/loader/file_stencil.rs:113-122",
+      "notes": "Extracts sorted unique axes with 1e-10 tolerance for teff, logg, and meta."
+    },
+    {
+      "kind": "routine",
+      "module": "colors",
+      "key": "colors/public/colors_lib.f90::colors_setup_tables",
+      "mesa_source": "colors/public/colors_lib.f90:127-199",
+      "verdict": "partial_check",
+      "upstream_ref": "colors/public/colors_lib.f90:127-199",
+      "spyres_ref": "crates/spyres-colors/src/loader/mod.rs:245-277",
+      "notes": "Loads atmosphere grid, Vega SED, and instrument filters and builds normalized filter integrals."
+    },
+    {
+      "kind": "routine",
+      "module": "eos",
+      "key": "eos/private/eos_helm_eval.f90::do_convert_helm_results",
+      "mesa_source": "eos/private/eos_helm_eval.f90:163-310",
+      "verdict": "partial_check",
+      "upstream_ref": "eos/private/eos_helm_eval.f90:163-310",
+      "spyres_ref": "crates/spyres-eos/src/helm/convert.rs:39-145",
+      "notes": "Matches all converted EOS channels, free_e floor max(1e-99, xne)/(avo*rho), and d_dlnd/d_dlnT/d_dabar/d_dzbar partials."
+    },
+    {
+      "kind": "routine",
+      "module": "eos",
+      "key": "eos/private/eosdt_eval.f90::do_safe_get_Rho_T",
+      "mesa_source": "eos/private/eosdt_eval.f90:2359-2535",
+      "verdict": "partial_check",
+      "upstream_ref": "eos/private/eosdt_eval.f90:2359-2535",
+      "spyres_ref": "crates/spyres-eos/src/inverse.rs:268-310,409",
+      "notes": "Matches 1D Newton + Brent safe_root_with_guess EOS inversion and which_other bounds."
+    },
+    {
+      "kind": "routine",
+      "module": "eos",
+      "key": "eos/private/helm_polynomials.f90::ddpsi2",
+      "mesa_source": "eos/private/helm_polynomials.f90:84-87",
+      "verdict": "agree",
+      "upstream_ref": "eos/private/helm_polynomials.f90:84-87",
+      "spyres_ref": "crates/spyres-eos/src/helm/polynomials.rs:100-102",
+      "notes": "Identical Horner expression 0.5*(z*(z*(-20*z+36)-18)+2)."
+    },
+    {
+      "kind": "routine",
+      "module": "eos",
+      "key": "eos/private/skye_coulomb_solid.f90::safe_exp",
+      "mesa_source": "eos/private/skye_coulomb_solid.f90:151-154",
+      "verdict": "agree",
+      "upstream_ref": "eos/private/skye_coulomb_solid.f90:151-154",
+      "spyres_ref": "crates/spyres-eos/src/skye/coulomb_solid.rs:129-135",
+      "notes": "Matches exp(max(-100, min(100, x))) on AutoDiffReal2VarOrder3."
+    },
+    {
+      "kind": "routine",
+      "module": "gyre",
+      "key": "gyre/gyre/src/ext/ext_real_m.fypp::min_",
+      "mesa_source": "gyre/gyre/src/ext/ext_real_m.fypp:751-765",
+      "verdict": "agree",
+      "upstream_ref": "gyre/gyre/src/ext/ext_real_m.fypp:751-765",
+      "spyres_ref": "crates/spyres-gyre/src/ext_real.rs:350-352",
+      "notes": "Matches min_ = -MAX(-a, -b)."
+    },
+    {
+      "kind": "routine",
+      "module": "gyre",
+      "key": "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_",
+      "mesa_source": "gyre/gyre/src/grid/grid_scaffold_m.fypp:54-82",
+      "verdict": "partial_check",
+      "upstream_ref": "gyre/gyre/src/grid/grid_scaffold_m.fypp:54-82",
+      "spyres_ref": "crates/spyres-gyre/src/mesa.rs:270,300-302",
+      "notes": "Matches MODEL and FILE scaffold_src branches inside get_modes_tapped."
+    },
+    {
+      "kind": "routine",
+      "module": "gyre",
+      "key": "gyre/gyre/src/matrix/linalg_m.fypp::sing_decompose_r_",
+      "mesa_source": "gyre/gyre/src/matrix/linalg_m.fypp:703-733",
+      "verdict": "agree",
+      "upstream_ref": "gyre/gyre/src/matrix/linalg_m.fypp:703-733",
+      "spyres_ref": "crates/spyres-gyre/src/scalar.rs:439-449",
+      "notes": "Calls dgesvd('A','A',n,n,a,n,s,u,n,vh,n,5*n) and checks info == 0."
+    },
+    {
+      "kind": "routine",
+      "module": "gyre",
+      "key": "gyre/gyre/src/mode/wave_m.fypp::E",
+      "mesa_source": "gyre/gyre/src/mode/wave_m.fypp:2021-2063",
+      "verdict": "partial_check",
+      "upstream_ref": "gyre/gyre/src/mode/wave_m.fypp:2021-2063",
+      "spyres_ref": "crates/spyres-gyre/src/mode/wave_integrals.rs:343-349,557-570",
+      "notes": "Matches cached E_scl2*|scl|^2 path and uncached integral of dE_dx over x."
+    },
+    {
+      "kind": "routine",
+      "module": "gyre",
+      "key": "gyre/gyre/src/rad/rad_trans_m.fypp::H_lagp_",
+      "mesa_source": "gyre/gyre/src/rad/rad_trans_m.fypp:490-517",
+      "verdict": "agree",
+      "upstream_ref": "gyre/gyre/src/rad/rad_trans_m.fypp:490-517",
+      "spyres_ref": "crates/spyres-gyre/src/rad.rs:124-138",
+      "notes": "Column-major [1, 1, 0, 1/V_2] matches H(1,1)=1, H(1,2)=0, H(2,1)=1, H(2,2)=1/V_2."
+    },
+    {
+      "kind": "routine",
+      "module": "gyre",
+      "key": "gyre/gyre/src/search/minmod_search_m.fypp::minmod_search::eval_discrim_x_",
+      "mesa_source": "gyre/gyre/src/search/minmod_search_m.fypp:143-178",
+      "verdict": "agree",
+      "upstream_ref": "gyre/gyre/src/search/minmod_search_m.fypp:143-178",
+      "spyres_ref": "crates/spyres-gyre/src/minmod_search_m.rs:124-131",
+      "notes": "Inline closure checks omega_min <= omega_r <= omega_max and returns Stat::OmegaDomain outside."
+    },
+    {
+      "kind": "routine",
+      "module": "gyre",
+      "key": "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_A_bisect_::bisect_lambda_",
+      "mesa_source": "gyre/gyre/src/tar/tar_eigen_m.fypp:454-549",
+      "verdict": "partial_check",
+      "upstream_ref": "gyre/gyre/src/tar/tar_eigen_m.fypp:454-549",
+      "spyres_ref": "crates/spyres-gyre/src/tar_eigen_m.rs:384-416",
+      "notes": "Matches initial SQRT_EPS bracket, expansion, P_b > P_a + 1 returning 0.0, and f64 convergence check."
+    },
+    {
+      "kind": "routine",
+      "module": "interp_1d",
+      "key": "interp_1d/private/interp_1d_mp.f90::m3_on_uniform_grid",
+      "mesa_source": "interp_1d/private/interp_1d_mp.f90:214-385",
+      "verdict": "partial_check",
+      "upstream_ref": "interp_1d/private/interp_1d_mp.f90:214-385",
+      "spyres_ref": "crates/spyres-interp1d/src/exact/mp.rs:237-269",
+      "notes": "Matches nx < 2, nx == 2 linear, nx == 3 quad, dx == 0, and nwork checks and work layout."
+    },
+    {
+      "kind": "routine",
+      "module": "interp_1d",
+      "key": "interp_1d/public/interp_1d_lib.f90::interp3_value_and_slope",
+      "mesa_source": "interp_1d/public/interp_1d_lib.f90:389-412",
+      "verdict": "agree",
+      "upstream_ref": "interp_1d/public/interp_1d_lib.f90:389-412",
+      "spyres_ref": "crates/spyres-interp1d/src/exact/lib_api.rs:257-269",
+      "notes": "Delegates nv=1 call to do_interp3_values_and_slopes."
+    },
+    {
+      "kind": "routine",
+      "module": "interp_1d",
+      "key": "interp_1d/public/interp_1d_lib.f90::interp_m3q_autodiff",
+      "mesa_source": "interp_1d/public/interp_1d_lib.f90:752-764",
+      "verdict": "agree",
+      "upstream_ref": "interp_1d/public/interp_1d_lib.f90:752-764",
+      "spyres_ref": "crates/spyres-interp1d/src/exact/lib_api.rs:415-424",
+      "notes": "Generic over Real; delegates to m3 with QUARTIC and slope_only=false."
+    },
+    {
+      "kind": "routine",
+      "module": "interp_2d",
+      "key": "interp_2d/private/bipm_sg.f90::do_evbipm_sg",
+      "mesa_source": "interp_2d/private/bipm_sg.f90:49-116",
+      "verdict": "partial_check",
+      "upstream_ref": "interp_2d/private/bipm_sg.f90:49-116",
+      "spyres_ref": "crates/spyres-interp2d/src/exact/bipm.rs:36-68",
+      "notes": "Generic over Real; matches binary_search bounds checks and beta = (yget - y0)/(y1 - y0)."
+    },
+    {
+      "kind": "routine",
+      "module": "interp_2d",
+      "key": "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
+      "mesa_source": "interp_2d/public/interp_2d_lib_db.f90:210-221",
+      "verdict": "agree",
+      "upstream_ref": "interp_2d/public/interp_2d_lib_db.f90:210-221",
+      "spyres_ref": "crates/spyres-interp2d/src/exact/lib_api.rs:316-328",
+      "notes": "Delegates directly to do_evbipm."
+    },
+    {
+      "kind": "routine",
+      "module": "interp_2d",
+      "key": "interp_2d/public/interp_2d_lib_sg.f90::interp_RGBI3P_sg",
+      "mesa_source": "interp_2d/public/interp_2d_lib_sg.f90:59-128",
+      "verdict": "partial_check",
+      "upstream_ref": "interp_2d/public/interp_2d_lib_sg.f90:59-128",
+      "spyres_ref": "crates/spyres-interp2d/src/exact/lib_api.rs:27-41",
+      "notes": "Delegates directly to do_rgbi3p."
+    },
+    {
+      "kind": "routine",
+      "module": "ionization",
+      "key": "ionization/private/ion_tables_eval.f90::Get_ion_ZResults::do_interp2",
+      "mesa_source": "ionization/private/ion_tables_eval.f90:209-228",
+      "verdict": "agree",
+      "upstream_ref": "ionization/private/ion_tables_eval.f90:209-228",
+      "spyres_ref": "crates/spyres-ionization/src/ion_table.rs:119-147,503-508",
+      "notes": "Matches cosine smoothing (1 - cospi(alfa))/2, operand order, and x86 NaN fallback."
+    },
+    {
+      "kind": "routine",
+      "module": "ionization",
+      "key": "ionization/public/ionization_lib.f90::eval_ionization",
+      "mesa_source": "ionization/public/ionization_lib.f90:49-63",
+      "verdict": "agree",
+      "upstream_ref": "ionization/public/ionization_lib.f90:49-63",
+      "spyres_ref": "crates/spyres-ionization/src/ion_table.rs:484-493",
+      "notes": "Delegates to IonTableGrid::builtin_checked()?.eval."
+    },
+    {
+      "kind": "routine",
+      "module": "kap",
+      "key": "kap/private/kap_eval.f90::get_kap_highT_Results",
+      "mesa_source": "kap/private/kap_eval.f90:477-697",
+      "verdict": "partial_check",
+      "upstream_ref": "kap/private/kap_eval.f90:477-697",
+      "spyres_ref": "crates/spyres-kap/src/blend.rs:169-275",
+      "notes": "Matches Type 1/Type 2 Zbase, dXC/dXO, frac_X, frac_dZ blending; XN_in/XNe_in are only printed in upstream debug output."
+    },
+    {
+      "kind": "routine",
+      "module": "kap",
+      "key": "kap/private/kap_eval_co.f90::Get_Kap_for_CO_X",
+      "mesa_source": "kap/private/kap_eval_co.f90:338-437",
+      "verdict": "partial_check",
+      "upstream_ref": "kap/private/kap_eval_co.f90:338-437",
+      "spyres_ref": "crates/spyres-kap/src/co.rs:160-192",
+      "notes": "Matches X outside [0,1] check (preserving NaN fallthrough to max-X table) and bracket selection."
+    },
+    {
+      "kind": "routine",
+      "module": "kap",
+      "key": "kap/private/kapcn.f90::kapCN_interp_RT",
+      "mesa_source": "kap/private/kapcn.f90:392-415",
+      "verdict": "agree",
+      "upstream_ref": "kap/private/kapcn.f90:392-415",
+      "spyres_ref": "crates/spyres-kap/src/low_t.rs:259-280",
+      "notes": "Calls interp_evbicub_db returning [f, df_dx, df_dy] and maps NaN OOB to error."
+    },
+    {
+      "kind": "routine",
+      "module": "kap",
+      "key": "kap/public/kap_lib.f90::op_mono_get_radacc",
+      "mesa_source": "kap/public/kap_lib.f90:482-514",
+      "verdict": "partial_check",
+      "upstream_ref": "kap/public/kap_lib.f90:482-514",
+      "spyres_ref": "crates/spyres-kap/src/op_mono/radacc.rs:82-114",
+      "notes": "Checks nel in 1..=IPE, kk <= NRAD, and KZ membership matching eval_op_radacc."
+    },
+    {
+      "kind": "routine",
+      "module": "math",
+      "key": "math/public/math_lib_intrinsic.f90::cospi_",
+      "mesa_source": "math/public/math_lib_intrinsic.f90:262-269",
+      "verdict": "agree",
+      "upstream_ref": "math/public/math_lib_intrinsic.f90:262-269",
+      "spyres_ref": "crates/spyres-math/src/intrinsic.rs:144-146",
+      "notes": "Computes fast_ops::cos(x * PI) matching COS(x*PI)."
+    },
+    {
+      "kind": "routine",
+      "module": "math",
+      "key": "math/public/math_lib_intrinsic.f90::tanpi_",
+      "mesa_source": "math/public/math_lib_intrinsic.f90:282-289",
+      "verdict": "agree",
+      "upstream_ref": "math/public/math_lib_intrinsic.f90:282-289",
+      "spyres_ref": "crates/spyres-math/src/intrinsic.rs:159-161",
+      "notes": "Computes fast_ops::tan(x * PI) matching TAN(x*PI)."
+    },
+    {
+      "kind": "routine",
+      "module": "mtx",
+      "key": "mtx/public/mtx_dble_decsol.dek::lapack_solbc",
+      "mesa_source": "mtx/public/mtx_dble_decsol.dek:223-262",
+      "verdict": "partial_check",
+      "upstream_ref": "mtx/public/mtx_dble_decsol.dek:223-262",
+      "spyres_ref": "crates/spyres-mtx/src/mtx_decsol_unwired.rs:535-580",
+      "notes": "Packs complex band matrix/RHS, checks lcd, calls zgbtrs('N', ...), writes br/bi when ndim > 0."
+    },
+    {
+      "kind": "routine",
+      "module": "mtx",
+      "key": "mtx/public/mtx_formats.dek::find_loc_in_row_0_based",
+      "mesa_source": "mtx/public/mtx_formats.dek:307-328",
+      "verdict": "partial_check",
+      "upstream_ref": "mtx/public/mtx_formats.dek:307-328",
+      "spyres_ref": "crates/spyres-mtx/src/sparse_band.rs:453-493",
+      "notes": "Supports 0-based CSR format via find_loc_in_sparse with bounds validation."
+    },
+    {
+      "kind": "routine",
+      "module": "mtx",
+      "key": "mtx/public/mtx_lib.f90::mtx_read_block_tridiagonal",
+      "mesa_source": "mtx/public/mtx_lib.f90:218-225",
+      "verdict": "partial_check",
+      "upstream_ref": "mtx/public/mtx_lib.f90:218-225",
+      "spyres_ref": "crates/spyres-mtx/src/block_io.rs:44-76",
+      "notes": "Parses header nvar/nblk and allocates/parses lblk/dblk/ublk blocks."
+    },
+    {
+      "kind": "routine",
+      "module": "net",
+      "key": "net/private/net_approx21.f90::set_approx21_reactions::do1",
+      "mesa_source": "net/private/net_approx21.f90:3142-3157",
+      "verdict": "agree",
+      "upstream_ref": "net/private/net_approx21.f90:3142-3157",
+      "spyres_ref": "crates/spyres-net/src/approx21.rs:307-335",
+      "notes": "Closure rxn checks reaction name presence and non-zero slot matching do1."
+    },
+    {
+      "kind": "routine",
+      "module": "net",
+      "key": "net/private/net_derivs.f90::get_derivs::get_general_2_to_2_derivs",
+      "mesa_source": "net/private/net_derivs.f90:563-781",
+      "verdict": "partial_check",
+      "upstream_ref": "net/private/net_derivs.f90:563-781",
+      "spyres_ref": "crates/spyres-net/src/derivs.rs:782; crates/spyres-net/src/derivs_paired.rs:239-325",
+      "notes": "Matches symbolic sparsity marking, 2-to-2 forward/reverse rates, eps_nuc_categories, and T/rho partials."
+    },
+    {
+      "kind": "routine",
+      "module": "net",
+      "key": "net/private/net_eval.f90::eval_net",
+      "mesa_source": "net/private/net_eval.f90:33-306",
+      "verdict": "partial_check",
+      "upstream_ref": "net/private/net_eval.f90:33-306",
+      "spyres_ref": "crates/spyres-net/src/derivs.rs:71-103,129,268",
+      "notes": "Sets molar abundances, clamps log_t to RATTAB_TLO, evaluates weaklib rates, and dispatches net evaluation."
+    },
+    {
+      "kind": "routine",
+      "module": "net",
+      "key": "net/private/net_initialize.f90::remove_reactions_for_iso",
+      "mesa_source": "net/private/net_initialize.f90:1877-1915",
+      "verdict": "partial_check",
+      "upstream_ref": "net/private/net_initialize.f90:1877-1915",
+      "spyres_ref": "crates/spyres-net/src/parser.rs:508-521",
+      "notes": "Removes isotope and retains only reactions where target cid appears in neither inputs nor outputs."
+    },
+    {
+      "kind": "routine",
+      "module": "neu",
+      "key": "neu/private/mod_neu.f90::neutrinos",
+      "mesa_source": "neu/private/mod_neu.f90:183-448",
+      "verdict": "partial_check",
+      "upstream_ref": "neu/private/mod_neu.f90:183-448",
+      "spyres_ref": "crates/spyres-neu/src/lib.rs:330-474",
+      "notes": "Matches early Tmin cutoff, T/Rho checks, smooth cospi/sinpi cutoff, object summation order, and is_bad error."
+    },
+    {
+      "kind": "routine",
+      "module": "neu",
+      "key": "neu/private/mod_neu.f90::set_inputs",
+      "mesa_source": "neu/private/mod_neu.f90:451-517",
+      "verdict": "partial_check",
+      "upstream_ref": "neu/private/mod_neu.f90:451-517",
+      "spyres_ref": "crates/spyres-neu/src/inputs.rs:168-200",
+      "notes": "Matches reciprocals, ye, t9, xl powers through xl9/xlm4, and rm using f_*_mesa operations."
+    },
+    {
+      "kind": "routine",
+      "module": "num",
+      "key": "num/private/mod_newton.f90::do_newton::eval_slope",
+      "mesa_source": "num/private/mod_newton.f90:1478-1486",
+      "verdict": "agree",
+      "upstream_ref": "num/private/mod_newton.f90:1478-1486",
+      "spyres_ref": "crates/spyres-num/src/mod_newton.rs:660-672",
+      "notes": "Computes sum_i dot_product(grad_f(i,1:nz), B(i,1:nz)) in identical loop order."
+    },
+    {
+      "kind": "routine",
+      "module": "num",
+      "key": "num/private/mod_newuoa.f::BIGDEN",
+      "mesa_source": "num/private/mod_newuoa.f:703-1056",
+      "verdict": "partial_check",
+      "upstream_ref": "num/private/mod_newuoa.f:703-1056",
+      "spyres_ref": "crates/spyres-num/src/newuoa.rs:1061-1383",
+      "notes": "Matches 1-based offset algebra, iterc loop, DEN/DENEX/PAR arrays, 0.99 threshold, and beta update."
+    },
+    {
+      "kind": "routine",
+      "module": "num",
+      "key": "num/private/mod_qsort.f90::sortp_string_index::swap",
+      "mesa_source": "num/private/mod_qsort.f90:82-88",
+      "verdict": "partial_check",
+      "upstream_ref": "num/private/mod_qsort.f90:82-88",
+      "spyres_ref": "crates/spyres-num/src/qsort.rs:25,47-53",
+      "notes": "QsortOps::swap abstracts index swap called by qsort_inline."
+    },
+    {
+      "kind": "routine",
+      "module": "num",
+      "key": "num/public/num_lib.f90::integrate",
+      "mesa_source": "num/public/num_lib.f90:615-624",
+      "verdict": "agree",
+      "upstream_ref": "num/public/num_lib.f90:615-624",
+      "spyres_ref": "crates/spyres-num/src/num_lib_port.rs:418-430",
+      "notes": "Zeros ierr and forwards directly to integrator."
+    },
+    {
+      "kind": "routine",
+      "module": "rates",
+      "key": "rates/private/ratelib.f90::rate_f19ap_jina",
+      "mesa_source": "rates/private/ratelib.f90:2162-2168",
+      "verdict": "agree",
+      "upstream_ref": "rates/private/ratelib.f90:2162-2168,3750-3764",
+      "spyres_ref": "crates/spyres-rates/src/ratelib_unwired/jina.rs:337-352,578-580",
+      "notes": "Unwired library evaluator delegates he4+f19->h1+ne22 to eval_jina_reaclib matching jina_reaclib_2_2 forward/reverse fallback."
+    },
+    {
+      "kind": "routine",
+      "module": "rates",
+      "key": "rates/private/ratelib.f90::rate_he3ng_fxt",
+      "mesa_source": "rates/private/ratelib.f90:606-624",
+      "verdict": "agree",
+      "upstream_ref": "rates/private/ratelib.f90:606-624",
+      "spyres_ref": "crates/spyres-rates/src/ratelib.rs:334-341",
+      "notes": "Identical lowT9_cutoff check and analytic forward/reverse coefficients."
+    },
+    {
+      "kind": "routine",
+      "module": "rates",
+      "key": "rates/private/ratelib.f90::rate_s32ag_fxt",
+      "mesa_source": "rates/private/ratelib.f90:2642-2660",
+      "verdict": "agree",
+      "upstream_ref": "rates/private/ratelib.f90:2642-2660",
+      "spyres_ref": "crates/spyres-rates/src/ratelib_unwired/heavy_fxt.rs:33-69,213-227",
+      "notes": "Unwired library evaluator passes identical cubic/exp/reverse coefficients into eval_fxt_cubic with min(t9, 10.0)."
+    },
+    {
+      "kind": "routine",
+      "module": "rates",
+      "key": "rates/private/ratelib.f90::rnacre",
+      "mesa_source": "rates/private/ratelib.f90:3633-3654",
+      "verdict": "agree",
+      "upstream_ref": "rates/private/ratelib.f90:3633-3654",
+      "spyres_ref": "crates/spyres-rates/src/ratelib.rs:15-58",
+      "notes": "Identical NACRE formula terms aa, bb (clamped >= 0), cc, dd, ee."
+    },
+    {
+      "kind": "routine",
+      "module": "rates",
+      "key": "rates/private/rates_initialize.f90::do_add_reaction_from_reaclib",
+      "mesa_source": "rates/private/rates_initialize.f90:142-239",
+      "verdict": "partial_check",
+      "upstream_ref": "rates/private/rates_initialize.f90:142-239",
+      "spyres_ref": "crates/spyres-rates/src/rates_state/initialize.rs:576-608",
+      "notes": "Checks reverse_handle/reaction_handle against reaclib_rates and propagates handle mismatches."
+    },
+    {
+      "kind": "routine",
+      "module": "rates",
+      "key": "rates/private/rates_initialize.f90::read_reaction_parameters::check_std_reaction_Qs",
+      "mesa_source": "rates/private/rates_initialize.f90:1073-1084",
+      "verdict": "agree",
+      "upstream_ref": "rates/private/rates_initialize.f90:1073-1084",
+      "spyres_ref": "crates/spyres-rates/src/rates_state/initialize.rs:858-889; crates/spyres-rates/src/reaction_parameters.rs:450-456",
+      "notes": "Counts std_reaction_qs < -1e50 and returns MissingEntries error for check_std_reaction_Qs."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/adjust_mesh_split_merge.f90::total_IE",
+      "mesa_source": "star/private/adjust_mesh_split_merge.f90:1432-1441",
+      "verdict": "agree",
+      "upstream_ref": "star/private/adjust_mesh_split_merge.f90:1432-1441",
+      "spyres_ref": "crates/spyres-star/src/init/mesh_helpers_extra.rs:141-148",
+      "notes": "Sums energy[k] * dm[k] across all zones."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/adjust_xyz.f90::get_xa_for_standard_metals",
+      "mesa_source": "star/private/adjust_xyz.f90:991-1093",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/adjust_xyz.f90:991-1093",
+      "spyres_ref": "crates/spyres-star/src/mesh/accretion_xa.rs:176-208",
+      "notes": "Dispatches all 10 solar scales plus custom z_fraction_* and checks metal-free default branch."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/adjust_xyz.f90::set_y",
+      "mesa_source": "star/private/adjust_xyz.f90:647-681",
+      "verdict": "agree",
+      "upstream_ref": "star/private/adjust_xyz.f90:647-681",
+      "spyres_ref": "crates/spyres-star/src/init/relax_comp.rs:254-283",
+      "notes": "Matches y==0 conversion, z computation, desired_xh1/desired_xhe4 clamping, and set_abundance_ratio call."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/atm_support.f90::get_irradiated::kap_proc_for_get_irradiated",
+      "mesa_source": "star/private/atm_support.f90:866-886",
+      "verdict": "agree",
+      "upstream_ref": "star/private/atm_support.f90:866-886",
+      "spyres_ref": "crates/spyres-star/src/hydro/brunt_surf.rs:1497-1507",
+      "notes": "Inline closure forwards to atm_kap_proc matching kap_proc_for_get_irradiated."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/evolve.f90::do_step_part2::setup_for_implicit_mdot_loop",
+      "mesa_source": "star/private/evolve.f90:747-785",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/evolve.f90:747-785",
+      "spyres_ref": "crates/spyres-star/src/winds/mdot_redo.rs:82-114",
+      "notes": "Matches generations == 2, was_in_implicit_wind_limit, and mdot_revise_factor skip-first-step logic."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::revise_lnT_for_QHSE",
+      "mesa_source": "star/private/hydro_rsp2_support.f90:328-419",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/hydro_rsp2_support.f90:328-419",
+      "spyres_ref": "crates/spyres-star/src/rsp/rsp2_remesh.rs:322,336-405",
+      "notes": "Matches QHSE pressure recursion, log10(P)/ln10 lnPeos assignment, solve_eos_given_DP, and surface kap update."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/net.f90::net_tables",
+      "mesa_source": "star/private/net.f90:694-766",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/net.f90:694-766",
+      "spyres_ref": "crates/spyres-star/src/micro/micro.rs:417-449,663",
+      "notes": "Resolves and caches loaded nuclear network keyed by net_name and rate/cutoff controls."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/relax.f90::before_evolve_relax_to_radiative_core",
+      "mesa_source": "star/private/relax.f90:3475-3486",
+      "verdict": "agree",
+      "upstream_ref": "star/private/relax.f90:3475-3486",
+      "spyres_ref": "crates/spyres-star/src/init/relax_driver.rs:645-654",
+      "notes": "Calls setup_before_relax and leaves max_timestep lines commented out matching upstream (#415)."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/rsp_eval_eos_and_kap.f90::set_T_for_new_Pgas",
+      "mesa_source": "star/private/rsp_eval_eos_and_kap.f90:967-1005",
+      "verdict": "partial_check",
+      "upstream_ref": "star/private/rsp_eval_eos_and_kap.f90:967-1005",
+      "spyres_ref": "crates/spyres-star/src/rsp/eos_inv.rs:374-399",
+      "notes": "Calls eos_dt_get_t with I_LN_PGAS, log(pgas), tolerances 1e-11, max_iter 100, and updates t/ln_t/xh."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/set_flags.f90::set_RTI_flag::insert",
+      "mesa_source": "star/private/set_flags.f90:277-286",
+      "verdict": "agree",
+      "upstream_ref": "star/private/set_flags.f90:277-286",
+      "spyres_ref": "crates/spyres-star/src/init/set_flags_extra.rs:121-140,160-168",
+      "notes": "Shifts hydro variable rows up above i_alpha_rti and zeroes i_alpha_rti in matching row-major layout."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/private/struct_burn_mix.f90::hydro_solver_step::newt",
+      "mesa_source": "star/private/struct_burn_mix.f90:782-797",
+      "verdict": "agree",
+      "upstream_ref": "star/private/struct_burn_mix.f90:782-797",
+      "spyres_ref": "crates/spyres-star/src/solver/henyey.rs:862-877; crates/spyres-star/src/micro/net.rs:324-340",
+      "notes": "Sets/restores doing_solver_iterations, which micro/net.rs uses to disable warn_rates_for_high_temp during Newton solve."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/public/star_lib.f90::set_z_in_section",
+      "mesa_source": "star/public/star_lib.f90:1122-1136",
+      "verdict": "agree",
+      "upstream_ref": "star/public/star_lib.f90:1122-1136",
+      "spyres_ref": "crates/spyres-star/src/state/star_lib.rs:812-819",
+      "notes": "Delegates directly to relax_comp::set_z."
+    },
+    {
+      "kind": "routine",
+      "module": "star",
+      "key": "star/public/star_lib.f90::star_load_zams",
+      "mesa_source": "star/public/star_lib.f90:354-360",
+      "verdict": "partial_check",
+      "upstream_ref": "star/public/star_lib.f90:354-360",
+      "spyres_ref": "crates/spyres-star/src/init/job_init.rs:1304-1350",
+      "notes": "Resolves ZAMS catalog, checks header composition, sets net, and loads model from catalog."
+    },
+    {
+      "kind": "routine",
+      "module": "turb",
+      "key": "turb/private/tdc.f90::get_TDC_solution",
+      "mesa_source": "turb/private/tdc.f90:50-216",
+      "verdict": "partial_check",
+      "upstream_ref": "turb/private/tdc.f90:50-216",
+      "spyres_ref": "crates/spyres-turb/src/tdc.rs:265-297",
+      "notes": "Matches alpha==0/dt<=0 error guard, Q(0) sign branch, bracket_plus_newton_search, and a0 < 1e-10 radY path."
+    },
+    {
+      "kind": "routine",
+      "module": "turb",
+      "key": "turb/private/tdc_support.f90::flux_limiter_function",
+      "mesa_source": "turb/private/tdc_support.f90:565-597",
+      "verdict": "agree",
+      "upstream_ref": "turb/private/tdc_support.f90:565-597",
+      "spyres_ref": "crates/spyres-turb/src/tdc_support.rs:236-250; crates/spyres-turb/src/tdc_dual.rs:322-324",
+      "notes": "Matches X0=0.95, X1=1.0, quintic smootherstep, and x.real_sub(1.0) == 1.0 - x."
+    },
+    {
+      "kind": "routine",
+      "module": "utils",
+      "key": "utils/private/utils_dict.f90::insert_node::height_of_right_branch",
+      "mesa_source": "utils/private/utils_dict.f90:214-221",
+      "verdict": "agree",
+      "upstream_ref": "utils/private/utils_dict.f90:214-221",
+      "spyres_ref": "crates/spyres-utils/src/dict_avl.rs:247-252",
+      "notes": "Returns 0 when right child is None, else right.height."
+    },
+    {
+      "kind": "routine",
+      "module": "utils",
+      "key": "utils/private/utils_nan_dp.f90::is_bad_dp",
+      "mesa_source": "utils/private/utils_nan_dp.f90:127-138",
+      "verdict": "agree",
+      "upstream_ref": "utils/private/utils_nan_dp.f90:127-138",
+      "spyres_ref": "crates/spyres-utils/src/array_utils.rs:17-19",
+      "notes": "Returns !x.is_finite() matching is_nan(x) .OR. is_inf(x)."
+    },
+    {
+      "kind": "routine",
+      "module": "utils",
+      "key": "utils/private/utils_nan_qp.f90::set_nan_qp_3d",
+      "mesa_source": "utils/private/utils_nan_qp.f90:235-261",
+      "verdict": "agree",
+      "upstream_ref": "utils/private/utils_nan_qp.f90:235-261",
+      "spyres_ref": "crates/spyres-utils/src/nan.rs:329-336",
+      "notes": "Fills 3D QuadBits slice with SNAN_128 (default/true) or QNAN_128 (false)."
+    }
+  ]
+}
