@@ -177,8 +177,31 @@ fn write_and_read_search_results_table_preserves_step_type_and_ratios() {
     // 1036-1038,1121-1123`) before `save_best_for_sample`.
     assert_eq!(row2[i_r01], "0.0000000000000000E+00");
 
-    let parsed = read_samples_from_file(&path, &ctrl).expect("roundtrip");
+    // Upstream #1389 (`astero/public/astero_def.f90:1596-1606`):
+    // `read1_sample_from_file` omits `sample_chi2(i)`, so self-written tables
+    // fail integer parsing at `model_number` (matching gfortran `iostat=5010`).
+    assert!(read_samples_from_file(&path, &ctrl).is_err());
+
+    // A `chi2`-omitted table matching upstream's read layout parses cleanly
+    // with `chi2 == None` (`#1389`, `#169`).
+    let no_chi2_path = dir.join("simplex_results_no_chi2.data");
+    let stripped: String = txt
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| {
+            if idx >= 6 && line.len() >= 52 {
+                format!("{}{}\n", &line[..26], &line[52..])
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    std::fs::write(&no_chi2_path, stripped).expect("write chi2-omitted table");
+    let parsed =
+        read_samples_from_file(&no_chi2_path, &ctrl).expect("chi2-omitted");
     assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0].chi2, None);
+    assert_eq!(parsed[1].chi2, None);
     assert_eq!(parsed[0].ratios_n, 4);
     assert_eq!(parsed[0].ratios_l0_first, 0);
     assert_eq!(parsed[0].ratios_l1_first, 1);
