@@ -6,12 +6,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use spyres_num::SimplexOp;
+use spyres_schema::provenance::{FrozenControls, ProvenanceValue};
 use spyres_star::controls::StarError;
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::inlist::runner::{StageRunReport, StarLogsOptions};
 
 use crate::eval::sample::AsteroSampleResult;
 use crate::inlist::controls::{AsteroParamSet, AsteroSearchControls};
+use crate::inlist::overrides::override_astero_control;
 use crate::search::best_report::write_best_sample_file;
 use crate::search::methods::{
     build_scan_grid_params, checked_active_search_params,
@@ -143,21 +145,55 @@ pub fn run_star_astero_with_case_hooks(
         ))
     })?;
 
-    let mut active_ctrl = ctrl.clone();
+    let mut active_ctrl =
+        FrozenControls::freeze_default(ctrl.clone(), "stage_1");
     if max_steps_per_stage.is_some() {
-        (
-            active_ctrl.simplex_itermax,
-            active_ctrl.simplex_fcn_calls_max,
-        ) = (1, 2);
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "simplex_itermax",
+            None,
+            &ProvenanceValue::Int(1),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "simplex_fcn_calls_max",
+            None,
+            &ProvenanceValue::Int(2),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
         // NEWUOA needs MAXFUN >= NPT: with fewer calls upstream returns X
         // from an unset XOPT (`mod_newuoa.f:432-436, 691`, Deferred bug #755),
         // so the bounded smoke run allows exactly the NPT = 2n+1 initial
         // interpolation points.
         let n_newuoa = checked_active_search_params(&active_ctrl)?.len();
-        (
-            active_ctrl.newuoa_max_fcn_calls,
-            active_ctrl.bobyqa_max_fcn_calls,
-        ) = (2 * n_newuoa + 1, 2 * n_newuoa + 1);
+        let npt = i64::try_from(2 * n_newuoa + 1).unwrap_or(i64::MAX);
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "newuoa_max_fcn_calls",
+            None,
+            &ProvenanceValue::Int(npt),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "bobyqa_max_fcn_calls",
+            None,
+            &ProvenanceValue::Int(npt),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
     }
     let track_cap = if max_steps_per_stage.is_some() {
         1

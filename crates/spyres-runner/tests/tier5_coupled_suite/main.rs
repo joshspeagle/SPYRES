@@ -475,14 +475,14 @@ impl BinaryExtras for DoubleBhExtras {
                     ));
                 }
                 if gap1 > 0.0 {
-                    bin.controls.max_implicit_abs_mdot = 1.0e-3;
+                    bin.apply_extras_control_write("binary_controls", "max_implicit_abs_mdot", &spyres_schema::provenance::ProvenanceValue::float(1.0e-3), "extras:tier5_coupled_suite").expect("extras write");
                     bin.donor.controls.mix_wind.delta_mdot_hard_limit = -1.0;
                     if let BinaryCompanion::Star(ref mut s2) = bin.companion {
                         s2.controls.mix_wind.delta_mdot_hard_limit = -1.0;
                     }
                 }
                 bin.set_ignore_rlof_flag(false);
-                bin.controls.terminate_if_l2_overflow = true;
+                bin.apply_extras_control_write("binary_controls", "terminate_if_l2_overflow", &spyres_schema::provenance::ProvenanceValue::Bool(true), "extras:tier5_coupled_suite").expect("extras write");
             } else if zams_settled == Some(false) {
                 if let Err(e) = bin.set_period_eccentricity(
                     self.initial_period_in_days * SECDAY,

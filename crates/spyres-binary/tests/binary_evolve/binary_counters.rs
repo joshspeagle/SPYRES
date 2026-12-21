@@ -35,7 +35,7 @@ fn test_binary_fr_hard_retries_match_mesa_26_4_1_and_counters_survive() {
     // Roche-gap change that `fr_hard` tests
     // (`binary/private/binary_timestep.f90:192-197`) includes the remesh
     // change in radius at every retry and no cut in `dt` removes it.
-    sys.controls.fr_hard = 1.0e-5;
+    sys.override_control("binary_controls", "fr_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-5), "test:binary_evolve", "test setup").unwrap();
     let dt2 = dt1.max(1.0e4 * SECYER);
     let err = sys
         .try_step_with_extras(dt2, &mut DefaultBinaryExtras)
@@ -140,7 +140,7 @@ fn test_binary_original_fixture_matches_mesa_26_4_1_first_model() {
     );
 
     // Model 2 under `fr_hard = 1e-5`, `dt >= 1e4 yr`, `max_number_retries = 40`.
-    sys.controls.fr_hard = 1.0e-5;
+    sys.override_control("binary_controls", "fr_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-5), "test:binary_evolve", "test setup").unwrap();
     sys.donor.controls.max_number_retries = 40;
     let dt2 = dt1.max(1.0e4 * SECYER);
     let err = sys
@@ -226,7 +226,7 @@ fn test_binary_star_limit_redo_halves_dt_without_burning_retries() {
     // `redo_limit`.
     for &(label, max_tries) in &[("explicit", 0_i64), ("implicit", 20_i64)] {
         let mut sys = common::build_rlof_binary();
-        sys.controls.max_tries_to_achieve = max_tries;
+        sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(max_tries), "test:binary_evolve", "test setup").unwrap();
         let _ = sys
             .try_step_with_extras(1.0e3 * SECYER, &mut DefaultBinaryExtras)
             .expect("step 1");

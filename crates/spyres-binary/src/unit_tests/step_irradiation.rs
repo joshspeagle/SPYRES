@@ -80,8 +80,8 @@ fn test_adjust_irradiation_requires_and_reads_cached_accretor_photosphere() {
         max_f_irr: 1.0e20,
         ..BinaryInlistControls::default()
     };
-    let mut sys = BinarySystem::new_two_stars(s1, s2, 5.0, 0.0);
-    sys.controls = bctrl;
+    let mut sys =
+        BinarySystem::from_controls_two_stars(s1, s2, bctrl).expect("two-star");
     if let BinaryCompanion::Star(ref mut st2) = sys.companion {
         st2.photosphere = None;
     }

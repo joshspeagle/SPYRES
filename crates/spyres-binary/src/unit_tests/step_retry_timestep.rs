@@ -146,7 +146,15 @@ fn test_binary_pick_sets_max_timestep_varcontrol_and_clears_ignore_flag() {
 #[test]
 fn test_binary_pick_hard_limit_returns_retry_before_any_state_change() {
     let mut sys = point_mass_test_system(0);
-    sys.controls.fj_hard = 0.01;
+    sys.override_control(
+        "binary_controls",
+        "fj_hard",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::float(0.01),
+        "test:step_retry_timestep",
+        "trigger fj_hard retry",
+    )
+    .unwrap();
     sys.ignore_hard_limits_this_step = false;
     sys.max_timestep_sec = 7.0;
     let vc0 = sys.donor.controls.varcontrol_target;

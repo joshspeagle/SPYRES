@@ -776,7 +776,7 @@ fn roche_synchronicity_zero_period_falls_back_to_initial_period() {
 #[test]
 fn roche_synchronicity_nan_width_at_surface_returns_error() {
     let mut sys = detached_pm_sys(2.0, 0.0, false);
-    sys.controls.f_sync_switch_width = f64::NAN;
+    sys.override_control("binary_controls", "f_sync_switch_width", None, &spyres_schema::provenance::ProvenanceValue::float(f64::NAN), "test:cov3c", "test setup").unwrap();
     let res =
         physics::roche_deformation::synchronicity(&sys, 1, 1, 1.0e-5, None);
     assert!(matches!(res, Err(StarError::InvalidInput(_))));
@@ -785,7 +785,7 @@ fn roche_synchronicity_nan_width_at_surface_returns_error() {
 #[test]
 fn roche_synchronicity_use_other_without_cb_errors() {
     let mut sys = detached_pm_sys(2.0, 0.0, false);
-    sys.controls.use_other_tidal_deformation_switch_function = true;
+    sys.override_control("binary_controls", "use_other_tidal_deformation_switch_function", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let res =
         physics::roche_deformation::synchronicity(&sys, 1, 1, 1.0e-5, None);
     assert!(matches!(res, Err(StarError::InvalidInput(_))));
@@ -794,7 +794,7 @@ fn roche_synchronicity_use_other_without_cb_errors() {
 #[test]
 fn roche_synchronicity_use_other_with_cb_returns_cb_value() {
     let mut sys = detached_pm_sys(2.0, 0.0, false);
-    sys.controls.use_other_tidal_deformation_switch_function = true;
+    sys.override_control("binary_controls", "use_other_tidal_deformation_switch_function", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let mut cb = |_id: usize, _zone: usize, _om: f64| Ok(0.75);
     let val = physics::roche_deformation::synchronicity(
         &sys,
@@ -1489,8 +1489,8 @@ fn timestep_hard_limits_fdm_accretor_exceeded_returns_fdm_hard_accretor() {
 #[test]
 fn irradiation_nonpositive_col_depth_leaves_flux_zero() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
-    sys.controls.col_depth_for_eps_extra = 0.0;
-    sys.controls.irrad_flux_at_std_distance = 1.0e12;
+    sys.override_control("binary_controls", "col_depth_for_eps_extra", None, &spyres_schema::provenance::ProvenanceValue::float(0.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "irrad_flux_at_std_distance", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e12), "test:cov3c", "test setup").unwrap();
     sys.adjust_irradiation().expect("zero col_depth irrad");
     assert_eq!(
         sys.donor.controls.irradiation_flux.to_bits(),
@@ -1501,9 +1501,9 @@ fn irradiation_nonpositive_col_depth_leaves_flux_zero() {
 #[test]
 fn irradiation_accretion_powered_caps_flux_at_max_f_irr() {
     let mut sys = detached_pm_sys(2.0, 0.0, true);
-    sys.controls.col_depth_for_eps_extra = 100.0;
-    sys.controls.accretion_powered_irradiation = true;
-    sys.controls.max_f_irr = 1.0e9;
+    sys.override_control("binary_controls", "col_depth_for_eps_extra", None, &spyres_schema::provenance::ProvenanceValue::float(100.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "accretion_powered_irradiation", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_f_irr", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e9), "test:cov3c", "test setup").unwrap();
     sys.last_mdot.accretion_luminosity = 1.0e40;
     sys.adjust_irradiation().expect("accretion powered irrad");
     assert_eq!(
@@ -1515,8 +1515,8 @@ fn irradiation_accretion_powered_caps_flux_at_max_f_irr() {
 #[test]
 fn irradiation_use_accretor_lum_point_mass_no_op() {
     let mut sys = detached_pm_sys(2.0, 0.0, false);
-    sys.controls.col_depth_for_eps_extra = 100.0;
-    sys.controls.use_accretor_luminosity_for_irrad = true;
+    sys.override_control("binary_controls", "col_depth_for_eps_extra", None, &spyres_schema::provenance::ProvenanceValue::float(100.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_accretor_luminosity_for_irrad", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.adjust_irradiation().expect("pm accretor lum irrad");
     assert_eq!(
         sys.donor.controls.irradiation_flux.to_bits(),
@@ -1527,9 +1527,9 @@ fn irradiation_use_accretor_lum_point_mass_no_op() {
 #[test]
 fn irradiation_use_accretor_lum_two_stars_sets_positive_flux() {
     let mut sys = detached_two_star_sys(2.0, 0.0);
-    sys.controls.col_depth_for_eps_extra = 1.0e4;
-    sys.controls.use_accretor_luminosity_for_irrad = true;
-    sys.controls.max_f_irr = 1.0e20;
+    sys.override_control("binary_controls", "col_depth_for_eps_extra", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e4), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_accretor_luminosity_for_irrad", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_f_irr", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e20), "test:cov3c", "test setup").unwrap();
     sys.adjust_irradiation().expect("two-star accretor lum irrad");
     assert!(sys.donor.controls.irradiation_flux > 0.0);
 }
@@ -1537,8 +1537,8 @@ fn irradiation_use_accretor_lum_two_stars_sets_positive_flux() {
 #[test]
 fn irradiation_static_flux_zero_leaves_donor_flux_zero() {
     let mut sys = detached_pm_sys(2.0, 0.0, false);
-    sys.controls.col_depth_for_eps_extra = 100.0;
-    sys.controls.irrad_flux_at_std_distance = 0.0;
+    sys.override_control("binary_controls", "col_depth_for_eps_extra", None, &spyres_schema::provenance::ProvenanceValue::float(100.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "irrad_flux_at_std_distance", None, &spyres_schema::provenance::ProvenanceValue::float(0.0), "test:cov3c", "test setup").unwrap();
     sys.adjust_irradiation().expect("zero static irrad");
     assert_eq!(
         sys.donor.controls.irradiation_flux.to_bits(),
@@ -1549,9 +1549,9 @@ fn irradiation_static_flux_zero_leaves_donor_flux_zero() {
 #[test]
 fn irradiation_static_flux_positive_populates_irradiation_heat() {
     let mut sys = detached_pm_sys(2.0, 0.0, false);
-    sys.controls.col_depth_for_eps_extra = 100.0;
-    sys.controls.irrad_flux_at_std_distance = 1.0e12;
-    sys.controls.std_distance_for_irradiation = sys.separation;
+    sys.override_control("binary_controls", "col_depth_for_eps_extra", None, &spyres_schema::provenance::ProvenanceValue::float(100.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "irrad_flux_at_std_distance", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e12), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "std_distance_for_irradiation", None, &spyres_schema::provenance::ProvenanceValue::float(sys.separation), "test:cov3c", "test setup").unwrap();
     sys.adjust_irradiation().expect("positive static irrad");
     assert!(sys.donor.aux.irradiation_heat[0] > 0.0);
 }
@@ -1684,9 +1684,9 @@ fn tides_eval_star_k_div_t_invalid_prescription_errors() {
 fn prepare_torque_sys(sync_type: &str, sync_mode: &str) -> BinarySystem {
     let mut sys = detached_two_star_sys(5.0, 0.0);
     sys.doing_first_model_of_run = false;
-    sys.controls.do_tidal_sync = true;
-    sys.controls.sync_type_1 = String::from(sync_type);
-    sys.controls.sync_mode_1 = String::from(sync_mode);
+    sys.override_control("binary_controls", "do_tidal_sync", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "sync_type_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from(sync_type)), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "sync_mode_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from(sync_mode)), "test:cov3c", "test setup").unwrap();
     apply_uniform_rotation(&mut sys.donor, 1.0e-4);
     sys.donor.aux.extra_jdot.resize(sys.donor.nz, 0.0);
     sys.refresh_binary_star_baselines().expect("baselines");
@@ -1707,7 +1707,7 @@ fn apply_donor_torque(sys: &mut BinarySystem) -> Result<(), StarError> {
 #[test]
 fn tides_torque_hook_disabled_leaves_extra_jdot_zero() {
     let mut sys = prepare_torque_sys("Orb_period", "Uniform");
-    sys.controls.do_tidal_sync = false;
+    sys.override_control("binary_controls", "do_tidal_sync", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:cov3c", "test setup").unwrap();
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
     apply_donor_torque(&mut sys).expect("disabled torque");
     assert_eq!(sys.donor.aux.extra_jdot[0].to_bits(), 0.0_f64.to_bits());
@@ -1744,7 +1744,7 @@ fn tides_torque_hook_unknown_sync_type_returns_invalid_input() {
 #[test]
 fn tides_torque_hook_use_other_tsync_invokes_null_hook() {
     let mut sys = prepare_torque_sys("Hut_rad", "Uniform");
-    sys.controls.use_other_tsync = true;
+    sys.override_control("binary_controls", "use_other_tsync", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
     apply_donor_torque(&mut sys).expect("other tsync");
     assert_eq!(
@@ -1757,7 +1757,7 @@ fn tides_torque_hook_use_other_tsync_invokes_null_hook() {
 #[test]
 fn tides_torque_hook_use_other_sync_spin_to_orbit_succeeds() {
     let mut sys = prepare_torque_sys("Hut_rad", "Uniform");
-    sys.controls.use_other_sync_spin_to_orbit = true;
+    sys.override_control("binary_controls", "use_other_sync_spin_to_orbit", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
     let before = sys.donor.aux.extra_jdot.clone();
     apply_donor_torque(&mut sys).expect("null other_sync_spin_to_orbit");
@@ -1820,7 +1820,7 @@ fn jdot_default_ls_two_stars_reflects_spin_drop() {
 fn jdot_registry_default_jdot_mb_two_stars_succeeds() {
     let mut registry = system::mutators::BinaryRegistry::new();
     let mut sys = detached_two_star_sys(1.0, 0.0);
-    sys.controls.do_jdot_mb = true;
+    sys.override_control("binary_controls", "do_jdot_mb", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let id = registry.insert(sys);
     let outcome = system::jdot::default_jdot_mb_by_id(
         &mut registry,
@@ -1833,9 +1833,9 @@ fn jdot_registry_default_jdot_mb_two_stars_succeeds() {
 #[test]
 fn jdot_eval_gated_multi_channel_scales_by_multiplier() {
     let mut sys = detached_two_star_sys(1.5, 0.0);
-    sys.controls.jdot_multiplier = 2.0;
-    sys.controls.do_jdot_gr = true;
-    sys.controls.do_jdot_mb = false;
+    sys.override_control("binary_controls", "jdot_multiplier", None, &spyres_schema::provenance::ProvenanceValue::float(2.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "do_jdot_gr", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "do_jdot_mb", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:cov3c", "test setup").unwrap();
     sys.donor.mstar_dot = -1.0e18;
     let mut using_mb = [false, false];
     let jb = system::jdot::eval_gated_jdot(
@@ -1874,9 +1874,9 @@ fn jdot_eval_gated_multi_channel_scales_by_multiplier() {
 #[test]
 fn edot_coupled_hut_rad_eccentric_negative() {
     let mut sys = detached_two_star_sys(2.0, 0.25);
-    sys.controls.do_tidal_circ = true;
-    sys.controls.circ_type_1 = String::from("Hut_rad");
-    sys.controls.circ_type_2 = String::from("Hut_rad");
+    sys.override_control("binary_controls", "do_tidal_circ", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "circ_type_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_rad")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "circ_type_2", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_rad")), "test:cov3c", "test setup").unwrap();
     let edot = system::edot::eval_coupled_edot(
         &sys.controls,
         &sys.donor,
@@ -1895,10 +1895,10 @@ fn edot_coupled_hut_rad_eccentric_negative() {
 #[test]
 fn edot_coupled_unrecognized_circ_type_gives_zero_tidal() {
     let mut sys = detached_two_star_sys(2.0, 0.25);
-    sys.controls.do_tidal_circ = true;
-    sys.controls.circ_type_1 = String::from("UnrecognizedCirc");
-    sys.controls.circ_type_2 = String::from("UnrecognizedCirc");
-    sys.controls.use_eccentricity_enhancement = false;
+    sys.override_control("binary_controls", "do_tidal_circ", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "circ_type_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("UnrecognizedCirc")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "circ_type_2", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("UnrecognizedCirc")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_eccentricity_enhancement", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:cov3c", "test setup").unwrap();
     let bd = system::edot::eval_coupled_edot_breakdown(
         &sys.controls,
         &sys.donor,
@@ -1917,10 +1917,10 @@ fn edot_coupled_unrecognized_circ_type_gives_zero_tidal() {
 #[test]
 fn edot_coupled_model_twins_doubles_tidal_circ() {
     let mut sys = detached_pm_sys(2.0, 0.25, false);
-    sys.controls.do_tidal_circ = true;
-    sys.controls.circ_type_1 = String::from("Hut_conv");
-    sys.controls.circ_type_2 = String::from("Hut_conv");
-    sys.controls.use_eccentricity_enhancement = false;
+    sys.override_control("binary_controls", "do_tidal_circ", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "circ_type_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_conv")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "circ_type_2", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_conv")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_eccentricity_enhancement", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:cov3c", "test setup").unwrap();
     let single = system::edot::eval_coupled_edot_breakdown_with_twins(
         &sys.controls,
         &sys.donor,
@@ -1954,9 +1954,9 @@ fn edot_coupled_model_twins_doubles_tidal_circ() {
 #[test]
 fn edot_coupled_enhancement_caps_at_max_abs_edot_enhance() {
     let mut sys = detached_pm_sys(0.3, 0.3, false);
-    sys.controls.do_tidal_circ = false;
-    sys.controls.use_eccentricity_enhancement = true;
-    sys.controls.max_abs_edot_enhance = 1.0e-20;
+    sys.override_control("binary_controls", "do_tidal_circ", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_eccentricity_enhancement", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_abs_edot_enhance", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-20), "test:cov3c", "test setup").unwrap();
     let bd = system::edot::eval_coupled_edot_breakdown(
         &sys.controls,
         &sys.donor,
@@ -2083,8 +2083,8 @@ fn mutators_total_angular_momentum_conserved_includes_cumulative_ext() {
 #[test]
 fn mutators_have_star_2_suppressed_when_twin_flag_enabled() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.controls.change_model_twins_flag = true;
-    sys.controls.new_model_twins_flag = true;
+    sys.override_control("binary_job", "change_model_twins_flag", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_model_twins_flag", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     assert!(!sys.have_star_2());
 }
 
@@ -2112,9 +2112,9 @@ fn mutators_set_point_mass_i_already_set_returns_error() {
 #[test]
 fn mutators_job_controls_after_change_period_updates_orbit() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
-    sys.controls.change_period_eccentricity = true;
-    sys.controls.new_period = 9.0;
-    sys.controls.new_eccentricity = 0.2;
+    sys.override_control("binary_job", "change_period_eccentricity", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_period", None, &spyres_schema::provenance::ProvenanceValue::float(9.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_eccentricity", None, &spyres_schema::provenance::ProvenanceValue::float(0.2), "test:cov3c", "test setup").unwrap();
     sys.apply_binary_job_controls_after(false)
         .expect("job controls period");
     assert!((sys.period - 9.0 * SECDAY).abs() < 1.0);
@@ -2123,9 +2123,9 @@ fn mutators_job_controls_after_change_period_updates_orbit() {
 #[test]
 fn mutators_job_controls_after_change_separation_updates_orbit() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
-    sys.controls.change_separation_eccentricity = true;
-    sys.controls.new_separation = 25.0;
-    sys.controls.new_eccentricity = 0.05;
+    sys.override_control("binary_job", "change_separation_eccentricity", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_separation", None, &spyres_schema::provenance::ProvenanceValue::float(25.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_eccentricity", None, &spyres_schema::provenance::ProvenanceValue::float(0.05), "test:cov3c", "test setup").unwrap();
     sys.apply_binary_job_controls_after(false)
         .expect("job controls separation");
     assert!((sys.separation - 25.0 * RSUN).abs() < 1.0e5);
@@ -2143,8 +2143,8 @@ fn mutators_check_donor_switch_accretor_fuller_swaps_donor() {
 fn mutators_set_donor_star_roche_lobe_point_mass_returns_error() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
     sys.doing_first_model_of_run = false;
-    sys.controls.keep_donor_fixed = false;
-    sys.controls.mdot_scheme = String::from("roche_lobe");
+    sys.override_control("binary_controls", "keep_donor_fixed", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("roche_lobe")), "test:cov3c", "test setup").unwrap();
     sys.rl_relative_gap = [-0.5, -0.1];
     let res = sys.set_donor_star(None);
     assert!(matches!(res, Err(StarError::InvalidInput(_))));
@@ -2153,7 +2153,7 @@ fn mutators_set_donor_star_roche_lobe_point_mass_returns_error() {
 #[test]
 fn mutators_set_donor_star_contact_positive_mdot_flips_sign() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.controls.mdot_scheme = String::from("contact");
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("contact")), "test:cov3c", "test setup").unwrap();
     sys.mtransfer_rate = 1.0e18;
     let switched = sys.set_donor_star(None).expect("contact flip");
     assert!(switched);
@@ -2252,7 +2252,7 @@ fn init_refresh_baselines_twins_mirrors_donor_radius() {
 #[test]
 fn init_refresh_tidal_hooks_recompute_hydro_updates_star() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.controls.use_tidal_deformation = true;
+    sys.override_control("binary_controls", "use_tidal_deformation", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.refresh_tidal_deformation_hooks(true).expect("recompute hydro");
     assert!(sys.donor.aux.tidal_deformation.is_some());
 }
@@ -2585,7 +2585,7 @@ fn init_from_mesa_photo_invalid_pm_index_returns_error() {
     let res = BinarySystem::from_mesa_binary_photo(
         &loaded,
         (Some(Box::new(zams_1msun())), None),
-        sys.controls,
+        sys.controls.get().clone(),
     );
     assert!(matches!(res, Err(StarError::InvalidInput(_))));
 }
@@ -2600,7 +2600,7 @@ fn init_from_mesa_photo_donor_equals_pm_switches_donor() {
     let (restored, _old) = BinarySystem::from_mesa_binary_photo(
         &loaded,
         (Some(Box::new(zams_1msun())), None),
-        sys.controls,
+        sys.controls.get().clone(),
     )
     .expect("switch donor on restart");
     assert_eq!(restored.donor_i, 1);
@@ -2614,7 +2614,7 @@ fn init_from_mesa_photo_missing_star_two_returns_error() {
     let res = BinarySystem::from_mesa_binary_photo(
         &loaded,
         (Some(Box::new(zams_1msun())), None),
-        sys.controls,
+        sys.controls.get().clone(),
     );
     assert!(matches!(res, Err(StarError::InvalidInput(_))));
 }
@@ -2628,7 +2628,7 @@ fn init_from_mesa_photo_donor_two_restores_swapped_roles() {
     let (restored, _old) = BinarySystem::from_mesa_binary_photo(
         &loaded,
         (Some(Box::new(zams_1msun())), Some(Box::new(zams_08msun()))),
-        sys.controls,
+        sys.controls.get().clone(),
     )
     .expect("donor two restart");
     assert_eq!(restored.donor_i, 2);
@@ -3047,8 +3047,8 @@ fn history_logs_writer_append_to_star_history_writes_logs() {
     if let Some(s2) = sys.star_mut(2) {
         s2.controls.output.log_directory = String::from("LOGS2");
     }
-    sys.controls.append_to_star_history = true;
-    sys.controls.history_interval = 1;
+    sys.override_control("binary_job", "append_to_star_history", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "history_interval", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
     let tmp = CovTempDir::new("logs_append_star");
     let mut writer = history::writer::BinaryLogsWriter::for_run(
         &sys,
@@ -3343,7 +3343,7 @@ fn inlist_inventory_copy_cleaned_binary_case_creates_clean_inlist() {
 #[test]
 fn work_testhub_evolve_both_stars_records_nonzero_metrics() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.controls.evolve_both_stars = true;
+    sys.override_control("binary_job", "evolve_both_stars", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.donor.aux.step_hist.total_energy_end = 1.0e48;
     sys.donor.aux.cumulative_energy_error = 1.0e40;
     if let Some(s2) = sys.star_mut(2) {
@@ -3594,7 +3594,7 @@ fn driver_explicit_check_model_redo_limit_exceeded_errors() {
 #[test]
 fn driver_explicit_rlo_mdot_failure_retries_until_limit() {
     let mut sys = coarse_isolated_rlof_pm_sys();
-    sys.controls.use_other_rlo_mdot = true;
+    sys.override_control("binary_controls", "use_other_rlo_mdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.donor.controls.ts_stop.retry_limit = 1;
     sys.donor.controls.max_number_retries = 5;
     let mut extras = ScriptedDriverExtras {
@@ -3636,7 +3636,7 @@ fn driver_explicit_finish_step_error_returns_convergence_failure() {
 #[test]
 fn driver_explicit_donor_accreting_pm_terminates_early() {
     let mut sys = isolated_rlof_pm_sys();
-    sys.controls.use_other_adjust_mdots = true;
+    sys.override_control("binary_controls", "use_other_adjust_mdots", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let mut extras = ScriptedDriverExtras {
         adjust_donor_mdot: Some(1.0e18),
         ..ScriptedDriverExtras::default()
@@ -3653,9 +3653,9 @@ fn driver_explicit_donor_accreting_pm_terminates_early() {
 #[test]
 fn driver_explicit_both_stars_accreting_terminates_early() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.controls.mdot_scheme = String::from("Ritter");
-    sys.controls.max_tries_to_achieve = 0;
-    sys.controls.use_other_adjust_mdots = true;
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_other_adjust_mdots", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let mut extras = ScriptedDriverExtras {
         adjust_donor_mdot: Some(1.0e18),
         adjust_acc_mdot: Some(1.0e18),
@@ -3673,9 +3673,9 @@ fn driver_explicit_both_stars_accreting_terminates_early() {
 #[test]
 fn driver_explicit_accretor_first_order_completes_step() {
     let mut sys = coarse_detached_two_star_sys(5.0, 0.0);
-    sys.controls.mdot_scheme = String::from("Ritter");
-    sys.controls.max_tries_to_achieve = 0;
-    sys.controls.use_other_adjust_mdots = true;
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_other_adjust_mdots", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.donor.controls.ts_stop.retry_limit = 2;
     sys.donor.controls.ts_stop.redo_limit = 2;
     sys.donor.controls.max_number_retries = 2;
@@ -3714,8 +3714,8 @@ impl step::extras::BinaryExtras for ReduceJExtras {
 #[test]
 fn driver_explicit_negative_j_orb_applies_j_dt_reduction() {
     let mut sys = coarse_isolated_rlof_pm_sys();
-    sys.controls.use_other_extra_jdot = true;
-    sys.controls.dt_reduction_factor_for_j = 0.25;
+    sys.override_control("binary_controls", "use_other_extra_jdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "dt_reduction_factor_for_j", None, &spyres_schema::provenance::ProvenanceValue::float(0.25), "test:cov3c", "test setup").unwrap();
     sys.donor.controls.ts_stop.timestep_factor_for_retries = 0.5;
     sys.donor.controls.ts_stop.retry_limit = 2;
     sys.donor.controls.max_number_retries = 2;
@@ -3733,7 +3733,7 @@ fn driver_explicit_negative_j_orb_applies_j_dt_reduction() {
 fn driver_explicit_ce_evolve_terminate_stops_step() {
     let mut sys = isolated_rlof_pm_sys();
     sys.ce_flag = true;
-    sys.controls.use_other_ce_binary_evolve_step = true;
+    sys.override_control("binary_controls", "use_other_ce_binary_evolve_step", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let ce_hook = CustomCeHooks {
         evolve_action: step::extras::BinaryExtrasAction::Terminate(
             String::from("ce_evolve_stop"),
@@ -3758,8 +3758,8 @@ fn driver_explicit_ce_finish_terminate_stops_after_step() {
     let mut sys = isolated_rlof_pm_sys();
     sys.ce_flag = true;
     sys.ce.ce_init = true;
-    sys.controls.use_other_ce_binary_evolve_step = true;
-    sys.controls.use_other_ce_binary_finish_step = true;
+    sys.override_control("binary_controls", "use_other_ce_binary_evolve_step", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_other_ce_binary_finish_step", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let ce_hook = CustomCeHooks {
         evolve_action: step::extras::BinaryExtrasAction::KeepGoing,
         finish_action: step::extras::BinaryExtrasAction::Terminate(
@@ -3783,7 +3783,7 @@ fn driver_explicit_ce_finish_terminate_stops_after_step() {
 #[test]
 fn driver_implicit_check_model_terminate_sets_reason() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
-    sys.controls.max_tries_to_achieve = 2;
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(2), "test:cov3c", "test setup").unwrap();
     let mut extras = ScriptedDriverExtras {
         check_action: Some(step::extras::BinaryExtrasAction::Terminate(
             String::from("imp_term"),
@@ -3799,7 +3799,7 @@ fn driver_implicit_check_model_terminate_sets_reason() {
 #[test]
 fn driver_implicit_check_model_error_returns_convergence_failure() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
-    sys.controls.max_tries_to_achieve = 2;
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(2), "test:cov3c", "test setup").unwrap();
     let mut extras = ScriptedDriverExtras {
         check_action: Some(step::extras::BinaryExtrasAction::Error(
             String::from("imp_err"),
@@ -3813,8 +3813,8 @@ fn driver_implicit_check_model_error_returns_convergence_failure() {
 #[test]
 fn driver_implicit_redo_limit_exceeded_with_tidal_deformation_errors() {
     let mut sys = coarse_detached_two_star_sys(5.0, 0.0);
-    sys.controls.max_tries_to_achieve = 1;
-    sys.controls.use_tidal_deformation = true;
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_tidal_deformation", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.donor.controls.ts_stop.redo_limit = 1;
     if let Some(s2) = sys.star_mut(2) {
         s2.controls.ts_stop.redo_limit = 1;
@@ -3831,7 +3831,7 @@ fn driver_implicit_redo_limit_exceeded_with_tidal_deformation_errors() {
 #[test]
 fn trial_overflow_termination_initial_overflow_returns_reason() {
     let mut sys = detached_pm_sys(0.3, 0.0, false);
-    sys.controls.terminate_if_initial_overflow = true;
+    sys.override_control("binary_controls", "terminate_if_initial_overflow", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.rl_relative_gap[0] = 0.05;
     let reason = sys.eval_binary_overflow_termination();
     assert_eq!(
@@ -3843,8 +3843,8 @@ fn trial_overflow_termination_initial_overflow_returns_reason() {
 #[test]
 fn trial_overflow_termination_l2_overflow_two_stars_returns_reason() {
     let mut sys = detached_two_star_sys(0.5, 0.0);
-    sys.controls.accretor_overflow_terminate = 10.0;
-    sys.controls.terminate_if_l2_overflow = true;
+    sys.override_control("binary_controls", "accretor_overflow_terminate", None, &spyres_schema::provenance::ProvenanceValue::float(10.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "terminate_if_l2_overflow", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.rl_relative_gap = [0.2, 5.0];
     let reason = sys.eval_binary_overflow_termination();
     assert_eq!(reason.as_deref(), Some("terminate_if_L2_overflow"));
@@ -3854,10 +3854,10 @@ fn trial_overflow_termination_l2_overflow_two_stars_returns_reason() {
 fn trial_step_explicit_eccentricity_clamp_stays_within_bounds() {
     let mut sys = detached_pm_sys(5.0, 0.25, false);
     sys.doing_first_model_of_run = false;
-    sys.controls.mdot_scheme = String::from("Ritter");
-    sys.controls.max_tries_to_achieve = 0;
-    sys.controls.min_eccentricity = 0.26;
-    sys.controls.max_eccentricity = 0.5;
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "min_eccentricity", None, &spyres_schema::provenance::ProvenanceValue::float(0.26), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_eccentricity", None, &spyres_schema::provenance::ProvenanceValue::float(0.5), "test:cov3c", "test setup").unwrap();
     let _ = sys.step(1.0e3 * SECYER);
     assert!(sys.eccentricity >= 0.26);
 }
@@ -4091,7 +4091,7 @@ fn driver_child_trace_worker_env_emits_trace() {
     let mut trace_ok = true;
     if std::env::var_os("SPYRES_COV3C_TRACE_CHILD").is_some() {
         let mut retry_sys = detached_pm_sys(5.0, 0.0, false);
-        retry_sys.controls.max_tries_to_achieve = 1;
+        retry_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
         retry_sys.donor.controls.ts_stop.retry_limit = 1;
         retry_sys.donor.controls.max_number_retries = 1;
         let mut extras = ScriptedDriverExtras {
@@ -4101,7 +4101,7 @@ fn driver_child_trace_worker_env_emits_trace() {
         let _ = retry_sys.try_step_with_extras(SECYER, &mut extras);
 
         let mut imp_sys = detached_pm_sys(0.3, 0.0, false);
-        imp_sys.controls.max_tries_to_achieve = 1;
+        imp_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
         imp_sys.donor.controls.ts_stop.retry_limit = 1;
         imp_sys.donor.controls.max_number_retries = 1;
         let mut def_extras = step::extras::DefaultBinaryExtras;
@@ -4109,17 +4109,17 @@ fn driver_child_trace_worker_env_emits_trace() {
 
         let mut hard_sys = detached_pm_sys(0.5, 0.0, true);
         hard_sys.doing_first_model_of_run = false;
-        hard_sys.controls.max_tries_to_achieve = 0;
-        hard_sys.controls.fj_hard = 1.0e-12;
-        hard_sys.controls.fj = 0.01;
+        hard_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
+        hard_sys.override_control("binary_controls", "fj_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-12), "test:cov3c", "test setup").unwrap();
+        hard_sys.override_control("binary_controls", "fj", None, &spyres_schema::provenance::ProvenanceValue::float(0.01), "test:cov3c", "test setup").unwrap();
         hard_sys.donor.controls.ts_stop.retry_limit = 1;
         hard_sys.donor.controls.max_number_retries = 1;
         let _ =
             hard_sys.try_step_with_extras(100.0 * SECYER, &mut def_extras);
 
         let mut err_sys = detached_pm_sys(5.0, 0.0, false);
-        err_sys.controls.max_tries_to_achieve = 1;
-        err_sys.controls.use_other_rlo_mdot = true;
+        err_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
+        err_sys.override_control("binary_controls", "use_other_rlo_mdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
         err_sys.donor.controls.ts_stop.retry_limit = 1;
         err_sys.donor.controls.max_number_retries = 1;
         let mut err_extras = ScriptedDriverExtras {
@@ -4427,8 +4427,8 @@ fn mutators_registry_binary_ptr_mut_updates_model_number() {
 #[test]
 fn mutators_job_controls_change_ignore_rlof_updates_flag() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
-    sys.controls.change_ignore_rlof_flag = true;
-    sys.controls.new_ignore_rlof_flag = true;
+    sys.override_control("binary_job", "change_ignore_rlof_flag", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_ignore_rlof_flag", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.apply_binary_job_controls_after(false).expect("ignore rlof");
     assert!(sys.ignore_rlof_flag);
 }
@@ -4436,8 +4436,8 @@ fn mutators_job_controls_change_ignore_rlof_updates_flag() {
 #[test]
 fn mutators_job_controls_change_point_mass_i_collapses_star() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.controls.change_point_mass_i = true;
-    sys.controls.new_point_mass_i = 2;
+    sys.override_control("binary_job", "change_point_mass_i", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_point_mass_i", None, &spyres_schema::provenance::ProvenanceValue::Int(2), "test:cov3c", "test setup").unwrap();
     sys.apply_binary_job_controls_after(false).expect("change pm i");
     assert_eq!(sys.point_mass_i, 2);
 }
@@ -4445,8 +4445,8 @@ fn mutators_job_controls_change_point_mass_i_collapses_star() {
 #[test]
 fn mutators_job_controls_restart_skips_initial_m1_change() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
-    sys.controls.change_initial_period_eccentricity = true;
-    sys.controls.new_period = 20.0;
+    sys.override_control("binary_job", "change_initial_period_eccentricity", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_job", "new_period", None, &spyres_schema::provenance::ProvenanceValue::float(20.0), "test:cov3c", "test setup").unwrap();
     sys.apply_binary_job_controls_after(true).expect("restart skip");
     assert!((sys.period - 5.0 * SECDAY).abs() < 1.0);
 }
@@ -4454,8 +4454,8 @@ fn mutators_job_controls_restart_skips_initial_m1_change() {
 #[test]
 fn mutators_set_donor_star_keep_donor_fixed_returns_false() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.controls.mdot_scheme = String::from("roche_lobe");
-    sys.controls.keep_donor_fixed = true;
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("roche_lobe")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "keep_donor_fixed", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.rl_relative_gap = [-0.5, -0.1];
     assert!(!sys.set_donor_star(None).expect("keep donor fixed"));
 }
@@ -4464,7 +4464,7 @@ fn mutators_set_donor_star_keep_donor_fixed_returns_false() {
 fn mutators_set_donor_star_contact_detached_switches_donor() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
     sys.doing_first_model_of_run = false;
-    sys.controls.mdot_scheme = String::from("contact");
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("contact")), "test:cov3c", "test setup").unwrap();
     sys.rl_relative_gap = [-0.5, -0.2];
     assert!(sys.set_donor_star(None).expect("contact detached switch"));
 }
@@ -4478,7 +4478,7 @@ fn init_from_mesa_photo_negative_donor_index_returns_error() {
     let res = BinarySystem::from_mesa_binary_photo(
         &loaded,
         (Some(Box::new(zams_1msun())), None),
-        sys.controls,
+        sys.controls.get().clone(),
     );
     assert!(matches!(res, Err(StarError::InvalidInput(_))));
 }
@@ -4493,7 +4493,7 @@ fn init_from_mesa_photo_point_mass_one_restores_o20_mass() {
     let (restored, _old) = BinarySystem::from_mesa_binary_photo(
         &loaded,
         (None, Some(Box::new(zams_08msun()))),
-        sys.controls,
+        sys.controls.get().clone(),
     )
     .expect("pm 1 restart");
     assert_eq!(restored.accretor_mass_g().to_bits(), expected_pm.to_bits());
@@ -4629,8 +4629,8 @@ impl step::extras::BinaryExtras for StatefulStepExtras {
 #[test]
 fn driver_explicit_restore_mesh_on_retry_two_stars_completes() {
     let mut sys = coarse_detached_two_star_sys(5.0, 0.0);
-    sys.controls.mdot_scheme = String::from("Ritter");
-    sys.controls.max_tries_to_achieve = 0;
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
     sys.donor.controls.mix_wind.restore_mesh_on_retry = true;
     sys.donor.controls.ts_stop.retry_limit = 2;
     sys.donor.controls.max_number_retries = 2;
@@ -4656,7 +4656,7 @@ fn driver_explicit_restore_mesh_on_retry_two_stars_completes() {
 #[test]
 fn driver_implicit_redo_wind_limit_two_stars_completes() {
     let mut sys = coarse_detached_two_star_sys(5.0, 0.0);
-    sys.controls.max_tries_to_achieve = 3;
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(3), "test:cov3c", "test setup").unwrap();
     sys.donor.controls.ts_stop.redo_limit = 2;
     sys.donor.controls.ts_stop.retry_limit = 2;
     sys.donor.controls.max_number_retries = 2;
@@ -4683,13 +4683,13 @@ fn driver_implicit_redo_wind_limit_two_stars_completes() {
 fn driver_explicit_other_edot_hooks_sum_into_last_edot() {
     let mut sys = detached_pm_sys(5.0, 0.25, false);
     sys.doing_first_model_of_run = false;
-    sys.controls.mdot_scheme = String::from("Ritter");
-    sys.controls.max_tries_to_achieve = 0;
-    sys.controls.do_tidal_circ = true;
-    sys.controls.use_eccentricity_enhancement = true;
-    sys.controls.use_other_edot_tidal = true;
-    sys.controls.use_other_edot_enhance = true;
-    sys.controls.use_other_extra_edot = true;
+    sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "do_tidal_circ", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_eccentricity_enhancement", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_other_edot_tidal", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_other_edot_enhance", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_other_extra_edot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     let mut extras = StatefulStepExtras {
         calls: 1,
         action_on_first: step::extras::BinaryExtrasAction::KeepGoing,
@@ -4707,11 +4707,11 @@ fn driver_explicit_other_edot_hooks_sum_into_last_edot() {
 #[test]
 fn driver_explicit_ce_begin_at_max_implicit_abs_mdot_sets_flag() {
     let mut sys = isolated_rlof_pm_sys();
-    sys.controls.ce_begin_at_max_implicit_abs_mdot = true;
-    sys.controls.use_other_rlo_mdot = true;
-    sys.controls.max_implicit_abs_mdot = 1.0e-6;
-    sys.controls.cur_mdot_frac = 0.0;
-    sys.controls.max_explicit_abs_mdot = 1.0;
+    sys.override_control("binary_controls", "ce_begin_at_max_implicit_abs_mdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "use_other_rlo_mdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_implicit_abs_mdot", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-6), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "cur_mdot_frac", None, &spyres_schema::provenance::ProvenanceValue::float(0.0), "test:cov3c", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_explicit_abs_mdot", None, &spyres_schema::provenance::ProvenanceValue::float(1.0), "test:cov3c", "test setup").unwrap();
     let max_rate = -sys.controls.max_implicit_abs_mdot * MSUN / SECYER;
     let mut extras = CustomCeTriggerExtras { mdot_rate: max_rate };
     let _ = sys

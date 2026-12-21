@@ -81,13 +81,29 @@ fn implicit_objective_follows_upstream_branch_order() {
         Some(ImplicitObjective::RocheLobe)
     );
     // `use_other_rlo_mdot` sends "roche_lobe" to the explicit branch.
-    sys.controls.use_other_rlo_mdot = true;
+    sys.override_control(
+        "binary_controls",
+        "use_other_rlo_mdot",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:p9_completion",
+        "exercise other_rlo_mdot branch",
+    )
+    .unwrap();
     assert_eq!(
         sys.implicit_objective(&mut FixedHooks).unwrap(),
         Some(ImplicitObjective::Explicit(-3.0e17))
     );
     // The hook branch comes first and reports its three outputs.
-    sys.controls.use_other_implicit_function_to_solve = true;
+    sys.override_control(
+        "binary_controls",
+        "use_other_implicit_function_to_solve",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:p9_completion",
+        "exercise implicit function hook branch",
+    )
+    .unwrap();
     assert_eq!(
         sys.implicit_objective(&mut FixedHooks).unwrap(),
         Some(ImplicitObjective::Other {
@@ -108,9 +124,35 @@ fn implicit_objective_follows_upstream_branch_order() {
         })
     );
     // `"contact"` during a common envelope is explicit (`:113, 149`).
-    sys.controls.use_other_implicit_function_to_solve = false;
-    sys.controls.use_other_rlo_mdot = false;
-    sys.controls.mdot_scheme = String::from("contact");
+    sys.override_control(
+        "binary_controls",
+        "use_other_implicit_function_to_solve",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(false),
+        "test:p9_completion",
+        "exercise contact branch",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_controls",
+        "use_other_rlo_mdot",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(false),
+        "test:p9_completion",
+        "exercise contact branch",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_controls",
+        "mdot_scheme",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::String(String::from(
+            "contact",
+        )),
+        "test:p9_completion",
+        "exercise contact branch",
+    )
+    .unwrap();
     assert_eq!(
         sys.implicit_objective(&mut DefaultBinaryExtras).unwrap(),
         Some(ImplicitObjective::Contact)
@@ -200,7 +242,15 @@ fn ce_begins_at_max_implicit_rate_only_when_enabled() {
     let mut sys = pm_binary(BinaryInlistControls::default());
     sys.mtransfer_rate = -sys.controls.max_implicit_abs_mdot * MSUN / SECYER;
     assert!(!sys.begin_ce_at_max_implicit_abs_mdot());
-    sys.controls.ce_begin_at_max_implicit_abs_mdot = true;
+    sys.override_control(
+        "binary_controls",
+        "ce_begin_at_max_implicit_abs_mdot",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:p9_completion",
+        "enable CE trigger",
+    )
+    .unwrap();
     sys.ce.ce_init = true;
     assert!(sys.begin_ce_at_max_implicit_abs_mdot());
     assert!(sys.ce_flag);
@@ -228,7 +278,15 @@ fn wind_xfer_fractions_twins_gate_and_hook() {
         .unwrap();
     assert_eq!(f[0].to_bits(), 0.0_f64.to_bits());
     sys.model_twins_flag = false;
-    sys.controls.use_other_binary_wind_transfer = true;
+    sys.override_control(
+        "binary_controls",
+        "use_other_binary_wind_transfer",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:p9_completion",
+        "exercise wind transfer hook",
+    )
+    .unwrap();
     let f = sys.eval_wind_xfer_fractions(&mut FixedHooks).unwrap();
     assert_eq!(f[0].to_bits(), 0.375_f64.to_bits());
     // The null hook sets 0 (`mod_other_binary_wind_transfer.f90:30-40`).

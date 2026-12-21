@@ -9,6 +9,7 @@ use spyres_binary::{
     separation_from_period, BinaryCompanion, BinaryExtrasAction, BinarySystem,
 };
 use spyres_const::{M_SUN, RSUN};
+use spyres_schema::provenance::ProvenanceValue;
 use spyres_star::{
     center_avg_x_by_name, compute_core_masses, safe_log10, StarModel,
 };
@@ -199,10 +200,22 @@ pub(super) fn apply_binary_updates(
             .map_err(to_py_err)?;
     }
     if let Some(val) = updates.get_item("max_implicit_abs_mdot")? {
-        bin.controls.max_implicit_abs_mdot = val.extract::<f64>()?;
+        bin.apply_extras_control_write(
+            "binary_controls",
+            "max_implicit_abs_mdot",
+            &ProvenanceValue::float(val.extract::<f64>()?),
+            "extras:binary_extras",
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     }
     if let Some(val) = updates.get_item("terminate_if_l2_overflow")? {
-        bin.controls.terminate_if_l2_overflow = val.extract::<bool>()?;
+        bin.apply_extras_control_write(
+            "binary_controls",
+            "terminate_if_l2_overflow",
+            &ProvenanceValue::Bool(val.extract::<bool>()?),
+            "extras:binary_extras",
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     }
     if let Some(val) = updates.get_item("delta_mdot_hard_limit")? {
         let lim = val.extract::<f64>()?;

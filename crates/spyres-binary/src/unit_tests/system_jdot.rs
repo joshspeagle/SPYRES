@@ -198,6 +198,7 @@ fn test_donor_switch_reads_pre_sync_gap_old_on_first_step_only() {
             initial_period_in_days: 5.0,
             terminate_if_initial_overflow: false,
             mdot_scheme: String::from("roche_lobe"),
+            keep_donor_fixed: false,
             ..crate::inlist::controls::BinaryInlistControls::default()
         };
         let mut bin =
@@ -206,7 +207,6 @@ fn test_donor_switch_reads_pre_sync_gap_old_on_first_step_only() {
             )
             .expect("two-star binary");
         bin.ignore_rlof_flag = false;
-        bin.controls.keep_donor_fixed = false;
         bin.mtransfer_rate = 0.0;
         // Current gaps say keep the donor; the stored pre-sync gaps say
         // the accretor is closer to its Roche lobe.
@@ -591,15 +591,49 @@ fn test_1171_839_858_missing_wind_registry_twins_donor_switch_and_jdot_hooks() {
         ImplicitMdotSolver::from_controls(&sys.controls, sys.change_factor)
             .expect("solver");
     sys.mtransfer_rate = 1.0e-6 * MSUN / SECYER;
-    sys.controls.keep_donor_fixed = true;
+    sys.override_control(
+        "binary_controls",
+        "keep_donor_fixed",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:system_jdot",
+        "hold donor fixed",
+    )
+    .unwrap();
     assert!(!sys
         .set_donor_star(Some(&mut solver))
         .expect("keep_donor_fixed holds donor"));
     assert_eq!(sys.donor_i, 1);
 
-    sys.controls.keep_donor_fixed = false;
-    sys.controls.mdot_scheme = String::from("roche_lobe");
-    sys.controls.mdot_limit_donor_switch = 1.0e-5;
+    sys.override_control(
+        "binary_controls",
+        "keep_donor_fixed",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(false),
+        "test:system_jdot",
+        "allow donor switch",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_controls",
+        "mdot_scheme",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::String(String::from(
+            "roche_lobe",
+        )),
+        "test:system_jdot",
+        "test roche_lobe donor switch",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_controls",
+        "mdot_limit_donor_switch",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::float(1.0e-5),
+        "test:system_jdot",
+        "test roche_lobe donor switch",
+    )
+    .unwrap();
     sys.doing_first_model_of_run = false;
     sys.rl_relative_gap = [-0.2, -0.05];
     sys.mtransfer_rate = 1.0e-8 * MSUN / SECYER;
@@ -668,8 +702,24 @@ fn test_1171_839_858_missing_wind_registry_twins_donor_switch_and_jdot_hooks() {
     let want_twins_ls: f64 = 2.0 * (-2.0 - 0.5) / 100.0;
     assert_eq!(jls_twins.to_bits(), want_twins_ls.to_bits());
 
-    sys.controls.change_model_twins_flag = true;
-    sys.controls.new_model_twins_flag = false;
+    sys.override_control(
+        "binary_job",
+        "change_model_twins_flag",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:system_jdot",
+        "disable model twins flag",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_job",
+        "new_model_twins_flag",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(false),
+        "test:system_jdot",
+        "disable model twins flag",
+    )
+    .unwrap();
     sys.apply_binary_job_controls_after(false)
         .expect("apply_binary_job_controls_after");
     assert!(!sys.model_twins_flag);
@@ -722,17 +772,29 @@ fn test_1171_839_858_missing_wind_registry_twins_donor_switch_and_jdot_hooks() {
             }
         }
         let _ = DefaultBinaryExtras;
-        sys.controls.do_jdot_gr = true;
-        sys.controls.do_jdot_ml = true;
-        sys.controls.do_jdot_ls = true;
-        sys.controls.do_jdot_missing_wind = true;
-        sys.controls.do_jdot_mb = true;
-        sys.controls.use_other_jdot_gr = true;
-        sys.controls.use_other_jdot_ml = true;
-        sys.controls.use_other_jdot_ls = true;
-        sys.controls.use_other_jdot_missing_wind = true;
-        sys.controls.use_other_jdot_mb = true;
-        sys.controls.use_other_extra_jdot = true;
+        for key in [
+            "do_jdot_gr",
+            "do_jdot_ml",
+            "do_jdot_ls",
+            "do_jdot_missing_wind",
+            "do_jdot_mb",
+            "use_other_jdot_gr",
+            "use_other_jdot_ml",
+            "use_other_jdot_ls",
+            "use_other_jdot_missing_wind",
+            "use_other_jdot_mb",
+            "use_other_extra_jdot",
+        ] {
+            sys.override_control(
+                "binary_controls",
+                key,
+                None,
+                &spyres_schema::provenance::ProvenanceValue::Bool(true),
+                "test:system_jdot",
+                "enable custom jdot hook",
+            )
+            .unwrap();
+        }
         let m1 = sys.donor.mstar;
         let m2 = sys.accretor_mass_g();
         let j_sum = sys

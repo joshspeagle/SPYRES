@@ -5,7 +5,7 @@
 
 | Metric | Count |
 | :--- | ---: |
-| Scanned Rust files | 1218 |
+| Scanned Rust files | 1220 |
 | Excluded test files | 186 |
 | Excluded test pattern hits | 11 |
 | Suppressed Tier-2 hits | 102 |
@@ -18,7 +18,7 @@
 | `api_subset` hits | 12 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 20 |
-| Comment hits (stale comments) | 98 (46) |
+| Comment hits (stale comments) | 99 (46) |
 
 ## Tracked Production Code Branches
 

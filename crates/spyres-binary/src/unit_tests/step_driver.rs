@@ -504,7 +504,16 @@ fn test_1731_terminate_early_finalizes_normal_star_and_skips_non_normal() {
 
     let mut sys_norm =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
-    sys_norm.controls.use_other_adjust_mdots = true;
+    sys_norm
+        .override_control(
+            "binary_controls",
+            "use_other_adjust_mdots",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(true),
+            "test:step_driver",
+            "enable adjust mdots hook",
+        )
+        .unwrap();
     let before_norm: usize =
         sys_norm.donor.aux.step_hist.dt_why_count.iter().sum();
     let _ = sys_norm
@@ -525,7 +534,16 @@ fn test_1731_terminate_early_finalizes_normal_star_and_skips_non_normal() {
 
     let mut sys_non_norm =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
-    sys_non_norm.controls.use_other_adjust_mdots = true;
+    sys_non_norm
+        .override_control(
+            "binary_controls",
+            "use_other_adjust_mdots",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(true),
+            "test:step_driver",
+            "enable adjust mdots hook",
+        )
+        .unwrap();
     let before_non_norm: usize =
         sys_non_norm.donor.aux.step_hist.dt_why_count.iter().sum();
     let _ = sys_non_norm
@@ -710,7 +728,15 @@ fn test_1788_struct_burn_mix_redo_explicit_and_implicit_step_loop() {
     let dt_why_before: usize =
         sys.donor.aux.step_hist.dt_why_count.iter().sum();
     let before_calls = Arc::new(AtomicUsize::new(0));
-    sys.controls.use_other_rlo_mdot = true;
+    sys.override_control(
+        "binary_controls",
+        "use_other_rlo_mdot",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:step_driver",
+        "use explicit rlo hook",
+    )
+    .unwrap();
     sys.donor.controls.use_other_before_struct_burn_mix = true;
     sys.donor.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
@@ -1363,7 +1389,13 @@ fn test_extras_binary_start_step_runs_before_check_and_finish_and_updates_contro
             bin: &mut BinarySystem,
         ) -> Result<BinaryExtrasAction, StarError> {
             self.events.push("start_step");
-            bin.controls.max_implicit_abs_mdot = 1234.0;
+            bin.apply_extras_control_write(
+                "binary_controls",
+                "max_implicit_abs_mdot",
+                &spyres_schema::provenance::ProvenanceValue::float(1234.0),
+                "extras:OrderProbe",
+            )
+            .unwrap();
             Ok(BinaryExtrasAction::KeepGoing)
         }
 

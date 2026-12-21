@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use spyres_schema::provenance::FrozenControls;
 use spyres_star::StarModel;
 
 use crate::inlist::controls::BinaryInlistControls;
@@ -181,8 +182,8 @@ pub struct BinarySystem {
     pub mass_transfer_gamma: f64,
     /// Whether to use the implicit Roche-lobe overflow solver.
     pub use_implicit_rlof: bool,
-    /// Full `&binary_job` and `&binary_controls` settings.
-    pub controls: BinaryInlistControls,
+    /// Full `&binary_job` and `&binary_controls` settings, frozen after load.
+    pub controls: FrozenControls<BinaryInlistControls>,
     /// Point-mass component index (`0` for two stars, `1` or `2` when one star is a point mass).
     pub point_mass_i: usize,
     /// Active donor star index (`1` or `2`).

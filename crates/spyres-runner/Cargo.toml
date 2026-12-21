@@ -18,6 +18,7 @@ spyres-binary = { path = "../spyres-binary" }
 spyres-const = { path = "../spyres-const" }
 spyres-gyre = { path = "../spyres-gyre" }
 spyres-math = { path = "../spyres-math" }
+spyres-schema = { path = "../spyres-schema", features = ["serde"] }
 spyres-star = { path = "../spyres-star" }
 spyres-utils = { path = "../spyres-utils" }
 
@@ -29,7 +30,6 @@ spyres-eos = { path = "../spyres-eos" }
 spyres-kap = { path = "../spyres-kap" }
 spyres-net = { path = "../spyres-net" }
 spyres-rates = { path = "../spyres-rates" }
-spyres-schema = { path = "../spyres-schema" }
 spyres-testing = { path = "../spyres-testing" }
 
 [lints]

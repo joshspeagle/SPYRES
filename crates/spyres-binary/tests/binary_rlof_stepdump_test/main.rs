@@ -63,7 +63,7 @@ fn rlof_fixture_models_1_2_stepdump_matches_mesa_26_4_1() {
         .expect("model 1");
     // The model-2 settings of `binary_counters.rs`
     // (`test_binary_original_fixture_matches_mesa_26_4_1_first_model`).
-    sys.controls.fr_hard = 1.0e-5;
+    sys.override_control("binary_controls", "fr_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-5), "test:binary_evolve", "test setup").unwrap();
     sys.donor.controls.max_number_retries = 40;
     let _ = sys
         .try_step_with_extras(dt1.max(1.0e4 * SECYER), &mut DefaultBinaryExtras)
