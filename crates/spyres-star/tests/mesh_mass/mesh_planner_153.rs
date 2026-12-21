@@ -1022,8 +1022,8 @@ fn test_diagnostic_remesh_num_zones_hb_2m_and_1p3m_high_z() {
             hb_bundle.job.clone(),
         )
         .expect("parse hb_2M starting mod");
-        m_hb.replace_eos_config_pre_freeze(hb_bundle.eos_config);
-        m_hb.replace_kap_config_pre_freeze(hb_bundle.kap_config);
+        m_hb.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(hb_bundle.eos_config), None);
+        m_hb.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(hb_bundle.kap_config));
         set_hydro_vars(&mut m_hb, false, false).expect("set_hydro_vars hb_2M");
         assert_eq!(m_hb.nz, 1346);
 
@@ -1078,8 +1078,8 @@ fn test_diagnostic_remesh_num_zones_hb_2m_and_1p3m_high_z() {
             highz_bundle.job.clone(),
         )
         .expect("parse 1.3M_ms_high_Z starting mod");
-        m_highz.replace_eos_config_pre_freeze(highz_bundle.eos_config);
-        m_highz.replace_kap_config_pre_freeze(highz_bundle.kap_config);
+        m_highz.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(highz_bundle.eos_config), None);
+        m_highz.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(highz_bundle.kap_config));
         set_hydro_vars(&mut m_highz, false, false)
             .expect("set_hydro_vars 1.3M_ms_high_Z");
         assert_eq!(m_highz.nz, 807);

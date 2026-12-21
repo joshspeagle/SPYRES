@@ -98,6 +98,7 @@ pub(crate) fn init_rsp_model_from_bundle(
     existing_model: &mut Option<StarModel>,
     hooks: &crate::state::hydro_state::HydroAuxState,
     extras: &mut dyn StarExtras,
+    stage_id: &str,
 ) -> Result<InitRspOutcome, StarError> {
     let job = &bundle.job;
     // `model_builder`'s `initial_y` default (`star/private/init.f90:891-894`)
@@ -177,20 +178,36 @@ pub(crate) fn init_rsp_model_from_bundle(
             let mut prev = existing_model.take().expect("checked Some");
             let prev_tau = prev.controls.tau_factor;
             let prev_net = prev.job.net_name.clone();
-            let mut next_job = job.clone();
-            next_job.net_name = prev_net;
-            prev.replace_job_pre_freeze(next_job);
-            let mut next_controls = controls.clone();
-            next_controls.rsp_flag = true;
-            next_controls.v_flag = true;
             prev.doing_first_model_after_restart = false;
             prev.aux.loaded_from_saved_photo = false;
+            prev.freeze_stage_baseline(
+                stage_id,
+                &bundle.entry_inlist,
+                controls.clone(),
+                job.clone(),
+                &bundle.eos_config,
+                bundle.kap_config.clone(),
+            );
+            prev.with_internal_job_diff(
+                "read_model:net_name",
+                "star/private/read_model.f90:381",
+                |j| j.net_name = prev_net,
+            );
+            prev.with_internal_controls_diff(
+                "rsp:keep_rsp_flags",
+                "star/private/rsp.f90:247-250",
+                |c| {
+                    c.rsp_flag = true;
+                    c.v_flag = true;
+                },
+            );
             if !job.set_tau_factor && !job.set_initial_tau_factor {
-                next_controls.tau_factor = prev_tau;
+                prev.with_internal_controls_diff(
+                    "read_model:tau_factor",
+                    "star/private/read_model.f90:307-315",
+                    |c| c.tau_factor = prev_tau,
+                );
             }
-            prev.replace_controls_pre_freeze(next_controls);
-            prev.replace_eos_config_pre_freeze(bundle.eos_config);
-            prev.replace_kap_config_pre_freeze(bundle.kap_config.clone());
             // Preserve `&controls` namelist state from `star_setup` before
             // `do_star_job_controls_after` and `extras_startup`
             // (`star/job/run_star_support.f90:382-383, 446-447, 459-460`,
@@ -277,13 +294,19 @@ pub(crate) fn init_rsp_model_from_bundle(
             // load (`star/job/run_star_support.f90:1546`).
             m.tau_base =
                 crate::hydro::brunt_surf::get_atm_tau_base(&m.controls)?;
+            m.freeze_stage_baseline(
+                stage_id,
+                &bundle.entry_inlist,
+                m.controls.get().clone(),
+                m.job.get().clone(),
+                &bundle.eos_config,
+                bundle.kap_config.clone(),
+            );
             m.with_internal_controls_diff(
                 "rsp:v_flag",
                 "star/private/rsp.f90",
                 |c| c.v_flag = true,
             );
-            m.replace_eos_config_pre_freeze(bundle.eos_config);
-            m.replace_kap_config_pre_freeze(bundle.kap_config.clone());
             crate::inlist::runner::install_star_aux_hooks(&*extras, &mut m);
             // `star/private/init.f90:1042-1044`.
             crate::init::job_init::zero_extra_heat(&mut m);

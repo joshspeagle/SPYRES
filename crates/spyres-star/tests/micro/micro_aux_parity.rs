@@ -91,8 +91,8 @@ fn build_and_eval_zone(
     job.net_name = String::from(net_name);
 
     let mut model = StarModel::new(1, chem_id, job, controls);
-    model.replace_eos_config_pre_freeze(*eos_config);
-    model.replace_kap_config_pre_freeze(kap_config);
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(*eos_config), None);
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(kap_config));
     model.lnd[0] = f64::from_bits(lnd_bits);
     model.ln_t[0] = f64::from_bits(ln_t_bits);
     model.ln_r[0] = f64::from_bits(ln_radius_bits);

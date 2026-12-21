@@ -77,7 +77,7 @@ fn check_wd_zones(ogata: bool, zones: &[WdZoneCase]) {
         StarJobControls::default(),
         StarControls::default(),
     );
-    model.replace_eos_config_pre_freeze(EosConfig::default());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
     if ogata {
         model.override_eos_config_with("test:eos_wd_aux_parity", "test setup", |__cfg| {
             __cfg.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;

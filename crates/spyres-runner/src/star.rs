@@ -15,11 +15,11 @@ use spyres_star::inlist::config_intake::{load_star_config, StarConfigBundle};
 use spyres_star::inlist::config_v1::ConfigLoadOptions;
 use spyres_star::inlist::parser::InlistLoadOptions;
 use spyres_star::inlist::runner::{
-    run_do_one_stage, run_do_one_stage_from_config_stage,
-    run_multi_stars_stage, run_multi_stars_stage_from_config,
-    termination_code_string_okay_opt, verify_photo_restart_parity,
-    CaseRunReport, DefaultStarExtras, StageRunReport, StarExtras,
-    StarLogsOptions, StarPhotoRestartReport,
+    run_do_one_stage_from_config_stage_with_stage_id,
+    run_do_one_stage_with_stage_id, run_multi_stars_stage,
+    run_multi_stars_stage_from_config, termination_code_string_okay_opt,
+    verify_photo_restart_parity, CaseRunReport, DefaultStarExtras,
+    StageRunReport, StarExtras, StarLogsOptions, StarPhotoRestartReport,
 };
 use spyres_star::io::history_cols_legacy::extract_history_row;
 use spyres_star::state::aux_hooks::ResultReason;
@@ -526,9 +526,9 @@ pub fn run_test_suite_photo_restart_with_extras(
     })?;
     stage_cold_run_nets(cold_nets_dir, case_dir)?;
 
-    let stage = run_do_one_stage(
+    let stage = run_do_one_stage_with_stage_id(
         case_dir, inlist, output_mod, logs_dir, max_steps, logs_opts,
-        load_opts, extras, t0,
+        load_opts, extras, t0, "stage_1",
     )?;
 
     let saved_model_path = if !stage.terminated_in_init
@@ -746,7 +746,8 @@ pub fn run_test_suite_case_with_run_record(
                 output_mod,
                 logs_dir,
             } => {
-                let stage = run_do_one_stage(
+                let stage_tag = format!("stage_{}", stage_counter + 1);
+                let stage = run_do_one_stage_with_stage_id(
                     case_dir,
                     inlist,
                     output_mod.as_deref(),
@@ -756,6 +757,7 @@ pub fn run_test_suite_case_with_run_record(
                     load_opts,
                     extras,
                     t0,
+                    &stage_tag,
                 )?;
                 if !stage.required_termination_ok {
                     all_required_terminations_ok = false;
@@ -991,12 +993,14 @@ pub fn run_star_config_with_run_record(
                 }
                 continue;
             }
-            let stage = run_do_one_stage_from_config_stage(
+            let stage_tag = format!("stage_{}", stage_counter + 1);
+            let stage = run_do_one_stage_from_config_stage_with_stage_id(
                 stage_cfg,
                 max_steps_per_stage,
                 logs_opts,
                 extras,
                 t0,
+                &stage_tag,
             )?;
             if !stage.required_termination_ok {
                 all_required_terminations_ok = false;

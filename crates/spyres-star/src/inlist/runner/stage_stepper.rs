@@ -17,9 +17,7 @@ use super::helpers::{
 use crate::controls::StarError;
 use crate::evolve::evolve::star_evolve_step;
 use crate::evolve::termination::{do_check_limits, LimitCheckOutcome};
-use crate::init::job_init::{
-    init_or_update_model_from_bundle_outcome, InitModelOutcome,
-};
+use crate::init::job_init::InitModelOutcome;
 use crate::init::rn_parser::MultiStarsJob;
 use crate::inlist::parser::{InlistBundle, InlistLoadOptions};
 use crate::io::history_cols_legacy::{extract_history_row, HistoryRow};
@@ -1562,6 +1560,39 @@ pub fn run_do_one_stage(
     extras: &mut dyn StarExtras,
     t0: Instant,
 ) -> Result<StarStageOutcome, StarError> {
+    run_do_one_stage_with_stage_id(
+        case_dir,
+        inlist,
+        output_mod,
+        logs_dir,
+        max_steps,
+        logs_opts,
+        load_opts,
+        extras,
+        t0,
+        "stage_1",
+    )
+}
+
+/// Variant of [`run_do_one_stage`] attributing stage initialization provenance
+/// writes to `stage_id` (for example, `"stage_2"` in multi-stage runs).
+///
+/// # Errors
+/// Returns [`StarError`] if inlist loading, initialization, evolution, or
+/// expected `output_mod` checks fail.
+#[allow(clippy::too_many_arguments)]
+pub fn run_do_one_stage_with_stage_id(
+    case_dir: &Path,
+    inlist: &str,
+    output_mod: Option<&str>,
+    logs_dir: Option<&str>,
+    max_steps: Option<usize>,
+    logs_opts: StarLogsOptions<'_>,
+    load_opts: InlistLoadOptions,
+    extras: &mut dyn StarExtras,
+    t0: Instant,
+    stage_id: &str,
+) -> Result<StarStageOutcome, StarError> {
     crate::io::stepdump::begin_stage();
     crate::io::phase_tap::begin_stage();
     // Each `do_one` is one MESA process with its own rates state (#1656).
@@ -1569,7 +1600,7 @@ pub fn run_do_one_stage(
     let bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir, inlist, load_opts,
     )?;
-    run_do_one_stage_from_bundle(
+    run_do_one_stage_from_bundle_with_stage_id(
         &bundle,
         output_mod,
         logs_dir,
@@ -1577,6 +1608,7 @@ pub fn run_do_one_stage(
         logs_opts,
         extras,
         t0,
+        stage_id,
     )
 }
 
@@ -1596,6 +1628,35 @@ pub fn run_do_one_stage_from_bundle(
     extras: &mut dyn StarExtras,
     t0: Instant,
 ) -> Result<StarStageOutcome, StarError> {
+    run_do_one_stage_from_bundle_with_stage_id(
+        bundle,
+        output_mod,
+        logs_dir,
+        max_steps,
+        logs_opts,
+        extras,
+        t0,
+        "stage_1",
+    )
+}
+
+/// Variant of [`run_do_one_stage_from_bundle`] attributing stage
+/// initialization provenance writes to `stage_id`.
+///
+/// # Errors
+/// Returns [`StarError`] if initialization, evolution, or expected
+/// `output_mod` checks fail.
+#[allow(clippy::too_many_arguments)]
+pub fn run_do_one_stage_from_bundle_with_stage_id(
+    bundle: &InlistBundle,
+    output_mod: Option<&str>,
+    logs_dir: Option<&str>,
+    max_steps: Option<usize>,
+    logs_opts: StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+    t0: Instant,
+    stage_id: &str,
+) -> Result<StarStageOutcome, StarError> {
     let case_dir = bundle.case_dir.as_path();
     let inlist = bundle.entry_inlist.as_str();
     if let Some(out_name) = output_mod {
@@ -1611,7 +1672,9 @@ pub fn run_do_one_stage_from_bundle(
     }
 
     let mut model =
-        match init_or_update_model_from_bundle_outcome(bundle, None, extras)? {
+        match crate::init::job_init::init_or_update_model_from_bundle_outcome_with_stage_id(
+            bundle, None, extras, stage_id,
+        )? {
             InitModelOutcome::Model(m) => *m,
             InitModelOutcome::Terminate(reason) => {
                 let has_code = !reason.trim().is_empty();
@@ -1738,10 +1801,34 @@ pub fn run_do_one_stage_from_config_stage(
     extras: &mut dyn StarExtras,
     t0: Instant,
 ) -> Result<StarStageOutcome, StarError> {
+    run_do_one_stage_from_config_stage_with_stage_id(
+        stage,
+        max_steps,
+        logs_opts,
+        extras,
+        t0,
+        "stage_1",
+    )
+}
+
+/// Variant of [`run_do_one_stage_from_config_stage`] attributing stage
+/// initialization provenance writes to `stage_id`.
+///
+/// # Errors
+/// Returns [`StarError`] if initialization, evolution, or expected
+/// `output_mod` checks fail.
+pub fn run_do_one_stage_from_config_stage_with_stage_id(
+    stage: &crate::inlist::config_intake::StarConfigStage,
+    max_steps: Option<usize>,
+    logs_opts: StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+    t0: Instant,
+    stage_id: &str,
+) -> Result<StarStageOutcome, StarError> {
     crate::io::stepdump::begin_stage();
     crate::io::phase_tap::begin_stage();
     let _rates_run = crate::micro::rates_run::RatesRunScope::enter_from_env()?;
-    let mut outcome = run_do_one_stage_from_bundle(
+    let mut outcome = run_do_one_stage_from_bundle_with_stage_id(
         &stage.bundle,
         stage.output_model.as_deref(),
         stage.logs_dir.as_deref(),
@@ -1749,6 +1836,7 @@ pub fn run_do_one_stage_from_config_stage(
         logs_opts,
         extras,
         t0,
+        stage_id,
     )?;
     if let Some(ref mut model) = outcome.model {
         prepend_star_config_logs(stage, model);

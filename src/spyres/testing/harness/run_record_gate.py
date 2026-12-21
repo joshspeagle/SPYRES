@@ -11,8 +11,10 @@ local unit tests execute even when no native extension is installed:
   the exact 15-key contract in ``spyres.migrate.policy``.
 - :func:`check_zero_unrecorded_writes` statically audits ``crates/`` to confirm
   ``FrozenControls`` stays read-only (``Deref`` only, no ``DerefMut``), test
-  backdoors remain ``#[cfg(test)]``-scoped, and no raw mutable control
-  accessor escapes ``crates/spyres-schema/src/provenance.rs``.
+  backdoors remain ``#[cfg(test)]``-scoped, no raw mutable control accessor or
+  public ``FrozenControls`` constructor/rebuilder escapes
+  ``crates/spyres-schema/src/provenance.rs``, and control structs contain no
+  interior-mutability fields.
 """
 
 from __future__ import annotations
@@ -90,6 +92,66 @@ _RAW_MUT_ACCESSOR_RE = re.compile(
     r"|BinaryInlistControls|AsteroSearchControls)\b"
 )
 _CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+_TOP_LEVEL_CONTROL_STRUCTS: frozenset[str] = frozenset(
+    {
+        "StarControls",
+        "StarJobControls",
+        "EosConfig",
+        "KapConfig",
+        "BinaryInlistControls",
+        "AsteroSearchControls",
+    }
+)
+_CONTROL_CRATE_NAMES: frozenset[str] = frozenset(
+    {
+        "spyres-star",
+        "spyres-binary",
+        "spyres-astero",
+        "spyres-eos",
+        "spyres-kap",
+    }
+)
+_CONTROL_DEF_PREFIXES: tuple[str, ...] = (
+    "crates/spyres-star/src/controls/",
+    "crates/spyres-star/src/rsp/config.rs",
+    "crates/spyres-binary/src/inlist/controls.rs",
+    "crates/spyres-astero/src/inlist/controls.rs",
+    "crates/spyres-eos/src/blend_dt.rs",
+    "crates/spyres-eos/src/cms/config.rs",
+    "crates/spyres-kap/src/types.rs",
+    "crates/spyres-kap/src/controls_io/",
+)
+_STRUCT_DEF_RE = re.compile(
+    r"\b(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+)
+_TYPE_IDENT_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\b")
+_INTERIOR_MUTABILITY_RE = re.compile(
+    r"\b(?:"
+    r"Cell|RefCell|UnsafeCell|OnceCell|OnceLock|Mutex|RwLock|"
+    r"AtomicBool|"
+    r"AtomicI(?:8|16|32|64|128|size)|"
+    r"AtomicU(?:8|16|32|64|128|size)|"
+    r"AtomicPtr"
+    r")\b"
+)
+_PUB_FN_RE = re.compile(
+    r"\bpub\s+(?:async\s+|unsafe\s+|const\s+)?"
+    r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+)
+_FROZEN_FREEZE_CALL_RE = re.compile(
+    r"\bFrozen[A-Za-z0-9_]*Controls\s*::\s*(freeze[A-Za-z0-9_]*|restore_snapshot)\b"
+)
+_FROZEN_FREEZE_DEFAULT_RE = re.compile(
+    r"\bFrozen[A-Za-z0-9_]*Controls\s*::\s*freeze_default\b"
+)
+_FROZEN_RETURN_RE = re.compile(r"->[\s\S]*\bFrozen[A-Za-z0-9_]*Controls\b")
+_REPLACE_PRE_FREEZE_RE = re.compile(
+    r"\breplace_(?:controls|job|eos_config|kap_config)_pre_freeze\b"
+)
+_PERMITTED_CONSTRUCTORS: frozenset[str] = frozenset(
+    {"freeze_initial", "restore_snapshot"}
+)
+_PERMITTED_RESTORE_WRAPPER = "restore_controls_snapshot"
 
 
 def _default_repo_root() -> pathlib.Path:
@@ -789,6 +851,176 @@ def _is_test_rust_path(rel_posix: pathlib.PurePosixPath) -> bool:
     return name.endswith("_tests.rs") or name == "tests.rs"
 
 
+def _is_control_def_path(rel_posix: pathlib.PurePosixPath) -> bool:
+    rel_str = rel_posix.as_posix()
+    for prefix in _CONTROL_DEF_PREFIXES:
+        if prefix.endswith("/") and rel_str.startswith(prefix):
+            return True
+        if rel_str == prefix:
+            return True
+    return False
+
+
+def _is_in_control_crate_src(rel_posix: pathlib.PurePosixPath) -> bool:
+    parts = rel_posix.parts
+    return (
+        len(parts) >= 4
+        and parts[0] == "crates"
+        and parts[1] in _CONTROL_CRATE_NAMES
+        and parts[2] == "src"
+    )
+
+
+def _extract_balanced_block(
+    code: str, open_idx: int, open_ch: str, close_ch: str
+) -> int:
+    """Return index of matching ``close_ch``, or ``len(code)`` if unclosed."""
+    depth = 1
+    idx = open_idx + 1
+    n = len(code)
+    while idx < n and depth > 0:
+        ch = code[idx]
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+        idx += 1
+    return idx
+
+
+def _extract_struct_definitions(
+    rel: pathlib.PurePosixPath, cleaned: str
+) -> list[tuple[str, pathlib.PurePosixPath, int, str]]:
+    """Collect ``(name, rel, line_no, field_body)`` for named/tuple structs."""
+    defs: list[tuple[str, pathlib.PurePosixPath, int, str]] = []
+    n = len(cleaned)
+    for match in _STRUCT_DEF_RE.finditer(cleaned):
+        name = match.group(1)
+        idx = match.end()
+        angle_depth = 0
+        while idx < n:
+            ch = cleaned[idx]
+            if ch == "<":
+                angle_depth += 1
+            elif ch == ">" and angle_depth > 0:
+                angle_depth -= 1
+            elif angle_depth == 0 and ch in "{(;":
+                break
+            idx += 1
+        if idx >= n or cleaned[idx] == ";":
+            continue
+        if cleaned[idx] == "{":
+            end_idx = _extract_balanced_block(cleaned, idx, "{", "}")
+            body = cleaned[idx + 1 : end_idx - 1]
+        else:
+            end_idx = _extract_balanced_block(cleaned, idx, "(", ")")
+            body = cleaned[idx + 1 : end_idx - 1]
+        line_no = cleaned.count("\n", 0, match.start()) + 1
+        defs.append((name, rel, line_no, body))
+    return defs
+
+
+def _check_control_interior_mutability(
+    struct_defs: list[tuple[str, pathlib.PurePosixPath, int, str]],
+) -> list[str]:
+    """Flag interior-mutability fields in control structs and sub-structs."""
+    by_name: dict[str, list[tuple[str, pathlib.PurePosixPath, int, str]]] = {}
+    roots: set[str] = set(_TOP_LEVEL_CONTROL_STRUCTS)
+    for entry in struct_defs:
+        name, rel, _ln, _body = entry
+        by_name.setdefault(name, []).append(entry)
+        if _is_control_def_path(rel):
+            roots.add(name)
+
+    visited: set[str] = set()
+    queue = sorted(roots)
+    violations: list[str] = []
+    while queue:
+        name = queue.pop(0)
+        if name in visited:
+            continue
+        visited.add(name)
+        for _sname, rel, ln, body in by_name.get(name, ()):
+            hits = sorted(set(_INTERIOR_MUTABILITY_RE.findall(body)))
+            if hits:
+                joined = ", ".join(hits)
+                violations.append(
+                    f"{rel}:{ln}: control struct `{name}` contains "
+                    f"interior-mutability type(s): {joined}"
+                )
+            for tok in _TYPE_IDENT_RE.findall(body):
+                if tok in by_name and tok not in visited:
+                    queue.append(tok)
+    return violations
+
+
+def _check_public_frozen_constructors(
+    rel: pathlib.PurePosixPath, cleaned: str
+) -> list[str]:
+    """Flag unapproved FrozenControls constructors, rebuilders, or returns."""
+    violations: list[str] = []
+    for match in _FROZEN_FREEZE_DEFAULT_RE.finditer(cleaned):
+        ln = cleaned.count("\n", 0, match.start()) + 1
+        violations.append(
+            f"{rel}:{ln}: forbidden `{match.group(0)}` outside "
+            f"{_PROVENANCE_RS_REL}"
+        )
+    for match in _REPLACE_PRE_FREEZE_RE.finditer(cleaned):
+        ln = cleaned.count("\n", 0, match.start()) + 1
+        violations.append(
+            f"{rel}:{ln}: forbidden `{match.group(0)}` unrecorded rebuilder"
+        )
+    n = len(cleaned)
+    for match in _PUB_FN_RE.finditer(cleaned):
+        fn_name = match.group(1)
+        sig_end = match.end()
+        paren_depth = 0
+        bracket_depth = 0
+        while sig_end < n:
+            ch = cleaned[sig_end]
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")" and paren_depth > 0:
+                paren_depth -= 1
+            elif ch == "[":
+                bracket_depth += 1
+            elif ch == "]" and bracket_depth > 0:
+                bracket_depth -= 1
+            elif paren_depth == 0 and bracket_depth == 0 and ch in "{;":
+                break
+            sig_end += 1
+        sig = cleaned[match.start() : sig_end]
+        ln = cleaned.count("\n", 0, match.start()) + 1
+        if _FROZEN_RETURN_RE.search(sig):
+            violations.append(
+                f"{rel}:{ln}: public fn `{fn_name}` returns FrozenControls "
+                f"outside {_PROVENANCE_RS_REL}"
+            )
+        takes_mut_self = bool(re.search(r"&\s*mut\s+self\b", sig))
+        if sig_end < n and cleaned[sig_end] == "{":
+            body_end = _extract_balanced_block(cleaned, sig_end, "{", "}")
+            body = cleaned[sig_end + 1 : body_end - 1]
+            for freeze_match in _FROZEN_FREEZE_CALL_RE.finditer(body):
+                ctor = freeze_match.group(1)
+                if ctor == "freeze_default":
+                    continue  # Already reported above for all functions.
+                if ctor in _PERMITTED_CONSTRUCTORS:
+                    if not takes_mut_self or (
+                        ctor == "restore_snapshot"
+                        and fn_name == _PERMITTED_RESTORE_WRAPPER
+                    ):
+                        continue
+                call_ln = (
+                    cleaned.count("\n", 0, sig_end + 1 + freeze_match.start())
+                    + 1
+                )
+                violations.append(
+                    f"{rel}:{call_ln}: public fn `{fn_name}` calls "
+                    f"`{freeze_match.group(0)}` outside {_PROVENANCE_RS_REL}"
+                )
+    return violations
+
+
 def check_zero_unrecorded_writes(repo_root: pathlib.Path) -> list[str]:
     """Statically check ``crates/`` for unrecorded-write escape hatches.
 
@@ -799,8 +1031,12 @@ def check_zero_unrecorded_writes(repo_root: pathlib.Path) -> list[str]:
     2. Zero ``inner_mut_for_test`` references outside ``#[cfg(test)]`` items or
        test directories/files.
     3. Zero ``impl ... FrozenControls`` blocks, ``FrozenControls`` mutator
-       definitions, or raw ``-> &mut <Controls>`` public accessors escaping
+       definitions, raw ``-> &mut <Controls>`` public accessors, or public
+       ``FrozenControls`` constructors/rebuilders escaping
        ``crates/spyres-schema/src/provenance.rs``.
+    4. Zero interior-mutability fields inside top-level control structs,
+       structs defined in control definition modules, or their transitive
+       field sub-structs under ``crates/spyres-{star,binary,astero,eos,kap}/``.
     """
     violations: list[str] = []
     crates_dir = repo_root / "crates"
@@ -808,6 +1044,7 @@ def check_zero_unrecorded_writes(repo_root: pathlib.Path) -> list[str]:
         return [f"crates directory not found: {crates_dir}"]
 
     saw_deref_impl = False
+    control_struct_defs: list[tuple[str, pathlib.PurePosixPath, int, str]] = []
     for rs_path in sorted(crates_dir.rglob("*.rs")):
         rel = pathlib.PurePosixPath(rs_path.relative_to(repo_root).as_posix())
         if _is_test_rust_path(rel):
@@ -815,6 +1052,11 @@ def check_zero_unrecorded_writes(repo_root: pathlib.Path) -> list[str]:
         raw = rs_path.read_text(encoding="utf-8")
         cleaned = _strip_cfg_test_items(_strip_rust_comments_and_strings(raw))
         is_prov = rel == _PROVENANCE_RS_REL
+
+        if _is_in_control_crate_src(rel):
+            control_struct_defs.extend(
+                _extract_struct_definitions(rel, cleaned)
+            )
 
         if is_prov and _DEREF_FROZEN_RE.search(cleaned):
             saw_deref_impl = True
@@ -852,6 +1094,9 @@ def check_zero_unrecorded_writes(repo_root: pathlib.Path) -> list[str]:
                     f"{rel}:{ln}: FrozenControls mutator definition outside "
                     f"{_PROVENANCE_RS_REL}"
                 )
+            violations.extend(_check_public_frozen_constructors(rel, cleaned))
+
+    violations.extend(_check_control_interior_mutability(control_struct_defs))
 
     if not saw_deref_impl:
         violations.append(

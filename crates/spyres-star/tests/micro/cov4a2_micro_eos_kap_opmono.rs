@@ -996,7 +996,7 @@ fn do_eos_for_cell_ideal_extreme_high_temp_fails_store() {
     model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
         __cfg.stop_for_bad_nums = false;
     }).unwrap();
-    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(ideal_helm_only_eos_config()), None);
     let t_hi = 2.0e15;
     model.t[0] = t_hi;
     model.ln_t[0] = log(t_hi);
@@ -1012,7 +1012,7 @@ fn do_eos_for_cell_ideal_extreme_high_temp_stop_bad_nums_returns_invalid_input()
     model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
         __cfg.stop_for_bad_nums = true;
     }).unwrap();
-    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(ideal_helm_only_eos_config()), None);
     let t_hi = 2.0e15;
     model.t[0] = t_hi;
     model.ln_t[0] = log(t_hi);
@@ -1121,7 +1121,7 @@ fn do_eos_extreme_low_rho_stop_bad_nums_returns_invalid_input() {
 #[test]
 fn do_eos_ideal_extreme_high_temp_fails_store() {
     let mut model = cached_zams_basic();
-    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(ideal_helm_only_eos_config()), None);
     let t_hi = 2.0e15;
     model.t[0] = t_hi;
     model.ln_t[0] = log(t_hi);
@@ -1155,7 +1155,7 @@ fn assert_exact_thermodynamic_identities(model: &StarModel, k: usize) {
 #[test]
 fn do_eos_maxwell_thermodynamic_identities_hold() {
     let mut ideal = cached_zams_basic();
-    ideal.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    ideal.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(ideal_helm_only_eos_config()), None);
     ideal.lnd[0] = -15.0 * LN10;
     ideal.rho[0] = exp10(-15.0);
     ideal.ln_t[0] = 5.0 * LN10;
@@ -1165,7 +1165,7 @@ fn do_eos_maxwell_thermodynamic_identities_hold() {
     assert_exact_thermodynamic_identities(&ideal, 0);
 
     let mut skye = cached_zams_basic();
-    skye.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    skye.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(ideal_helm_only_eos_config()), None);
     skye.override_eos_config_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
         __cfg.use_skye = true;
     }).unwrap();
@@ -1451,7 +1451,7 @@ fn fix_d_eos_dxa_partials_ideal_zeroed_perturbed_xa_succeeds() {
     let mut model = cached_zams_basic();
     model.nz = 1;
     let sp = model.species;
-    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(ideal_helm_only_eos_config()), None);
     model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
         __cfg.misc.fix_d_eos_dxa_partials = true;
     }).unwrap();
