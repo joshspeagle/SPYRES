@@ -118,7 +118,7 @@ print(
 
 ## MESA-to-SPYRES Migration Map (`spyres.migrate`)
 
-`spyres.migrate` defines the canonical TOML fragment schema for MESA-to-SPYRES migration maps, wires MESA `26.4.1` routine rows from `routine_table` with open deferred-register issues attached from the offline `github_snapshot.json` (`spyres.migrate.routines`), searches entries across MESA, Python, Rust, and routine identifiers (`spyres.migrate.lookup`, `MigrationMap.lookup`, `spyres map lookup`), validates fragment stores, source citations, and Rust symbol targets (`spyres map check`), provides a pure-Python provenance-tracking MESA inlist and stage resolver (`spyres map resolve`), and analyzes Fortran extras files for custom routines, `other_*` hook bindings, and `s%`/`b%` field reads and writes (`spyres map analyze-extras`), and generates dual-language Rust and Python extras skeletons (`spyres.migrate.extras_skeleton`, `spyres extras skeleton`).
+`spyres.migrate` defines the canonical TOML fragment schema for MESA-to-SPYRES migration maps, wires MESA `26.4.1` routine rows from `routine_table` with open deferred-register issues attached from the offline `github_snapshot.json` (`spyres.migrate.routines`), searches entries across MESA, Python, Rust, and routine identifiers (`spyres.migrate.lookup`, `MigrationMap.lookup`, `spyres map lookup`), validates fragment stores, source citations, and Rust symbol targets (`spyres map check`), provides a pure-Python provenance-tracking MESA inlist and stage resolver (`spyres map resolve`), evaluates declarative Class 2/3 conflict, inertness, and policy rules (`spyres.migrate.conflict_rules`), analyzes Fortran extras files for custom routines, `other_*` hook bindings, and `s%`/`b%` field reads and writes (`spyres map analyze-extras`), and generates dual-language Rust and Python extras skeletons (`spyres.migrate.extras_skeleton`, `spyres extras skeleton`).
 
 ::: spyres.migrate.schema
 
@@ -131,6 +131,8 @@ print(
 ::: spyres.migrate.check
 
 ::: spyres.migrate.resolver
+
+::: spyres.migrate.conflict_rules
 
 ::: spyres.migrate.extras_analyzer
 
