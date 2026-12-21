@@ -1148,10 +1148,12 @@ mod tests {
     #[test]
     fn gyre_in_mesa_extras_finish_and_velocities_smoke() {
         let mut m = mini_model(4);
-        m.controls.x_integer_ctrl[0] = 10;
-        m.controls.x_integer_ctrl[1] = 2;
-        m.controls.x_logical_ctrl[1] = true;
-        m.controls.x_ctrl[5] = 0.5;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.x_integer_ctrl[0] = 10;
+            ctl_mut.x_integer_ctrl[1] = 2;
+            ctl_mut.x_logical_ctrl[1] = true;
+            ctl_mut.x_ctrl[5] = 0.5;
+        }).unwrap();
 
         let dir = std::env::temp_dir().join(format!(
             "spyres_gyre_inc_smoke_{}_{:?}",

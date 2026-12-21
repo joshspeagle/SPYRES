@@ -48,7 +48,9 @@ fn test_fdotv_drag_energy_matches_mesa_autodiff_div_self_real_oracle() {
     });
 
     // Non-unity `drag_coefficient = 0.35` with opposite-sign velocities.
-    model.controls.drag_coefficient = 0.35;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.drag_coefficient = 0.35;
+    }).unwrap();
     model.v[0] = -1.2575e7;
     model.v[1] = 1.26625e7;
     let fdotv_c35 = fdotv_drag_energy_value(&model, 0);
@@ -73,18 +75,26 @@ fn test_fdotv_drag_energy_matches_mesa_autodiff_div_self_real_oracle() {
     assert_eq!(fdotv_drag_energy_value(&model, 3), 0.0);
 
     // `use_drag_energy = false` and `v_flag = false` both yield zero.
-    model.controls.use_drag_energy = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_drag_energy = false;
+    }).unwrap();
     assert_eq!(fdotv_drag_energy_value(&model, 0), 0.0);
-    model.controls.use_drag_energy = true;
-    model.controls.v_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_drag_energy = true;
+        ctl_mut.v_flag = false;
+    }).unwrap();
     model.layout.i_v = None;
     assert_eq!(fdotv_drag_energy_value(&model, 0), 0.0);
 
     // `u_flag = true` reads `u_face_ad`.
-    model.controls.u_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = true;
+    }).unwrap();
     model.aux.u_face_ad[0] = StarAdOrder1::variable(1.26e7, I_V_00);
     model.aux.u_face_ad[1] = StarAdOrder1::variable(1.26125e7, I_V_00);
-    model.controls.drag_coefficient = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.drag_coefficient = 1.0;
+    }).unwrap();
     assert_eq!(
         fdotv_drag_energy_value(&model, 0).to_bits(),
         0x4287_baab_ca97_1031

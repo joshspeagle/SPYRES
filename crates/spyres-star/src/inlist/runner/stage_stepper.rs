@@ -989,15 +989,27 @@ impl<'a> StageStepper<'a> {
         let is_capped_smoke =
             self.max_steps_cap.is_some() && termination_code == "max_steps_cap";
         if model.job.save_photo_when_terminate && term_str_ok {
-            model.job.save_photo_number = mn_isize;
+            model.with_internal_job_diff(
+                "run_star_support:save_photo_number",
+                "star/job/run_star_support.f90",
+                |j| j.save_photo_number = mn_isize,
+            );
         }
         if (term_str_ok || is_capped_smoke)
             && model.job.save_model_when_terminate
         {
-            model.job.save_model_number = mn_isize;
+            model.with_internal_job_diff(
+                "run_star_support:save_model_number",
+                "star/job/run_star_support.f90",
+                |j| j.save_model_number = mn_isize,
+            );
         }
         if model.job.save_pulse_data_when_terminate {
-            model.job.save_pulse_data_for_model_number = mn_i64;
+            model.with_internal_job_diff(
+                "run_star_support:save_pulse_data_for_model_number",
+                "star/job/run_star_support.f90",
+                |j| j.save_pulse_data_for_model_number = mn_i64,
+            );
         }
 
         let fname = model.job.save_model_filename.trim_end().to_owned();
@@ -1396,13 +1408,16 @@ pub fn verify_photo_restart_parity<E: StarExtras + ?Sized>(
     extras: &E,
 ) -> Result<(u64, u64), StarError> {
     let mut continued = model.clone();
-    continued.controls.max_age = -1.0;
-    continued.controls.ts_stop.max_age_in_days = -1.0;
-    continued.controls.max_age_in_seconds = None;
-    continued
-        .controls
-        .ts_stop
-        .num_adjusted_dt_steps_before_max_age = 0;
+    continued.with_internal_controls_diff(
+        "runner:verify_photo_restart_parity",
+        "star/job/run_star_support.f90",
+        |c| {
+            c.max_age = -1.0;
+            c.ts_stop.max_age_in_days = -1.0;
+            c.max_age_in_seconds = None;
+            c.ts_stop.num_adjusted_dt_steps_before_max_age = 0;
+        },
+    );
     continued.aux.step_hist.using_revised_max_yr_dt = false;
     if continued.dt_next <= 0.0 {
         let fallback_dt = continued.dt.max(continued.dt_old);

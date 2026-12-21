@@ -268,12 +268,14 @@ fn test_binary_history_local_include_resolution() {
     assert_eq!(inc_named_default, default_specs);
 
     let mut s1 = load_test_zams_star(1.5);
-    s1.controls.output = OutputControls {
-        log_directory: String::from("LOGS1"),
-        history_interval: 1,
-        write_profiles_flag: false,
-        ..OutputControls::default()
-    };
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output = OutputControls {
+            log_directory: String::from("LOGS1"),
+            history_interval: 1,
+            write_profiles_flag: false,
+            ..OutputControls::default()
+        };
+    }).unwrap();
     let sys = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
     let resolved_local = resolve_binary_history_columns(&sys, Some(&local_dir))
         .expect("resolve local binary_history_columns.list");
@@ -292,12 +294,14 @@ fn test_binary_history_star_column_order_and_append() {
     // columns BEFORE binary columns, and appends `extra_bin_cols` AFTER them
     // when `append_to_star_history = true` (`star/private/history.f90:472-480`).
     let mut s1 = load_test_zams_star(1.5);
-    s1.controls.output = OutputControls {
-        log_directory: String::from("LOGS1"),
-        history_interval: 1,
-        write_profiles_flag: false,
-        ..OutputControls::default()
-    };
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output = OutputControls {
+            log_directory: String::from("LOGS1"),
+            history_interval: 1,
+            write_profiles_flag: false,
+            ..OutputControls::default()
+        };
+    }).unwrap();
     let mut sys = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
     sys.override_control(
         "binary_job",
@@ -816,7 +820,9 @@ fn test_evaluate_binary_history_row_requires_and_reads_cached_photosphere() {
     // Mutate live photosphere AND star caches (`tau_factor < 1`) without
     // refreshing `b% r`: `evaluate_binary_history_row` (`binary_history.f90:544-554`)
     // reads stored `b% r(1..2)` until `binary_evolve_step` refreshes it.
-    sys.donor.controls.tau_factor = 0.5;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
     sys.donor.tau_base = 1.0e99;
     sys.donor.l_center = 16.0 * spyres_const::LSUN;
     sys.donor.r_center = 0.5 * sys.donor.r[0];
@@ -826,7 +832,9 @@ fn test_evaluate_binary_history_row_requires_and_reads_cached_photosphere() {
     );
     spyres_star::io::report::set_phot_info(&mut sys.donor);
     if let BinaryCompanion::Star(st2) = &mut sys.companion {
-        st2.controls.tau_factor = 0.5;
+        st2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tau_factor = 0.5;
+        }).unwrap();
         st2.tau_base = 1.0e99;
         st2.l_center = 16.0 * spyres_const::LSUN;
         st2.r_center = 0.5 * st2.r[0];

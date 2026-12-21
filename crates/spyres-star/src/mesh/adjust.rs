@@ -655,7 +655,11 @@ fn do_adjust_mesh_with(
     // `s% mesh_max_allowed_ratio = 2.5d0`, so the first remesh uses the
     // unclamped `mw` copy and subsequent calls see `2.5` (`#250` under `#169`).
     if from_ctrls && model.controls.mix_wind.mesh_max_allowed_ratio < 2.5 {
-        model.controls.mix_wind.mesh_max_allowed_ratio = 2.5;
+        model.with_internal_controls_diff(
+            "adjust_mesh:mesh_max_allowed_ratio:l155",
+            "star/private/adjust_mesh.f90:155-159,280",
+            |c| c.mix_wind.mesh_max_allowed_ratio = 2.5,
+        );
     }
 
     let Some(plan) =

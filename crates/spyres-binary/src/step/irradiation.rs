@@ -86,8 +86,14 @@ impl BinarySystem {
                 self.controls.std_distance_for_irradiation / self.separation;
             self.controls.irrad_flux_at_std_distance * (ratio * ratio)
         };
-        self.donor.controls.irradiation_flux = f_irr;
-        self.donor.controls.column_depth_for_irradiation = col_depth;
+        self.donor.with_internal_controls_diff(
+            "binary_irradiation:apply_irradiation",
+            "binary/private/binary_irradiation.f90:33-60",
+            |c| {
+                c.irradiation_flux = f_irr;
+                c.column_depth_for_irradiation = col_depth;
+            },
+        );
         refresh_star_irradiation_heat(&mut self.donor);
         Ok(())
     }

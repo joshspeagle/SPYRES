@@ -41,11 +41,13 @@ fn mesh_functions_support_and_gval_0ulp() {
     .expect("load 1 Msun ZAMS");
     model.dt = 1.0e7;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, 1.0e-5);
 
-    {
-        let mw = &mut model.controls.mix_wind;
+    model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
         mw.convective_bdy_weight = 0.0;
         mw.e_function_weight = 1.0;
         mw.p_function_weight = 1.0;
@@ -61,11 +63,11 @@ fn mesh_functions_support_and_gval_0ulp() {
         mw.gam_function_weight = 1.0;
         mw.omega_function_weight = 1.0;
         mw.xa_function_species =
-            vec![String::from("h1"), String::from("he4"), String::from("c12")];
+        vec![String::from("h1"), String::from("he4"), String::from("c12")];
         mw.xa_function_weight = vec![1.0, 0.5, 0.25];
         mw.xa_function_param.resize(3, 0.0);
         mw.xa_mesh_delta_coeff.resize(3, 1.0);
-    }
+    }).unwrap();
 
     let nz = model.nz;
     let nfcns = num_mesh_functions(&model).expect("num_mesh_functions");
@@ -107,8 +109,8 @@ fn mesh_functions_support_and_gval_0ulp() {
         );
     }
 
-    {
-        let mw = &mut model.controls.mix_wind;
+    model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
         mw.mesh_pgas_div_p_exponent = 0.5;
         mw.mesh_dlog_pp_dlogp_extra = 0.2;
         mw.mesh_dlog_cno_dlogp_extra = 0.2;
@@ -117,7 +119,7 @@ fn mesh_functions_support_and_gval_0ulp() {
         mw.mesh_dlogx_dlogp_extra = vec![0.3];
         mw.mesh_dlogx_dlogp_full_on = vec![-3.0];
         mw.mesh_dlogx_dlogp_full_off = vec![-4.0];
-    }
+    }).unwrap();
     let valid_res = check_validity(&model);
     let valid_rows = rows_with_prefix("M_VALID");
     assert_eq!(valid_rows[0][1].parse::<i32>().unwrap(), 0);
@@ -159,13 +161,13 @@ fn mesh_functions_support_and_gval_0ulp() {
     .expect("load 1 Msun ZAMS for cbdy");
     cbdy_model.dt = 1.0e7;
     set_hydro_vars(&mut cbdy_model, false, false).expect("set_hydro_vars cbdy");
-    {
-        let mw = &mut cbdy_model.controls.mix_wind;
+    cbdy_model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
         mw.p_function_weight = 40.0;
         mw.t_function1_weight = 0.0;
         mw.xa_function_weight.fill(0.0);
         mw.convective_bdy_weight = 1.0;
-    }
+    }).unwrap();
     let cbdy_nfcns =
         num_mesh_functions(&cbdy_model).expect("cbdy num_mesh_functions");
     let cbdy_mf =
@@ -322,10 +324,14 @@ fn remesh_and_split_merge_and_lnt_0ulp() {
     .expect("load 1 Msun ZAMS");
     model.dt = 1.0e7;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, 1.0e-5);
-    model.controls.okay_to_remesh = true;
-    model.controls.mesh_delta_coeff = 0.75;
+    model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        __cfg.okay_to_remesh = true;
+        __cfg.mesh_delta_coeff = 0.75;
+    }).unwrap();
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let nz_pre = model.nz;
     let (_splits, _merges) = do_adjust_mesh(&mut model, &cfg).expect("remesh");
@@ -401,14 +407,16 @@ fn remesh_and_split_merge_and_lnt_0ulp() {
     .expect("load 1 Msun ZAMS for AMR");
     amr_model.dt = 1.0e7;
     set_hydro_vars(&mut amr_model, false, false).expect("set_hydro_vars");
-    amr_model.controls.okay_to_remesh = true;
-    {
-        let mw = &mut amr_model.controls.mix_wind;
+    amr_model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        __cfg.okay_to_remesh = true;
+    }).unwrap();
+    amr_model.override_controls_with("test:mesh_plan_func", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
         mw.use_split_merge_amr = true;
         mw.split_merge_amr_maxlong = 0.05;
         mw.split_merge_amr_maxshort = 200.0;
         mw.split_merge_amr_max_iters = 10;
-    }
+    }).unwrap();
     let amr_pre = amr_model.nz;
     let (_amr_splits, _amr_merges) =
         remesh_split_merge(&mut amr_model).expect("remesh_split_merge");

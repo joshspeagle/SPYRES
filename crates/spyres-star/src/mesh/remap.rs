@@ -2349,7 +2349,11 @@ pub fn remap_onto_dq(
                 // remesh uses the unclamped value and subsequent calls see `2.5`
                 // (`#250` under `#169`).
                 if model.controls.mix_wind.mesh_max_allowed_ratio < 2.5 {
-                    model.controls.mix_wind.mesh_max_allowed_ratio = 2.5;
+                    model.with_internal_controls_diff(
+                        "adjust_mesh:mesh_max_allowed_ratio:l155",
+                        "star/private/adjust_mesh.f90:155-159,280",
+                        |c| c.mix_wind.mesh_max_allowed_ratio = 2.5,
+                    );
                 }
                 return execute_adjust_mesh_from_plan(model, *plan);
             }

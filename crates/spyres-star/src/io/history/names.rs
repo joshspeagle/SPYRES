@@ -60,13 +60,16 @@ impl HistoryNames {
 /// frees the dictionary and sets `need_to_set_history_names_etc`.
 pub fn check_number_of_history_columns(model: &mut StarModel, n: usize) {
     let n = n as i64;
-    let h = &mut model.history_names;
-    if h.number_of_history_columns < 0 {
-        h.number_of_history_columns = n;
-    } else if h.number_of_history_columns != n {
-        h.dict.clear();
-        model.controls.output.need_to_set_history_names_etc = true;
-        h.number_of_history_columns = n;
+    if model.history_names.number_of_history_columns < 0 {
+        model.history_names.number_of_history_columns = n;
+    } else if model.history_names.number_of_history_columns != n {
+        model.history_names.dict.clear();
+        model.history_names.number_of_history_columns = n;
+        model.with_internal_controls_diff(
+            "history:need_to_set_history_names_etc:l145",
+            "star/private/history.f90:130-151",
+            |c| c.output.need_to_set_history_names_etc = true,
+        );
     }
 }
 
@@ -133,10 +136,14 @@ mod tests {
     #[test]
     fn changed_column_count_resets_dict_and_sets_names_flag() {
         let mut m = StarModel::new(2, vec![1], StarJobControls::default(), StarControls::default());
-        m.controls.output.need_to_set_history_names_etc = true;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.need_to_set_history_names_etc = true;
+        }).unwrap();
         check_number_of_history_columns(&mut m, 2);
         define_history_names(&mut m, ["a", "b"]);
-        m.controls.output.need_to_set_history_names_etc = false;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.need_to_set_history_names_etc = false;
+        }).unwrap();
         assert_eq!(m.history_names.lookup("b"), Some(2));
         check_number_of_history_columns(&mut m, 2);
         assert!(!m.controls.output.need_to_set_history_names_etc);
@@ -152,7 +159,9 @@ mod tests {
         let extra = vec![(String::from("x1"), 1.5)];
         let binary = vec![(String::from("b1"), 2.5)];
         assert_eq!(get1_hist_value(&m, "x1", &extra, &binary), None);
-        m.controls.output.need_to_set_history_names_etc = true;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.need_to_set_history_names_etc = true;
+        }).unwrap();
         define_history_names(&mut m, ["star_age", "x1", "b1"]);
         assert_eq!(get1_hist_value(&m, "x1", &extra, &binary), Some(1.5));
         assert_eq!(get1_hist_value(&m, "b1", &extra, &binary), Some(2.5));

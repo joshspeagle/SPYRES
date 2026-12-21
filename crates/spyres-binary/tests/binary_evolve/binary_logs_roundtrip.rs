@@ -112,6 +112,7 @@ fn test_real_mesa_26_4_1_binary_history_roundtrip_and_loud_parser_errors() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_binary_history_donor_switch_mapping_and_width_32() {
     let c1 = StarControls {
         initial_mass: 2.0,
@@ -138,7 +139,9 @@ fn test_binary_history_donor_switch_mapping_and_width_32() {
     // Verify colliding component `log_directory` paths fail loudly.
     {
         let mut s2_collide = s2.clone();
-        s2_collide.controls.output.log_directory = String::from("LOGS1");
+        s2_collide.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.log_directory = String::from("LOGS1");
+        }).unwrap();
         let collide_sys =
             BinarySystem::new_two_stars(s1.clone(), s2_collide, 2.5, 0.0);
         let tmp_col = TempTestDir::new("collide");
@@ -698,7 +701,9 @@ fn test_binary_doing_first_model_of_run_governs_step1_and_checkpoints_independen
             StarJobControls::default(),
         )
         .expect("1.5 Msun rotating ZAMS");
-        donor.controls.rotation_flag = true;
+        donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rotation_flag = true;
+        }).unwrap();
         apply_uniform_rotation(&mut donor, 2.0e-5);
         donor.dt_next = 1.0e2 * SECYER;
         set_hydro_vars(&mut donor, false, false).expect("set_hydro_vars");
@@ -798,7 +803,9 @@ fn make_post_relax_binary_test_system() -> BinarySystem {
         StarJobControls::default(),
     )
     .expect("1.5 Msun ZAMS");
-    donor.controls.output.need_to_set_history_names_etc = true;
+    donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     donor.doing_first_model_of_run = false;
     set_hydro_vars(&mut donor, false, false).expect("set_hydro_vars");
     spyres_star::io::report::set_phot_info(&mut donor);
@@ -954,9 +961,10 @@ fn test_binary_logs_writer_rearm_history_names_replaces_once_and_clears() {
     // and clears the flag so the following write appends cleanly.
     sys.star_mut(1)
         .expect("star 1 mut")
-        .controls
-        .output
-        .need_to_set_history_names_etc = true;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.need_to_set_history_names_etc = true;
+        })
+        .unwrap();
     for &(step, term) in &[(25_usize, true), (30, false)] {
         sys.model_number = step;
         sys.star_mut(1).expect("star 1 mut").model_number = step;

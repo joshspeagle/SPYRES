@@ -465,7 +465,11 @@ pub(crate) fn do_relax_entropy(
     let tap = crate::io::phase_tap::RelaxScope::enter("entropy", model);
     let max_model_number = model.controls.max_model_number;
     let new_max_model_number = max_steps_to_use + model.model_number + 1;
-    model.controls.max_model_number = Some(new_max_model_number);
+    model.with_internal_controls_diff(
+        "relax_entropy:max_model_number",
+        "star/private/relax.f90:728",
+        |c| c.max_model_number = Some(new_max_model_number),
+    );
     // `star/private/relax.f90:728`.
     let line = spyres_utils::fortran_write::write_list_directed(
         &[
@@ -481,21 +485,26 @@ pub(crate) fn do_relax_entropy(
     .map_err(StarError::InvalidInput)?;
     println!("{line}");
 
-    let c = &mut model.controls;
-    let dxdt_nuc_factor = c.dxdt_nuc_factor;
-    c.dxdt_nuc_factor = 0.0;
-    let mix_factor = c.mix_factor;
-    c.mix_factor = 0.0;
-    let do_element_diffusion = c.do_element_diffusion;
-    c.do_element_diffusion = false;
+    let dxdt_nuc_factor = model.controls.dxdt_nuc_factor;
+    let mix_factor = model.controls.mix_factor;
+    let do_element_diffusion = model.controls.do_element_diffusion;
     let starting_dt_next = model.dt_next;
-    let max_years_for_timestep = c.max_years_for_timestep;
+    let max_years_for_timestep = model.controls.max_years_for_timestep;
     let max_dt = model.job.max_dt_for_relax_entropy;
-    c.max_years_for_timestep = max_dt;
+    let use_other_energy = model.controls.use_other_energy;
+    model.with_internal_controls_diff(
+        "relax_entropy:set_controls",
+        "star/private/relax.f90:740-762",
+        |c| {
+            c.dxdt_nuc_factor = 0.0;
+            c.mix_factor = 0.0;
+            c.do_element_diffusion = false;
+            c.max_years_for_timestep = max_dt;
+            c.use_other_energy = true;
+        },
+    );
     // `star/make/relax.o:0x11a65`: `minsd %xmm2[dt_next], %xmm0[max_dt*secyer]`.
     model.dt_next = f_min_mesa(max_dt * SECYER, model.dt_next);
-    let use_other_energy = c.use_other_energy;
-    c.use_other_energy = true;
     // `s% other_energy => entropy_relax_other_energy`
     // (`relax.f90:761`), applied by `apply_extra_heat_controls`.
     let other_energy = model.aux.relax_entropy.replace(target.clone());
@@ -511,14 +520,19 @@ pub(crate) fn do_relax_entropy(
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
 
-    model.controls.max_model_number = max_model_number;
     model.dt_next = starting_dt_next;
-    let c = &mut model.controls;
-    c.dxdt_nuc_factor = dxdt_nuc_factor;
-    c.mix_factor = mix_factor;
-    c.do_element_diffusion = do_element_diffusion;
-    c.max_years_for_timestep = max_years_for_timestep;
-    c.use_other_energy = use_other_energy;
+    model.with_internal_controls_diff(
+        "relax_entropy:restore_controls",
+        "star/private/relax.f90:770-778",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.dxdt_nuc_factor = dxdt_nuc_factor;
+            c.mix_factor = mix_factor;
+            c.do_element_diffusion = do_element_diffusion;
+            c.max_years_for_timestep = max_years_for_timestep;
+            c.use_other_energy = use_other_energy;
+        },
+    );
     model.aux.relax_entropy = other_energy;
     // `s% time = time` (`relax.f90:778`); `do_internal_evolve` has already
     // put back the `star_age` it saved on entry (`restore_stuff`,

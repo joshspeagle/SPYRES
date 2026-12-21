@@ -364,11 +364,27 @@ impl PyStarModel {
             )
             .map_err(to_py_err)?;
         }
-        let saved_controls = self.inner.controls.clone();
-        configure_isolated_wind_controls(&mut self.inner.controls, ws, eta);
+        let saved_controls = (*self.inner.controls).clone();
+        self.inner
+            .override_controls_with(
+                "spyres_py:isolated_wind",
+                "isolated wind helper evaluation",
+                |c| {
+                    configure_isolated_wind_controls(c, ws, eta);
+                },
+            )
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let mut extras = DefaultStarExtras;
         let res = set_mdot(&mut self.inner, &mut extras);
-        self.inner.controls = saved_controls;
+        self.inner
+            .override_controls_with(
+                "spyres_py:isolated_wind",
+                "restore controls after isolated wind evaluation",
+                |c| {
+                    *c = saved_controls;
+                },
+            )
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let mdot = res.map_err(to_py_err)?;
         if dt > 0.0 && mdot != 0.0 {
             do_adjust_mass(&mut self.inner, mdot * dt, None, 0.99, 0.95)
@@ -417,7 +433,15 @@ impl PyStarModel {
     ) -> PyResult<Vec<EvolveStepTuple>> {
         let inner = &mut self.inner;
         if let Some(lim) = max_age {
-            inner.controls.max_age = lim;
+            inner
+                .override_controls_with(
+                    "spyres_py:evolve",
+                    "max_age argument",
+                    |c| {
+                        c.max_age = lim;
+                    },
+                )
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
         }
         let reps = py
             .detach(|| {

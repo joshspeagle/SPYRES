@@ -67,15 +67,19 @@ fn test_do_struct_burn_mix_op_split_burn_preserves_split_outputs_and_neu() {
     let sp = model.species;
     let kc = nz - 1;
 
-    model.controls.do_mix = false;
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = 1.0e7;
-    model.controls.op_split_burn_min_t_for_variable_t_solver = 1.2e7;
+    model.override_controls_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.do_mix = false;
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = 1.0e7;
+        __cfg.op_split_burn_min_t_for_variable_t_solver = 1.2e7;
+    }).unwrap();
     assert!(spyres_math::exp(model.ln_t_start[kc]) >= 1.2e7);
 
     let xa_pre_step = model.xa.clone();
     let mut clone_before_step = model.clone();
-    clone_before_step.controls.op_split_burn = true;
+    clone_before_step.override_controls_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+    }).unwrap();
     let dt = 10.0 * SECYER;
     let rep = do_struct_burn_mix(&mut model, dt, true, true, &[])
         .expect("op_split_burn do_struct_burn_mix");
@@ -170,10 +174,12 @@ fn test_op_split_burn_zones_xa_start_infall_fold_and_do1_net_categories() {
     do_eos(&mut model).expect("do_eos");
 
     // 1. All-positive v_start must NOT trip skip_burn via a 0.0 fold floor.
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = 1.0e8;
-    model.controls.op_split_burn_eps_nuc_infall_limit = -100.0;
-    model.controls.eps_nuc_factor = 2.5;
+    model.override_controls_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = 1.0e8;
+        __cfg.op_split_burn_eps_nuc_infall_limit = -100.0;
+        __cfg.eps_nuc_factor = 2.5;
+    }).unwrap();
 
     let xa_start_before = {
         model.save_start_values().expect("save_start_values");
@@ -221,10 +227,12 @@ fn test_do_net_zero_factors_clears_split_and_burn_avg_epsnuc_and_warnings() {
     let sp = model.species;
 
     model.aux.doing_struct_burn_mix = true;
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = 1.0e7;
-    model.controls.eps_nuc_factor = 0.0;
-    model.controls.dxdt_nuc_factor = 0.0;
+    model.override_controls_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = 1.0e7;
+        __cfg.eps_nuc_factor = 0.0;
+        __cfg.dxdt_nuc_factor = 0.0;
+    }).unwrap();
 
     model.eps_nuc.fill(42.0);
     model.d_epsnuc_dlnd.fill(1.0);
@@ -261,12 +269,16 @@ fn test_do_net_zero_factors_clears_split_and_burn_avg_epsnuc_and_warnings() {
     // turned it off for the solver iterations
     // (star/private/struct_burn_mix.f90:789-796); doing_struct_burn_mix alone
     // does not suppress it.
-    model.controls.output.warn_rates_for_high_temp = true;
+    model.override_controls_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.output.warn_rates_for_high_temp = true;
+    }).unwrap();
     model.aux.doing_solver_iterations = true;
     assert!(!rates_warning_active(&model));
     model.aux.doing_solver_iterations = false;
     assert!(rates_warning_active(&model));
-    model.controls.output.warn_rates_for_high_temp = false;
+    model.override_controls_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.output.warn_rates_for_high_temp = false;
+    }).unwrap();
     assert!(!rates_warning_active(&model));
     model.aux.doing_struct_burn_mix = false;
 }
@@ -374,9 +386,11 @@ fn test_set_basic_vars_preserves_xa_and_micro_cache_tracks_change_net_and_logt()
     // 2. MicrophysicsCache must invalidate on job.change_net/new_net_name and
     //    controls.output.max_safe_logt_for_rates.
     model.xa.copy_within(0..sp, sp);
-    model.job.num_special_rate_factors = 1;
-    model.job.reaction_for_special_factor = vec![String::from("rpp_to_he3")];
-    model.job.special_rate_factor = vec![0.0];
+    model.override_job_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.num_special_rate_factors = 1;
+        __cfg.reaction_for_special_factor = vec![String::from("rpp_to_he3")];
+        __cfg.special_rate_factor = vec![0.0];
+    }).unwrap();
     set_hydro_vars(&mut model, false, false).expect("populate cache");
     let misses_1 = model.micro_cache_misses;
     let eps_suppressed = model.eps_nuc[model.nz - 1];
@@ -387,8 +401,10 @@ fn test_set_basic_vars_preserves_xa_and_micro_cache_tracks_change_net_and_logt()
     assert!(model.micro_cache_hits >= 1);
 
     // Pending change_net disables special_rate_factor in build_rate_factors.
-    model.job.change_net = true;
-    model.job.new_net_name = String::from("approx21.net");
+    model.override_job_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.change_net = true;
+        __cfg.new_net_name = String::from("approx21.net");
+    }).unwrap();
     set_hydro_vars(&mut model, false, false)
         .expect("cache invalidates on change_net");
     assert_eq!(model.micro_cache_misses, misses_1 + 1);
@@ -396,7 +412,9 @@ fn test_set_basic_vars_preserves_xa_and_micro_cache_tracks_change_net_and_logt()
 
     // Updating max_safe_logt_for_rates invalidates cached NetGeneralInfo.
     let misses_2 = model.micro_cache_misses;
-    model.controls.output.max_safe_logt_for_rates = 9.5;
+    model.override_controls_with("test:micro_sbm_161", "test setup", |__cfg| {
+        __cfg.output.max_safe_logt_for_rates = 9.5;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false)
         .expect("cache invalidates on max_safe_logt_for_rates");
     assert_eq!(model.micro_cache_misses, misses_2 + 1);

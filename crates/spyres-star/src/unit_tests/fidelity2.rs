@@ -67,8 +67,10 @@ fn regression_snapshot_brunt_b_brassard_eos_finite_difference() {
     set_basic_vars(&mut model).expect("set_basic_vars HSE");
     crate::micro::micro::do_eos(&mut model).expect("do_eos HSE");
 
-    model.controls.calculate_brunt_n2 = true;
-    model.controls.use_ledoux_criterion = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = true;
+        ctl_mut.use_ledoux_criterion = true;
+    }).unwrap();
 
     let expected_brunt_b_mhm = |m: &crate::StarModel, k: usize| {
         let eos_ctx = crate::micro::micro::EosZoneContext::new(&m.chem_id)
@@ -214,9 +216,11 @@ fn test_eval_face_mlt_semiconvection_thermohaline_and_tdc_dispatch() {
         let boost = (grada_k * 1.25) / gradr_k.max(1.0e-6);
         model.lum[k_rad] *= boost;
     }
-    model.controls.use_ledoux_criterion = true;
-    model.controls.alpha_semiconvection = 0.1;
-    model.controls.semiconvection_option = SemiconvectionOption::Langer85;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_ledoux_criterion = true;
+        ctl_mut.alpha_semiconvection = 0.1;
+        ctl_mut.semiconvection_option = SemiconvectionOption::Langer85;
+    }).unwrap();
     model.aux.mixing.gradl_composition_term[k_rad] = 0.50;
     set_mlt_vars(&mut model).expect("set_mlt_vars with semiconvection");
     assert_eq!(
@@ -240,9 +244,11 @@ fn test_eval_face_mlt_semiconvection_thermohaline_and_tdc_dispatch() {
 
     // 2. Thermohaline mixing: grad_r < grad_ad and B < 0
     model.lum[k_rad] *= 0.2;
-    model.controls.alpha_semiconvection = 0.0;
-    model.controls.thermohaline_coeff = 2.0;
-    model.controls.thermohaline_option = ThermohalineOption::Kippenhahn;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.alpha_semiconvection = 0.0;
+        ctl_mut.thermohaline_coeff = 2.0;
+        ctl_mut.thermohaline_option = ThermohalineOption::Kippenhahn;
+    }).unwrap();
     model.aux.mixing.gradl_composition_term[k_rad] = -0.05;
     set_mlt_vars(&mut model).expect("set_mlt_vars with thermohaline");
     assert_eq!(
@@ -269,7 +275,9 @@ fn test_eval_face_mlt_semiconvection_thermohaline_and_tdc_dispatch() {
             model.aux.mixing.mlt_mixing_type[k] == MixingType::ConvectiveMixing
         })
         .expect("convective face in 1 Msun ZAMS");
-    model.controls.mlt_option = MltOption::Tdc;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mlt_option = MltOption::Tdc;
+    }).unwrap();
     model.dt = 1.0e4;
     model.aux.have_mlt_vc = true;
     model.aux.mlt_vc_old[k_conv] = model.mlt_vc[k_conv].max(1.0e3);
@@ -286,7 +294,9 @@ fn test_eval_face_mlt_and_brunt_n2_rotational_fp_ft_coupling() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    model.controls.calculate_brunt_n2 = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = true;
+    }).unwrap();
     set_hydro_vars(&mut model, true, true)
         .expect("set_hydro_vars non-rotating");
 
@@ -295,8 +305,10 @@ fn test_eval_face_mlt_and_brunt_n2_rotational_fp_ft_coupling() {
     let gradr_nonrot = model.gradr[k];
     let n2_nonrot = model.brunt_n2[k];
 
-    model.controls.rotation_flag = true;
-    model.controls.use_gravity_rotation_correction = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+        ctl_mut.use_gravity_rotation_correction = true;
+    }).unwrap();
     model.omega.fill(5.0e-5);
     use_xh_to_update_i_rot_and_j_rot(&mut model);
     set_rotation_info(&mut model, false);
@@ -346,7 +358,9 @@ fn test_do_kap_multi_isotope_cno_and_nugis_lamers_and_omega_mix() {
     set_basic_vars(&mut model).expect("set_basic_vars");
     crate::micro::micro::do_eos(&mut model).expect("do_eos");
 
-    model.kap_config.use_type2_opacities = true;
+    model.override_kap_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_type2_opacities = true;
+    }).unwrap();
     let j_c12 = model
         .iso_names
         .iter()
@@ -387,7 +401,9 @@ fn test_do_kap_multi_isotope_cno_and_nugis_lamers_and_omega_mix() {
     assert!((w_nl - w_dutch).abs() <= 1.0e-12 * w_nl);
 
     // `do_solve_omega_mix` total angular momentum conservation with Roche-distorted `i_rot`
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     for k in 0..model.nz {
         model.omega[k] = 1.0e-4 * (1.0 + 0.5 * (k as f64) / (model.nz as f64));
     }
@@ -478,25 +494,33 @@ fn test_eval_surf_bc_t_tau_opacity_fixed_iterated_varying_and_inlist() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    model.controls.atm_option = AtmOption::TTau;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_option = AtmOption::TTau;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 
     // Fixed mode: respects `pextra_factor` and exposes explicit opacity partials.
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
-    model.controls.pextra_factor = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+        ctl_mut.pextra_factor = 1.0;
+    }).unwrap();
     eval_surf_bc(&mut model).expect("eval_surf_bc fixed pextra=1");
     let lnp_fixed_p1 = model.ln_peos_surf_ad.val;
     let lnt_fixed = model.ln_t_surf_ad.val;
     assert!(model.ln_peos_surf_ad.d1[I_LND_00].abs() > 0.0);
     assert!(model.ln_peos_surf_ad.d1[I_LNT_00].abs() > 0.0);
 
-    model.controls.pextra_factor = 200.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pextra_factor = 200.0;
+    }).unwrap();
     eval_surf_bc(&mut model).expect("eval_surf_bc fixed pextra=200");
     assert!(
         model.ln_peos_surf_ad.val > lnp_fixed_p1,
         "larger pextra_factor must increase fixed T(tau) surface pressure"
     );
-    model.controls.pextra_factor = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pextra_factor = 1.0;
+    }).unwrap();
 
     // Perturb `opacity[0]` so Fixed and Iterated diverge sharply.
     let kap_orig = model.opacity[0];
@@ -506,7 +530,9 @@ fn test_eval_surf_bc_t_tau_opacity_fixed_iterated_varying_and_inlist() {
 
     // Iterated mode: solves kap self-consistently, zeroing direct (lnd, lnT)
     // cell-0 opacity partials, and matches `ln_r`/`L` central finite differences.
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+    }).unwrap();
     model.aux.opacity_start_surf = kap_orig;
     model.aux.doing_struct_burn_mix = true;
     model.aux.solver_iter = 1;
@@ -549,7 +575,9 @@ fn test_eval_surf_bc_t_tau_opacity_fixed_iterated_varying_and_inlist() {
     model.aux.doing_struct_burn_mix = false;
     model.aux.solver_iter = 0;
     model.opacity[0] = kap_orig;
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+    }).unwrap();
     eval_surf_bc(&mut model).expect("eval_surf_bc varying");
     let lnp_var_ad = model.ln_peos_surf_ad;
     let lnt_var_ad = model.ln_t_surf_ad;
@@ -609,7 +637,9 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
     //    uses `alfa * v[k] + (1 - alfa) * v[k-1]` (`face_value_alfa_beta`) when
     //    `!u_flag` and leaves `p_face_ad` untouched when `u_flag`.
     model.aux.p_face_ad.iter_mut().for_each(|v| v.val = -1.0);
-    model.controls.u_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = false;
+    }).unwrap();
     crate::micro::micro::set_micro_face_values(&mut model);
     assert_eq!(
         model.aux.p_face_ad[0].val.to_bits(),
@@ -630,10 +660,14 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
     );
 
     model.aux.p_face_ad[1].val = -9.0;
-    model.controls.u_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = true;
+    }).unwrap();
     crate::micro::micro::set_micro_face_values(&mut model);
     assert_eq!(model.aux.p_face_ad[1].val, -9.0);
-    model.controls.u_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = false;
+    }).unwrap();
 
     // 2. `#627` (`star/private/hydro_vars.f90:527`): `do_get_tau` runs even
     //    when `skip_micro_vars` is true (`SetHydroVarsSkips::micro = true`).
@@ -720,7 +754,9 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
     assert_eq!(m_bad_tau.tau[0].to_bits(), tau0_orig.to_bits());
 
     let mut m_bad_tau_report = model.clone();
-    m_bad_tau_report.controls.output.report_ierr = true;
+    m_bad_tau_report.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.report_ierr = true;
+    }).unwrap();
     m_bad_tau_report.opacity[k_bad] = f64::NAN;
     let tau_fatal = crate::micro::micro::do_get_tau(&mut m_bad_tau_report)
         .expect_err("report_ierr=true must abort fatally on non-finite dtau");
@@ -739,7 +775,9 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
         .expect_err("get_dtau1 fails on NaN surface opacity");
     assert!(dtau1_err.is_retriable());
 
-    m_bad_surf.controls.output.report_ierr = true;
+    m_bad_surf.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.report_ierr = true;
+    }).unwrap();
     let dtau1_fatal = crate::micro::micro::get_tau(&mut m_bad_surf).expect_err(
         "get_tau aborts fatally on bad dtau1 when report_ierr=true",
     );
@@ -775,11 +813,13 @@ fn regression_snapshot_888_eval_superad_reduction_uses_powf_half() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    model.controls.mix_wind.superad_reduction_gamma_limit = 1.0e-3;
-    model.controls.mix_wind.superad_reduction_gamma_limit_scale = 1.0;
-    model.controls.mix_wind.superad_reduction_gamma_inv_scale = 0.0;
-    model.controls.mix_wind.superad_reduction_limit = -1.0;
-    model.controls.mix_wind.superad_reduction_diff_grads_limit = 1.0e-3;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.superad_reduction_gamma_limit = 1.0e-3;
+        ctl_mut.mix_wind.superad_reduction_gamma_limit_scale = 1.0;
+        ctl_mut.mix_wind.superad_reduction_gamma_inv_scale = 0.0;
+        ctl_mut.mix_wind.superad_reduction_limit = -1.0;
+        ctl_mut.mix_wind.superad_reduction_diff_grads_limit = 1.0e-3;
+    }).unwrap();
 
     let mut t_f = StarAdOrder1::constant(1.0e6);
     t_f.d1[I_LNT_00] = 1.0e6;
@@ -865,7 +905,9 @@ fn test_634_rsp2_set_hydro_vars_runs_set_mixing_info_before_set_rsp2_vars() {
     model.xh_start = vec![0.0; nz * model.layout.nvar_hydro];
     model.pack_xh();
     model.xh_start.copy_from_slice(&model.xh);
-    model.controls.rsp2_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2_flag = true;
+    }).unwrap();
     // Zero turbulent velocity (`w = 0.0`) so `conv_vel` and `d_mix` are zero:
     // `set_mixing_info` still classifies `mixing_type` from `Lc`/`Lt`
     // (`mix_info.f90:131-147`), and `set_RSP2_vars` (`hydro_rsp2.f90:53-111`)

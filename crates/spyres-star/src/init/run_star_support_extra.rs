@@ -312,11 +312,11 @@ pub fn create_merger_model(
     let mut aux = load_saved_mod(
         case_dir,
         saved_model_2,
-        model.controls.clone(),
-        model.job.clone(),
+        model.controls.get().clone(),
+        model.job.get().clone(),
     )?;
-    aux.eos_config = model.eos_config;
-    aux.kap_config = model.kap_config.clone();
+    aux.replace_eos_config_pre_freeze(*model.eos_config.get());
+    aux.replace_kap_config_pre_freeze(model.kap_config.get().clone());
     finish_load_model(&mut aux, extras)?;
 
     let steps = model.job.num_steps_to_relax_composition;
@@ -431,30 +431,34 @@ pub fn multiply_tolerances_with_f64(
     ] {
         println!(" {line}");
     }
-    let c = &mut model.controls;
-    println!("    old mesh_delta_coeff = {}", ld_real(c.mesh_delta_coeff));
-    c.mesh_delta_coeff *= factor;
-    println!("    new mesh_delta_coeff = {}", ld_real(c.mesh_delta_coeff));
+    let old_mesh = model.controls.mesh_delta_coeff;
+    let new_mesh = old_mesh * factor;
+    println!("    old mesh_delta_coeff = {}", ld_real(old_mesh));
+    println!("    new mesh_delta_coeff = {}", ld_real(new_mesh));
     println!(" ");
-    println!(
-        "    old time_delta_coeff = {}",
-        ld_real(c.ts_stop.time_delta_coeff)
-    );
-    c.ts_stop.time_delta_coeff *= factor;
-    println!(
-        "    new time_delta_coeff = {}",
-        ld_real(c.ts_stop.time_delta_coeff)
-    );
+    let old_time = model.controls.ts_stop.time_delta_coeff;
+    let new_time = old_time * factor;
+    println!("    old time_delta_coeff = {}", ld_real(old_time));
+    println!("    new time_delta_coeff = {}", ld_real(new_time));
     println!(" ");
     // `max_model_number` is a default integer, `-1` (no limit) stored as
     // `None`; the real quotient is truncated toward zero on assignment, and
     // a result `>= 0` is a limit (`star/private/do_one_utils.f90:798`).
-    let old = c.max_model_number.map_or(-1_i64, |m| m as i64);
+    let old = model.controls.max_model_number.map_or(-1_i64, |m| m as i64);
     println!("{}", ld_int("   old max_model_number = ", old));
     let scaled = (old as f64 / factor / factor) as i64;
-    c.max_model_number = usize::try_from(scaled).ok();
+    let next_max_model = usize::try_from(scaled).ok();
     println!("{}", ld_int("   new max_model_number = ", scaled));
     println!(" ");
+    model.with_internal_controls_diff(
+        "run_star_support:multiply_tolerances:l3660",
+        "star/job/run_star_support.f90:3635-3677",
+        |c| {
+            c.mesh_delta_coeff = new_mesh;
+            c.ts_stop.time_delta_coeff = new_time;
+            c.max_model_number = next_max_model;
+        },
+    );
     Ok(())
 }
 
@@ -688,10 +692,12 @@ mod tests {
         // the entropy merge without throwing `"non-positive total_mass"`.
         let mut zero_a = model.clone();
         zero_a.mstar = 0.0;
-        zero_a.controls.rotation_flag = true;
-        zero_a.controls.w_div_wc_flag = true;
-        zero_a.controls.d_omega_flag = true;
-        zero_a.controls.am_nu_rot_flag = true;
+        zero_a.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rotation_flag = true;
+            ctl_mut.w_div_wc_flag = true;
+            ctl_mut.d_omega_flag = true;
+            ctl_mut.am_nu_rot_flag = true;
+        }).unwrap();
         zero_a.omega = vec![1.0e-4; zero_a.nz];
         zero_a.j_rot = vec![1.0e15; zero_a.nz];
         zero_a.aux.rotmix.d_omega = vec![1.0e8; zero_a.nz];

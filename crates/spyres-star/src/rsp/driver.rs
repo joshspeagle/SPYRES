@@ -177,18 +177,20 @@ pub(crate) fn init_rsp_model_from_bundle(
             let mut prev = existing_model.take().expect("checked Some");
             let prev_tau = prev.controls.tau_factor;
             let prev_net = prev.job.net_name.clone();
-            prev.job = job.clone();
-            prev.job.net_name = prev_net;
-            prev.controls = controls.clone();
-            prev.controls.rsp_flag = true;
-            prev.controls.v_flag = true;
+            let mut next_job = job.clone();
+            next_job.net_name = prev_net;
+            prev.replace_job_pre_freeze(next_job);
+            let mut next_controls = controls.clone();
+            next_controls.rsp_flag = true;
+            next_controls.v_flag = true;
             prev.doing_first_model_after_restart = false;
             prev.aux.loaded_from_saved_photo = false;
             if !job.set_tau_factor && !job.set_initial_tau_factor {
-                prev.controls.tau_factor = prev_tau;
+                next_controls.tau_factor = prev_tau;
             }
-            prev.eos_config = bundle.eos_config;
-            prev.kap_config = bundle.kap_config.clone();
+            prev.replace_controls_pre_freeze(next_controls);
+            prev.replace_eos_config_pre_freeze(bundle.eos_config);
+            prev.replace_kap_config_pre_freeze(bundle.kap_config.clone());
             // Preserve `&controls` namelist state from `star_setup` before
             // `do_star_job_controls_after` and `extras_startup`
             // (`star/job/run_star_support.f90:382-383, 446-447, 459-460`,
@@ -275,9 +277,13 @@ pub(crate) fn init_rsp_model_from_bundle(
             // load (`star/job/run_star_support.f90:1546`).
             m.tau_base =
                 crate::hydro::brunt_surf::get_atm_tau_base(&m.controls)?;
-            m.controls.v_flag = true;
-            m.eos_config = bundle.eos_config;
-            m.kap_config = bundle.kap_config.clone();
+            m.with_internal_controls_diff(
+                "rsp:v_flag",
+                "star/private/rsp.f90",
+                |c| c.v_flag = true,
+            );
+            m.replace_eos_config_pre_freeze(bundle.eos_config);
+            m.replace_kap_config_pre_freeze(bundle.kap_config.clone());
             crate::inlist::runner::install_star_aux_hooks(&*extras, &mut m);
             // `star/private/init.f90:1042-1044`.
             crate::init::job_init::zero_extra_heat(&mut m);
@@ -323,8 +329,15 @@ fn set_rsp_xyz_from_surface(model: &mut StarModel) -> Result<(), StarError> {
     }
     let x = f_min_mesa(f_max_mesa(x, 0.0), 1.0);
     let y = f_min_mesa(f_max_mesa(y, 0.0), 1.0);
-    model.controls.rsp_x = x;
-    model.controls.rsp_z = f_min_mesa(f_max_mesa(1.0 - (x + y), 0.0), 1.0);
+    let rsp_z = f_min_mesa(f_max_mesa(1.0 - (x + y), 0.0), 1.0);
+    model.with_internal_controls_diff(
+        "rsp:rsp_x_z",
+        "star/private/rsp.f90",
+        |c| {
+            c.rsp_x = x;
+            c.rsp_z = rsp_z;
+        },
+    );
     Ok(())
 }
 
@@ -408,7 +421,12 @@ pub(crate) fn rsp_finish_load_model(
         // (`restart_rsp_eos_and_kap`), and `rsp_photo_in` stopped map
         // writing (`star/private/rsp_def.f90:433-436`).
         model.aux.rsp.nstart = 2;
-        model.controls.tau_factor = model.aux.rsp.rsp_tau_factor;
+        let next_tau = model.aux.rsp.rsp_tau_factor;
+    model.with_internal_controls_diff(
+        "rsp:tau_factor",
+        "star/private/rsp.f90:247-315",
+        |c| c.tau_factor = next_tau,
+    );
         model.aux.rsp.writing_map = false;
         // The `photo_*` arrays `rsp_photo_in` read (a MESA photo), or, for
         // an in-process snapshot, the state it was taken from.
@@ -542,7 +560,12 @@ pub(crate) fn rsp_finish_load_model(
     let _rad = calculate_energies(model, &dc, &wk);
     model.aux.rsp.e0 = model.aux.rsp.ede_start;
     calculate_work_integrals(model, &dc, None)?;
-    model.controls.tau_factor = model.aux.rsp.rsp_tau_factor;
+    let next_tau = model.aux.rsp.rsp_tau_factor;
+    model.with_internal_controls_diff(
+        "rsp:tau_factor",
+        "star/private/rsp.f90:247-315",
+        |c| c.tau_factor = next_tau,
+    );
 
     finish_load_model_rsp_set_vars(model)?;
 
@@ -566,8 +589,13 @@ pub(crate) fn rsp_finish_load_model(
         && model.controls.rsp.set_psurf_to_multiple_of_initial_p1 > 0.0
     {
         let peos1 = model.pgas[0] + model.prad[0];
-        model.controls.rsp.psurf =
+        let next_psurf =
             peos1 * model.controls.rsp.set_psurf_to_multiple_of_initial_p1;
+        model.with_internal_controls_diff(
+            "rsp:psurf",
+            "star/private/rsp.f90",
+            |c| c.rsp.psurf = next_psurf,
+        );
     }
 
     finish_load_model_rsp_tail(model, None)
@@ -671,7 +699,11 @@ pub fn rsp_one_step_with_extras(
                 model.cell_xa_mut(k).copy_from_slice(&chem.xa);
             }
             model.gradt[0] = model.gradt[1];
-            model.controls.calculate_brunt_n2 = true;
+            model.with_internal_controls_diff(
+                "rsp:calculate_brunt_n2",
+                "star/private/rsp.f90",
+                |c| c.calculate_brunt_n2 = true,
+            );
             crate::hydro::brunt_surf::do_brunt_n2(model)?;
             if !extras.other_rsp_linear_analysis(model, &chem, log_dir)? {
                 return Err(StarError::InvalidInput(String::from(
@@ -697,7 +729,12 @@ pub fn rsp_one_step_with_extras(
     }
 
     // `s% do_history_file = s% RSP_have_set_velocities` (`star/private/rsp.f90:483`).
-    model.controls.output.do_history_file = model.aux.rsp.have_set_velocities;
+    let have_vel = model.aux.rsp.have_set_velocities;
+    model.with_internal_controls_diff(
+        "rsp:do_history_file:l483",
+        "star/private/rsp.f90:483",
+        |c| c.output.do_history_file = have_vel,
+    );
     if model.controls.rsp.max_dt > 0.0 && model.dt > model.controls.rsp.max_dt {
         model.dt = model.controls.rsp.max_dt;
     }
@@ -1198,7 +1235,11 @@ pub fn rsp_after_step_map(
             let (col_names, col_specs) =
                 parse_rsp_map_columns(&text, cols_filename, &extra_names)?;
             if model.controls.rsp.map_filename.trim().is_empty() {
-                model.controls.rsp.map_filename = String::from("map.data");
+                model.with_internal_controls_diff(
+                    "rsp:map_filename",
+                    "star/private/rsp.f90",
+                    |c| c.rsp.map_filename = String::from("map.data"),
+                );
             }
             // `s% star_history_name = s% RSP_map_history_filename`
             // (`star/private/rsp.f90:535`), with no check on its value.
@@ -1227,8 +1268,14 @@ pub fn rsp_after_step_map(
             model.aux.rsp.map_col_names = col_names;
             model.aux.rsp.writing_map = true;
             model.aux.rsp.done_writing_map = false;
-            model.controls.output.need_to_set_history_names_etc = true;
-            model.controls.output.star_history_name = hist_name;
+            model.with_internal_controls_diff(
+                "rsp:map_history_name:l535",
+                "star/private/rsp.f90:535",
+                |c| {
+                    c.output.need_to_set_history_names_etc = true;
+                    c.output.star_history_name = hist_name;
+                },
+            );
             model.aux.rsp.fase0 = model.aux.rsp.time_sec;
             col_specs
         };

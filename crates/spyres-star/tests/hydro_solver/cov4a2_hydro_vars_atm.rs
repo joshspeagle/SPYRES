@@ -288,7 +288,9 @@ fn set_mlt_vars_undersized_sticky_resizes_buffers_cleanly() {
 #[test]
 fn set_mlt_vars_sticky_solver_iter_marks_radiative_faces_sticky() {
     let mut m = cached_compact_8().clone();
-    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    }).unwrap();
     m.aux.fixed_gradr_sticky.fill(false);
     m.aux.solver_iter = 4;
     set_mlt_vars(&mut m).expect("sticky mode in later solver iters succeeds");
@@ -357,7 +359,9 @@ fn do1_mlt_2_above_max_logt_disables_mixing() {
     let mut m = cached_compact_8().clone();
     let k = convective_face_index(&m);
     let logt_k = m.ln_t_start[k] / LN10;
-    m.controls.mix_wind.max_logt_for_mlt = logt_k - 0.1;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.max_logt_for_mlt = logt_k - 0.1;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None).expect("above max_logt succeeds");
     assert_eq!(m.aux.mixing.mlt_mixing_type[k], MixingType::NoMixing);
     assert_eq!(m.mlt_d[k].to_bits(), 0.0_f64.to_bits());
@@ -368,7 +372,9 @@ fn do1_mlt_2_above_max_logt_disables_mixing() {
 fn do1_mlt_2_no_mlt_below_shock_u_flag_suppresses_convection() {
     let mut m = cached_compact_8_u_flag().clone();
     let k = convective_face_index(&m).max(2);
-    m.controls.mix_wind.no_mlt_below_shock = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.no_mlt_below_shock = true;
+    }).unwrap();
     m.u[0] = 0.2 * m.csound[0];
     m.u[1] = 1.5 * m.csound[0];
     do1_mlt_2(&mut m, k, None, None)
@@ -380,7 +386,9 @@ fn do1_mlt_2_no_mlt_below_shock_u_flag_suppresses_convection() {
 #[test]
 fn do1_mlt_2_no_mlt_below_shock_wrong_u_len_returns_invalid_input() {
     let mut m = cached_compact_8_u_flag().clone();
-    m.controls.mix_wind.no_mlt_below_shock = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.no_mlt_below_shock = true;
+    }).unwrap();
     m.u.pop();
     let err = do1_mlt_2(&mut m, 2, None, None)
         .expect_err("wrong u length triggers vel_sized error");
@@ -391,7 +399,9 @@ fn do1_mlt_2_no_mlt_below_shock_wrong_u_len_returns_invalid_input() {
 fn do1_mlt_2_high_v_div_cs_suppresses_convection() {
     let mut m = cached_compact_8_v_flag().clone();
     let k = convective_face_index(&m);
-    m.controls.mix_wind.max_v_div_cs_for_convection = 0.5;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.max_v_div_cs_for_convection = 0.5;
+    }).unwrap();
     m.v_start[k] = m.aux.csound_start[k];
     do1_mlt_2(&mut m, k, None, None).expect("high v/cs suppresses convection");
     assert_eq!(m.aux.mixing.mlt_mixing_type[k], MixingType::NoMixing);
@@ -402,7 +412,10 @@ fn do1_mlt_2_high_v_div_cs_suppresses_convection() {
 fn do1_mlt_2_high_q_with_v_flag_suppresses_convection() {
     let mut m = cached_compact_8_v_flag().clone();
     let k = convective_face_index(&m);
-    m.controls.mix_wind.max_q_for_convection_with_hydro_on = 0.5 * m.q[k];
+    let max_q = 0.5 * m.q[k];
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.max_q_for_convection_with_hydro_on = max_q;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None)
         .expect("q above limit suppresses convection");
     assert_eq!(m.aux.mixing.mlt_mixing_type[k], MixingType::NoMixing);
@@ -412,7 +425,9 @@ fn do1_mlt_2_high_q_with_v_flag_suppresses_convection() {
 fn do1_mlt_2_high_u_gradient_suppresses_interior_convection() {
     let mut m = cached_compact_8_u_flag().clone();
     let k = convective_face_index(&m);
-    m.controls.mix_wind.max_abs_du_div_cs_for_convection = 0.1;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.max_abs_du_div_cs_for_convection = 0.1;
+    }).unwrap();
     m.u_start[k] = 0.5 * m.aux.csound_start[k];
     m.u_start[k - 1] = 0.0;
     do1_mlt_2(&mut m, k, None, None)
@@ -423,7 +438,9 @@ fn do1_mlt_2_high_u_gradient_suppresses_interior_convection() {
 #[test]
 fn do1_mlt_2_surface_face_with_du_cap_suppresses_mixing() {
     let mut m = cached_compact_8_u_flag().clone();
-    m.controls.mix_wind.max_abs_du_div_cs_for_convection = 10.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.max_abs_du_div_cs_for_convection = 10.0;
+    }).unwrap();
     do1_mlt_2(&mut m, 0, None, None)
         .expect("surface k=0 with abs_du_div_cs=1e99 suppresses mixing");
     assert_eq!(m.aux.mixing.mlt_mixing_type[0], MixingType::NoMixing);
@@ -432,7 +449,9 @@ fn do1_mlt_2_surface_face_with_du_cap_suppresses_mixing() {
 #[test]
 fn do1_mlt_2_wrong_u_start_len_returns_invalid_input() {
     let mut m = cached_compact_8_u_flag().clone();
-    m.controls.mix_wind.max_v_for_convection = 1.0e99;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.max_v_for_convection = 1.0e99;
+    }).unwrap();
     m.u_start.clear();
     let err = do1_mlt_2(&mut m, 1, None, None)
         .expect_err("wrong u_start len must fail");
@@ -443,11 +462,15 @@ fn do1_mlt_2_wrong_u_start_len_returns_invalid_input() {
 fn do1_mlt_2_sticky_threshold_without_flag_or_zero_alloc_errors() {
     let mut m = cached_compact_8().clone();
     let k = convective_face_index(&m);
-    m.controls
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg
         .mix_wind
         .min_logt_for_make_gradr_sticky_in_solver_iters = -10.0;
-    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = false;
-    m.controls.mix_wind.zero_when_allocate = false;
+    }).unwrap();
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.make_gradr_sticky_in_solver_iters = false;
+        __cfg.mix_wind.zero_when_allocate = false;
+    }).unwrap();
     let err = do1_mlt_2(&mut m, k, None, None)
         .expect_err("unset sticky threshold without zero_when_allocate fails");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -457,7 +480,9 @@ fn do1_mlt_2_sticky_threshold_without_flag_or_zero_alloc_errors() {
 fn do1_mlt_2_sticky_frozen_face_forces_no_mixing() {
     let mut m = cached_compact_8().clone();
     let k = convective_face_index(&m);
-    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    }).unwrap();
     m.aux.fixed_gradr_sticky[k] = true;
     let sticky = do1_mlt_2(&mut m, k, None, None)
         .expect("frozen sticky face returns radiative state");
@@ -469,10 +494,14 @@ fn do1_mlt_2_sticky_frozen_face_forces_no_mixing() {
 #[test]
 fn do1_mlt_2_sticky_threshold_falls_back_to_ln_t_when_start_shorter() {
     let mut m = cached_compact_8().clone();
-    m.controls
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg
         .mix_wind
         .min_logt_for_make_gradr_sticky_in_solver_iters = 1.0;
-    m.controls.mix_wind.zero_when_allocate = true;
+    }).unwrap();
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.zero_when_allocate = true;
+    }).unwrap();
     m.ln_t_start.pop();
     let sticky = do1_mlt_2(&mut m, 1, None, None)
         .expect("ln_t fallback evaluates max logT when ln_t_start shorter");
@@ -483,18 +512,25 @@ fn do1_mlt_2_sticky_threshold_falls_back_to_ln_t_when_start_shorter() {
 fn do1_mlt_2_velocity_time_centering_p_theta_shifts_gradt() {
     let mut m = cached_compact_8().clone();
     let k = convective_face_index(&m);
-    m.controls.include_mlt_in_velocity_time_centering = true;
-    m.controls.using_velocity_time_centering = true;
-    m.controls.include_p_in_velocity_time_centering = true;
-    m.controls
-        .max_logt_for_include_p_and_l_in_velocity_time_centering = 10.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.include_mlt_in_velocity_time_centering = true;
+        __cfg.using_velocity_time_centering = true;
+        __cfg.include_p_in_velocity_time_centering = true;
+    }).unwrap();
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.max_logt_for_include_p_and_l_in_velocity_time_centering = 10.0;
+    }).unwrap();
     m.aux.peos_face_start[k] = 2.0 * m.peos[k];
 
     let mut m_full = m.clone();
-    m_full.controls.p_theta_for_velocity_time_centering = 1.0;
+    m_full.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.p_theta_for_velocity_time_centering = 1.0;
+    }).unwrap();
     do1_mlt_2(&mut m_full, k, None, None).expect("p_theta = 1");
 
-    m.controls.p_theta_for_velocity_time_centering = 0.5;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.p_theta_for_velocity_time_centering = 0.5;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None).expect("p_theta = 0.5");
 
     assert!((m.gradt[k] - m_full.gradt[k]).abs() > 1.0e-12);
@@ -508,12 +544,16 @@ fn do1_mlt_2_starspots_active_after_relax_alters_convective_gradt() {
     let k = convective_face_index(&m);
     m.doing_first_model_of_run = false;
     m.aux.doing_relax = false;
-    m.controls.do_starspots = true;
-    m.controls.xspot = 0.5;
-    m.controls.fspot = 0.3;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.do_starspots = true;
+        __cfg.xspot = 0.5;
+        __cfg.fspot = 0.3;
+    }).unwrap();
 
     let mut m_off = m.clone();
-    m_off.controls.do_starspots = false;
+    m_off.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.do_starspots = false;
+    }).unwrap();
     do1_mlt_2(&mut m_off, k, None, None).expect("no starspots");
     do1_mlt_2(&mut m, k, None, None).expect("active starspots");
     assert_ne!(m.gradt[k].to_bits(), m_off.gradt[k].to_bits());
@@ -526,12 +566,16 @@ fn do1_mlt_2_starspots_during_relax_matches_unspotted_gradt() {
     let k = convective_face_index(&m);
     m.doing_first_model_of_run = false;
     m.aux.doing_relax = true;
-    m.controls.do_starspots = true;
-    m.controls.xspot = 0.5;
-    m.controls.fspot = 0.3;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.do_starspots = true;
+        __cfg.xspot = 0.5;
+        __cfg.fspot = 0.3;
+    }).unwrap();
 
     let mut m_off = m.clone();
-    m_off.controls.do_starspots = false;
+    m_off.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.do_starspots = false;
+    }).unwrap();
     do1_mlt_2(&mut m_off, k, None, None).expect("no starspots");
     do1_mlt_2(&mut m, k, None, None).expect("starspots during relax");
     assert_eq!(m.gradt[k].to_bits(), m_off.gradt[k].to_bits());
@@ -543,8 +587,10 @@ fn star_mlt_results_max_conv_vel_cap_bounds_convective_speed() {
     let k = convective_face_index(&m);
     let mut inp = model_face_inputs(&m, k);
     inp.gradr = StarAdOrder1::constant(inp.grada.val + 10.0);
-    m.controls.output.max_conv_vel_div_csound_maxq = 1.0;
-    m.controls.max_conv_vel_div_csound = 1.0e-5;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.output.max_conv_vel_div_csound_maxq = 1.0;
+        __cfg.max_conv_vel_div_csound = 1.0e-5;
+    }).unwrap();
     let out = star_mlt_results(&mut m, k + 1, MltOption::Cox, &inp, 0.7)
         .expect("capped MLT succeeds");
     let cs_face = spyres_math::safe_sqrt(m.gamma1[k] * inp.p.val / inp.rho.val);
@@ -557,7 +603,9 @@ fn get_results_tdc_missing_mlt_vc_returns_microphysics_error() {
     let mut m = cached_compact_8().clone();
     let k = convective_face_index(&m);
     let inp = model_face_inputs(&m, k);
-    m.controls.mlt_option = MltOption::Tdc;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mlt_option = MltOption::Tdc;
+    }).unwrap();
     m.aux.have_mlt_vc = true;
     m.aux.okay_to_set_mlt_vc = false;
     m.dt = 1.0e4;
@@ -572,7 +620,9 @@ fn get_results_tdc_missing_mlt_vc_old_returns_microphysics_error() {
     let mut m = cached_compact_8().clone();
     let k = convective_face_index(&m);
     let inp = model_face_inputs(&m, k);
-    m.controls.mlt_option = MltOption::Tdc;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mlt_option = MltOption::Tdc;
+    }).unwrap();
     m.aux.have_mlt_vc = true;
     m.aux.okay_to_set_mlt_vc = true;
     m.dt = 1.0e4;
@@ -587,7 +637,9 @@ fn get_results_tdc_solver_iter_missing_lum_start_returns_error() {
     let mut m = cached_compact_8().clone();
     let k = convective_face_index(&m);
     let inp = model_face_inputs(&m, k);
-    m.controls.mlt_option = MltOption::Tdc;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mlt_option = MltOption::Tdc;
+    }).unwrap();
     m.aux.have_mlt_vc = true;
     m.aux.solver_iter = 1;
     m.dt = 1.0e4;
@@ -608,10 +660,12 @@ fn get_results_tdc_superad_reduction_resizes_tdc_eq_buffers() {
     inp.opacity = StarAdOrder1::constant(1.0);
     inp.scale_height = StarAdOrder1::constant(1.0e9);
     inp.gradr = StarAdOrder1::constant(inp.grada.val + 10.0);
-    m.controls.mlt_option = MltOption::Tdc;
-    m.controls.tdc_alpha_m = 0.25;
-    m.controls.mix_wind.use_superad_reduction = true;
-    m.controls.mix_wind.superad_reduction_gamma_limit = 0.1;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mlt_option = MltOption::Tdc;
+        __cfg.tdc_alpha_m = 0.25;
+        __cfg.mix_wind.use_superad_reduction = true;
+        __cfg.mix_wind.superad_reduction_gamma_limit = 0.1;
+    }).unwrap();
     m.aux.have_mlt_vc = true;
     m.aux.solver_iter = 1;
     m.dt = 1.0e12;
@@ -639,8 +693,10 @@ fn get_results_mlt_superad_reduction_lowers_gradt() {
     let base = get_results(&mut m, k + 1, MltOption::Cox, &inp)
         .expect("baseline MLT succeeds");
 
-    m.controls.mix_wind.use_superad_reduction = true;
-    m.controls.mix_wind.superad_reduction_gamma_limit = 0.1;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mix_wind.use_superad_reduction = true;
+        __cfg.mix_wind.superad_reduction_gamma_limit = 0.1;
+    }).unwrap();
     let reduced = get_results(&mut m, k + 1, MltOption::Cox, &inp)
         .expect("superad reduced MLT succeeds");
     assert!(m.aux.mixing.superad_reduction_factor[k] > 1.0);
@@ -652,9 +708,10 @@ fn get_results_thermohaline_without_h1_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
     let k = 1_usize;
     let mut inp = model_face_inputs(&m, k);
-    m.controls.thermohaline_option =
-        ThermohalineOption::TraxlerGaraudStellmach11;
-    m.controls.thermohaline_coeff = 1.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.thermohaline_option = ThermohalineOption::TraxlerGaraudStellmach11;
+        __cfg.thermohaline_coeff = 1.0;
+    }).unwrap();
     m.net_iso.clear();
     inp.gradr = StarAdOrder1::constant(inp.grada.val - 0.1);
     inp.gradl_composition_term = -0.05;
@@ -669,9 +726,11 @@ fn get_results_thermohaline_without_h1_returns_invalid_input() {
 #[test]
 fn get_results_semiconvection_zone_computes_positive_diffusivity() {
     let mut m = cached_compact_8().clone();
-    m.controls.mlt_option = MltOption::Cox;
-    m.controls.use_ledoux_criterion = true;
-    m.controls.mix_wind.remove_small_d_limit = 0.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.mlt_option = MltOption::Cox;
+        __cfg.use_ledoux_criterion = true;
+        __cfg.mix_wind.remove_small_d_limit = 0.0;
+    }).unwrap();
     let mut inp = model_face_inputs(&m, 1);
     inp.gradr = StarAdOrder1::constant(inp.grada.val + 0.02);
     inp.gradl_composition_term = 0.1;
@@ -687,7 +746,9 @@ fn get_results_semiconvection_zone_computes_positive_diffusivity() {
 #[test]
 fn star_mlt_grad_t_other_mlt_without_hook_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.use_other_mlt_results = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_mlt_results = true;
+    }).unwrap();
     m.aux.other_mlt_results = None;
     let inp = model_face_inputs(&m, 1);
     let vals = [
@@ -722,7 +783,9 @@ fn star_mlt_grad_t_other_mlt_without_hook_returns_invalid_input() {
 #[test]
 fn star_mlt_grad_t_other_mlt_hook_overrides_gradient() {
     let mut m = cached_compact_8().clone();
-    m.controls.use_other_mlt_results = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_mlt_results = true;
+    }).unwrap();
     m.aux.other_mlt_results =
         Some(OtherMltResultsHandle::new(FixedMltResultsHook(0.31)));
     let inp = model_face_inputs(&m, 1);
@@ -852,7 +915,9 @@ fn eval_superad_reduction_logistic_cap_bounds_output() {
 #[test]
 fn check_for_redo_mlt_wrong_mlt_type_len_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.redo_conv_for_dr_lt_mixing_length = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.redo_conv_for_dr_lt_mixing_length = true;
+    }).unwrap();
     m.aux.mixing.mlt_mixing_type.clear();
     let err = check_for_redo_mlt(&mut m)
         .expect_err("wrong mlt_mixing_type len fails");
@@ -873,7 +938,9 @@ fn check_for_redo_mlt_thin_convective_zone_reduces_mixing_length() {
         m.aux.mixing.mlt_mixing_length[i] = 1.0e9;
         m.gradr[i] = m.aux.mixing.grada_face[i] + 1.0;
     }
-    m.controls.redo_conv_for_dr_lt_mixing_length = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.redo_conv_for_dr_lt_mixing_length = true;
+    }).unwrap();
     check_for_redo_mlt(&mut m).expect("thin CZ re-evaluation succeeds");
     assert!(m.aux.mixing.mlt_mixing_length[k] < 1.0e9);
 }
@@ -891,7 +958,9 @@ fn check_for_redo_mlt_surface_convective_zone_handles_surface_exit() {
         m.aux.mixing.mlt_mixing_length[i] = 1.0e9;
         m.gradr[i] = m.aux.mixing.grada_face[i] + 1.0;
     }
-    m.controls.redo_conv_for_dr_lt_mixing_length = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.redo_conv_for_dr_lt_mixing_length = true;
+    }).unwrap();
     check_for_redo_mlt(&mut m).expect("surface-reaching thin CZ succeeds");
     assert!(m.aux.mixing.mlt_mixing_length[1] < 1.0e9);
 }
@@ -910,8 +979,10 @@ fn update_vars_irradiation_flux_deposits_exact_column_heating() {
     let mut m = cached_compact_8().clone();
     let flux = 1.0e8;
     let col = 1.0e3;
-    m.controls.irradiation_flux = flux;
-    m.controls.column_depth_for_irradiation = col;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.irradiation_flux = flux;
+        __cfg.column_depth_for_irradiation = col;
+    }).unwrap();
     update_vars(&mut m).expect("update_vars with irradiation succeeds");
     let expected_cap = 0.25 * flux / col;
     let irrad_dq = FOUR_PI * m.r[0] * m.r[0] * col / m.xmstar;
@@ -928,7 +999,9 @@ fn update_vars_irradiation_flux_deposits_exact_column_heating() {
 #[test]
 fn update_vars_other_momentum_none_preserves_extra_grav() {
     let mut m = cached_compact_8().clone();
-    m.controls.use_other_momentum = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_momentum = true;
+    }).unwrap();
     m.aux.other_momentum = None;
     let before: Vec<u64> =
         m.aux.extra_grav.iter().map(|g| g.val.to_bits()).collect();
@@ -941,8 +1014,10 @@ fn update_vars_other_momentum_none_preserves_extra_grav() {
 #[test]
 fn set_final_vars_need_setvars_with_recalc_mix_updates_counters() {
     let mut m = cached_compact_8().clone();
-    m.controls.do_mix = true;
-    m.controls.mix_wind.recalc_mix_info_after_evolve = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.do_mix = true;
+        __cfg.mix_wind.recalc_mix_info_after_evolve = true;
+    }).unwrap();
     m.aux.need_to_setvars = true;
     m.aux.mixing.okay_to_set_mixing_info = false;
     let before = m.run_counters.num_setvars;
@@ -978,7 +1053,9 @@ fn set_vars_other_adjust_mlt_gradt_fraction_half_interpolates_gradt() {
 #[test]
 fn set_vars_other_gradr_factor_none_fills_unit_factors() {
     let mut m = cached_compact_8().clone();
-    m.controls.misc.use_other_gradr_factor = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.misc.use_other_gradr_factor = true;
+    }).unwrap();
     m.aux.other_gradr_factor = None;
     m.aux.mixing.gradr_factor.fill(2.5);
     set_vars(&mut m).expect("null other_gradr_factor fills 1.0");
@@ -990,7 +1067,9 @@ fn set_vars_other_gradr_factor_none_fills_unit_factors() {
 #[test]
 fn set_vars_other_gradr_factor_hook_scales_gradr_values() {
     let mut m = cached_compact_8().clone();
-    m.controls.misc.use_other_gradr_factor = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.misc.use_other_gradr_factor = true;
+    }).unwrap();
     m.aux.other_gradr_factor =
         Some(StarModelHookHandle::new(ScaleGradrHook(2.0)));
     set_vars(&mut m).expect("custom other_gradr_factor succeeds");
@@ -1006,7 +1085,9 @@ fn set_hydro_vars_j_rot_with_other_torque_returns_invalid_input() {
         ..StarControls::default()
     };
     let mut m = compact_zams(6, c);
-    m.controls.use_other_torque = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_torque = true;
+    }).unwrap();
     let err = set_hydro_vars(&mut m, false, false)
         .expect_err("j_rot_flag + use_other_torque returns InvalidInput");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -1026,7 +1107,9 @@ fn do_brunt_b_zero_nz_returns_ok() {
 #[test]
 fn do_brunt_b_undersized_unsmoothed_resizes_to_nz() {
     let mut m = cached_compact_8().clone();
-    m.controls.calculate_brunt_b = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = true;
+    }).unwrap();
     m.aux.mixing.unsmoothed_brunt_b.clear();
     do_brunt_b(&mut m).expect("do_brunt_b resizes and succeeds");
     assert_eq!(m.aux.mixing.unsmoothed_brunt_b.len(), m.nz);
@@ -1036,7 +1119,9 @@ fn do_brunt_b_undersized_unsmoothed_resizes_to_nz() {
 #[test]
 fn do_brunt_b_nonpositive_density_returns_microphysics_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.calculate_brunt_b = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = true;
+    }).unwrap();
     m.rho[1] = -1.0;
     m.rho[2] = -1.0;
     let err = do_brunt_b(&mut m).expect_err("rho <= 0 must fail");
@@ -1046,11 +1131,15 @@ fn do_brunt_b_nonpositive_density_returns_microphysics_error() {
 #[test]
 fn do_brunt_b_mass_corrections_alter_buoyancy_term() {
     let mut base_model = cached_compact_8().clone();
-    base_model.controls.calculate_brunt_b = true;
+    base_model.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = true;
+    }).unwrap();
     do_brunt_b(&mut base_model).expect("baseline brunt_b");
 
     let mut corr_model = base_model.clone();
-    corr_model.controls.use_mass_corrections = true;
+    corr_model.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = true;
+    }).unwrap();
     fill_vec(&mut corr_model.aux.mass_correction, corr_model.nz, 1.0);
     corr_model.aux.mass_correction[2] = 2.0;
     do_brunt_b(&mut corr_model).expect("mass-corrected brunt_b");
@@ -1073,8 +1162,10 @@ fn do_brunt_n2_zero_nz_returns_ok() {
 #[test]
 fn do_brunt_n2_undersized_gradt_sub_grada_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.calculate_brunt_b = true;
-    m.controls.calculate_brunt_n2 = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = true;
+        __cfg.calculate_brunt_n2 = true;
+    }).unwrap();
     m.aux.mixing.gradt_sub_grada.clear();
     let err =
         do_brunt_n2(&mut m).expect_err("undersized gradt_sub_grada must error");
@@ -1084,13 +1175,17 @@ fn do_brunt_n2_undersized_gradt_sub_grada_returns_invalid_input() {
 #[test]
 fn do_brunt_n2_mass_corrections_scale_dynamical_frequency_linearly() {
     let mut base_model = cached_compact_8().clone();
-    base_model.controls.calculate_brunt_b = true;
-    base_model.controls.calculate_brunt_n2 = true;
+    base_model.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = true;
+        __cfg.calculate_brunt_n2 = true;
+    }).unwrap();
     do_brunt_b(&mut base_model).expect("brunt_b baseline");
     do_brunt_n2(&mut base_model).expect("brunt_n2 baseline");
 
     let mut scaled_model = base_model.clone();
-    scaled_model.controls.use_mass_corrections = true;
+    scaled_model.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = true;
+    }).unwrap();
     fill_vec(&mut scaled_model.aux.mass_correction, scaled_model.nz, 2.0);
     do_brunt_n2(&mut scaled_model).expect("brunt_n2 scaled");
 
@@ -1171,7 +1266,9 @@ fn eval_surf_bc_zero_nz_returns_ok() {
 #[test]
 fn eval_surf_bc_other_surface_pt_without_hook_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.use_other_surface_pt = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_surface_pt = true;
+    }).unwrap();
     m.aux.other_surface_pt = None;
     let err = eval_surf_bc(&mut m)
         .expect_err("use_other_surface_pt without hook must fail");
@@ -1181,7 +1278,9 @@ fn eval_surf_bc_other_surface_pt_without_hook_returns_invalid_input() {
 #[test]
 fn eval_surf_bc_other_surface_pt_hook_sets_surf_pt() {
     let mut m = cached_compact_8().clone();
-    m.controls.use_other_surface_pt = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_surface_pt = true;
+    }).unwrap();
     let want_ln_temp = spyres_math::log(5500.0);
     let want_ln_press = spyres_math::log(1.0e5);
     m.aux.other_surface_pt =
@@ -1198,12 +1297,14 @@ fn eval_surf_bc_other_surface_pt_hook_sets_surf_pt() {
 #[test]
 fn eval_surf_bc_starspots_restore_surface_luminosity_after_success() {
     let mut m = cached_compact_8().clone();
-    m.controls.do_starspots = true;
-    m.controls.xspot = 0.6;
-    m.controls.fspot = 0.25;
-    m.controls.use_other_surface_pt = false;
-    m.controls.atm_option = AtmOption::FixedTeff;
-    m.controls.misc.atm_fixed_teff = 5500.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.do_starspots = true;
+        __cfg.xspot = 0.6;
+        __cfg.fspot = 0.25;
+        __cfg.use_other_surface_pt = false;
+        __cfg.atm_option = AtmOption::FixedTeff;
+        __cfg.misc.atm_fixed_teff = 5500.0;
+    }).unwrap();
     let l0 = m.lum[0];
     eval_surf_bc(&mut m).expect("starspots eval_surf_bc succeeds");
     assert_eq!(m.lum[0].to_bits(), l0.to_bits());
@@ -1212,12 +1313,14 @@ fn eval_surf_bc_starspots_restore_surface_luminosity_after_success() {
 #[test]
 fn eval_surf_bc_starspots_restore_surface_luminosity_on_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.do_starspots = true;
-    m.controls.xspot = 0.6;
-    m.controls.fspot = 0.25;
-    m.controls.use_other_surface_pt = false;
-    m.controls.atm_option = AtmOption::FixedPsurf;
-    m.controls.output.report_ierr = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.do_starspots = true;
+        __cfg.xspot = 0.6;
+        __cfg.fspot = 0.25;
+        __cfg.use_other_surface_pt = false;
+        __cfg.atm_option = AtmOption::FixedPsurf;
+        __cfg.output.report_ierr = true;
+    }).unwrap();
     m.lum[0] = -1.0;
     let l0 = m.lum[0];
     let err = eval_surf_bc(&mut m).expect_err("L < 0 must fail");
@@ -1238,8 +1341,10 @@ fn get_surf_pt_args_no_atm_needed_bad_peos_defaults_ln_p_zero() {
 #[test]
 fn get_surf_pt_args_fixed_teff_sets_exact_surface_temp() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedTeff;
-    m.controls.misc.atm_fixed_teff = 5400.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedTeff;
+        __cfg.misc.atm_fixed_teff = 5400.0;
+    }).unwrap();
     let sp = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect("fixed Teff succeeds");
     assert!((sp.ln_t - spyres_math::log(5400.0)).abs() < 1.0e-12);
@@ -1250,8 +1355,10 @@ fn get_surf_pt_args_fixed_teff_sets_exact_surface_temp() {
 #[test]
 fn get_surf_pt_args_fixed_tsurf_sets_exact_surface_temp() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedTsurf;
-    m.controls.misc.atm_fixed_tsurf = 4300.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedTsurf;
+        __cfg.misc.atm_fixed_tsurf = 4300.0;
+    }).unwrap();
     let sp = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect("fixed Tsurf succeeds");
     assert!((sp.ln_t - spyres_math::log(4300.0)).abs() < 1.0e-12);
@@ -1260,9 +1367,11 @@ fn get_surf_pt_args_fixed_tsurf_sets_exact_surface_temp() {
 #[test]
 fn get_surf_pt_args_fixed_psurf_with_partials_sets_stefan_boltzmann_slopes() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedPsurf;
-    m.controls.misc.atm_fixed_psurf = 2.0e5;
-    m.controls.pextra_factor = 0.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedPsurf;
+        __cfg.misc.atm_fixed_psurf = 2.0e5;
+        __cfg.pextra_factor = 0.0;
+    }).unwrap();
     let sp = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect("fixed Psurf with partials succeeds");
     assert!((sp.ln_p - spyres_math::log(2.0e5)).abs() < 1.0e-12);
@@ -1273,8 +1382,10 @@ fn get_surf_pt_args_fixed_psurf_with_partials_sets_stefan_boltzmann_slopes() {
 #[test]
 fn get_surf_pt_args_fixed_psurf_skip_partials_zeroes_slopes() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedPsurf;
-    m.controls.misc.atm_fixed_psurf = 2.0e5;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedPsurf;
+        __cfg.misc.atm_fixed_psurf = 2.0e5;
+    }).unwrap();
     let sp = get_surf_pt_args(&mut m, 5777.0, true, true, true)
         .expect("fixed Psurf skip_partials succeeds");
     assert_eq!(sp.dlnt_dl.to_bits(), 0.0_f64.to_bits());
@@ -1284,8 +1395,10 @@ fn get_surf_pt_args_fixed_psurf_skip_partials_zeroes_slopes() {
 #[test]
 fn get_surf_pt_args_fixed_psurf_negative_lum_returns_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedPsurf;
-    m.controls.output.report_ierr = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedPsurf;
+        __cfg.output.report_ierr = true;
+    }).unwrap();
     m.lum[0] = -1.0;
     let err = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect_err("L < 0 with FixedPsurf must error");
@@ -1295,10 +1408,12 @@ fn get_surf_pt_args_fixed_psurf_negative_lum_returns_error() {
 #[test]
 fn get_surf_pt_args_fixed_psurf_tsurf_sets_both_targets() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedPsurfAndTsurf;
-    m.controls.misc.atm_fixed_psurf = 1.5e5;
-    m.controls.misc.atm_fixed_tsurf = 4900.0;
-    m.controls.pextra_factor = 0.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedPsurfAndTsurf;
+        __cfg.misc.atm_fixed_psurf = 1.5e5;
+        __cfg.misc.atm_fixed_tsurf = 4900.0;
+        __cfg.pextra_factor = 0.0;
+    }).unwrap();
     let sp = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect("FixedPsurfAndTsurf succeeds");
     assert!((sp.ln_p - spyres_math::log(1.5e5)).abs() < 1.0e-12);
@@ -1308,13 +1423,17 @@ fn get_surf_pt_args_fixed_psurf_tsurf_sets_both_targets() {
 #[test]
 fn get_surf_pt_args_pextra_factor_positive_shifts_pressure() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedPsurf;
-    m.controls.misc.atm_fixed_psurf = 1.0e5;
-    m.controls.pextra_factor = 0.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedPsurf;
+        __cfg.misc.atm_fixed_psurf = 1.0e5;
+        __cfg.pextra_factor = 0.0;
+    }).unwrap();
     let sp_base = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect("baseline pressure");
 
-    m.controls.pextra_factor = 1.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.pextra_factor = 1.0;
+    }).unwrap();
     let sp_extra = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect("pextra shifted pressure");
     assert!(sp_extra.ln_p > sp_base.ln_p);
@@ -1323,9 +1442,11 @@ fn get_surf_pt_args_pextra_factor_positive_shifts_pressure() {
 #[test]
 fn get_surf_pt_args_pextra_negative_clamps_pressure_floor() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedPsurf;
-    m.controls.misc.atm_fixed_psurf = 1.0;
-    m.controls.pextra_factor = -1.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedPsurf;
+        __cfg.misc.atm_fixed_psurf = 1.0;
+        __cfg.pextra_factor = -1.0;
+    }).unwrap();
     let sp = get_surf_pt_args(&mut m, 5777.0, false, true, true)
         .expect("negative total Psurf clamps at 1e-50 floor");
     assert!((sp.ln_p + 50.0 * LN10).abs() < 1.0e-10);
@@ -1346,7 +1467,9 @@ fn check_surf_pt_outputs_bad_ln_t_sets_retry_message() {
     assert!(matches!(err, StarError::MicrophysicsError(_)));
     assert_ne!(m.retry_message.len(), 0);
 
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let stop_err = check_surf_pt_outputs(&mut m, &bad)
         .expect_err("stop_for_bad_nums raises InvalidInput");
     assert!(matches!(stop_err, StarError::InvalidInput(_)));
@@ -1372,7 +1495,9 @@ fn get_atm_pt_bad_tau_surf_returns_microphysics_error() {
 #[test]
 fn get_atm_pt_fixed_option_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::FixedTeff;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::FixedTeff;
+    }).unwrap();
     let err = get_atm_pt(
         &mut m,
         2.0 / 3.0,
@@ -1390,8 +1515,10 @@ fn get_atm_pt_fixed_option_returns_invalid_input() {
 #[test]
 fn get_table_nonunit_tau_factor_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::Table;
-    m.controls.tau_factor = 0.5;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.tau_factor = 0.5;
+    }).unwrap();
     let err =
         get_table(&mut m, false, L_SUN, R_SUN, M_SUN, STANDARD_CGRAV, 5777.0)
             .expect_err("tau_factor != 1.0 rejected by get_table");
@@ -1401,8 +1528,10 @@ fn get_table_nonunit_tau_factor_returns_invalid_input() {
 #[test]
 fn get_table_negative_luminosity_returns_microphysics_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::Table;
-    m.controls.tau_factor = 1.0;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.tau_factor = 1.0;
+    }).unwrap();
     let err =
         get_table(&mut m, false, -L_SUN, R_SUN, M_SUN, STANDARD_CGRAV, 5777.0)
             .expect_err("L < 0 rejected by get_table");
@@ -1412,8 +1541,10 @@ fn get_table_negative_luminosity_returns_microphysics_error() {
 #[test]
 fn get_table_invalid_atm_table_returns_microphysics_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::Table;
-    m.controls.atm_table = String::from("bogus_table");
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.atm_table = String::from("bogus_table");
+    }).unwrap();
     let err =
         get_table(&mut m, false, L_SUN, R_SUN, M_SUN, STANDARD_CGRAV, 5777.0)
             .expect_err("invalid table rejected");
@@ -1423,8 +1554,10 @@ fn get_table_invalid_atm_table_returns_microphysics_error() {
 #[test]
 fn get_table_photosphere_skip_partials_zeroes_derivatives() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::Table;
-    m.controls.atm_table = String::from("photosphere");
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.atm_table = String::from("photosphere");
+    }).unwrap();
     let sp =
         get_table(&mut m, true, L_SUN, R_SUN, M_SUN, STANDARD_CGRAV, 5777.0)
             .expect("solar photosphere table succeeds");
@@ -1436,8 +1569,10 @@ fn get_table_photosphere_skip_partials_zeroes_derivatives() {
 #[test]
 fn get_table_photosphere_with_partials_populates_derivatives() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::Table;
-    m.controls.atm_table = String::from("photosphere");
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.atm_table = String::from("photosphere");
+    }).unwrap();
     let sp =
         get_table(&mut m, false, L_SUN, R_SUN, M_SUN, STANDARD_CGRAV, 5777.0)
             .expect("solar photosphere with partials succeeds");
@@ -1448,11 +1583,13 @@ fn get_table_photosphere_with_partials_populates_derivatives() {
 #[test]
 fn get_table_off_table_t_tau_fallback_succeeds() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::Table;
-    m.controls.atm_table = String::from("photosphere");
-    m.controls.atm_off_table_option = String::from("T_tau");
-    m.controls.atm_t_tau_relation = AtmTTauRelation::Eddington;
-    m.controls.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.atm_table = String::from("photosphere");
+        __cfg.atm_off_table_option = String::from("T_tau");
+        __cfg.atm_t_tau_relation = AtmTTauRelation::Eddington;
+        __cfg.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    }).unwrap();
     m.tau_base = 2.0 / 3.0;
     let sp = get_table(
         &mut m,
@@ -1470,9 +1607,11 @@ fn get_table_off_table_t_tau_fallback_succeeds() {
 #[test]
 fn get_table_off_table_empty_option_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::Table;
-    m.controls.atm_table = String::from("photosphere");
-    m.controls.atm_off_table_option = String::new();
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.atm_table = String::from("photosphere");
+        __cfg.atm_off_table_option = String::new();
+    }).unwrap();
     let err = get_table(
         &mut m,
         false,
@@ -1489,7 +1628,9 @@ fn get_table_off_table_empty_option_returns_invalid_input() {
 #[test]
 fn atm_kap_proc_other_kap_zero_returns_callback_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.use_other_kap = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     m.aux.other_kap_get = Some(OtherKapGetHandle::new(FixedKapHook(0.0)));
     let chem = RspChemCache::from_model_zone0(&m).expect("chem cache");
     let eos = AtmEosCallbackResult {
@@ -1530,9 +1671,11 @@ fn atm_kap_proc_negative_xa_returns_callback_error() {
 #[test]
 fn atm_kap_proc_hu_op_mono_without_factors_returns_callback_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.op_mono.op_mono_method = String::from("hu");
-    m.controls.op_mono.high_logt_op_mono_full_on = 5.0;
-    m.controls.op_mono.high_logt_op_mono_full_off = 5.5;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.op_mono.op_mono_method = String::from("hu");
+        __cfg.op_mono.high_logt_op_mono_full_on = 5.0;
+        __cfg.op_mono.high_logt_op_mono_full_off = 5.5;
+    }).unwrap();
     m.aux.op_mono_factors = None;
     let chem = RspChemCache::from_model_zone0(&m).expect("chem cache");
     let eos = AtmEosCallbackResult {
@@ -1549,7 +1692,9 @@ fn atm_kap_proc_hu_op_mono_without_factors_returns_callback_error() {
 #[test]
 fn atm_other_kap_debug_formats_placeholder() {
     let mut m = cached_compact_8().clone();
-    m.controls.use_other_kap = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     m.aux.other_kap_get = Some(OtherKapGetHandle::new(FixedKapHook(1.0)));
     let wrapper = AtmOtherKap::for_model(&m).expect("hook installed");
     assert_eq!(format!("{wrapper:?}"), "AtmOtherKap(..)");
@@ -1558,8 +1703,10 @@ fn atm_other_kap_debug_formats_placeholder() {
 #[test]
 fn eval_irradiated_surf_solver_iter_unset_opacity_returns_invalid_input() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::IrradiatedGrey;
-    m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::IrradiatedGrey;
+        __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+    }).unwrap();
     m.aux.solver_iter = 1;
     m.aux.opacity_start_surf = 0.0;
     let err = get_surf_pt(&mut m, 5777.0)
@@ -1570,9 +1717,11 @@ fn eval_irradiated_surf_solver_iter_unset_opacity_returns_invalid_input() {
 #[test]
 fn eval_irradiated_surf_fixed_negative_lum_returns_error() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::IrradiatedGrey;
-    m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
-    m.controls.output.report_ierr = true;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::IrradiatedGrey;
+        __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+        __cfg.output.report_ierr = true;
+    }).unwrap();
     m.lum[0] = -1.0;
     let err = get_surf_pt(&mut m, 5777.0)
         .expect_err("negative L fails irradiated fixed surface");
@@ -1582,9 +1731,11 @@ fn eval_irradiated_surf_fixed_negative_lum_returns_error() {
 #[test]
 fn eval_grey_t_tau_surf_eddington_fixed_matches_effective_temp() {
     let mut m = cached_compact_8().clone();
-    m.controls.atm_option = AtmOption::TTau;
-    m.controls.atm_t_tau_relation = AtmTTauRelation::Eddington;
-    m.controls.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    m.override_controls_with("test:cov4a2_hydro_vars_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::TTau;
+        __cfg.atm_t_tau_relation = AtmTTauRelation::Eddington;
+        __cfg.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    }).unwrap();
     let l = L_SUN;
     let r = R_SUN;
     let teff = spyres_math::pow(l / (FOUR_PI * BOLTZ_SIGMA * r * r), 0.25);

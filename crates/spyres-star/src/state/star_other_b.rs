@@ -832,7 +832,9 @@ mod tests {
         .expect("neu_get");
         assert!(neu.total.val > 0.0);
 
-        m.controls.opacity_factor = 1.25;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.opacity_factor = 1.25;
+        }).unwrap();
         let mut op_fac = vec![0.0; 4];
         default_other_opacity_factor(&m, &mut op_fac).expect("op_fac");
         assert_eq!(op_fac, [1.25; 4]);

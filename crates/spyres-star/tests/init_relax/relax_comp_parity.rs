@@ -115,7 +115,9 @@ fn test_twin_studies_change_initial_z_set_z_exact_zero_ulp() {
             TWIN_SPECIES
         );
         model.doing_first_model_of_run = true;
-        model.controls.initial_z = 0.015;
+        model.override_controls_with("test:relax_comp_parity", "test setup", |__cfg| {
+            __cfg.initial_z = 0.015;
+        }).unwrap();
 
         let dm_bits = decode_rle_u64(TWIN_DM_RLE_B64, NZ);
         for (k, &bits) in dm_bits.iter().enumerate() {

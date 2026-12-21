@@ -27,7 +27,12 @@ fn test_verify_photo_restart_parity_succeeds_after_max_age_termination() {
     // `pick_next_timestep`): direct `star_evolve_step` returns `Terminated`,
     // while `verify_photo_restart_parity` clears age caps on its clones.
     let mut at_max_age = base.clone();
-    at_max_age.controls.max_age = at_max_age.star_age;
+    {
+        let val_rhs = at_max_age.star_age;
+        at_max_age.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age = val_rhs;
+        }).unwrap();
+    }
     at_max_age.dt_next = 0.0;
     let mut direct = at_max_age.clone();
     let direct_err = star_evolve_step(&mut direct, false, false, true)
@@ -48,8 +53,12 @@ fn test_verify_photo_restart_parity_succeeds_after_max_age_termination() {
     // 2. Model sitting at `max_age_in_days` with positive `dt_next` (clipped
     // in `prepare_for_new_step`).
     let mut at_max_days = base.clone();
-    at_max_days.controls.ts_stop.max_age_in_days =
-        at_max_days.time_sec / spyres_const::SECDAY;
+    {
+        let val_rhs = at_max_days.time_sec / spyres_const::SECDAY;
+        at_max_days.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.max_age_in_days = val_rhs;
+        }).unwrap();
+    }
     let (d1, d2) =
         verify_photo_restart_parity(&at_max_days, 1, &DefaultStarExtras)
             .expect("photo restart parity must succeed at max_age_in_days");
@@ -57,7 +66,12 @@ fn test_verify_photo_restart_parity_succeeds_after_max_age_termination() {
 
     // 3. Model sitting at `max_age_in_seconds`.
     let mut at_max_secs = base;
-    at_max_secs.controls.max_age_in_seconds = Some(at_max_secs.time_sec);
+    {
+        let val_rhs = Some(at_max_secs.time_sec);
+        at_max_secs.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age_in_seconds = val_rhs;
+        }).unwrap();
+    }
     let (s1, s2) =
         verify_photo_restart_parity(&at_max_secs, 1, &DefaultStarExtras)
             .expect("photo restart parity must succeed at max_age_in_seconds");
@@ -137,8 +151,10 @@ impl crate::init::relax_driver::RelaxHooks for ExitAtRelaxHook {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         crate::init::relax_driver::setup_before_relax(model);
-        model.controls.ts_stop.max_timestep = 10.0 * SECYER;
-        model.controls.max_years_for_timestep = 10.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.max_timestep = 10.0 * SECYER;
+            ctl_mut.max_years_for_timestep = 10.0;
+        }).unwrap();
         model.dt_next = 10.0 * SECYER;
         Ok(())
     }
@@ -230,7 +246,9 @@ fn test_1011_do_internal_evolve_clears_first_model_only_at_finish_step() {
     // then step 2's `prepare_for_new_step` clears `need_to_update_history_now`
     // (`evolve.f90:1942, 2366`) before exiting on step 2 `check_model`.
     let mut m_two = base;
-    m_two.controls.output.history_interval = 10;
+    m_two.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 10;
+    }).unwrap();
     m_two.doing_first_model_of_run = true;
     m_two.aux.step_hist.need_to_update_history_now = true;
     let mut h_two = ExitAtRelaxHook {
@@ -552,11 +570,13 @@ fn test_1011_run_stage_redo_latches_report_flags_and_profile_cadence() {
 
     model.dt = 1.0e5 * SECYER;
     model.dt_next = model.dt;
-    model.controls.output.need_to_set_history_names_etc = true;
-    model.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    model.controls.xa_central_lower_limit = vec![h1_init - 0.70 * drop];
-    model.controls.ts_stop.when_to_stop_atol = 0.05 * drop;
-    model.controls.ts_stop.when_to_stop_rtol = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+        ctl_mut.xa_central_lower_limit_species = vec![String::from("h1")];
+        ctl_mut.xa_central_lower_limit = vec![h1_init - 0.70 * drop];
+        ctl_mut.ts_stop.when_to_stop_atol = 0.05 * drop;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     assert!(!stepper
         .step(&mut model, &mut extras, Some(&mut lw))
         .expect("step 3"));

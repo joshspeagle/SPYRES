@@ -514,7 +514,9 @@ mod tests {
         assert!(matches!(err_low, StarError::MicrophysicsError(_)));
         assert_ne!(model.retry_message, "");
 
-        model.controls.stop_for_bad_nums = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.stop_for_bad_nums = true;
+        }).unwrap();
         let err_nan = get_eos(&mut model, k, &xa, f64::NAN, f64::NAN, t, log_t)
             .expect_err("NaN rho/logRho with stop_for_bad_nums must abort");
         assert!(matches!(err_nan, StarError::InvalidInput(_)));

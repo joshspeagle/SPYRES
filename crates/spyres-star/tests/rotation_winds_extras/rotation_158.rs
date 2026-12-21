@@ -410,7 +410,9 @@ fn test_hydro_rotation_setters_tidal_blending_and_sigmas() {
     // `am_sig[nz-1] == 0`, and `am_sig_term_limit * dmbar / dt` stiffness cap.
     model.aux.am_nu_j.fill(1.0e10);
     model.aux.am_nu_omega.fill(3.0e10);
-    model.controls.mix_wind.am_sig_term_limit = 1.0e13;
+    model.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_sig_term_limit = 1.0e13;
+    }).unwrap();
     let dt = 1.0e11;
     get_rotation_sigmas(&mut model, 0, nz, dt);
     assert_eq!(model.aux.am_sig_j[nz - 1], 0.0);
@@ -419,7 +421,9 @@ fn test_hydro_rotation_setters_tidal_blending_and_sigmas() {
     // Check stiffness clamp using tiny `am_sig_term_limit`.
     let mut am_sig_clamped = vec![0.0_f64; nz];
     let nu_huge = vec![1.0e28_f64; nz];
-    model.controls.mix_wind.am_sig_term_limit = 50.0;
+    model.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_sig_term_limit = 50.0;
+    }).unwrap();
     get1_am_sig(&model, 0, nz, &nu_huge, &mut am_sig_clamped, 1.0e5);
     for k in 0..(nz - 1) {
         let dmbar = model.xmstar * model.dq[k].min(model.dq[k + 1]);
@@ -438,10 +442,12 @@ fn test_rotation_mix_non_d_omega_uniform_min_non_rot_and_errors() {
 
     // 1. Non-D_omega mode: `D_mix_rotation = f * am_D_mix_factor * sum(D_*)`,
     //    `set_uniform_am_nu_non_rot`, `augment_d_mix_with_rotation`.
-    m.controls.d_omega_flag = false;
-    m.controls.am_nu_rot_flag = false;
-    m.controls.mix_wind.set_uniform_am_nu_non_rot = true;
-    m.controls.mix_wind.uniform_am_nu_non_rot = 4.2e15;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.d_omega_flag = false;
+        __cfg.am_nu_rot_flag = false;
+        __cfg.mix_wind.set_uniform_am_nu_non_rot = true;
+        __cfg.mix_wind.uniform_am_nu_non_rot = 4.2e15;
+    }).unwrap();
     set_mixing_info(&mut m).expect("set_mixing_info non-D_omega");
     assert!(m.aux.am_nu_non_rot.iter().all(|&v| v == 4.2e15));
     assert_eq!(m.aux.rotmix.d_mix_rotation[0], 0.0);
@@ -467,10 +473,12 @@ fn test_rotation_mix_non_d_omega_uniform_min_non_rot_and_errors() {
     );
 
     // 2. `set_min_am_nu_non_rot` threshold on center `ye[nz - 1]`.
-    m.controls.mix_wind.set_uniform_am_nu_non_rot = false;
-    m.controls.mix_wind.set_min_am_nu_non_rot = true;
-    m.controls.mix_wind.min_am_nu_non_rot = 1.0e10;
-    m.controls.mix_wind.min_center_ye_for_min_am_nu_non_rot = 0.50;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.set_uniform_am_nu_non_rot = false;
+        __cfg.mix_wind.set_min_am_nu_non_rot = true;
+        __cfg.mix_wind.min_am_nu_non_rot = 1.0e10;
+        __cfg.mix_wind.min_center_ye_for_min_am_nu_non_rot = 0.50;
+    }).unwrap();
     m.ye[nz - 1] = 0.60;
     set_mixing_info(&mut m).expect("min_am_nu_non_rot active");
     assert!(m.aux.am_nu_non_rot.iter().all(|&v| v >= 1.0e10));
@@ -481,18 +489,26 @@ fn test_rotation_mix_non_d_omega_uniform_min_non_rot_and_errors() {
     assert!(m.aux.am_nu_non_rot.iter().all(|&v| v == 0.0));
 
     // 3. Error paths matching `star/private/mix_info.f90:1648-1667, 1706-1724`.
-    m.controls.d_omega_flag = true;
-    m.controls.am_nu_rot_flag = false;
-    m.job.use_d_omega_for_am_nu_rot = false;
-    m.controls.mix_wind.am_nu_st_factor = 5.0; // differs from d_st_factor=1.0
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.d_omega_flag = true;
+        __cfg.am_nu_rot_flag = false;
+    }).unwrap();
+    m.override_job_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.use_d_omega_for_am_nu_rot = false;
+    }).unwrap();
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_nu_st_factor = 5.0; // differs from d_st_factor=1.0
+    }).unwrap();
     let err_mismatch = set_mixing_info(&mut m)
         .expect_err("mismatched am_nu >= 0 factor must fail loudly");
     assert!(matches!(err_mismatch, StarError::InvalidInput(_)));
 
     // Negative `am_nu_omega` error path.
-    m.controls.mix_wind.am_nu_st_factor = 1.0;
-    m.controls.mix_wind.set_uniform_am_nu_non_rot = true;
-    m.controls.mix_wind.uniform_am_nu_non_rot = -10.0;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_nu_st_factor = 1.0;
+        __cfg.mix_wind.set_uniform_am_nu_non_rot = true;
+        __cfg.mix_wind.uniform_am_nu_non_rot = -10.0;
+    }).unwrap();
     let err_neg =
         set_mixing_info(&mut m).expect_err("negative am_nu_omega must error");
     assert!(matches!(err_neg, StarError::ConvergenceFailure(_)));
@@ -502,13 +518,17 @@ fn test_rotation_mix_non_d_omega_uniform_min_non_rot_and_errors() {
 fn test_rotation_mix_am_nu_rot_convective_zeroing_and_sync_post_henyey() {
     let mut m = load_1m_zams_rotating(2.0e-5);
     let nz = m.nz;
-    m.controls.d_omega_flag = false;
-    m.controls.am_nu_rot_flag = true;
-    m.controls
-        .mix_wind
-        .max_q_for_nu_omega_zero_in_convection_region = 0.80;
-    m.controls.mix_wind.smooth_am_nu_rot = 0;
-    m.controls.mix_wind.nu_omega_mixing_rate = 0.0;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.d_omega_flag = false;
+        __cfg.am_nu_rot_flag = true;
+    }).unwrap();
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.max_q_for_nu_omega_zero_in_convection_region = 0.80;
+    }).unwrap();
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.smooth_am_nu_rot = 0;
+        __cfg.mix_wind.nu_omega_mixing_rate = 0.0;
+    }).unwrap();
     set_mixing_info(&mut m).expect("am_nu_rot_flag setup");
 
     // Inner convective faces (`q <= 0.8`) must have `am_nu_rot == 0`.
@@ -532,7 +552,9 @@ fn test_rotation_mix_am_nu_rot_convective_zeroing_and_sync_post_henyey() {
     let j_before = total_angular_momentum(&m);
     m.aux.am_nu_omega.fill(0.0);
     m.aux.am_nu_j.fill(0.0);
-    m.controls.mix_wind.premix_omega = true;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.premix_omega = true;
+    }).unwrap();
     m.aux.mixing.d_mix_non_rotation.resize(nz, 0.0);
     m.aux
         .mixing
@@ -595,7 +617,9 @@ fn test_omega_mix_standalone_conservation_and_binary_implicit_spin_orbit() {
     // conservation check only under `use_other_torque_implicit`
     // (`star/private/solve_omega_mix.f90:294-295, 645`); upstream's binary
     // module never installs `binary_other_torque_implicit`.
-    m.controls.use_other_torque_implicit = true;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.use_other_torque_implicit = true;
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     let out = do_solve_omega_mix_with_extras(&mut m, 5.0e11, &mut extras)
         .expect("binary_other_torque_implicit");
@@ -604,7 +628,9 @@ fn test_omega_mix_standalone_conservation_and_binary_implicit_spin_orbit() {
 
     // Upstream `solve_omega_mix.f90:201-207`: error in `other_torque_implicit`
     // returns `OmegaMixOutcome::Retry`.
-    m.controls.use_other_torque_implicit = true;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.use_other_torque_implicit = true;
+    }).unwrap();
     let mut fail_extras = FailingImplicitExtras;
     let retry_out =
         do_solve_omega_mix_with_extras(&mut m, 1.0e10, &mut fail_extras)
@@ -618,8 +644,10 @@ fn test_eval_surf_avg_rotation_info_upstream_unguarded_division() {
     // divides by `dmsum` and takes `sqrt(gamma_factor * G * M / rmid^3)` without
     // clamping negative arguments or zero optical depth sums.
     let mut m_thin = load_1m_zams_rotating(2.0e-5);
-    m_thin.controls.output.surf_avg_tau_min = 1.0e20;
-    m_thin.controls.output.surf_avg_tau = 1.0e21;
+    m_thin.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.output.surf_avg_tau_min = 1.0e20;
+        __cfg.output.surf_avg_tau = 1.0e21;
+    }).unwrap();
     let info_thin = eval_surf_avg_rotation_info(&m_thin);
     assert_eq!(info_thin.lrad_div_ledd.to_bits(), 0xFFF8_0000_0000_0000);
     assert_eq!(info_thin.omega_crit.to_bits(), 0xFFF8_0000_0000_0000);
@@ -627,9 +655,11 @@ fn test_eval_surf_avg_rotation_info_upstream_unguarded_division() {
     let mut m_super = load_1m_zams_rotating(2.0e-5);
     m_super.cgrav[0] = -1.0;
     m_super.cgrav[1] = -1.0;
-    m_super.controls.tau_factor = 0.0;
-    m_super.controls.output.surf_avg_tau_min = 0.0;
-    m_super.controls.output.surf_avg_tau = 1.0e-8;
+    m_super.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.tau_factor = 0.0;
+        __cfg.output.surf_avg_tau_min = 0.0;
+        __cfg.output.surf_avg_tau = 1.0e-8;
+    }).unwrap();
     let info_neg = eval_surf_avg_rotation_info(&m_super);
     assert_eq!(info_neg.omega_crit.to_bits(), 0xFFF8_0000_0000_0000);
 }
@@ -659,7 +689,9 @@ fn test_compute_j_fluxes_and_extra_jdot_ad_partials_and_torque_errors() {
         StarJobControls::default(),
         StarControls::default(),
     );
-    m.controls.mix_wind.am_d_mix_factor = 1.0;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_d_mix_factor = 1.0;
+    }).unwrap();
     m.r = vec![3.0e10, 2.0e10, 1.0e10];
     m.rho = vec![1.0e-3, 1.0e-2, 1.0e-1];
     m.dm = vec![1.0e30, 1.0e30, 1.0e30];
@@ -722,7 +754,9 @@ fn test_compute_j_fluxes_and_extra_jdot_ad_partials_and_torque_errors() {
     let fd_lnrp1 = (eval_face0(mp) - eval_face0(mm)) / (2.0 * eps);
     assert!((jf[0].d1[I_LNR_P1] - fd_lnrp1).abs() <= 1.0e-6 * fd_lnrp1.abs());
 
-    m.controls.use_other_torque = true;
+    m.override_controls_with("test:rotation_158", "test setup", |__cfg| {
+        __cfg.use_other_torque = true;
+    }).unwrap();
     let mut bad_extras = FailingExplicitExtras;
     let err = compute_j_fluxes_and_extra_jdot(&mut m, &mut bad_extras)
         .expect_err("failing other_torque must error");

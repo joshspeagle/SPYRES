@@ -214,8 +214,10 @@ fn test_extras_controls_mesh_hooks_survive_install_and_scale_gval() {
 
     let mut extras = AuxMeshExtras;
     extras.extras_controls(&mut model).expect("extras_controls");
-    model.controls.mix_wind.use_other_mesh_functions = true;
-    model.controls.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    model.override_controls_with("test:extras_231_hooks", "test setup", |__cfg| {
+        __cfg.mix_wind.use_other_mesh_functions = true;
+        __cfg.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    }).unwrap();
 
     assert!(model.aux.other_mesh_functions.is_some());
     assert!(model.aux.other_mesh_delta_coeff_factor.is_some());
@@ -265,8 +267,8 @@ impl StarExtras for IsothermalBallExtras {
         controls.rotation_flag = false;
 
         let mut model = StarModel::new(nz, net.chem_id.clone(), job, controls);
-        model.eos_config = bundle.eos_config;
-        model.kap_config = bundle.kap_config.clone();
+        model.replace_eos_config_pre_freeze(bundle.eos_config);
+        model.replace_kap_config_pre_freeze(bundle.kap_config.clone());
         model.mstar = mstar;
         model.xmstar = mstar;
         model.mstar_start = mstar;

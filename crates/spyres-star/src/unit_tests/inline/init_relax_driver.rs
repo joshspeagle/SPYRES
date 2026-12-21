@@ -26,7 +26,9 @@ fn test_relax_omega_check_model_refreshes_rotation_info_before_check() {
     crate::hydro::vars::set_hydro_vars(&mut model, false, false)
         .expect("set_hydro_vars");
     let omega_true = 1.0e-5;
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, omega_true);
     let omega_crit = star_surface_omega_crit(&mut model);
     assert!(omega_crit > 0.0);
@@ -72,7 +74,9 @@ fn test_do_relax_uniform_omega_zeroes_d_omega_and_am_nu_rot() {
     )
     .expect("1 Msun ZAMS");
     let omega_0 = 1.0e-5;
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, omega_0);
     let nz = model.nz;
     model.aux.rotmix.d_omega = vec![7.5; nz];
@@ -145,7 +149,9 @@ fn test_relax_omega_guards_empty_and_short_omega_slices() {
         crate::controls::StarJobControls::default(),
     )
     .expect("1 Msun ZAMS");
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     model.omega.pop();
     let mut extras = DefaultStarExtras;
     let short_err = do_relax_uniform_omega(

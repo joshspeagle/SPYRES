@@ -34,11 +34,23 @@ pub use super::relax_driver::do_relax_num_steps;
 
 fn turn_off_winds_and_clear_max_model(model: &mut StarModel) {
     turn_off_winds(model);
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:turn_off_winds_and_clear_max_model",
+        "star/private/relax.f90:1553-1562",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
 }
 
 fn prepare_multiplier_before_evolve(model: &mut StarModel) {
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:prepare_multiplier_before_evolve",
+        "star/private/relax.f90:3157-3167",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     model.dt_next = SECYER * 1.0e-3;
     turn_off_winds(model);
 }
@@ -298,19 +310,24 @@ pub fn do_relax_to_xaccrete(
     let xa = get_xa_for_accretion(model)?;
 
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = usize::try_from(num_steps_to_use)
-        .ok()
-        .and_then(|n| n.checked_add(1));
-
     let dxdt_nuc_factor = model.controls.dxdt_nuc_factor;
-    model.controls.dxdt_nuc_factor = 0.0;
     let mix_factor = model.controls.mix_factor;
-    model.controls.mix_factor = 0.0;
     // Upstream quirk (`relax.f90:606-607, 619`): local boolean is set `.false.`
     // instead of saving `s% do_element_diffusion`, disabling diffusion at exit.
     let mut do_element_diffusion = model.controls.do_element_diffusion;
     let _ = do_element_diffusion;
     do_element_diffusion = false;
+    model.with_internal_controls_diff(
+        "relax:do_relax_to_xaccrete:enter",
+        "star/private/relax.f90:595-610",
+        |c| {
+            c.max_model_number = usize::try_from(num_steps_to_use)
+                .ok()
+                .and_then(|n| n.checked_add(1));
+            c.dxdt_nuc_factor = 0.0;
+            c.mix_factor = 0.0;
+        },
+    );
     let starting_dt_next = model.dt_next;
 
     let mut hooks = RelaxToXaccrete {
@@ -320,11 +337,17 @@ pub fn do_relax_to_xaccrete(
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
 
-    model.controls.max_model_number = max_model_number;
     model.dt_next = starting_dt_next;
-    model.controls.dxdt_nuc_factor = dxdt_nuc_factor;
-    model.controls.mix_factor = mix_factor;
-    model.controls.do_element_diffusion = do_element_diffusion;
+    model.with_internal_controls_diff(
+        "relax:do_relax_to_xaccrete:exit",
+        "star/private/relax.f90:614-621",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.dxdt_nuc_factor = dxdt_nuc_factor;
+            c.mix_factor = mix_factor;
+            c.do_element_diffusion = do_element_diffusion;
+        },
+    );
     res
 }
 
@@ -369,7 +392,14 @@ impl RelaxHooks for RelaxOpacityFactor {
     ) -> Result<RelaxHookResult, StarError> {
         let current = model.controls.opacity_factor;
         if (current - self.new_opacity_factor).abs() < 1.0e-15 {
-            model.controls.opacity_factor = self.new_opacity_factor;
+            let new_opacity_factor = self.new_opacity_factor;
+            model.with_internal_controls_diff(
+                "relax:relax_opacity_factor_check_model:done",
+                "star/private/relax.f90:1572-1616",
+                |c| {
+                    c.opacity_factor = new_opacity_factor;
+                },
+            );
             return Ok(finished());
         }
         let next = step_towards_target(
@@ -378,8 +408,15 @@ impl RelaxHooks for RelaxOpacityFactor {
             self.dopacity_factor,
             false,
         );
-        model.controls.opacity_factor = next;
-        model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
+        let max_timestep = SECYER * (model.dt / SECYER);
+        model.with_internal_controls_diff(
+            "relax:relax_opacity_factor_check_model:step",
+            "star/private/relax.f90:1572-1616",
+            |c| {
+                c.opacity_factor = next;
+                c.ts_stop.max_timestep = max_timestep;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -407,17 +444,35 @@ pub fn do_relax_opacity_factor(
         )));
     }
     if (new_opacity_factor - model.controls.opacity_factor).abs() <= 1.0e-6 {
-        model.controls.opacity_factor = new_opacity_factor;
+        model.with_internal_controls_diff(
+            "relax:do_relax_opacity_factor:noop",
+            "star/private/relax.f90:1526-1535",
+            |c| {
+                c.opacity_factor = new_opacity_factor;
+            },
+        );
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:do_relax_opacity_factor:enter",
+        "star/private/relax.f90:1536-1545",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     let mut hooks = RelaxOpacityFactor {
         new_opacity_factor,
         dopacity_factor,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
+    model.with_internal_controls_diff(
+        "relax:do_relax_opacity_factor:exit",
+        "star/private/relax.f90:1545-1550",
+        |c| {
+            c.max_model_number = max_model_number;
+        },
+    );
     if res.is_ok() {
         model.aux.step_hist.force_opacity_factor =
             model.controls.opacity_factor;
@@ -465,7 +520,14 @@ impl RelaxHooks for RelaxTsurfFactor {
     ) -> Result<RelaxHookResult, StarError> {
         let current = model.controls.misc.tsurf_factor;
         if (current - self.new_tsurf_factor).abs() < 1.0e-15 {
-            model.controls.misc.tsurf_factor = self.new_tsurf_factor;
+            let new_tsurf_factor = self.new_tsurf_factor;
+            model.with_internal_controls_diff(
+                "relax:relax_tsurf_factor_check_model:done",
+                "star/private/relax.f90:1699-1740",
+                |c| {
+                    c.misc.tsurf_factor = new_tsurf_factor;
+                },
+            );
             return Ok(finished());
         }
         let next = step_towards_target(
@@ -474,8 +536,15 @@ impl RelaxHooks for RelaxTsurfFactor {
             self.dlogtsurf_factor,
             true,
         );
-        model.controls.misc.tsurf_factor = next;
-        model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
+        let max_timestep = SECYER * (model.dt / SECYER);
+        model.with_internal_controls_diff(
+            "relax:relax_tsurf_factor_check_model:step",
+            "star/private/relax.f90:1699-1740",
+            |c| {
+                c.misc.tsurf_factor = next;
+                c.ts_stop.max_timestep = max_timestep;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -505,17 +574,35 @@ pub fn do_relax_tsurf_factor(
         )));
     }
     if (new_tsurf_factor - model.controls.misc.tsurf_factor).abs() <= 1.0e-6 {
-        model.controls.misc.tsurf_factor = new_tsurf_factor;
+        model.with_internal_controls_diff(
+            "relax:do_relax_tsurf_factor:noop",
+            "star/private/relax.f90:1640-1650",
+            |c| {
+                c.misc.tsurf_factor = new_tsurf_factor;
+            },
+        );
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:do_relax_tsurf_factor:enter",
+        "star/private/relax.f90:1651-1660",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     let mut hooks = RelaxTsurfFactor {
         new_tsurf_factor,
         dlogtsurf_factor,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
+    model.with_internal_controls_diff(
+        "relax:do_relax_tsurf_factor:exit",
+        "star/private/relax.f90:1660-1668",
+        |c| {
+            c.max_model_number = max_model_number;
+        },
+    );
     res?;
     model.aux.step_hist.force_tsurf_factor = if new_tsurf_factor == 1.0 {
         0.0
@@ -573,11 +660,25 @@ impl RelaxHooks for RelaxMassChange {
             return Ok(RelaxHookResult::KeepGoing);
         }
         if frac >= 1.0 {
-            model.controls.mass_change = self.final_mass_change;
+            let final_mass_change = self.final_mass_change;
+            model.with_internal_controls_diff(
+                "relax:relax_mass_change_check_model:done",
+                "star/private/relax.f90:1951-1996",
+                |c| {
+                    c.mass_change = final_mass_change;
+                },
+            );
             return Ok(finished());
         }
-        model.controls.mass_change = frac * self.final_mass_change
+        let next_mass_change = frac * self.final_mass_change
             + (1.0 - frac) * self.init_mass_change;
+        model.with_internal_controls_diff(
+            "relax:relax_mass_change_check_model:step",
+            "star/private/relax.f90:1951-1996",
+            |c| {
+                c.mass_change = next_mass_change;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -600,9 +701,15 @@ pub fn do_relax_mass_change(
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
-    model.controls.max_years_for_timestep = relax_mass_change_max_yrs_dt;
+    model.with_internal_controls_diff(
+        "relax:do_relax_mass_change:enter",
+        "star/private/relax.f90:1900-1915",
+        |c| {
+            c.max_model_number = None;
+            c.max_years_for_timestep = relax_mass_change_max_yrs_dt;
+        },
+    );
 
     let mut hooks = RelaxMassChange {
         adjust_model: model.model_number as isize,
@@ -611,11 +718,17 @@ pub fn do_relax_mass_change(
         final_mass_change,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
-    if res.is_ok() {
-        model.controls.mass_change = final_mass_change;
-    }
+    model.with_internal_controls_diff(
+        "relax:do_relax_mass_change:exit",
+        "star/private/relax.f90:1916-1929",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+            if res.is_ok() {
+                c.mass_change = final_mass_change;
+            }
+        },
+    );
     res
 }
 
@@ -657,7 +770,13 @@ impl RelaxHooks for RelaxRCenter {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_r_center",
+            "star/private/relax.f90:2541-2551",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = self.relax_r_center_dt;
         Ok(())
     }
@@ -730,16 +849,28 @@ pub fn do_relax_r_center(
     }
     let max_model_number = model.controls.max_model_number;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
-    model.controls.max_model_number = None;
-    model.controls.max_years_for_timestep = relax_r_center_dt / SECYER;
+    model.with_internal_controls_diff(
+        "relax:do_relax_r_center:enter",
+        "star/private/relax.f90:2515-2530",
+        |c| {
+            c.max_model_number = None;
+            c.max_years_for_timestep = relax_r_center_dt / SECYER;
+        },
+    );
     let mut hooks = RelaxRCenter {
         new_r_center,
         dlgr_per_step,
         relax_r_center_dt,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax:do_relax_r_center:exit",
+        "star/private/relax.f90:2531-2538",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     res
 }
 
@@ -765,7 +896,13 @@ impl RelaxHooks for RelaxVCenter {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_v_center",
+            "star/private/relax.f90:2691-2701",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = self.relax_v_center_dt;
         Ok(())
     }
@@ -842,16 +979,28 @@ pub fn do_relax_v_center(
     }
     let max_model_number = model.controls.max_model_number;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
-    model.controls.max_model_number = None;
-    model.controls.max_years_for_timestep = relax_v_center_dt / SECYER;
+    model.with_internal_controls_diff(
+        "relax:do_relax_v_center:enter",
+        "star/private/relax.f90:2665-2680",
+        |c| {
+            c.max_model_number = None;
+            c.max_years_for_timestep = relax_v_center_dt / SECYER;
+        },
+    );
     let mut hooks = RelaxVCenter {
         new_v_center,
         dv_per_step,
         relax_v_center_dt,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax:do_relax_v_center:exit",
+        "star/private/relax.f90:2681-2688",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     res
 }
 
@@ -884,7 +1033,13 @@ impl RelaxHooks for RelaxLCenter {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_l_center",
+            "star/private/relax.f90:2804-2814",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = self.relax_l_center_dt;
         Ok(())
     }
@@ -941,16 +1096,28 @@ pub fn do_relax_l_center(
     let dl = dlgl_per_step * (new_l_center - model.l_center);
     let max_model_number = model.controls.max_model_number;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
-    model.controls.max_model_number = None;
-    model.controls.max_years_for_timestep = relax_l_center_dt / SECYER;
+    model.with_internal_controls_diff(
+        "relax:do_relax_l_center:enter",
+        "star/private/relax.f90:2778-2793",
+        |c| {
+            c.max_model_number = None;
+            c.max_years_for_timestep = relax_l_center_dt / SECYER;
+        },
+    );
     let mut hooks = RelaxLCenter {
         new_l_center,
         dl,
         relax_l_center_dt,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax:do_relax_l_center:exit",
+        "star/private/relax.f90:2794-2801",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     res
 }
 
@@ -976,7 +1143,13 @@ impl RelaxHooks for RelaxDxdtNucFactor {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         turn_off_winds(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_dxdt_nuc_factor",
+            "star/private/relax.f90:2942-2952",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = SECYER * 1.0e-3;
         Ok(())
     }
@@ -996,10 +1169,18 @@ impl RelaxHooks for RelaxDxdtNucFactor {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
-        if advance_multiplier_step(
-            &mut model.controls.dxdt_nuc_factor,
-            self.new_value,
-            self.per_step_multiplier,
+        let new_value = self.new_value;
+        let per_step_multiplier = self.per_step_multiplier;
+        if model.with_internal_controls_diff(
+            "relax:relax_dxdt_nuc_factor_check_model",
+            "star/private/relax.f90:2962-2992",
+            |c| {
+                advance_multiplier_step(
+                    &mut c.dxdt_nuc_factor,
+                    new_value,
+                    per_step_multiplier,
+                )
+            },
         ) {
             return Ok(finished());
         }
@@ -1026,18 +1207,36 @@ pub fn do_relax_dxdt_nuc_factor(
         "star/private/relax.f90:2906-2915",
     )?;
     if (new_value - model.controls.dxdt_nuc_factor).abs() <= 1.0e-6 {
-        model.controls.dxdt_nuc_factor = new_value;
+        model.with_internal_controls_diff(
+            "relax:do_relax_dxdt_nuc_factor:noop",
+            "star/private/relax.f90:2916-2925",
+            |c| {
+                c.dxdt_nuc_factor = new_value;
+            },
+        );
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:do_relax_dxdt_nuc_factor:enter",
+        "star/private/relax.f90:2926-2932",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     let mut hooks = RelaxDxdtNucFactor {
         new_value,
         per_step_multiplier,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.dxdt_nuc_factor = new_value;
+    model.with_internal_controls_diff(
+        "relax:do_relax_dxdt_nuc_factor:exit",
+        "star/private/relax.f90:2933-2939",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.dxdt_nuc_factor = new_value;
+        },
+    );
     res
 }
 
@@ -1063,7 +1262,13 @@ impl RelaxHooks for RelaxEpsNucFactor {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         turn_off_winds(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_eps_nuc_factor",
+            "star/private/relax.f90:3046-3056",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = SECYER * 1.0e-3;
         Ok(())
     }
@@ -1083,10 +1288,18 @@ impl RelaxHooks for RelaxEpsNucFactor {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
-        if advance_multiplier_step(
-            &mut model.controls.eps_nuc_factor,
-            self.new_value,
-            self.per_step_multiplier,
+        let new_value = self.new_value;
+        let per_step_multiplier = self.per_step_multiplier;
+        if model.with_internal_controls_diff(
+            "relax:relax_eps_nuc_factor_check_model",
+            "star/private/relax.f90:3066-3096",
+            |c| {
+                advance_multiplier_step(
+                    &mut c.eps_nuc_factor,
+                    new_value,
+                    per_step_multiplier,
+                )
+            },
         ) {
             return Ok(finished());
         }
@@ -1113,18 +1326,36 @@ pub fn do_relax_eps_nuc_factor(
         "star/private/relax.f90:3010-3019",
     )?;
     if (new_value - model.controls.eps_nuc_factor).abs() <= 1.0e-6 {
-        model.controls.eps_nuc_factor = new_value;
+        model.with_internal_controls_diff(
+            "relax:do_relax_eps_nuc_factor:noop",
+            "star/private/relax.f90:3020-3029",
+            |c| {
+                c.eps_nuc_factor = new_value;
+            },
+        );
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:do_relax_eps_nuc_factor:enter",
+        "star/private/relax.f90:3030-3036",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     let mut hooks = RelaxEpsNucFactor {
         new_value,
         per_step_multiplier,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.eps_nuc_factor = new_value;
+    model.with_internal_controls_diff(
+        "relax:do_relax_eps_nuc_factor:exit",
+        "star/private/relax.f90:3037-3043",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.eps_nuc_factor = new_value;
+        },
+    );
     res
 }
 
@@ -1168,10 +1399,18 @@ impl RelaxHooks for RelaxOpacityMax {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
-        if advance_multiplier_step(
-            &mut model.controls.opacity_max,
-            self.new_value,
-            self.per_step_multiplier,
+        let new_value = self.new_value;
+        let per_step_multiplier = self.per_step_multiplier;
+        if model.with_internal_controls_diff(
+            "relax:relax_opacity_max_check_model",
+            "star/private/relax.f90:3177-3208",
+            |c| {
+                advance_multiplier_step(
+                    &mut c.opacity_max,
+                    new_value,
+                    per_step_multiplier,
+                )
+            },
         ) {
             self.rpar_1 = model.dt;
             return Ok(finished());
@@ -1207,19 +1446,37 @@ pub fn do_relax_opacity_max(
         )));
     }
     if (new_value - model.controls.opacity_max).abs() <= 1.0e-6 {
-        model.controls.opacity_max = new_value;
+        model.with_internal_controls_diff(
+            "relax:do_relax_opacity_max:noop",
+            "star/private/relax.f90:3131-3140",
+            |c| {
+                c.opacity_max = new_value;
+            },
+        );
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:do_relax_opacity_max:enter",
+        "star/private/relax.f90:3141-3146",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     let mut hooks = RelaxOpacityMax {
         new_value,
         rpar_1: new_value,
         per_step_multiplier,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.opacity_max = new_value;
+    model.with_internal_controls_diff(
+        "relax:do_relax_opacity_max:exit",
+        "star/private/relax.f90:3147-3154",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.opacity_max = new_value;
+        },
+    );
     model.dt_next = hooks.rpar_1;
     res
 }
@@ -1264,10 +1521,18 @@ impl RelaxHooks for RelaxMaxSurfDq {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
-        if advance_multiplier_step(
-            &mut model.controls.mix_wind.max_surface_cell_dq,
-            self.new_value,
-            self.per_step_multiplier,
+        let new_value = self.new_value;
+        let per_step_multiplier = self.per_step_multiplier;
+        if model.with_internal_controls_diff(
+            "relax:relax_max_surf_dq_check_model",
+            "star/private/relax.f90:3289-3320",
+            |c| {
+                advance_multiplier_step(
+                    &mut c.mix_wind.max_surface_cell_dq,
+                    new_value,
+                    per_step_multiplier,
+                )
+            },
         ) {
             self.rpar_1 = model.dt;
             return Ok(finished());
@@ -1304,19 +1569,37 @@ pub fn do_relax_max_surf_dq(
     }
     // `star/make/relax.o:0xb585`: `minsd new_value, cur_dq`.
     if (new_value - cur_dq).abs() <= 1.0e-6 * f_min_mesa(cur_dq, new_value) {
-        model.controls.mix_wind.max_surface_cell_dq = new_value;
+        model.with_internal_controls_diff(
+            "relax:do_relax_max_surf_dq:noop",
+            "star/private/relax.f90:3243-3252",
+            |c| {
+                c.mix_wind.max_surface_cell_dq = new_value;
+            },
+        );
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:do_relax_max_surf_dq:enter",
+        "star/private/relax.f90:3253-3258",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     let mut hooks = RelaxMaxSurfDq {
         new_value,
         rpar_1: new_value,
         per_step_multiplier,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.mix_wind.max_surface_cell_dq = new_value;
+    model.with_internal_controls_diff(
+        "relax:do_relax_max_surf_dq:exit",
+        "star/private/relax.f90:3259-3266",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.mix_wind.max_surface_cell_dq = new_value;
+        },
+    );
     model.dt_next = hooks.rpar_1;
     res
 }
@@ -1357,7 +1640,9 @@ mod tests {
             LimitCheckOutcome::KeepGoing
         );
 
-        model.controls.max_model_number = Some(1);
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_model_number = Some(1);
+        }).unwrap();
         model.model_number = 1;
         assert_eq!(hooks.check_model(&mut model).expect("check"), finished());
     }
@@ -1400,7 +1685,9 @@ mod tests {
         assert!(
             do_relax_opacity_factor(&mut model, 0.0, 0.1, &mut extras).is_err()
         );
-        model.controls.opacity_factor = 1.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.opacity_factor = 1.0;
+        }).unwrap();
         do_relax_opacity_factor(&mut model, 1.0 + 5.0e-7, 0.1, &mut extras)
             .expect("early return");
         assert!(
@@ -1411,7 +1698,9 @@ mod tests {
             new_opacity_factor: 1.5,
             dopacity_factor: 0.3,
         };
-        model.controls.opacity_factor = 1.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.opacity_factor = 1.0;
+        }).unwrap();
         op_hooks.before_evolve(&mut model).expect("before");
         assert_eq!(
             op_hooks.adjust_model(&mut model).expect("adj"),
@@ -1426,8 +1715,10 @@ mod tests {
         assert!(
             do_relax_tsurf_factor(&mut model, 0.0, 0.1, &mut extras).is_err()
         );
-        model.controls.misc.tsurf_factor = 1.0;
-        model.controls.ts_stop.max_timestep = 0.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.misc.tsurf_factor = 1.0;
+            ctl_mut.ts_stop.max_timestep = 0.0;
+        }).unwrap();
         let mut ts_hooks = RelaxTsurfFactor {
             new_tsurf_factor: 2.0,
             dlogtsurf_factor: 0.1,
@@ -1468,7 +1759,9 @@ mod tests {
             mc_hooks.adjust_model(&mut model).expect("adj"),
             RelaxHookResult::KeepGoing
         );
-        model.controls.max_years_for_timestep = 1.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_years_for_timestep = 1.0;
+        }).unwrap();
         model.dt = 2.0 * SECYER;
         model.model_number = 2;
         assert_eq!(
@@ -1545,17 +1838,23 @@ mod tests {
         assert!(
             do_relax_eps_nuc_factor(&mut model, 0.0, 2.0, &mut extras).is_err()
         );
-        model.controls.opacity_max = 0.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.opacity_max = 0.0;
+        }).unwrap();
         assert!(
             do_relax_opacity_max(&mut model, 1.0, 2.0, &mut extras).is_err()
         );
-        model.controls.opacity_max = 10.0;
-        model.controls.mix_wind.max_surface_cell_dq = 0.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.opacity_max = 10.0;
+            ctl_mut.mix_wind.max_surface_cell_dq = 0.0;
+        }).unwrap();
         assert!(
             do_relax_max_surf_dq(&mut model, 1.0e-3, 0.5, &mut extras).is_err()
         );
 
-        model.controls.dxdt_nuc_factor = 1.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.dxdt_nuc_factor = 1.0;
+        }).unwrap();
         let mut dxdt = RelaxDxdtNucFactor {
             new_value: 3.0,
             per_step_multiplier: 2.0,
@@ -1572,7 +1871,9 @@ mod tests {
         assert_eq!(dxdt.check_model(&mut model).expect("2"), finished());
         assert_eq!(model.controls.dxdt_nuc_factor, 3.0);
 
-        model.controls.eps_nuc_factor = 1.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.eps_nuc_factor = 1.0;
+        }).unwrap();
         let mut eps = RelaxEpsNucFactor {
             new_value: 0.2,
             per_step_multiplier: 0.1,
@@ -1599,7 +1900,9 @@ mod tests {
         assert_eq!(omax.check_model(&mut model).expect("1"), finished());
         assert_eq!(omax.rpar_1, 42.0);
 
-        model.controls.mix_wind.max_surface_cell_dq = 1.0e-4;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.max_surface_cell_dq = 1.0e-4;
+        }).unwrap();
         let mut sdq = RelaxMaxSurfDq {
             new_value: 1.0e-5,
             rpar_1: 1.0e-5,

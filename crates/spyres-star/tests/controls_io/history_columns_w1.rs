@@ -291,13 +291,15 @@ fn test_gradt_excess_columns_track_mltpp_activation() {
 
     // Trigger MLT++ (`turb_info.f90:411-519`): low gas-pressure fraction at `k_beta = 10`
     // (`k >= 1` so `set_gradt_excess_alpha`'s `1..=k_beta` scan runs) and steep T^4 gradient.
-    model.controls.mix_wind.okay_to_reduce_gradt_excess = true;
-    model.controls.mix_wind.gradt_excess_lambda1 = 0.2;
-    model.controls.mix_wind.gradt_excess_dlambda = 0.05;
-    model.controls.mix_wind.gradt_excess_beta1 = 0.9;
-    model.controls.mix_wind.gradt_excess_dbeta = 0.05;
-    model.controls.mix_wind.gradt_excess_max_center_h1 = 1.0;
-    model.controls.mix_wind.gradt_excess_min_center_he4 = 0.0;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.mix_wind.okay_to_reduce_gradt_excess = true;
+        __cfg.mix_wind.gradt_excess_lambda1 = 0.2;
+        __cfg.mix_wind.gradt_excess_dlambda = 0.05;
+        __cfg.mix_wind.gradt_excess_beta1 = 0.9;
+        __cfg.mix_wind.gradt_excess_dbeta = 0.05;
+        __cfg.mix_wind.gradt_excess_max_center_h1 = 1.0;
+        __cfg.mix_wind.gradt_excess_min_center_he4 = 0.0;
+    }).unwrap();
     model.aux.mixing.gradt_excess_alpha_old = 0.5;
 
     let nz = model.nz;
@@ -338,8 +340,10 @@ fn test_shock_columns_outward_inward_glitch_and_absent() {
         parse_star_history_columns(shock_cols, None, &model).expect("parse");
 
     // 1. Neither `u_flag` nor `v_flag`: all shock columns are 0.
-    model.controls.u_flag = false;
-    model.controls.v_flag = false;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+        __cfg.v_flag = false;
+    }).unwrap();
     let row = evaluate_star_history_row(&model, &specs).expect("history row");
     for (i, (_, cell)) in row.iter().enumerate() {
         if specs[i].column_name() == "shock_k" {
@@ -350,7 +354,9 @@ fn test_shock_columns_outward_inward_glitch_and_absent() {
     }
 
     // 2. Single-point glitch where `u[k+1] <= csound[k+1]` is ignored (`star_utils.f90:1366`).
-    model.controls.u_flag = true;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     model.u.fill(0.0);
     model.csound.fill(1.0e7);
     model.u[10] = 1.5e7;
@@ -405,8 +411,10 @@ fn test_shock_columns_outward_inward_glitch_and_absent() {
     assert_eq!(as_float(&row_out[12].1), 0.0);
 
     // 4. Inward shock via `v_flag=true` (`v / cs <= -1`, `v[k+1] < -csound[k+1]`).
-    model.controls.u_flag = false;
-    model.controls.v_flag = true;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+        __cfg.v_flag = true;
+    }).unwrap();
     for k in 0..nz {
         model.v[k] = if k <= 34 {
             -0.5 * model.csound[k]
@@ -430,7 +438,9 @@ fn test_gravity_darkening_columns_rotating_retrograde_and_nonrotating() {
         parse_star_history_columns(gd_cols, None, &model).expect("parse");
 
     // Non-rotating (`rotation_flag = false`) yields 0 even with nonzero `omega[0]`.
-    model.controls.rotation_flag = false;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+    }).unwrap();
     model.omega[0] = 1.5e-4;
     let row0 = evaluate_star_history_row(&model, &specs).expect("history row");
     for (_, cell) in &row0 {
@@ -440,7 +450,9 @@ fn test_gravity_darkening_columns_rotating_retrograde_and_nonrotating() {
     // Upstream MESA `26.4.1` surface state matching high-rotation darkening
     // step 1 (`w_div_wc = 0.8552251338958738` -> `r_eq / r = 1.1448360363224068`,
     // `w_div_w_Kep = 0.8536257228696654`): verify exact formula and reference agreement.
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     model.m[0] = 2.999_999_980_280_599 * M_SUN;
     let r_surf = spyres_math::exp(0.388_389_276_171_118_6 * LN10) * R_SUN;
     model.r[0] = r_surf;
@@ -758,7 +770,9 @@ fn test_955_surface_cell_entropy_errors_at_zero_zones() {
 #[test]
 fn test_825_rsp_phase_uses_time_sec_without_positive_period_guard() {
     let mut model = zams_model();
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     // Choose `time_sec` where `(time_sec / SECYER) * SECYER != time_sec`
     // and negative `period` to verify both `s% time` and no `period > 0`.
     model.time_sec = 1.234_567_890_123_456_7e5;
@@ -778,9 +792,11 @@ fn test_v_div_csound_surf_uses_eval_csound_and_max_uses_rsp_midpoint_face() {
     // Transcription check on synthetic inputs (MESA 26.4.1 evidence comes from
     // hosted E2E trace comparisons): active `RSP` runs set `v_flag = true` and
     // `u_flag = false` (`rsp_build.rs:94`, `rsp_driver.rs:186,226`).
-    model.controls.rsp_flag = true;
-    model.controls.v_flag = true;
-    model.controls.u_flag = false;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+        __cfg.v_flag = true;
+        __cfg.u_flag = false;
+    }).unwrap();
     model.v[0] = 3.0e5;
     // Set distinct post-`calc_Prad` `peos[0]` vs EOS-stored `csound[0]` so
     // `v_div_csound_surf` (`history.f90:330, 1961, 3364`, calling `eval_csound`
@@ -815,7 +831,9 @@ fn test_v_div_csound_surf_uses_eval_csound_and_max_uses_rsp_midpoint_face() {
     // Per `history.f90:336-342`, `u_flag = true` overrides `v_flag` for
     // `v_surf = u(1)` (`v_div_csound_surf`), whereas `u_div_csound_surf`
     // (`history.f90:1944`) uses `u_face_ad(1)%val / csound_face(1)`.
-    model.controls.u_flag = true;
+    model.override_controls_with("test:history_columns_w1", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     model.u[0] = 2.5e5;
     model.v[0] = 3.0e5;
     model.aux.u_face_ad[0].val = 3.0e5;

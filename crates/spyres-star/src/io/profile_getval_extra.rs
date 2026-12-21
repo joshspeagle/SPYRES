@@ -1621,7 +1621,9 @@ mod tests {
         model.lnd = vec![0.0; 6];
         model.lum = vec![L_SUN; 6];
         model.aux.mixing.l_conv = vec![0.25 * L_SUN; 6];
-        model.controls.do_element_diffusion = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.do_element_diffusion = true;
+        }).unwrap();
         model.aux.diffusion_d_self = vec![4.5_f64; 6 * model.species];
         model.xa_start = vec![0.6; 6 * model.species];
         for k in 0..6 {

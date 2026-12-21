@@ -248,7 +248,9 @@ fn fp_ft_w_partials_are_set_only_with_w_div_wc_flag() {
         (model.aux.d_ft_rot_dw_div_wc[k] - dft).abs() <= 1.0e-12 * dft.abs()
     );
 
-    model.controls.w_div_wc_flag = false;
+    model.override_controls_with("test:w_div_wc", "test setup", |__cfg| {
+        __cfg.w_div_wc_flag = false;
+    }).unwrap();
     set_rotation_info(&mut model, true);
     assert!(model.aux.d_fp_rot_dw_div_wc.iter().all(|&d| d == 0.0));
     assert!(model.aux.d_ft_rot_dw_div_wc.iter().all(|&d| d == 0.0));

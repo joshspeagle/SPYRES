@@ -62,8 +62,10 @@ fn bits(v: &[f64]) -> Vec<u64> {
 #[test]
 fn binary_retry_with_restore_mesh_on_retry_normalizes_restored_donor_dq() {
     let mut sys = common::build_rlof_binary_with(2.0, 1.5, 100.0);
-    sys.donor.controls.mesh_delta_coeff = 0.2;
-    sys.donor.controls.mix_wind.restore_mesh_on_retry = true;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mesh_delta_coeff = 0.2;
+        ctl_mut.mix_wind.restore_mesh_on_retry = true;
+    }).unwrap();
     let (dt2, _) = sys
         .try_step_with_extras(5.0e2 * SECYER, &mut DefaultBinaryExtras)
         .expect("binary step 1");

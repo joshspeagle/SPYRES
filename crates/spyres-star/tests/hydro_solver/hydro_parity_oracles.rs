@@ -375,7 +375,9 @@ fn load_full_snapshot(
     let nvar = usize::try_from(case.ints["in:nvar"]).expect("nvar");
     controls.do_burn = with_chem;
     let mut m = new_base_snapshot_model(nz, controls, rti_flag);
-    m.controls.initial_mass = 1.0;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.initial_mass = 1.0;
+    }).unwrap();
     m.dt = case.reals["in:dt"];
     m.mstar = case.reals["in:mstar"];
     m.xmstar = case.reals["in:xmstar"];
@@ -820,8 +822,11 @@ fn verify_chem_op_split_and_xscale(cases: &HashMap<String, OracleCase>) {
     // op_split_burn active at k=2: residual skips dxdt_nuc while Jacobian keeps do_burn
     let c_ops = &cases["chem_op_split_k3"];
     let mut sys_ops = HenyeySystem::new(nz, nv, x_scale.clone());
-    m.controls.op_split_burn = true;
-    m.controls.op_split_burn_min_t = m.t[2] * 0.99;
+    let min_t = m.t[2] * 0.99;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = min_t;
+    }).unwrap();
     try_do1_chem_eqns(&m, 2, &mut sys_ops).expect("chem_op_split_k3");
     for j in 0..m.species {
         assert_zone_row_oracle(c_ops, &sys_ops, 2, m.layout.chem_var_index(j));
@@ -829,8 +834,10 @@ fn verify_chem_op_split_and_xscale(cases: &HashMap<String, OracleCase>) {
 
     // NaN/+-Inf/-0.0 x_scale in do1_chem_eqns
     let c_nan = &cases["chem_nan_xscale_k2"];
-    m.controls.op_split_burn = false;
-    m.controls.min_chem_eqn_scale = 0.25;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.op_split_burn = false;
+        __cfg.min_chem_eqn_scale = 0.25;
+    }).unwrap();
     let mut x_scale_nan = x_scale;
     let vals = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0];
     for (j, val) in vals.into_iter().enumerate() {
@@ -854,7 +861,9 @@ fn verify_chem_op_split_and_xscale(cases: &HashMap<String, OracleCase>) {
     m.xa_start[sp + 1] = f64::INFINITY;
     m.xa_start[sp + 2] = f64::NEG_INFINITY;
     m.xa_start[sp + 3] = -0.0;
-    m.controls.xa_scale = 1.0e-2;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.xa_scale = 1.0e-2;
+    }).unwrap();
     let mut computed_scale = Vec::new();
     compute_x_scale_into(&m, true, &mut computed_scale);
     assert_case_out_int(c_xs, "ierr", 0);
@@ -887,7 +896,9 @@ fn verify_temperature_and_rsp_lsurf(cases: &HashMap<String, OracleCase>) {
     let nz = 4;
     let nv = usize::try_from(c_in.ints["in:nvar"]).expect("nvar");
     let mut m = new_base_snapshot_model(nz, StarControls::default(), false);
-    m.controls.initial_mass = 1.0;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.initial_mass = 1.0;
+    }).unwrap();
     m.dt = 1.0e8;
     for k in 0..nz {
         m.lnd[k] = c_in.reals[&format!("in:lnd_{k}")];
@@ -935,21 +946,29 @@ fn verify_temperature_and_rsp_lsurf(cases: &HashMap<String, OracleCase>) {
     std_res.expect("temp_dlnt_dm_std");
     assert_zone_row_oracle(c_std, &sys_std, 2, i_l);
 
-    m.controls.using_velocity_time_centering = true;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.using_velocity_time_centering = true;
+    }).unwrap();
     m.peos_start[1] = m.peos[1] * 0.98;
     m.peos_start[2] = m.peos[2] * 1.02;
     let mut sys_tc = HenyeySystem::new(nz, nv, x_scale.clone());
     do1_temperature_eqn(&m, 2, &mut sys_tc);
     assert_zone_row_oracle(&cases["temp_dlnt_dm_tc"], &sys_tc, 2, i_l);
 
-    m.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = true;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = true;
+    }).unwrap();
     let mut sys_gt = HenyeySystem::new(nz, nv, x_scale.clone());
     do1_temperature_eqn(&m, 2, &mut sys_gt);
     assert_zone_row_oracle(&cases["temp_gradt"], &sys_gt, 2, i_l);
-    m.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
+    }).unwrap();
 
-    m.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
-    m.controls.use_flux_limiting_with_dprad_dm_form = false;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_dprad_dm_form_of_t_gradient_eqn = true;
+        __cfg.use_flux_limiting_with_dprad_dm_form = false;
+    }).unwrap();
     m.mixing_type[2] = MixingType::ConvectiveMixing;
     m.gradr[2] = 0.5;
     m.gradt[2] = 0.35;
@@ -959,7 +978,9 @@ fn verify_temperature_and_rsp_lsurf(cases: &HashMap<String, OracleCase>) {
     do1_temperature_eqn(&m, 2, &mut sys_dp);
     assert_zone_row_oracle(&cases["temp_alt_dprad_plain"], &sys_dp, 2, i_l);
 
-    m.controls.use_flux_limiting_with_dprad_dm_form = true;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_flux_limiting_with_dprad_dm_form = true;
+    }).unwrap();
     let mut sys_flx = HenyeySystem::new(nz, nv, x_scale.clone());
     do1_temperature_eqn(&m, 2, &mut sys_flx);
     let (flx_r, flx_lambda) = eval_alt_dlnt_dm_flux_limiter(&m, 2);
@@ -970,10 +991,12 @@ fn verify_temperature_and_rsp_lsurf(cases: &HashMap<String, OracleCase>) {
 
     // RSP Lsurf BC edge cases (all-negative, leading NaN, Inf, all -0.0,
     // bad val + finite partials, finite val + bad partial)
-    m.controls.use_dprad_dm_form_of_t_gradient_eqn = false;
-    m.controls.use_rsp_l_eqn_outer_bc = true;
-    m.controls.rsp2.lsurf_factor = 1.25;
-    m.controls.using_velocity_time_centering = false;
+    m.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_dprad_dm_form_of_t_gradient_eqn = false;
+        __cfg.use_rsp_l_eqn_outer_bc = true;
+        __cfg.rsp2.lsurf_factor = 1.25;
+        __cfg.using_velocity_time_centering = false;
+    }).unwrap();
 
     for (cid, l_start, expect_err) in [
         (
@@ -1072,7 +1095,7 @@ fn load_mom_vflag_snapshot(
 
 fn verify_momentum_vflag_and_drag(cases: &HashMap<String, OracleCase>) {
     let c_mv = &cases["mom_vflag"];
-    let (mut mv, xv, mut ctrl_v) = load_mom_vflag_snapshot(cases);
+    let (mut mv, xv, _) = load_mom_vflag_snapshot(cases);
     let mut sys_v = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv.clone());
     do1_momentum_eqn(&mut mv, 1, &mut sys_v);
     assert_case_out_bits(c_mv, "dvdt_drag_1", mv.aux.dvdt_drag[1]);
@@ -1099,9 +1122,10 @@ fn verify_momentum_vflag_and_drag(cases: &HashMap<String, OracleCase>) {
     assert_zone_row_oracle(c_lf, &sys_v, 2, mv.layout.i_dv_dt);
 
     // #933: surface momentum BC fixed Psurf updates dvdt_drag[0]
-    ctrl_v.use_fixed_psurf_outer_bc = true;
-    ctrl_v.fixed_psurf = 1.0e5;
-    mv.controls = ctrl_v;
+    mv.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_fixed_psurf_outer_bc = true;
+        __cfg.fixed_psurf = 1.0e5;
+    }).unwrap();
     let mut sys_s = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
     let s_res = do_surf_bc_eqns(&mut mv, &mut sys_s);
     let c_ps = &cases["mom_surf_psurf_drag"];
@@ -1264,7 +1288,9 @@ fn verify_energy_vflag_simple_pdv_and_scal(
         ("energy_scal_neginf_rscale", f64::NEG_INFINITY),
         ("energy_scal_negzero_rscale", -0.0),
     ] {
-        mv.controls.dedt_eqn_r_scale = rscale;
+        mv.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+            __cfg.dedt_eqn_r_scale = rscale;
+        }).unwrap();
         assert_case_out_bits(
             &cases[cid],
             "scal_1",
@@ -1357,7 +1383,10 @@ fn verify_energy_uflag_eps_grav_and_rti(cases: &HashMap<String, OracleCase>) {
     m_rti.aux.source_minus_alpha_rti = vec![0.0; 4];
     m_rti.pack_xh();
     m_rti.xh_start.clone_from(&m_rti.xh);
-    m_rti.controls.rti_energy_floor = 0.5 * m_rti.energy_start[1];
+    let rti_floor = 0.5 * m_rti.energy_start[1];
+    m_rti.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.rti_energy_floor = rti_floor;
+    }).unwrap();
     m_rti.energy_start[2] = f64::NAN;
     let mut sys_rti = HenyeySystem::new(0, 0, Vec::new());
     let res_rti = assemble_henyey_system(&mut m_rti, false, &mut sys_rti);
@@ -1416,8 +1445,10 @@ fn verify_tdc_viscosity(cases: &HashMap<String, OracleCase>) {
     assert_case_out_bits(c_tdc, "Eq_1", eq_out.val);
     assert_case_out_bits(c_tdc, "Uq_1", uq_face.val);
 
-    m_tdc.controls.v_flag = false;
-    m_tdc.controls.u_flag = true;
+    m_tdc.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.v_flag = false;
+        __cfg.u_flag = true;
+    }).unwrap();
     m_tdc.u = m_tdc.v.clone();
     m_tdc.u_start = m_tdc.v_start.clone();
     assert_ad_oracle(
@@ -1465,7 +1496,9 @@ fn verify_eps_grav(cases: &HashMap<String, OracleCase>) {
         m_g.aux.d_eps_grav_dx[m_g.species + 2],
     );
 
-    m_g.controls.use_time_centered_eps_grav = true;
+    m_g.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_time_centered_eps_grav = true;
+    }).unwrap();
     eval_eps_grav(&mut m_g).expect("eps_grav tc");
     assert_ad_oracle(&cases["eps_grav_std_tc"], "eg_1", m_g.eps_grav_ad[1]);
 
@@ -1480,7 +1513,9 @@ fn verify_eps_grav(cases: &HashMap<String, OracleCase>) {
     eval_eps_grav(&mut m_g).expect("eps_grav pc blend");
     assert_ad_oracle(&cases["eps_grav_pc_blend"], "eg_1", m_g.eps_grav_ad[1]);
 
-    m_g.controls.eps_grav_factor = 0.0;
+    m_g.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.eps_grav_factor = 0.0;
+    }).unwrap();
     eval_eps_grav(&mut m_g).expect("eps_grav factor 0");
     assert_ad_oracle(
         &cases["eps_grav_zero_factor"],
@@ -1655,13 +1690,17 @@ fn test_wave2_hydro_validation_guards_and_clean_deferrals() {
     assert!(matches!(err_mc, StarError::InvalidInput(_)));
 
     // #637: Riemann momentum rejects use_other_momentum and use_other_momentum_implicit
-    mu.controls.use_mass_corrections = false;
-    mu.controls.use_other_momentum = true;
+    mu.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = false;
+        __cfg.use_other_momentum = true;
+    }).unwrap();
     let err_om = try_do1_riemann_momentum_eqn(&mu, 1, None, &mut sys_u)
         .expect_err("Riemann + use_other_momentum");
     assert!(matches!(err_om, StarError::InvalidInput(_)));
-    mu.controls.use_other_momentum = false;
-    mu.controls.use_other_momentum_implicit = true;
+    mu.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_other_momentum = false;
+        __cfg.use_other_momentum_implicit = true;
+    }).unwrap();
     let err_omi = try_do1_riemann_momentum_eqn(&mu, 1, None, &mut sys_u)
         .expect_err("Riemann + use_other_momentum_implicit");
     assert!(matches!(err_omi, StarError::InvalidInput(_)));
@@ -1672,8 +1711,10 @@ fn test_wave2_hydro_validation_guards_and_clean_deferrals() {
     set_rti_mixing_info(&mut m_rti).expect("RTI_flag=false early return");
     assert_eq!(m_rti.aux.eta_rti, vec![42.0; 4]);
 
-    m_rti.controls.rti_flag = true;
-    m_rti.controls.rti_c = 0.08;
+    m_rti.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.rti_flag = true;
+        __cfg.rti_c = 0.08;
+    }).unwrap();
     m_rti.v.clear();
     let err_v = set_rti_mixing_info(&mut m_rti)
         .expect_err("short v under !u_flag must error");
@@ -1682,7 +1723,9 @@ fn test_wave2_hydro_validation_guards_and_clean_deferrals() {
     // RTI_C_X_factor != 0 before the first do_report reads an unset
     // s% surface_h1 (star/private/mix_info.f90:2010, report.f90:260; #169).
     m_rti.v = vec![0.0; 4];
-    m_rti.controls.rti_c_x_factor = 0.1;
+    m_rti.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.rti_c_x_factor = 0.1;
+    }).unwrap();
     m_rti.aux.report_surface_h1 = None;
     let err_h1 = set_rti_mixing_info(&mut m_rti)
         .expect_err("RTI_C_X_factor != 0 before the first report");
@@ -1697,10 +1740,14 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     let (mut m_en, x_en) = load_chem_coupled_snapshot(&cases);
     let sp = m_en.species;
     let nv_en = m_en.layout.nvar(true);
-    m_en.controls.energy_eqn_option = EnergyEqnOption::Dedt;
-    m_en.controls.dxdt_nuc_factor = 1.0;
+    m_en.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.energy_eqn_option = EnergyEqnOption::Dedt;
+        __cfg.dxdt_nuc_factor = 1.0;
+    }).unwrap();
     m_en.d_epsnuc_dx[sp] = f64::from_bits(0x7FF8_0000_0000_0000);
-    m_en.controls.stop_for_bad_nums = false;
+    m_en.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     let mut sys_en = HenyeySystem::new(m_en.nz, nv_en, x_en.clone());
     do1_energy_eqn(&m_en, 1, true, &mut sys_en).expect(
         "check_dequ with !stop_for_bad_nums stores partial and returns Ok",
@@ -1712,7 +1759,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
         .to_bits(),
         0x7FF8_0000_0000_0000
     );
-    m_en.controls.stop_for_bad_nums = true;
+    m_en.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let mut sys_en_fatal = HenyeySystem::new(m_en.nz, nv_en, x_en);
     let err_en = do1_energy_eqn(&m_en, 1, true, &mut sys_en_fatal)
         .expect_err("check_dequ with stop_for_bad_nums must abort fatally");
@@ -1723,7 +1772,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     let nv_ch = m_ch.layout.nvar(true);
     m_ch.d_dxdt_nuc_dx[sp * sp] = f64::NAN;
     for stop in [false, true] {
-        m_ch.controls.stop_for_bad_nums = stop;
+        m_ch.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+            __cfg.stop_for_bad_nums = stop;
+        }).unwrap();
         let mut sys_ch = HenyeySystem::new(m_ch.nz, nv_ch, x_ch.clone());
         try_do1_chem_eqns(&m_ch, 1, &mut sys_ch).expect(
             "chem check_dequ is dead upstream (hydro_chem_eqns.f90:72)",
@@ -1731,7 +1782,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     }
     m_ch.d_dxdt_nuc_dx[sp * sp] = 0.0;
     m_ch.xa[sp] = f64::from_bits(0x7FF8_0000_0000_0000);
-    m_ch.controls.stop_for_bad_nums = false;
+    m_ch.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     let mut sys_ch_nan = HenyeySystem::new(m_ch.nz, nv_ch, x_ch.clone());
     try_do1_chem_eqns(&m_ch, 1, &mut sys_ch_nan)
         .expect("chem bad residual without stop_for_bad_nums returns Ok");
@@ -1739,7 +1792,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
         sys_ch_nan.equ[nv_ch + m_ch.layout.chem_var_index(0)].to_bits(),
         0x7FF8_0000_0000_0000
     );
-    m_ch.controls.stop_for_bad_nums = true;
+    m_ch.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let mut sys_ch_fatal = HenyeySystem::new(m_ch.nz, nv_ch, x_ch);
     let err_ch = try_do1_chem_eqns(&m_ch, 1, &mut sys_ch_fatal)
         .expect_err("chem bad residual with stop_for_bad_nums aborts fatally");
@@ -1747,7 +1802,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
 
     // Item 3a: momentum bad residual is unconditionally fatal (`hydro_momentum.f90:156-160`).
     let (mut mv, xv, _) = load_mom_vflag_snapshot(&cases);
-    mv.controls.stop_for_bad_nums = false;
+    mv.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     mv.m_grav[1] = f64::NAN;
     let mut sys_mv = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
     let err_mv = try_do1_momentum_eqn(&mut mv, 1, &mut sys_mv)
@@ -1759,7 +1816,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     let nz_t = 4;
     let nv_t = usize::try_from(c_in.ints["in:nvar"]).expect("nvar");
     let mut mt = new_base_snapshot_model(nz_t, StarControls::default(), false);
-    mt.controls.initial_mass = 1.0;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.initial_mass = 1.0;
+    }).unwrap();
     mt.dt = 1.0e8;
     for k in 0..nz_t {
         mt.lnd[k] = c_in.reals[&format!("in:lnd_{k}")];
@@ -1801,9 +1860,10 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     let saved_gradt = mt.gradt_ad[2];
     mt.gradt_ad[2].val = f64::from_bits(0x7FF8_0000_0000_0000);
     for use_gradt in [true, false] {
-        mt.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn =
-            use_gradt;
-        mt.controls.stop_for_bad_nums = false;
+        mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+            __cfg.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = use_gradt;
+            __cfg.stop_for_bad_nums = false;
+        }).unwrap();
         let mut sys_t = HenyeySystem::new(nz_t, nv_t, xt.clone());
         let err_r = try_do1_temperature_eqn(&mt, 2, &mut sys_t)
             .expect_err("!stop_for_bad_nums returns MicrophysicsError");
@@ -1813,18 +1873,24 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
             0x7FF8_0000_0000_0000
         );
 
-        mt.controls.stop_for_bad_nums = true;
+        mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+            __cfg.stop_for_bad_nums = true;
+        }).unwrap();
         let err_f = try_do1_temperature_eqn(&mt, 2, &mut sys_t)
             .expect_err("stop_for_bad_nums aborts fatally");
         assert!(!err_f.is_retriable());
     }
-    mt.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
+    }).unwrap();
     mt.gradt_ad[2] = saved_gradt;
 
     // eval_dlnPdm_qhse non-finite
     let saved_mgrav = mt.m_grav[2];
     mt.m_grav[2] = f64::NAN;
-    mt.controls.stop_for_bad_nums = false;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     assert!(try_do1_temperature_eqn(
         &mt,
         2,
@@ -1832,7 +1898,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     )
     .expect_err("eval_dlnPdm_qhse !stop -> retriable")
     .is_retriable());
-    mt.controls.stop_for_bad_nums = true;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     assert!(!try_do1_temperature_eqn(
         &mt,
         2,
@@ -1846,10 +1914,14 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     // `stop_for_bad_nums = true` aborts at `do1_alt_dlnT_dm_eqn`, while
     // `stop_for_bad_nums = false` writes `equ` and falls through into
     // `store_partials` (no `ierr = -1` from the residual check itself).
-    mt.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_dprad_dm_form_of_t_gradient_eqn = true;
+    }).unwrap();
     let saved_lum2 = mt.lum[2];
     mt.lum[2] = f64::from_bits(0x7FF8_0000_0000_0000);
-    mt.controls.stop_for_bad_nums = false;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     let mut sys_alt = HenyeySystem::new(nz_t, nv_t, xt.clone());
     let err_alt = try_do1_temperature_eqn(&mt, 2, &mut sys_alt).expect_err(
         "alt_dlnT_dm bad lum propagates bad partial to store_partials",
@@ -1862,21 +1934,29 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
         sys_alt.equ[2 * nv_t + mt.layout.i_equ_l].to_bits(),
         0xFFF8_0000_0000_0000
     );
-    mt.controls.stop_for_bad_nums = true;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let err_alt_fatal = try_do1_temperature_eqn(&mt, 2, &mut sys_alt)
         .expect_err("alt_dlnT_dm stop -> fatal");
     assert!(!err_alt_fatal.is_retriable());
     assert!(err_alt_fatal.to_string().contains("do1_alt_dlnT_dm_eqn"));
     mt.lum[2] = saved_lum2;
-    mt.controls.use_dprad_dm_form_of_t_gradient_eqn = false;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_dprad_dm_form_of_t_gradient_eqn = false;
+    }).unwrap();
 
     // set_RSP_Lsurf_BC: bad val + finite partials vs finite val + bad partial
-    mt.controls.use_rsp_l_eqn_outer_bc = true;
-    mt.controls.rsp2.lsurf_factor = 1.25;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_rsp_l_eqn_outer_bc = true;
+        __cfg.rsp2.lsurf_factor = 1.25;
+    }).unwrap();
     mt.lum_start = vec![2.0e33, 1.0e33, 0.5e33, 0.25e33];
     mt.lum[0] = f64::NAN;
     for stop in [false, true] {
-        mt.controls.stop_for_bad_nums = stop;
+        mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+            __cfg.stop_for_bad_nums = stop;
+        }).unwrap();
         try_do1_temperature_eqn(
             &mt,
             0,
@@ -1891,7 +1971,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     mt.lum[0] = 0.0;
     mt.ln_t[0] = 177.2;
     mt.t[0] = spyres_math::exp(177.2);
-    mt.controls.stop_for_bad_nums = false;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     assert!(try_do1_temperature_eqn(
         &mt,
         0,
@@ -1899,7 +1981,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     )
     .expect_err("store_partials bad partial !stop -> retriable")
     .is_retriable());
-    mt.controls.stop_for_bad_nums = true;
+    mt.override_controls_with("test:hydro_parity_oracles", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     assert!(!try_do1_temperature_eqn(
         &mt,
         0,

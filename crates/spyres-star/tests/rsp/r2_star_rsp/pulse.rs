@@ -80,13 +80,13 @@ fn build_pulse_model(o: &mut Oracle) -> StarModel {
     };
 
     let mut model = StarModel::new(nz, net.chem_id.clone(), job, ctrl);
-    model.kap_config = KapConfig {
+    model.replace_kap_config_pre_freeze(KapConfig {
         kap_option: KapOption::A09,
         kap_co_option: KapCoOption::A09Co,
         kap_low_t_option: KapLowTOption::LowTFa05A09p,
         zbase: 0.007,
         ..KapConfig::default()
-    };
+    });
     model.mstar = o.input(cid, "mstar");
     model.xmstar = o.input(cid, "xmstar");
     model.m_center = o.input(cid, "M_center");
@@ -298,10 +298,13 @@ fn check_pulse_case(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 pub(crate) fn run(o: &mut Oracle) {
     let mut model = build_pulse_model(o);
 
-    model.controls.gyre_data_schema = 101;
+    model.override_controls_with("test:pulse", "test setup", |__cfg| {
+        __cfg.gyre_data_schema = 101;
+    }).unwrap();
     check_pulse_case(
         o,
         "pulse_gyre_101_noatm",
@@ -321,7 +324,9 @@ pub(crate) fn run(o: &mut Oracle) {
         true,
     );
 
-    model.controls.gyre_data_schema = 110;
+    model.override_controls_with("test:pulse", "test setup", |__cfg| {
+        __cfg.gyre_data_schema = 110;
+    }).unwrap();
     check_pulse_case(
         o,
         "pulse_gsm_110_noatm",
@@ -343,12 +348,16 @@ pub(crate) fn run(o: &mut Oracle) {
     );
     check_pulse_case(o, "pulse_fgong_atm", &model, "fgong", true, false, true);
 
-    model.controls.add_double_points_to_pulse_data = true;
-    model.controls.max_number_of_double_points = 5;
-    model.controls.threshold_grad_mu_for_double_point = 0.01;
+    model.override_controls_with("test:pulse", "test setup", |__cfg| {
+        __cfg.add_double_points_to_pulse_data = true;
+        __cfg.max_number_of_double_points = 5;
+        __cfg.threshold_grad_mu_for_double_point = 0.01;
+    }).unwrap();
     check_pulse_case(o, "pulse_fgong_dbl", &model, "fgong", true, false, false);
-    model.controls.add_double_points_to_pulse_data = false;
-    model.controls.max_number_of_double_points = 0;
+    model.override_controls_with("test:pulse", "test setup", |__cfg| {
+        __cfg.add_double_points_to_pulse_data = false;
+        __cfg.max_number_of_double_points = 0;
+    }).unwrap();
 
     check_pulse_case(o, "pulse_osc_noatm", &model, "osc", true, false, false);
     check_pulse_case(o, "pulse_osc_atm", &model, "osc", true, false, true);

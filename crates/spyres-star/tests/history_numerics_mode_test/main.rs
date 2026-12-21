@@ -76,8 +76,8 @@ fn numerics_mode_is_recorded_in_history_profile_and_photo_but_not_in_mod() {
             with_numerics_mode(other_mode, || {
                 let err = read_photo_bytes(
                     &photo_bytes,
-                    model.controls.clone(),
-                    model.job.clone(),
+                    (*model.controls).clone(),
+                    (*model.job).clone(),
                 )
                 .expect_err("cross-mode .photo load must be rejected");
                 assert!(

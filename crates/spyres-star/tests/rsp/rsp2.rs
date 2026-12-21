@@ -458,7 +458,9 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
 
     model.dt = 2.0;
     model.dt_next = 2.0;
-    model.controls.rsp.max_timestep = 5.0;
+    model.override_controls_with("test:rsp2", "test setup", |__cfg| {
+        __cfg.rsp.max_timestep = 5.0;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
     let (e0, _) = rsp_total_energy_integrals(&mut model);
     model.aux.total_energy = e0;

@@ -71,9 +71,13 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
     assert_eq!(row0.len(), 19);
     // write_gyre_data accepts schemas 101 and 120 only (pulse_gyre.f90:440-446);
     // get_gyre_data now supports schema 120 as well.
-    model.controls.gyre_data_schema = 110;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.gyre_data_schema = 110;
+    }).unwrap();
     assert!(export_gyre(&model, true, false, false).is_err());
-    model.controls.gyre_data_schema = 120;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.gyre_data_schema = 120;
+    }).unwrap();
     let g120 = export_gyre(&model, true, false, false).expect("gyre 120");
     let mut g120_lines = g120.lines();
     let hdr120: Vec<&str> =
@@ -83,13 +87,19 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
     let row120: Vec<&str> =
         g120_lines.next().unwrap().split_whitespace().collect();
     assert_eq!(row120.len(), 20);
-    model.controls.gyre_data_schema = 101;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.gyre_data_schema = 101;
+    }).unwrap();
     for ver in [300, 1300] {
-        model.controls.fgong_ivers = ver;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.fgong_ivers = ver;
+        }).unwrap();
         let fg = export_fgong(&model, true, false, false).expect("fgong");
         assert_eq!(fg.lines().count(), 5 + 3 + 8 * nn);
     }
-    model.controls.fgong_ivers = 1300;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.fgong_ivers = 1300;
+    }).unwrap();
     let osc = export_osc(&model, true, false, false).expect("osc");
     assert_eq!(osc.lines().count(), 6 + 3 + 8 * nn);
     let fg_atm =
@@ -99,10 +109,14 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
         crate::controls::error_layout::AtmOption::Table,
         crate::controls::error_layout::AtmOption::IrradiatedGrey,
     ] {
-        model.controls.atm_option = bad_opt;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.atm_option = bad_opt;
+        }).unwrap();
         assert!(export_fgong(&model, true, false, true).is_err());
     }
-    model.controls.atm_option = crate::controls::error_layout::AtmOption::TTau;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_option = crate::controls::error_layout::AtmOption::TTau;
+    }).unwrap();
 
     // 4. GSM v110 and v120
     let gsm_110 = export_gsm_data(&model, true, 110);

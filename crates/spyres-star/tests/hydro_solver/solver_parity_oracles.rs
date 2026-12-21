@@ -262,8 +262,8 @@ fn build_compact_zams(
     let mut m = StarModel::new(
         nz,
         full.chem_id.clone(),
-        full.job.clone(),
-        full.controls.clone(),
+        (*full.job).clone(),
+        (*full.controls).clone(),
     );
     m.mstar = full.mstar;
     m.mstar_start = full.mstar;
@@ -943,11 +943,15 @@ fn test_859_other_momentum_inlist_default_bit_identical_and_custom_hook() {
     }
 
     let mut base = build_compact_zams(8, StarControls::default());
-    base.controls.use_other_momentum = false;
+    base.override_controls_with("test:solver_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_other_momentum = false;
+    }).unwrap();
     set_hydro_vars(&mut base, false, false).expect("base hydro_vars");
 
     let mut default_hook = build_compact_zams(8, StarControls::default());
-    default_hook.controls.use_other_momentum = true;
+    default_hook.override_controls_with("test:solver_parity_oracles", "test setup", |__cfg| {
+        __cfg.use_other_momentum = true;
+    }).unwrap();
     set_hydro_vars(&mut default_hook, false, false)
         .expect("default no-op other_momentum succeeds");
     for k in 0..base.nz {

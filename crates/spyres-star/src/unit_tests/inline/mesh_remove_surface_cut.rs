@@ -25,8 +25,10 @@ fn graded_zams_model() -> StarModel {
         model.xa[k * sp + h1] += d;
         model.xa[k * sp + he4] -= d;
     }
-    model.job.num_steps_to_relax_composition = 2;
-    model.job.max_steps_to_relax_entropy = 3;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.num_steps_to_relax_composition = 2;
+        ctl_mut.max_steps_to_relax_entropy = 3;
+    }).unwrap();
     model
 }
 
@@ -39,7 +41,9 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
     let mut model = graded_zams_model();
     prepare_new_model_for_relax(&mut model, &mut DefaultStarExtras)
         .expect("prepare");
-    model.job.remove_surface_by_relax_to_star_cut = true;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.remove_surface_by_relax_to_star_cut = true;
+    }).unwrap();
     let kr = 300;
     let m_cut = model.m[kr - 1];
     let q_cut = model.q[kr - 1];
@@ -231,7 +235,9 @@ fn cut_carries_gradt_excess_alpha_into_the_first_set_vars_after_the_load() {
         .expect("prepare");
     model.aux.mixing.gradt_excess_alpha = 0.375;
     model.aux.mixing.gradt_excess_alpha_old = 0.25;
-    model.controls.use_other_alpha_mlt = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_alpha_mlt = true;
+    }).unwrap();
     let recorder = std::sync::Arc::new(RecordGradtExcessAlpha(
         std::sync::Mutex::new(None),
     ));
@@ -307,7 +313,9 @@ fn cut_without_entropy_relax_skips_the_entropy_hook() {
 #[test]
 fn cut_keeps_the_recycled_storage_and_marks_the_star_storage_fresh() {
     let mut model = graded_zams_model();
-    model.controls.okay_to_remesh = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.okay_to_remesh = false;
+    }).unwrap();
     prepare_new_model_for_relax(&mut model, &mut DefaultStarExtras)
         .expect("prepare");
     let held: Vec<f64> = (0..model.nz)
@@ -378,10 +386,14 @@ fn cut_with_do_jrot_relaxes_angular_momentum_and_keeps_rotation() {
         prepare_new_model_for_relax(&mut model, &mut DefaultStarExtras)
             .expect("prepare");
         crate::controls::job_rotation::set_flags_rotation_flag_on(&mut model);
-        model.controls.rotation_flag = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rotation_flag = true;
+        }).unwrap();
         crate::init::relax::apply_uniform_rotation(&mut model, 1.0e-6);
         // Few steps of the angular-momentum relax keep the test short.
-        model.job.max_steps_to_relax_angular_momentum = 3;
+        model.override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_steps_to_relax_angular_momentum = 3;
+        }).unwrap();
         model
     };
     let kr = 300;
@@ -390,7 +402,9 @@ fn cut_with_do_jrot_relaxes_angular_momentum_and_keeps_rotation() {
     let j_target = model.j_rot[kr - 1];
     // `set_rotation_flag(id, .false.)` turns `w_div_wc_flag` off for the
     // cut (`set_flags.f90:766-772`), and it stays off after it.
-    model.controls.w_div_wc_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.w_div_wc_flag = true;
+    }).unwrap();
     do_relax_to_star_cut(
         &mut model,
         kr,
@@ -444,7 +458,9 @@ fn remove_surface_dispatch_follows_upstream_guards() {
     // trims outer 4 shells (`nz - 4`), sets `mstar = m(5)`, and updates
     // `tau_factor` from `tau_eff` when `use_momentum_outer_bc` is enabled.
     let mut pruned = model.clone();
-    pruned.controls.use_momentum_outer_bc = true;
+    pruned.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_momentum_outer_bc = true;
+    }).unwrap();
     let expected_tau_eff = eval_tau_eff(&pruned, 4);
     let expected_tau_factor =
         pruned.controls.tau_factor * expected_tau_eff / pruned.tau[0];
@@ -457,7 +473,9 @@ fn remove_surface_dispatch_follows_upstream_guards() {
     );
     assert!(pruned.aux.need_to_setvars);
 
-    model.job.remove_surface_by_relax_to_star_cut = true;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.remove_surface_by_relax_to_star_cut = true;
+    }).unwrap();
     model.r_center = 1.0e8;
     let e = remove_surface_at_cell_k(&mut model, 5, None, &mut ex)
         .unwrap_err()
@@ -509,7 +527,9 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     let mut ln_p_ad = StarAdOrder1::constant(surf_pt.ln_p);
     ln_p_ad.d1[crate::state::star_ad::I_LND_00] = -0.25;
 
-    model.job.remove_surface_by_relax_to_star_cut = true;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.remove_surface_by_relax_to_star_cut = true;
+    }).unwrap();
     model.teff = 6123.5;
     model.surf_pt = surf_pt;
     model.ln_t_surf_ad = ln_t_ad;
@@ -653,7 +673,9 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     let mut pre_phot = model.clone();
     let rec =
         std::sync::Arc::new(RecordPrePhotTeff(std::sync::Mutex::new(None)));
-    pre_phot.controls.use_other_alpha_mlt = true;
+    pre_phot.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_alpha_mlt = true;
+    }).unwrap();
     pre_phot.aux.other_alpha_mlt =
         Some(crate::state::aux_hooks::StarModelHookHandle(rec.clone()));
     let err = do_relax_to_star_cut(

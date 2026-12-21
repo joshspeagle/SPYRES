@@ -377,7 +377,9 @@ fn build_wind_fed_bhhmxb_system() -> BinarySystem {
     };
     let mut donor = load_zams_model(d_ctrl, StarJobControls::default())
         .expect("20.0 Msun ZAMS");
-    donor.eos_config.use_free_eos = false;
+    donor.override_eos_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_free_eos = false;
+    }).unwrap();
     set_hydro_vars(&mut donor, false, false)
         .expect("refresh initial hydro vars with use_FreeEOS=false");
     spyres_star::io::report::set_phot_info(&mut donor);
@@ -486,7 +488,12 @@ fn implicit_star_limit_redo_preserves_solver_progress() {
     let mut donor = load_zams_model(d_ctrl, StarJobControls::default())
         .expect("1.0 Msun ZAMS");
     spyres_star::io::report::set_phot_info(&mut donor);
-    donor.controls.max_age = donor.star_age + 0.5 * dt_yr;
+    {
+        let val_rhs = donor.star_age + 0.5 * dt_yr;
+        donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age = val_rhs;
+        }).unwrap();
+    }
     let r_rsun = eval_photosphere_info(&donor).r_rsun;
     let a_init_rsun = r_rsun / (eval_rlobe(1.0, 0.8, 1.0) * 1.001);
     let mut bctrl = BinaryInlistControls {
@@ -664,7 +671,9 @@ fn tidal_deformation_attaches_before_initial_orbit_sync_and_premix_runs() {
         ctrl.mix_wind.premix_omega = true;
         let mut s = load_zams_model(ctrl, StarJobControls::default())
             .expect("ZAMS model");
-        s.controls.rotation_flag = true;
+        s.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rotation_flag = true;
+        }).unwrap();
         s.dt = 2.0 * SECYER;
         s.dt_next = 2.0 * SECYER;
         // Each star's first remesh must happen before the binary attaches

@@ -128,6 +128,7 @@ impl PrimaryStateBuffer {
         model_scalar_copy_to_buf(self, model);
         self.v_flag = model.controls.v_flag;
         self.u_flag = model.controls.u_flag;
+        self.kap_config.clone_from(model.kap_config.get());
         clone_vecs!(
             self,
             model,
@@ -135,7 +136,6 @@ impl PrimaryStateBuffer {
                 chem_id,
                 iso_names,
                 layout,
-                kap_config,
                 lnd,
                 ln_t,
                 ln_r,
@@ -335,8 +335,16 @@ impl PrimaryStateBuffer {
             || model.layout != self.layout;
         model.species = self.species;
         clone_vecs!(model, self, [chem_id, iso_names, layout]);
-        model.controls.v_flag = self.v_flag;
-        model.controls.u_flag = self.u_flag;
+        let v_flag = self.v_flag;
+        let u_flag = self.u_flag;
+        model.with_internal_controls_diff(
+            "primary_state:restore_into:velocity_flags",
+            "spyres:primary_state_buffer_restore_into",
+            |c| {
+                c.v_flag = v_flag;
+                c.u_flag = u_flag;
+            },
+        );
         if chem_changed {
             model.net_iso.fill(None);
             for (j, &cid) in model.chem_id.iter().enumerate() {
@@ -351,11 +359,16 @@ impl PrimaryStateBuffer {
             model.nz = self.nz;
         }
         model_scalar_copy_from_buf(model, self);
+        let kap_saved = &self.kap_config;
+        model.with_internal_kap_config_diff(
+            "primary_state:restore_kap_config",
+            "star/private/evolve_support.f90",
+            |k| k.clone_from(kap_saved),
+        );
         clone_vecs!(
             model,
             self,
             [
-                kap_config,
                 lnd,
                 ln_t,
                 ln_r,

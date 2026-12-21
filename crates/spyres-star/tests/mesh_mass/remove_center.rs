@@ -334,7 +334,9 @@ fn test_do_remove_center_boundary_toggles_noops_and_errors() {
     m_keep_l.eps_nuc_start = m_keep_l.eps_nuc.clone();
     m_keep_l.lum_by_category_start =
         vec![[0.0; spyres_chem::NUM_CATEGORIES]; nz0];
-    m_keep_l.job.remove_center_adjust_l_center = false;
+    m_keep_l.override_job_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.remove_center_adjust_l_center = false;
+    }).unwrap();
     let want_mass_center = m_keep_l.m[k_cut];
     let want_radius_center = m_keep_l.r[k_cut];
 
@@ -368,7 +370,9 @@ fn test_do_remove_center_boundary_toggles_noops_and_errors() {
 
     let mut m_adj_l = base;
     m_adj_l.l_center = 1.23e31;
-    m_adj_l.job.remove_center_adjust_l_center = true;
+    m_adj_l.override_job_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.remove_center_adjust_l_center = true;
+    }).unwrap();
     let want_lum_center = m_adj_l.lum[k_cut];
     do_remove_center(&mut m_adj_l, k_cut, &mut extras)
         .expect("cut with adjust_l_center = true");
@@ -376,6 +380,7 @@ fn test_do_remove_center_boundary_toggles_noops_and_errors() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_do_remove_center_velocity_bcs_entropy_units_and_errors() {
     let mut extras = DefaultStarExtras;
     let base = default_zams();
@@ -384,37 +389,53 @@ fn test_do_remove_center_velocity_bcs_entropy_units_and_errors() {
 
     // Velocity BC toggles for u_flag and v_flag + non-finite guard.
     let mut m_u = base.clone();
-    m_u.controls.u_flag = true;
+    m_u.override_controls_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m_u.u = vec![0.0; nz0];
     m_u.u[k_cut] = -4.2e7;
-    m_u.job.remove_center_set_zero_v_center = false;
+    m_u.override_job_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.remove_center_set_zero_v_center = false;
+    }).unwrap();
     do_remove_center(&mut m_u, k_cut, &mut extras)
         .expect("u_flag boundary copy");
     assert_eq!(m_u.v_center.to_bits(), (-4.2e7_f64).to_bits());
 
     let mut m_u_zero = base.clone();
-    m_u_zero.controls.u_flag = true;
+    m_u_zero.override_controls_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m_u_zero.u = vec![0.0; nz0];
     m_u_zero.u[k_cut] = -4.2e7;
-    m_u_zero.job.remove_center_set_zero_v_center = true;
+    m_u_zero.override_job_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.remove_center_set_zero_v_center = true;
+    }).unwrap();
     do_remove_center(&mut m_u_zero, k_cut, &mut extras)
         .expect("u_flag set_zero_v_center override");
     assert_eq!(m_u_zero.v_center.to_bits(), 0.0_f64.to_bits());
 
     let mut m_v = base.clone();
-    m_v.controls.v_flag = true;
+    m_v.override_controls_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     m_v.v = vec![0.0; nz0];
     m_v.v[k_cut] = 1.5e6;
-    m_v.job.remove_center_set_zero_v_center = false;
+    m_v.override_job_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.remove_center_set_zero_v_center = false;
+    }).unwrap();
     do_remove_center(&mut m_v, k_cut, &mut extras)
         .expect("v_flag boundary copy");
     assert_eq!(m_v.v_center.to_bits(), 1.5e6_f64.to_bits());
 
     let mut m_bad_u = base.clone();
-    m_bad_u.controls.u_flag = true;
+    m_bad_u.override_controls_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m_bad_u.u = vec![0.0; nz0];
     m_bad_u.u[k_cut] = f64::NAN;
-    m_bad_u.job.remove_center_set_zero_v_center = true;
+    m_bad_u.override_job_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.remove_center_set_zero_v_center = true;
+    }).unwrap();
     let err = do_remove_center(&mut m_bad_u, k_cut, &mut extras)
         .expect_err("non-finite u(k) must fail before set_zero_v_center");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -482,7 +503,9 @@ fn test_do_remove_center_by_temperature_cuts_and_errors() {
     // variables via `finish_load_model`.
     let mut m = base.clone();
     m.lum[target_k] = 0.25;
-    m.job.remove_center_adjust_l_center = true;
+    m.override_job_with("test:remove_center", "test setup", |__cfg| {
+        __cfg.remove_center_adjust_l_center = true;
+    }).unwrap();
     do_remove_center_by_temperature(&mut m, t_cut, &mut extras)
         .expect("temperature cut succeeds");
     assert_eq!(m.nz, target_k);
@@ -611,8 +634,8 @@ fn test_init_applies_and_zero_skips_remove_initial_center_by_temperature() {
     let bundle_zero =
         InlistBundle::from_file(&inlist_zero).expect("strict parse zero");
     let mut m_keep_in = base;
-    m_keep_in.job = bundle_zero.job.clone();
-    m_keep_in.controls = bundle_zero.controls.clone();
+    m_keep_in.replace_job_pre_freeze(bundle_zero.job.clone());
+    m_keep_in.replace_controls_pre_freeze(bundle_zero.controls.clone());
     let m_kept = init_or_update_model_from_bundle(
         &bundle_zero,
         Some(m_keep_in),

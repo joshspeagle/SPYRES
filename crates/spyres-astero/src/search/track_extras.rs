@@ -268,8 +268,14 @@ impl AsteroTrackExtras<'_, '_> {
         if self.ctrl.age_target > model.star_age {
             let remaining_years = self.ctrl.age_target - model.star_age;
             if self.astero_using_revised_max_yr_dt {
-                model.controls.max_years_for_timestep =
-                    self.astero_revised_max_yr_dt;
+                let revised = self.astero_revised_max_yr_dt;
+                model.with_internal_controls_diff(
+                    "astero:check_age:restore_revised_max_yr_dt",
+                    "astero/private/extras_support.f90:90-95",
+                    |c| {
+                        c.max_years_for_timestep = revised;
+                    },
+                );
             }
             let n = (remaining_years / model.controls.max_years_for_timestep
                 + 1.0e-6)
@@ -281,7 +287,13 @@ impl AsteroTrackExtras<'_, '_> {
                     self.ctrl.age_target,
                     self.ctrl.age_sigma,
                 );
-                model.controls.max_years_for_timestep = remaining_years;
+                model.with_internal_controls_diff(
+                    "astero:check_age:clamp_remaining_years",
+                    "astero/private/extras_support.f90:96-102",
+                    |c| {
+                        c.max_years_for_timestep = remaining_years;
+                    },
+                );
                 self.astero_using_revised_max_yr_dt = true;
                 self.astero_revised_max_yr_dt =
                     model.controls.max_years_for_timestep;
@@ -301,17 +313,23 @@ impl AsteroTrackExtras<'_, '_> {
                 let prev_max_years = model.controls.max_years_for_timestep;
                 let dt_sm = self.ctrl.dt_for_smaller_steps_before_age_target;
                 let i = (remaining_years / dt_sm + 1.0e-6).floor();
-                model.controls.max_years_for_timestep =
-                    if (i + 1.0e-9) * dt_sm < remaining_years {
-                        remaining_years / (i + 1.0)
-                    } else {
-                        remaining_years / i
-                    };
+                let next_max_years = if (i + 1.0e-9) * dt_sm < remaining_years {
+                    remaining_years / (i + 1.0)
+                } else {
+                    remaining_years / i
+                };
                 let min_max = prev_max_years
                     * model.controls.ts_stop.reduction_factor_for_max_timestep;
-                if model.controls.max_years_for_timestep < min_max {
-                    model.controls.max_years_for_timestep = min_max;
-                }
+                model.with_internal_controls_diff(
+                    "astero:check_age:reduce_max_yr_dt",
+                    "astero/private/extras_support.f90:103-118",
+                    |c| {
+                        c.max_years_for_timestep = next_max_years;
+                        if c.max_years_for_timestep < min_max {
+                            c.max_years_for_timestep = min_max;
+                        }
+                    },
+                );
                 let model_num =
                     i64::try_from(model.model_number).unwrap_or(i64::MAX);
                 if !self.astero_using_revised_max_yr_dt {
@@ -678,8 +696,14 @@ impl AsteroTrackExtras<'_, '_> {
             {
                 return (ExtrasDirective::KeepGoing, false);
             }
-            model.controls.max_years_for_timestep =
-                self.ctrl.max_yrs_dt_when_cold;
+            let max_yrs_cold = self.ctrl.max_yrs_dt_when_cold;
+            model.with_internal_controls_diff(
+                "astero:check_model:max_yrs_dt_when_cold",
+                "astero/private/extras_support.f90:147-151",
+                |c| {
+                    c.max_years_for_timestep = max_yrs_cold;
+                },
+            );
         }
         if self.ctrl.include_age_in_chi2_spectro
             && self
@@ -807,8 +831,14 @@ impl AsteroTrackExtras<'_, '_> {
             }
             let directive = self.save_best_and_final_checks(model, &sample);
             if sample.chi2 < self.ctrl.chi2_radial_limit && !checking_age {
-                model.controls.max_years_for_timestep =
-                    self.ctrl.max_yrs_dt_when_warm;
+                let max_yrs_warm = self.ctrl.max_yrs_dt_when_warm;
+                model.with_internal_controls_diff(
+                    "astero:check_model:max_yrs_dt_when_warm_no_seismo",
+                    "astero/private/extras_support.f90:275-280",
+                    |c| {
+                        c.max_years_for_timestep = max_yrs_warm;
+                    },
+                );
             }
             return (directive, true);
         }
@@ -828,7 +858,13 @@ impl AsteroTrackExtras<'_, '_> {
                 self.ctrl.max_yrs_dt_when_warm,
                 self.ctrl.max_yrs_dt_when_hot,
             ] {
-                model.controls.max_years_for_timestep = max_yrs;
+                model.with_internal_controls_diff(
+                    "astero:check_model:max_yrs_dt_warm_or_hot",
+                    "astero/private/extras_support.f90:299-322",
+                    |c| {
+                        c.max_years_for_timestep = max_yrs;
+                    },
+                );
                 if model.dt > max_yrs * SECYER {
                     return (Self::redo_with_max_years(model, max_yrs), false);
                 }
@@ -899,7 +935,13 @@ impl AsteroTrackExtras<'_, '_> {
                 ),
             ] {
                 if sample.chi2 <= chi2_limit {
-                    model.controls.max_years_for_timestep = max_yrs;
+                    model.with_internal_controls_diff(
+                        "astero:check_model:max_yrs_dt_chi2_limit",
+                        "astero/private/extras_support.f90:445-479",
+                        |c| {
+                            c.max_years_for_timestep = max_yrs;
+                        },
+                    );
                     if model.dt > max_yrs * SECYER {
                         return (
                             Self::redo_with_max_years(model, max_yrs),

@@ -134,13 +134,21 @@ fn test_hyd_f_max_mesa_and_compressing_innermost_cell_error() {
     model.lum[0] = f64::from_bits(0x7FF8_0000_0000_0000);
     assert_eq!(get_phot_l_and_r(&model).0.to_bits(), 0x7FF8_0000_0000_0000);
     model.lum[0] = 10.0;
-    model.controls.tau_factor = 0.1;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tau_factor = 0.1;
+        })
+        .unwrap();
     model.tau_base = 1.0;
     model.l_center = f64::from_bits(0x7FF8_0000_0000_0000);
     model.nz = 1;
     assert_eq!(get_phot_l_and_r(&model).0.to_bits(), 0x7FF8_0000_0000_0000);
     model.nz = 2;
-    model.controls.tau_factor = 1.0;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tau_factor = 1.0;
+        })
+        .unwrap();
 
     // `set_1st_iter_r_using_v_start` (`rsp_step.o:0x114ca, 0x114ac`):
     // `eh1 = NaN` in `f_max_mesa(eh1, f_max_mesa(1.0 / ehjt, 1.0))` keeps `src`.
@@ -160,7 +168,7 @@ fn test_hyd_f_max_mesa_and_compressing_innermost_cell_error() {
         3,
         vec![1],
         StarJobControls::default(),
-        model.controls.clone(),
+        model.controls.get().clone(),
     );
     model3.r = vec![3.0e10, 2.0e10, 1.0e10];
     model3.r_center = 0.0;
@@ -202,7 +210,11 @@ fn test_hyd_f_max_mesa_and_compressing_innermost_cell_error() {
     // `HYD` zeroes `s% solver_test_partials_k` on entry (`rsp_step.f90:221`)
     // and only restores it on convergence (`:300`), so the `mesa_error` at
     // `:268` leaves it at `0`.
-    model.controls.solver_test_partials_k = 5;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.solver_test_partials_k = 5;
+        })
+        .unwrap();
     let err = hyd(&mut model, &chem, &dc, &mut wk, &mut band)
         .expect_err("compressing innermost cell must error");
     assert!(matches!(

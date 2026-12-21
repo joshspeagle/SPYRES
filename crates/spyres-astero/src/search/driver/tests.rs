@@ -62,7 +62,10 @@ fn persistent_star_state_carries_alloc_only_fields_and_term_saves() {
     // relax counts and preserves Track 1's initial energy integral.
     let mut m2 =
         StarModel::new(4, vec![1], job.clone(), StarControls::default());
-    state.apply_to_job(&mut m2.job);
+    m2.override_job_with("test", "test setup", |ctl_mut| {
+        state.apply_to_job(ctl_mut);
+    })
+    .unwrap();
     assert_eq!(m2.job.save_photo_number, 298);
     assert_eq!(m2.job.save_model_number, 298);
     m2.aux.step_hist.total_step_attempts = 115;

@@ -1142,9 +1142,13 @@ pub fn build_pre_ms_model_with_configs(
 
     let nz = build.nz;
     let mut model = StarModel::new(nz, chem_id, job, controls);
-    model.eos_config = eos_cfg;
-    model.kap_config = kap_cfg;
-    model.controls.initial_y = initial_y;
+    model.replace_eos_config_pre_freeze(eos_cfg);
+    model.replace_kap_config_pre_freeze(kap_cfg);
+    model.with_internal_controls_diff(
+        "pre_ms_model:initial_y",
+        "star/private/pre_ms_model.f90",
+        |c| c.initial_y = initial_y,
+    );
     model.mstar = mstar;
     model.xmstar = mstar;
     model.mstar_start = mstar;

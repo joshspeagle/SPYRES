@@ -206,8 +206,12 @@ fn test_adjust_mdots_reads_stored_b_r_for_winds_and_accreted_j() {
     super::seed_start_of_step_winds(&mut s2);
     spyres_star::io::report::set_phot_info(&mut s1);
     spyres_star::io::report::set_phot_info(&mut s2);
-    s1.controls.reimers_scaling_factor = 0.5;
-    s2.controls.reimers_scaling_factor = 0.5;
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.reimers_scaling_factor = 0.5;
+    }).unwrap();
+    s2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.reimers_scaling_factor = 0.5;
+    }).unwrap();
 
     let ctrl = BinaryInlistControls {
         evolve_both_stars: true,

@@ -108,7 +108,13 @@ fn latch_report_flags_after_limit_outcome(
             // driver does.
             model.history_names.define_on_next_row = true;
         }
-        model.controls.output.need_to_set_history_names_etc = false;
+        model.with_internal_controls_diff(
+            "binary_session:clear_need_to_set_history_names_etc",
+            "star/private/history.f90:495-499",
+            |c| {
+                c.output.need_to_set_history_names_etc = false;
+            },
+        );
     }
     spyres_star::io::terminal::get_history_info_terminal(
         model,
@@ -303,8 +309,14 @@ impl BinarySystem {
         // `star/private/evolve.f90:2250-2255`: cap `next_dt` by `max_timestep`.
         let cap_star_max_dt = |s: &mut StarModel, dt_val: &mut f64| {
             if s.controls.max_years_for_timestep > 0.0 {
-                s.controls.ts_stop.max_timestep =
-                    SECYER * s.controls.max_years_for_timestep;
+                let max_ts = SECYER * s.controls.max_years_for_timestep;
+                s.with_internal_controls_diff(
+                    "binary_retry_timestep:cap_star_max_dt",
+                    "star/private/evolve.f90:2250-2255",
+                    |c| {
+                        c.ts_stop.max_timestep = max_ts;
+                    },
+                );
             }
             if s.controls.ts_stop.max_timestep > 0.0
                 && *dt_val > s.controls.ts_stop.max_timestep

@@ -127,7 +127,7 @@ pub(crate) fn read_stored_v_div_csound(
 /// acts on a local copy and is not stored.
 ///
 /// [`StarControls`]: crate::controls::StarControls
-const fn extra_opacity_factor(model: &StarModel) -> f64 {
+fn extra_opacity_factor(model: &StarModel) -> f64 {
     model.controls.opacity_factor
 }
 

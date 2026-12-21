@@ -35,9 +35,11 @@ fn build_cpm_test_model(mass: f64, zbase: f64) -> StarModel {
     // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
     model.aux.okay_to_set_mlt_vc = true;
     model.dt = 3.418e6 * SECYER;
-    model.controls.mix_wind.conv_premix_avoid_increase = true;
-    model.controls.mix_wind.conv_premix_time_factor = 1.0;
-    model.controls.mix_wind.conv_premix_fix_pgas = true;
+    model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.mix_wind.conv_premix_avoid_increase = true;
+        __cfg.mix_wind.conv_premix_time_factor = 1.0;
+        __cfg.mix_wind.conv_premix_fix_pgas = true;
+    }).unwrap();
     model.aux.mixing.okay_to_set_mixing_info = true;
     set_hydro_vars(&mut model, false, false).expect("initial set_hydro_vars");
     model.sync_mesh_and_pack().expect("sync_mesh_and_pack");
@@ -75,8 +77,10 @@ fn load_high_z_1p3_zams() -> StarModel {
     // A built star has `dt = 0` (`star/private/init.f90:896`); this fixture
     // takes the step `dt = dt_next`.
     model.dt = model.dt_next;
-    model.controls.initial_z = 0.04;
-    model.controls.zbase = 0.04;
+    model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.initial_z = 0.04;
+        __cfg.zbase = 0.04;
+    }).unwrap();
     model
 }
 
@@ -98,7 +102,9 @@ fn test_conv_premix_sets_need_to_setvars_on_degenerate_and_idle_models() {
 
     // Exhaust the clock budget so no boundary advances (`adv == 0`).
     let mut idle = build_cpm_test_model(1.5, 0.02);
-    idle.controls.mix_wind.conv_premix_time_factor = 1.0e-20;
+    idle.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.mix_wind.conv_premix_time_factor = 1.0e-20;
+    }).unwrap();
     idle.aux.need_to_setvars = false;
     let adv_idle = run_conv_premix(&mut idle).expect("idle conv_premix ok");
     assert_eq!(adv_idle, 0);
@@ -115,11 +121,12 @@ fn test_conv_premix_sets_need_to_setvars_and_leaves_xh_for_unpack_xh() {
     // Schwarzschild core of a 4 Msun ZAMS model (`gradr >> grada`), mirroring
     // `phase5b_fidelity2_test`, so `do_conv_premix` advances outward across cells.
     let mut model = build_cpm_test_model(4.0, 0.02);
-    model
-        .controls
-        .mix_wind
-        .num_cells_for_smooth_gradl_composition_term = 0;
-    model.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.mix_wind.num_cells_for_smooth_gradl_composition_term = 0;
+    }).unwrap();
+    model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    }).unwrap();
     let n_bdy = locate_convection_boundaries(&mut model)
         .expect("locate_convection_boundaries");
     assert!(n_bdy > 0, "4 Msun ZAMS must have convective core");
@@ -188,7 +195,9 @@ fn test_conv_premix_sets_need_to_setvars_and_leaves_xh_for_unpack_xh() {
     }
     assert_eq!(model.xa, xa_after_cpm);
 
-    wrapper_model.controls.do_premix_heating = true;
+    wrapper_model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.do_premix_heating = true;
+    }).unwrap();
     wrapper_model.aux.need_to_setvars = false;
     let adv_w = run_premix_wrapper(&mut wrapper_model, 0, true)
         .expect("premix wrapper");
@@ -206,14 +215,10 @@ fn test_set_grads_smooths_gradl_composition_term_verbatim() {
     };
     let mut model =
         StarModel::new(nz, vec![2, 7], StarJobControls::default(), ctrl);
-    model
-        .controls
-        .mix_wind
-        .num_cells_for_smooth_gradl_composition_term = 10;
-    model
-        .controls
-        .mix_wind
-        .threshold_for_smooth_gradl_composition_term = 0.02;
+    model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.mix_wind.num_cells_for_smooth_gradl_composition_term = 10;
+        __cfg.mix_wind.threshold_for_smooth_gradl_composition_term = 0.02;
+    }).unwrap();
 
     for (k, val) in model.aux.mixing.unsmoothed_brunt_b[..nz]
         .iter_mut()
@@ -248,7 +253,9 @@ fn test_set_grads_smooths_gradl_composition_term_verbatim() {
         "interior of threshold region must be smoothed"
     );
 
-    model.controls.use_ledoux_criterion = false;
+    model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.use_ledoux_criterion = false;
+    }).unwrap();
     set_grads(&mut model);
     assert!(model
         .aux
@@ -264,13 +271,15 @@ fn test_dlog_eps_dlogp_disables_extra_refinement_on_pressure_inversion() {
     model.aux.mixing.okay_to_set_mixing_info = true;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 
-    model.controls.mix_wind.mesh_dlog_eps_min_for_extra = 2.0;
-    model.controls.mix_wind.mesh_dlog_eps_dlogp_full_off = 0.25;
-    model.controls.mix_wind.mesh_dlog_eps_dlogp_full_on = 0.25;
-    model.controls.mix_wind.mesh_dlog_pp_dlogp_extra = 0.25;
-    model.controls.mix_wind.mesh_dlog_cno_dlogp_extra = 1.0;
-    model.controls.mix_wind.mesh_dlog_3alf_dlogp_extra = 1.0;
-    model.controls.mix_wind.mesh_delta_coeff_factor_smooth_iters = 0;
+    model.override_controls_with("test:conv_core_cpm_mesh", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_dlog_eps_min_for_extra = 2.0;
+        __cfg.mix_wind.mesh_dlog_eps_dlogp_full_off = 0.25;
+        __cfg.mix_wind.mesh_dlog_eps_dlogp_full_on = 0.25;
+        __cfg.mix_wind.mesh_dlog_pp_dlogp_extra = 0.25;
+        __cfg.mix_wind.mesh_dlog_cno_dlogp_extra = 1.0;
+        __cfg.mix_wind.mesh_dlog_3alf_dlogp_extra = 1.0;
+        __cfg.mix_wind.mesh_delta_coeff_factor_smooth_iters = 0;
+    }).unwrap();
 
     let nz = model.nz;
     for cats in &mut model.aux.eps_nuc_categories[..nz] {

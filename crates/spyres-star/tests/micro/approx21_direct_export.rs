@@ -39,7 +39,7 @@ fn build_single_zone_model(
         ..Default::default()
     };
     let mut model = StarModel::new(1, g.chem_id.clone(), job, controls);
-    model.eos_config = EosConfig::default();
+    model.replace_eos_config_pre_freeze(EosConfig::default());
     model.lnd[0] = log_rho * LN10;
     model.ln_t[0] = log_t * LN10;
     model.ln_r[0] = 20.0;

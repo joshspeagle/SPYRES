@@ -41,7 +41,9 @@ fn make_test_model(nz: usize) -> StarModel {
     m.dt = 1.0e5;
     m.dt_next = 2.0e5;
     m.time_sec = 3.0e6;
-    m.controls.tau_factor = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 1.0;
+    }).unwrap();
     let nz_f = f64::from(u32::try_from(nz).expect("small nz"));
     for k in 0..nz {
         let kf = f64::from(u32::try_from(k).expect("small k"));

@@ -41,7 +41,9 @@ fn default_zams() -> StarModel {
 /// speed criterion depends only on the `u` profile a test sets.
 fn u_flag_model() -> StarModel {
     let mut m = default_zams();
-    m.controls.u_flag = true;
+    m.override_controls_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.u = vec![0.0; m.nz];
     m.csound = vec![1.0e7; m.nz];
     m
@@ -67,7 +69,9 @@ fn cell_pe(m: &StarModel, k: usize) -> f64 {
 /// `(E - pe)/dm * dm - |pe|` (about `1e-16 * scale`) far below the margins
 /// of the sign tests.
 fn set_cell_energies(m: &mut StarModel, inner: &[(usize, f64)]) {
-    m.controls.u_flag = true;
+    m.override_controls_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.u = vec![0.0; m.nz];
     let scale = (0..m.nz).map(|k| cell_pe(m, k).abs()).fold(0.0, f64::max);
     for k in 0..m.nz {
@@ -184,7 +188,9 @@ fn speed_criterion_removes_inner_infall_run_and_respects_limit() {
     let radius_at_cut = infall.r[want_k0];
     let velocity_at_cut = infall.u[want_k0];
     let mut m = infall.clone();
-    m.job.remove_fallback_speed_limit = 0.1;
+    m.override_job_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.remove_fallback_speed_limit = 0.1;
+    }).unwrap();
     do_remove_fallback(&mut m, &mut extras).expect("speed criterion");
     assert_eq!(m.nz, want_k0);
     assert_eq!(m.m_center.to_bits(), mass_at_cut.to_bits());
@@ -195,7 +201,9 @@ fn speed_criterion_removes_inner_infall_run_and_respects_limit() {
 
     // `remove_center_set_zero_v_center` zeroes it (`remove_shells.f90:364`).
     let mut m_zero = infall.clone();
-    m_zero.job.remove_center_set_zero_v_center = true;
+    m_zero.override_job_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.remove_center_set_zero_v_center = true;
+    }).unwrap();
     do_remove_fallback(&mut m_zero, &mut extras).expect("zero v_center");
     assert_eq!(m_zero.nz, want_k0);
     assert_eq!(m_zero.v_center.to_bits(), 0.0_f64.to_bits());
@@ -203,7 +211,9 @@ fn speed_criterion_removes_inner_infall_run_and_respects_limit() {
     // A larger limit: `-u(nz-1) = 0.2 cs <= 0.3 cs`, so nothing is removed
     // (`remove_shells.f90:351`).
     let mut m_hi = infall.clone();
-    m_hi.job.remove_fallback_speed_limit = 0.3;
+    m_hi.override_job_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.remove_fallback_speed_limit = 0.3;
+    }).unwrap();
     do_remove_fallback(&mut m_hi, &mut extras).expect("limit 0.3");
     assert_eq!(m_hi.nz, nz);
     assert_eq!(m_hi.m_center.to_bits(), infall.m_center.to_bits());
@@ -232,15 +242,19 @@ fn velocity_source_follows_u_then_v_flag_and_noops_without_either() {
 
     // `v_flag`: `-v = 2e6 > 0.1 * 1e7` for the inner 3 cells, so `k0 = nz-3`.
     let mut m_v = base.clone();
-    m_v.controls.v_flag = true;
+    m_v.override_controls_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     do_remove_fallback(&mut m_v, &mut extras).expect("v_flag");
     assert_eq!(m_v.nz, nz - 3);
 
     // `u_flag` takes precedence over `v_flag` (`remove_shells.f90:285-288`):
     // `u = 0`, so nothing is removed.
     let mut m_u = base;
-    m_u.controls.v_flag = true;
-    m_u.controls.u_flag = true;
+    m_u.override_controls_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+        __cfg.u_flag = true;
+    }).unwrap();
     do_remove_fallback(&mut m_u, &mut extras).expect("u_flag");
     assert_eq!(m_u.nz, nz);
 }
@@ -249,7 +263,9 @@ fn velocity_source_follows_u_then_v_flag_and_noops_without_either() {
 fn total_energy_criterion_cuts_at_first_unbound_cell_above_bound_core() {
     let mut extras = DefaultStarExtras;
     let mut base = default_zams();
-    base.job.fallback_check_total_energy = true;
+    base.override_job_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.fallback_check_total_energy = true;
+    }).unwrap();
     let nz = base.nz;
 
     // Cell totals in units of `scale` (innermost first):
@@ -293,7 +309,9 @@ fn total_energy_criterion_cuts_at_first_unbound_cell_above_bound_core() {
     // a limit that would make that path return early (and `u = 0`) leaves
     // the energy path's cut unchanged.
     let mut m_limit = base.clone();
-    m_limit.job.remove_fallback_speed_limit = 1.0e99;
+    m_limit.override_job_with("test:remove_fallback", "test setup", |__cfg| {
+        __cfg.remove_fallback_speed_limit = 1.0e99;
+    }).unwrap();
     set_cell_energies(&mut m_limit, &[(nz - 1, -1.0), (nz - 2, 0.5)]);
     do_remove_fallback(&mut m_limit, &mut extras).expect("limit ignored");
     assert_eq!(m_limit.nz, nz - 1);

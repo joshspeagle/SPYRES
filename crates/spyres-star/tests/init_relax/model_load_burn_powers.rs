@@ -225,7 +225,7 @@ fn mod_header_burn_powers_round_trip_preserves_signed_values_and_format() {
 
     let loaded = read_mod_str(
         &patched,
-        zams.controls.clone(),
+        (*zams.controls).clone(),
         StarJobControls::default(),
     )
     .expect("parse patched .mod");
@@ -247,8 +247,11 @@ fn mod_header_burn_powers_round_trip_preserves_signed_values_and_format() {
 
     let reserialized =
         write_mod_string(&loaded).expect("re-serialize loaded .mod");
-    let reloaded =
-        read_mod_str(&reserialized, zams.controls, StarJobControls::default())
+    let reloaded = read_mod_str(
+        &reserialized,
+        (*zams.controls).clone(),
+        StarJobControls::default(),
+    )
             .expect("re-parse serialized .mod");
     assert_power_array_eq(
         current_powers(&reloaded),
@@ -415,7 +418,9 @@ fn single_call_step_persists_end_powers_across_between_step_control_mutation() {
     // between-step hooks or post-relax control restores): `new_generation` in
     // step 2 must copy persisted `power_*` from step 1 (`step1_end`) rather
     // than recomputing 0.0 from the new controls.
-    single_model.controls.eps_nuc_factor = 0.0;
+    single_model.override_controls_with("test:model_load_burn_powers", "test setup", |__cfg| {
+        __cfg.eps_nuc_factor = 0.0;
+    }).unwrap();
     star_evolve_step(&mut single_model, true, false, true)
         .expect("single-call step 2");
     assert_power_array_eq(
@@ -449,7 +454,7 @@ fn missing_or_partial_mod_burn_powers_default_to_neg_one_like_mesa() {
     );
     let mut legacy = read_mod_str(
         &stripped,
-        zams.controls.clone(),
+        (*zams.controls).clone(),
         StarJobControls::default(),
     )
     .expect("read legacy .mod without power_* headers");
@@ -505,8 +510,11 @@ fn missing_or_partial_mod_burn_powers_default_to_neg_one_like_mesa() {
             ("power_nuc_burn", None),
         ],
     );
-    let loaded_partial =
-        read_mod_str(&partial, zams.controls, StarJobControls::default())
+    let loaded_partial = read_mod_str(
+        &partial,
+        (*zams.controls).clone(),
+        StarJobControls::default(),
+    )
             .expect("read partial .mod header");
     let sentinel_he = 9.876_543_25_f64;
     assert_power_array_eq(
@@ -557,7 +565,7 @@ fn non_finite_mod_burn_powers_return_io_error() {
             rewrite_mod_power_lines(&mod_text, &[("power_photo", Some(bad))]);
         let err = read_mod_str(
             &bad_mod,
-            zams.controls.clone(),
+            (*zams.controls).clone(),
             StarJobControls::default(),
         )
         .expect_err("non-finite power_photo must fail");

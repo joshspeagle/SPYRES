@@ -207,7 +207,9 @@ fn checking_age_subyear_remaining_not_clamped_and_finish_caps_dt_next() {
     let mut model = zams_model();
     model.model_number = 5;
     model.star_age = 100.0;
-    model.controls.max_years_for_timestep = 10.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_years_for_timestep = 10.0;
+    }).unwrap();
     model.dt = 10.0 * SECYER;
     model.dt_next = 10.0 * SECYER;
 
@@ -264,8 +266,10 @@ fn checking_age_decay_and_after_evolve_when_check_model_bypassed() {
     let mut model = zams_model();
     model.model_number = 6;
     model.star_age = 900.0;
-    model.controls.max_years_for_timestep = 10.0;
-    model.controls.ts_stop.reduction_factor_for_max_timestep = 0.98;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_years_for_timestep = 10.0;
+        ctl_mut.ts_stop.reduction_factor_for_max_timestep = 0.98;
+    }).unwrap();
     model.dt_next = 10.0 * SECYER;
 
     let root = std::env::temp_dir();
@@ -596,7 +600,9 @@ fn checking_age_zero_max_years_has_no_cold_or_sentinel_fallback() {
     let mut model = zams_model();
     model.model_number = 5;
     model.star_age = 900.0;
-    model.controls.max_years_for_timestep = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_years_for_timestep = 0.0;
+    }).unwrap();
     model.dt_next = 10.0 * SECYER;
 
     let root = std::env::temp_dir();
@@ -630,7 +636,9 @@ fn checking_age_unconditionally_restores_nonpositive_revised_max_yr_dt() {
     let mut model_zero = zams_model();
     model_zero.model_number = 6;
     model_zero.star_age = 100.0;
-    model_zero.controls.max_years_for_timestep = 10.0;
+    model_zero.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_years_for_timestep = 10.0;
+    }).unwrap();
     let mut hooks = ScriptedHooks {
         rcz_result: Ok(0.71),
         calls: 0,
@@ -649,8 +657,10 @@ fn checking_age_unconditionally_restores_nonpositive_revised_max_yr_dt() {
     let mut model_neg = zams_model();
     model_neg.model_number = 7;
     model_neg.star_age = 100.0;
-    model_neg.controls.max_years_for_timestep = 10.0;
-    model_neg.controls.ts_stop.reduction_factor_for_max_timestep = 0.5;
+    model_neg.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_years_for_timestep = 10.0;
+        ctl_mut.ts_stop.reduction_factor_for_max_timestep = 0.5;
+    }).unwrap();
     let mut extras_neg = make_extras(&ctrl, &mut hooks, &root);
     extras_neg.astero_using_revised_max_yr_dt = true;
     extras_neg.astero_revised_max_yr_dt = -5.0;
@@ -673,8 +683,10 @@ fn checking_age_sub_dt_sm_uses_i_zero_plus_one() {
     let mut model = zams_model();
     model.model_number = 8;
     model.star_age = 100.0;
-    model.controls.max_years_for_timestep = 0.25;
-    model.controls.ts_stop.reduction_factor_for_max_timestep = 0.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_years_for_timestep = 0.25;
+        ctl_mut.ts_stop.reduction_factor_for_max_timestep = 0.5;
+    }).unwrap();
 
     let root = std::env::temp_dir();
     let mut hooks = ScriptedHooks {
@@ -743,8 +755,10 @@ fn checking_age_stdout_probe_worker() {
             };
             model.model_number = 286;
             model.star_age = 100.0;
-            model.controls.max_years_for_timestep = 10.0;
-            model.controls.ts_stop.reduction_factor_for_max_timestep = 0.98;
+            model.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.max_years_for_timestep = 10.0;
+                ctl_mut.ts_stop.reduction_factor_for_max_timestep = 0.98;
+            }).unwrap();
             let mut extras = make_extras(&ctrl, &mut hooks, &root);
             extras.apply_checking_age_dt_limit(&mut model).expect("ok");
         }
@@ -759,8 +773,10 @@ fn checking_age_stdout_probe_worker() {
             };
             model.model_number = 290;
             model.star_age = 100.0;
-            model.controls.max_years_for_timestep = 10.0;
-            model.controls.ts_stop.reduction_factor_for_max_timestep = 0.98;
+            model.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.max_years_for_timestep = 10.0;
+                ctl_mut.ts_stop.reduction_factor_for_max_timestep = 0.98;
+            }).unwrap();
             let mut extras = make_extras(&ctrl, &mut hooks, &root);
             extras.astero_using_revised_max_yr_dt = true;
             extras.astero_revised_max_yr_dt = 10.0;
@@ -777,8 +793,10 @@ fn checking_age_stdout_probe_worker() {
             };
             model.model_number = 430;
             model.star_age = 100.0;
-            model.controls.max_years_for_timestep = 2.0;
-            model.controls.ts_stop.reduction_factor_for_max_timestep = 0.5;
+            model.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.max_years_for_timestep = 2.0;
+                ctl_mut.ts_stop.reduction_factor_for_max_timestep = 0.5;
+            }).unwrap();
             let mut extras = make_extras(&ctrl, &mut hooks, &root);
             extras.astero_using_revised_max_yr_dt = true;
             extras.astero_revised_max_yr_dt = 2.0;
@@ -795,8 +813,10 @@ fn checking_age_stdout_probe_worker() {
             };
             model.model_number = 12;
             model.star_age = 100.0;
-            model.controls.max_years_for_timestep = 5.0;
-            model.controls.ts_stop.reduction_factor_for_max_timestep = 1.0;
+            model.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.max_years_for_timestep = 5.0;
+                ctl_mut.ts_stop.reduction_factor_for_max_timestep = 1.0;
+            }).unwrap();
             let mut extras = make_extras(&ctrl, &mut hooks, &root);
             extras.astero_using_revised_max_yr_dt = true;
             extras.astero_revised_max_yr_dt = 5.0;
@@ -813,7 +833,9 @@ fn checking_age_stdout_probe_worker() {
             };
             model.model_number = 5;
             model.star_age = 100.0;
-            model.controls.max_years_for_timestep = 10.0;
+            model.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.max_years_for_timestep = 10.0;
+            }).unwrap();
             let mut extras = make_extras(&ctrl, &mut hooks, &root);
             extras.apply_checking_age_dt_limit(&mut model).expect("ok");
         }
@@ -847,7 +869,9 @@ fn checking_age_stdout_probe_worker() {
             };
             model.model_number = 7;
             model.star_age = 200.0;
-            model.controls.max_years_for_timestep = 5.0;
+            model.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.max_years_for_timestep = 5.0;
+            }).unwrap();
             let mut extras = make_extras(&ctrl, &mut hooks, &root);
             let err = extras
                 .apply_checking_age_dt_limit(&mut model)

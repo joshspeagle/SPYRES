@@ -877,7 +877,12 @@ pub fn do_micro_change_net_with_extras(
     search_dir: Option<&Path>,
     extras: &mut dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
-    model.job.net_name = new_net_name.trim().to_string();
+    let next_name = new_net_name.trim().to_string();
+    model.with_internal_job_diff(
+        "net:net_name:l578",
+        "star/private/net.f90:578-586",
+        |j| j.net_name = next_name,
+    );
     set_net_with_extras(model, new_net_name, search_dir, extras)
 }
 
@@ -991,7 +996,11 @@ pub fn set_net_with_extras(
         });
     }
     let _ = nz;
-    model.job.net_name = trimmed;
+    model.with_internal_job_diff(
+        "net:net_name:l670",
+        "star/private/net.f90:589-691",
+        |j| j.net_name = trimmed,
+    );
     model.species = new_species;
     model.chem_id = new_chem_id;
     model.iso_names = new_iso_names;

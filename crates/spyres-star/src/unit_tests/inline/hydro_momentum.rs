@@ -64,15 +64,19 @@ fn test_expected_non_hse_term_gates_extra_grav_on_use_other_momentum() {
         expected_non_hse_term(&mut model, 1).expect("tdc").val.abs() < 1.0e-15
     );
 
-    model.controls.use_other_momentum = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_momentum = true;
+    }).unwrap();
     assert!(
         (expected_non_hse_term(&mut model, 1).expect("tdc").val - (-125.0))
             .abs()
             < 1.0e-12
     );
 
-    model.controls.use_other_momentum = false;
-    model.controls.use_other_momentum_implicit = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_momentum = false;
+        ctl_mut.use_other_momentum_implicit = true;
+    }).unwrap();
     assert!(
         (expected_non_hse_term(&mut model, 1).expect("tdc").val - (-125.0))
             .abs()
@@ -139,7 +143,9 @@ fn test_use_other_momentum_default_noop_and_custom_hook() {
     let mut m_default = m_off.clone();
     set_hydro_vars(&mut m_off, false, false).expect("flag off");
 
-    m_default.controls.use_other_momentum = true;
+    m_default.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_momentum = true;
+    }).unwrap();
     m_default.aux.other_momentum = None;
     set_hydro_vars(&mut m_default, false, false)
         .expect("default other_momentum no-op");
@@ -161,7 +167,9 @@ fn test_use_other_momentum_default_noop_and_custom_hook() {
         }
     }
     let mut m_hook = m_off.clone();
-    m_hook.controls.use_other_momentum = true;
+    m_hook.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_momentum = true;
+    }).unwrap();
     m_hook.aux.other_momentum = Some(
         crate::state::aux_hooks::StarModelHookHandle::new(ConstExtraGrav),
     );
@@ -200,9 +208,11 @@ fn test_setup_rti_momentum_terms_runs_without_vel_flags_and_uses_u_face_ad() {
     assert!((kick.d1[I_LND_00] - exp_kick.d1[I_LND_00]).abs() < 1.0e-12);
     assert!((kick.d1[I_LND_M1] - exp_kick.d1[I_LND_M1]).abs() < 1.0e-12);
 
-    model.controls.u_flag = true;
-    model.controls.dlnddt_rti_diffusion_factor = 0.0;
-    model.controls.dudt_rti_diffusion_factor = 1.2;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = true;
+        ctl_mut.dlnddt_rti_diffusion_factor = 0.0;
+        ctl_mut.dudt_rti_diffusion_factor = 1.2;
+    }).unwrap();
     model.dm_bar[1] = 1.0e28;
     model.aux.sigmid_rti[0] = 1.5e22;
     model.aux.sigmid_rti[1] = 2.5e22;
@@ -367,7 +377,9 @@ fn test_dvdt_drag_value_matches_mesa_autodiff_div_self_real_oracle() {
     assert_eq!(non_hse.val, accel_only + dv1);
 
     // Non-unity `drag_coefficient = 0.35` with negative velocity.
-    model.controls.drag_coefficient = 0.35;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.drag_coefficient = 0.35;
+    }).unwrap();
     model.v[1] = -1.2575e7;
     let _ = expected_non_hse_term(&mut model, 1).expect("tdc");
     assert_eq!(model.aux.dvdt_drag[1].to_bits(), 0x40f6_0d2a_a1af_4463);
@@ -377,7 +389,9 @@ fn test_dvdt_drag_value_matches_mesa_autodiff_div_self_real_oracle() {
     let _ = expected_non_hse_term(&mut model, 2).expect("tdc");
     assert_eq!(model.aux.dvdt_drag[2], 0.0);
     assert_eq!(dvdt_drag_value(&model, 2), 0.0);
-    model.controls.v_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = false;
+    }).unwrap();
     let _ = expected_non_hse_term(&mut model, 1).expect("tdc");
     assert_eq!(model.aux.dvdt_drag[1], 0.0);
     assert_eq!(dvdt_drag_value(&model, 1), 0.0);

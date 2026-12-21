@@ -55,20 +55,22 @@ fn base_model() -> StarModel {
     let last = m.iso_names.len() - 1;
     assert_eq!(m.iso_names[last], "mg24");
     m.iso_names[last] = String::from("si28");
-    let ts = &mut m.controls.ts_stop;
-    ts.delta_dx_div_x_cntr_limit = -1.0;
-    ts.delta_lg_xh_cntr_limit = -1.0;
-    ts.delta_lg_xhe_cntr_limit = -1.0;
-    ts.delta_lg_xc_cntr_limit = -1.0;
-    ts.delta_lg_xne_cntr_limit = -1.0;
-    ts.delta_lg_xo_cntr_limit = -1.0;
-    ts.delta_lg_xsi_cntr_limit = -1.0;
-    ts.delta_xh_cntr_limit = -1.0;
-    ts.delta_xhe_cntr_limit = -1.0;
-    ts.delta_xc_cntr_limit = -1.0;
-    ts.delta_xne_cntr_limit = -1.0;
-    ts.delta_xo_cntr_limit = -1.0;
-    ts.delta_xsi_cntr_limit = -1.0;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        let ts = &mut __cfg.ts_stop;
+        ts.delta_dx_div_x_cntr_limit = -1.0;
+        ts.delta_lg_xh_cntr_limit = -1.0;
+        ts.delta_lg_xhe_cntr_limit = -1.0;
+        ts.delta_lg_xc_cntr_limit = -1.0;
+        ts.delta_lg_xne_cntr_limit = -1.0;
+        ts.delta_lg_xo_cntr_limit = -1.0;
+        ts.delta_lg_xsi_cntr_limit = -1.0;
+        ts.delta_xh_cntr_limit = -1.0;
+        ts.delta_xhe_cntr_limit = -1.0;
+        ts.delta_xc_cntr_limit = -1.0;
+        ts.delta_xne_cntr_limit = -1.0;
+        ts.delta_xo_cntr_limit = -1.0;
+        ts.delta_xsi_cntr_limit = -1.0;
+    }).unwrap();
     m
 }
 
@@ -91,17 +93,19 @@ fn neon_silicon_center(m: &mut StarModel) {
     }
     set_center(m, "ne20", 0.3, 0.1);
     set_center(m, "si28", 0.2, 0.2);
-    let ts = &mut m.controls.ts_stop;
-    for (min, max) in [
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        let ts = &mut __cfg.ts_stop;
+        for (min, max) in [
         (&mut ts.delta_lg_xne_cntr_min, &mut ts.delta_lg_xne_cntr_max),
         (&mut ts.delta_lg_xsi_cntr_min, &mut ts.delta_lg_xsi_cntr_max),
-    ] {
+        ] {
         *min = -99.0;
         *max = 99.0;
-    }
-    ts.delta_lg_xne_cntr_limit = 0.125;
-    ts.delta_lg_xne_cntr_hard_limit = -1.0;
-    ts.delta_lg_xsi_cntr_hard_limit = -1.0;
+        }
+        ts.delta_lg_xne_cntr_limit = 0.125;
+        ts.delta_lg_xne_cntr_hard_limit = -1.0;
+        ts.delta_lg_xsi_cntr_hard_limit = -1.0;
+    }).unwrap();
 }
 
 #[test]
@@ -113,7 +117,9 @@ fn test_silicon_check_assigns_neon_slot_so_zero_silicon_ratio_hides_neon_limit()
     // overwrites the neon ratio with 0.
     let mut m = base_model();
     neon_silicon_center(&mut m);
-    m.controls.ts_stop.delta_lg_xsi_cntr_limit = 0.5;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lg_xsi_cntr_limit = 0.5;
+    }).unwrap();
     let (act, rep) = timestep_controller(&mut m);
     assert_eq!(act, TimestepAction::KeepGoing);
     assert_eq!(rep.dt_limit_ratio, 0.0);
@@ -128,7 +134,9 @@ fn test_neon_limit_controls_when_silicon_check_leaves_shared_slot_unassigned() {
     // assigns the slot, so the neon ratio survives and wins the `maxloc`.
     let mut m = base_model();
     neon_silicon_center(&mut m);
-    m.controls.ts_stop.delta_lg_xsi_cntr_limit = -1.0;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lg_xsi_cntr_limit = -1.0;
+    }).unwrap();
     let (act, rep) = timestep_controller(&mut m);
     assert_eq!(act, TimestepAction::KeepGoing);
     let expected = spyres_math::log10(0.3 / 0.1) / 0.125;
@@ -146,12 +154,14 @@ fn oxygen_center(m: &mut StarModel) {
         set_center(m, iso, 1.0e-12, 1.0e-12);
     }
     set_center(m, "o16", 0.5, 0.1);
-    let ts = &mut m.controls.ts_stop;
-    ts.delta_lg_xo_cntr_min = -99.0;
-    ts.delta_lg_xo_cntr_max = 99.0;
-    ts.delta_lg_xo_cntr_limit = 0.25;
-    ts.delta_lg_xo_cntr_hard_limit = -1.0;
-    ts.delta_xh_cntr_hard_limit = -1.0;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        let ts = &mut __cfg.ts_stop;
+        ts.delta_lg_xo_cntr_min = -99.0;
+        ts.delta_lg_xo_cntr_max = 99.0;
+        ts.delta_lg_xo_cntr_limit = 0.25;
+        ts.delta_lg_xo_cntr_hard_limit = -1.0;
+        ts.delta_xh_cntr_hard_limit = -1.0;
+    }).unwrap();
 }
 
 #[test]
@@ -161,14 +171,18 @@ fn test_hydrogen_center_check_assigns_oxygen_slot_when_its_soft_limit_is_on() {
     // ratio.
     let mut m = base_model();
     oxygen_center(&mut m);
-    m.controls.ts_stop.delta_xh_cntr_limit = 0.5;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_xh_cntr_limit = 0.5;
+    }).unwrap();
     let (_, rep) = timestep_controller(&mut m);
     assert_eq!(rep.dt_limit_ratio, 0.0);
     // All slots are 0, so `maxloc` picks `Tlim_struc` and the `max_timestep_factor`
     // clamp relabels it (`timestep.f90:337-347`).
     assert_eq!(rep.why_tlim, TLIM_MAX_TIMESTEP_FACTOR);
 
-    m.controls.ts_stop.delta_xh_cntr_limit = -1.0;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_xh_cntr_limit = -1.0;
+    }).unwrap();
     let (_, rep) = timestep_controller(&mut m);
     let expected = spyres_math::log10(0.5 / 0.1) / 0.25;
     assert!((rep.dt_limit_ratio - expected).abs() <= 1.0e-14 * expected);
@@ -182,11 +196,13 @@ fn test_equal_ratios_select_the_lowest_tlim_index() {
     let mut m = base_model();
     set_center(&mut m, "he4", 0.25, 0.5);
     set_center(&mut m, "c12", 0.25, 0.5);
-    let ts = &mut m.controls.ts_stop;
-    ts.delta_xhe_cntr_limit = 0.125;
-    ts.delta_xc_cntr_limit = 0.125;
-    ts.delta_xhe_cntr_hard_limit = -1.0;
-    ts.delta_xc_cntr_hard_limit = -1.0;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        let ts = &mut __cfg.ts_stop;
+        ts.delta_xhe_cntr_limit = 0.125;
+        ts.delta_xc_cntr_limit = 0.125;
+        ts.delta_xhe_cntr_hard_limit = -1.0;
+        ts.delta_xc_cntr_hard_limit = -1.0;
+    }).unwrap();
     let (_, rep) = timestep_controller(&mut m);
     assert_eq!(rep.dt_limit_ratio, 2.0);
     assert_eq!(rep.why_tlim, TLIM_XHE_CNTR);
@@ -196,13 +212,15 @@ fn test_equal_ratios_select_the_lowest_tlim_index() {
     // log10(1/2) per limit log10(2)/2 -> 2, and X change 0.25 per 0.125.
     let mut m = base_model();
     set_center(&mut m, "h1", 0.25, 0.5);
-    let ts = &mut m.controls.ts_stop;
-    ts.delta_xh_cntr_limit = 0.125;
-    ts.delta_xh_cntr_hard_limit = -1.0;
-    ts.delta_lg_xh_cntr_min = -99.0;
-    ts.delta_lg_xh_cntr_max = 99.0;
-    ts.delta_lg_xh_cntr_limit = spyres_math::log10(2.0) / 2.0;
-    ts.delta_lg_xh_cntr_hard_limit = -1.0;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        let ts = &mut __cfg.ts_stop;
+        ts.delta_xh_cntr_limit = 0.125;
+        ts.delta_xh_cntr_hard_limit = -1.0;
+        ts.delta_lg_xh_cntr_min = -99.0;
+        ts.delta_lg_xh_cntr_max = 99.0;
+        ts.delta_lg_xh_cntr_limit = spyres_math::log10(2.0) / 2.0;
+        ts.delta_lg_xh_cntr_hard_limit = -1.0;
+    }).unwrap();
     let (_, rep) = timestep_controller(&mut m);
     assert!((rep.dt_limit_ratio - 2.0).abs() <= 1.0e-14);
     assert_eq!(rep.why_tlim, TLIM_LG_XH_CNTR);
@@ -215,10 +233,12 @@ fn test_616_burn_steps_limit_uses_post_solve_t_mask_not_precomputed_max() {
     model.dt_next = model.dt;
     let k_burn = model.nz - 1;
     let min_t_split = 1.0e8;
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = min_t_split;
-    model.controls.burn_steps_hard_limit = 100;
-    model.controls.ts_stop.never_skip_hard_limits = true;
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = min_t_split;
+        __cfg.burn_steps_hard_limit = 100;
+        __cfg.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
 
     model.aux.t_start[k_burn] = 2.0 * min_t_split;
     model.ln_t_start[k_burn] = spyres_math::log(2.0 * min_t_split);
@@ -260,9 +280,11 @@ fn test_616_dlog_eps_nuc_uses_stored_conv_bdy_loc_and_dx_is_case_sensitive() {
     model.eps_nuc = vec![0.0; nz];
     model.eps_nuc_start[k_test] = 10.0;
     model.eps_nuc[k_test] = 100.0;
-    model.controls.ts_stop.delta_log_eps_nuc_limit = -1.0;
-    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = 0.5;
-    model.controls.ts_stop.never_skip_hard_limits = true;
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_log_eps_nuc_limit = -1.0;
+        __cfg.ts_stop.delta_log_eps_nuc_hard_limit = 0.5;
+        __cfg.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
 
     model.aux.mixing.conv_bdy_loc = vec![k_test];
     let (act_skip, _) = timestep_controller(&mut model);
@@ -279,28 +301,38 @@ fn test_616_dlog_eps_nuc_uses_stored_conv_bdy_loc_and_dx_is_case_sensitive() {
     );
 
     // 2. `check_dX` matches species names case-sensitively (`timestep.f90:571`).
-    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = -1.0;
-    model.controls.ts_stop.dx_limit.fill(1.0e99);
-    model.controls.ts_stop.dx_hard_limit.fill(1.0e99);
-    model.controls.ts_stop.dx_div_x_limit.fill(1.0e99);
-    model.controls.ts_stop.dx_div_x_hard_limit.fill(1.0e99);
-    model.controls.ts_stop.dx_limit_min_x.fill(0.0);
-    model.controls.ts_stop.dx_mix_dist_limit = 0.0;
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_log_eps_nuc_hard_limit = -1.0;
+    }).unwrap();
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit.fill(1.0e99);
+        __cfg.ts_stop.dx_hard_limit.fill(1.0e99);
+        __cfg.ts_stop.dx_div_x_limit.fill(1.0e99);
+        __cfg.ts_stop.dx_div_x_hard_limit.fill(1.0e99);
+        __cfg.ts_stop.dx_limit_min_x.fill(0.0);
+    }).unwrap();
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_mix_dist_limit = 0.0;
+    }).unwrap();
     model.d_mix.fill(0.0);
     let sp = model.species;
     let k_rad = 1;
     model.xa_old[k_rad * sp] = 0.7;
     model.xa[k_rad * sp] = 0.2;
 
-    model.controls.ts_stop.dx_limit_species[0] = String::from("H1");
-    model.controls.ts_stop.dx_hard_limit[0] = 0.05;
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[0] = String::from("H1");
+        __cfg.ts_stop.dx_hard_limit[0] = 0.05;
+    }).unwrap();
     let (act_upper, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_upper, TimestepAction::KeepGoing),
         "uppercase 'H1' must not match 'h1', got {act_upper:?}"
     );
 
-    model.controls.ts_stop.dx_limit_species[0] = String::from("h1");
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[0] = String::from("h1");
+    }).unwrap();
     let (act_lower, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_lower, TimestepAction::Retry(ref msg) if msg == "dX h1 hard limit"),
@@ -319,10 +351,9 @@ fn test_l32_revert_rel_energy_zero_denom_fails_fatally_in_check_change() {
     model.aux.doing_relax = false;
     model.aux.step_hist.total_energy_end = 0.0;
     model.aux.step_hist.error_in_energy_conservation = 1.0;
-    model
-        .controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0e-3;
+    model.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0e-3;
+    }).unwrap();
     let (act_inf, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_inf, TimestepAction::Terminate(ref s) if s.contains("delta_value is not finite")),
@@ -337,6 +368,7 @@ fn test_l32_revert_rel_energy_zero_denom_fails_fatally_in_check_change() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     // D1: `force_timestep > 0` returns before `max_dt`, `timestep_hold`, and `is_bad_num`
     // (`timestep.f90:49-53`).
@@ -344,8 +376,10 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     m_d1.dt = 1.0e4 * SECYER;
     m_d1.dt_next = m_d1.dt;
     m_d1.model_number = 5;
-    m_d1.controls.ts_stop.force_timestep = f64::INFINITY;
-    m_d1.controls.ts_stop.max_timestep = 100.0;
+    m_d1.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.force_timestep = f64::INFINITY;
+        __cfg.ts_stop.max_timestep = 100.0;
+    }).unwrap();
     m_d1.aux.step_hist.timestep_hold = 1000;
     let (act_d1, rep_d1) = timestep_controller(&mut m_d1);
     assert_eq!(act_d1, TimestepAction::KeepGoing);
@@ -357,9 +391,11 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     let mut m_min_vc = base_model();
     m_min_vc.dt = 1.0e4 * SECYER;
     m_min_vc.dt_next = 10.0 * SECYER;
-    m_min_vc.controls.varcontrol_target = 1.0e-8;
-    m_min_vc.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-6;
-    m_min_vc.controls.ts_stop.force_timestep = 42.0 * SECYER;
+    m_min_vc.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0e-8;
+        __cfg.ts_stop.min_allowed_varcontrol_target = 1.0e-6;
+        __cfg.ts_stop.force_timestep = 42.0 * SECYER;
+    }).unwrap();
     let (act_min_vc, rep_min_vc) = timestep_controller(&mut m_min_vc);
     assert!(
         matches!(act_min_vc, TimestepAction::Terminate(ref s) if s == "varcontrol_target < min_allowed_varcontrol_target"),
@@ -374,11 +410,12 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     m_vc_hard.dt = 1.0e4 * SECYER;
     m_vc_hard.dt_next = 1000.0;
     m_vc_hard.lnd[1] += 0.1;
-    m_vc_hard
-        .controls
-        .ts_stop
-        .varcontrol_dt_limit_ratio_hard_max = 1.0e-20;
-    m_vc_hard.controls.ts_stop.max_timestep = 50.0;
+    m_vc_hard.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e-20;
+    }).unwrap();
+    m_vc_hard.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.max_timestep = 50.0;
+    }).unwrap();
     let (act_vc_hard, rep_vc_hard) = timestep_controller(&mut m_vc_hard);
     assert!(
         matches!(act_vc_hard, TimestepAction::Retry(ref s) if s == "varcontrol_dt_limit_ratio_hard_max"),
@@ -393,12 +430,15 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     let mut m_run_nan = base_model();
     m_run_nan.dt = 1.0e4 * SECYER;
     m_run_nan.dt_next = f64::from_bits(0x7FF8_0000_0000_0000);
-    m_run_nan.controls.ts_stop.never_skip_hard_limits = true;
-    m_run_nan
-        .controls
-        .ts_stop
-        .delta_lgt_cntr_limit_only_after_near_zams = false;
-    m_run_nan.controls.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    m_run_nan.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
+    m_run_nan.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_limit_only_after_near_zams = false;
+    }).unwrap();
+    m_run_nan.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    }).unwrap();
     let kc = m_run_nan.nz - 1;
     m_run_nan.ln_t[kc] = m_run_nan.ln_t_start[kc] + 0.05;
     let (act_run_nan, rep_run_nan) = timestep_controller(&mut m_run_nan);
@@ -420,11 +460,13 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     m_d3.why_tlim = 1;
     set_center(&mut m_d3, "he4", 0.25, 0.5);
     m_d3.xa_start.clone_from(&m_d3.xa);
-    m_d3.controls.ts_stop.delta_xhe_cntr_limit = 0.1;
-    m_d3.controls.ts_stop.delta_xhe_cntr_hard_limit = -1.0;
-    m_d3.controls.ts_stop.use_dt_low_pass_controller = false;
-    m_d3.controls.ts_stop.max_timestep_factor = 0.0;
-    m_d3.controls.ts_stop.min_timestep_factor = 0.0;
+    m_d3.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_xhe_cntr_limit = 0.1;
+        __cfg.ts_stop.delta_xhe_cntr_hard_limit = -1.0;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.max_timestep_factor = 0.0;
+        __cfg.ts_stop.min_timestep_factor = 0.0;
+    }).unwrap();
     let (act_d3, rep_d3) = timestep_controller(&mut m_d3);
     assert!(
         matches!(act_d3, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
@@ -445,11 +487,13 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
         let mut m_vc = base_model();
         m_vc.dt = 1.0e3;
         m_vc.lnd[1] += 0.1;
-        m_vc.controls.varcontrol_target = bad_vc;
-        m_vc.controls.ts_stop.min_allowed_varcontrol_target = f64::NEG_INFINITY;
-        m_vc.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e200;
-        m_vc.controls.ts_stop.max_timestep_factor = 0.0;
-        m_vc.controls.ts_stop.min_timestep_factor = 0.0;
+        m_vc.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+            __cfg.varcontrol_target = bad_vc;
+            __cfg.ts_stop.min_allowed_varcontrol_target = f64::NEG_INFINITY;
+            __cfg.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e200;
+            __cfg.ts_stop.max_timestep_factor = 0.0;
+            __cfg.ts_stop.min_timestep_factor = 0.0;
+        }).unwrap();
         let (act, rep) = timestep_controller(&mut m_vc);
         assert!(
             rep.varcontrol.is_finite() && rep.varcontrol > 0.0,
@@ -467,8 +511,10 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
     let mut m_inf_vc = base_model();
     m_inf_vc.dt = 1.0e3;
     m_inf_vc.lnd[1] += 0.1;
-    m_inf_vc.controls.varcontrol_target = f64::INFINITY;
-    m_inf_vc.controls.ts_stop.max_timestep_factor = 0.0;
+    m_inf_vc.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = f64::INFINITY;
+        __cfg.ts_stop.max_timestep_factor = 0.0;
+    }).unwrap();
     let (act_inf, rep_inf) = timestep_controller(&mut m_inf_vc);
     assert_eq!(act_inf, TimestepAction::KeepGoing);
     assert_eq!(rep_inf.dt_limit_ratio, 0.0);
@@ -482,10 +528,12 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
     //    `max_dt = NaN` (no cap; `*dt_next > max_dt` is false).
     let mut m_nan_max = base_model();
     m_nan_max.dt = 1.0e4;
-    m_nan_max.controls.varcontrol_target = 1.0;
-    m_nan_max.controls.ts_stop.max_timestep_factor = 2.0;
-    m_nan_max.controls.ts_stop.max_timestep = f64::NAN;
-    m_nan_max.controls.max_years_for_timestep = -1.0;
+    m_nan_max.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0;
+        __cfg.ts_stop.max_timestep_factor = 2.0;
+        __cfg.ts_stop.max_timestep = f64::NAN;
+        __cfg.max_years_for_timestep = -1.0;
+    }).unwrap();
     let (act_nan, _rep_nan) = timestep_controller(&mut m_nan_max);
     assert_eq!(act_nan, TimestepAction::KeepGoing);
     assert_ne!(m_nan_max.why_tlim, 32);
@@ -493,10 +541,12 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
     // 2. `max_timestep = NaN` with `max_years_for_timestep = 1e-6` selects `SECYER * 1e-6`.
     let mut m_yr_cap = base_model();
     m_yr_cap.dt = 1.0e4;
-    m_yr_cap.controls.varcontrol_target = 1.0;
-    m_yr_cap.controls.ts_stop.max_timestep_factor = 2.0;
-    m_yr_cap.controls.ts_stop.max_timestep = f64::NAN;
-    m_yr_cap.controls.max_years_for_timestep = 1.0e-6;
+    m_yr_cap.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0;
+        __cfg.ts_stop.max_timestep_factor = 2.0;
+        __cfg.ts_stop.max_timestep = f64::NAN;
+        __cfg.max_years_for_timestep = 1.0e-6;
+    }).unwrap();
     let (act_yr, rep_yr) = timestep_controller(&mut m_yr_cap);
     assert_eq!(act_yr, TimestepAction::KeepGoing);
     assert_eq!(m_yr_cap.why_tlim, 32);
@@ -508,14 +558,16 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
     // 3. `max_years_for_timestep = +Inf` leaves `max_dt = +Inf` (does not clamp at `1e99`).
     let mut m_inf_cap = base_model();
     m_inf_cap.dt = 1.0e100;
-    m_inf_cap.controls.varcontrol_target = 1.0;
-    m_inf_cap.controls.ts_stop.max_timestep_factor = 1.5;
-    m_inf_cap.controls.ts_stop.use_dt_low_pass_controller = false;
-    m_inf_cap.controls.ts_stop.max_timestep = -1.0;
-    m_inf_cap.controls.max_years_for_timestep = f64::INFINITY;
-    m_inf_cap.controls.max_age = -1.0;
-    m_inf_cap.controls.ts_stop.max_age_in_days = -1.0;
-    m_inf_cap.controls.max_age_in_seconds = None;
+    m_inf_cap.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0;
+        __cfg.ts_stop.max_timestep_factor = 1.5;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.max_timestep = -1.0;
+        __cfg.max_years_for_timestep = f64::INFINITY;
+        __cfg.max_age = -1.0;
+        __cfg.ts_stop.max_age_in_days = -1.0;
+        __cfg.max_age_in_seconds = None;
+    }).unwrap();
     let (act_inf_cap, rep_inf_cap) = timestep_controller(&mut m_inf_cap);
     assert_eq!(act_inf_cap, TimestepAction::KeepGoing);
     assert_ne!(m_inf_cap.why_tlim, 32);
@@ -536,8 +588,10 @@ fn test_616_dt_limit_ratio_shift_counters_and_low_pass_off() {
     m.dt_old = 1.0e4;
     m.dt_limit_ratio_old = 0.0;
     m.lnd[1] += 0.05;
-    m.controls.varcontrol_target = 1.0e-1;
-    m.controls.ts_stop.max_timestep_factor = 1.5;
+    m.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0e-1;
+        __cfg.ts_stop.max_timestep_factor = 1.5;
+    }).unwrap();
     let (act, rep) = timestep_controller(&mut m);
     assert_eq!(act, TimestepAction::KeepGoing);
     assert!(m.dt_limit_ratio > 0.0);
@@ -559,8 +613,10 @@ fn test_616_dt_limit_ratio_shift_counters_and_low_pass_off() {
     m_first_order.dt_old = 1.0e4;
     m_first_order.dt_limit_ratio_old = 5.0;
     m_first_order.lnd[1] += 0.02;
-    m_first_order.controls.varcontrol_target = 1.0e-3;
-    m_first_order.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_first_order.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0e-3;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+    }).unwrap();
     let rep_fo = pick_next_timestep(&mut m_first_order, 1.0e6, 0.01)
         .expect("pick_next_timestep first order");
     let expected_fo = m_first_order.dt / rep_fo.dt_limit_ratio.max(1.0e-10);
@@ -579,21 +635,27 @@ fn test_616_dt_limit_ratio_shift_counters_and_low_pass_off() {
     let mut m_retry = base_model();
     m_retry.doing_first_model_of_run = false;
     m_retry.lnd[1] += 0.2;
-    m_retry.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e-12;
+    m_retry.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e-12;
+    }).unwrap();
     let (act_retry, _) = timestep_controller(&mut m_retry);
     assert!(matches!(act_retry, TimestepAction::Retry(_)));
     assert_eq!(m_retry.aux.step_hist.dt_why_retry_count[TLIM_STRUC - 1], 1);
 
     let mut m_solver_fail = base_model();
-    m_solver_fail.controls.ts_stop.solver_iters_timestep_limit = 1;
-    m_solver_fail.controls.ts_stop.retry_limit = 1;
+    m_solver_fail.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.solver_iters_timestep_limit = 1;
+        __cfg.ts_stop.retry_limit = 1;
+    }).unwrap();
     // Drive a guaranteed non-convergent `star_evolve_step` with tight tolerances.
-    m_solver_fail.controls.use_gold_tolerances = false;
-    m_solver_fail.controls.use_gold2_tolerances = false;
-    m_solver_fail.controls.tol_residual_norm1 = 1.0e-30;
-    m_solver_fail.controls.tol_max_residual1 = 1.0e-30;
-    m_solver_fail.controls.iter_for_resid_tol2 = 1000;
-    m_solver_fail.controls.iter_for_resid_tol3 = 1000;
+    m_solver_fail.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.use_gold_tolerances = false;
+        __cfg.use_gold2_tolerances = false;
+        __cfg.tol_residual_norm1 = 1.0e-30;
+        __cfg.tol_max_residual1 = 1.0e-30;
+        __cfg.iter_for_resid_tol2 = 1000;
+        __cfg.iter_for_resid_tol3 = 1000;
+    }).unwrap();
     let err = spyres_star::evolve::evolve::star_evolve_step(
         &mut m_solver_fail,
         false,
@@ -626,10 +688,12 @@ fn test_616_objdump_minmax_nan_and_signed_zero_timestep() {
     let mut m_mdot = base_model();
     m_mdot.doing_first_model_of_run = false;
     m_mdot.dt = 1.0e4;
-    m_mdot.controls.varcontrol_target = 10.0;
-    m_mdot.controls.mix_wind.delta_mdot_limit = 0.1;
-    m_mdot.controls.mix_wind.delta_mdot_atol = 1.0e-12;
-    m_mdot.controls.mix_wind.delta_mdot_rtol = 1.0;
+    m_mdot.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 10.0;
+        __cfg.mix_wind.delta_mdot_limit = 0.1;
+        __cfg.mix_wind.delta_mdot_atol = 1.0e-12;
+        __cfg.mix_wind.delta_mdot_rtol = 1.0;
+    }).unwrap();
     m_mdot.mstar_dot = 1.0e18;
     m_mdot.aux.step_hist.mstar_dot_old = f64::NAN;
     let (act, rep) = timestep_controller(&mut m_mdot);
@@ -642,7 +706,9 @@ fn test_616_objdump_minmax_nan_and_signed_zero_timestep() {
     let mut m_x = base_model();
     m_x.doing_first_model_of_run = false;
     m_x.dt = 1.0e4;
-    m_x.controls.varcontrol_target = 10.0;
+    m_x.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 10.0;
+    }).unwrap();
     let ih1 = m_x.iso_names.iter().position(|n| n == "h1").expect("h1");
     let ihe4 = m_x.iso_names.iter().position(|n| n == "he4").expect("he4");
     let ic12 = m_x.iso_names.iter().position(|n| n == "c12").expect("c12");
@@ -658,9 +724,11 @@ fn test_616_objdump_minmax_nan_and_signed_zero_timestep() {
     m_x.xa[(nz - 1) * sp + ic12] = 0.01;
     m_x.xa[(nz - 1) * sp + ine20] = 0.05;
     m_x.xa_old[(nz - 1) * sp + ine20] = 0.25;
-    m_x.controls.ts_stop.delta_lg_xne_cntr_limit = 0.05;
-    m_x.controls.ts_stop.delta_lg_xne_cntr_max = 0.0;
-    m_x.controls.ts_stop.delta_lg_xne_cntr_min = -10.0;
+    m_x.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lg_xne_cntr_limit = 0.05;
+        __cfg.ts_stop.delta_lg_xne_cntr_max = 0.0;
+        __cfg.ts_stop.delta_lg_xne_cntr_min = -10.0;
+    }).unwrap();
     let (act_x, rep_x) = timestep_controller(&mut m_x);
     assert_eq!(act_x, TimestepAction::KeepGoing);
     assert_eq!(rep_x.why_tlim, TLIM_LG_XNE_CNTR);
@@ -673,11 +741,13 @@ fn test_pick_next_timestep_allows_nonpositive_dt_and_relabels_only_struc() {
     let mut m_burn = base_model();
     m_burn.doing_first_model_of_run = false;
     m_burn.dt = 10.0 * SECYER;
-    m_burn.controls.varcontrol_target = 10.0;
-    m_burn.controls.dxdt_nuc_factor = 1.0;
-    m_burn.controls.ts_stop.use_dt_low_pass_controller = false;
-    m_burn.controls.ts_stop.dx_nuc_drop_limit = 0.05;
-    m_burn.controls.ts_stop.dx_nuc_drop_min_x_limit = 1.0e-4;
+    m_burn.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 10.0;
+        __cfg.dxdt_nuc_factor = 1.0;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.dx_nuc_drop_limit = 0.05;
+        __cfg.ts_stop.dx_nuc_drop_min_x_limit = 1.0e-4;
+    }).unwrap();
     let ic12 = m_burn
         .iso_names
         .iter()
@@ -704,10 +774,12 @@ fn test_pick_next_timestep_allows_nonpositive_dt_and_relabels_only_struc() {
     let mut m_vc = base_model();
     m_vc.doing_first_model_of_run = false;
     m_vc.dt = 10.0 * SECYER;
-    m_vc.controls.varcontrol_target = 10.0;
-    m_vc.controls.dxdt_nuc_factor = 0.0;
-    m_vc.controls.mix_factor = 0.0;
-    m_vc.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_vc.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 10.0;
+        __cfg.dxdt_nuc_factor = 0.0;
+        __cfg.mix_factor = 0.0;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+    }).unwrap();
     let rep_vc = pick_next_timestep(&mut m_vc, 1.5, 0.5)
         .expect("pick_next_timestep Varcontrol");
     assert_eq!(rep_vc.reason, TimestepLimitReason::MaxTimestepFactor);
@@ -716,10 +788,12 @@ fn test_pick_next_timestep_allows_nonpositive_dt_and_relabels_only_struc() {
     let mut m_vc_min = base_model();
     m_vc_min.doing_first_model_of_run = false;
     m_vc_min.dt = 10.0 * SECYER;
-    m_vc_min.controls.varcontrol_target = 1.0e-8;
-    m_vc_min.controls.dxdt_nuc_factor = 0.0;
-    m_vc_min.controls.mix_factor = 0.0;
-    m_vc_min.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_vc_min.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0e-8;
+        __cfg.dxdt_nuc_factor = 0.0;
+        __cfg.mix_factor = 0.0;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+    }).unwrap();
     for v in &mut m_vc_min.ln_t {
         *v += 1.0;
     }
@@ -734,8 +808,10 @@ fn test_pick_next_timestep_allows_nonpositive_dt_and_relabels_only_struc() {
     m_neg.dt = -10.0;
     m_neg.dt_old = 0.0;
     m_neg.dt_limit_ratio_old = 0.0;
-    m_neg.controls.dxdt_nuc_factor = 0.0;
-    m_neg.controls.mix_factor = 0.0;
+    m_neg.override_controls_with("test:timestep_slots_616", "test setup", |__cfg| {
+        __cfg.dxdt_nuc_factor = 0.0;
+        __cfg.mix_factor = 0.0;
+    }).unwrap();
     let rep_neg = pick_next_timestep(&mut m_neg, 0.0, 0.0)
         .expect("pick_next_timestep allows dt <= 0 without ad-hoc guard");
     assert!(rep_neg.dt_next < 0.0);

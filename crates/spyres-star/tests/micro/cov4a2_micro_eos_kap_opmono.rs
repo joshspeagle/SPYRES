@@ -318,18 +318,24 @@ fn write_minimal_special_weak_files(dir: &TempDirGuard) -> (PathBuf, PathBuf) {
 }
 
 fn configure_co_wd_controls(model: &mut StarModel) {
-    model.controls.calculate_brunt_b = true;
-    model.controls.use_ledoux_criterion = true;
-    model.controls.do_phase_separation = true;
-    model.controls.do_phase_separation_heating = true;
-    model.controls.phase_separation_option = String::from("CO");
-    model.controls.diffusion.phase_separation_mixing_use_brunt = false;
-    model.controls.mix_wind.min_dq = 1.0e-14;
-    model.eos_config.use_skye = true;
-    model.eos_config.use_pc = false;
-    model.eos_config.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
-    model.kap_config.use_type2_opacities = true;
-    model.kap_config.zbase = 0.02;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = true;
+        __cfg.use_ledoux_criterion = true;
+        __cfg.do_phase_separation = true;
+        __cfg.do_phase_separation_heating = true;
+        __cfg.phase_separation_option = String::from("CO");
+        __cfg.diffusion.phase_separation_mixing_use_brunt = false;
+        __cfg.mix_wind.min_dq = 1.0e-14;
+    }).unwrap();
+    model.override_eos_config_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_skye = true;
+        __cfg.use_pc = false;
+        __cfg.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+    }).unwrap();
+    model.override_kap_config_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_type2_opacities = true;
+        __cfg.zbase = 0.02;
+    }).unwrap();
 }
 
 fn build_crystallized_co_wd_model() -> StarModel {
@@ -449,10 +455,16 @@ fn do_net_approx21_cr60_high_temp_scales_dxdt_conserving_mass() {
         c,
         &[("fe56", 0.5), ("co56", 0.3), ("ni56", 0.2)],
     );
-    hi_model.controls.min_t_for_fe56ec_fake_factor = 2.5e9;
+    hi_model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.min_t_for_fe56ec_fake_factor = 2.5e9;
+    }).unwrap();
     let mut lo_model = hi_model.clone();
-    hi_model.controls.fe56ec_fake_factor = 1.0e-2;
-    lo_model.controls.fe56ec_fake_factor = 1.0e-8;
+    hi_model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.fe56ec_fake_factor = 1.0e-2;
+    }).unwrap();
+    lo_model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.fe56ec_fake_factor = 1.0e-8;
+    }).unwrap();
     let net_hi = resolve_model_net(&hi_model).expect("net high fe56ec");
     let net_lo = resolve_model_net(&lo_model).expect("net low fe56ec");
     do_net(&mut hi_model, &net_hi, true).expect("do_net high fe56ec");
@@ -476,10 +488,16 @@ fn do_net_approx21_cr60_below_threshold_matches_rates() {
     m1.lnd[c] = 7.0 * LN10;
     m1.rho[c] = exp10(7.0);
     fill_zone_xa(&mut m1, c, &[("fe56", 0.5), ("co56", 0.3), ("ni56", 0.2)]);
-    m1.controls.min_t_for_fe56ec_fake_factor = 3.0e9;
+    m1.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.min_t_for_fe56ec_fake_factor = 3.0e9;
+    }).unwrap();
     let mut m2 = m1.clone();
-    m1.controls.fe56ec_fake_factor = 1.0e-2;
-    m2.controls.fe56ec_fake_factor = 1.0e-8;
+    m1.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.fe56ec_fake_factor = 1.0e-2;
+    }).unwrap();
+    m2.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.fe56ec_fake_factor = 1.0e-8;
+    }).unwrap();
     let net1 = resolve_model_net(&m1).expect("net m1");
     let net2 = resolve_model_net(&m2).expect("net m2");
     do_net(&mut m1, &net1, true).expect("do_net m1");
@@ -500,12 +518,13 @@ fn resolve_model_net_special_weak_relative_files_loads_ecapture() {
     write_minimal_special_weak_files(&dir);
     let _guard = NetSearchDirGuard::new(&dir.root);
     let mut model = cached_zams_basic();
-    model.job.use_special_weak_rates = true;
-    model.job.special_weak_states_file = String::from("special.states");
-    model.job.special_weak_transitions_file =
-        String::from("special.transitions");
-    model.job.ion_coulomb_corrections = String::from("none");
-    model.job.electron_coulomb_corrections = String::from("none");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_special_weak_rates = true;
+        __cfg.special_weak_states_file = String::from("special.states");
+        __cfg.special_weak_transitions_file = String::from("special.transitions");
+        __cfg.ion_coulomb_corrections = String::from("none");
+        __cfg.electron_coulomb_corrections = String::from("none");
+    }).unwrap();
     let net = resolve_model_net(&model).expect("resolve relative special weak");
     assert!(net.special_weak_rates.is_some());
 }
@@ -515,12 +534,13 @@ fn resolve_model_net_special_weak_absolute_files_loads_ecapture() {
     let dir = TempDirGuard::new("sw_abs");
     let (states, transitions) = write_minimal_special_weak_files(&dir);
     let mut model = cached_zams_basic();
-    model.job.use_special_weak_rates = true;
-    model.job.special_weak_states_file = states.to_string_lossy().into_owned();
-    model.job.special_weak_transitions_file =
-        transitions.to_string_lossy().into_owned();
-    model.job.ion_coulomb_corrections = String::from("none");
-    model.job.electron_coulomb_corrections = String::from("none");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_special_weak_rates = true;
+        __cfg.special_weak_states_file = states.to_string_lossy().into_owned();
+        __cfg.special_weak_transitions_file = transitions.to_string_lossy().into_owned();
+        __cfg.ion_coulomb_corrections = String::from("none");
+        __cfg.electron_coulomb_corrections = String::from("none");
+    }).unwrap();
     let net = resolve_model_net(&model).expect("resolve absolute special weak");
     assert!(net.special_weak_rates.is_some());
 }
@@ -530,16 +550,17 @@ fn resolve_model_net_special_weak_missing_states_returns_err() {
     let dir = TempDirGuard::new("sw_missing");
     let (_, transitions) = write_minimal_special_weak_files(&dir);
     let mut model = cached_zams_basic();
-    model.job.use_special_weak_rates = true;
-    model.job.special_weak_states_file = dir
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_special_weak_rates = true;
+        __cfg.special_weak_states_file = dir
         .root
         .join("missing.states")
         .to_string_lossy()
         .into_owned();
-    model.job.special_weak_transitions_file =
-        transitions.to_string_lossy().into_owned();
-    model.job.ion_coulomb_corrections = String::from("none");
-    model.job.electron_coulomb_corrections = String::from("none");
+        __cfg.special_weak_transitions_file = transitions.to_string_lossy().into_owned();
+        __cfg.ion_coulomb_corrections = String::from("none");
+        __cfg.electron_coulomb_corrections = String::from("none");
+    }).unwrap();
     assert!(resolve_model_net(&model).is_err());
 }
 
@@ -548,12 +569,13 @@ fn resolve_model_net_special_weak_bad_ion_coulomb_returns_err() {
     let dir = TempDirGuard::new("sw_bad_ion");
     let (states, transitions) = write_minimal_special_weak_files(&dir);
     let mut model = cached_zams_basic();
-    model.job.use_special_weak_rates = true;
-    model.job.special_weak_states_file = states.to_string_lossy().into_owned();
-    model.job.special_weak_transitions_file =
-        transitions.to_string_lossy().into_owned();
-    model.job.ion_coulomb_corrections = String::from("bad_ion_corr");
-    model.job.electron_coulomb_corrections = String::from("none");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_special_weak_rates = true;
+        __cfg.special_weak_states_file = states.to_string_lossy().into_owned();
+        __cfg.special_weak_transitions_file = transitions.to_string_lossy().into_owned();
+        __cfg.ion_coulomb_corrections = String::from("bad_ion_corr");
+        __cfg.electron_coulomb_corrections = String::from("none");
+    }).unwrap();
     assert!(resolve_model_net(&model).is_err());
 }
 
@@ -562,19 +584,22 @@ fn resolve_model_net_special_weak_bad_electron_coulomb_returns_err() {
     let dir = TempDirGuard::new("sw_bad_elec");
     let (states, transitions) = write_minimal_special_weak_files(&dir);
     let mut model = cached_zams_basic();
-    model.job.use_special_weak_rates = true;
-    model.job.special_weak_states_file = states.to_string_lossy().into_owned();
-    model.job.special_weak_transitions_file =
-        transitions.to_string_lossy().into_owned();
-    model.job.ion_coulomb_corrections = String::from("none");
-    model.job.electron_coulomb_corrections = String::from("bad_elec_corr");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_special_weak_rates = true;
+        __cfg.special_weak_states_file = states.to_string_lossy().into_owned();
+        __cfg.special_weak_transitions_file = transitions.to_string_lossy().into_owned();
+        __cfg.ion_coulomb_corrections = String::from("none");
+        __cfg.electron_coulomb_corrections = String::from("bad_elec_corr");
+    }).unwrap();
     assert!(resolve_model_net(&model).is_err());
 }
 
 #[test]
 fn resolve_model_net_blank_rate_tables_dir_succeeds() {
     let mut model = cached_zams_basic();
-    model.job.rate_tables_dir = String::new();
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.rate_tables_dir = String::new();
+    }).unwrap();
     let net = resolve_model_net(&model).expect("blank rate_tables_dir ok");
     assert_eq!(net.num_isos, model.species);
 }
@@ -585,7 +610,9 @@ fn resolve_model_net_empty_weak_rate_list_succeeds() {
     dir.write_file("rates/weak_rate_list.txt", "! header comment\n\n");
     let _guard = NetSearchDirGuard::new(&dir.root);
     let mut model = cached_zams_basic();
-    model.job.rate_tables_dir = String::from("rates");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.rate_tables_dir = String::from("rates");
+    }).unwrap();
     let net = resolve_model_net(&model).expect("empty weak_rate_list succeeds");
     assert_eq!(net.num_isos, model.species);
 }
@@ -596,7 +623,9 @@ fn resolve_model_net_malformed_weak_rate_list_returns_err() {
     dir.write_file("rates/weak_rate_list.txt", "only_one_token_invalid\n");
     let _guard = NetSearchDirGuard::new(&dir.root);
     let mut model = cached_zams_basic();
-    model.job.rate_tables_dir = String::from("rates");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.rate_tables_dir = String::from("rates");
+    }).unwrap();
     assert!(resolve_model_net(&model).is_err());
 }
 
@@ -606,7 +635,9 @@ fn resolve_model_net_blank_rate_list_entry_continues() {
     dir.write_file("rates/rate_list.txt", "r_c14_ag_o18 \"\"\n");
     let _guard = NetSearchDirGuard::new(&dir.root);
     let mut model = cached_zams_basic();
-    model.job.rate_tables_dir = String::from("rates");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.rate_tables_dir = String::from("rates");
+    }).unwrap();
     let net = resolve_model_net(&model).expect("blank entry skipped cleanly");
     assert_eq!(net.num_isos, model.species);
 }
@@ -617,23 +648,28 @@ fn resolve_model_net_missing_local_rate_table_returns_err() {
     dir.write_file("rates/rate_list.txt", "r_c12_ag_o16 missing_tbl.dat\n");
     let _guard = NetSearchDirGuard::new(&dir.root);
     let mut model = cached_zams_basic();
-    model.job.rate_tables_dir = String::from("rates");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.rate_tables_dir = String::from("rates");
+    }).unwrap();
     assert!(resolve_model_net(&model).is_err());
 }
 
 #[test]
 fn resolve_model_net_missing_special_rate_file_returns_err() {
     let mut model = cached_zams_basic();
-    model.job.reaction_for_special_factor = vec![String::from("rpp_to_he3")];
-    model.job.filename_of_special_rate =
-        vec![String::from("no_such_special_rate_cov4a2.txt")];
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.reaction_for_special_factor = vec![String::from("rpp_to_he3")];
+        __cfg.filename_of_special_rate = vec![String::from("no_such_special_rate_cov4a2.txt")];
+    }).unwrap();
     assert!(resolve_model_net(&model).is_err());
 }
 
 #[test]
 fn resolve_model_net_mismatched_job_net_name_returns_micro_err() {
     let mut model = cached_zams_basic();
-    model.job.net_name = String::from("approx21.net");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.net_name = String::from("approx21.net");
+    }).unwrap();
     let err = resolve_model_net(&model)
         .expect_err("species mismatch between job.net_name and model errors");
     assert!(matches!(err, StarError::MicrophysicsError(_)));
@@ -642,8 +678,12 @@ fn resolve_model_net_mismatched_job_net_name_returns_micro_err() {
 #[test]
 fn set_net_unknown_with_report_ierr_returns_err() {
     let mut model = cached_zams_basic();
-    model.controls.output.report_ierr = true;
-    model.job.net_name = String::from("no_such_net_cov4a2.net");
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+    }).unwrap();
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.net_name = String::from("no_such_net_cov4a2.net");
+    }).unwrap();
     assert!(set_net(&mut model, "no_such_net_cov4a2.net", None).is_err());
 }
 
@@ -652,7 +692,9 @@ fn set_net_co_only_missing_h_he_returns_invalid_input() {
     let dir = TempDirGuard::new("co_only_net");
     dir.write_file("co_only.net", "add_isos(c12 o16)\n");
     let mut model = cached_zams_basic();
-    model.job.net_name = String::from("co_only.net");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.net_name = String::from("co_only.net");
+    }).unwrap();
     let err = set_net(&mut model, "co_only.net", Some(&dir.root))
         .expect_err("net without h1/he4 must be rejected by set_net");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -662,7 +704,9 @@ fn set_net_co_only_missing_h_he_returns_invalid_input() {
 fn set_net_approx21_leaves_xa_mismatch_error() {
     let mut model = cached_zams_basic();
     model.rates_run = RatesRun::uncached();
-    model.job.net_name = String::from("approx21.net");
+    model.override_job_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.net_name = String::from("approx21.net");
+    }).unwrap();
     set_net(&mut model, "approx21.net", None).expect("set_net approx21.net");
     assert!(model.species > 8);
     assert!(check_xa_follows_net(&model).is_err());
@@ -671,7 +715,9 @@ fn set_net_approx21_leaves_xa_mismatch_error() {
 #[test]
 fn change_net_unknown_with_report_ierr_returns_err() {
     let mut model = cached_zams_basic();
-    model.controls.output.report_ierr = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+    }).unwrap();
     let res = change_model_network_with_adjust(
         &mut model,
         "no_such_target_cov4a2.net",
@@ -834,7 +880,9 @@ fn store_eos_for_cell_nan_pgas_returns_micro_err() {
     out.res[I_CV] = 1.0e8;
     out.res[I_CP] = 5.0e8 / 3.0;
     out.res[I_LN_PGAS] = f64::NAN;
-    model.controls.stop_for_bad_nums = false;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     let err = store_eos_for_cell(&mut model, 0, &out)
         .expect_err("NaN lnPgas should fail");
     assert!(matches!(err, StarError::MicrophysicsError(_)));
@@ -852,7 +900,9 @@ fn store_eos_for_cell_nan_pgas_stop_bad_nums_returns_invalid_input() {
     out.res[I_CV] = 1.0e8;
     out.res[I_CP] = 5.0e8 / 3.0;
     out.res[I_LN_PGAS] = f64::NAN;
-    model.controls.stop_for_bad_nums = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let err = store_eos_for_cell(&mut model, 0, &out)
         .expect_err("stop_for_bad_nums should return InvalidInput");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -917,7 +967,9 @@ fn do_eos_for_cell_unknown_chem_id_returns_err() {
 #[test]
 fn do_eos_for_cell_extreme_low_rho_returns_micro_err() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = false;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     model.lnd[0] = -26.0 * LN10;
     model.rho[0] = exp10(-26.0);
     let err = do_eos_for_cell(&mut model, 0)
@@ -928,7 +980,9 @@ fn do_eos_for_cell_extreme_low_rho_returns_micro_err() {
 #[test]
 fn do_eos_for_cell_extreme_low_rho_stop_bad_nums_returns_invalid_input() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     model.lnd[0] = -26.0 * LN10;
     model.rho[0] = exp10(-26.0);
     let err = do_eos_for_cell(&mut model, 0)
@@ -939,8 +993,10 @@ fn do_eos_for_cell_extreme_low_rho_stop_bad_nums_returns_invalid_input() {
 #[test]
 fn do_eos_for_cell_ideal_extreme_high_temp_fails_store() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = false;
-    model.eos_config = ideal_helm_only_eos_config();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
+    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
     let t_hi = 2.0e15;
     model.t[0] = t_hi;
     model.ln_t[0] = log(t_hi);
@@ -953,8 +1009,10 @@ fn do_eos_for_cell_ideal_extreme_high_temp_fails_store() {
 fn do_eos_for_cell_ideal_extreme_high_temp_stop_bad_nums_returns_invalid_input()
 {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = true;
-    model.eos_config = ideal_helm_only_eos_config();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
+    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
     let t_hi = 2.0e15;
     model.t[0] = t_hi;
     model.ln_t[0] = log(t_hi);
@@ -966,10 +1024,12 @@ fn do_eos_for_cell_ideal_extreme_high_temp_stop_bad_nums_returns_invalid_input()
 #[test]
 fn do_eos_for_cell_test_eos_partials_stores_abar() {
     let mut model = cached_zams_basic();
-    model.controls.solver_test_eos_partials = true;
-    model.controls.solver_test_partials_k = 1;
-    model.controls.solver_test_partials_call_number = 0;
-    model.controls.solver_test_partials_iter_number = 0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.solver_test_eos_partials = true;
+        __cfg.solver_test_partials_k = 1;
+        __cfg.solver_test_partials_call_number = 0;
+        __cfg.solver_test_partials_iter_number = 0;
+    }).unwrap();
     model.solver_call_number = 0;
     model.aux.solver_iter = 0;
     model.aux.solver_test_partials_val = -1.0;
@@ -984,11 +1044,13 @@ fn do_eos_for_cell_test_eos_partials_stores_abar() {
 #[test]
 fn do_eos_for_cell_write_eos_call_info_succeeds_without_stop() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = false;
-    model.controls.solver_test_partials_write_eos_call_info = true;
-    model.controls.solver_test_partials_k = 1;
-    model.controls.solver_test_partials_call_number = 0;
-    model.controls.solver_test_partials_iter_number = 0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+        __cfg.solver_test_partials_write_eos_call_info = true;
+        __cfg.solver_test_partials_k = 1;
+        __cfg.solver_test_partials_call_number = 0;
+        __cfg.solver_test_partials_iter_number = 0;
+    }).unwrap();
     model.solver_call_number = 0;
     model.aux.solver_iter = 0;
     do_eos_for_cell(&mut model, 0)
@@ -998,11 +1060,13 @@ fn do_eos_for_cell_write_eos_call_info_succeeds_without_stop() {
 #[test]
 fn do_eos_for_cell_write_eos_call_info_aborts_when_stop_bad_nums() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = true;
-    model.controls.solver_test_partials_write_eos_call_info = true;
-    model.controls.solver_test_partials_k = 1;
-    model.controls.solver_test_partials_call_number = 0;
-    model.controls.solver_test_partials_iter_number = 0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+        __cfg.solver_test_partials_write_eos_call_info = true;
+        __cfg.solver_test_partials_k = 1;
+        __cfg.solver_test_partials_call_number = 0;
+        __cfg.solver_test_partials_iter_number = 0;
+    }).unwrap();
     model.solver_call_number = 0;
     model.aux.solver_iter = 0;
     let err = do_eos_for_cell(&mut model, 0)
@@ -1013,11 +1077,13 @@ fn do_eos_for_cell_write_eos_call_info_aborts_when_stop_bad_nums() {
 #[test]
 fn do_eos_write_eos_call_info_succeeds_without_stop() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = false;
-    model.controls.solver_test_partials_write_eos_call_info = true;
-    model.controls.solver_test_partials_k = 1;
-    model.controls.solver_test_partials_call_number = 0;
-    model.controls.solver_test_partials_iter_number = 0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+        __cfg.solver_test_partials_write_eos_call_info = true;
+        __cfg.solver_test_partials_k = 1;
+        __cfg.solver_test_partials_call_number = 0;
+        __cfg.solver_test_partials_iter_number = 0;
+    }).unwrap();
     model.solver_call_number = 0;
     model.aux.solver_iter = 0;
     do_eos(&mut model).expect("do_eos write_eos_call_info succeeds");
@@ -1026,11 +1092,13 @@ fn do_eos_write_eos_call_info_succeeds_without_stop() {
 #[test]
 fn do_eos_write_eos_call_info_aborts_when_stop_bad_nums() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = true;
-    model.controls.solver_test_partials_write_eos_call_info = true;
-    model.controls.solver_test_partials_k = 1;
-    model.controls.solver_test_partials_call_number = 0;
-    model.controls.solver_test_partials_iter_number = 0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+        __cfg.solver_test_partials_write_eos_call_info = true;
+        __cfg.solver_test_partials_k = 1;
+        __cfg.solver_test_partials_call_number = 0;
+        __cfg.solver_test_partials_iter_number = 0;
+    }).unwrap();
     model.solver_call_number = 0;
     model.aux.solver_iter = 0;
     let err = do_eos(&mut model)
@@ -1041,7 +1109,9 @@ fn do_eos_write_eos_call_info_aborts_when_stop_bad_nums() {
 #[test]
 fn do_eos_extreme_low_rho_stop_bad_nums_returns_invalid_input() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     model.lnd[0] = -26.0 * LN10;
     model.rho[0] = exp10(-26.0);
     let err = do_eos(&mut model).expect_err("do_eos low rho stops");
@@ -1051,7 +1121,7 @@ fn do_eos_extreme_low_rho_stop_bad_nums_returns_invalid_input() {
 #[test]
 fn do_eos_ideal_extreme_high_temp_fails_store() {
     let mut model = cached_zams_basic();
-    model.eos_config = ideal_helm_only_eos_config();
+    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
     let t_hi = 2.0e15;
     model.t[0] = t_hi;
     model.ln_t[0] = log(t_hi);
@@ -1085,7 +1155,7 @@ fn assert_exact_thermodynamic_identities(model: &StarModel, k: usize) {
 #[test]
 fn do_eos_maxwell_thermodynamic_identities_hold() {
     let mut ideal = cached_zams_basic();
-    ideal.eos_config = ideal_helm_only_eos_config();
+    ideal.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
     ideal.lnd[0] = -15.0 * LN10;
     ideal.rho[0] = exp10(-15.0);
     ideal.ln_t[0] = 5.0 * LN10;
@@ -1095,8 +1165,10 @@ fn do_eos_maxwell_thermodynamic_identities_hold() {
     assert_exact_thermodynamic_identities(&ideal, 0);
 
     let mut skye = cached_zams_basic();
-    skye.eos_config = ideal_helm_only_eos_config();
-    skye.eos_config.use_skye = true;
+    skye.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    skye.override_eos_config_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_skye = true;
+    }).unwrap();
     skye.lnd[0] = 6.5 * LN10;
     skye.rho[0] = exp10(6.5);
     skye.ln_t[0] = 6.5 * LN10;
@@ -1143,7 +1215,9 @@ fn do_eos_zams_storage_identities_hold() {
 #[test]
 fn do_eos_linear_blend_mode_satisfies_maxwell_identities() {
     let mut model = cached_zams_basic();
-    model.eos_config.linear_blend = true;
+    model.override_eos_config_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.linear_blend = true;
+    }).unwrap();
     do_eos(&mut model).expect("do_eos with linear_blend=true");
     let k = model.nz / 2;
     let lhs =
@@ -1154,8 +1228,10 @@ fn do_eos_linear_blend_mode_satisfies_maxwell_identities() {
 #[test]
 fn do_eos_cms_pc_components_satisfy_pressure_blend_sum() {
     let mut model = cached_zams_basic();
-    model.eos_config.use_cms = true;
-    model.eos_config.use_pc = true;
+    model.override_eos_config_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_cms = true;
+        __cfg.use_pc = true;
+    }).unwrap();
     let c = model.nz - 1;
     do_eos_for_cell(&mut model, c).expect("do_eos_for_cell with cms+pc");
     let frac_sum: f64 =
@@ -1332,7 +1408,7 @@ fn eos_zone_context_eval_cell_matches_get_eos() {
     let t = model.t[k];
     let log_t = model.ln_t[k] / LN10;
     let ctx = EosZoneContext::new(&model.chem_id).expect("EosZoneContext::new");
-    let cfg = model.eos_config;
+    let cfg = *model.eos_config;
     let fast = ctx
         .eval_cell(k, &xa, rho, log_rho, t, log_t, &cfg)
         .expect("ctx eval");
@@ -1355,7 +1431,9 @@ fn fix_d_eos_dxa_partials_ideal_zero_xa_start_leaves_partials_untouched() {
     let mut model = cached_zams_basic();
     let nz = model.nz;
     let sp = model.species;
-    model.controls.misc.fix_d_eos_dxa_partials = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.misc.fix_d_eos_dxa_partials = true;
+    }).unwrap();
     fill_vec(&mut model.xa_start, nz * sp, 0.0);
     for row in &mut model.eos_res {
         row[I_FRAC_IDEAL] = 1.0;
@@ -1373,8 +1451,10 @@ fn fix_d_eos_dxa_partials_ideal_zeroed_perturbed_xa_succeeds() {
     let mut model = cached_zams_basic();
     model.nz = 1;
     let sp = model.species;
-    model.eos_config = ideal_helm_only_eos_config();
-    model.controls.misc.fix_d_eos_dxa_partials = true;
+    model.replace_eos_config_pre_freeze(ideal_helm_only_eos_config());
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.misc.fix_d_eos_dxa_partials = true;
+    }).unwrap();
     model.t[0] = 1.0e8;
     model.ln_t[0] = log(1.0e8);
     model.rho[0] = 1.0;
@@ -1423,7 +1503,9 @@ fn do_phase_separation_step_crystallized_co_wd_exercises_fix_pgas() {
 fn do_neu_inner_cleared_channels_resizes_buffers() {
     let mut model = cached_zams_basic();
     model.aux.nonnucneu_channels.clear();
-    model.controls.non_nuc_neu_factor = 1.0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = 1.0;
+    }).unwrap();
     do_neu_inner(&mut model).expect("do_neu_inner resizes channels");
     assert_eq!(model.aux.nonnucneu_channels.len(), model.nz);
 }
@@ -1431,7 +1513,9 @@ fn do_neu_inner_cleared_channels_resizes_buffers() {
 #[test]
 fn do_neu_zero_factor_zeroes_non_nuc_neu() {
     let mut model = cached_zams_basic();
-    model.controls.non_nuc_neu_factor = 0.0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = 0.0;
+    }).unwrap();
     do_neu(&mut model).expect("do_neu zero factor succeeds");
     assert!(model.non_nuc_neu.iter().all(|&v| v.abs() <= 1.0e-15));
 }
@@ -1440,8 +1524,10 @@ fn do_neu_zero_factor_zeroes_non_nuc_neu() {
 fn do_neu_other_neu_hook_scales_non_nuc_neu() {
     let mut model = cached_zams_basic();
     let core_k = model.nz - 1;
-    model.controls.use_other_neu = true;
-    model.controls.non_nuc_neu_factor = 2.0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_other_neu = true;
+        __cfg.non_nuc_neu_factor = 2.0;
+    }).unwrap();
     model.aux.other_neu =
         Some(OtherNeuHandle::new(ConstNeuHook { rate_val: 1.5e4 }));
     do_neu(&mut model).expect("do_neu with OtherNeuHandle");
@@ -1460,7 +1546,9 @@ fn do_kap_zero_zones_default_opacity_returns_ok() {
 fn do_kap_zero_zones_missing_other_kap_hook_returns_invalid_input() {
     let mut model = cached_zams_basic();
     model.nz = 0;
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = None;
     let err = do_kap(&mut model)
         .expect_err("use_other_kap without hook errors even for nz=0");
@@ -1471,7 +1559,9 @@ fn do_kap_zero_zones_missing_other_kap_hook_returns_invalid_input() {
 fn do_kap_zero_zones_with_other_kap_hook_returns_ok() {
     let mut model = cached_zams_basic();
     model.nz = 0;
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = Some(OtherKapGetHandle::new(ConstantKapHook {
         kap: 1.0,
         dlnkap_dlnrho: 0.0,
@@ -1492,7 +1582,9 @@ fn get_dtau1_zero_zones_returns_zero() {
 #[test]
 fn get_tau_nan_opacity_with_report_ierr_returns_invalid_input() {
     let mut model = cached_zams_basic();
-    model.controls.output.report_ierr = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+    }).unwrap();
     model.opacity[0] = f64::NAN;
     let err =
         get_tau(&mut model).expect_err("NaN opacity with report_ierr fails");
@@ -1502,7 +1594,9 @@ fn get_tau_nan_opacity_with_report_ierr_returns_invalid_input() {
 #[test]
 fn get_tau_nan_opacity_without_report_ierr_returns_micro_err() {
     let mut model = cached_zams_basic();
-    model.controls.output.report_ierr = false;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.output.report_ierr = false;
+    }).unwrap();
     model.opacity[0] = f64::NAN;
     let err = get_tau(&mut model).expect_err(
         "NaN opacity without report_ierr returns MicrophysicsError",
@@ -1513,7 +1607,9 @@ fn get_tau_nan_opacity_without_report_ierr_returns_micro_err() {
 #[test]
 fn check_tau_with_report_ierr_nan_tau_returns_micro_err() {
     let mut model = cached_zams_basic();
-    model.controls.output.report_ierr = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+    }).unwrap();
     model.tau[0] = f64::NAN;
     let err = check_tau_with_report_ierr(&model)
         .expect_err("NaN tau rejected by check_tau_with_report_ierr");
@@ -1543,7 +1639,9 @@ fn eval_kap_for_range_cleared_kap_frac_resizes_buffers() {
 #[test]
 fn eval_kap_for_range_use_other_opacity_factor_short_vec_returns_err() {
     let mut model = cached_zams_basic();
-    model.controls.use_other_opacity_factor = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_other_opacity_factor = true;
+    }).unwrap();
     model.aux.extra_opacity_factor.clear();
     assert!(eval_kap_for_range(&mut model, 0, 0).is_err());
 }
@@ -1551,7 +1649,9 @@ fn eval_kap_for_range_use_other_opacity_factor_short_vec_returns_err() {
 #[test]
 fn eval_kap_for_range_start_comp_short_xa_start_returns_err() {
     let mut model = cached_zams_basic();
-    model.controls.use_starting_composition_for_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_starting_composition_for_kap = true;
+    }).unwrap();
     model.xa_start.clear();
     assert!(eval_kap_for_range(&mut model, 0, 0).is_err());
 }
@@ -1559,7 +1659,9 @@ fn eval_kap_for_range_start_comp_short_xa_start_returns_err() {
 #[test]
 fn eval_kap_for_range_start_comp_bad_chem_id_returns_err() {
     let mut model = cached_zams_basic();
-    model.controls.use_starting_composition_for_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_starting_composition_for_kap = true;
+    }).unwrap();
     model.chem_id[0] = 999_999;
     assert!(eval_kap_for_range(&mut model, 0, 0).is_err());
 }
@@ -1567,7 +1669,9 @@ fn eval_kap_for_range_start_comp_bad_chem_id_returns_err() {
 #[test]
 fn eval_kap_for_range_start_comp_short_zbar_start_returns_err() {
     let mut model = cached_zams_basic();
-    model.controls.use_starting_composition_for_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_starting_composition_for_kap = true;
+    }).unwrap();
     model.aux.zbar_start.clear();
     assert!(eval_kap_for_range(&mut model, 0, 0).is_err());
 }
@@ -1578,7 +1682,9 @@ fn eval_kap_for_range_start_comp_valid_uses_initial_composition() {
     let k = orig.nz / 2;
     eval_kap_for_range(&mut orig, k, k).expect("baseline kap");
     let mut start_comp = orig.clone();
-    start_comp.controls.use_starting_composition_for_kap = true;
+    start_comp.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_starting_composition_for_kap = true;
+    }).unwrap();
     fill_zone_xa(&mut start_comp, k, &[("o16", 1.0)]);
     eval_kap_for_range(&mut start_comp, k, k)
         .expect("use_starting_composition_for_kap uses xa_start");
@@ -1589,14 +1695,16 @@ fn eval_kap_for_range_start_comp_valid_uses_initial_composition() {
 fn eval_kap_for_range_hu_zero_beta_completes_cleanly() {
     let mut model = cached_zams_basic();
     model.aux.op_mono_factors = None;
-    model.controls.op_mono = OpMonoControls {
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = OpMonoControls {
         op_mono_method: String::from("hu"),
         low_logt_op_mono_full_off: 4.0,
         low_logt_op_mono_full_on: 4.5,
         high_logt_op_mono_full_on: 5.8,
         high_logt_op_mono_full_off: 6.3,
         ..OpMonoControls::default()
-    };
+        };
+    }).unwrap();
     let hot_k = (0..model.nz)
         .find(|&k| model.ln_t[k] / LN10 > 6.8)
         .expect("ZAMS core zone has logT > 6.8");
@@ -1610,7 +1718,9 @@ fn eval_kap_for_range_hu_zero_beta_completes_cleanly() {
 fn eval_kap_for_range_hu_set_op_mono_factors_err_propagates() {
     let mut model = cached_zams_basic();
     model.aux.op_mono_factors = None;
-    model.controls.op_mono = hu_active_controls();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = hu_active_controls();
+    }).unwrap();
     model.aux.set_op_mono_factors =
         Some(SetOpMonoFactorsHandle::new(ErrOpMonoFactorsHook));
     assert!(eval_kap_for_range(&mut model, 0, 0).is_err());
@@ -1620,7 +1730,9 @@ fn eval_kap_for_range_hu_set_op_mono_factors_err_propagates() {
 fn eval_kap_for_range_hu_wrong_len_op_mono_factors_returns_err() {
     let mut model = cached_zams_basic();
     model.aux.op_mono_factors = None;
-    model.controls.op_mono = hu_active_controls();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = hu_active_controls();
+    }).unwrap();
     model.aux.set_op_mono_factors =
         Some(SetOpMonoFactorsHandle::new(WrongLenOpMonoFactorsHook));
     assert!(eval_kap_for_range(&mut model, 0, 0).is_err());
@@ -1636,7 +1748,9 @@ fn eval_kap_for_range_invalid_carbon_mass_fraction_returns_err() {
 #[test]
 fn eval_kap_for_range_other_kap_error_returns_micro_err() {
     let mut model = cached_zams_basic();
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = Some(OtherKapGetHandle::new(FailKapHook));
     let err = eval_kap_for_range(&mut model, 0, 0)
         .expect_err("other_kap_get error propagates");
@@ -1646,8 +1760,10 @@ fn eval_kap_for_range_other_kap_error_returns_micro_err() {
 #[test]
 fn eval_kap_for_range_other_kap_nan_returns_micro_err() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = false;
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+        __cfg.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = Some(OtherKapGetHandle::new(ConstantKapHook {
         kap: f64::NAN,
         dlnkap_dlnrho: 0.0,
@@ -1661,8 +1777,10 @@ fn eval_kap_for_range_other_kap_nan_returns_micro_err() {
 #[test]
 fn eval_kap_for_range_other_kap_nan_stop_bad_nums_returns_invalid_input() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = true;
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+        __cfg.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = Some(OtherKapGetHandle::new(ConstantKapHook {
         kap: f64::NAN,
         dlnkap_dlnrho: 0.0,
@@ -1677,7 +1795,9 @@ fn eval_kap_for_range_other_kap_nan_stop_bad_nums_returns_invalid_input() {
 #[test]
 fn eval_kap_for_range_serial_other_kap_updates_all_zones() {
     let mut model = cached_zams_basic();
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = Some(OtherKapGetHandle::new(ConstantKapHook {
         kap: 2.5,
         dlnkap_dlnrho: 0.1,
@@ -1693,8 +1813,10 @@ fn eval_kap_for_range_serial_other_kap_updates_all_zones() {
 #[test]
 fn eval_kap_for_range_nan_opacity_factor_returns_micro_err() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = false;
-    model.controls.opacity_factor = f64::NAN;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+        __cfg.opacity_factor = f64::NAN;
+    }).unwrap();
     let err = eval_kap_for_range(&mut model, 0, 0)
         .expect_err("NaN opacity_factor returns MicrophysicsError");
     assert!(matches!(err, StarError::MicrophysicsError(_)));
@@ -1703,8 +1825,10 @@ fn eval_kap_for_range_nan_opacity_factor_returns_micro_err() {
 #[test]
 fn eval_kap_for_range_nan_opacity_factor_stop_bad_nums_returns_invalid_input() {
     let mut model = cached_zams_basic();
-    model.controls.stop_for_bad_nums = true;
-    model.controls.opacity_factor = f64::NAN;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+        __cfg.opacity_factor = f64::NAN;
+    }).unwrap();
     let err = eval_kap_for_range(&mut model, 0, 0)
         .expect_err("NaN opacity_factor stops with InvalidInput");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -1713,10 +1837,12 @@ fn eval_kap_for_range_nan_opacity_factor_stop_bad_nums_returns_invalid_input() {
 #[test]
 fn eval_kap_for_range_simple_electron_scattering_matches_thomson() {
     let mut model = cached_zams_basic();
-    model.controls.use_simple_es_for_kap = true;
-    model.controls.opacity_factor = 1.0;
-    model.controls.opacity_max = -1.0;
-    model.controls.opacity_min = -1.0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_simple_es_for_kap = true;
+        __cfg.opacity_factor = 1.0;
+        __cfg.opacity_max = -1.0;
+        __cfg.opacity_min = -1.0;
+    }).unwrap();
     let k = model.nz / 2;
     eval_kap_for_range(&mut model, k, k).expect("simple electron scattering");
     let ih1 = model
@@ -1735,7 +1861,9 @@ fn eval_kap_for_range_simple_electron_scattering_matches_thomson() {
 fn eval_kap_for_range_opacity_max_clamps_high_kappa() {
     let mut model = cached_zams_basic();
     let k = model.nz / 2;
-    model.controls.opacity_max = 1.0e-4;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.opacity_max = 1.0e-4;
+    }).unwrap();
     eval_kap_for_range(&mut model, k, k).expect("opacity_max clamp");
     assert!((model.opacity[k] - 1.0e-4).abs() <= 1.0e-12);
     assert!(model.d_opacity_dlnd[k].abs() <= 1.0e-15);
@@ -1746,7 +1874,9 @@ fn eval_kap_for_range_opacity_max_clamps_high_kappa() {
 fn eval_kap_for_range_opacity_min_floors_low_kappa() {
     let mut model = cached_zams_basic();
     let c = model.nz - 1;
-    model.controls.opacity_min = 1.0e5;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.opacity_min = 1.0e5;
+    }).unwrap();
     eval_kap_for_range(&mut model, c, c).expect("opacity_min floor");
     assert!((model.opacity[c] - 1.0e5).abs() <= 1.0e-8);
     assert!(model.d_opacity_dlnd[c].abs() <= 1.0e-15);
@@ -1776,10 +1906,12 @@ fn eval_kap_for_range_kramers_regime_decreases_with_temperature() {
 #[test]
 fn eval_kap_for_range_test_kap_partials_clears_accumulators() {
     let mut model = cached_zams_basic();
-    model.controls.solver_test_kap_partials = true;
-    model.controls.solver_test_partials_k = 1;
-    model.controls.solver_test_partials_call_number = 0;
-    model.controls.solver_test_partials_iter_number = 0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.solver_test_kap_partials = true;
+        __cfg.solver_test_partials_k = 1;
+        __cfg.solver_test_partials_call_number = 0;
+        __cfg.solver_test_partials_iter_number = 0;
+    }).unwrap();
     model.solver_call_number = 0;
     model.aux.solver_iter = 0;
     model.aux.solver_test_partials_val = 42.0;
@@ -1794,7 +1926,9 @@ fn eval_kap_for_range_extra_opacity_factor_hook_scales_result() {
     let mut base = cached_zams_basic();
     eval_kap_for_range(&mut base, 0, 0).expect("baseline kap");
     let mut scaled = base.clone();
-    scaled.controls.use_other_opacity_factor = true;
+    scaled.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.use_other_opacity_factor = true;
+    }).unwrap();
     scaled.aux.other_opacity_factor =
         Some(StarModelHookHandle::new(ScaleExtraOpacityHook {
             factor: 3.0,
@@ -1807,11 +1941,13 @@ fn eval_kap_for_range_extra_opacity_factor_hook_scales_result() {
 #[test]
 fn set_extra_opacity_factor_rsp_ramp_interpolates_bounds() {
     let mut model = cached_zams_basic();
-    model.controls.opacity_factor = 4.0;
-    model.controls.rsp.min_logt_for_opacity_factor_off = 4.0;
-    model.controls.rsp.min_logt_for_opacity_factor_on = 4.5;
-    model.controls.rsp.max_logt_for_opacity_factor_on = 5.5;
-    model.controls.rsp.max_logt_for_opacity_factor_off = 6.0;
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.opacity_factor = 4.0;
+        __cfg.rsp.min_logt_for_opacity_factor_off = 4.0;
+        __cfg.rsp.min_logt_for_opacity_factor_on = 4.5;
+        __cfg.rsp.max_logt_for_opacity_factor_on = 5.5;
+        __cfg.rsp.max_logt_for_opacity_factor_off = 6.0;
+    }).unwrap();
     for (k, log_t) in
         [(0_usize, 3.8_f64), (1, 4.25), (2, 5.0), (3, 5.75), (4, 6.2)]
     {
@@ -1823,7 +1959,9 @@ fn set_extra_opacity_factor_rsp_ramp_interpolates_bounds() {
     }
     eval_kap_for_range(&mut model, 0, 4).expect("rsp ramp opacity factors");
     let mut plain = model.clone();
-    plain.controls.opacity_factor = 1.0;
+    plain.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.opacity_factor = 1.0;
+    }).unwrap();
     eval_kap_for_range(&mut plain, 0, 4).expect("unscaled opacity");
     assert!((model.opacity[0] - plain.opacity[0]).abs() <= 1.0e-12);
     assert!(model.opacity[1] > plain.opacity[1]);
@@ -1878,7 +2016,9 @@ fn op_mono_beta_for_cell_mombarg_outer_zones_returns_zero() {
 #[test]
 fn fraction_of_op_mono_mombarg_outer_cell_returns_invalid_input() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono = mombarg_active_controls();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = mombarg_active_controls();
+    }).unwrap();
     let err = fraction_of_op_mono(&model, 1)
         .expect_err("mombarg k=1 fraction_of_op_mono errors");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -2164,26 +2304,32 @@ fn op_mono_may_be_active_hu_half_disabled_returns_false() {
 #[test]
 fn prepare_op_mono_mombarg_disabled_window_succeeds() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono = OpMonoControls {
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = OpMonoControls {
         op_mono_method: String::from("mombarg"),
         low_logt_op_mono_full_on: 5.0,
         high_logt_op_mono_full_on: 4.5,
         ..OpMonoControls::default()
-    };
+        };
+    }).unwrap();
     prepare_op_mono(&model).expect("disabled mombarg prepare_op_mono Ok");
 }
 
 #[test]
 fn prepare_op_mono_unknown_method_skips_setup() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono.op_mono_method = String::from("unrecognized_method");
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono.op_mono_method = String::from("unrecognized_method");
+    }).unwrap();
     prepare_op_mono(&model).expect("unknown method skips setup cleanly");
 }
 
 #[test]
 fn prepare_op_mono_mombarg_zero_zones_returns_ok() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono = mombarg_active_controls();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = mombarg_active_controls();
+    }).unwrap();
     model.nz = 0;
     prepare_op_mono(&model).expect("nz=0 mombarg prepare_op_mono Ok");
 }
@@ -2191,7 +2337,9 @@ fn prepare_op_mono_mombarg_zero_zones_returns_ok() {
 #[test]
 fn prepare_op_mono_mombarg_unknown_chem_id_returns_err() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono = mombarg_active_controls();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = mombarg_active_controls();
+    }).unwrap();
     model.chem_id[0] = 999_999;
     assert!(prepare_op_mono(&model).is_err());
 }
@@ -2200,12 +2348,14 @@ fn prepare_op_mono_mombarg_unknown_chem_id_returns_err() {
 fn prepare_op_mono_mombarg_missing_master_grid_file_returns_err() {
     let dir = TempDirGuard::new("missing_emesh");
     let mut model = cached_zams_basic();
-    model.controls.op_mono = mombarg_active_controls();
-    model.controls.op_mono.emesh_data_for_op_mono_path = dir
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = mombarg_active_controls();
+        __cfg.op_mono.emesh_data_for_op_mono_path = dir
         .root
         .join("missing_emesh.txt")
         .to_string_lossy()
         .into_owned();
+    }).unwrap();
     assert!(prepare_op_mono(&model).is_err());
 }
 
@@ -2214,31 +2364,36 @@ fn prepare_op_mono_mombarg_empty_master_grid_file_returns_err() {
     let dir = TempDirGuard::new("empty_emesh");
     let path = dir.write_file("emesh.txt", "");
     let mut model = cached_zams_basic();
-    model.controls.op_mono = mombarg_active_controls();
-    model.controls.op_mono.emesh_data_for_op_mono_path =
-        path.to_string_lossy().into_owned();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = mombarg_active_controls();
+        __cfg.op_mono.emesh_data_for_op_mono_path = path.to_string_lossy().into_owned();
+    }).unwrap();
     assert!(prepare_op_mono(&model).is_err());
 }
 
 #[test]
 fn setup_for_op_mono_hu_active_cell_reaches_loader() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono = hu_active_controls();
-    model.controls.op_mono.op_mono_data_path = String::new();
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = hu_active_controls();
+        __cfg.op_mono.op_mono_data_path = String::new();
+    }).unwrap();
     assert!(prepare_kap(&model).is_err());
 }
 
 #[test]
 fn setup_for_op_mono_hu_all_cells_inactive_returns_ok() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono = OpMonoControls {
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = OpMonoControls {
         op_mono_method: String::from("hu"),
         low_logt_op_mono_full_off: 9.5,
         low_logt_op_mono_full_on: 9.7,
         high_logt_op_mono_full_on: 10.0,
         high_logt_op_mono_full_off: 10.2,
         ..OpMonoControls::default()
-    };
+        };
+    }).unwrap();
     setup_for_op_mono(&model, true)
         .expect("inactive cell temperature window returns Ok");
 }
@@ -2246,11 +2401,13 @@ fn setup_for_op_mono_hu_all_cells_inactive_returns_ok() {
 #[test]
 fn setup_for_op_mono_check_if_need_false_attempts_load() {
     let mut model = cached_zams_basic();
-    model.controls.op_mono = OpMonoControls {
+    model.override_controls_with("test:cov4a2_micro_eos_kap_opmono", "test setup", |__cfg| {
+        __cfg.op_mono = OpMonoControls {
         op_mono_method: String::from("hu"),
         op_mono_data_path: String::new(),
         ..OpMonoControls::default()
-    };
+        };
+    }).unwrap();
     assert!(setup_for_op_mono(&model, false).is_err());
 }
 

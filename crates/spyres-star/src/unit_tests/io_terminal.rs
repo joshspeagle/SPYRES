@@ -45,7 +45,9 @@ fn test_terminal_header_matches_mesa_header_for_default_units_without_si28() {
 #[test]
 fn test_terminal_header_stops_after_unrecognized_timestep_units() {
     let mut model = zams_model();
-    model.controls.output.terminal_show_timestep_units = String::from("Years");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.terminal_show_timestep_units = String::from("Years");
+    }).unwrap();
     let mut expected = MESA_HEADER_LINES[..3].join("\n");
     expected.push('\n');
     assert_eq!(output_terminal_header(&model), expected);
@@ -65,7 +67,9 @@ fn test_extra_terminal_output_file_gets_header_once_per_model_and_save_lines() {
     std::fs::create_dir_all(&dir).expect("create temp dir");
 
     let mut model = zams_model();
-    model.controls.output.extra_terminal_output_file = String::from("log1 ");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.extra_terminal_output_file = String::from("log1 ");
+    }).unwrap();
     model.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.clone(),
         star_id: None,
@@ -89,7 +93,9 @@ fn test_no_terminal_copy_without_a_target_or_file_name() {
     let dir = std::env::temp_dir()
         .join(format!("spyres_terminal_none_{}", std::process::id()));
     let mut model = zams_model();
-    model.controls.output.extra_terminal_output_file = String::new();
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.extra_terminal_output_file = String::new();
+    }).unwrap();
     model.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.clone(),
         star_id: None,
@@ -113,12 +119,16 @@ impl crate::inlist::runner::StarExtras for ExtraColumnExtras {
 #[test]
 fn test_trace_name_that_is_not_a_history_column_needs_get1() {
     let mut model = zams_model();
-    model.controls.output.num_trace_history_values = 1;
-    model.controls.output.trace_history_value_name[0] =
-        String::from("star_age");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.num_trace_history_values = 1;
+        ctl_mut.output.trace_history_value_name[0] =
+            String::from("star_age");
+    }).unwrap();
     assert!(!trace_history_needs_get1(&model));
-    model.controls.output.trace_history_value_name[0] =
-        String::from("extra_core_mass ");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.trace_history_value_name[0] =
+            String::from("extra_core_mass ");
+    }).unwrap();
     assert!(trace_history_needs_get1(&model));
 }
 
@@ -178,7 +188,9 @@ fn test_get1_hist_value_while_the_dictionary_is_defined_misses_binary_columns_no
 #[test]
 fn test_get1_hist_value_with_pgstar_reads_stored_history_row() {
     let mut model = zams_model();
-    model.job.pgstar_flag = true;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pgstar_flag = true;
+    }).unwrap();
     let extras = ExtraColumnExtras;
     let sources = HistoryValueSources::single(&extras);
     // Before `update_pgstar_data` populates `pgstar_hist_vals`, `get1_hist_value`
@@ -193,12 +205,16 @@ fn test_get1_hist_value_with_pgstar_reads_stored_history_row() {
     // Once `history_names_dict` and `pgstar_hist_vals` are stored, reads come
     // from the stored row (`history.f90:3283-3291`).
     model.doing_first_model_of_run = false;
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     crate::io::history::names::define_history_names(
         &mut model,
         ["star_age", "extra_core_mass"],
     );
-    model.controls.output.need_to_set_history_names_etc = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = false;
+    }).unwrap();
     model.aux.step_hist.pgstar_hist_vals = vec![1.0e6, 9.5];
     assert_eq!(
         get1_hist_value(&model, "star_age", &sources).expect("stored star_age"),
@@ -217,12 +233,16 @@ fn test_get1_hist_value_with_a_defined_dictionary_finds_only_its_names() {
     // a binary column that is not in it is not found even when the binary
     // history is appended to the star's.
     let mut model = zams_model();
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     crate::io::history::names::define_history_names(
         &mut model,
         ["star_age", "extra_core_mass"],
     );
-    model.controls.output.need_to_set_history_names_etc = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = false;
+    }).unwrap();
     let extras = ExtraColumnExtras;
     let sources = HistoryValueSources {
         extras: &extras,
@@ -263,9 +283,11 @@ fn setup_pgstar_history_writer(
     let mut model = zams_model();
     model.model_number = 1;
     model.star_age = 100.0;
-    model.controls.output.do_history_file = true;
-    model.controls.output.history_interval = 1;
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.do_history_file = true;
+        ctl_mut.output.history_interval = 1;
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     model.aux.step_hist.need_to_update_history_now = true;
 
     let lw = crate::io::logs_writer::StarLogsWriter::for_stage(

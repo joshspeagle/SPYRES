@@ -691,13 +691,15 @@ fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
 
     // 2. `E_function`, `R_function2`, `omega_function` NaN precedence
     //    matching `mesh_functions.o` `maxsd`/`minsd`.
-    model.controls.rotation_flag = true;
-    model.controls.mix_wind.e_function_weight = 1.0;
-    model.controls.mix_wind.e_function_param = 7.0;
-    model.controls.mix_wind.r_function2_weight = 1.0;
-    model.controls.mix_wind.r_function2_param1 = 0.8;
-    model.controls.mix_wind.r_function2_param2 = 0.2;
-    model.controls.mix_wind.omega_function_weight = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+        ctl_mut.mix_wind.e_function_weight = 1.0;
+        ctl_mut.mix_wind.e_function_param = 7.0;
+        ctl_mut.mix_wind.r_function2_weight = 1.0;
+        ctl_mut.mix_wind.r_function2_param1 = 0.8;
+        ctl_mut.mix_wind.r_function2_param2 = 0.2;
+        ctl_mut.mix_wind.omega_function_weight = 1.0;
+    }).unwrap();
     model.ln_e[0] = f64::NAN;
     model.r[1] = f64::NAN;
     model.omega[0] = f64::NAN;
@@ -773,7 +775,9 @@ fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
     let mut m_j =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m_j.controls.rotation_flag = true;
+    m_j.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     m_j.j_rot.fill(-1.0e10);
     m_j.omega.fill(-1.0e-5);
     let plan_noop =

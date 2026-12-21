@@ -135,7 +135,9 @@ fn test_set_cz_bdy_mass_caps_at_100_and_overwrites_last_cz_top_mass() {
     // region's top (`:499`) and final `mstar` (`:515`) overwrite entry 99.
     let (mut m_internal, expected_internal) =
         make_alternating_conv_model(102, true, false);
-    m_internal.controls.conv_core_gap_dq_limit = 1.0;
+    m_internal.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.conv_core_gap_dq_limit = 1.0;
+    }).unwrap();
     set_cz_bdy_mass(&mut m_internal);
     assert_eq!(m_internal.aux.mixing.cz_bot_mass.len(), 100);
     assert_eq!(m_internal.aux.mixing.cz_top_mass.len(), 100);
@@ -203,13 +205,17 @@ fn test_eval_overshoot_exp_and_step_wrappers_and_short_brunt_b_error() {
     assert_ne!(model.aux.mixing.conv_bdy_loc, []);
 
     let nz = model.nz;
-    let ov0 = &mut model.controls.mix_wind.overshoot_sets[0];
-    ov0.scheme = String::from("exponential");
-    ov0.zone_type = String::from("any");
-    ov0.zone_loc = String::from("core");
-    ov0.bdy_loc = String::from("top");
-    ov0.f = 0.016;
-    ov0.f0 = 0.004;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            let ov0 = &mut ctl_mut.mix_wind.overshoot_sets[0];
+            ov0.scheme = String::from("exponential");
+            ov0.zone_type = String::from("any");
+            ov0.zone_loc = String::from("core");
+            ov0.bdy_loc = String::from("top");
+            ov0.f = 0.016;
+            ov0.f0 = 0.004;
+        })
+        .unwrap();
 
     let mut d_exp = vec![0.0; nz];
     let mut vc_exp = vec![0.0; nz];
@@ -219,7 +225,9 @@ fn test_eval_overshoot_exp_and_step_wrappers_and_short_brunt_b_error() {
     assert!(ka_exp >= kb_exp);
     assert!(d_exp[kb_exp..=ka_exp].iter().any(|&d| d > 0.0));
 
-    model.controls.mix_wind.overshoot_sets[0].scheme = String::from("step");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.overshoot_sets[0].scheme = String::from("step");
+    }).unwrap();
     let mut d_step = vec![0.0; nz];
     let mut vc_step = vec![0.0; nz];
     let (ka_step, kb_step) =
@@ -239,9 +247,11 @@ fn test_eval_overshoot_exp_and_step_wrappers_and_short_brunt_b_error() {
     );
 
     // Truncated `unsmoothed_brunt_b` when `overshoot_brunt_B_max > 0` must fail loudly.
-    model.controls.mix_wind.overshoot_brunt_b_max = 1.0e-3;
-    model.controls.calculate_brunt_n2 = true;
-    model.controls.calculate_brunt_b = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.overshoot_brunt_b_max = 1.0e-3;
+        ctl_mut.calculate_brunt_n2 = true;
+        ctl_mut.calculate_brunt_b = true;
+    }).unwrap();
     model.aux.mixing.unsmoothed_brunt_b.clear();
     assert!(add_overshooting(&mut model).is_err());
 }
@@ -281,9 +291,11 @@ fn test_close_gap_helpers_and_remove_tiny_mixing_with_zero_threshold() {
         ),
     ] {
         let mut m = base.clone();
-        m.controls.mix_wind.min_convective_gap = 1.0;
-        m.controls.mix_wind.min_thermohaline_gap = 1.0;
-        m.controls.mix_wind.min_semiconvection_gap = 1.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.min_convective_gap = 1.0;
+            ctl_mut.mix_wind.min_thermohaline_gap = 1.0;
+            ctl_mut.mix_wind.min_semiconvection_gap = 1.0;
+        }).unwrap();
         m.mixing_type = vec![
             mt,
             mt,
@@ -337,10 +349,14 @@ fn test_compute_convection_sigmas_preserves_sig_raw_below_one_and_bad_nums() {
     // Non-finite `sig` aborts under `stop_for_bad_nums` and caps to `1e99` otherwise
     // before `sig_term_limit` clipping reduces `sig`.
     model.d_mix[2] = f64::NAN;
-    model.controls.stop_for_bad_nums = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     assert!(compute_convection_sigmas(&mut model, 1.0e6, 1.0, 1.0e10).is_err());
 
-    model.controls.stop_for_bad_nums = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = false;
+    }).unwrap();
     compute_convection_sigmas(&mut model, 1.0e6, 1.0, 1.0e10).unwrap();
     assert_eq!(model.aux.mixing.sig_raw[2], 1.0e99);
     let expected_lim = 1.0e10 * model.xmstar * 0.25 / 1.0e6;
@@ -350,7 +366,9 @@ fn test_compute_convection_sigmas_preserves_sig_raw_below_one_and_bad_nums() {
     model.d_mix.fill(0.0);
     model.mlt_d.fill(0.0);
     model.aux.eps_nuc_categories = vec![[0.0; 24]; nz];
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     set_mixing_info(&mut model).expect("RSP path succeeds");
 }
 
@@ -391,15 +409,19 @@ fn test_gradt_excess_alpha_and_rsp2_lval_nan_operand_order() {
     m.cgrav = vec![6.674e-8; 3];
     m.m_grav = vec![1.0e33; 3];
     m.generations = 2;
-    m.controls.mix_wind.okay_to_reduce_gradt_excess = true;
-    m.controls.mix_wind.gradt_excess_lambda1 = 1.0;
-    m.controls.mix_wind.gradt_excess_lambda2 = 0.5;
-    m.controls.mix_wind.gradt_excess_beta1 = 0.6;
-    m.controls.mix_wind.gradt_excess_beta2 = 0.6;
-    m.controls.mix_wind.gradt_excess_dbeta = f64::NAN;
-    m.controls.mix_wind.gradt_excess_age_fraction = 0.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.okay_to_reduce_gradt_excess = true;
+        ctl_mut.mix_wind.gradt_excess_lambda1 = 1.0;
+        ctl_mut.mix_wind.gradt_excess_lambda2 = 0.5;
+        ctl_mut.mix_wind.gradt_excess_beta1 = 0.6;
+        ctl_mut.mix_wind.gradt_excess_beta2 = 0.6;
+        ctl_mut.mix_wind.gradt_excess_dbeta = f64::NAN;
+        ctl_mut.mix_wind.gradt_excess_age_fraction = 0.0;
+    }).unwrap();
     m.aux.mixing.gradt_excess_alpha_old = 0.6;
-    m.controls.mix_wind.gradt_excess_max_change = 0.25;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.gradt_excess_max_change = 0.25;
+    }).unwrap();
     set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert!(
         (m.aux.mixing.gradt_excess_alpha - 0.35).abs() <= 1.0e-15,
@@ -409,8 +431,10 @@ fn test_gradt_excess_alpha_and_rsp2_lval_nan_operand_order() {
 
     let (mut rsp2, _) = make_alternating_conv_model(1, true, false);
     let nz = rsp2.nz;
-    rsp2.controls.rsp2_flag = true;
-    rsp2.controls.mixing_length_alpha = 1.5;
+    rsp2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2_flag = true;
+        ctl_mut.mixing_length_alpha = 1.5;
+    }).unwrap();
     rsp2.aux.eps_nuc_categories = vec![[0.0; 24]; nz];
     rsp2.aux.rsp.w = vec![1.0e5; nz];
     rsp2.aux.rsp.hp_face = vec![1.0e8; nz];
@@ -463,10 +487,12 @@ fn use_other_close_gaps_calls_hook_per_mixing_type_and_errors_without_one() {
         StarJobControls::default(),
         StarControls::default(),
     );
-    m.controls.use_other_close_gaps = true;
-    m.controls.mix_wind.min_convective_gap = 0.5;
-    m.controls.mix_wind.min_thermohaline_gap = 0.25;
-    m.controls.mix_wind.min_semiconvection_gap = 0.125;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_close_gaps = true;
+        ctl_mut.mix_wind.min_convective_gap = 0.5;
+        ctl_mut.mix_wind.min_thermohaline_gap = 0.25;
+        ctl_mut.mix_wind.min_semiconvection_gap = 0.125;
+    }).unwrap();
     // Upstream's `other_close_gaps` pointer is `null()` by default
     // (`star_data/public/star_data_procedures.inc:131-132`).
     assert!(matches!(
@@ -508,7 +534,9 @@ fn set_mixing_info_runs_after_set_mixing_info_hook_and_d_mix_hook_when_enabled()
     model.rho = vec![1.0; nz];
     model.dq = vec![1.0 / nz as f64; nz];
     model.aux.eps_nuc_categories = vec![[0.0; 24]; nz];
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     let after = Arc::new(AtomicUsize::new(0));
     let dmix = Arc::new(AtomicUsize::new(0));
     model.aux.other_after_set_mixing_info =
@@ -525,7 +553,9 @@ fn set_mixing_info_runs_after_set_mixing_info_hook_and_d_mix_hook_when_enabled()
     set_mixing_info(&mut model).expect("set_mixing_info");
     assert_eq!(after.load(Ordering::SeqCst), 1);
     assert_eq!(dmix.load(Ordering::SeqCst), 0);
-    model.controls.use_other_d_mix = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_d_mix = true;
+    }).unwrap();
     set_mixing_info(&mut model).expect("set_mixing_info with other_D_mix");
     assert_eq!(after.load(Ordering::SeqCst), 2);
     assert_eq!(dmix.load(Ordering::SeqCst), 1);

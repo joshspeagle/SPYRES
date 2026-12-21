@@ -240,7 +240,9 @@ fn test_explicit_mdot_requires_and_reads_cached_photosphere() {
     )
     .expect("cached explicit mdot");
 
-    s1.controls.tau_factor = 0.5;
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
     s1.tau_base = 1.0e99;
     s1.l_center = 16.0 * spyres_const::L_SUN;
     let live_s1 = spyres_star::io::report::eval_photosphere_info(&s1);
@@ -589,8 +591,10 @@ fn test_1731_two_star_part2_does_not_short_circuit_pass2_on_pass1_retry() {
     spyres_star::io::report::set_phot_info(&mut s2);
     // Force pass 1 (donor = star 1) to reject immediately in `part2` while
     // `max_number_retries = 0` halts cleanly after that single trial.
-    s1.controls.hydro_mtx_max_allowed_logt = 1.0;
-    s1.controls.max_number_retries = 0;
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.hydro_mtx_max_allowed_logt = 1.0;
+        ctl_mut.max_number_retries = 0;
+    }).unwrap();
 
     let bctrl = BinaryInlistControls {
         evolve_both_stars: true,
@@ -737,7 +741,9 @@ fn test_1788_struct_burn_mix_redo_explicit_and_implicit_step_loop() {
         "use explicit rlo hook",
     )
     .unwrap();
-    sys.donor.controls.use_other_before_struct_burn_mix = true;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     sys.donor.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
             Arc::clone(&before_calls),
@@ -779,7 +785,9 @@ fn test_1788_struct_burn_mix_redo_explicit_and_implicit_step_loop() {
     .expect("1.0 Msun ZAMS");
     spyres_star::io::report::set_phot_info(&mut donor);
     let after_calls = Arc::new(AtomicUsize::new(0));
-    donor.controls.use_other_after_struct_burn_mix = true;
+    donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_after_struct_burn_mix = true;
+    }).unwrap();
     donor.aux.other_after_struct_burn_mix =
         Some(OtherAfterStructBurnMixHandle::new(RedoOnceAfter(
             Arc::clone(&after_calls),
@@ -921,15 +929,19 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
     let mut s2 = make_star(1.4);
     let d_calls = Arc::new(AtomicUsize::new(0));
     let a_calls = Arc::new(AtomicUsize::new(0));
-    s1.controls.use_other_before_struct_burn_mix = true;
-    s1.controls.max_number_retries = 0;
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+        ctl_mut.max_number_retries = 0;
+    }).unwrap();
     s1.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(FixedDirectiveHook {
             calls: Arc::clone(&d_calls),
             directive: ExtrasDirective::Redo,
         }));
-    s2.controls.use_other_before_struct_burn_mix = true;
-    s2.controls.max_number_retries = 0;
+    s2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+        ctl_mut.max_number_retries = 0;
+    }).unwrap();
     s2.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(FixedDirectiveHook {
             calls: Arc::clone(&a_calls),
@@ -956,7 +968,9 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
         let mut s2 = make_star(1.4);
         let calls = Arc::new(AtomicUsize::new(0));
         let target = if redo_on_donor { &mut s1 } else { &mut s2 };
-        target.controls.use_other_before_struct_burn_mix = true;
+        target.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.use_other_before_struct_burn_mix = true;
+        }).unwrap();
         target.aux.other_before_struct_burn_mix =
             Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
                 Arc::clone(&calls),
@@ -978,7 +992,9 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
     let mut sys_term =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
     let term_calls = Arc::new(AtomicUsize::new(0));
-    sys_term.donor.controls.use_other_before_struct_burn_mix = true;
+    sys_term.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     sys_term.donor.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(FixedDirectiveHook {
             calls: Arc::clone(&term_calls),
@@ -1211,7 +1227,9 @@ add_reactions(
             StarJobControls::default(),
         )
         .expect("ZAMS");
-        s.controls.mix_wind.restore_mesh_on_retry = true;
+        s.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.restore_mesh_on_retry = true;
+        }).unwrap();
         s.doing_first_model_of_run = false;
         spyres_star::io::report::set_phot_info(&mut s);
         s
@@ -1350,7 +1368,9 @@ fn test_1923_binary_retry_skips_changed_star_path_when_restore_mesh_false() {
         StarJobControls::default(),
     )
     .expect("1.0 Msun ZAMS");
-    donor.controls.mix_wind.restore_mesh_on_retry = false;
+    donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.restore_mesh_on_retry = false;
+    }).unwrap();
     donor.doing_first_model_of_run = false;
     spyres_star::io::report::set_phot_info(&mut donor);
 
@@ -1486,7 +1506,9 @@ fn test_extras_binary_start_step_runs_on_explicit_redo() {
     let mut sys =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
     let calls = Arc::new(AtomicUsize::new(0));
-    sys.donor.controls.use_other_before_struct_burn_mix = true;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     sys.donor.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(calls)));
     let mut probe = Probe { events: Vec::new() };
@@ -1629,7 +1651,9 @@ fn test_extras_binary_start_step_runs_on_implicit_rlof_redo() {
     )
     .expect("ZAMS");
     spyres_star::io::report::set_phot_info(&mut donor_imp);
-    donor_imp.controls.use_other_before_struct_burn_mix = true;
+    donor_imp.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     let imp_redo_calls = Arc::new(AtomicUsize::new(0));
     donor_imp.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
@@ -1881,7 +1905,9 @@ fn have_mlt_vc_at_each_try(
 
     let mut sys =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
-    sys.donor.controls.mix_wind.restore_mesh_on_retry = restore_mesh_on_retry;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.restore_mesh_on_retry = restore_mesh_on_retry;
+    }).unwrap();
     sys.donor.aux.have_mlt_vc = false;
     let mut probe = FlagProbe {
         first: Some(first),

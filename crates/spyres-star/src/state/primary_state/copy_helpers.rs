@@ -32,13 +32,13 @@ pub(super) fn model_scalar_copy_to_buf(
     dst: &mut PrimaryStateBuffer,
     src: &StarModel,
 ) {
+    dst.eos_config = *src.eos_config.get();
     copy_scalars!(
         dst,
         src,
         [
             nz,
             species,
-            eos_config,
             model_number,
             model_number_old,
             generations,
@@ -88,11 +88,16 @@ pub(super) fn model_scalar_copy_from_buf(
     dst: &mut StarModel,
     src: &PrimaryStateBuffer,
 ) {
+    let eos_saved = src.eos_config;
+    dst.with_internal_eos_config_diff(
+        "primary_state:restore_eos_config",
+        "star/private/evolve_support.f90",
+        |e| *e = eos_saved,
+    );
     copy_scalars!(
         dst,
         src,
         [
-            eos_config,
             model_number,
             model_number_old,
             generations,

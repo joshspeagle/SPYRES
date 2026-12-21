@@ -946,7 +946,9 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.controls.use_simple_es_for_kap = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.use_simple_es_for_kap = true;
+        }).unwrap();
         model.chem_id = vec![1];
         model.mstar = 2.0e33;
         model.m_center = 0.0;
@@ -1012,14 +1014,18 @@ mod tests {
         let f1 = compute_rho_form_of_d_v_div_r_face(&model, 1, true).unwrap();
         assert!(f0.val.is_finite() && f1.val.is_finite());
 
-        model.controls.using_velocity_time_centering = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.using_velocity_time_centering = true;
+        }).unwrap();
         let otc = compute_rho_form_of_d_v_div_r_face_opt_time_center(
             &model, 1, false,
         )
         .unwrap();
         assert!(otc.val.is_finite());
 
-        model.controls.u_flag = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.u_flag = true;
+        }).unwrap();
         let uc = compute_rho_form_of_d_v_div_r(&model, 1);
         let uotc =
             compute_rho_form_of_d_v_div_r_face_opt_time_center(&model, 1, true)

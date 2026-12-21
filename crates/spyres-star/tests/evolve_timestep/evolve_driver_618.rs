@@ -164,7 +164,10 @@ fn test_618_force_timestep_bypasses_max_years_and_rsp_max_dt() {
 
     let mut model = load_1m_zams_with(controls);
     model.dt_next = 10.0 * SECYER;
-    model.controls.max_age = model.star_age + 120.0;
+    let max_age = model.star_age + 120.0;
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.max_age = max_age;
+    }).unwrap();
 
     let rep = star_evolve_step(&mut model, true, true, true)
         .expect("forced step must converge");
@@ -232,7 +235,7 @@ fn test_618_extras_terminate_runs_other_timestep_limit_without_overriding_termin
     // (returning Redo), keeps step 1's dt_next untouched, and stops cleanly.
     let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
     let mut model = load_1m_zams_with(bundle.controls.clone());
-    model.job = bundle.job.clone();
+    model.replace_job_pre_freeze(bundle.job.clone());
     let mut extras = TerminateTlimProbe::new(Some(1), true, 1.0);
     let report = run_inlist_stage(&mut model, &bundle, &mut extras, Some(3))
         .expect("ExtrasDirective::Terminate should stop cleanly");
@@ -319,7 +322,10 @@ fn test_618_limit_check_terminate_runs_other_timestep_limit() {
         model.doing_first_model_of_run = false;
         model.dt = 1.0 * SECYER;
         model.dt_next = sentinel_dt_next;
-        model.controls.max_model_number = Some(model.model_number + 1);
+        let max_mn = model.model_number + 1;
+        model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+            __cfg.max_model_number = Some(max_mn);
+        }).unwrap();
         let mut extras =
             TerminateTlimProbe::new(None, tlim_is_redo, tlim_ratio);
         let _ = star_evolve_step_with_extras(
@@ -354,7 +360,10 @@ fn test_618_limit_check_terminate_preserves_code_and_dt_next() {
     retry_controls.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e-20;
     let mut retry_model = load_1m_zams_with(retry_controls);
     retry_model.dt_next = sentinel_dt_next;
-    retry_model.controls.max_model_number = Some(retry_model.model_number + 1);
+    let max_mn = retry_model.model_number + 1;
+    retry_model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(max_mn);
+    }).unwrap();
     let rep_retry = star_evolve_step(&mut retry_model, true, true, true)
         .expect("LimitCheckOutcome::Terminate must not retry");
     assert_eq!(rep_retry.retries, 0);
@@ -372,7 +381,10 @@ fn test_618_limit_check_terminate_preserves_code_and_dt_next() {
     };
     let mut ok_model = load_1m_zams_with(ok_controls);
     ok_model.dt_next = sentinel_dt_next;
-    ok_model.controls.max_model_number = Some(ok_model.model_number + 1);
+    let max_mn = ok_model.model_number + 1;
+    ok_model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(max_mn);
+    }).unwrap();
     let rep_ok = star_evolve_step(&mut ok_model, true, true, true)
         .expect("normal LimitCheckOutcome::Terminate");
     assert_eq!(
@@ -616,7 +628,9 @@ fn test_nonlocal_nico_decay_heat_deposits_at_threshold_depth() {
         .iter()
         .all(|h| h.to_bits() == 0.0_f64.to_bits()));
 
-    model.controls.dtau_gamma_nico_decay_heat = 0.0;
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.dtau_gamma_nico_decay_heat = 0.0;
+    }).unwrap();
     apply_step_pre_physics(&mut model, dt).expect("pre-physics, local");
     for k in 0..model.nz {
         let expected = 0.0 + model.eps_nuc[k] * model.dm[k] / model.dm[k];
@@ -676,7 +690,7 @@ fn test_967_first_model_keeps_phase_starting_in_evolve_and_logs() {
     .expect("write inlist");
     let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
     let mut model = load_1m_zams_with(bundle.controls.clone());
-    model.job = bundle.job.clone();
+    model.replace_job_pre_freeze(bundle.job.clone());
     assert!(model.doing_first_model_of_run);
     let mut extras = DefaultStarExtras;
     let mut logs =
@@ -732,7 +746,7 @@ fn test_967_post_relax_first_step_skips_off_interval_history_row() {
     .expect("write inlist");
     let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
     let mut model = load_1m_zams_with(bundle.controls.clone());
-    model.job = bundle.job.clone();
+    model.replace_job_pre_freeze(bundle.job.clone());
     model.doing_first_model_of_run = false;
     model.dt_next = 1.0e4 * SECYER;
     let mut extras = DefaultStarExtras;
@@ -857,9 +871,11 @@ fn test_l32_revert_extra_heat_unclamped_q() {
     // `apply_extra_heat_controls` does not clamp `qmin`/`qmax` to `[0, 1]`
     // or clamp `dq`/`xmstar` (`evolve.f90:1658-1670`).
     let mut heat_model = pra_zams_ready();
-    heat_model.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
-    heat_model.controls.mix_wind.min_q_for_uniform_extra_heat = -0.5;
-    heat_model.controls.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    heat_model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.mix_wind.inject_uniform_extra_heat = 2.5e3;
+        __cfg.mix_wind.min_q_for_uniform_extra_heat = -0.5;
+        __cfg.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    }).unwrap();
     apply_step_pre_physics(&mut heat_model, 1.0e3)
         .expect("full-star uniform extra heat");
     assert!(heat_model
@@ -868,8 +884,10 @@ fn test_l32_revert_extra_heat_unclamped_q() {
         .iter()
         .all(|&h| (h - 2.5e3).abs() <= 1.0e-12));
 
-    heat_model.controls.mix_wind.min_q_for_uniform_extra_heat = 1.2;
-    heat_model.controls.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    heat_model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.mix_wind.min_q_for_uniform_extra_heat = 1.2;
+        __cfg.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    }).unwrap();
     apply_step_pre_physics(&mut heat_model, 1.0e3)
         .expect("out-of-range uniform extra heat injects zero");
     assert!(heat_model.aux.extra_heat.iter().all(|&h| h == 0.0));
@@ -897,8 +915,10 @@ fn test_l32_revert_other_timestep_limit_early_return_applies_force_timestep_and_
     }
 
     let mut model = pra_zams_ready();
-    model.controls.ts_stop.use_other_timestep_limit = true;
-    model.controls.ts_stop.force_timestep = 42.0 * SECYER;
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.ts_stop.use_other_timestep_limit = true;
+        __cfg.ts_stop.force_timestep = 42.0 * SECYER;
+    }).unwrap();
     let mut extras = OtherTermExtras {
         calls: AtomicUsize::new(0),
     };
@@ -922,7 +942,9 @@ fn test_l32_revert_other_timestep_limit_early_return_applies_force_timestep_and_
 fn test_1012_star_evolve_stops_once_on_termination_without_recheck() {
     let mut model = pra_zams_ready();
     let target_mod = model.model_number + 2;
-    model.controls.max_model_number = Some(target_mod);
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(target_mod);
+    }).unwrap();
     let reps =
         star_evolve(&mut model, 10, false, false, true).expect("star_evolve");
     assert_eq!(reps.len(), 2);
@@ -941,10 +963,12 @@ fn test_1012_star_evolve_stops_once_on_termination_without_recheck() {
     nan_model.dt = f64::from_bits(0x7FF8_0000_0000_0000);
     nan_model.dt_next = 123.0;
     nan_model.why_tlim = 1;
-    nan_model.controls.ts_stop.force_timestep = -1.0;
-    nan_model.controls.ts_stop.use_dt_low_pass_controller = false;
-    nan_model.controls.ts_stop.max_timestep_factor = 0.0;
-    nan_model.controls.ts_stop.min_timestep_factor = 0.0;
+    nan_model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.ts_stop.force_timestep = -1.0;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.max_timestep_factor = 0.0;
+        __cfg.ts_stop.min_timestep_factor = 0.0;
+    }).unwrap();
     nan_model.aux.step_hist.timestep_hold = 1000;
     let (act_nan_dt, rep_nan_dt) = timestep_controller(&mut nan_model);
     assert!(
@@ -970,8 +994,10 @@ fn test_review_1235_d2_other_timestep_limit_retry_applies_post_limit_caps() {
     }
 
     let mut model = pra_zams_ready();
-    model.controls.ts_stop.use_other_timestep_limit = true;
-    model.controls.ts_stop.max_timestep = 50.0;
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.ts_stop.use_other_timestep_limit = true;
+        __cfg.ts_stop.max_timestep = 50.0;
+    }).unwrap();
     model.dt_next = 1000.0;
     let conv = spyres_star::evolve::evolve::StarStepConverged {
         solver_report: spyres_star::solver::henyey::HenyeySolverReport {
@@ -1027,8 +1053,10 @@ fn test_review_1235_part1_first_try_sets_dt_old_and_mstar_dot_old_unconditionall
     }
 
     let mut model = pra_zams_ready();
-    model.controls.use_other_adjust_mdot = true;
-    model.controls.max_years_for_timestep = 0.0;
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.use_other_adjust_mdot = true;
+        __cfg.max_years_for_timestep = 0.0;
+    }).unwrap();
     model.dt = 1.23e7;
     model.dt_next = 4.56e7;
     model.dt_old = 9.99e8;
@@ -1047,7 +1075,9 @@ fn test_review_1235_part1_first_try_sets_dt_old_and_mstar_dot_old_unconditionall
 
     // Same contract in `star_evolve_step_with_extras` when entering `extras_check_model`.
     let mut m_full = pra_zams_ready();
-    m_full.controls.use_other_adjust_mdot = true;
+    m_full.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.use_other_adjust_mdot = true;
+    }).unwrap();
     m_full.dt = 1.0e4 * SECYER;
     m_full.dt_next = 2.0e4 * SECYER;
     m_full.dt_old = 0.0;
@@ -1083,12 +1113,16 @@ fn test_review_1235_extra_heat_use_other_energy_and_no_energy_fallback() {
     //    `extra_power_source` intact under default no-op (`star/other/other_energy.f90:30-42`),
     //    while dispatching custom `StarExtras::other_energy` when `relax_entropy = None`.
     let mut m_other = pra_zams_ready();
-    m_other.controls.use_other_energy = true;
+    m_other.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.use_other_energy = true;
+    }).unwrap();
     m_other.aux.relax_entropy = None;
-    m_other.controls.mix_wind.extra_power_source = 12.5;
-    m_other.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
-    m_other.controls.mix_wind.min_q_for_uniform_extra_heat = -0.5;
-    m_other.controls.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    m_other.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.mix_wind.extra_power_source = 12.5;
+        __cfg.mix_wind.inject_uniform_extra_heat = 2.5e3;
+        __cfg.mix_wind.min_q_for_uniform_extra_heat = -0.5;
+        __cfg.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    }).unwrap();
     apply_step_pre_physics(&mut m_other, 1.0e3).expect(
         "default other_energy is a no-op suppressing uniform extra heat",
     );
@@ -1137,14 +1171,10 @@ fn test_review_1235_extra_heat_use_other_energy_and_no_energy_fallback() {
     m_no_init.aux.step_hist.have_initial_energy_integrals = false;
     m_no_init.aux.step_hist.total_energy_initial = 0.0;
     m_no_init.aux.total_energy = -1.0e50;
-    m_no_init
-        .controls
-        .mix_wind
-        .inject_until_reach_model_with_total_energy = -0.5e50;
-    m_no_init
-        .controls
-        .mix_wind
-        .total_mass_for_inject_extra_ergs_sec = 0.25;
+    m_no_init.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.mix_wind.inject_until_reach_model_with_total_energy = -0.5e50;
+        __cfg.mix_wind.total_mass_for_inject_extra_ergs_sec = 0.25;
+    }).unwrap();
     apply_step_pre_physics(&mut m_no_init, spyres_const::SECDAY)
         .expect("no initial energy fallback");
     assert!(m_no_init.aux.extra_heat.iter().all(|&h| h == 0.0));
@@ -1157,9 +1187,11 @@ fn test_mesa_minmax_extra_heat_nonfinite_and_signed_zero() {
     // is false and zero extra heat is injected (IEEE `f64::max` would silently
     // clamp `q_bot` to `0.0` and heat the model).
     let mut m_nan_qmin = pra_zams_ready();
-    m_nan_qmin.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
-    m_nan_qmin.controls.mix_wind.min_q_for_uniform_extra_heat = f64::NAN;
-    m_nan_qmin.controls.mix_wind.max_q_for_uniform_extra_heat = 1.0;
+    m_nan_qmin.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.mix_wind.inject_uniform_extra_heat = 2.5e3;
+        __cfg.mix_wind.min_q_for_uniform_extra_heat = f64::NAN;
+        __cfg.mix_wind.max_q_for_uniform_extra_heat = 1.0;
+    }).unwrap();
     apply_step_pre_physics(&mut m_nan_qmin, 1.0e3)
         .expect("qmin=NaN injects zero heat cleanly");
     assert!(m_nan_qmin.aux.extra_heat.iter().all(|&h| h == 0.0));
@@ -1167,9 +1199,11 @@ fn test_mesa_minmax_extra_heat_nonfinite_and_signed_zero() {
     // `qmax = -0.0` with `qmin = -1.0`: `f_min_mesa(-0.0, q00)` preserves `-0.0`
     // for all interior cells (`q00 > 0`), so no cell receives heat.
     let mut m_neg0_qmax = pra_zams_ready();
-    m_neg0_qmax.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
-    m_neg0_qmax.controls.mix_wind.min_q_for_uniform_extra_heat = -1.0;
-    m_neg0_qmax.controls.mix_wind.max_q_for_uniform_extra_heat = -0.0;
+    m_neg0_qmax.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.mix_wind.inject_uniform_extra_heat = 2.5e3;
+        __cfg.mix_wind.min_q_for_uniform_extra_heat = -1.0;
+        __cfg.mix_wind.max_q_for_uniform_extra_heat = -0.0;
+    }).unwrap();
     apply_step_pre_physics(&mut m_neg0_qmax, 1.0e3)
         .expect("qmax=-0.0 runs cleanly");
     assert!(m_neg0_qmax.aux.extra_heat.iter().all(|&h| h == 0.0));
@@ -1183,22 +1217,12 @@ fn test_mesa_minmax_extra_heat_nonfinite_and_signed_zero() {
     m_nan_told.aux.step_hist.have_initial_energy_integrals = true;
     m_nan_told.aux.step_hist.total_energy_initial = -2.0e50;
     m_nan_told.aux.step_hist.total_energy_old = -2.0e50;
-    m_nan_told
-        .controls
-        .mix_wind
-        .inject_until_reach_model_with_total_energy = -1.0e50;
-    m_nan_told
-        .controls
-        .mix_wind
-        .total_mass_for_inject_extra_ergs_sec = 0.25;
-    m_nan_told
-        .controls
-        .mix_wind
-        .start_time_for_inject_extra_ergs_sec = 10.0;
-    m_nan_told
-        .controls
-        .mix_wind
-        .duration_for_inject_extra_ergs_sec = 100.0;
+    m_nan_told.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.mix_wind.inject_until_reach_model_with_total_energy = -1.0e50;
+        __cfg.mix_wind.total_mass_for_inject_extra_ergs_sec = 0.25;
+        __cfg.mix_wind.start_time_for_inject_extra_ergs_sec = 10.0;
+        __cfg.mix_wind.duration_for_inject_extra_ergs_sec = 100.0;
+    }).unwrap();
     assert!(
         apply_step_pre_physics(&mut m_nan_told, 50.0).is_err(),
         "time_old_sec=NaN must propagate into is_bad(extra) per evolve.o:0x93a2"
@@ -1352,7 +1376,9 @@ fn test_standalone_timestep_controller_terminate_sets_result_reason_timestep_lim
     };
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
-    model.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-4;
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.ts_stop.min_allowed_varcontrol_target = 1.0e-4;
+    }).unwrap();
     model.dt = 1.0e8;
     model.dt_next = 1.0e8;
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
@@ -1426,7 +1452,9 @@ fn test_use_other_pressure_is_read_and_calls_other_pressure_hook() {
         .expect("flag off");
     assert_eq!(hook.calls, 0);
 
-    model.controls.use_other_pressure = true;
+    model.override_controls_with("test:evolve_driver_618", "test setup", |__cfg| {
+        __cfg.use_other_pressure = true;
+    }).unwrap();
     spyres_star::apply_step_pre_physics_with_extras(&mut model, dt, &mut hook)
         .expect("custom other_pressure");
     assert_eq!(hook.calls, 1);

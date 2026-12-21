@@ -60,7 +60,9 @@ fn main() {
         "configure model 2 fr_hard",
     )
     .expect("override fr_hard");
-    sys.donor.controls.max_number_retries = 40;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_number_retries = 40;
+    }).unwrap();
     let dt2 = dt1.max(1.0e4 * SECYER);
     let err = sys
         .try_step_with_extras(dt2, &mut DefaultBinaryExtras)

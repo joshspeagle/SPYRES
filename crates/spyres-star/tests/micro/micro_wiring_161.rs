@@ -76,7 +76,9 @@ fn test_do_neu_includes_reco_channel_stores_unscaled_sources_and_rejects_hook()
     model.lnd[k] = spyres_math::log(1.0e3);
     set_basic_vars(&mut model).expect("set_basic_vars");
 
-    model.controls.non_nuc_neu_factor = 2.5;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = 2.5;
+    }).unwrap();
     do_neu(&mut model).expect("do_neu");
     let ch = model.aux.nonnucneu_channels[k];
     // Channels `[plas, brem, phot, pair, reco]` are stored unscaled (`star/private/neu.f90:106-115`),
@@ -91,25 +93,33 @@ fn test_do_neu_includes_reco_channel_stores_unscaled_sources_and_rejects_hook()
             <= 1.0e-12 * model.non_nuc_neu[k]
     );
 
-    model.controls.non_nuc_neu_factor = 0.0;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = 0.0;
+    }).unwrap();
     do_neu(&mut model).expect("do_neu factor=0");
     assert_eq!(model.non_nuc_neu[k], 0.0);
     assert_eq!(model.aux.nonnucneu_channels[k], [0.0; 5]);
 
     // `star/private/neu.f90:67-70`: `non_nuc_neu_factor <= 0` clears before
     // checking `use_other_neu`, whereas positive factor reaches `use_other_neu`.
-    model.controls.use_other_neu = true;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_other_neu = true;
+    }).unwrap();
     do_neu(&mut model).expect("factor=0 clears even when use_other_neu=true");
 
     // With no hook installed, `use_other_neu` runs the default
     // `null_other_neu`, which calls `neu_get` with the same arguments
     // (`star/other/other_neu.f90:30-52`, `star/private/init.f90:627`).
-    model.controls.non_nuc_neu_factor = 1.0;
-    model.controls.use_other_neu = false;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = 1.0;
+        __cfg.use_other_neu = false;
+    }).unwrap();
     do_neu(&mut model).expect("do_neu plain");
     let plain: Vec<u64> =
         model.non_nuc_neu.iter().map(|v| v.to_bits()).collect();
-    model.controls.use_other_neu = true;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_other_neu = true;
+    }).unwrap();
     do_neu(&mut model).expect("use_other_neu with null_other_neu");
     let null_hook: Vec<u64> =
         model.non_nuc_neu.iter().map(|v| v.to_bits()).collect();
@@ -120,7 +130,9 @@ fn test_do_neu_includes_reco_channel_stores_unscaled_sources_and_rejects_hook()
     model.aux.other_neu = Some(
         spyres_star::micro::other_hooks::OtherNeuHandle::new(ConstNeu),
     );
-    model.controls.non_nuc_neu_factor = 2.0;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = 2.0;
+    }).unwrap();
     do_neu(&mut model).expect("custom other_neu");
     assert_eq!(model.non_nuc_neu[k].to_bits(), 6.0f64.to_bits());
     assert_eq!(
@@ -132,7 +144,9 @@ fn test_do_neu_includes_reco_channel_stores_unscaled_sources_and_rejects_hook()
         (14.0 * model.t[k]).to_bits()
     );
     model.aux.other_neu = None;
-    model.controls.use_other_neu = false;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_other_neu = false;
+    }).unwrap();
 }
 
 /// Constant `other_neu` hook (`star/private/neu.f90:78-83`).
@@ -162,7 +176,9 @@ fn test_do_kap_simple_es_starting_comp_logt_ramp_and_clamps() {
     let base_kap: Vec<f64> = model.opacity.clone();
 
     // 1. `use_simple_es_for_kap` (`star/private/kap_support.f90:302-307`)
-    model.controls.use_simple_es_for_kap = true;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_simple_es_for_kap = true;
+    }).unwrap();
     do_kap(&mut model).expect("simple es do_kap");
     for k in 0..model.nz {
         let exp = 0.2 * (1.0 + model.xh_mass[k]);
@@ -185,21 +201,27 @@ fn test_do_kap_simple_es_starting_comp_logt_ramp_and_clamps() {
     model.xa[0] = 0.0;
     model.xa[1] = 1.0 - model.z_mass[0];
     set_basic_vars(&mut model).expect("set_basic_vars perturbed");
-    model.controls.use_starting_composition_for_kap = true;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_starting_composition_for_kap = true;
+    }).unwrap();
     do_kap(&mut model).expect("starting comp simple es");
     assert!((model.opacity[0] - 0.2 * (1.0 + x_h_orig)).abs() <= 1.0e-14);
-    model.controls.use_starting_composition_for_kap = false;
-    model.controls.use_simple_es_for_kap = false;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_starting_composition_for_kap = false;
+        __cfg.use_simple_es_for_kap = false;
+    }).unwrap();
     model.xa.clone_from(&model.xa_start);
     set_basic_vars(&mut model).expect("restore basic_vars");
     do_eos(&mut model).expect("restore do_eos");
 
     // 3. Temperature-ramped `opacity_factor` (`micro.f90:622-640`)
-    model.controls.opacity_factor = 2.0;
-    model.controls.rsp.min_logt_for_opacity_factor_off = 5.0;
-    model.controls.rsp.min_logt_for_opacity_factor_on = 5.5;
-    model.controls.rsp.max_logt_for_opacity_factor_on = 6.5;
-    model.controls.rsp.max_logt_for_opacity_factor_off = 7.0;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.opacity_factor = 2.0;
+        __cfg.rsp.min_logt_for_opacity_factor_off = 5.0;
+        __cfg.rsp.min_logt_for_opacity_factor_on = 5.5;
+        __cfg.rsp.max_logt_for_opacity_factor_on = 6.5;
+        __cfg.rsp.max_logt_for_opacity_factor_off = 7.0;
+    }).unwrap();
     do_kap(&mut model).expect("ramped do_kap");
     for k in 0..model.nz {
         let log_t = model.ln_t[k] / LN10;
@@ -214,10 +236,12 @@ fn test_do_kap_simple_es_starting_comp_logt_ramp_and_clamps() {
     }
 
     // 4. `opacity_max` and `opacity_min` clamps (`micro.f90:642-652`)
-    model.controls.opacity_factor = 1.0;
-    model.controls.rsp.min_logt_for_opacity_factor_off = -1.0;
-    model.controls.opacity_max = 1.0;
-    model.controls.opacity_min = 0.5;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.opacity_factor = 1.0;
+        __cfg.rsp.min_logt_for_opacity_factor_off = -1.0;
+        __cfg.opacity_max = 1.0;
+        __cfg.opacity_min = 0.5;
+    }).unwrap();
     do_kap(&mut model).expect("clamped do_kap");
     for k in 0..model.nz {
         assert!((0.5..=1.0).contains(&model.opacity[k]));
@@ -227,12 +251,15 @@ fn test_do_kap_simple_es_starting_comp_logt_ramp_and_clamps() {
         }
     }
 
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     let err = do_kap(&mut model).expect_err("use_other_kap must fail loudly");
     assert!(matches!(err, StarError::InvalidInput(_)));
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_do_net_special_rates_neuqs_logtcut_clamp_and_category_renorm() {
     let mut model =
         load_zams_model(zams_controls(), StarJobControls::default())
@@ -251,8 +278,10 @@ fn test_do_net_special_rates_neuqs_logtcut_clamp_and_category_renorm() {
 
     // 1. `reaction_neuQs_factor` scales nuclear neutrino losses (`star/private/net.f90:202-210`)
     // and `eps_nuc_factor` does NOT scale `eps_nuc_neu_total` (`star/private/net.f90:365-372`).
-    model.controls.reaction_neuqs_factor = 0.5;
-    model.controls.eps_nuc_factor = 3.0;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.reaction_neuqs_factor = 0.5;
+        __cfg.eps_nuc_factor = 3.0;
+    }).unwrap();
     let net_half_neu = resolve_model_net(&model).expect("resolve half neu");
     do_net(&mut model, &net_half_neu, false).expect("do_net half neu");
     assert!(
@@ -272,11 +301,15 @@ fn test_do_net_special_rates_neuqs_logtcut_clamp_and_category_renorm() {
     );
 
     // Reset factors
-    model.controls.reaction_neuqs_factor = 1.0;
-    model.controls.eps_nuc_factor = 1.0;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.reaction_neuqs_factor = 1.0;
+        __cfg.eps_nuc_factor = 1.0;
+    }).unwrap();
 
     // 2. `max_abs_eps_nuc` clamps `eps_nuc`, zeroes partials, and renormalizes categories (`star/private/net.f90:311-331`).
-    model.controls.max_abs_eps_nuc = 0.25 * base_eps;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.max_abs_eps_nuc = 0.25 * base_eps;
+    }).unwrap();
     let net_std = resolve_model_net(&model).expect("resolve std");
     do_net(&mut model, &net_std, false).expect("do_net clamped");
     assert!((model.eps_nuc[kc] - 0.25 * base_eps).abs() <= 1.0e-14 * base_eps);
@@ -291,12 +324,16 @@ fn test_do_net_special_rates_neuqs_logtcut_clamp_and_category_renorm() {
         (cat_sum_clamped - model.eps_nuc[kc]).abs()
             <= 1.0e-12 * model.eps_nuc[kc]
     );
-    model.controls.max_abs_eps_nuc = 1.0e99;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.max_abs_eps_nuc = 1.0e99;
+    }).unwrap();
 
     // 3. `num_special_rate_factors` scales `rpp_to_he3` linearly and fails on unknown reaction.
-    model.job.num_special_rate_factors = 1;
-    model.job.reaction_for_special_factor = vec![String::from("rpp_to_he3")];
-    model.job.special_rate_factor = vec![0.0];
+    model.override_job_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.num_special_rate_factors = 1;
+        __cfg.reaction_for_special_factor = vec![String::from("rpp_to_he3")];
+        __cfg.special_rate_factor = vec![0.0];
+    }).unwrap();
     do_net(&mut model, &net_std, false).expect("do_net rpp=0");
     let eps_rpp_0 = model.eps_nuc[kc];
     let rpp_contrib = base_eps - eps_rpp_0;
@@ -304,33 +341,44 @@ fn test_do_net_special_rates_neuqs_logtcut_clamp_and_category_renorm() {
         rpp_contrib > 0.25 * base_eps,
         "rpp_to_he3 contribution ({rpp_contrib}) must exceed 25% of ZAMS core eps_nuc ({base_eps})"
     );
-    model.job.special_rate_factor = vec![2.0];
+    model.override_job_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.special_rate_factor = vec![2.0];
+    }).unwrap();
     do_net(&mut model, &net_std, false).expect("do_net rpp=2");
     assert!(
         ((model.eps_nuc[kc] - base_eps) - rpp_contrib).abs()
             <= 1.0e-11 * base_eps
     );
 
-    model.job.reaction_for_special_factor =
-        vec![String::from("not_a_reaction")];
+    model.override_job_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.reaction_for_special_factor = vec![String::from("not_a_reaction")];
+    }).unwrap();
     let err = do_net(&mut model, &net_std, false)
         .expect_err("unknown reaction_for_special_factor must fail");
     assert!(matches!(err, StarError::InvalidInput(_)));
-    model.job.num_special_rate_factors = 0;
-    model.job.reaction_for_special_factor.clear();
-    model.job.special_rate_factor.clear();
+    model.override_job_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.num_special_rate_factors = 0;
+    }).unwrap();
+    model.override_job_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.reaction_for_special_factor.clear();
+        __cfg.special_rate_factor.clear();
+    }).unwrap();
 
     // 4. `net_logtcut_lo` / `net_logtcut_lim` cutoff (`net_screen.f90:131-152`).
     let log_tc = model.ln_t[kc] / LN10;
-    model.controls.net_logtcut_lo = log_tc + 0.1;
-    model.controls.net_logtcut_lim = log_tc + 0.2;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.net_logtcut_lo = log_tc + 0.1;
+        __cfg.net_logtcut_lim = log_tc + 0.2;
+    }).unwrap();
     let net_cut = resolve_model_net(&model).expect("resolve cut");
     do_net(&mut model, &net_cut, false).expect("do_net cut");
     assert_eq!(model.eps_nuc[kc], 0.0);
 
     // 5. `approx21.net` also honours `reaction_neuQs_factor`.
-    model.controls.net_logtcut_lo = -1.0;
-    model.controls.net_logtcut_lim = -1.0;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.net_logtcut_lo = -1.0;
+        __cfg.net_logtcut_lim = -1.0;
+    }).unwrap();
     change_model_network(&mut model, "approx21.net", None)
         .expect("switch to approx21.net");
     set_basic_vars(&mut model).expect("basic_vars approx21");
@@ -339,7 +387,9 @@ fn test_do_net_special_rates_neuqs_logtcut_clamp_and_category_renorm() {
     do_net(&mut model, &net_a21_1, false).expect("do_net approx21 1.0");
     let a21_neu_1 = model.eps_nuc_neu_total[kc];
     assert!(a21_neu_1 > 0.0);
-    model.controls.reaction_neuqs_factor = 0.25;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.reaction_neuqs_factor = 0.25;
+    }).unwrap();
     let net_a21_q = resolve_model_net(&model).expect("approx21 0.25");
     do_net(&mut model, &net_a21_q, false).expect("do_net approx21 0.25");
     assert!(
@@ -370,16 +420,21 @@ fn test_op_split_burn_zones_threads_rate_factors_weak_fl87_and_unscaled_neu() {
             .copy_from_slice(&[0.20, 0.0, 0.80, 0.0, 0.0, 0.0, 0.0, 0.0]);
         set_basic_vars(&mut m).expect("set_basic_vars");
         do_eos(&mut m).expect("do_eos");
-        m.controls.op_split_burn = true;
-        m.controls.op_split_burn_min_t = 1.0e8;
-        m.controls.eps_nuc_factor = eps_fac;
-        m.controls.weak_rate_factor = weak_fac;
-        m.job.use_3a_fl87 = fl87;
+        m.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+            __cfg.op_split_burn = true;
+            __cfg.op_split_burn_min_t = 1.0e8;
+            __cfg.eps_nuc_factor = eps_fac;
+            __cfg.weak_rate_factor = weak_fac;
+        }).unwrap();
+        m.override_job_with("test:micro_wiring_161", "test setup", |__cfg| {
+            __cfg.use_3a_fl87 = fl87;
+        }).unwrap();
         if let Some(fac) = r3a_fac {
-            m.job.num_special_rate_factors = 1;
-            m.job.reaction_for_special_factor =
-                vec![String::from("r_he4_he4_he4_to_c12")];
-            m.job.special_rate_factor = vec![fac];
+            m.override_job_with("test:micro_wiring_161", "test setup", |__cfg| {
+                __cfg.num_special_rate_factors = 1;
+                __cfg.reaction_for_special_factor = vec![String::from("r_he4_he4_he4_to_c12")];
+                __cfg.special_rate_factor = vec![fac];
+            }).unwrap();
         }
         op_split_burn_zones(&mut m, 1.0).expect("op_split_burn_zones");
         assert_eq!(m.eps_nuc[kc].to_bits(), 0.0_f64.to_bits());
@@ -428,9 +483,11 @@ fn test_op_split_burn_zones_threads_rate_factors_weak_fl87_and_unscaled_neu() {
         m.xa[kc * sp_a21 + i_ni56] = 1.0;
         set_basic_vars(&mut m).expect("set_basic_vars a21");
         do_eos(&mut m).expect("do_eos a21");
-        m.controls.op_split_burn = true;
-        m.controls.op_split_burn_min_t = 1.0e8;
-        m.controls.weak_rate_factor = weak_fac;
+        m.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+            __cfg.op_split_burn = true;
+            __cfg.op_split_burn_min_t = 1.0e8;
+            __cfg.weak_rate_factor = weak_fac;
+        }).unwrap();
         op_split_burn_zones(&mut m, 10.0).expect("op_split_burn_zones a21");
         (m.eps_nuc_neu_total[kc], m.xa[kc * sp_a21 + i_fe56])
     };
@@ -562,10 +619,12 @@ fn test_op_split_burn_csound_start_reset_and_latch() {
     model.save_old_values();
 
     let kc = model.nz - 1;
-    model.controls.do_mix = false;
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = 1.0e7;
-    model.controls.op_split_burn_min_t_for_variable_t_solver = 1.2e7;
+    model.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.do_mix = false;
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = 1.0e7;
+        __cfg.op_split_burn_min_t_for_variable_t_solver = 1.2e7;
+    }).unwrap();
 
     let mut post_burn_ref = model.clone();
     // Stale positive sentinel must be cleared by `set_vars` ->
@@ -603,8 +662,10 @@ fn test_m4_b3_neu_net_stop_for_bad_nums_and_get_xyz_nan_parity() {
     m_neu_fatal.ln_t[0] = spyres_math::log(5.0e8);
     m_neu_fatal.rho[0] = 1.0e5;
     m_neu_fatal.lnd[0] = spyres_math::log(1.0e5);
-    m_neu_fatal.controls.non_nuc_neu_factor = f64::MAX;
-    m_neu_fatal.controls.stop_for_bad_nums = true;
+    m_neu_fatal.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = f64::MAX;
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let err_neu_fatal =
         do_neu(&mut m_neu_fatal).expect_err("overflow neu must abort");
     assert!(!err_neu_fatal.is_retriable());
@@ -615,8 +676,10 @@ fn test_m4_b3_neu_net_stop_for_bad_nums_and_get_xyz_nan_parity() {
     m_neu_retry.ln_t[0] = spyres_math::log(5.0e8);
     m_neu_retry.rho[0] = 1.0e5;
     m_neu_retry.lnd[0] = spyres_math::log(1.0e5);
-    m_neu_retry.controls.non_nuc_neu_factor = f64::MAX;
-    m_neu_retry.controls.stop_for_bad_nums = false;
+    m_neu_retry.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.non_nuc_neu_factor = f64::MAX;
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     let err_neu_retry = do_neu(&mut m_neu_retry)
         .expect_err("overflow neu without stop retries");
     assert!(err_neu_retry.is_retriable());
@@ -627,16 +690,20 @@ fn test_m4_b3_neu_net_stop_for_bad_nums_and_get_xyz_nan_parity() {
     //    associated (`:437, 466`), so the path stops there (#169).
     let mut burn_fatal = model.clone();
     let net_info = resolve_model_net(&burn_fatal).expect("resolve_model_net");
-    burn_fatal.controls.eps_nuc_factor = f64::MAX;
-    burn_fatal.controls.stop_for_bad_nums = true;
+    burn_fatal.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.eps_nuc_factor = f64::MAX;
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let burn_fatal_err = do_net(&mut burn_fatal, &net_info, false)
         .expect_err("overflow eps_nuc must abort fatally");
     assert!(!burn_fatal_err.is_retriable());
     assert!(matches!(burn_fatal_err, StarError::InvalidInput(_)));
 
     let mut burn_retry = model.clone();
-    burn_retry.controls.eps_nuc_factor = f64::MAX;
-    burn_retry.controls.stop_for_bad_nums = false;
+    burn_retry.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.eps_nuc_factor = f64::MAX;
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     let burn_retry_err = do_net(&mut burn_retry, &net_info, false)
         .expect_err("overflow eps_nuc without stop_for_bad_nums stops too");
     assert!(!burn_retry_err.is_retriable());
@@ -650,7 +717,9 @@ fn test_m4_b3_neu_net_stop_for_bad_nums_and_get_xyz_nan_parity() {
         .iter()
         .position(|n| n == "h1")
         .expect("h1 index");
-    m_kap.controls.use_simple_es_for_kap = true;
+    m_kap.override_controls_with("test:micro_wiring_161", "test setup", |__cfg| {
+        __cfg.use_simple_es_for_kap = true;
+    }).unwrap();
     m_kap.xa[i_h1] = f64::NAN;
     do_kap(&mut m_kap)
         .expect("get_XYZ clamps NaN xh to 0 matching star_utils.o");

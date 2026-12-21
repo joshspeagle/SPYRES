@@ -90,7 +90,11 @@ pub fn write_star_job_id(
 /// Sets `model.controls.output.log_directory` (`set_dir_for_logs_and_profiles`
 /// in `star/public/star_lib.f90:234-242`).
 pub fn set_dir_for_logs_and_profiles(model: &mut StarModel, dir_name: &str) {
-    dir_name.clone_into(&mut model.controls.output.log_directory);
+    model.with_internal_controls_diff(
+        "star_lib:set_dir_for_logs_and_profiles",
+        "star/public/star_lib.f90:234-242",
+        |c| dir_name.clone_into(&mut c.output.log_directory),
+    );
 }
 
 /// Returns the 1-based standard history column ID for `cname` (or `0` if not
@@ -1474,7 +1478,9 @@ mod tests {
         assert!(star_remove_center_by_infall_kms(&mut m, 100.0, &mut extras)
             .is_ok());
         let mut m_no_vel = test_model(6);
-        m_no_vel.controls.u_flag = false;
+        m_no_vel.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.u_flag = false;
+        }).unwrap();
         assert!(star_remove_center_at_inner_max_abs_v(
             &mut m_no_vel,
             &mut extras

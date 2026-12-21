@@ -205,7 +205,7 @@ fn check_layout(lay: &VarLayout, r: &Record) -> Result<(), String> {
 /// (`alloc.f90:2301-2366`), and an equation routine reads the index, not
 /// the flag.
 fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
-    let c = &mut m.controls;
+    let mut c = (*m.controls).clone();
     for (name, flag) in [
         ("i_v", &mut c.v_flag),
         ("i_u", &mut c.u_flag),
@@ -215,6 +215,7 @@ fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
             *flag = int(r, name)? > 0;
         }
     }
+    m.replace_controls_pre_freeze(c);
     Ok(())
 }
 

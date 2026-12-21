@@ -261,14 +261,19 @@ fn cached_relax_to_limit_no_restore() -> &'static OracleVectors {
     CACHE.get_or_init(|| {
         let (_dir, bundle, mut model) = load_rsp_bep_model("rel_to_limit");
         let mut extras = DefaultStarExtras;
-        model.controls.max_model_number = Some(model.model_number + 2);
+        let max_mn = model.model_number + 2;
+        model.override_controls_with("test:rsp_step_relax_oracle", "test setup", |__cfg| {
+            __cfg.max_model_number = Some(max_mn);
+        }).unwrap();
         do_relax_to_limit(&mut model, false, &mut extras)
             .expect("do_relax_to_limit restore_at_end=false on RSP");
         let mut ints = Vec::new();
         let mut vals = Vec::new();
         push_snapshot("rel_", &model, true, &mut ints, &mut vals);
 
-        model.controls.max_model_number = None;
+        model.override_controls_with("test:rsp_step_relax_oracle", "test setup", |__cfg| {
+            __cfg.max_model_number = None;
+        }).unwrap();
         run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
             .expect("post relax_to_limit stage step");
         push_snapshot("post_", &model, true, &mut ints, &mut vals);

@@ -82,9 +82,11 @@ mod need_to_save_profiles_tests {
             StarJobControls::default(),
         )
         .expect("1 Msun ZAMS");
-        model.controls.output.write_profiles_flag = true;
-        model.controls.output.profile_interval = 10;
-        model.controls.output.profile_model = -1;
+        model.override_controls_with("test:extras_tests", "test setup", |c| {
+            c.output.write_profiles_flag = true;
+            c.output.profile_interval = 10;
+            c.output.profile_model = -1;
+        }).unwrap();
         model.init_model_number = 0;
         model.model_number_old = 0;
         model.model_number = 1;
@@ -105,10 +107,14 @@ mod need_to_save_profiles_tests {
         assert!(eval_need_to_save_profiles_now(&model, true));
 
         model.model_number = 3;
-        model.controls.output.profile_model = 3;
+        model.override_controls_with("test:extras_tests", "test setup", |c| {
+            c.output.profile_model = 3;
+        }).unwrap();
         assert!(eval_need_to_save_profiles_now(&model, true));
 
-        model.controls.output.profile_model = -1;
+        model.override_controls_with("test:extras_tests", "test setup", |c| {
+            c.output.profile_model = -1;
+        }).unwrap();
         model.aux.step_hist.termination_code = Some(String::from("max_age"));
         assert!(eval_need_to_save_profiles_now(&model, true));
     }

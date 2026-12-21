@@ -649,17 +649,23 @@ pub(crate) struct SavedPreMsAtm {
 pub(crate) fn setup_for_relax_after_create_pre_ms_model(
     model: &mut StarModel,
 ) -> SavedPreMsAtm {
-    let c = &mut model.controls;
+    let c = &model.controls;
     let saved = SavedPreMsAtm {
         atm_option: c.atm_option,
         atm_t_tau_relation: c.atm_t_tau_relation,
         atm_t_tau_opacity: c.atm_t_tau_opacity,
         pextra_factor: c.pextra_factor,
     };
-    c.atm_option = AtmOption::TTau;
-    c.atm_t_tau_relation = AtmTTauRelation::Eddington;
-    c.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
-    c.pextra_factor = 2.0;
+    model.with_internal_controls_diff(
+        "init:done_relax_after_create_pre_ms_model:set",
+        "star/private/init.f90:1137-1142",
+        |c| {
+            c.atm_option = AtmOption::TTau;
+            c.atm_t_tau_relation = AtmTTauRelation::Eddington;
+            c.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+            c.pextra_factor = 2.0;
+        },
+    );
     saved
 }
 
@@ -671,11 +677,16 @@ pub(crate) fn done_relax_after_create_pre_ms_model(
     model: &mut StarModel,
     saved: SavedPreMsAtm,
 ) {
-    let c = &mut model.controls;
-    c.atm_option = saved.atm_option;
-    c.atm_t_tau_relation = saved.atm_t_tau_relation;
-    c.atm_t_tau_opacity = saved.atm_t_tau_opacity;
-    c.pextra_factor = saved.pextra_factor;
+    model.with_internal_controls_diff(
+        "init:done_relax_after_create_pre_ms_model:restore",
+        "star/private/init.f90:1137-1142",
+        |c| {
+            c.atm_option = saved.atm_option;
+            c.atm_t_tau_relation = saved.atm_t_tau_relation;
+            c.atm_t_tau_opacity = saved.atm_t_tau_opacity;
+            c.pextra_factor = saved.pextra_factor;
+        },
+    );
 }
 
 /// `write(*,1) label, x` with the `formats` include
@@ -750,10 +761,12 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.controls.atm_option = AtmOption::Table;
-        model.controls.atm_t_tau_relation = AtmTTauRelation::KrishnaSwamy;
-        model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
-        model.controls.pextra_factor = 1.25;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.atm_option = AtmOption::Table;
+            ctl_mut.atm_t_tau_relation = AtmTTauRelation::KrishnaSwamy;
+            ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+            ctl_mut.pextra_factor = 1.25;
+        }).unwrap();
 
         let saved = setup_for_relax_after_create_pre_ms_model(&mut model);
         assert_eq!(model.controls.atm_option, AtmOption::TTau);
@@ -992,7 +1005,9 @@ mod tests {
     #[test]
     fn finish_load_model_standalone_for_photo_restart_caps_dt_next() {
         let mut seed = load_zams_with_zbase(1.0, 0.02);
-        seed.controls.max_years_for_timestep = 10.0;
+        seed.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_years_for_timestep = 10.0;
+        }).unwrap();
         seed.dt_next = 1.0e5 * spyres_const::SECYER;
         let bytes = crate::io::photo_io::try_write_photo_bytes(&seed)
             .expect("try_write_photo_bytes");
@@ -1010,7 +1025,9 @@ mod tests {
     fn finish_load_model_standalone_for_photo_restart_sets_have_j_rot_under_rotation()
     {
         let mut seed = load_zams_with_zbase(1.0, 0.02);
-        seed.controls.rotation_flag = true;
+        seed.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rotation_flag = true;
+        }).unwrap();
         let nz = seed.nz;
         seed.omega[..nz].fill(2.0e-5);
         crate::hydro::rotation::use_xh_to_update_i_rot_and_j_rot(&mut seed);
@@ -1072,7 +1089,9 @@ mod tests {
     #[test]
     fn finish_load_model_standalone_for_photo_restart_matches_finish_restart() {
         let mut seed = load_zams_with_zbase(4.0, 0.02);
-        seed.controls.max_years_for_timestep = 10.0;
+        seed.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_years_for_timestep = 10.0;
+        }).unwrap();
         seed.dt_next = 1.0e5 * spyres_const::SECYER;
         let bytes = crate::io::photo_io::try_write_photo_bytes(&seed)
             .expect("try_write_photo_bytes");

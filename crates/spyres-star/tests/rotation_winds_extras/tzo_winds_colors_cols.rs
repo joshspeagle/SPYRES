@@ -159,17 +159,21 @@ fn test_inlist_load_accepts_any_dutch_lowt_scheme_string() {
 #[test]
 fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
     let mut model = zams_model(5.0);
-    model.controls.hot_wind_full_on_t = 12_000.0;
-    model.controls.cool_wind_full_on_t = 8_000.0;
-    model.controls.dutch_scaling_factor = 1.0;
-    model.controls.vink_scaling_factor = 1.0;
-    model.controls.mix_wind.van_loon_scaling_factor = 1.0;
-    model.controls.mix_wind.dutch_wind_lowt_scheme = String::from("other");
+    model.override_controls_with("test:tzo_winds_colors_cols", "test setup", |__cfg| {
+        __cfg.hot_wind_full_on_t = 12_000.0;
+        __cfg.cool_wind_full_on_t = 8_000.0;
+        __cfg.dutch_scaling_factor = 1.0;
+        __cfg.vink_scaling_factor = 1.0;
+        __cfg.mix_wind.van_loon_scaling_factor = 1.0;
+        __cfg.mix_wind.dutch_wind_lowt_scheme = String::from("other");
+    }).unwrap();
 
     // 1. TZO-like non-Dutch schemes succeed regardless of Teff branch.
-    model.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-    model.controls.cool_wind_rgb_scheme = String::from("van Loon");
-    model.controls.cool_wind_agb_scheme = String::from("van Loon");
+    model.override_controls_with("test:tzo_winds_colors_cols", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+        __cfg.cool_wind_rgb_scheme = String::from("van Loon");
+        __cfg.cool_wind_agb_scheme = String::from("van Loon");
+    }).unwrap();
     for teff in [4_000.0, 10_000.0, 20_000.0] {
         model.teff = teff;
         do_set_mdot(&mut model).expect(
@@ -178,8 +182,10 @@ fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
     }
 
     // 2. Hot scheme = 'Dutch' rejects 'other' only when hot branch is active.
-    model.controls.mix_wind.hot_wind_scheme = String::from("Dutch");
-    model.controls.cool_wind_rgb_scheme = String::from("van Loon");
+    model.override_controls_with("test:tzo_winds_colors_cols", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("Dutch");
+        __cfg.cool_wind_rgb_scheme = String::from("van Loon");
+    }).unwrap();
     model.teff = 4_000.0;
     assert!(
         do_set_mdot(&mut model).is_ok(),
@@ -191,8 +197,10 @@ fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
     assert!(do_set_mdot(&mut model).is_ok());
 
     // 3. Cool RGB scheme = 'Dutch' rejects 'other' only when cool branch runs.
-    model.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-    model.controls.cool_wind_rgb_scheme = String::from("Dutch");
+    model.override_controls_with("test:tzo_winds_colors_cols", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+        __cfg.cool_wind_rgb_scheme = String::from("Dutch");
+    }).unwrap();
     model.teff = 20_000.0;
     assert!(
         do_set_mdot(&mut model).is_ok(),
@@ -210,7 +218,9 @@ fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
         ("Nieuwenhuijzen", DutchLowTScheme::Nieuwenhuijzen),
     ] {
         assert_eq!(DutchLowTScheme::parse_name(name), Some(expected_variant));
-        model.controls.mix_wind.dutch_wind_lowt_scheme = String::from(name);
+        model.override_controls_with("test:tzo_winds_colors_cols", "test setup", |__cfg| {
+            __cfg.mix_wind.dutch_wind_lowt_scheme = String::from(name);
+        }).unwrap();
         let mdot = do_set_mdot(&mut model)
             .expect("valid Dutch_wind_lowT_scheme must evaluate");
         assert!(mdot.is_finite() && mdot <= 0.0);

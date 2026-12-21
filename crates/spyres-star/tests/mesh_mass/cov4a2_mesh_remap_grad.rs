@@ -189,12 +189,14 @@ fn make_merge_target_dq(model: &StarModel, merge_at: usize) -> Vec<f64> {
 }
 
 fn build_amr_neutral_profile(model: &mut StarModel) {
-    let mw = &mut model.controls.mix_wind;
-    mw.split_merge_amr_max_iters = 4;
-    mw.split_merge_amr_maxlong = 10.0;
-    mw.split_merge_amr_maxshort = 10.0;
-    mw.split_merge_amr_dq_max = 0.5;
-    mw.split_merge_amr_dq_min = 1.0e-12;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
+        mw.split_merge_amr_max_iters = 4;
+        mw.split_merge_amr_maxlong = 10.0;
+        mw.split_merge_amr_maxshort = 10.0;
+        mw.split_merge_amr_dq_max = 0.5;
+        mw.split_merge_amr_dq_min = 1.0e-12;
+    }).unwrap();
 }
 
 fn max_dq_zone(model: &StarModel) -> (usize, f64) {
@@ -547,7 +549,9 @@ fn solve_cell_lnt_for_energy_unphysical_energy_fails_with_stop_false() {
 #[test]
 fn solve_cell_lnt_for_energy_stop_for_bad_nums_returns_invalid_input() {
     let mut model = zams_1m().clone();
-    model.controls.stop_for_bad_nums = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let mid = model.nz / 2;
     let sp = model.species;
     let xa_k = &model.xa[mid * sp..(mid + 1) * sp];
@@ -749,10 +753,9 @@ fn remap_onto_dq_u_rsp2_with_trace_conservation_preserves_ke() {
         xh_row[iw] = small_w;
     }
     model.pack_xh();
-    model
-        .controls
-        .mix_wind
-        .trace_mesh_adjust_error_in_conservation = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.trace_mesh_adjust_error_in_conservation = true;
+    }).unwrap();
     let dq_new = make_split_target_dq(&model, model.nz / 2);
 
     remap_onto_dq(&mut model, &dq_new)
@@ -770,10 +773,9 @@ fn remap_onto_dq_v_flag_with_trace_conservation_preserves_ke() {
         *v_slot = -1.0e4 * (1.0 - to_f64(k) / to_f64(model.nz));
     }
     model.pack_xh();
-    model
-        .controls
-        .mix_wind
-        .trace_mesh_adjust_error_in_conservation = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.trace_mesh_adjust_error_in_conservation = true;
+    }).unwrap();
     let dq_new = make_split_target_dq(&model, model.nz / 2);
 
     remap_onto_dq(&mut model, &dq_new)
@@ -786,11 +788,12 @@ fn remap_onto_dq_v_flag_with_trace_conservation_preserves_ke() {
 fn remap_onto_dq_trace_ie_mismatch_reports_show_errors() {
     let mut model = zams_1m().clone();
     let mid = model.nz / 2;
-    model.controls.mix_wind.mesh_adjust_get_t_from_e = false;
-    model
-        .controls
-        .mix_wind
-        .trace_mesh_adjust_error_in_conservation = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_adjust_get_t_from_e = false;
+    }).unwrap();
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.trace_mesh_adjust_error_in_conservation = true;
+    }).unwrap();
     model.energy[mid] *= 10.0;
     let dq_new = make_merge_target_dq(&model, mid);
 
@@ -815,7 +818,9 @@ fn remap_onto_dq_nan_energy_with_get_t_from_e_returns_error() {
 fn remap_onto_dq_negative_lnt_after_blend_returns_error() {
     let mut model = zams_1m().clone();
     let mid = model.nz / 2;
-    model.controls.mix_wind.mesh_adjust_get_t_from_e = false;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_adjust_get_t_from_e = false;
+    }).unwrap();
     model.ln_t[mid] = -1.0;
     model.ln_t[mid + 1] = -1.0;
     let dq_new = make_split_target_dq(&model, mid);
@@ -862,10 +867,9 @@ fn remap_onto_dq_steep_three_species_profile_conserves_after_lpp_clamp() {
 fn remap_onto_dq_positive_max_rel_delta_ie_clamps_candidate_energy() {
     let mut model = zams_1m().clone();
     let mid = model.nz / 2;
-    model
-        .controls
-        .mix_wind
-        .max_rel_delta_ie_for_mesh_total_energy_balance = 0.5;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.max_rel_delta_ie_for_mesh_total_energy_balance = 0.5;
+    }).unwrap();
     model.energy[mid] = 1.0e-3;
     let dq_new = make_split_target_dq(&model, mid);
 
@@ -879,14 +883,16 @@ fn remap_onto_dq_positive_max_rel_delta_ie_clamps_candidate_energy() {
 fn remap_onto_dq_consumes_zero_change_cached_plan_from_plan_mesh() {
     let mut model = zams_1m().clone();
     let nz = model.nz;
-    let mw = &mut model.controls.mix_wind;
-    mw.min_dq_for_split = 1.0;
-    mw.max_dq = 1.0;
-    mw.max_surface_cell_dq = 1.0;
-    mw.max_center_cell_dq = 1.01 / to_f64(nz);
-    mw.min_surface_cell_dq = 0.0;
-    mw.mesh_ok_to_merge = false;
-    mw.mesh_max_allowed_ratio = 2.0;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
+        mw.min_dq_for_split = 1.0;
+        mw.max_dq = 1.0;
+        mw.max_surface_cell_dq = 1.0;
+        mw.max_center_cell_dq = 1.01 / to_f64(nz);
+        mw.min_surface_cell_dq = 0.0;
+        mw.mesh_ok_to_merge = false;
+        mw.mesh_max_allowed_ratio = 2.0;
+    }).unwrap();
     force_uniform_dq_with_tiny_zone(&mut model, 0, 1.0 / to_f64(nz));
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let (dq_ret, ns, nm) = plan_mesh(&model, &cfg);
@@ -907,11 +913,15 @@ fn remap_onto_dq_consumes_zero_change_cached_plan_from_plan_mesh() {
 #[test]
 fn remap_onto_dq_consumes_amr_cached_plan_from_plan_mesh() {
     let mut model = zams_1m().clone();
-    model.controls.mix_wind.use_split_merge_amr = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+    }).unwrap();
     build_amr_neutral_profile(&mut model);
     let (_, max_dq) = max_dq_zone(&model);
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let (dq_ret, ns, nm) = plan_mesh(&model, &cfg);
     assert!(ns + nm > 0);
@@ -926,8 +936,10 @@ fn remap_onto_dq_consumes_amr_cached_plan_from_plan_mesh() {
 #[test]
 fn remap_onto_dq_propagates_deferred_error_from_plan_mesh() {
     let mut model = zams_1m().clone();
-    model.controls.rsp2_flag = true;
-    model.controls.mix_wind.use_split_merge_amr = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+        __cfg.mix_wind.use_split_merge_amr = true;
+    }).unwrap();
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let (dq_ret, _, _) = plan_mesh(&model, &cfg);
 
@@ -939,7 +951,9 @@ fn remap_onto_dq_propagates_deferred_error_from_plan_mesh() {
 #[test]
 fn remap_onto_dq_bypasses_stale_cached_plan_on_dq_mismatch() {
     let mut model = zams_1m().clone();
-    model.controls.mesh_delta_coeff = 0.5;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 0.5;
+    }).unwrap();
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let _ = try_plan_standard_mesh(&model, &cfg);
     let (dq_ret, ns, nm) = plan_mesh(&model, &cfg);
@@ -1100,7 +1114,9 @@ fn get1_grad_non_positive_spacing_returns_zero() {
 #[test]
 fn preview_split_merge_amr_rsp2_flag_returns_invalid_input() {
     let mut model = zams_1m().clone();
-    model.controls.rsp2_flag = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+    }).unwrap();
     let err = preview_split_merge_amr(&model)
         .expect_err("rsp2_flag rejected by AMR preview");
     assert!(matches!(err, StarError::InvalidInput(_)));
@@ -1109,7 +1125,9 @@ fn preview_split_merge_amr_rsp2_flag_returns_invalid_input() {
 #[test]
 fn preview_split_merge_amr_disabled_remesh_returns_zero_counts() {
     let mut model = zams_1m().clone();
-    model.controls.okay_to_remesh = false;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.okay_to_remesh = false;
+    }).unwrap();
 
     let counts = preview_split_merge_amr(&model)
         .expect("okay_to_remesh false skips preview");
@@ -1121,9 +1139,11 @@ fn preview_split_merge_amr_emergency_split_counts_split() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
     let (_, max_dq) = max_dq_zone(&model);
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
 
     let (n_splits, n_merges) = preview_split_merge_amr(&model)
         .expect("oversized cell triggers emergency split in preview");
@@ -1136,9 +1156,11 @@ fn remesh_split_merge_equal_split_density_amr_splits_preserving_mass() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
     let (_, max_dq) = max_dq_zone(&model);
-    model.controls.mix_wind.equal_split_density_amr = true;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.equal_split_density_amr = true;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
     let nz_before = model.nz;
     let h_before = total_species_mass(&model, 0);
 
@@ -1165,8 +1187,10 @@ fn remesh_split_merge_u_flag_negative_velocity_preserves_sign() {
         *u_slot = -1.0e4 * (1.0 + to_f64(k) / to_f64(nz0));
     }
     model.pack_xh();
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.005;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0005;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.005;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0005;
+    }).unwrap();
     let h_before = total_species_mass(&model, 0);
 
     let (ns, nm) =
@@ -1194,8 +1218,10 @@ fn remesh_split_merge_v_flag_center_split_keeps_finite_velocities() {
         *v_slot = -1.0e4 * (0.1 + to_f64(k) / to_f64(nz0));
     }
     model.pack_xh();
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 1.0 / to_f64(nz0);
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 1.0 / to_f64(nz0);
+    }).unwrap();
     force_uniform_dq_with_tiny_zone(&mut model, nz0 - 1, 0.25);
 
     let (ns, _) =
@@ -1209,8 +1235,10 @@ fn remesh_split_merge_v_flag_center_split_keeps_finite_velocities() {
 fn remesh_split_merge_rti_flag_surface_split_preserves_alpha() {
     let mut model = zams_rti_1m().clone();
     build_amr_neutral_profile(&mut model);
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.02;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.02;
+    }).unwrap();
     force_uniform_dq_with_tiny_zone(&mut model, 0, 0.15);
     let alpha0 = model.aux.alpha_rti[0];
 
@@ -1230,8 +1258,10 @@ fn remesh_split_merge_rti_flag_interior_tiny_alpha_stays_nonnegative() {
     let mid = nz0 / 2;
     model.aux.alpha_rti[mid] = 1.0e-98;
     model.aux.alpha_rti[mid + 1] = 1.0;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.02;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.02;
+    }).unwrap();
     force_uniform_dq_with_tiny_zone(&mut model, mid, 0.15);
 
     let (ns, _) = remesh_split_merge(&mut model)
@@ -1245,8 +1275,10 @@ fn remesh_split_merge_rti_flag_interior_tiny_alpha_stays_nonnegative() {
 fn remesh_split_merge_rti_flag_merges_cells_conserving_mass() {
     let mut model = zams_rti_1m().clone();
     build_amr_neutral_profile(&mut model);
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.002;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.002;
+    }).unwrap();
     let h_before = total_species_mass(&model, 0);
 
     let (_, nm) = remesh_split_merge(&mut model)
@@ -1266,8 +1298,10 @@ fn remesh_split_merge_rti_flag_merges_cells_conserving_mass() {
 fn remesh_split_merge_rotation_flag_conserves_angular_momentum_across_merges() {
     let mut model = zams_rot_1m().clone();
     build_amr_neutral_profile(&mut model);
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.002;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.002;
+    }).unwrap();
     let j_before = total_angular_momentum(&model);
 
     let (_, nm) =
@@ -1288,9 +1322,11 @@ fn remesh_split_merge_rotation_center_merge_conserves_j() {
     let mut model = zams_rot_1m().clone();
     build_amr_neutral_profile(&mut model);
     let nz0 = model.nz;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 5.0e-4;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.05;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 5.0e-4;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.05;
+    }).unwrap();
     force_uniform_dq_with_tiny_zone(&mut model, nz0 - 1, 1.0e-4);
     let j_before = total_angular_momentum(&model);
 
@@ -1311,12 +1347,14 @@ fn remesh_split_merge_rotation_center_merge_conserves_j() {
 fn remesh_split_merge_hybrid_zoning_fraction_conserves_mass() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
-    let mw = &mut model.controls.mix_wind;
-    mw.split_merge_amr_hybrid_zoning = true;
-    mw.split_merge_amr_r_core_cm = 0.0;
-    mw.split_merge_amr_nz_r_core_fraction = 0.25;
-    mw.split_merge_amr_mesh_delta_coeff = 0.8;
-    mw.split_merge_amr_max_iters = 4;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
+        mw.split_merge_amr_hybrid_zoning = true;
+        mw.split_merge_amr_r_core_cm = 0.0;
+        mw.split_merge_amr_nz_r_core_fraction = 0.25;
+        mw.split_merge_amr_mesh_delta_coeff = 0.8;
+        mw.split_merge_amr_max_iters = 4;
+    }).unwrap();
     let h_before = total_species_mass(&model, 0);
 
     let _ = remesh_split_merge(&mut model)
@@ -1335,12 +1373,14 @@ fn remesh_split_merge_hybrid_zoning_fraction_conserves_mass() {
 fn remesh_split_merge_core_ignore_flags_conserve_mass() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
-    let mw = &mut model.controls.mix_wind;
-    mw.split_amr_ignore_core_cells = true;
-    mw.merge_amr_ignore_core_cells = true;
-    mw.split_amr_logt_for_ignore_core_cells = 6.5;
-    mw.merge_amr_logt_for_ignore_core_cells = 6.5;
-    mw.split_merge_amr_max_iters = 4;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
+        mw.split_amr_ignore_core_cells = true;
+        mw.merge_amr_ignore_core_cells = true;
+        mw.split_amr_logt_for_ignore_core_cells = 6.5;
+        mw.merge_amr_logt_for_ignore_core_cells = 6.5;
+        mw.split_merge_amr_max_iters = 4;
+    }).unwrap();
     let h_before = total_species_mass(&model, 0);
 
     let _ =
@@ -1361,10 +1401,12 @@ fn remesh_split_merge_flipped_hybrid_zoning_with_r_core_conserves_mass() {
     build_amr_neutral_profile(&mut model);
     let mid = model.nz / 2;
     let r_mid = model.r[mid];
-    let mw = &mut model.controls.mix_wind;
-    mw.split_merge_amr_flipped_hybrid_zoning = true;
-    mw.split_merge_amr_r_core_cm = r_mid;
-    mw.split_merge_amr_max_iters = 4;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
+        mw.split_merge_amr_flipped_hybrid_zoning = true;
+        mw.split_merge_amr_r_core_cm = r_mid;
+        mw.split_merge_amr_max_iters = 4;
+    }).unwrap();
     let h_before = total_species_mass(&model, 0);
 
     let _ =
@@ -1389,12 +1431,14 @@ fn remesh_split_merge_u_flag_compression_limit_inhibit_runs_cleanly() {
         *u_slot = 1.0e5 * (to_f64(k) / to_f64(nz0));
     }
     model.pack_xh();
-    let mw = &mut model.controls.mix_wind;
-    mw.merge_amr_max_abs_du_div_cs = 0.05;
-    mw.merge_amr_du_div_cs_limit_only_for_compression = true;
-    mw.merge_amr_inhibit_at_jumps = true;
-    mw.split_merge_amr_maxshort = 0.1;
-    mw.split_merge_amr_max_iters = 4;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
+        mw.merge_amr_max_abs_du_div_cs = 0.05;
+        mw.merge_amr_du_div_cs_limit_only_for_compression = true;
+        mw.merge_amr_inhibit_at_jumps = true;
+        mw.split_merge_amr_maxshort = 0.1;
+        mw.split_merge_amr_max_iters = 4;
+    }).unwrap();
 
     let _ = remesh_split_merge(&mut model)
         .expect("compression du/cs inhibitor succeeds");
@@ -1411,11 +1455,13 @@ fn remesh_split_merge_one_cell_u_flag_velocity_check_returns_error() {
     model.dm[0] = model.xmstar;
     model.rmid[0] = 1.0e10;
     model.csound[0] = 1.0e6;
-    let mw = &mut model.controls.mix_wind;
-    mw.split_merge_amr_max_iters = 2;
-    mw.split_merge_amr_dq_max = 10.0;
-    mw.merge_amr_max_abs_du_div_cs = 0.5;
-    mw.merge_amr_du_div_cs_limit_only_for_compression = false;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
+        mw.split_merge_amr_max_iters = 2;
+        mw.split_merge_amr_dq_max = 10.0;
+        mw.merge_amr_max_abs_du_div_cs = 0.5;
+        mw.merge_amr_du_div_cs_limit_only_for_compression = false;
+    }).unwrap();
 
     let err = remesh_split_merge(&mut model)
         .expect_err("1-cell mesh with velocity limit fails on v(2)");
@@ -1426,12 +1472,13 @@ fn remesh_split_merge_one_cell_u_flag_velocity_check_returns_error() {
 fn remesh_split_merge_avoid_repeated_remesh_halts_emergency_loop() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
-    model
-        .controls
-        .mix_wind
-        .split_merge_amr_avoid_repeated_remesh = true;
-    model.controls.mix_wind.split_merge_amr_max_iters = 2;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.002;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_avoid_repeated_remesh = true;
+    }).unwrap();
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 2;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.002;
+    }).unwrap();
 
     let (ns, _) = remesh_split_merge(&mut model)
         .expect("avoid_repeated_remesh stops repeated emergency splits");
@@ -1443,10 +1490,12 @@ fn remesh_split_merge_rsp_flag_skips_luminosity_remapping() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
     let (_, max_dq) = max_dq_zone(&model);
-    model.controls.rsp_flag = true;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
     let lum0 = model.lum[0];
 
     let (ns, _) =
@@ -1461,9 +1510,11 @@ fn remesh_split_merge_large_min_dm_triggers_density_split_fallback() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
     let nz0 = model.nz;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.1;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.2;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.1;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.2;
+    }).unwrap();
     force_uniform_dq_with_tiny_zone(&mut model, nz0 / 2, 0.30);
 
     let (ns, _) = remesh_split_merge(&mut model)
@@ -1480,8 +1531,10 @@ fn remesh_split_merge_negative_split_energy_falls_back_to_parent_energy() {
     let mid = nz0 - 2;
     model.energy[mid - 1] = 100.0 * model.energy[mid];
     model.energy[mid + 1] = 0.0;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.40;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.40;
+    }).unwrap();
     force_uniform_dq_with_tiny_zone(&mut model, mid, 0.60);
     let ie_before = total_internal_energy(&model);
 
@@ -1504,9 +1557,11 @@ fn remesh_split_merge_nan_tau_returns_invalid_input() {
     build_amr_neutral_profile(&mut model);
     let (k_max, max_dq) = max_dq_zone(&model);
     model.tau[k_max] = f64::NAN;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
 
     let err = remesh_split_merge(&mut model)
         .expect_err("NaN optical depth fails do_split");
@@ -1519,9 +1574,11 @@ fn remesh_split_merge_cleared_rmid_start_reallocates_buffer() {
     model.aux.rmid_start.clear();
     build_amr_neutral_profile(&mut model);
     let (_, max_dq) = max_dq_zone(&model);
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
 
     let (ns, _) = remesh_split_merge(&mut model)
         .expect("cleared rmid_start grows cleanly during remesh");
@@ -1533,8 +1590,10 @@ fn remesh_split_merge_cleared_rmid_start_reallocates_buffer() {
 fn remesh_split_merge_nonpositive_energy_returns_invalid_input() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.002;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.002;
+    }).unwrap();
     model.energy[0] = -1.0;
 
     let err = remesh_split_merge(&mut model)
@@ -1547,11 +1606,15 @@ fn remesh_split_merge_bad_eos_without_stop_terminates_cleanly() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
     let (k_max, max_dq) = max_dq_zone(&model);
-    model.controls.stop_for_bad_nums = false;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     model.energy[k_max] = 1.0e220;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
 
     let err = remesh_split_merge(&mut model).expect_err(
         "unattainable energy terminates when stop_for_bad_nums is false",
@@ -1564,11 +1627,15 @@ fn remesh_split_merge_stop_for_bad_nums_propagates_eos_failure() {
     let mut model = zams_1m().clone();
     build_amr_neutral_profile(&mut model);
     let (k_max, max_dq) = max_dq_zone(&model);
-    model.controls.stop_for_bad_nums = true;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     model.energy[k_max] = 1.0e220;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    model.override_controls_with("test:cov4a2_mesh_remap_grad", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.5 * max_dq;
+    }).unwrap();
 
     let err = remesh_split_merge(&mut model)
         .expect_err("stop_for_bad_nums propagates fatal_bad_num_error");

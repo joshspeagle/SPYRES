@@ -204,12 +204,24 @@ pub fn ce_init(
         return Ok(());
     }
 
-    sys.donor.controls.mix_factor = 0.0;
-    sys.donor.controls.dxdt_nuc_factor = 0.0;
+    sys.donor.with_internal_controls_diff(
+        "binary_ce:ce_init:donor_disable_mix_nuc",
+        "binary/private/binary_ce.f90:65-75",
+        |c| {
+            c.mix_factor = 0.0;
+            c.dxdt_nuc_factor = 0.0;
+        },
+    );
     if sys.point_mass_i == 0 {
         if let BinaryCompanion::Star(ref mut acc) = sys.companion {
-            acc.controls.mix_factor = 0.0;
-            acc.controls.dxdt_nuc_factor = 0.0;
+            acc.with_internal_controls_diff(
+                "binary_ce:ce_init:acc_disable_mix_nuc",
+                "binary/private/binary_ce.f90:65-75",
+                |c| {
+                    c.mix_factor = 0.0;
+                    c.dxdt_nuc_factor = 0.0;
+                },
+            );
         }
     }
 
@@ -552,14 +564,26 @@ pub fn ce_binary_finish_step(
     if terminate_ce {
         sys.ce_flag = false;
         sys.mtransfer_rate = 0.0;
-        sys.donor.controls.mix_factor = 1.0;
-        sys.donor.controls.dxdt_nuc_factor = 1.0;
+        sys.donor.with_internal_controls_diff(
+            "binary_ce:ce_step:donor_restore_mix_nuc",
+            "binary/private/binary_ce.f90:352-363",
+            |c| {
+                c.mix_factor = 1.0;
+                c.dxdt_nuc_factor = 1.0;
+            },
+        );
         sys.donor.aux.step_hist.timestep_hold =
             i64::try_from(sys.donor.model_number).unwrap_or(i64::MAX);
         if sys.point_mass_i == 0 {
             if let BinaryCompanion::Star(ref mut acc) = sys.companion {
-                acc.controls.mix_factor = 1.0;
-                acc.controls.dxdt_nuc_factor = 1.0;
+                acc.with_internal_controls_diff(
+                    "binary_ce:ce_step:acc_restore_mix_nuc",
+                    "binary/private/binary_ce.f90:352-363",
+                    |c| {
+                        c.mix_factor = 1.0;
+                        c.dxdt_nuc_factor = 1.0;
+                    },
+                );
                 acc.aux.step_hist.timestep_hold =
                     i64::try_from(acc.model_number).unwrap_or(i64::MAX);
             }

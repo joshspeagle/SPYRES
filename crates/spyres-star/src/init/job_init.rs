@@ -138,7 +138,11 @@ fn reject_hook_flags_without_handler(
     let mut details = Vec::new();
     if shell.controls.use_other_kap && shell.aux.other_kap_get.is_none() {
         if allow_unsupported_controls {
-            shell.controls.use_other_kap = false;
+            shell.with_internal_controls_diff(
+                "run_star_support:reject_null_other_kap",
+                "star/job/run_star_support.f90",
+                |c| c.use_other_kap = false,
+            );
         }
         missing_keys
             .push((String::from("controls"), String::from("use_other_kap")));
@@ -149,7 +153,11 @@ fn reject_hook_flags_without_handler(
         && shell.aux.other_eval_i_rot.is_none()
     {
         if allow_unsupported_controls {
-            shell.controls.use_other_eval_i_rot = false;
+            shell.with_internal_controls_diff(
+                "run_star_support:reject_null_other_eval_i_rot",
+                "star/job/run_star_support.f90",
+                |c| c.use_other_eval_i_rot = false,
+            );
         }
         missing_keys.push((
             String::from("controls"),
@@ -166,7 +174,11 @@ fn reject_hook_flags_without_handler(
         && shell.aux.other_eval_fp_ft.is_none()
     {
         if allow_unsupported_controls {
-            shell.controls.use_other_eval_fp_ft = false;
+            shell.with_internal_controls_diff(
+                "run_star_support:reject_null_other_eval_fp_ft",
+                "star/job/run_star_support.f90",
+                |c| c.use_other_eval_fp_ft = false,
+            );
         }
         missing_keys.push((
             String::from("controls"),
@@ -344,8 +356,8 @@ pub(crate) fn run_model_builder_set_net(
     // `read_model.f90:366-381`, `init_model.f90:193-199`).
     shell.species = spec.pre_species;
     (shell.mstar, shell.xmstar, shell.m_center) = spec.masses;
-    shell.eos_config = spec.eos_config;
-    shell.kap_config = spec.kap_config;
+    shell.replace_eos_config_pre_freeze(spec.eos_config);
+    shell.replace_kap_config_pre_freeze(spec.kap_config);
     shell.controls_namelist = Some(controls_namelist_from_bundle(spec.bundle));
     if let Some(rr) = spec.rates_run {
         shell.rates_run = rr;
@@ -621,18 +633,30 @@ fn hold_model_builder_settings(
     body: impl FnOnce(&mut StarModel, &mut dyn StarExtras) -> Result<(), StarError>,
 ) -> Result<(), StarError> {
     let saved_trace_vals = model.controls.output.num_trace_history_values;
-    model.controls.output.num_trace_history_values = 0;
     // `star/private/init.f90:918-919`.
     let saved_warning_limit = model.controls.warning_limit_for_max_residual;
-    model.controls.warning_limit_for_max_residual = 1.0;
+    model.with_internal_controls_diff(
+        "init:hold_model_builder_settings:set",
+        "star/private/init.f90:918-919",
+        |c| {
+            c.output.num_trace_history_values = 0;
+            c.warning_limit_for_max_residual = 1.0;
+        },
+    );
     model.doing_first_model_of_run = true;
     model.doing_first_model_after_restart = false;
     let res = body(model, extras);
     model.doing_first_model_of_run = true;
     model.doing_first_model_after_restart = false;
-    model.controls.output.num_trace_history_values = saved_trace_vals;
     // `star/private/init.f90:1122`.
-    model.controls.warning_limit_for_max_residual = saved_warning_limit;
+    model.with_internal_controls_diff(
+        "init:hold_model_builder_settings:restore",
+        "star/private/init.f90:1122",
+        |c| {
+            c.output.num_trace_history_values = saved_trace_vals;
+            c.warning_limit_for_max_residual = saved_warning_limit;
+        },
+    );
     res
 }
 
@@ -848,8 +872,8 @@ fn init_or_update_model_impl_inner(
             bundle.job.clone(),
             bundle.controls.clone(),
         );
-        shell.eos_config = bundle.eos_config;
-        shell.kap_config = bundle.kap_config.clone();
+        shell.replace_eos_config_pre_freeze(bundle.eos_config);
+        shell.replace_kap_config_pre_freeze(bundle.kap_config.clone());
         // `star_setup` populates `&controls` namelist state before
         // `extras_controls` (`star/job/run_star_support.f90:382-383, 419-421`,
         // `star/private/ctrls_io.f90:595-611`).
@@ -880,10 +904,11 @@ fn init_or_update_model_impl_inner(
         // Blank OP mono data paths take their environment variables after
         // the inlists are read and before `extras_controls`
         // (`star/job/run_star_support.f90:407-417`).
-        shell
-            .controls
-            .op_mono
-            .resolve_environment_defaults(&bundle.case_dir);
+        shell.with_internal_controls_diff(
+            "run_star_support:op_mono_env_defaults:l407",
+            "star/job/run_star_support.f90:407-417",
+            |c| c.op_mono.resolve_environment_defaults(&bundle.case_dir),
+        );
         extras.extras_controls(&mut shell)?;
         crate::inlist::runner::install_star_aux_hooks(&*extras, &mut shell);
         reject_hook_flags_without_handler(
@@ -891,8 +916,8 @@ fn init_or_update_model_impl_inner(
             bundle.allow_unsupported_controls,
         )?;
         let mut b = bundle.clone();
-        b.controls = shell.controls;
-        b.job = shell.job;
+        b.controls = shell.controls.into_parts().0;
+        b.job = shell.job.into_parts().0;
         if let Some(nl) = shell.controls_namelist {
             b.sections.insert(String::from("controls"), nl.section);
         }
@@ -1122,11 +1147,11 @@ fn init_or_update_model_impl_inner(
             },
             extras,
         )?;
-        controls = net_shell.controls.clone();
-        job = net_shell.job.clone();
+        controls = net_shell.controls.get().clone();
+        job = net_shell.job.get().clone();
         initial_y = controls.initial_y;
-        prev.controls = controls.clone();
-        prev.job = job.clone();
+        prev.replace_controls_pre_freeze(controls.clone());
+        prev.replace_job_pre_freeze(job.clone());
         apply_model_builder_net_state(&mut prev, net_shell);
         prev
     } else if job.load_saved_model {
@@ -1143,8 +1168,8 @@ fn init_or_update_model_impl_inner(
         )?;
         // `call check_initials` (`star/private/init.f90:931`).
         check_initials(controls.initial_mass, controls.initial_z, &m);
-        controls = m.controls.clone();
-        job = m.job.clone();
+        controls = m.controls.get().clone();
+        job = m.job.get().clone();
         initial_y = controls.initial_y;
         m
     } else if job.misc.create_merger_model {
@@ -1187,8 +1212,8 @@ fn init_or_update_model_impl_inner(
         )?;
         // `call check_initials` (`star/private/init.f90:931`).
         check_initials(controls.initial_mass, controls.initial_z, &m);
-        controls = m.controls.clone();
-        job = m.job.clone();
+        controls = m.controls.get().clone();
+        job = m.job.get().clone();
         initial_y = controls.initial_y;
         m
     } else if job.create_pre_ms_model {
@@ -1221,12 +1246,12 @@ fn init_or_update_model_impl_inner(
             extras,
         )
         .inspect_err(|_| println!(" failed in set_net"))?;
-        controls = net_shell.controls.clone();
-        job = net_shell.job.clone();
+        controls = net_shell.controls.get().clone();
+        job = net_shell.job.get().clone();
         initial_y = controls.initial_y;
         let mut m = crate::init::pre_ms::build_pre_ms_model_with_configs(
-            net_shell.controls.clone(),
-            net_shell.job.clone(),
+            net_shell.controls.get().clone(),
+            net_shell.job.get().clone(),
             bundle.eos_config,
             bundle.kap_config.clone(),
             Some(&bundle.case_dir),
@@ -1263,8 +1288,8 @@ fn init_or_update_model_impl_inner(
             extras,
         )
         .inspect_err(|_| println!(" failed in set_net"))?;
-        controls = net_shell.controls.clone();
-        job = net_shell.job.clone();
+        controls = net_shell.controls.get().clone();
+        job = net_shell.job.get().clone();
         initial_y = controls.initial_y;
         if job.use_other_build_initial_model {
             // `build_initial_model` returns right after the hook
@@ -1291,8 +1316,8 @@ fn init_or_update_model_impl_inner(
             did_create_initial_model = true;
             let mut m =
                 crate::init::create_initial_model::build_initial_model_with_configs(
-                    net_shell.controls.clone(),
-                    net_shell.job.clone(),
+                    net_shell.controls.get().clone(),
+                    net_shell.job.get().clone(),
                     bundle.eos_config,
                     bundle.kap_config.clone(),
                     Some(&bundle.case_dir),
@@ -1335,15 +1360,15 @@ fn init_or_update_model_impl_inner(
             extras,
         )
         .inspect_err(|_| println!(" failed in set_net"))?;
-        controls = net_shell.controls.clone();
-        job = net_shell.job.clone();
+        controls = net_shell.controls.get().clone();
+        job = net_shell.job.get().clone();
         initial_y = controls.initial_y;
         let init_mass = controls.initial_mass;
         let (mut m, in_range) =
             crate::init::zams::load_zams_model_from_catalog_in_range(
                 &catalog,
-                net_shell.controls.clone(),
-                net_shell.job.clone(),
+                net_shell.controls.get().clone(),
+                net_shell.job.get().clone(),
             )?;
         apply_model_builder_net_state(&mut m, net_shell);
         if !in_range {
@@ -1408,47 +1433,50 @@ fn init_or_update_model_impl_inner(
         model.controls.initial_z,
     );
 
-    model.job = job.clone();
-    model.job.net_name = preserved_net;
-    model.controls = controls;
+    let mut next_job = job.clone();
+    next_job.net_name = preserved_net;
+    let mut next_controls = controls;
     (
-        model.controls.v_flag,
-        model.controls.u_flag,
-        model.controls.rotation_flag,
-        model.controls.rti_flag,
-        model.controls.d_omega_flag,
-        model.controls.am_nu_rot_flag,
-        model.controls.rsp_flag,
-        model.controls.rsp2_flag,
+        next_controls.v_flag,
+        next_controls.u_flag,
+        next_controls.rotation_flag,
+        next_controls.rti_flag,
+        next_controls.d_omega_flag,
+        next_controls.am_nu_rot_flag,
+        next_controls.rsp_flag,
+        next_controls.rsp2_flag,
     ) = preserved_flags;
-    (model.controls.initial_mass, model.controls.initial_z) =
+    (next_controls.initial_mass, next_controls.initial_z) =
         (preserved_m, preserved_z);
     // The model's `tau_factor` (as saved in a `.mod` file) replaces the
     // inlist value unless the inlist just set it
     // (`star/private/read_model.f90:307-315`), and likewise for
     // `Tsurf_factor` (`:317-325`) and `opacity_factor` (`:327-335`).
     reconcile_saved_scaling_factor(
-        &mut model.controls.tau_factor,
+        &mut next_controls.tau_factor,
         preserved_tau,
         job.set_to_this_tau_factor,
     );
     reconcile_saved_scaling_factor(
-        &mut model.controls.misc.tsurf_factor,
+        &mut next_controls.misc.tsurf_factor,
         preserved_tsurf_factor,
         job.set_to_this_tsurf_factor,
     );
     reconcile_saved_scaling_factor(
-        &mut model.controls.opacity_factor,
+        &mut next_controls.opacity_factor,
         preserved_opacity_factor,
         job.relax_to_this_opacity_factor,
     );
-    model.controls.initial_y = initial_y;
+    next_controls.initial_y = initial_y;
     if let Some((c, j)) = restart_settings {
-        model.controls = c;
-        model.job = j;
+        model.replace_controls_pre_freeze(c.into_parts().0);
+        model.replace_job_pre_freeze(j.into_parts().0);
+    } else {
+        model.replace_controls_pre_freeze(next_controls);
+        model.replace_job_pre_freeze(next_job);
     }
-    model.eos_config = bundle.eos_config;
-    model.kap_config = bundle.kap_config.clone();
+    model.replace_eos_config_pre_freeze(bundle.eos_config);
+    model.replace_kap_config_pre_freeze(bundle.kap_config.clone());
     // Preserve `&controls` namelist state across `do_load1_star` (including
     // `star_load_restart_photo`) so `star_read_controls` succeeds inside
     // `do_star_job_controls_after` and `extras_startup`
@@ -1708,7 +1736,10 @@ pub(crate) fn do_star_job_controls_after(
         if !model.doing_first_model_after_restart {
             model.doing_first_model_of_run = true;
         }
-        model.controls.output.need_to_set_history_names_etc = true;
+        model.apply_star_job_controls_diff(
+            "star_job:need_to_set_history_names_etc",
+            |c| c.output.need_to_set_history_names_etc = true,
+        );
         model.aux.step_hist.need_to_update_history_now = false;
     }
 
@@ -1717,12 +1748,16 @@ pub(crate) fn do_star_job_controls_after(
     // `set_tau_factor` (`star/job/run_star_support.f90:1949-1953`).
     if job.set_tau_factor || (job.set_initial_tau_factor && !restart) {
         line1("set_tau_factor", job.set_to_this_tau_factor);
-        model.controls.tau_factor = job.set_to_this_tau_factor;
+        model.apply_star_job_controls_diff("star_job:set_tau_factor", |c| {
+            c.tau_factor = job.set_to_this_tau_factor;
+        });
     }
     // `set_Tsurf_factor` (`star/job/run_star_support.f90:1955-1959`).
     if job.set_tsurf_factor || (job.set_initial_tsurf_factor && !restart) {
         line1("set_Tsurf_factor", job.set_to_this_tsurf_factor);
-        model.controls.misc.tsurf_factor = job.set_to_this_tsurf_factor;
+        model.apply_star_job_controls_diff("star_job:set_tsurf_factor", |c| {
+            c.misc.tsurf_factor = job.set_to_this_tsurf_factor;
+        });
     }
     // `star_set_age` (`star/job/run_star_support.f90:1961-1965`):
     // `s% time = age*secyer; s% star_age = age`
@@ -1805,9 +1840,13 @@ pub(crate) fn do_star_job_controls_after(
     apply_steps_to_take_before_terminate(model);
     // `star/job/run_star_support.f90:2021-2025`.
     if job.steps_before_start_timing > 0 {
-        model.job.first_model_for_timing = i64::try_from(model.model_number)
+        let first_mn = i64::try_from(model.model_number)
             .unwrap_or(i64::MAX)
             + job.steps_before_start_timing;
+        model.apply_star_job_job_diff(
+            "star_job:steps_before_start_timing",
+            |j| j.first_model_for_timing = first_mn,
+        );
         println!(
             "{}",
             crate::solver::progress::fmt2(
@@ -1883,7 +1922,10 @@ pub(crate) fn do_star_job_controls_after(
         apply_uniform_rotation(model, w);
     }
     if model.controls.rotation_flag && job.set_surface_rotation_v {
-        model.job.new_omega = job.new_surface_rotation_v * 1.0e5 / model.r[0];
+        let w_new = job.new_surface_rotation_v * 1.0e5 / model.r[0];
+        model.apply_star_job_job_diff("star_job:new_omega", |j| {
+            j.new_omega = w_new;
+        });
         let w = model.job.new_omega;
         println!(
             "{}",
@@ -1898,7 +1940,10 @@ pub(crate) fn do_star_job_controls_after(
         && job.set_initial_surface_rotation_v
         && !restart
     {
-        model.job.new_omega = job.new_surface_rotation_v * 1.0e5 / model.r[0];
+        let w_new = job.new_surface_rotation_v * 1.0e5 / model.r[0];
+        model.apply_star_job_job_diff("star_job:new_omega", |j| {
+            j.new_omega = w_new;
+        });
         let w = model.job.new_omega;
         println!(
             "{}",
@@ -1923,7 +1968,10 @@ pub(crate) fn do_star_job_controls_after(
     for apply in set_div_crit {
         if model.controls.rotation_flag && apply {
             let omega_crit = crate::io::report::star_surface_omega_crit(model);
-            model.job.new_omega = job.new_omega_div_omega_crit * omega_crit;
+            let w_new = job.new_omega_div_omega_crit * omega_crit;
+            model.apply_star_job_job_diff("star_job:new_omega", |j| {
+                j.new_omega = w_new;
+            });
             let w = model.job.new_omega;
             println!(
                 "{}",
@@ -2033,9 +2081,14 @@ pub(crate) fn do_star_job_controls_after(
             "{}",
             spyres_kap::op_mono::fortran_write::a55("set_irradiation")
         );
-        model.controls.irradiation_flux = job.set_to_this_irrad_flux;
-        model.controls.column_depth_for_irradiation =
-            job.column_depth_for_irradiation;
+        model.apply_star_job_controls_diff(
+            "star_job:set_initial_irradiation",
+            |c| {
+                c.irradiation_flux = job.set_to_this_irrad_flux;
+                c.column_depth_for_irradiation =
+                    job.column_depth_for_irradiation;
+            },
+        );
     }
     if job.do_special_test {
         // `star_special_test` is empty (`star/public/star_lib.f90:1650-1657`).
@@ -2395,7 +2448,10 @@ pub(crate) fn do_star_job_controls_after(
                 4 => {
                     // `s% job% new_omega = new_surface_rotation_v*1d5/s% r(1)`
                     // after `relax_surface_rotation_v` only (`:2633`).
-                    model.job.new_omega = v_surf * 1.0e5 / model.r[0];
+                    let w_new = v_surf * 1.0e5 / model.r[0];
+                    model.apply_star_job_job_diff("star_job:new_omega", |j| {
+                        j.new_omega = w_new;
+                    });
                     println!(
                         "{}",
                         fmt1(
@@ -2424,7 +2480,10 @@ pub(crate) fn do_star_job_controls_after(
             * SECYER
             * spyres_math::exp10(log_lifetime);
         if max_dt < model.controls.ts_stop.max_timestep {
-            model.controls.ts_stop.max_timestep = max_dt;
+            model.apply_star_job_controls_diff(
+                "star_job:set_max_dt_to_frac_lifetime",
+                |c| c.ts_stop.max_timestep = max_dt,
+            );
             write_list(&[
                 spyres_utils::fortran_format::FortranValue::Str(
                     "set_max_dt_to_frac_lifetime: lg(maxdt/secyer)",
@@ -3504,7 +3563,10 @@ pub(crate) fn apply_steps_to_take_before_terminate(model: &mut StarModel) {
         return;
     }
     let max_model_number = model.model_number.saturating_add(steps as usize);
-    model.controls.max_model_number = Some(max_model_number);
+    model.apply_star_job_controls_diff(
+        "star_job:steps_to_take_before_terminate",
+        |c| c.max_model_number = Some(max_model_number),
+    );
     println!(
         "{}",
         crate::solver::progress::fmt2(

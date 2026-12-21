@@ -180,11 +180,13 @@ fn populate_all_optional_profile_vecs(m: &mut StarModel) {
 
 fn populate_micro_mixing_vecs(m: &mut StarModel) {
     let nz = m.nz;
-    m.controls.op_split_burn = true;
-    m.controls.mlt_pturb_factor = 0.1;
-    m.controls.do_element_diffusion = true;
-    m.controls.rti_flag = true;
-    m.controls.am_nu_rot_flag = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.mlt_pturb_factor = 0.1;
+        __cfg.do_element_diffusion = true;
+        __cfg.rti_flag = true;
+        __cfg.am_nu_rot_flag = true;
+    }).unwrap();
     m.aux.okay_to_set_mlt_vc = true;
     fill_vec(&mut m.aux.mixing.d_mix_non_rotation, nz, 1.0e8);
     fill_vec(
@@ -574,7 +576,9 @@ fn history_eval_tsurf_factor_matches_misc_control() {
 #[test]
 fn history_eval_optical_depth_columns_match_model_tau() {
     let mut m = rich_star_model();
-    m.controls.tau_factor = 0.5;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.tau_factor = 0.5;
+    }).unwrap();
     let r = history_map(
         &m,
         "tau_factor\ntau_surface\nsurface_optical_depth\n\
@@ -724,7 +728,9 @@ fn history_eval_gravity_columns_match_log_g() {
 #[test]
 fn history_eval_photosphere_quantities_match_phot_state() {
     let mut m = rich_star_model();
-    m.controls.tau_factor = 0.5;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.tau_factor = 0.5;
+    }).unwrap();
     let r = history_map(
         &m,
         "star_mass\nphotosphere_cell_k\nphotosphere_L\nphotosphere_log_L\n\
@@ -764,7 +770,9 @@ fn history_eval_photosphere_quantities_match_phot_state() {
 #[test]
 fn history_eval_photosphere_cell_columns_match_model_at_phot_k() {
     let mut m = rich_star_model();
-    m.controls.tau_factor = 0.5;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.tau_factor = 0.5;
+    }).unwrap();
     let raw = history_raw_map(
         &m,
         "photosphere_cell_k\nphotosphere_cell_log_density\n\
@@ -818,7 +826,9 @@ fn history_eval_photosphere_cell_columns_match_model_at_phot_k() {
 #[test]
 fn history_eval_photosphere_column_density_fails_when_tau_factor_ge_one() {
     let mut m = rich_star_model();
-    m.controls.tau_factor = 1.0;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.tau_factor = 1.0;
+    }).unwrap();
     let specs =
         parse_star_history_columns("photosphere_column_density\n", None, &m)
             .expect("parse");
@@ -886,8 +896,10 @@ fn history_eval_center_rotation_columns_match_center_omega() {
 #[test]
 fn history_eval_velocity_summary_columns_match_u_flag_field() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
-    m.controls.v_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+        __cfg.v_flag = false;
+    }).unwrap();
     m.u.fill(1.0e5);
     m.u[0] = 1.0e6;
     m.u[1] = 2.0e6;
@@ -904,8 +916,10 @@ fn history_eval_velocity_summary_columns_match_u_flag_field() {
 #[test]
 fn history_eval_u_surface_columns_match_u_flag_field() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
-    m.controls.v_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+        __cfg.v_flag = false;
+    }).unwrap();
     m.u.fill(1.0e5);
     m.u[0] = 1.0e6;
     let r = history_map(
@@ -924,8 +938,10 @@ fn history_eval_u_surface_columns_match_u_flag_field() {
 #[test]
 fn history_eval_v_div_csound_surf_matches_v_flag_surface_mach() {
     let mut m = rich_star_model();
-    m.controls.u_flag = false;
-    m.controls.v_flag = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+        __cfg.v_flag = true;
+    }).unwrap();
     m.v.fill(1.0e5);
     let r = history_map(&m, "v_div_csound_surf\n");
     assert!(r["v_div_csound_surf"] > 0.0);
@@ -1084,8 +1100,10 @@ fn history_eval_surface_cell_columns_match_zone_zero() {
 #[test]
 fn history_eval_courant_min_dr_div_cs_columns_match_dt_ratio() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
-    m.controls.v_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+        __cfg.v_flag = false;
+    }).unwrap();
     let r = history_map(
         &m,
         "min_dr_div_cs_k\nmin_dr_div_cs\nlog_min_dr_div_cs\n\
@@ -1241,7 +1259,9 @@ fn history_eval_const_mass_columns_match_model_q() {
 #[test]
 fn history_eval_shock_columns_match_cgs_unit_ratios() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.u[0] = 1.0e6;
     m.u[1] = 2.0e6;
     let r = history_map(
@@ -1465,7 +1485,9 @@ fn history_eval_surface_rot_averages_match_model() {
 #[test]
 fn history_eval_surface_escape_ratios_match_u_surface() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.u[0] = 1.0e6;
     let r = history_map(&m, "surf_escape_v\nv_div_vesc\nv_surf_div_escape_v\n");
     assert_close(r["v_div_vesc"], r["v_surf_div_escape_v"], 0.0, "v_div_vesc");
@@ -1490,7 +1512,9 @@ fn history_eval_center_eps_nuc_derivatives_are_finite() {
 #[test]
 fn history_eval_rsp_columns_match_rsp_state() {
     let mut m = rich_star_model();
-    m.controls.rsp_flag = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     m.aux.rsp.period = 86_400.0;
     m.aux.rsp.tt1 = 0.0;
     m.aux.rsp.delta_r = 1.25;
@@ -1523,7 +1547,9 @@ fn history_eval_rsp_columns_match_rsp_state() {
 #[test]
 fn history_eval_rsp_columns_disabled_return_zero() {
     let mut m = rich_star_model();
-    m.controls.rsp_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.rsp_flag = false;
+    }).unwrap();
     let r = history_map(
         &m,
         "rsp_DeltaR\nrsp_DeltaMag\nrsp_GREKM\nrsp_phase\n\
@@ -1650,7 +1676,9 @@ fn star_get_history_output_unknown_column_returns_error() {
 #[test]
 fn star_get_history_output_with_columns_reads_defined_extra_column() {
     let mut m = rich_star_model();
-    m.controls.output.need_to_set_history_names_etc = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     check_number_of_history_columns(&mut m, 2);
     define_history_names(&mut m, ["star_mass", "my_extra_col"]);
     let extra = vec![(String::from("my_extra_col"), 3.25)];
@@ -1663,7 +1691,9 @@ fn star_get_history_output_with_columns_reads_defined_extra_column() {
 #[test]
 fn star_get_history_output_with_columns_reads_defined_binary_column() {
     let mut m = rich_star_model();
-    m.controls.output.need_to_set_history_names_etc = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     check_number_of_history_columns(&mut m, 2);
     define_history_names(&mut m, ["star_mass", "my_bin_col"]);
     let binary = vec![(String::from("my_bin_col"), 7.5)];
@@ -1885,7 +1915,9 @@ diffusion_dX h1\ndiffusion_D h1\n";
 #[test]
 fn profile_eval_convection_luminosity_columns_match_model() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     let net = cached_rich_net();
     let extras = ProfileEvalExtras {
         net: Some(net),
@@ -1958,8 +1990,10 @@ fn profile_format_extras_includes_named_extra_columns() {
 #[test]
 fn profile_eval_u_columns_match_u_flag() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
-    m.controls.v_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+        __cfg.v_flag = false;
+    }).unwrap();
     m.u.fill(1.0e5);
     let net = cached_rich_net();
     let extras = ProfileEvalExtras {
@@ -1974,8 +2008,10 @@ fn profile_eval_u_columns_match_u_flag() {
 #[test]
 fn profile_eval_velocity_columns_match_u_flag() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
-    m.controls.v_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+        __cfg.v_flag = false;
+    }).unwrap();
     m.u.fill(1.0e5);
     let net = cached_rich_net();
     let extra_col = vec![42.0_f64; m.nz];
@@ -1993,8 +2029,10 @@ fn profile_eval_velocity_columns_match_u_flag() {
 #[test]
 fn profile_eval_rti_columns_match_rti_state() {
     let mut m = rich_star_model();
-    m.controls.u_flag = true;
-    m.controls.v_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+        __cfg.v_flag = false;
+    }).unwrap();
     let net = cached_rich_net();
     let extras = ProfileEvalExtras {
         net: Some(net),
@@ -2026,8 +2064,10 @@ log_lambda_RTI_div_Hrho\nlambda_RTI\nw\nlog_w\n";
 #[test]
 fn profile_eval_rsp_disabled_turbulence_columns_return_zero() {
     let mut m = rich_star_model();
-    m.controls.rsp_flag = false;
-    m.controls.rsp2_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.rsp_flag = false;
+        __cfg.rsp2_flag = false;
+    }).unwrap();
     let net = cached_rich_net();
     let extras = ProfileEvalExtras {
         net: Some(net),
@@ -2047,9 +2087,11 @@ fn profile_eval_rsp_disabled_turbulence_columns_return_zero() {
 #[test]
 fn profile_eval_rsp_columns_match_rsp_state() {
     let mut m = rich_star_model();
-    m.controls.rsp_flag = true;
-    m.controls.v_flag = true;
-    m.controls.u_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+        __cfg.v_flag = true;
+        __cfg.u_flag = false;
+    }).unwrap();
     let net = cached_rich_net();
     let extras = ProfileEvalExtras {
         net: Some(net),
@@ -2093,8 +2135,10 @@ dt_dv_div_dr\ncell_collapse_time\nlog_cell_collapse_time\n";
 #[test]
 fn profile_eval_rsp2_turbulence_columns_match_etrb() {
     let mut m = rich_star_model();
-    m.controls.rsp2_flag = true;
-    m.controls.rsp_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+        __cfg.rsp_flag = false;
+    }).unwrap();
     let net = cached_rich_net();
     let extras = ProfileEvalExtras {
         net: Some(net),
@@ -2317,7 +2361,9 @@ fn profile_do_get_data_empty_model_returns_error() {
 #[test]
 fn profile_do_get_data_subsamples_when_max_zones_below_nz() {
     let mut m = rich_star_model();
-    m.controls.output.max_num_profile_zones = 12;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.max_num_profile_zones = 12;
+    }).unwrap();
     let data = do_get_data_for_profile_columns_with_extras(
         &m,
         &[ProfileColumnSpec::Scalar("zone")],
@@ -2469,7 +2515,9 @@ log_concentration li7\nedv li7\n";
 #[test]
 fn profile_do_get_data_diffusion_disabled_zeros_diffusion_props() {
     let mut m = rich_star_model();
-    m.controls.do_element_diffusion = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = false;
+    }).unwrap();
     m.aux.edv.clear();
     let net = cached_rich_net();
     let extras = ProfileEvalExtras {
@@ -2488,7 +2536,9 @@ extra_diffusion_factor h1\ndiffusion_dX h1\ndiffusion_D h1\n";
 #[test]
 fn profile_do_get_data_unset_diffusion_array_returns_error() {
     let mut m = rich_star_model();
-    m.controls.do_element_diffusion = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+    }).unwrap();
     m.aux.edv.clear();
     let net = cached_rich_net();
     let specs =
@@ -2644,7 +2694,9 @@ fn profile_if_rot_unset_array_returns_error() {
 #[test]
 fn profile_if_rot_disabled_returns_fallback() {
     let mut m = rich_star_model();
-    m.controls.rotation_flag = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+    }).unwrap();
     let empty_f: &[f64] = &[];
     let empty_ad: &[StarAdOrder1] = &[];
     assert_close(if_rot(&m, empty_f, 0, 3.0).expect("alt"), 3.0, 0.0, "alt");
@@ -2663,14 +2715,18 @@ fn profile_if_rot_disabled_returns_fallback() {
 #[test]
 fn terminal_header_seconds_units_match_log_flag() {
     let mut m = rich_star_model();
-    m.controls.output.terminal_show_age_units = String::from("seconds");
-    m.controls.output.terminal_show_timestep_units = String::from("seconds");
-    m.controls.output.terminal_show_log_age = true;
-    m.controls.output.terminal_show_log_dt = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_age_units = String::from("seconds");
+        __cfg.output.terminal_show_timestep_units = String::from("seconds");
+        __cfg.output.terminal_show_log_age = true;
+        __cfg.output.terminal_show_log_dt = true;
+    }).unwrap();
     let log_hdr = output_terminal_header(&m);
     assert!(log_hdr.contains("lg_dt_sec") && log_hdr.contains("lg_age_secs"));
-    m.controls.output.terminal_show_log_age = false;
-    m.controls.output.terminal_show_log_dt = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_log_age = false;
+        __cfg.output.terminal_show_log_dt = false;
+    }).unwrap();
     let lin_hdr = output_terminal_header(&m);
     assert!(lin_hdr.contains("dt_sec") && lin_hdr.contains("age_secs"));
 }
@@ -2678,14 +2734,18 @@ fn terminal_header_seconds_units_match_log_flag() {
 #[test]
 fn terminal_header_days_units_match_log_flag() {
     let mut m = rich_star_model();
-    m.controls.output.terminal_show_age_units = String::from("days");
-    m.controls.output.terminal_show_timestep_units = String::from("days");
-    m.controls.output.terminal_show_log_age = true;
-    m.controls.output.terminal_show_log_dt = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_age_units = String::from("days");
+        __cfg.output.terminal_show_timestep_units = String::from("days");
+        __cfg.output.terminal_show_log_age = true;
+        __cfg.output.terminal_show_log_dt = true;
+    }).unwrap();
     let log_hdr = output_terminal_header(&m);
     assert!(log_hdr.contains("lg_dt_days") && log_hdr.contains("lg_age_days"));
-    m.controls.output.terminal_show_log_age = false;
-    m.controls.output.terminal_show_log_dt = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_log_age = false;
+        __cfg.output.terminal_show_log_dt = false;
+    }).unwrap();
     let lin_hdr = output_terminal_header(&m);
     assert!(lin_hdr.contains("dt_days") && lin_hdr.contains("age_days"));
 }
@@ -2693,14 +2753,18 @@ fn terminal_header_days_units_match_log_flag() {
 #[test]
 fn terminal_header_years_units_match_log_flag() {
     let mut m = rich_star_model();
-    m.controls.output.terminal_show_age_units = String::from("years");
-    m.controls.output.terminal_show_timestep_units = String::from("years");
-    m.controls.output.terminal_show_log_age = true;
-    m.controls.output.terminal_show_log_dt = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_age_units = String::from("years");
+        __cfg.output.terminal_show_timestep_units = String::from("years");
+        __cfg.output.terminal_show_log_age = true;
+        __cfg.output.terminal_show_log_dt = true;
+    }).unwrap();
     let log_hdr = output_terminal_header(&m);
     assert!(log_hdr.contains("lg_dt_yrs") && log_hdr.contains("lg_age_yrs"));
-    m.controls.output.terminal_show_log_age = false;
-    m.controls.output.terminal_show_log_dt = false;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_log_age = false;
+        __cfg.output.terminal_show_log_dt = false;
+    }).unwrap();
     let lin_hdr = output_terminal_header(&m);
     assert!(lin_hdr.contains("dt_yrs") && lin_hdr.contains("age_yrs"));
 }
@@ -2708,7 +2772,9 @@ fn terminal_header_years_units_match_log_flag() {
 #[test]
 fn terminal_header_low_metallicity_shows_lg_z_surf() {
     let mut m = rich_star_model();
-    m.controls.initial_z = 1.0e-7;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.initial_z = 1.0e-7;
+    }).unwrap();
     let hdr = output_terminal_header(&m);
     assert!(hdr.contains("lg_Z_surf"));
 }
@@ -2723,7 +2789,9 @@ fn terminal_header_without_si28_shows_z_cntr() {
 #[test]
 fn terminal_header_bad_timestep_units_truncates_before_lg_tcntr() {
     let mut m = rich_star_model();
-    m.controls.output.terminal_show_timestep_units = String::from("bad_unit");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_timestep_units = String::from("bad_unit");
+    }).unwrap();
     let hdr = output_terminal_header(&m);
     assert!(hdr.contains("Mass") && !hdr.contains("lg_Tcntr"));
 }
@@ -2731,7 +2799,9 @@ fn terminal_header_bad_timestep_units_truncates_before_lg_tcntr() {
 #[test]
 fn terminal_header_bad_age_units_truncates_before_lg_dcntr() {
     let mut m = rich_star_model();
-    m.controls.output.terminal_show_age_units = String::from("bad_age");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.terminal_show_age_units = String::from("bad_age");
+    }).unwrap();
     let hdr = output_terminal_header(&m);
     assert!(hdr.contains("iters") && !hdr.contains("lg_Dcntr"));
 }
@@ -2762,8 +2832,10 @@ fn terminal_summary_age_units_scale_output() {
     for (age_u, log_age) in
         [("seconds", true), ("days", false), ("years", false)]
     {
-        m.controls.output.terminal_show_age_units = String::from(age_u);
-        m.controls.output.terminal_show_log_age = log_age;
+        m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+            __cfg.output.terminal_show_age_units = String::from(age_u);
+            __cfg.output.terminal_show_log_age = log_age;
+        }).unwrap();
         let sum = output_terminal_summary(&m, Some(1), &sources).expect(age_u);
         assert!(sum.contains('\n'), "{age_u}");
     }
@@ -2776,8 +2848,10 @@ fn terminal_summary_timestep_units_scale_output() {
     let sources = HistoryValueSources::single(&extras);
     for (dt_u, log_dt) in [("seconds", true), ("days", false), ("years", true)]
     {
-        m.controls.output.terminal_show_timestep_units = String::from(dt_u);
-        m.controls.output.terminal_show_log_dt = log_dt;
+        m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+            __cfg.output.terminal_show_timestep_units = String::from(dt_u);
+            __cfg.output.terminal_show_log_dt = log_dt;
+        }).unwrap();
         let sum = output_terminal_summary(&m, Some(1), &sources).expect(dt_u);
         assert!(sum.contains('\n'), "{dt_u}");
     }
@@ -2786,7 +2860,9 @@ fn terminal_summary_timestep_units_scale_output() {
 #[test]
 fn terminal_summary_low_metallicity_formats_output() {
     let mut m = rich_star_model();
-    m.controls.initial_z = 1.0e-7;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.initial_z = 1.0e-7;
+    }).unwrap();
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources::single(&extras);
     let sum = output_terminal_summary(&m, None, &sources).expect("low_z");
@@ -2877,9 +2953,12 @@ fn terminal_summary_unknown_nuc_category_formats_question_marks() {
 #[test]
 fn terminal_summary_trace_history_formats_int_row() {
     let mut m = rich_star_model();
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] =
-        String::from("model_number");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("model_number");
+    }).unwrap();
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources::single(&extras);
     let sum = output_terminal_summary(&m, None, &sources).expect("trace int");
@@ -2889,8 +2968,12 @@ fn terminal_summary_trace_history_formats_int_row() {
 #[test]
 fn terminal_summary_trace_history_formats_float_row() {
     let mut m = rich_star_model();
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("star_mass");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("star_mass");
+    }).unwrap();
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources::single(&extras);
     let sum = output_terminal_summary(&m, None, &sources).expect("trace float");
@@ -2900,8 +2983,12 @@ fn terminal_summary_trace_history_formats_float_row() {
 #[test]
 fn terminal_summary_trace_history_formats_exp_row() {
     let mut m = rich_star_model();
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("radius_cm");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("radius_cm");
+    }).unwrap();
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources::single(&extras);
     let sum = output_terminal_summary(&m, None, &sources).expect("trace exp");
@@ -2911,7 +2998,9 @@ fn terminal_summary_trace_history_formats_exp_row() {
 #[test]
 fn terminal_summary_trace_history_too_many_values_returns_error() {
     let mut m = rich_star_model();
-    m.controls.output.num_trace_history_values = 51;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 51;
+    }).unwrap();
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources::single(&extras);
     assert!(output_terminal_summary(&m, None, &sources).is_err());
@@ -2921,8 +3010,12 @@ fn terminal_summary_trace_history_too_many_values_returns_error() {
 fn terminal_summary_trace_history_reads_extra_row() {
     let mut m = rich_star_model();
     m.history_names.define_on_next_row = true;
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("trace_extra");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("trace_extra");
+    }).unwrap();
     let extras = CustomTraceExtras {
         cols: vec![(String::from("trace_extra"), 12.5)],
     };
@@ -2935,8 +3028,12 @@ fn terminal_summary_trace_history_reads_extra_row() {
 fn terminal_summary_trace_history_skips_missing_row() {
     let mut m = rich_star_model();
     m.history_names.define_on_next_row = true;
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("missing_col");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("missing_col");
+    }).unwrap();
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources::single(&extras);
     let sum = output_terminal_summary(&m, None, &sources).expect("skip trace");
@@ -2947,8 +3044,12 @@ fn terminal_summary_trace_history_skips_missing_row() {
 fn terminal_summary_trace_history_nonfinite_extra_returns_error() {
     let mut m = rich_star_model();
     m.history_names.define_on_next_row = true;
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("bad_extra");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("bad_extra");
+    }).unwrap();
     let extras = CustomTraceExtras {
         cols: vec![(String::from("bad_extra"), f64::NAN)],
     };
@@ -2959,23 +3060,33 @@ fn terminal_summary_trace_history_nonfinite_extra_returns_error() {
 #[test]
 fn terminal_trace_history_needs_get1_false_for_builtin_column() {
     let mut m = rich_star_model();
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("star_mass");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("star_mass");
+    }).unwrap();
     assert!(!trace_history_needs_get1(&m));
 }
 
 #[test]
 fn terminal_trace_history_needs_get1_true_for_custom_column() {
     let mut m = rich_star_model();
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("custom_col");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("custom_col");
+    }).unwrap();
     assert!(trace_history_needs_get1(&m));
 }
 
 #[test]
 fn terminal_get1_hist_value_reads_extra_column() {
     let mut m = rich_star_model();
-    m.controls.output.need_to_set_history_names_etc = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     define_history_names(&mut m, ["star_mass", "ex1"]);
     let extras = CustomTraceExtras {
         cols: vec![(String::from("ex1"), 1.5)],
@@ -2990,7 +3101,9 @@ fn terminal_get1_hist_value_reads_extra_column() {
 #[test]
 fn terminal_get1_hist_value_reads_binary_column() {
     let mut m = rich_star_model();
-    m.controls.output.need_to_set_history_names_etc = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     define_history_names(&mut m, ["star_mass", "bin1"]);
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources {
@@ -3009,7 +3122,9 @@ fn terminal_get1_hist_value_reads_binary_column() {
 #[test]
 fn terminal_get1_hist_value_prefers_pgstar_stored_row() {
     let mut m = rich_star_model();
-    m.controls.output.need_to_set_history_names_etc = true;
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     define_history_names(&mut m, ["star_mass", "ex1", "bin1"]);
     m.aux.step_hist.pgstar_hist_vals = vec![10.0, 20.0, 30.0];
     let extras = DefaultStarExtras;
@@ -3025,9 +3140,11 @@ fn terminal_get_history_info_terminal_writes_header_on_cadence() {
     let mut m = rich_star_model();
     let dir = TempDirGuard::new("info_hdr");
     m.model_number = 4;
-    m.controls.output.write_header_frequency = 2;
-    m.controls.output.terminal_interval = 2;
-    m.controls.output.extra_terminal_output_file = String::from("info_hdr.txt");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.write_header_frequency = 2;
+        __cfg.output.terminal_interval = 2;
+        __cfg.output.extra_terminal_output_file = String::from("info_hdr.txt");
+    }).unwrap();
     m.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.root.clone(),
         star_id: None,
@@ -3046,9 +3163,11 @@ fn terminal_get_history_info_terminal_writes_summary_when_enabled() {
     let mut m = rich_star_model();
     let dir = TempDirGuard::new("info_sum");
     m.model_number = 3;
-    m.controls.output.write_header_frequency = 2;
-    m.controls.output.terminal_interval = 2;
-    m.controls.output.extra_terminal_output_file = String::from("info_sum.txt");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.write_header_frequency = 2;
+        __cfg.output.terminal_interval = 2;
+        __cfg.output.extra_terminal_output_file = String::from("info_sum.txt");
+    }).unwrap();
     m.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.root.clone(),
         star_id: None,
@@ -3064,7 +3183,9 @@ fn terminal_get_history_info_terminal_writes_summary_when_enabled() {
 fn terminal_write_terminal_header_skips_duplicate_model_number() {
     let mut m = rich_star_model();
     let dir = TempDirGuard::new("hdr_dup");
-    m.controls.output.extra_terminal_output_file = String::from("hdr.txt");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.extra_terminal_output_file = String::from("hdr.txt");
+    }).unwrap();
     m.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.root.clone(),
         star_id: None,
@@ -3084,8 +3205,12 @@ fn terminal_write_terminal_header_skips_duplicate_model_number() {
 fn terminal_do_terminal_summary_records_trace_model_number() {
     let mut m = rich_star_model();
     m.model_number = 9;
-    m.controls.output.num_trace_history_values = 1;
-    m.controls.output.trace_history_value_name[0] = String::from("star_mass");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.num_trace_history_values = 1;
+    }).unwrap();
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.trace_history_value_name[0] = String::from("star_mass");
+    }).unwrap();
     let extras = DefaultStarExtras;
     let sources = HistoryValueSources::single(&extras);
     do_terminal_summary(&mut m, &sources).expect("do_terminal_summary");
@@ -3126,7 +3251,9 @@ fn terminal_write_terminated_evolution_unset_returns_error() {
 #[test]
 fn terminal_write_retry_reason_normal_succeeds() {
     let mut m = rich_star_model();
-    m.job.report_retries = true;
+    m.override_job_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.report_retries = true;
+    }).unwrap();
     m.aux.step_hist.result_reason = ResultReason::Normal;
     assert!(write_retry_reason(&m).is_ok());
 }
@@ -3134,7 +3261,9 @@ fn terminal_write_retry_reason_normal_succeeds() {
 #[test]
 fn terminal_write_retry_reason_unset_returns_error() {
     let mut m = rich_star_model();
-    m.job.report_retries = true;
+    m.override_job_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.report_retries = true;
+    }).unwrap();
     m.aux.step_hist.result_reason = ResultReason::Unset;
     assert!(write_retry_reason(&m).is_err());
 }
@@ -3142,7 +3271,9 @@ fn terminal_write_retry_reason_unset_returns_error() {
 #[test]
 fn terminal_write_retry_reason_disabled_skips_unset_error() {
     let mut m = rich_star_model();
-    m.job.report_retries = false;
+    m.override_job_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.report_retries = false;
+    }).unwrap();
     m.aux.step_hist.result_reason = ResultReason::Unset;
     assert!(write_retry_reason(&m).is_ok());
 }
@@ -3150,7 +3281,9 @@ fn terminal_write_retry_reason_disabled_skips_unset_error() {
 #[test]
 fn terminal_write_retry_reason_large_model_number_succeeds() {
     let mut m = rich_star_model();
-    m.job.report_retries = true;
+    m.override_job_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.report_retries = true;
+    }).unwrap();
     m.model_number_old = 1_000_000;
     m.aux.step_hist.result_reason = ResultReason::DtIsZero;
     assert!(write_retry_reason(&m).is_ok());
@@ -3160,8 +3293,9 @@ fn terminal_write_retry_reason_large_model_number_succeeds() {
 fn terminal_after_evolve_output_normal_writes_extra_file() {
     let mut m = rich_star_model();
     let dir = TempDirGuard::new("term_extra");
-    m.controls.output.extra_terminal_output_file =
-        String::from("term_extra.txt");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.extra_terminal_output_file = String::from("term_extra.txt");
+    }).unwrap();
     m.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.root.clone(),
         star_id: Some(1),
@@ -3179,8 +3313,9 @@ fn terminal_after_evolve_output_normal_writes_extra_file() {
 fn terminal_after_evolve_output_non_normal_skips_extra_file() {
     let mut m = rich_star_model();
     let dir = TempDirGuard::new("term_skip");
-    m.controls.output.extra_terminal_output_file =
-        String::from("term_skip.txt");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.extra_terminal_output_file = String::from("term_skip.txt");
+    }).unwrap();
     m.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.root.clone(),
         star_id: Some(1),
@@ -3196,8 +3331,9 @@ fn terminal_after_evolve_output_non_normal_skips_extra_file() {
 fn terminal_after_evolve_output_unopenable_path_returns_ok() {
     let mut m = rich_star_model();
     let dir = TempDirGuard::new("term_unopenable");
-    m.controls.output.extra_terminal_output_file =
-        String::from("nonexistent_subdir/term.txt");
+    m.override_controls_with("test:cov4a1_history_profile_terminal", "test setup", |__cfg| {
+        __cfg.output.extra_terminal_output_file = String::from("nonexistent_subdir/term.txt");
+    }).unwrap();
     m.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
         root: dir.root.clone(),
         star_id: None,

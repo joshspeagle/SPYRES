@@ -188,7 +188,9 @@ fn rsp_one_step_without_module_composition_is_an_error() {
         StarJobControls::default(),
         StarControls::default(),
     );
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     assert!(model.aux.rsp.chem.is_none());
     let err = super::rsp_one_step(&mut model, None)
         .expect_err("no module composition");

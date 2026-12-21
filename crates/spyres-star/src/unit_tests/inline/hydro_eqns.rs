@@ -61,8 +61,10 @@ fn test_assemble_henyey_system_zeros_rti_rates_when_rti_flag_is_false() {
     // With `use_momentum_outer_BC`, `set_momentum_BC` calls
     // `do_surf_Riemann_dudt_eqn` -> `do1_dudt_eqn` at `k == 0`
     // (`star/private/hydro_eqns.f90:1076-1077`), zeroing `dudt_rti[0]` too.
-    model.controls.use_compression_outer_bc = false;
-    model.controls.use_momentum_outer_bc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_compression_outer_bc = false;
+        ctl_mut.use_momentum_outer_bc = true;
+    }).unwrap();
     model.aux.dudt_rti = vec![99.0; nz];
     assemble_henyey_system(&mut model, false, &mut sys)
         .expect("assemble with momentum outer BC");

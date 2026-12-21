@@ -854,14 +854,25 @@ fn run_binary_evolve_session(
                     "star {i} model_number {mn} overflows i64"
                 ))
             })?;
-            if s.job.save_photo_when_terminate && term_str_ok {
-                s.job.save_photo_number = mn_isize;
-            }
-            if s.job.save_model_when_terminate && term_str_ok {
-                s.job.save_model_number = mn_isize;
-            }
-            if s.job.save_pulse_data_when_terminate {
-                s.job.save_pulse_data_for_model_number = mn_i64;
+            let save_photo = s.job.save_photo_when_terminate && term_str_ok;
+            let save_model = s.job.save_model_when_terminate && term_str_ok;
+            let save_pulse = s.job.save_pulse_data_when_terminate;
+            if save_photo || save_model || save_pulse {
+                s.with_internal_job_diff(
+                    "binary_session:set_terminal_save_numbers",
+                    "star/job/run_star_support.f90:840-870",
+                    |j| {
+                        if save_photo {
+                            j.save_photo_number = mn_isize;
+                        }
+                        if save_model {
+                            j.save_model_number = mn_isize;
+                        }
+                        if save_pulse {
+                            j.save_pulse_data_for_model_number = mn_i64;
+                        }
+                    },
+                );
             }
             if star_has_save_due(s) {
                 let root = if let Some(root) = save_root {

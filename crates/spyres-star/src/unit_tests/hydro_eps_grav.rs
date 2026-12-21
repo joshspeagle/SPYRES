@@ -52,7 +52,9 @@ fn test_pc_blend_uses_boolean_eos_frac_pc_and_gam_start() {
     // Moving live `gam` below full_off does not alter blend when `gam_start >= gam_on`.
     model.gam[k] = 50.0;
     model.aux.eos_frac_pc[k] = 0.25;
-    model.controls.include_composition_in_eps_grav = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.include_composition_in_eps_grav = true;
+    }).unwrap();
     let base = k * model.species;
     model.aux.dln_e_dxa_for_partials[base] = 0.5;
     model.aux.dln_peos_dxa_for_partials[base] = -0.3;
@@ -86,7 +88,9 @@ fn test_pc_blend_uses_boolean_eos_frac_pc_and_gam_start() {
     model.aux.eos_frac_pc[k] = 0.25;
     model.gam_start[k] = 135.0;
     model.gam[k] = 10.0;
-    model.controls.eps_grav_factor = 0.75;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.eps_grav_factor = 0.75;
+    }).unwrap();
     eval_eps_grav(&mut model).expect("eval_eps_grav blended");
     let eg_lns = eval_eps_grav_lns_cell(&model, k);
     let eg_std =
@@ -102,8 +106,10 @@ fn test_pc_blend_uses_boolean_eos_frac_pc_and_gam_start() {
 fn test_eps_grav_factor_zero_still_runs_d_eps_grav_dx_and_bad_checks() {
     let mut model = test_solar_model();
     let k = model.nz / 2;
-    model.controls.eps_grav_factor = 0.0;
-    model.controls.include_composition_in_eps_grav = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.eps_grav_factor = 0.0;
+        ctl_mut.include_composition_in_eps_grav = true;
+    }).unwrap();
     let base = k * model.species;
     model.aux.dln_e_dxa_for_partials[base] = 0.5;
     model.aux.dln_peos_dxa_for_partials[base] = -0.3;
@@ -142,11 +148,15 @@ fn test_eps_grav_nonpositive_dt_errors_and_use_other_eps_grav_runs_null_default(
     // leaves `eps_grav_ad` as the standard evaluation set it before scaling by
     // `eps_grav_factor` (`star/private/eps_grav.f90:60-64, 67`).
     let mut base = test_solar_model();
-    base.controls.eps_grav_factor = 0.5;
+    base.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.eps_grav_factor = 0.5;
+    }).unwrap();
     eval_eps_grav(&mut base).expect("standard eps_grav");
     let mut model = test_solar_model();
-    model.controls.eps_grav_factor = 0.5;
-    model.controls.use_other_eps_grav = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.eps_grav_factor = 0.5;
+        ctl_mut.use_other_eps_grav = true;
+    }).unwrap();
     eval_eps_grav(&mut model).expect("eps_grav with null_other_eps_grav");
     for k in 0..model.nz {
         assert_eq!(

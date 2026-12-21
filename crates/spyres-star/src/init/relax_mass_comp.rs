@@ -69,7 +69,13 @@ impl RelaxHooks for RelaxMass {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.mass_change = 0.0;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_mass",
+            "star/private/relax.f90:207-220",
+            |c| {
+                c.mass_change = 0.0;
+            },
+        );
         // MESA 26.4.1 object __relax_MOD_before_evolve_relax_mass+0x54: `minsd` operand order (#1301).
         model.dt_next = spyres_math::f_min_mesa(model.dt_next, 1.0e4 * SECYER);
         Ok(())
@@ -116,7 +122,13 @@ impl RelaxHooks for RelaxMass {
         }
 
         if abs_diff < 1.0e-4 * new_mass || mdot.abs() < 1.0e-50 {
-            model.controls.mass_change = 0.0;
+            model.with_internal_controls_diff(
+                "relax:relax_mass_check_model:done",
+                "star/private/relax.f90:275-285",
+                |c| {
+                    c.mass_change = 0.0;
+                },
+            );
             // Upstream sets `s% mstar = new_mass*Msun` with `new_mass =
             // rpar(1)` already in grams (`star/private/relax.f90:280-284`),
             // so `mstar` holds $M\,M_\odot$ until `do_relax_mass` resets it
@@ -125,8 +137,7 @@ impl RelaxHooks for RelaxMass {
             return Ok(finished());
         }
 
-        model.controls.ts_stop.max_timestep =
-            (new_mass - model.mstar).abs() / mdot;
+        let max_timestep = (new_mass - model.mstar).abs() / mdot;
 
         let ramp = 12_usize;
         if model.model_number < ramp {
@@ -138,7 +149,15 @@ impl RelaxHooks for RelaxMass {
             mdot = (0.05 * model.mstar / model.dt).copysign(mdot);
         }
 
-        model.controls.mass_change = mdot / (M_SUN / SECYER);
+        let next_mass_change = mdot / (M_SUN / SECYER);
+        model.with_internal_controls_diff(
+            "relax:relax_mass_check_model:step",
+            "star/private/relax.f90:287-313",
+            |c| {
+                c.ts_stop.max_timestep = max_timestep;
+                c.mass_change = next_mass_change;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -167,15 +186,35 @@ pub(crate) fn do_relax_mass(
         )));
     }
     let tap = crate::io::phase_tap::RelaxScope::enter("mass", model);
-    let c = &mut model.controls;
-    let cool_wind_agb_scheme = std::mem::take(&mut c.cool_wind_agb_scheme);
-    let cool_wind_rgb_scheme = std::mem::take(&mut c.cool_wind_rgb_scheme);
-    let varcontrol_target = c.varcontrol_target;
-    c.varcontrol_target = 1.0e-3;
-    let eps_mdot_factor = c.mix_wind.eps_mdot_factor;
-    c.mix_wind.eps_mdot_factor = 0.0;
-    let max_model_number = c.max_model_number;
-    c.max_model_number = None;
+    let (
+        cool_wind_agb_scheme,
+        cool_wind_rgb_scheme,
+        varcontrol_target,
+        eps_mdot_factor,
+        max_model_number,
+    ) = model.with_internal_controls_diff(
+        "relax:do_relax_mass:enter",
+        "star/private/relax.f90:162-182",
+        |c| {
+            let cool_wind_agb_scheme =
+                std::mem::take(&mut c.cool_wind_agb_scheme);
+            let cool_wind_rgb_scheme =
+                std::mem::take(&mut c.cool_wind_rgb_scheme);
+            let varcontrol_target = c.varcontrol_target;
+            c.varcontrol_target = 1.0e-3;
+            let eps_mdot_factor = c.mix_wind.eps_mdot_factor;
+            c.mix_wind.eps_mdot_factor = 0.0;
+            let max_model_number = c.max_model_number;
+            c.max_model_number = None;
+            (
+                cool_wind_agb_scheme,
+                cool_wind_rgb_scheme,
+                varcontrol_target,
+                eps_mdot_factor,
+                max_model_number,
+            )
+        },
+    );
     let starting_dt_next = model.dt_next;
 
     let mut hooks = RelaxMass {
@@ -184,18 +223,22 @@ pub(crate) fn do_relax_mass(
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
 
-    let c = &mut model.controls;
-    c.max_model_number = max_model_number;
     // `relax.o` `do_relax_mass+0x12ef4`:
     // `minsd 0x10(%rax)[dt_next], %xmm3[starting_dt_next]`.
     model.dt_next =
         spyres_math::f_min_mesa(starting_dt_next, model.dt_next) * 1.0e-1;
-    model.controls.initial_mass = new_mass;
-    let c = &mut model.controls;
-    c.cool_wind_agb_scheme = cool_wind_agb_scheme;
-    c.cool_wind_rgb_scheme = cool_wind_rgb_scheme;
-    c.varcontrol_target = varcontrol_target;
-    c.mix_wind.eps_mdot_factor = eps_mdot_factor;
+    model.with_internal_controls_diff(
+        "relax:do_relax_mass:exit",
+        "star/private/relax.f90:183-204",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.initial_mass = new_mass;
+            c.cool_wind_agb_scheme = cool_wind_agb_scheme;
+            c.cool_wind_rgb_scheme = cool_wind_rgb_scheme;
+            c.varcontrol_target = varcontrol_target;
+            c.mix_wind.eps_mdot_factor = eps_mdot_factor;
+        },
+    );
     set_star_mass(model, new_mass);
     if res.is_ok() {
         tap.exit(model);
@@ -220,7 +263,13 @@ impl RelaxHooks for RelaxMassScale {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_mass_scale",
+            "star/private/relax.f90:2261-2275",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = SECYER * self.change_mass_years_for_dt;
         Ok(())
     }
@@ -296,12 +345,18 @@ pub(crate) fn do_relax_mass_scale(
     }
     let tap = crate::io::phase_tap::RelaxScope::enter("mass_scale", model);
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
     let eps_mdot_factor = model.controls.mix_wind.eps_mdot_factor;
-    model.controls.mix_wind.eps_mdot_factor = 0.0;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
     let relax_mass_scale_dt = SECYER * change_mass_years_for_dt;
-    model.controls.max_years_for_timestep = relax_mass_scale_dt / SECYER;
+    model.with_internal_controls_diff(
+        "relax:do_relax_mass_scale:enter",
+        "star/private/relax.f90:2225-2242",
+        |c| {
+            c.max_model_number = None;
+            c.mix_wind.eps_mdot_factor = 0.0;
+            c.max_years_for_timestep = relax_mass_scale_dt / SECYER;
+        },
+    );
 
     let mut hooks = RelaxMassScale {
         new_mass,
@@ -310,10 +365,16 @@ pub(crate) fn do_relax_mass_scale(
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
 
-    model.controls.max_model_number = max_model_number;
     set_star_mass(model, new_mass);
-    model.controls.mix_wind.eps_mdot_factor = eps_mdot_factor;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax:do_relax_mass_scale:exit",
+        "star/private/relax.f90:2243-2258",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.mix_wind.eps_mdot_factor = eps_mdot_factor;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -349,8 +410,14 @@ impl RelaxHooks for RelaxZ {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
-        model.controls.ts_stop.max_timestep = SECYER;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_z",
+            "star/private/relax.f90:3594-3610",
+            |c| {
+                c.max_model_number = None;
+                c.ts_stop.max_timestep = SECYER;
+            },
+        );
         model.dt_next = model.controls.ts_stop.max_timestep;
         Ok(())
     }
@@ -393,10 +460,18 @@ impl RelaxHooks for RelaxZ {
         // so `do_internal_evolve` returns `ierr = -1`.
         set_z(model, next_z, klo, khi)?;
 
-        if klo == 0 && khi == model.nz - 1 {
-            model.controls.initial_z = next_z;
-        }
-        model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
+        let update_initial_z = klo == 0 && khi == model.nz - 1;
+        let max_timestep = SECYER * (model.dt / SECYER);
+        model.with_internal_controls_diff(
+            "relax:relax_z_check_model",
+            "star/private/relax.f90:3693-3701",
+            |c| {
+                if update_initial_z {
+                    c.initial_z = next_z;
+                }
+                c.ts_stop.max_timestep = max_timestep;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -439,8 +514,14 @@ pub(crate) fn do_relax_z(
         return res;
     }
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
-    model.controls.initial_z = z;
+    model.with_internal_controls_diff(
+        "relax:do_relax_z:enter",
+        "star/private/relax.f90:3570-3582",
+        |c| {
+            c.max_model_number = None;
+            c.initial_z = z;
+        },
+    );
     let mut hooks = RelaxZ {
         // `relax.o` `do_relax_z+0xabba`: `maxsd .LC29[min_z], %xmm0[new_Z]`.
         lnz_target: spyres_math::log(spyres_math::f_max_mesa(new_z, MIN_Z)),
@@ -450,7 +531,13 @@ pub(crate) fn do_relax_z(
         maxq,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
+    model.with_internal_controls_diff(
+        "relax:do_relax_z:exit",
+        "star/private/relax.f90:3583-3591",
+        |c| {
+            c.max_model_number = max_model_number;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -476,8 +563,14 @@ impl RelaxHooks for RelaxY {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
-        model.controls.ts_stop.max_timestep = SECYER;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_y",
+            "star/private/relax.f90:3761-3775",
+            |c| {
+                c.max_model_number = None;
+                c.ts_stop.max_timestep = SECYER;
+            },
+        );
         model.dt_next = model.controls.ts_stop.max_timestep;
         Ok(())
     }
@@ -524,10 +617,18 @@ impl RelaxHooks for RelaxY {
             return Ok(finished());
         }
 
-        if klo == 0 && khi == model.nz - 1 {
-            model.controls.initial_y = next_y;
-        }
-        model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
+        let update_initial_y = klo == 0 && khi == model.nz - 1;
+        let max_timestep = SECYER * (model.dt / SECYER);
+        model.with_internal_controls_diff(
+            "relax:relax_y_check_model",
+            "star/private/relax.f90:3864-3873",
+            |c| {
+                if update_initial_y {
+                    c.initial_y = next_y;
+                }
+                c.ts_stop.max_timestep = max_timestep;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -564,8 +665,14 @@ pub(crate) fn do_relax_y(
     }
     let tap = crate::io::phase_tap::RelaxScope::enter("y", model);
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
-    model.controls.initial_y = y;
+    model.with_internal_controls_diff(
+        "relax:do_relax_y:enter",
+        "star/private/relax.f90:3741-3750",
+        |c| {
+            c.max_model_number = None;
+            c.initial_y = y;
+        },
+    );
     let mut hooks = RelaxY {
         new_y,
         dy: dy.abs(),
@@ -573,7 +680,13 @@ pub(crate) fn do_relax_y(
         maxq,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
+    model.with_internal_controls_diff(
+        "relax:do_relax_y:exit",
+        "star/private/relax.f90:3751-3758",
+        |c| {
+            c.max_model_number = max_model_number;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -676,19 +789,37 @@ pub(crate) fn do_relax_composition(
     let interp = RelaxCompositionInterpolants::from_profile(profile)?;
     let tap = crate::io::phase_tap::RelaxScope::enter("comp", model);
 
-    let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number =
-        Some(num_steps_to_use + model.model_number + 1);
-
-    let c = &mut model.controls;
-    let dxdt_nuc_factor = c.dxdt_nuc_factor;
-    c.dxdt_nuc_factor = 0.0;
-    let mix_factor = c.mix_factor;
-    c.mix_factor = 0.0;
-    let do_element_diffusion = c.do_element_diffusion;
-    c.do_element_diffusion = false;
-    let include_composition_in_eps_grav = c.include_composition_in_eps_grav;
-    c.include_composition_in_eps_grav = false;
+    let next_max_model = Some(num_steps_to_use + model.model_number + 1);
+    let (
+        max_model_number,
+        dxdt_nuc_factor,
+        mix_factor,
+        do_element_diffusion,
+        include_composition_in_eps_grav,
+    ) = model.with_internal_controls_diff(
+        "relax:do_relax_composition:enter",
+        "star/private/relax.f90:360-395",
+        |c| {
+            let max_model_number = c.max_model_number;
+            c.max_model_number = next_max_model;
+            let dxdt_nuc_factor = c.dxdt_nuc_factor;
+            c.dxdt_nuc_factor = 0.0;
+            let mix_factor = c.mix_factor;
+            c.mix_factor = 0.0;
+            let do_element_diffusion = c.do_element_diffusion;
+            c.do_element_diffusion = false;
+            let include_composition_in_eps_grav =
+                c.include_composition_in_eps_grav;
+            c.include_composition_in_eps_grav = false;
+            (
+                max_model_number,
+                dxdt_nuc_factor,
+                mix_factor,
+                do_element_diffusion,
+                include_composition_in_eps_grav,
+            )
+        },
+    );
     let starting_dt_next = model.dt_next;
 
     let mut hooks = RelaxComposition {
@@ -698,13 +829,18 @@ pub(crate) fn do_relax_composition(
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
 
-    model.controls.max_model_number = max_model_number;
     model.dt_next = starting_dt_next;
-    let c = &mut model.controls;
-    c.dxdt_nuc_factor = dxdt_nuc_factor;
-    c.mix_factor = mix_factor;
-    c.do_element_diffusion = do_element_diffusion;
-    c.include_composition_in_eps_grav = include_composition_in_eps_grav;
+    model.with_internal_controls_diff(
+        "relax:do_relax_composition:exit",
+        "star/private/relax.f90:400-421",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.dxdt_nuc_factor = dxdt_nuc_factor;
+            c.mix_factor = mix_factor;
+            c.do_element_diffusion = do_element_diffusion;
+            c.include_composition_in_eps_grav = include_composition_in_eps_grav;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -793,7 +929,13 @@ impl RelaxHooks for RelaxCore {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_core",
+            "star/private/relax.f90:2063-2080",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = SECYER * self.years_for_dt;
         Ok(())
     }
@@ -896,9 +1038,15 @@ pub(crate) fn do_relax_core(
     }
     let tap = crate::io::phase_tap::RelaxScope::enter("core", model);
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
-    model.controls.max_years_for_timestep = years_for_dt;
+    model.with_internal_controls_diff(
+        "relax:do_relax_core:enter",
+        "star/private/relax.f90:2035-2050",
+        |c| {
+            c.max_model_number = None;
+            c.max_years_for_timestep = years_for_dt;
+        },
+    );
     let mut hooks = RelaxCore {
         new_core_mass,
         dlg_core_mass_per_step,
@@ -907,8 +1055,14 @@ pub(crate) fn do_relax_core(
         core_avg_eps,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax:do_relax_core:exit",
+        "star/private/relax.f90:2051-2060",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -934,7 +1088,13 @@ impl RelaxHooks for RelaxMCenter {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_m_center",
+            "star/private/relax.f90:2392-2410",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         model.dt_next = self.dt_seconds;
         Ok(())
     }
@@ -1010,16 +1170,28 @@ pub(crate) fn do_relax_m_center(
     let tap = crate::io::phase_tap::RelaxScope::enter("m_center", model);
     let max_model_number = model.controls.max_model_number;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
-    model.controls.max_model_number = None;
-    model.controls.max_years_for_timestep = dt_seconds / SECYER;
+    model.with_internal_controls_diff(
+        "relax:do_relax_m_center:enter",
+        "star/private/relax.f90:2365-2380",
+        |c| {
+            c.max_model_number = None;
+            c.max_years_for_timestep = dt_seconds / SECYER;
+        },
+    );
     let mut hooks = RelaxMCenter {
         new_mass,
         dlgm_per_step,
         dt_seconds,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax:do_relax_m_center:exit",
+        "star/private/relax.f90:2381-2389",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -1038,7 +1210,13 @@ impl RelaxHooks for RelaxTauFactor {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         turn_off_winds(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_tau_factor",
+            "star/private/relax.f90:1442-1452",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         Ok(())
     }
 
@@ -1049,7 +1227,13 @@ impl RelaxHooks for RelaxTauFactor {
         let new_tau_factor = self.new_tau_factor;
         let current = model.controls.tau_factor;
         if (current - new_tau_factor).abs() < 1.0e-15 {
-            model.controls.tau_factor = new_tau_factor;
+            model.with_internal_controls_diff(
+                "relax:relax_tau_factor_check_model:done",
+                "star/private/relax.f90:1460-1470",
+                |c| {
+                    c.tau_factor = new_tau_factor;
+                },
+            );
             return Ok(finished());
         }
         let next = if new_tau_factor < current {
@@ -1071,8 +1255,15 @@ impl RelaxHooks for RelaxTauFactor {
                 next
             }
         };
-        model.controls.tau_factor = next;
-        model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
+        let max_timestep = SECYER * (model.dt / SECYER);
+        model.with_internal_controls_diff(
+            "relax:relax_tau_factor_check_model:step",
+            "star/private/relax.f90:1495-1502",
+            |c| {
+                c.tau_factor = next;
+                c.ts_stop.max_timestep = max_timestep;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -1097,18 +1288,36 @@ pub(crate) fn do_relax_tau_factor(
         )));
     }
     if (new_tau_factor - model.controls.tau_factor).abs() <= 1.0e-6 {
-        model.controls.tau_factor = new_tau_factor;
+        model.with_internal_controls_diff(
+            "relax:do_relax_tau_factor:noop",
+            "star/private/relax.f90:1415-1422",
+            |c| {
+                c.tau_factor = new_tau_factor;
+            },
+        );
         return Ok(());
     }
     let tap = crate::io::phase_tap::RelaxScope::enter("tau_factor", model);
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:do_relax_tau_factor:enter",
+        "star/private/relax.f90:1423-1430",
+        |c| {
+            c.max_model_number = None;
+        },
+    );
     let mut hooks = RelaxTauFactor {
         new_tau_factor,
         dlogtau_factor,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
+    model.with_internal_controls_diff(
+        "relax:do_relax_tau_factor:exit",
+        "star/private/relax.f90:1431-1439",
+        |c| {
+            c.max_model_number = max_model_number;
+        },
+    );
     // `if (ierr == 0) s% force_tau_factor = s% tau_factor`
     // (`star/private/relax.f90:1437`).
     if res.is_ok() {
@@ -1137,7 +1346,13 @@ impl RelaxHooks for RelaxIrradiation {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         turn_off_winds(model);
-        model.controls.max_model_number = None;
+        model.with_internal_controls_diff(
+            "relax:before_evolve_relax_irradiation",
+            "star/private/relax.f90:1800-1812",
+            |c| {
+                c.max_model_number = None;
+            },
+        );
         Ok(())
     }
 
@@ -1154,17 +1369,31 @@ impl RelaxHooks for RelaxIrradiation {
         }
 
         if frac >= 1.0 {
-            model.controls.irradiation_flux = self.new_irrad_flux;
-            model.controls.column_depth_for_irradiation =
-                self.new_irrad_col_depth;
+            let new_irrad_flux = self.new_irrad_flux;
+            let new_irrad_col_depth = self.new_irrad_col_depth;
+            model.with_internal_controls_diff(
+                "relax:relax_irradiation_check_model:done",
+                "star/private/relax.f90:1855-1865",
+                |c| {
+                    c.irradiation_flux = new_irrad_flux;
+                    c.column_depth_for_irradiation = new_irrad_col_depth;
+                },
+            );
             return Ok(finished());
         }
 
-        model.controls.irradiation_flux =
+        let next_irrad_flux =
             frac * self.new_irrad_flux + (1.0 - frac) * self.old_irrad_flux;
-        model.controls.column_depth_for_irradiation = frac
-            * self.new_irrad_col_depth
+        let next_irrad_col_depth = frac * self.new_irrad_col_depth
             + (1.0 - frac) * self.old_irrad_col_depth;
+        model.with_internal_controls_diff(
+            "relax:relax_irradiation_check_model:step",
+            "star/private/relax.f90:1866-1874",
+            |c| {
+                c.irradiation_flux = next_irrad_flux;
+                c.column_depth_for_irradiation = next_irrad_col_depth;
+            },
+        );
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -1199,12 +1428,24 @@ pub(crate) fn do_relax_irradiation(
     }
     let tap = crate::io::phase_tap::RelaxScope::enter("irradiation", model);
     let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
     let max_years_for_timestep = model.controls.max_years_for_timestep;
-    model.controls.max_years_for_timestep = relax_irradiation_max_yrs_dt;
+    model.with_internal_controls_diff(
+        "relax:do_relax_irradiation:enter",
+        "star/private/relax.f90:1770-1785",
+        |c| {
+            c.max_model_number = None;
+            c.max_years_for_timestep = relax_irradiation_max_yrs_dt;
+        },
+    );
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    model.controls.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax:do_relax_irradiation:exit",
+        "star/private/relax.f90:1786-1797",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -1642,10 +1883,16 @@ impl SavedScalarRelaxState {
             dt_next: model.dt_next,
             time_sec: model.time_sec,
         };
-        model.controls.max_model_number = Some(max_model_number_target);
-        model.controls.dxdt_nuc_factor = 0.0;
-        model.controls.mix_factor = 0.0;
-        model.controls.do_element_diffusion = false;
+        model.with_internal_controls_diff(
+            "relax:do_relax_angular_momentum:enter_scalar",
+            "star/private/relax.f90:1005-1020",
+            |c| {
+                c.max_model_number = Some(max_model_number_target);
+                c.dxdt_nuc_factor = 0.0;
+                c.mix_factor = 0.0;
+                c.do_element_diffusion = false;
+            },
+        );
         // `relax.o` `do_relax_angular_momentum+0x11270`:
         // `minsd %xmm2[dt_next], %xmm0[max_dt*secyer]`.
         model.dt_next =
@@ -1657,11 +1904,17 @@ impl SavedScalarRelaxState {
     }
 
     fn restore(self, model: &mut StarModel) {
-        model.controls.max_model_number = self.max_model_number;
         model.dt_next = self.dt_next;
-        model.controls.dxdt_nuc_factor = self.dxdt_nuc_factor;
-        model.controls.mix_factor = self.mix_factor;
-        model.controls.do_element_diffusion = self.do_element_diffusion;
+        model.with_internal_controls_diff(
+            "relax:do_relax_angular_momentum:restore_scalar",
+            "star/private/relax.f90:1028-1036",
+            |c| {
+                c.max_model_number = self.max_model_number;
+                c.dxdt_nuc_factor = self.dxdt_nuc_factor;
+                c.mix_factor = self.mix_factor;
+                c.do_element_diffusion = self.do_element_diffusion;
+            },
+        );
         // `s% time = time` (`star/private/relax.f90:1034`); `star_age` is
         // the one `restore_stuff` put back (`relax.f90:4245`).
         model.time_sec = self.time_sec;
@@ -1765,10 +2018,16 @@ pub fn do_relax_angular_momentum(
     let am_d_mix_factor = model.controls.mix_wind.am_d_mix_factor;
     let max_timestep = model.controls.ts_stop.max_timestep;
     let use_other_torque = model.controls.use_other_torque;
-    model.controls.mix_wind.am_d_mix_factor = 0.0;
-    model.controls.ts_stop.max_timestep =
-        config.max_dt_for_relax_angular_momentum * SECYER;
-    model.controls.use_other_torque = true;
+    let next_max_timestep = config.max_dt_for_relax_angular_momentum * SECYER;
+    model.with_internal_controls_diff(
+        "relax:do_relax_angular_momentum:enter",
+        "star/private/relax.f90:983-996",
+        |c| {
+            c.mix_wind.am_d_mix_factor = 0.0;
+            c.ts_stop.max_timestep = next_max_timestep;
+            c.use_other_torque = true;
+        },
+    );
 
     let mut hooks = RelaxAngularMomentum {
         interpolant: &interpolant,
@@ -1783,9 +2042,15 @@ pub fn do_relax_angular_momentum(
     let res = do_internal_evolve(model, &mut hooks, true, &mut adapter);
 
     saved.restore(model);
-    model.controls.mix_wind.am_d_mix_factor = am_d_mix_factor;
-    model.controls.ts_stop.max_timestep = max_timestep;
-    model.controls.use_other_torque = use_other_torque;
+    model.with_internal_controls_diff(
+        "relax:do_relax_angular_momentum:exit",
+        "star/private/relax.f90:1025-1038",
+        |c| {
+            c.mix_wind.am_d_mix_factor = am_d_mix_factor;
+            c.ts_stop.max_timestep = max_timestep;
+            c.use_other_torque = use_other_torque;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }

@@ -456,8 +456,12 @@ fn test_filename_of_special_rate_wires_resolve_model_net_and_invalidates_micro_c
     )
     .expect("load zams");
     // Heat core into He-burning regime so c12(a,g)o16 and 3a are active
-    model.kap_config.zbase = 0.02;
-    model.controls.zbase = 0.02;
+    model.override_kap_config_with("test:micro_controls_161", "test setup", |__cfg| {
+        __cfg.zbase = 0.02;
+    }).unwrap();
+    model.override_controls_with("test:micro_controls_161", "test setup", |__cfg| {
+        __cfg.zbase = 0.02;
+    }).unwrap();
     let nz = model.nz;
     let sp = model.species;
     let ihe4 = model.iso_names.iter().position(|n| n == "he4").unwrap();
@@ -478,16 +482,18 @@ fn test_filename_of_special_rate_wires_resolve_model_net_and_invalidates_micro_c
         .expect("set_hydro_vars base");
     let eps_base = model.eps_nuc[nz - 1];
 
-    model.job.num_special_rate_factors = 2;
-    model.job.reaction_for_special_factor = vec![
+    model.override_job_with("test:micro_controls_161", "test setup", |__cfg| {
+        __cfg.num_special_rate_factors = 2;
+        __cfg.reaction_for_special_factor = vec![
         String::from("r_c12_ag_o16"),
         String::from("r_he4_he4_he4_to_c12"),
-    ];
-    model.job.special_rate_factor = vec![1.0, 1.0];
-    model.job.filename_of_special_rate = vec![
+        ];
+        __cfg.special_rate_factor = vec![1.0, 1.0];
+        __cfg.filename_of_special_rate = vec![
         String::from("c12ag_deboer_sigma_0p0_2000_Tgrid.dat"),
         String::from("r_he4_he4_he4_to_c12_cf88.txt"),
-    ];
+        ];
+    }).unwrap();
 
     let net_override = spyres_star::micro::micro::resolve_model_net(&model)
         .expect("resolve overridden net");

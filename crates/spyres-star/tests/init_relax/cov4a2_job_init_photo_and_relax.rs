@@ -117,7 +117,9 @@ fn build_coarse_zams() -> StarModel {
     let mut model =
         load_zams_model(base_zams_controls(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    model.kap_config.zbase = 0.02;
+    model.override_kap_config_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.zbase = 0.02;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false).expect("initial hydro vars");
 
     let mut cfg = MeshFunctionConfig::from_controls(&model.controls);
@@ -131,10 +133,12 @@ fn build_coarse_zams() -> StarModel {
     let _ = do_adjust_mesh(&mut model, &cfg).expect("coarsen ZAMS mesh");
     let nz = model.nz;
     assert!(nz >= 12, "coarse mesh kept {nz} zones");
-    model.controls.mesh_delta_coeff = 8.0;
-    model.controls.mix_wind.max_dq = 0.25;
-    model.controls.mix_wind.max_surface_cell_dq = 1.0e-2;
-    model.controls.mix_wind.max_center_cell_dq = 1.0e-2;
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 8.0;
+        __cfg.mix_wind.max_dq = 0.25;
+        __cfg.mix_wind.max_surface_cell_dq = 1.0e-2;
+        __cfg.mix_wind.max_center_cell_dq = 1.0e-2;
+    }).unwrap();
     model.sync_mesh_and_pack().expect("sync coarse mesh");
     set_hydro_vars(&mut model, false, false).expect("coarse hydro vars");
     if model.dt_next <= 0.0 {
@@ -191,7 +195,9 @@ fn coarse_low_mass_zams_mod_str() -> &'static str {
             let mut model =
                 load_zams_model(controls, StarJobControls::default())
                     .expect("load 0.15 Msun ZAMS");
-            model.kap_config.zbase = 0.02;
+            model.override_kap_config_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+                __cfg.zbase = 0.02;
+            }).unwrap();
             set_hydro_vars(&mut model, false, false)
                 .expect("0.15 Msun initial hydro vars");
             let mut cfg = MeshFunctionConfig::from_controls(&model.controls);
@@ -783,7 +789,9 @@ fn assert_carried_hooks_present(model: &StarModel) {
 fn do_relax_to_limit_restore_false_advances_model_number() {
     let mut model = coarse_zams();
     let start = model.model_number;
-    model.controls.max_model_number = Some(start + 1);
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(start + 1);
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     do_relax_to_limit(&mut model, false, &mut extras)
         .expect("do_relax_to_limit restore_at_end=false");
@@ -796,7 +804,9 @@ fn do_relax_to_limit_restore_true_restores_clock_state() {
     let start = model.model_number;
     let initial_dt_next = model.dt_next;
     let initial_lnd0 = model.lnd[0];
-    model.controls.max_model_number = Some(start + 1);
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(start + 1);
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     do_relax_to_limit(&mut model, true, &mut extras)
         .expect("do_relax_to_limit restore_at_end=true");
@@ -814,9 +824,11 @@ fn do_relax_to_limit_when_to_stop_rtol_hits_max_age_with_redo() {
     model.time_sec = 0.0;
     model.time_old_sec = 0.0;
     model.dt_next = 100.0 * SECYER;
-    model.controls.max_age = 50.0;
-    model.controls.ts_stop.when_to_stop_rtol = 1.0e-3;
-    model.controls.max_model_number = Some(start + 8);
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.max_age = 50.0;
+        __cfg.ts_stop.when_to_stop_rtol = 1.0e-3;
+        __cfg.max_model_number = Some(start + 8);
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     do_relax_to_limit(&mut model, false, &mut extras)
         .expect("do_relax_to_limit hits max_age via redo");
@@ -828,7 +840,9 @@ fn do_relax_to_limit_when_to_stop_rtol_hits_max_age_with_redo() {
 fn do_relax_to_limit_finish_relax_step_stops_at_first_step() {
     let mut model = coarse_zams();
     let start = model.model_number;
-    model.controls.max_model_number = Some(start + 10);
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(start + 10);
+    }).unwrap();
     let mut extras = FinishRelaxStepTerminateExtras;
     let err = do_relax_to_limit(&mut model, false, &mut extras)
         .expect_err("finish_relax_step Terminate exits relax loop");
@@ -859,13 +873,15 @@ fn do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target() {
     let mut model = coarse_zams();
     let h1 = iso_slot(&model, "h1");
     let before = model.cell_xa(0)[h1];
-    model.controls.accrete_same_as_surface = false;
-    model.controls.accrete_given_mass_fractions = false;
-    model.controls.accretion_h1 = 0.72;
-    model.controls.mix_wind.accretion_h2 = 0.0;
-    model.controls.mix_wind.accretion_he3 = 0.0;
-    model.controls.accretion_he4 = 0.26;
-    model.controls.mix_wind.accretion_zfracs = 3;
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = false;
+        __cfg.accretion_h1 = 0.72;
+        __cfg.mix_wind.accretion_h2 = 0.0;
+        __cfg.mix_wind.accretion_he3 = 0.0;
+        __cfg.accretion_he4 = 0.26;
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     do_relax_to_xaccrete(&mut model, 1, &mut extras)
         .expect("one-step relax_to_xaccrete");
@@ -906,7 +922,9 @@ fn do_relax_opacity_factor_upward_reaches_target_in_one_step() {
 #[test]
 fn do_relax_opacity_factor_downward_reaches_target() {
     let mut model = coarse_zams();
-    model.controls.opacity_factor = 1.02;
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.opacity_factor = 1.02;
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     do_relax_opacity_factor(&mut model, 1.0, 0.05, &mut extras)
         .expect("downward relax_opacity_factor");
@@ -945,7 +963,9 @@ fn do_relax_tsurf_factor_upward_reaches_target() {
 #[test]
 fn do_relax_tsurf_factor_downward_reaches_target() {
     let mut model = coarse_zams();
-    model.controls.misc.tsurf_factor = 1.05;
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.misc.tsurf_factor = 1.05;
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     do_relax_tsurf_factor(&mut model, 1.0, 0.1, &mut extras)
         .expect("downward relax_tsurf_factor");
@@ -956,7 +976,9 @@ fn do_relax_tsurf_factor_downward_reaches_target() {
 #[test]
 fn do_relax_tsurf_factor_evolve_failure_propagates_error() {
     let mut model = coarse_zams();
-    model.controls.use_other_before_struct_burn_mix = true;
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     model.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(FailBeforeSbmHook));
     let mut extras = DefaultStarExtras;
@@ -1126,7 +1148,9 @@ fn do_relax_eps_nuc_factor_multiplier_reaches_target() {
 #[test]
 fn do_relax_opacity_max_multiplier_reaches_target() {
     let mut model = coarse_zams();
-    model.controls.opacity_max = 10.0;
+    model.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.opacity_max = 10.0;
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     do_relax_opacity_max(&mut model, 100.0, 20.0, &mut extras)
         .expect("relax_opacity_max");
@@ -1354,7 +1378,9 @@ fn init_or_update_saved_model_initial_mass_mismatch_preserves_mod_mass() {
 fn init_or_update_saved_model_tsurf_factor_mismatch_adopts_saved_value() {
     let dir = TempDirGuard::new("mod_tsurf");
     let mut src = coarse_zams();
-    src.controls.misc.tsurf_factor = 1.35;
+    src.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.misc.tsurf_factor = 1.35;
+    }).unwrap();
     let mod_text = write_mod_string(&src).expect("write tsurf .mod");
     fs::write(dir.path().join("tsurf.mod"), mod_text).expect("save tsurf.mod");
     let mut bundle = make_bundle(dir.path());
@@ -1372,7 +1398,9 @@ fn init_or_update_saved_model_tsurf_factor_mismatch_adopts_saved_value() {
 fn init_or_update_saved_model_opacity_factor_mismatch_adopts_saved_value() {
     let dir = TempDirGuard::new("mod_opacity");
     let mut src = coarse_zams();
-    src.controls.opacity_factor = 1.25;
+    src.override_controls_with("test:cov4a2_job_init_photo_and_relax", "test setup", |__cfg| {
+        __cfg.opacity_factor = 1.25;
+    }).unwrap();
     let mod_text = write_mod_string(&src).expect("write opacity .mod");
     fs::write(dir.path().join("opac.mod"), mod_text).expect("save opac.mod");
     let mut bundle = make_bundle(dir.path());

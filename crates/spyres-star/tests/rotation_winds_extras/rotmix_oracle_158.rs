@@ -113,7 +113,7 @@ fn build_model(fx: &Fixture) -> StarModel {
     controls.rotation_flag = true;
     controls.d_omega_flag = true;
     let mut m = StarModel::new(nz, vec![2, 7], bundle.job.clone(), controls);
-    m.kap_config = bundle.kap_config.clone();
+    m.replace_kap_config_pre_freeze(bundle.kap_config.clone());
     m.aux.doing_relax = fx.hdr[4] == "T";
     m.doing_first_model_of_run = fx.hdr[5] == "T";
     m.aux.st_start.prev_mesh_have_st_start_info = fx.hdr[6] == "T";
