@@ -1144,7 +1144,11 @@ def test_all_106_manifest_skeletons_cover_extras_routines_and_handlers() -> (
     assert not mismatches, "\n".join(mismatches)
     assert emitted_hooks > 0
     assert emitted_fields > 0
-    assert handlers_checked > 0
+    expected_non_default = sum(
+        1 for row in routines_rows if str(row["handler"]) != "-"
+    )
+    assert expected_non_default > 0
+    assert handlers_checked == expected_non_default
 
 
 def test_all_106_manifest_skeletons_cover_raw_sb_field_tokens() -> None:
