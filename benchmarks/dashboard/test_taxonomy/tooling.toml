@@ -692,6 +692,13 @@ kind = "invariant"
 provenance = "Unit, CLI, trait-signature sync, and 106-case Python stub import checks for dual-language extras skeleton generation (#1830)."
 
 [[tests]]
+path = "tests/migrate/test_sample_migration_map_audit.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Determinism, stratum coverage, allocation formula, and fail-closed schema/citation checks for scripts/audit/sample_migration_map_audit.py (#2006)."
+
+[[tests]]
 path = "tests/unit/test_check_no_crate_case_names.py"
 language = "python"
 module = "tooling"
