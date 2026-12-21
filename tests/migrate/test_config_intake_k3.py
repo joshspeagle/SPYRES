@@ -12,6 +12,7 @@ import tomllib
 
 import pytest
 
+from spyres.data import fetch
 from spyres.migrate.convert import convert_case
 
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
@@ -103,14 +104,24 @@ def _validate_run_records(
     return static_count, runtime_count
 
 
+def _resolve_mesa_dir() -> pathlib.Path:
+    """Resolve MESA_DIR or cached mesa_test_inputs; fail loudly if absent."""
+    raw = os.environ.get("MESA_DIR", "").strip()
+    candidate = (
+        pathlib.Path(raw).expanduser().resolve()
+        if raw
+        else fetch.resolve_mesa_test_inputs_dir().resolve()
+    )
+    if not (candidate / "star" / "test_suite").is_dir():
+        pytest.fail(f"MESA_DIR missing star/test_suite: {candidate}")
+    return candidate
+
+
 def test_k3_106_case_config_digest_matches_direct_inlist(
     tmp_path: pathlib.Path,
 ) -> None:
     """Convert all 106 manifest cases and run K3 digest + live 3-suite check."""
-    mesa_dir_raw = os.environ.get("MESA_DIR")
-    if not mesa_dir_raw:
-        pytest.fail("MESA_DIR must be set for the 106-case K3 digest test")
-    mesa_dir = pathlib.Path(mesa_dir_raw)
+    mesa_dir = _resolve_mesa_dir()
 
     manifest = tomllib.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     cases = manifest["cases"]
@@ -168,18 +179,15 @@ def test_k3_106_case_config_digest_matches_direct_inlist(
 
     cmd = [
         "cargo",
-        "test",
+        "run",
         "-p",
         "spyres-runner",
-        "--test",
-        "config_intake_digest_k3",
+        "--example",
+        "config_intake_k3",
         "--profile",
         "ci",
         "-j",
         "4",
-        "--",
-        "--ignored",
-        "--nocapture",
     ]
     proc = subprocess.run(
         cmd,
@@ -193,7 +201,7 @@ def test_k3_106_case_config_digest_matches_direct_inlist(
         if "K3 digest summary:" in line or "K3 live " in line:
             print(line)
     assert proc.returncode == 0, (
-        f"config_intake_digest_k3 failed (rc={proc.returncode}):\n"
+        f"config_intake_k3 example failed (rc={proc.returncode}):\n"
         f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     )
 
