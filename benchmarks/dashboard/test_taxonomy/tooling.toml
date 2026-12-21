@@ -726,3 +726,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Bijective catalog cross-checks for all 1079 fields_star.toml and 169 fields.toml rows plus live PyO3 StarFieldView and BinaryFieldView read-only binding checks (#1832)."
 
+[[tests]]
+path = "tests/migrate/test_python_extras_api.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Draft skeleton, FieldReadable protocol, hooks.toml 133-row HOOK_REGISTRY alignment, pkg.mod:factory load_handler error modes, and negative-control tests for public spyres.extras (#2003)."
+

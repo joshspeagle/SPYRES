@@ -6,7 +6,7 @@
 
 ## Domain API Reference Map
 
-The user-facing Python and PyO3 API is organized into nine domain pages plus an internal testing and benchmark API page:
+The user-facing Python and PyO3 API is organized into ten domain pages plus an internal testing and benchmark API page:
 
 | Reference Page | Python Subpackages | Primary Classes & Functions |
 | :--- | :--- | :--- |
@@ -18,6 +18,7 @@ The user-facing Python and PyO3 API is organized into nine domain pages plus an 
 | **[Nuclear Networks, Rates & Neutrinos](nuclear.md)** | `spyres.chem`, `spyres.ionization`, `spyres.neu`, `spyres.rates`, `spyres.net` | 347 built-in reference nuclides and 10 solar abundance scales; partial ionization and $\mathrm{Fe}^{56}$ in $\mathrm{He}^4$ charge states; Itoh 5-channel thermal neutrinos; 317 MESA catalog reactions, REACLIB rates, and plasma screening; `basic.net`/`approx21.net` RHS, analytical Jacobians, and 1-zone stiff burners |
 | **[Foundational Numerics & Convection](numerics.md)** | `spyres.constants`, `spyres.math`, `spyres.utils`, `spyres.auto_diff`, `spyres.interp_1d`, `spyres.interp_2d`, `spyres.mtx`, `spyres.num`, `spyres.turb` | Physical constants; IEEE-754 elementary intrinsics; dual and hyperdual automatic differentiation; 1D/2D monotonic and bicubic splines; dense, banded, and `bcyclic` block-tridiagonal solvers; root finders and Rosenbrock/RK integrators; `MLT`, `TDC`, semiconvection, and thermohaline mixing |
 | **[I/O, Schemas & Plotting](io-plotting.md)** | `spyres.schema`, `spyres.data`, `spyres.plotting` | `.defaults` and `&namelist` parsers; `.safetensors` memory-mapped loaders and `SHA-256` manifest checks; HR, Kippenhahn, échelle, and binary RLOF plotting |
+| **[Public Python Extras API](extras.md)** | `spyres.extras` | Draft base classes (`StarExtras`, `BinaryExtras`, `AsteroExtras`), read-only `FieldReadable` (`get(name)`), `HOOK_REGISTRY`, and validated `pkg.mod:factory` loader (`load_handler`) |
 | **[Internal Testing & Benchmarks](internal-testing-bench.md)** | `spyres.testing`, `spyres.bench` | Upstream `test_output` reference comparators (`spyres.testing.compare.reference_output`), MESA `26.4.1` history harness (`spyres.testing.compare.history_compare`), step-dump/phase-tap tools, dashboard checks, and kernel benchmark harnesses |
 
 ## Python Subpackage Index
@@ -33,6 +34,7 @@ The user-facing Python and PyO3 API is organized into nine domain pages plus an 
 - **`constants`**: Physical constants ([page](numerics.md)).
 - **`data`**: Safetensors loaders and checksum checks ([page](io-plotting.md)).
 - **`eos`**: Equations of state ([page](eos.md)).
+- **`extras`**: Public Python extras base classes and handler loader (draft, `#2003`) ([page](extras.md)).
 - **`interp_1d`**: 1D monotonic and piecewise-cubic interpolation ([page](numerics.md)).
 - **`interp_2d`**: 2D bicubic and Akima interpolation ([page](numerics.md)).
 - **`ionization`**: Partial ionization and effective ionic charges ([page](nuclear.md)).
