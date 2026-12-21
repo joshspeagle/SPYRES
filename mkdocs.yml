@@ -106,6 +106,7 @@ nav:
       - Asteroseismology: concepts/asteroseismology.md
   - Guides:
       - Overview: guides/index.md
+      - Migrating from MESA: guides/migrating-from-mesa.md
       - Inlists, Models & Data Caches: guides/inlists-and-models.md
       - Custom Physics Hooks: guides/custom-physics-hooks.md
       - Diagnostic Plotting: guides/plotting.md

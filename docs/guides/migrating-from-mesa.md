@@ -1,0 +1,389 @@
+# Migrating from MESA
+
+This guide walks through converting an existing MESA `26.4.1` work directory into a validated `spyres-config/1` TOML configuration, a companion provenance sidecar, a 5-status conversion report, and (when custom Fortran hooks exist) Rust or Python extras stubs.
+
+!!! note "Current CLI status"
+    The inspection, conversion, policy, and stub-generation commands shown below (`spyres map lookup`, `spyres map resolve`, `spyres map analyze-extras`, `spyres convert`, and `spyres extras skeleton`) are available today. Unified config-driven execution via **`spyres run` (`#1828`) is planned and not yet merged**; today, converted configurations feed the provenance/policy checks and Rust runner crates described in [Rust Extras Loading](../design/rust-extras-loading.md) and [Custom Physics Hooks](custom-physics-hooks.md).
+
+## End-to-End Migration Workflow
+
+1. **Look up controls, hooks, columns, or routines** with `spyres map lookup <query>`.
+2. **Resolve the inlist tree and inspect conflicts** with `spyres map resolve <work_dir>`.
+3. **Convert to `spyres-config/1` TOML and a 5-status report** with `spyres convert resolve <work_dir> --out <dir> --report-json report.json --report-md report.md`.
+4. **Port custom Fortran extras** (no Fortran extras bridge is supported): `spyres convert` fails closed (exit `1`) whenever `src/run_star_extras.f90` or `src/run_binary_extras.f90` differs from the stock MESA template, printing the source path, detected hooks, and stub-generation commands on `stderr`.
+5. **Apply settings-contract acknowledgements** in `[policy]` and inspect the resulting `spyres-run-record/1` JSON output.
+
+```console
+# Search the migration map for a control or hook
+spyres map lookup overshoot_f
+spyres map lookup use_other_wind
+
+# Resolve a MESA work directory and print provenance + conflict diagnostics
+spyres map resolve path/to/work_dir --mesa-dir "$MESA_DIR"
+
+# Convert a work directory (fails closed with exit 1 on custom Fortran extras)
+spyres convert resolve path/to/work_dir --mesa-dir "$MESA_DIR" \
+  --out build/config --report-json build/report.json --report-md build/report.md
+
+# Emit Rust (recommended) and Python extras stubs alongside a refusal
+spyres convert resolve path/to/work_dir --mesa-dir "$MESA_DIR" \
+  --out build/config --emit-stubs build/extras
+
+# Opt in to writing spyres.toml marked unported_fortran_stub (still warns on stderr)
+spyres convert resolve path/to/work_dir --mesa-dir "$MESA_DIR" \
+  --out build/config --allow-unported-extras
+```
+
+`spyres convert` accepts `--keep-pgstar` to retain `&pgstar`, `&pgbinary`, and `&astero_pgstar_controls` tables instead of omitting them as headless plotting entries, and `--skip-optional` to honor `MESA_SKIP_OPTIONAL` branches in `rn` (optional stages are included by default with `fallback_model` metadata). The `--strict-extras` flag is retained as a no-op alias of the default refusal and overrides `--allow-unported-extras`.
+
+## Walkthrough 1: Converting MESA `26.4.1` Test-Suite Cases
+
+Every conversion reads MESA's shared module-state DFS include order (`star/private/ctrls_io.f90:697-708`, `star/private/star_job_ctrls_io.f90:597-607`, `star/private/pgstar_ctrls_io.f90:3123-3133`, `eos/private/eos_ctrls_io.f90:344-354`, `kap/private/kap_ctrls_io.f90:207-217`), folds namelist keys to canonical lowercase, preserves quoted Fortran subscripts (`"overshoot_f(1)"`, `"freq_target(0,1)"` for 0-based astero arrays in `astero/defaults/astero_search.defaults:276-278`), keeps binary components inline under `[binary.star1.*]` / `[binary.star2.*]` (`binary/defaults/binary_job.defaults:55-56`), and writes a companion `<config>.provenance.toml` linked by `config_sha256`.
+
+### 1.1 Look Up a Control and a Hook
+
+Use `spyres.migrate.store` and `spyres.migrate.lookup` (backing `spyres map lookup`) to inspect how upstream controls and hooks map to SPYRES identifiers, statuses, and tracking issues.
+
+```python
+import contextlib
+import io
+import json
+import pathlib
+import tempfile
+import tomllib
+
+from spyres import cli
+from spyres.data import fetch
+from spyres.migrate import convert, extras_skeleton, lookup, policy, resolver, store
+
+repo_root = pathlib.Path.cwd()
+mesa_dir = fetch.resolve_mesa_test_inputs_dir()
+
+mmap = store.load_migration_map(repo_root / "benchmarks" / "migration_map")
+for query in ("overshoot_f", "use_other_wind"):
+    hits = lookup.lookup_entries(mmap.entries, query, exact=True)
+    assert hits, f"Expected migration-map entry for {query}"
+    entry = hits[0]
+    print(
+        f"{entry.kind} {entry.namelist}.{entry.mesa_name}: "
+        f"status={entry.status}, rust={entry.rust_target}"
+    )
+```
+
+### 1.2 Convert a Stock-Extras Case (`star/test_suite/high_z`)
+
+When `src/run_star_extras.f90` matches the stock MESA template with no custom routines, `other_*` hook bindings, or lifecycle overrides, `spyres convert` exits `0` silently on `stderr`, sets `[extras] language = "none"`, and emits a 5-status report (`exact`, `mapped_with_note`, `na_headless`, `unsupported`, `conflict`) with zero unclassified items.
+
+```python
+high_z_dir = mesa_dir / "star" / "test_suite" / "high_z"
+
+with tempfile.TemporaryDirectory() as tmpdir:
+    out_dir = pathlib.Path(tmpdir) / "high_z_cfg"
+    rep_json = pathlib.Path(tmpdir) / "high_z_report.json"
+    rep_md = pathlib.Path(tmpdir) / "high_z_report.md"
+
+    stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+    with (
+        contextlib.redirect_stdout(stdout_buf),
+        contextlib.redirect_stderr(stderr_buf),
+    ):
+        rc = cli.main(
+            [
+                "convert",
+                "resolve",
+                str(high_z_dir),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--out",
+                str(out_dir),
+                "--report-json",
+                str(rep_json),
+                "--report-md",
+                str(rep_md),
+            ]
+        )
+
+    assert rc == 0
+    assert stderr_buf.getvalue() == ""
+    cfg = tomllib.loads((out_dir / "spyres.toml").read_text(encoding="utf-8"))
+    prov = tomllib.loads(
+        (out_dir / "spyres.provenance.toml").read_text(encoding="utf-8")
+    )
+    report = json.loads(rep_json.read_text(encoding="utf-8"))
+    md_text = rep_md.read_text(encoding="utf-8")
+
+    assert cfg["extras"] == {"language": "none"}
+    assert prov["schema"] == convert.PROVENANCE_SCHEMA_TAG
+    assert report["report_schema"] == convert.REPORT_SCHEMA_TAG
+    assert report["unclassified_count"] == 0
+    assert sum(report["report_status_counts"].values()) == len(report["items"])
+    assert "## Status Summary" in md_text
+    print("high_z statuses:", report["report_status_counts"])
+```
+
+### 1.3 Contrast a Custom-Extras Case (`star/test_suite/1M_pre_ms_to_wd`)
+
+Cases with custom Fortran routines, `other_*` hook pointers, or lifecycle overrides fail closed by default: `spyres convert` exits `1`, writes no config or provenance sidecar files, and prints actionable guidance on `stderr` naming the Fortran source path, its SHA-256 digest, detected hooks, and the `spyres extras skeleton --lang rust` (recommended) and `--lang python` commands. Passing `--allow-unported-extras` opts in to writing `spyres.toml` marked `status = "unported_fortran_stub"` while still printing the same guidance as a warning on `stderr`.
+
+```python
+ms_wd_dir = mesa_dir / "star" / "test_suite" / "1M_pre_ms_to_wd"
+
+with tempfile.TemporaryDirectory() as tmpdir:
+    def_out = pathlib.Path(tmpdir) / "default_out"
+    err_def = io.StringIO()
+    with (
+        contextlib.redirect_stdout(io.StringIO()),
+        contextlib.redirect_stderr(err_def),
+    ):
+        rc_def = cli.main(
+            [
+                "convert",
+                "resolve",
+                str(ms_wd_dir),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--out",
+                str(def_out),
+            ]
+        )
+
+    assert rc_def == 1
+    assert not (def_out / "spyres.toml").exists()
+    assert not (def_out / "spyres.provenance.toml").exists()
+    msg_def = err_def.getvalue()
+    assert "src/run_star_extras.f90" in msg_def
+    assert "spyres extras skeleton 1M_pre_ms_to_wd --lang rust" in msg_def
+    assert "spyres extras skeleton 1M_pre_ms_to_wd --lang python" in msg_def
+
+    allow_out = pathlib.Path(tmpdir) / "allow_out"
+    err_allow = io.StringIO()
+    with (
+        contextlib.redirect_stdout(io.StringIO()),
+        contextlib.redirect_stderr(err_allow),
+    ):
+        rc_allow = cli.main(
+            [
+                "convert",
+                "resolve",
+                str(ms_wd_dir),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--out",
+                str(allow_out),
+                "--allow-unported-extras",
+            ]
+        )
+
+    assert rc_allow == 0
+    assert err_allow.getvalue().startswith("warning: ")
+    allow_cfg = tomllib.loads(
+        (allow_out / "spyres.toml").read_text(encoding="utf-8")
+    )
+    assert allow_cfg["extras"]["status"] == "unported_fortran_stub"
+    assert allow_cfg["stages"][2]["optional"] is True
+    assert (
+        allow_cfg["stages"][2]["fallback_model"]
+        == "standard_start_he_core_flash.mod"
+    )
+    print("1M_pre_ms_to_wd detected hooks:", allow_cfg["extras"]["detected_hooks"])
+```
+
+### 1.4 Apply Conflict Policy and Inspect `spyres-run-record/1`
+
+The settings contract separates `error`, `warn`, and `note` severities and records acknowledged warnings alongside emitted warnings rather than deleting them (see [Settings & Conflict Contract](../design/settings-contract.md)). Use exact `<rule>` or `<rule>:<subject>` identifiers in `--acknowledge` or `[policy]`; bare wildcards such as `"*"` or `"CFG-*"` fail closed.
+
+```python
+res_high_z = resolver.resolve_case(
+    high_z_dir,
+    mesa_dir=mesa_dir,
+    skip_optional=False,
+    run_conflict_rules=True,
+)
+sample_acks = sorted(
+    {
+        w.warning_id
+        for w in res_high_z.warnings
+        if w.severity == "warn"
+        and w.rule.startswith(
+            ("CFG-OVR-", "CFG-INERT-", "CFG-INCON-", "CFG-STAGE-", "CFG-RTW-")
+        )
+    }
+)[:1]
+_cfg, evaluation = policy.resolve_effective_policy(
+    res_high_z,
+    workspace_dir=high_z_dir,
+    cli_strict_config=False,
+    cli_acknowledge=sample_acks,
+)
+run_record = policy.build_run_record(res_high_z, evaluation)
+assert run_record["schema"] == policy.RUN_RECORD_SCHEMA
+assert run_record["policy"]["acknowledged_ids"] == sample_acks
+assert len(run_record["warnings_acknowledged"]) >= len(sample_acks)
+print(
+    f"run_record schema={run_record['schema']}, "
+    f"triggered={len(run_record['triggered_warnings'])}, "
+    f"acknowledged={len(run_record['warnings_acknowledged'])}"
+)
+```
+
+## Walkthrough 2: Migrating a User Work Directory
+
+A typical research work directory combines an `inlist` / `inlist_project` chain (often with a repeated control override or an `initial_z` versus `Zbase` mismatch across `star/private/init.f90:892,1152-1155` and `star/private/micro.f90:710`) and a custom `src/run_star_extras.f90` implementing hooks that read or mutate `s%` fields.
+
+### 2.1 Convert, Refuse by Default, and Emit Rust + Python Stubs
+
+Passing `--emit-stubs <dir>` generates both `extras_skeleton.rs` and `extras_skeleton.py` while keeping the default exit `1` refusal intact so no unported configuration is written accidentally.
+
+```python
+with tempfile.TemporaryDirectory() as tmpdir:
+    work_dir = pathlib.Path(tmpdir) / "user_wind_run"
+    work_dir.mkdir()
+    (work_dir / "inlist").write_text(
+        "&star_job\n"
+        "  create_pre_main_sequence_model = .true.\n"
+        "/\n"
+        "&kap\n"
+        "  Zbase = 0.014d0\n"
+        "/\n"
+        "&controls\n"
+        "  read_extra_controls_inlist(1) = .true.\n"
+        "  extra_controls_inlist_name(1) = 'inlist_project'\n"
+        "  initial_mass = 1.5d0\n"
+        "  initial_z = 0.02d0\n"
+        "  mesh_delta_coeff = 0.8d0\n"
+        "/\n"
+    )
+    (work_dir / "inlist_project").write_text(
+        "&controls\n"
+        "  mesh_delta_coeff = 0.5d0\n"
+        "/\n"
+    )
+    (work_dir / "src").mkdir()
+    (work_dir / "src" / "run_star_extras.f90").write_text(
+        "module run_star_extras\n"
+        "  contains\n"
+        "  subroutine extras_controls(id, ierr)\n"
+        "    integer, intent(in) :: id\n"
+        "    integer, intent(out) :: ierr\n"
+        "    ierr = 0\n"
+        "    s% other_wind => custom_wind\n"
+        "  end subroutine extras_controls\n"
+        "  subroutine custom_wind(id, L, M, R, T, X, Y, Z, w, ierr)\n"
+        "    integer, intent(in) :: id\n"
+        "    integer, intent(out) :: ierr\n"
+        "    real :: L, M, R, T, X, Y, Z, w\n"
+        "    if (s% star_age > 1.0d6) then\n"
+        "      s% x_ctrl(1) = 1.0d0\n"
+        "      w = 1.0d-10\n"
+        "    else\n"
+        "      w = 0.0d0\n"
+        "    end if\n"
+        "    ierr = 0\n"
+        "  end subroutine custom_wind\n"
+        "end module run_star_extras\n"
+    )
+
+    out_dir = pathlib.Path(tmpdir) / "converted"
+    stub_dir = pathlib.Path(tmpdir) / "stubs"
+    err_buf = io.StringIO()
+    with (
+        contextlib.redirect_stdout(io.StringIO()),
+        contextlib.redirect_stderr(err_buf),
+    ):
+        rc_refuse = cli.main(
+            [
+                "convert",
+                "resolve",
+                str(work_dir),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--out",
+                str(out_dir),
+                "--emit-stubs",
+                str(stub_dir),
+            ]
+        )
+
+    assert rc_refuse == 1
+    assert not (out_dir / "spyres.toml").exists()
+    assert "other_wind" in err_buf.getvalue()
+    rs_stub = (stub_dir / "extras_skeleton.rs").read_text(encoding="utf-8")
+    py_stub = (stub_dir / "extras_skeleton.py").read_text(encoding="utf-8")
+    assert "impl StarExtras for" in rs_stub
+    assert "other_wind" in rs_stub
+    assert "class " in py_stub and "other_wind" in py_stub
+
+    # Also callable directly from Python for CI/notebook automation.
+    skel = extras_skeleton.generate_extras_skeleton(
+        work_dir, lang="both", out_dir=stub_dir, mesa_dir=mesa_dir
+    )
+    assert skel.rust_path is not None and skel.python_path is not None
+
+    # Opt in to emitting spyres.toml while porting, then inspect conflicts.
+    err_allow = io.StringIO()
+    with (
+        contextlib.redirect_stdout(io.StringIO()),
+        contextlib.redirect_stderr(err_allow),
+    ):
+        rc_opt_in = cli.main(
+            [
+                "convert",
+                "resolve",
+                str(work_dir),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--out",
+                str(out_dir),
+                "--allow-unported-extras",
+            ]
+        )
+
+    assert rc_opt_in == 0
+    assert err_allow.getvalue().startswith("warning: ")
+    user_res = resolver.resolve_case(
+        work_dir, mesa_dir=mesa_dir, run_conflict_rules=True
+    )
+    warn_rules = {w.rule for w in user_res.warnings}
+    assert "CFG-OVR-002" in warn_rules
+    assert "CFG-INCON-001" in warn_rules
+
+    # Strict policy fails before acknowledgement, passes after exact acks.
+    _pcfg, strict_fail = policy.resolve_effective_policy(
+        user_res, workspace_dir=work_dir, cli_strict_config=True
+    )
+    assert strict_fail.exit_code == 1
+    exact_acks = sorted(
+        {w.warning_id for w in user_res.warnings if w.severity == "warn"}
+    )
+    _pcfg, strict_ok = policy.resolve_effective_policy(
+        user_res,
+        workspace_dir=work_dir,
+        cli_strict_config=True,
+        cli_acknowledge=exact_acks,
+    )
+    assert strict_ok.exit_code == 0
+    user_record = policy.build_run_record(user_res, strict_ok)
+    assert user_record["schema"] == policy.RUN_RECORD_SCHEMA
+    print(
+        "user_wind_run rules:",
+        sorted(warn_rules),
+        "strict_ok exit:",
+        strict_ok.exit_code,
+    )
+```
+
+### 2.2 Porting the Generated Rust and Python Stubs
+
+The generated `extras_skeleton.rs` targets the static-dispatch user Cargo crate model described in [Rust Extras Loading](../design/rust-extras-loading.md):
+
+- **Separate user Cargo crate (recommended):** Put your ported struct implementing `spyres_star::StarExtras` (or `spyres_binary::BinaryExtras`, `spyres_astero::AsteroCaseHooks`) in a standalone Cargo binary crate depending on `spyres-star` (and `spyres-runner` for multi-stage directories) by git tag.
+- **Safety and static dispatch:** Keep `#![forbid(unsafe_code)]` (`[lints.rust] unsafe_code = "forbid"`) and link your `StarExtras` implementation statically in `src/main.rs` rather than building a dynamic plugin.
+- **Python stub (`extras_skeleton.py`):** Mirrors the same hook names and field access summaries for rapid prototyping and notebook inspection while raising `NotImplementedError` on every unported method until implemented.
+- **Clearing the refusal gate:** Once the stub is implemented and wired, remove `extras.status` or set `extras.status = "active"` in `spyres.toml` before passing the config to a runner.
+
+## Next Steps
+
+- [Config Schema v1](../design/config-schema-v1.md): canonical TOML tables, subscript rules, `[multi_stars.*]`, `[extras]`, and `spyres-provenance/1` sidecar specification.
+- [Settings & Conflict Contract](../design/settings-contract.md): full catalogue of `CFG-OVR-*`, `CFG-INERT-*`, `CFG-INCON-*`, `CFG-STAGE-*`, and `CFG-RTW-*` rules and `spyres-run-record/1` fields.
+- [Rust Extras Loading](../design/rust-extras-loading.md): user Cargo crate layout, crate-root trait exports, and pending trait freeze (`#1833`) and `spyres run` (`#1828`) milestones.
+- [Custom Physics Hooks](custom-physics-hooks.md): live Python and Rust hook recipes while `spyres run` is in development.
