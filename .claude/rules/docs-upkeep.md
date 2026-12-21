@@ -5,6 +5,7 @@ paths:
   - "src/spyres/_rust.pyi"
   - "docs/**/*.md"
   - "mkdocs.yml"
+  - "benchmarks/migration_map/**/*.toml"
 ---
 
 # Mandatory Documentation Upkeep Rule (`docs-upkeep`)
@@ -43,6 +44,7 @@ Before opening or merging any pull request that touches code or documentation:
 1. **Synchronize Concept, Guide & API Pages**:
    - Any pull request adding, renaming, or modifying a public class, function, method, control parameter, return tuple, array shape, CGS/solar unit, or physical formula in `crates/spyres-*` or `src/spyres/*` must update the mapped `docs/concepts/*.md`, `docs/how-it-works/*.md`, `docs/guides/*.md`, `docs/reference/api/*.md`, `docs/reference/glossary.md`, `docs/reference/notation.md`, and `docs/reference/rust-crates.md` pages in the **same pull request**.
    - Never hand-edit script-generated benchmark pages (`docs/benchmarks/{pgstar-coverage,known-gaps}.md`); update the generator scripts under `scripts/docs/`, `scripts/audit/`, or `spyres dashboard` / `spyres harness` and regenerate with `--check`. The progress dashboard, module scorecard, port coverage map, per-case status history, routine port table, oracle provenance report, Python & JAX inventory, and the home-page status summary are not committed: `scripts/docs/mkdocs_hooks.py` renders them during every site build (`#1179`, `#1279`).
+   - Any pull request modifying controls, columns, hooks, fields, routines, or `benchmarks/migration_map/` must update the affected `benchmarks/migration_map/*.toml` fragments, pass `spyres map check` and `spyres map regenerate --check --mesa-dir <MESA_DIR>`, and include a `Map-Impact:` trailer in the PR description (`#1838`).
 2. **Register New Python Submodules in `docs/reference/api/*.md`**:
    - Because `src/spyres/<pkg>/__init__.py` uses Google-style attribute re-exports (`Symbol = submod.Symbol`), `mkdocstrings` (`griffe`) renders classes and functions from explicit submodule directives (`::: spyres.<pkg>.<submod>`). Any pull request adding a new public submodule `src/spyres/<pkg>/<submod>.py` must add `::: spyres.<pkg>.<submod>` to its mapped `docs/reference/api/*.md` page.
 3. **Record Numerical Tolerances, Known Gaps & Upstream Discrepancies Accurately**:
