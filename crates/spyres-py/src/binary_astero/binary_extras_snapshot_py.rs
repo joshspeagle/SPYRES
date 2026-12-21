@@ -9,6 +9,7 @@ use spyres_binary::{
     separation_from_period, BinaryCompanion, BinaryExtrasAction, BinarySystem,
 };
 use spyres_const::{M_SUN, RSUN};
+use spyres_schema::provenance::ProvenanceValue;
 use spyres_star::{
     center_avg_x_by_name, compute_core_masses, safe_log10, StarModel,
 };
@@ -172,6 +173,7 @@ pub(super) fn build_binary_snapshot<'py>(
 pub(super) fn apply_binary_updates(
     bin: &mut BinarySystem,
     updates: &Bound<'_, PyDict>,
+    actor: &str,
 ) -> PyResult<()> {
     if let Some(val) = updates.get_item("ignore_rlof_flag")? {
         bin.set_ignore_rlof_flag(val.extract::<bool>()?);
@@ -199,16 +201,32 @@ pub(super) fn apply_binary_updates(
             .map_err(to_py_err)?;
     }
     if let Some(val) = updates.get_item("max_implicit_abs_mdot")? {
-        bin.controls.max_implicit_abs_mdot = val.extract::<f64>()?;
+        bin.apply_extras_control_write(
+            "binary_controls",
+            "max_implicit_abs_mdot",
+            &ProvenanceValue::float(val.extract::<f64>()?),
+            actor,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     }
     if let Some(val) = updates.get_item("terminate_if_l2_overflow")? {
-        bin.controls.terminate_if_l2_overflow = val.extract::<bool>()?;
+        bin.apply_extras_control_write(
+            "binary_controls",
+            "terminate_if_l2_overflow",
+            &ProvenanceValue::Bool(val.extract::<bool>()?),
+            actor,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     }
     if let Some(val) = updates.get_item("delta_mdot_hard_limit")? {
         let lim = val.extract::<f64>()?;
-        bin.donor.controls.mix_wind.delta_mdot_hard_limit = lim;
+        bin.donor.apply_extras_controls_diff(actor, |c| {
+            c.mix_wind.delta_mdot_hard_limit = lim;
+        });
         if let BinaryCompanion::Star(s2) = &mut bin.companion {
-            s2.controls.mix_wind.delta_mdot_hard_limit = lim;
+            s2.apply_extras_controls_diff(actor, |c| {
+                c.mix_wind.delta_mdot_hard_limit = lim;
+            });
         }
     }
     Ok(())
@@ -236,7 +254,8 @@ pub(super) fn parse_binary_action(
         }
         let second = tup.get_item(1)?;
         if let Ok(updates) = second.cast::<PyDict>() {
-            apply_binary_updates(bin, updates)?;
+            let actor = format!("extras:{default_terminate_code}");
+            apply_binary_updates(bin, updates, &actor)?;
             tup.get_item(0)?.extract::<String>()?
         } else {
             let first: String = tup.get_item(0)?.extract()?;
@@ -256,7 +275,8 @@ pub(super) fn parse_binary_action(
     } else if let Ok(d) = res.cast::<PyDict>() {
         if let Some(updates) = d.get_item("updates")? {
             if let Ok(udict) = updates.cast::<PyDict>() {
-                apply_binary_updates(bin, udict)?;
+                let actor = format!("extras:{default_terminate_code}");
+                apply_binary_updates(bin, udict, &actor)?;
             } else if !updates.is_none() {
                 return Err(PyValueError::new_err(format!(
                     "hook returned 'updates' of type {}; expected a dict",

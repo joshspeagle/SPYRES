@@ -177,7 +177,8 @@ pub fn apply_gyre_modes_to_model(
     run_dir: &Path,
 ) -> Result<(), StarError> {
     let collected = collect_gyre_modes(mode_list, run_dir)?;
-    let (periods, npts, v_modes) = (collected.periods, collected.npts, collected.v_modes);
+    let (periods, npts, v_modes) =
+        (collected.periods, collected.npts, collected.v_modes);
 
     let x_ctrl = &model.controls.x_ctrl;
     if x_ctrl.len() < 6 {
@@ -274,7 +275,8 @@ fn collect_gyre_modes(
 ) -> Result<CollectedGyreModes, StarError> {
     let mut periods = [0.0_f64; MAX_MODES];
     let mut npts = [0_usize; MAX_MODES];
-    let mut v_modes: [Vec<f64>; MAX_MODES] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut v_modes: [Vec<f64>; MAX_MODES] =
+        [Vec::new(), Vec::new(), Vec::new()];
     let mut num_written = 0_usize;
 
     for md in mode_list {

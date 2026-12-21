@@ -184,7 +184,9 @@ fn extra_opacity_factor_is_opacity_factor_unless_other_opacity_factor_hook_runs(
     set_extra_opacity_factor(&mut model).expect("default fill");
     assert_eq!(model.aux.extra_opacity_factor, vec![1.25; 3]);
 
-    model.controls.use_other_opacity_factor = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_opacity_factor = true;
+    }).unwrap();
     set_extra_opacity_factor(&mut model).expect("hook");
     assert_eq!(model.aux.extra_opacity_factor, vec![2.0, 3.0, 4.0]);
 

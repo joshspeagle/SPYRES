@@ -1,22 +1,19 @@
-# Standalone Rust Extras Examples (`examples/extras/`)
+# Standalone Rust Extras Workspace (`examples/extras/`)
 
-Standalone Cargo workspace holding worked-example Safe Rust translations of
-upstream MESA `run_star_extras.f90` handlers, kept outside the root
-`Cargo.toml` members list so `crates/spyres-*` never contain test-case names
-or depend on example code (`docs/design/rust-extras-loading.md`, `#1834`).
+This standalone Cargo workspace demonstrates the `v0.2.0` user extras build and
+loading model described in `docs/design/rust-extras-loading.md`. It lives
+outside the root `Cargo.toml` workspace members list so example handlers never
+enter `crates/spyres-*`.
 
-## Layout
+## Contents
 
-- `Cargo.toml`: standalone `[workspace]` with `publish = false`,
-  `[workspace.lints.rust] unsafe_code = "forbid"`, `[profile.ci]` matching the
-  root workspace, and path dependencies on only the crates used here
-  (`spyres-const`, `spyres-gyre`, `spyres-interp1d`, `spyres-math`,
-  `spyres-star`). `spyres-binary`, `spyres-astero`, and `spyres-runner` will be
-  added when binary, astero, and staged harness execution land (`#1834`,
-  `#1835`).
-- `src/lib.rs`: exports `LINKED_STAR_HANDLERS` and
-  `dispatch_star_handler(handler)` (fail-closed static dispatch).
-- `src/main.rs`: minimal static-dispatch binary (`--list` or `<handler>`).
+- `src/lib.rs`: Static dispatch functions for `StarExtras`, `BinaryExtras`,
+  and `AsteroExtras` (`AsteroCaseHooks`), failing closed on unknown handlers,
+  `language = "python"`, or `status = "unported_fortran_stub"`.
+- `src/t_tau_gradr.rs`: Safe Rust port of
+  `star/test_suite/T_tau_gradr/src/run_star_extras.f90` using
+  `StarModel::apply_extras_controls_diff` to record `CFG-RTW-002` `ExtrasHook`
+  updates.
 - `src/rsp_format.rs`: GNU Fortran edit descriptors (`fortran_d`, `fortran_e`,
   `fmt_d`, `fmt_list_real`) and `list_directed_real`.
 - `src/rsp_period_limit.rs`: `RspPeriodLimitExtras` (LINA summary file,
@@ -30,34 +27,43 @@ or depend on example code (`docs/design/rust-extras-loading.md`, `#1834`).
   error).
 - `src/twin_studies.rs`: `TwinStudiesExtras` wrapping `RspPeriodLimitExtras`
   with all three optional outputs disabled.
-- `src/star.rs`: per-case constructors for all ten handlers.
-- `tests/extras_tests.rs`: dispatch, formatting, hook, and failure-path tests.
+- `src/star.rs`: per-case constructors for the ten RSP and multi-star handlers
+  ported from `tests/case_extras/rsp_extras.py`.
+- `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
+  handlers and running dispatched star cases.
+- `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
+  `LOGS/history.data` byte-for-byte against stored MESA `26.4.1` output on every
+  line outside the five toolchain-provenance strings on header line 3
+  (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`).
+- `tests/extras_tests.rs`: Dispatch, formatting, hook, and failure-path tests
+  for `LINKED_STAR_HANDLERS` and the ten RSP and multi-star handlers.
 
-## Covered Cases (10 from `tests/case_extras/rsp_extras.py`)
+## Linked `StarExtras` Handlers (11)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
-| `star/rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
-| `star/rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
-| `star/rsp_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |
-| `star/rsp_Delta_Scuti` | `RspPeriodLimitExtras` | yes | yes | yes | none |
-| `star/rsp_RR_Lyrae` | `RspPeriodLimitExtras` | no | yes | no | none |
-| `star/rsp_Type_II_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |
-| `star/rsp_save_and_load_file` | `RspPeriodLimitExtras` | no | yes | no | none |
-| `star/rsp_gyre` | `RspGyreExtras` | no | no | no | `other_rsp_linear_analysis` |
-| `star/rsp_check_2nd_crossing` | `RspCheck2ndCrossingExtras` | no | no | no | `other_rsp_build_model` |
-| `star/twin_studies` | `TwinStudiesExtras` | no | no | no | `extras_finish_step` (`multi_stars_extras.inc` runs in `spyres_star::run_multi_stars_stage`) |
+| `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
+| `examples_extras::star::rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
+| `examples_extras::star::rsp_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |
+| `examples_extras::star::rsp_Delta_Scuti` | `RspPeriodLimitExtras` | yes | yes | yes | none |
+| `examples_extras::star::rsp_RR_Lyrae` | `RspPeriodLimitExtras` | no | yes | no | none |
+| `examples_extras::star::rsp_Type_II_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |
+| `examples_extras::star::rsp_save_and_load_file` | `RspPeriodLimitExtras` | no | yes | no | none |
+| `examples_extras::star::rsp_gyre` | `RspGyreExtras` | no | no | no | `other_rsp_linear_analysis` |
+| `examples_extras::star::rsp_check_2nd_crossing` | `RspCheck2ndCrossingExtras` | no | no | no | `other_rsp_build_model` |
+| `examples_extras::star::twin_studies` | `TwinStudiesExtras` | no | no | no | `extras_finish_step` (`multi_stars_extras.inc` runs in `spyres_star::run_multi_stars_stage`) |
 
-## Trait and Runner Gaps Noted for `#1833`
+## RSP Notes and Open Gaps (`#1834`)
 
 1. `StarExtras::other_rsp_linear_analysis` does not pass `case_dir` or
    `mesa_dir`. `RspGyreExtras` relies on `set_staged_case_dir` (invoked by
    `spyres_runner::star`, not by `spyres_star::run_do_one_stage`) and
    `MESA_DIR` (or `RspGyreExtras::with_mesa_dir`), failing loudly if
    `set_staged_case_dir` was never called.
-2. `StarExtras::other_rsp_build_model` receives `bundle.case_dir`, and relies
-   on `set_output_dir` for `work_dir` (again invoked by `spyres_runner::star`,
-   not by `spyres_star::run_do_one_stage`).
+2. `StarExtras::other_rsp_build_model` receives `bundle.case_dir` and relies on
+   `set_output_dir` for `work_dir` (invoked by `spyres_runner::star`, not by
+   `spyres_star::run_do_one_stage`).
 3. `RspBuildOutcome` has no dedicated variant for `rsp_check_2nd_crossing`
    when no blue edge is found (`ierr = 0` with no model built); returning
    `Ok(None)` currently causes `rsp/driver.rs` to report that
@@ -70,18 +76,17 @@ or depend on example code (`docs/design/rust-extras-loading.md`, `#1834`).
    every star in `multi_stars_job`. `twin_studies` holds no per-star mutable
    state today, though future multi-star cases with mutable state will need a
    per-star factory.
-6. `spyres-examples-extras` currently resolves and validates handler names
-   only; `spyres-config/1` parsing and stage execution live in `#1828` and
-   `#1835`.
-7. `RspPeriodLimitExtras::extras_start_step` requires `set_staged_case_dir`
+6. `RspPeriodLimitExtras::extras_start_step` requires `set_staged_case_dir`
    before writing `x_character_ctrl(10)` and fails with
    `ExtrasDirective::Error` rather than silently skipping the write.
 
-## Checks
+## Commands
 
 ```bash
-cargo clippy --manifest-path examples/extras/Cargo.toml --all-targets -- -D warnings
+cargo fmt --manifest-path examples/extras/Cargo.toml --all -- --check
+cargo clippy --manifest-path examples/extras/Cargo.toml --all-targets --profile ci -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path examples/extras/Cargo.toml --no-deps
-cargo test --manifest-path examples/extras/Cargo.toml --profile ci -j 4
-python scripts/audit/check_no_crate_case_names.py --check
+cargo test --manifest-path examples/extras/Cargo.toml --profile ci
 ```
+
+See `docs/reference/rust-extras-api.md` for the frozen crate-root API surface.

@@ -622,7 +622,11 @@ fn star_evolve_step_part1_inner(
         crate::mix::mix_info::set_cz_bdy_mass(model);
     }
     if let Err(e) = finish_part1_mdot_and_energy(model, extras) {
-        model.controls.mix_wind.accreted_material_j = saved.accreted_material_j;
+        model.with_internal_controls_diff(
+            "evolve:accreted_material_j:restore",
+            "star/private/evolve.f90:412-415",
+            |c| c.mix_wind.accreted_material_j = saved.accreted_material_j,
+        );
         model.model_number = model.model_number_old;
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
@@ -1369,7 +1373,11 @@ fn eval_get_history_info(
             // `do_name` (`star/private/history.f90:591-592`).
             model.history_names.define_on_next_row = true;
         }
-        model.controls.output.need_to_set_history_names_etc = false;
+        model.with_internal_controls_diff(
+            "evolve:need_to_set_history_names_etc:l591",
+            "star/private/history.f90:591-592",
+            |c| c.output.need_to_set_history_names_etc = false,
+        );
     }
     let first = model.doing_first_model_of_run;
     crate::io::terminal::get_history_info_terminal(
@@ -1725,8 +1733,14 @@ pub(crate) fn star_evolve_step_outcome_checked(
         let mut part1_err = None;
         if let Err(e) = part1 {
             if !part1_retry {
-                model.controls.mix_wind.accreted_material_j =
-                    saved.accreted_material_j;
+                model.with_internal_controls_diff(
+                    "evolve:accreted_material_j:restore",
+                    "star/private/evolve.f90",
+                    |c| {
+                        c.mix_wind.accreted_material_j =
+                            saved.accreted_material_j;
+                    },
+                );
                 model.model_number = model.model_number_old;
                 return Err(e);
             }
@@ -2580,8 +2594,12 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // try left it (for example the `max_timestep_hi_T_limit` switch,
         // `:705-711`); `set_current_to_old` does not restore it.
         if model.controls.max_years_for_timestep > 0.0 {
-            model.controls.ts_stop.max_timestep =
-                SECYER * model.controls.max_years_for_timestep;
+            let max_ts = SECYER * model.controls.max_years_for_timestep;
+            model.with_internal_controls_diff(
+                "evolve:max_timestep:l2250",
+                "star/private/evolve.f90:2250-2255",
+                |c| c.ts_stop.max_timestep = max_ts,
+            );
         }
         if model.controls.ts_stop.max_timestep > 0.0
             && next_dt > model.controls.ts_stop.max_timestep
@@ -2836,10 +2854,15 @@ fn apply_max_timestep_hi_t_limit(model: &mut StarModel) {
         && super::timestep::maxval_mesa(&model.t[..model.nz])
             >= model.controls.ts_stop.max_timestep_hi_t_limit
     {
-        model.controls.max_years_for_timestep =
-            model.controls.ts_stop.hi_t_max_years_for_timestep;
-        model.controls.ts_stop.max_timestep =
-            SECYER * model.controls.max_years_for_timestep;
+        let hi_t_max = model.controls.ts_stop.hi_t_max_years_for_timestep;
+        model.with_internal_controls_diff(
+            "evolve:max_timestep_hi_T_limit:l705",
+            "star/private/evolve.f90:705-711",
+            |c| {
+                c.max_years_for_timestep = hi_t_max;
+                c.ts_stop.max_timestep = SECYER * hi_t_max;
+            },
+        );
     }
 }
 
@@ -3087,9 +3110,12 @@ fn set_current_to_old_rsp(model: &mut StarModel) {
 /// model's: `using_velocity_time_centering`, then `MLT_option`
 /// (`star/private/evolve.f90:386-396`).
 fn set_step_switches_for_new_step(model: &mut StarModel) {
-    model
-        .controls
-        .set_velocity_time_centering_for_new_step(model.model_number);
+    let mn = model.model_number;
+    model.with_internal_controls_diff(
+        "evolve:velocity_time_centering:l386",
+        "star/private/evolve.f90:386-396",
+        |c| c.set_velocity_time_centering_for_new_step(mn),
+    );
     crate::hydro::tdc_hydro::set_mlt_option_for_new_step(model);
 }
 
@@ -3139,8 +3165,14 @@ fn abandon_step(
     if model.aux.eps_mdot_old.len() == model.nz {
         model.eps_mdot.clone_from(&model.aux.eps_mdot_old);
     }
-    model.controls.max_years_for_timestep = saved.max_years_for_timestep;
-    model.controls.ts_stop.max_timestep = saved.max_timestep;
+    model.with_internal_controls_diff(
+        "evolve:restore_max_timestep",
+        "star/private/evolve.f90",
+        |c| {
+            c.max_years_for_timestep = saved.max_years_for_timestep;
+            c.ts_stop.max_timestep = saved.max_timestep;
+        },
+    );
     model.aux.step_hist.using_revised_max_yr_dt = saved.using_revised_max_yr_dt;
     model.aux.step_hist.revised_max_yr_dt = saved.revised_max_yr_dt;
     model.dt = dt_prev;
@@ -3244,7 +3276,11 @@ fn restore_attempt_state(
     // `using_revised_max_yr_dt` or `revised_max_yr_dt`: a value a try set
     // (the `max_timestep_hi_T_limit` switch, `evolve.f90:705-711`, or an
     // `extras_check_model` limit) stays for the retry or redo (#510).
-    model.controls.mix_wind.accreted_material_j = saved.accreted_material_j;
+    model.with_internal_controls_diff(
+        "evolve:accreted_material_j:restore",
+        "star/private/evolve_support.f90:147-240",
+        |c| c.mix_wind.accreted_material_j = saved.accreted_material_j,
+    );
     Ok(restored_remesh)
 }
 
@@ -3872,8 +3908,12 @@ fn apply_max_age_to_dt_next(model: &mut StarModel, dt_next: &mut f64) {
             1.0e99
         };
         if model.aux.step_hist.using_revised_max_yr_dt {
-            model.controls.max_years_for_timestep =
-                model.aux.step_hist.revised_max_yr_dt;
+            let rev = model.aux.step_hist.revised_max_yr_dt;
+            model.with_internal_controls_diff(
+                "evolve:revised_max_yr_dt",
+                "star/private/evolve.f90:2100",
+                |c| c.max_years_for_timestep = rev,
+            );
         }
         let cur_max_yr = model.controls.max_years_for_timestep;
         // `n` and `i` are default integers (`star/private/evolve.f90:2102,
@@ -3882,7 +3922,11 @@ fn apply_max_age_to_dt_next(model: &mut StarModel, dt_next: &mut f64) {
         let j =
             model.controls.ts_stop.num_adjusted_dt_steps_before_max_age as i64;
         if remaining_years <= cur_max_yr {
-            model.controls.max_years_for_timestep = remaining_years;
+            model.with_internal_controls_diff(
+                "evolve:max_years_before_max_age",
+                "star/private/evolve.f90:2105",
+                |c| c.max_years_for_timestep = remaining_years,
+            );
             model.aux.step_hist.using_revised_max_yr_dt = true;
             model.aux.step_hist.revised_max_yr_dt = remaining_years;
             *dt_next = remaining_years * SECYER;
@@ -3903,7 +3947,11 @@ fn apply_max_age_to_dt_next(model: &mut StarModel, dt_next: &mut f64) {
             if new_max_yr < min_max {
                 new_max_yr = min_max;
             }
-            model.controls.max_years_for_timestep = new_max_yr;
+            model.with_internal_controls_diff(
+                "evolve:max_years_before_max_age:l2112",
+                "star/private/evolve.f90:2112-2117",
+                |c| c.max_years_for_timestep = new_max_yr,
+            );
             model.aux.step_hist.using_revised_max_yr_dt = true;
             model.aux.step_hist.revised_max_yr_dt = new_max_yr;
             if *dt_next / SECYER > new_max_yr {

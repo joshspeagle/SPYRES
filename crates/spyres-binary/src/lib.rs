@@ -57,6 +57,7 @@ pub use history::writer::{
     format_binary_history_data_line, format_binary_history_file_header,
     BinaryLogsWriter, IncrementalBinaryHistoryWriter,
 };
+pub use inlist::config_intake::{load_binary_config, BinaryConfigBundle};
 pub use inlist::controls::{BinaryInlistControls, BINARY_NUM_X_CTRLS};
 pub use inlist::inventory::{
     copy_cleaned_binary_case, supported_binary_control_inventory,
@@ -64,6 +65,7 @@ pub use inlist::inventory::{
     BINARY_CONTROLS_SUPPORTED, BINARY_CONTROLS_TERMINAL_OUTPUT,
     BINARY_JOB_HEADLESS_GUI, BINARY_JOB_SUPPORTED, BINARY_JOB_TERMINAL_OUTPUT,
 };
+pub use physics::ce::BinaryCeOtherHooks;
 pub use physics::disk::eval_l2_mass_loss_fraction;
 pub use physics::edd_wind::{
     bh_initial_equatorial_mass, eval_accreted_material_j, eval_bh_spin,
@@ -97,11 +99,12 @@ pub use physics::roche_deformation::{
     RocheDeformationTables, RocheTable2D, ROCHE_NUDGE,
 };
 pub use step::driver::BinaryStepOutcome;
-pub use step::session::{
-    run_binary_case, run_binary_photo_restart_case, BinaryCaseRunReport,
-    BinaryLogsOptions, BinaryPhotoRestartReport,
-};
 pub use step::extras::{BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras};
+pub use step::session::{
+    run_binary_case, run_binary_case_from_config_with_logs_and_record,
+    run_binary_photo_restart_case, BinaryCaseRunReport, BinaryLogsOptions,
+    BinaryPhotoRestartReport,
+};
 pub use step::timestep::{
     binary_dt_why_str, binary_pick_next_timestep, check_binary_hard_limits,
     BinaryHardLimitViolation, BinaryTimestepControls, B_NUM_TLIM, B_TLIM_COMP,
@@ -109,6 +112,10 @@ pub use step::timestep::{
 };
 pub use system::edot::{
     eval_coupled_edot, eval_coupled_edot_breakdown, EdotBreakdown,
+};
+pub use system::field_accessor::{
+    binary_field_catalog, binary_get_field, FieldDescriptor, FieldLookupError,
+    StarFieldValue, BINARY_FIELD_CATALOG,
 };
 pub use system::jdot::{eval_gated_jdot, JdotBreakdown};
 pub use system::photo_mesa_build::{

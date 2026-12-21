@@ -154,17 +154,23 @@ pub fn read_star_photo_with_extras(
     let mut m = StarModel::new(nz, net.chem_id.clone(), job, controls);
 
     // First part (`photo_in.f90:66-90`).
-    m.controls.initial_z = p.initial_z;
-    m.controls.v_flag = v_flag;
-    m.controls.u_flag = u_flag;
-    m.controls.rotation_flag = rotation_flag;
-    m.controls.rsp2_flag = rsp2_flag;
-    m.controls.rsp_flag = rsp_flag;
-    m.controls.rti_flag = rti_flag;
-    m.controls.w_div_wc_flag = w_div_wc_flag;
-    m.controls.j_rot_flag = j_rot_flag;
-    m.controls.d_omega_flag = d_omega_flag;
-    m.controls.am_nu_rot_flag = am_nu_rot_flag;
+    m.with_internal_controls_diff(
+        "photo_in:restore_flags:l66",
+        "star/private/photo_in.f90:66-90",
+        |c| {
+            c.initial_z = p.initial_z;
+            c.v_flag = v_flag;
+            c.u_flag = u_flag;
+            c.rotation_flag = rotation_flag;
+            c.rsp2_flag = rsp2_flag;
+            c.rsp_flag = rsp_flag;
+            c.rti_flag = rti_flag;
+            c.w_div_wc_flag = w_div_wc_flag;
+            c.j_rot_flag = j_rot_flag;
+            c.d_omega_flag = d_omega_flag;
+            c.am_nu_rot_flag = am_nu_rot_flag;
+        },
+    );
     m.aux.have_mlt_vc = have_mlt_vc;
     m.model_number = to_usize(p.model_number, "initial_y")?;
     // `star_mass` (`mass_and_time[0]`) is `mstar/msun`, which `SPYRES`
@@ -211,7 +217,11 @@ pub fn read_star_photo_with_extras(
         && m.controls.tau_factor != force_tau
         && m.controls.tau_factor != m.job.set_to_this_tau_factor
     {
-        m.controls.tau_factor = force_tau;
+        m.with_internal_controls_diff(
+            "photo_in:force_tau_factor:l92",
+            "star/private/photo_in.f90:92-125",
+            |c| c.tau_factor = force_tau,
+        );
         write_formats_1("set tau_factor to photo value", m.controls.tau_factor);
     }
     // `star/private/photo_in.f90:101-106`.
@@ -219,7 +229,11 @@ pub fn read_star_photo_with_extras(
         && m.controls.misc.tsurf_factor != force_tsurf
         && m.controls.misc.tsurf_factor != m.job.set_to_this_tsurf_factor
     {
-        m.controls.misc.tsurf_factor = force_tsurf;
+        m.with_internal_controls_diff(
+            "photo_in:force_tsurf_factor:l101",
+            "star/private/photo_in.f90:101-106",
+            |c| c.misc.tsurf_factor = force_tsurf,
+        );
         write_formats_1(
             "set Tsurf_factor to photo value",
             m.controls.misc.tsurf_factor,
@@ -229,22 +243,38 @@ pub fn read_star_photo_with_extras(
         && m.controls.opacity_factor != force_opacity
         && m.controls.opacity_factor != m.job.relax_to_this_opacity_factor
     {
-        m.controls.opacity_factor = force_opacity;
+        m.with_internal_controls_diff(
+            "photo_in:force_opacity_factor:l107",
+            "star/private/photo_in.f90:107-110",
+            |c| c.opacity_factor = force_opacity,
+        );
         write_formats_1(
             "set opacity_factor to photo value",
             m.controls.opacity_factor,
         );
     }
     if p.using_revised_max_yr_dt {
-        m.controls.max_years_for_timestep = p.revised_max_yr_dt;
+        m.with_internal_controls_diff(
+            "photo_in:revised_max_yr_dt",
+            "star/private/photo_in.f90:111",
+            |c| c.max_years_for_timestep = p.revised_max_yr_dt,
+        );
     }
     if p.astero_using_revised_max_yr_dt {
-        m.controls.max_years_for_timestep = p.astero_revised_max_yr_dt;
+        m.with_internal_controls_diff(
+            "photo_in:astero_revised_max_yr_dt",
+            "star/private/photo_in.f90:113",
+            |c| c.max_years_for_timestep = p.astero_revised_max_yr_dt,
+        );
     }
     // `if (s% using_revised_net_name) s% net_name = s% revised_net_name`
     // (`photo_in.f90:115-116`) is overwritten by the `net_name` record
     // read next (`:128`).
-    m.job.net_name = net_name;
+    m.with_internal_job_diff(
+        "photo_in:net_name:l128",
+        "star/private/photo_in.f90:128",
+        |j| j.net_name = net_name,
+    );
 
     // `set_var_info` (`photo_in.f90:131`, `star/private/alloc.f90:
     // 2301-2437`). The indices the photo stores (`photo_in.f90:155-160`)
@@ -366,8 +396,14 @@ pub fn read_star_photo_with_extras(
     m.aux.rsp.rng.unpack(&packed);
 
     // Sixth part (`photo_in.f90:198-277`).
-    m.controls.output.need_to_set_history_names_etc =
-        p.need_to_set_history_names_etc;
+    m.with_internal_controls_diff(
+        "photo_in:need_to_set_history_names_etc:l198",
+        "star/private/photo_in.f90:198-277",
+        |c| {
+            c.output.need_to_set_history_names_etc =
+                p.need_to_set_history_names_etc;
+        },
+    );
     let history = (p.number_of_history_columns >= 0
         || p.history_column_spec.is_some())
     .then(|| PhotoHistoryInfo {

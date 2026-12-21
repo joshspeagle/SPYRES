@@ -20,7 +20,9 @@ fn make_center_test_model(dq: Vec<f64>, target: f64) -> StarModel {
         StarControls::default(),
     );
     model.dq = dq;
-    model.controls.output.center_avg_value_dq = target;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.center_avg_value_dq = target;
+    }).unwrap();
     model
 }
 
@@ -135,7 +137,9 @@ fn test_eval_astero_delta_pg_defaults_to_traditional_even_with_zero_nu_max() {
         eval_astero_report_scalars(&model, &phot).3.to_bits(),
         expected.to_bits()
     );
-    model.controls.calculate_brunt_n2 = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = false;
+    }).unwrap();
     assert_eq!(
         eval_astero_report_scalars(&model, &phot).3.to_bits(),
         0.0_f64.to_bits()
@@ -157,7 +161,9 @@ fn test_eval_astero_delta_pg_bildsten2012_uses_mode_freq_override() {
     // (N2 = 5e-8 < omega2) enters the evanescent zone instead of g-cavity.
     model.brunt_n2 = vec![1.0e-6, 1.0e-6, 5.0e-8];
     let phot = make_zero_nu_max_phot();
-    model.controls.output.delta_pg_traditional = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.delta_pg_traditional = false;
+    }).unwrap();
     let dr1 = 3.0e10_f64 - 2.0e10;
     let dr2 = 2.0e10_f64 - 1.0e10;
     let expected_int_0 =
@@ -166,7 +172,9 @@ fn test_eval_astero_delta_pg_bildsten2012_uses_mode_freq_override() {
     let got_0 = eval_astero_report_scalars(&model, &phot).3;
     assert_eq!(got_0.to_bits(), expected_0.to_bits());
 
-    model.controls.output.delta_pg_mode_freq = 50.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.delta_pg_mode_freq = 50.0;
+    }).unwrap();
     let got_50 = eval_astero_report_scalars(&model, &phot).3;
     let expected_int_50 = 1.0e-6_f64.sqrt() * dr1 / 2.5e10;
     let expected_50 = 2.0_f64.sqrt() * PI * PI / expected_int_50;
@@ -304,7 +312,9 @@ fn test_mixing_regions_stop_at_max_num_mixing_regions() {
 #[test]
 fn test_rsp_eval_epsnuc_zones_measured_zero_and_errors_when_unmeasured() {
     let mut model = make_conv_core_test_model();
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     let measured = eval_epsnuc_zones_checked(&model)
         .expect("active RSP with nz > 0 should match measured +0.0");
     assert!(measured.iter().all(|v| v.to_bits() == 0.0_f64.to_bits()));
@@ -316,14 +326,18 @@ fn test_rsp_eval_epsnuc_zones_measured_zero_and_errors_when_unmeasured() {
     ));
 
     model.aux.burn_zone_mass_non_rsp_computed = false;
-    model.controls.rsp2.change_rsp_flag = true;
-    model.controls.rsp2.new_rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2.change_rsp_flag = true;
+        ctl_mut.rsp2.new_rsp_flag = true;
+    }).unwrap();
     assert!(matches!(
         eval_epsnuc_zones_checked(&model),
         Err(StarError::InvalidInput(_))
     ));
 
-    model.controls.rsp2.change_rsp_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2.change_rsp_flag = false;
+    }).unwrap();
     model.nz = 0;
     assert!(matches!(
         eval_epsnuc_zones_checked(&model),
@@ -347,7 +361,9 @@ fn test_center_omega_div_omega_crit_matches_upstream_mul_div_order() {
     const FORTRAN_MUL_DIV_BITS: u64 = 0x3feb_6db6_db6d_b6dd;
 
     let mut model = make_center_test_model(vec![0.5, 0.3, 0.2], 0.35);
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     model.r = vec![1.0; 3];
     model.r_center = 1.0;
     model.rmid = vec![1.0; 3];
@@ -386,24 +402,32 @@ fn test_center_omega_div_omega_crit_matches_upstream_mul_div_order() {
         1.0_f64.to_bits()
     );
 
-    model.controls.output.center_avg_value_dq = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.center_avg_value_dq = 0.0;
+    }).unwrap();
     assert_eq!(
         eval_center_omega_div_omega_crit(&model)
             .expect("sum_dq == 0")
             .to_bits(),
         1.0_f64.to_bits()
     );
-    model.controls.output.center_avg_value_dq = 0.35;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.center_avg_value_dq = 0.35;
+    }).unwrap();
 
     let mut empty_model = make_center_test_model(Vec::new(), 0.35);
-    empty_model.controls.rotation_flag = true;
+    empty_model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     assert_eq!(
         eval_center_omega_div_omega_crit(&empty_model)
             .expect("nz == 0 rotating")
             .to_bits(),
         1.0_f64.to_bits()
     );
-    empty_model.controls.rotation_flag = false;
+    empty_model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
     assert_eq!(
         eval_center_omega_div_omega_crit(&empty_model)
             .expect("nz == 0 non-rotating")
@@ -411,7 +435,9 @@ fn test_center_omega_div_omega_crit_matches_upstream_mul_div_order() {
         0.0_f64.to_bits()
     );
 
-    model.controls.rotation_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
     assert_eq!(
         eval_center_omega_div_omega_crit(&model)
             .expect("rotation off")
@@ -420,7 +446,9 @@ fn test_center_omega_div_omega_crit_matches_upstream_mul_div_order() {
     );
 
     // `dq` length mismatch propagates `InvalidInput`.
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     model.dq.pop();
     assert!(matches!(
         eval_center_omega_div_omega_crit(&model),
@@ -435,7 +463,9 @@ fn test_eval_conv_time_scale_zone_matches_left_to_right_upstream_order() {
     //    brunt_B = 0.25, grada = 0.25, dlnT = 0 -> f = 4.0, brunt_N2 = 2.0,
     //    tau_conv = 1 / sqrt(2).
     let mut model = make_center_test_model(vec![0.5, 0.5], 1.0e-8);
-    model.controls.calculate_brunt_b = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_b = true;
+    }).unwrap();
     model.grav = vec![2.0, 2.0];
     model.rho = vec![0.5, 0.5];
     model.peos = vec![1.0, 1.0];
@@ -484,7 +514,9 @@ fn test_eval_conv_time_scale_zone_matches_left_to_right_upstream_order() {
         eval_conv_time_scale_zone(&model, 1).to_bits(),
         0.0_f64.to_bits()
     );
-    model.controls.calculate_brunt_b = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_b = false;
+    }).unwrap();
     let (min_tc, max_tc) = eval_conv_time_scales(&model);
     assert_eq!(min_tc.to_bits(), 0.0_f64.to_bits());
     assert_eq!(max_tc.to_bits(), 1.0e99_f64.to_bits());
@@ -695,7 +727,9 @@ fn test_eval_csound_at_and_rsp_csound_face_match_upstream_expressions() {
     // (`star/private/rsp_def.f90:850-854`) on synthetic inputs; hosted E2E
     // runs verify MESA 26.4.1 trajectories.
     let mut model = make_center_test_model(vec![0.1, 0.3, 0.6], 0.5);
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     model.gamma1[0] = 1.45;
     model.peos[0] = 2_150.0;
     model.rho[0] = 3.5e-8;
@@ -715,7 +749,9 @@ fn test_eval_csound_at_and_rsp_csound_face_match_upstream_expressions() {
         expected_cs_face2.to_bits()
     );
 
-    model.controls.rsp_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = false;
+    }).unwrap();
     let expected_alfa_beta = model.face_value_alfa_beta(&model.csound, 2);
     assert_eq!(
         csound_face_at(&model, 2).to_bits(),
@@ -749,7 +785,9 @@ fn test_set_mass_conv_core_does_not_clamp_negative_gap_dq_limit_and_eps_burn_smo
     let mut model = make_conv_core_test_model();
     model.aux.mixing.cz_bot_mass = vec![0.2 * M_SUN];
     model.aux.mixing.cz_top_mass = vec![0.4 * M_SUN];
-    model.controls.conv_core_gap_dq_limit = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.conv_core_gap_dq_limit = 0.0;
+    }).unwrap();
     let sum_zero = eval_conv_and_mx_summary(&model);
     assert!((sum_zero.mass_conv_core - 0.4).abs() < 1.0e-12);
     assert_eq!(
@@ -759,7 +797,9 @@ fn test_set_mass_conv_core_does_not_clamp_negative_gap_dq_limit_and_eps_burn_smo
 
     // Upstream `report.f90:461` (`dm_limit = conv_core_gap_dq_limit * xmstar`)
     // does not clamp negative limits to 0 (#789).
-    model.controls.conv_core_gap_dq_limit = -0.05;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.conv_core_gap_dq_limit = -0.05;
+    }).unwrap();
     let sum_neg = eval_conv_and_mx_summary(&model);
     assert_eq!(sum_neg.mass_conv_core.to_bits(), 0.0_f64.to_bits());
 
@@ -1159,7 +1199,9 @@ fn test_termination_and_history_read_stored_center_degeneracy() {
     // Mutate `eta` well past `eta_center_limit` without running `do_report`:
     // both history `center_degeneracy` and `do_check_limits` must read the
     // stored `center_degeneracy`, not recompute from `model.eta`.
-    model.controls.ts_stop.eta_center_limit = Some(stored + 1.0);
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.eta_center_limit = Some(stored + 1.0);
+    }).unwrap();
     for e in &mut model.eta {
         *e += 10.0;
     }

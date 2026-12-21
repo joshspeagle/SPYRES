@@ -371,28 +371,37 @@ def build(
             unmapped.append((name, f"ambiguous: {', '.join(cands)}"))
 
     poison: list[str] = []
+    poison_paths: list[str] = []
     visit: list[str] = []
     visit_mut: list[str] = []
+    visit_mut_paths: list[str] = []
     for path, k in sorted(kinds.items()):
         if k == "f64":
             poison.append(f"    m.{path} = POISON;")
+            poison_paths.append(path)
             visit.append(f'    f("{path}", std::slice::from_ref(&m.{path}));')
             visit_mut.append(
                 f'    f("{path}", std::slice::from_mut(&mut m.{path}));'
             )
+            visit_mut_paths.append(path)
         elif k == "vec":
             poison.append(f"    m.{path}.fill(POISON);")
+            poison_paths.append(path)
             visit.append(f'    f("{path}", &m.{path});')
             visit_mut.append(f'    f("{path}", &mut m.{path}[..]);')
+            visit_mut_paths.append(path)
         elif k == "vecarr":
             poison.append(f"    for x in &mut m.{path} {{ x.fill(POISON); }}")
+            poison_paths.append(path)
             visit.append(f'    f("{path}", m.{path}.as_flattened());')
             visit_mut.append(f'    f("{path}", m.{path}.as_flattened_mut());')
+            visit_mut_paths.append(path)
         elif k == "vecad":
             poison.append(
                 f"    for x in &mut m.{path} {{ "
                 "x.val = POISON; x.d1.fill(POISON); }"
             )
+            poison_paths.append(path)
             visit.append(
                 f"    for (i, x) in m.{path}.iter().enumerate() {{ "
                 f'f_ad("{path}", i, x.val, &x.d1); }}'
@@ -400,9 +409,14 @@ def build(
             visit_mut.append(
                 f'    for x in &mut m.{path} {{ f_ad("{path}", x); }}'
             )
+            visit_mut_paths.append(path)
+
+    poison_out = wrap_frozen_lines(poison, poison_paths)
+    visit_mut_out = wrap_frozen_lines(visit_mut, visit_mut_paths)
 
     rows = []
     for name, path, how, s, g in mapped:
+        s = wrap_frozen_setter(path, s)
         rows.append(
             f'    FieldMap {{\n        mesa: "{name}",\n'
             f'        rust: "{path}",\n        how: "{how}",\n'
@@ -442,7 +456,7 @@ pub static UNMAPPED: &[(&str, &str)] = &[
 
 /// Fills every `f64` storage reachable from `StarModel` with [`POISON`].
 pub fn poison_all(m: &mut StarModel) {{
-{chr(10).join(poison)}
+{chr(10).join(poison_out)}
 }}
 
 /// Calls `f` on every real storage reachable from `StarModel`, and `f_ad`
@@ -462,7 +476,7 @@ pub fn visit_reals_mut(
     f: &mut dyn FnMut(&'static str, &mut [f64]),
     f_ad: &mut dyn FnMut(&'static str, &mut StarAdOrder1),
 ) {{
-{chr(10).join(visit_mut)}
+{chr(10).join(visit_mut_out)}
 }}
 """
     summary = {
@@ -475,6 +489,58 @@ pub fn visit_reals_mut(
         "poisoned": len(poison),
     }
     return src, summary
+
+
+def wrap_frozen_setter(path: str, setter: str) -> str:
+    """Routes setters targeting frozen `StarModel` control fields through pre-freeze replacement."""
+    for field, helper in (
+        ("controls", "replace_controls_pre_freeze"),
+        ("job", "replace_job_pre_freeze"),
+        ("eos_config", "replace_eos_config_pre_freeze"),
+        ("kap_config", "replace_kap_config_pre_freeze"),
+    ):
+        prefix = f"{field}."
+        if path.startswith(prefix):
+            updated = setter.replace(f"m.{prefix}", "frozen_cfg.")
+            return (
+                f"{{ let mut frozen_cfg = (*m.{field}).clone(); "
+                f"let res = {updated}; "
+                f"if res.is_ok() {{ m.{helper}(frozen_cfg); }} res }}"
+            )
+    return setter
+
+
+def wrap_frozen_lines(lines: list[str], paths: list[str]) -> list[str]:
+    """Batches mutable access to frozen `StarModel` control fields via clone and pre-freeze replace."""
+    frozen_defs = (
+        ("controls", "replace_controls_pre_freeze"),
+        ("job", "replace_job_pre_freeze"),
+        ("eos_config", "replace_eos_config_pre_freeze"),
+        ("kap_config", "replace_kap_config_pre_freeze"),
+    )
+    plain: list[str] = []
+    grouped: dict[str, list[str]] = {}
+    for line, path in zip(lines, paths):
+        matched = None
+        for field, _ in frozen_defs:
+            if path.startswith(f"{field}."):
+                matched = field
+                break
+        if matched is None:
+            plain.append(line)
+        else:
+            grouped.setdefault(matched, []).append(
+                line.replace(f"m.{matched}.", "frozen_cfg.")
+            )
+    out = list(plain)
+    for field, helper in frozen_defs:
+        body = grouped.get(field)
+        if not body:
+            continue
+        out.append(f"    let mut frozen_cfg = (*m.{field}).clone();")
+        out.extend(body)
+        out.append(f"    m.{helper}(frozen_cfg);")
+    return out
 
 
 def main(argv: list[str] | None = None) -> None:

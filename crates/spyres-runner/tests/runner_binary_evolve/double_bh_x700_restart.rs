@@ -326,14 +326,18 @@ impl BinaryExtras for DoubleBhRestartExtras {
                     ));
                 }
                 if gap1 > 0.0 {
-                    bin.controls.max_implicit_abs_mdot = 1.0e-3;
-                    bin.donor.controls.mix_wind.delta_mdot_hard_limit = -1.0;
+                    bin.apply_extras_control_write("binary_controls", "max_implicit_abs_mdot", &spyres_schema::provenance::ProvenanceValue::float(1.0e-3), "extras:double_bh_x700_restart").expect("extras write");
+                    bin.donor.override_controls_with("test", "test setup", |ctl_mut| {
+                        ctl_mut.mix_wind.delta_mdot_hard_limit = -1.0;
+                    }).unwrap();
                     if let BinaryCompanion::Star(ref mut s2) = bin.companion {
-                        s2.controls.mix_wind.delta_mdot_hard_limit = -1.0;
+                        s2.override_controls_with("test", "test setup", |ctl_mut| {
+                            ctl_mut.mix_wind.delta_mdot_hard_limit = -1.0;
+                        }).unwrap();
                     }
                 }
                 bin.set_ignore_rlof_flag(false);
-                bin.controls.terminate_if_l2_overflow = true;
+                bin.apply_extras_control_write("binary_controls", "terminate_if_l2_overflow", &spyres_schema::provenance::ProvenanceValue::Bool(true), "extras:double_bh_x700_restart").expect("extras write");
             } else if thermal > 0.005 || s1_age < 1.0e2 {
                 let period_sec = bin.controls.initial_period_in_days * SECDAY;
                 if let Err(e) = bin.set_period_eccentricity(period_sec, 0.0) {

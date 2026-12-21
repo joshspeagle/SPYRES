@@ -668,9 +668,36 @@ fn test_group_a_b_mesa_min_max_operand_order_and_nan_propagation_bits() {
 
     let mut pm_irrad =
         BinarySystem::new_point_mass(s1, 5.0, 2.0, 0.0, true, 0.5);
-    pm_irrad.controls.col_depth_for_eps_extra = 10.0;
-    pm_irrad.controls.accretion_powered_irradiation = true;
-    pm_irrad.controls.max_f_irr = 5.0e12;
+    pm_irrad
+        .override_control(
+            "binary_controls",
+            "col_depth_for_eps_extra",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::float(10.0),
+            "test:lib_oracles",
+            "configure irradiation test",
+        )
+        .unwrap();
+    pm_irrad
+        .override_control(
+            "binary_controls",
+            "accretion_powered_irradiation",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(true),
+            "test:lib_oracles",
+            "configure irradiation test",
+        )
+        .unwrap();
+    pm_irrad
+        .override_control(
+            "binary_controls",
+            "max_f_irr",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::float(5.0e12),
+            "test:lib_oracles",
+            "configure irradiation test",
+        )
+        .unwrap();
     pm_irrad.last_mdot.accretion_luminosity = qnan;
     pm_irrad
         .adjust_irradiation()
@@ -687,7 +714,9 @@ fn test_group_a_b_mesa_min_max_operand_order_and_nan_propagation_bits() {
     };
     let [m1_g, m2_g] = pm_irrad.star_masses_g();
     assert!((mass_g - m2_g).abs() < 1.0);
-    pm_irrad.donor.controls.rotation_flag = true;
+    pm_irrad.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     pm_irrad.period = 0.0;
     pm_irrad.model_twins_flag = true;
     let specs = parse_binary_history_columns(

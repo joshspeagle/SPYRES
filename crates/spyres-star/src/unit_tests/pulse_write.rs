@@ -62,7 +62,9 @@ fn use_other_pulse_data_flags_match_standard_without_hook_and_call_installed_hoo
     // Upstream `pulse.f90:113,141`: `use_other_get_pulse_data` and
     // `use_other_edit_pulse_data` with no associated hook fall through to the
     // standard producer unchanged.
-    model.controls.misc.use_other_get_pulse_data = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.misc.use_other_get_pulse_data = true;
+    }).unwrap();
     let PulseDataset::Gyre {
         global: get_global,
         point: get_point,
@@ -74,8 +76,10 @@ fn use_other_pulse_data_flags_match_standard_without_hook_and_call_installed_hoo
     assert_eq!(get_global, base_global);
     assert_eq!(get_point, base_point);
 
-    model.controls.misc.use_other_get_pulse_data = false;
-    model.controls.misc.use_other_edit_pulse_data = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.misc.use_other_get_pulse_data = false;
+        ctl_mut.misc.use_other_edit_pulse_data = true;
+    }).unwrap();
     let PulseDataset::Gyre {
         global: edit_global,
         point: edit_point,
@@ -111,8 +115,10 @@ fn use_other_pulse_data_flags_match_standard_without_hook_and_call_installed_hoo
 
     // Upstream `pulse.f90:67`: `use_other_export_pulse_data` with no hook falls
     // through to the standard export unchanged.
-    model.controls.misc.use_other_edit_pulse_data = false;
-    model.controls.misc.use_other_export_pulse_data = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.misc.use_other_edit_pulse_data = false;
+        ctl_mut.misc.use_other_export_pulse_data = false;
+    }).unwrap();
     let base_path = std::env::temp_dir().join("spyres_base_export_pulse.dat");
     let fallthrough_path =
         std::env::temp_dir().join("spyres_fallthrough_export_pulse.dat");
@@ -120,7 +126,9 @@ fn use_other_pulse_data_flags_match_standard_without_hook_and_call_installed_hoo
         std::env::temp_dir().join("spyres_custom_export_pulse.dat");
     export_pulse_data(&model, "GYRE", &base_path, false, false, false)
         .expect("baseline export");
-    model.controls.misc.use_other_export_pulse_data = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.misc.use_other_export_pulse_data = true;
+    }).unwrap();
     export_pulse_data(&model, "GYRE", &fallthrough_path, false, false, false)
         .expect("use_other_export_pulse_data without hook falls through");
     assert_eq!(

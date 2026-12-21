@@ -24,6 +24,9 @@ use crate::eval::surface_corr::init_obs_data;
 use crate::inlist::controls::{
     AsteroParamSet, AsteroSearchControls, MAX_CONSTRAINTS,
 };
+use crate::inlist::overrides::{
+    sync_internal_astero_f64, sync_internal_astero_l0_n_obs, FrozenAsteroControls,
+};
 use crate::search::best_report::format_show_best_report;
 use crate::search::track_extras::{
     AsteroTrackExtras, SampleAverages, FAILED_TRACK_CHI2,
@@ -311,18 +314,52 @@ impl PersistentStarState {
 /// Synchronizes solar reference constants (`nu_max_sun`, `delta_nu_sun`) from
 /// `base_bundle` and runs `init_obs_data` (`astero/private/astero_run_support.f90:147-153`,
 /// `astero/private/astero_support.f90:590-699`).
-pub(crate) fn init_obs_controls_for_bundle(
+pub fn init_obs_controls_for_bundle(
     base_bundle: &InlistBundle,
-    ctrl: &mut AsteroSearchControls,
+    ctrl: &mut FrozenAsteroControls,
 ) -> Result<(), StarError> {
-    ctrl.solar_nu_max = base_bundle.controls.output.nu_max_sun;
-    ctrl.solar_delta_nu = base_bundle.controls.output.delta_nu_sun;
+    let nu_max_sun = base_bundle.controls.output.nu_max_sun;
+    sync_internal_astero_f64(
+        ctrl,
+        "astero_run_support:solar_nu_max:l147",
+        "astero/private/astero_run_support.f90:147",
+        "solar_nu_max",
+        nu_max_sun,
+        |c| c.solar_nu_max,
+        |c, v| c.solar_nu_max = v,
+    );
+    let delta_nu_sun = base_bundle.controls.output.delta_nu_sun;
+    sync_internal_astero_f64(
+        ctrl,
+        "astero_run_support:solar_delta_nu:l148",
+        "astero/private/astero_run_support.f90:148",
+        "solar_delta_nu",
+        delta_nu_sun,
+        |c| c.solar_delta_nu,
+        |c, v| c.solar_delta_nu = v,
+    );
     let obs_data = init_obs_data(ctrl).inspect_err(|_| {
         println!(" failed in init_obs_data");
     })?;
-    ctrl.delta_nu = obs_data.delta_nu;
-    ctrl.delta_nu_sigma = obs_data.delta_nu_sigma;
-    ctrl.l0_n_obs = obs_data.l0_n_obs;
+    sync_internal_astero_f64(
+        ctrl,
+        "astero_support:delta_nu:l641",
+        "astero/private/astero_support.f90:641",
+        "delta_nu",
+        obs_data.delta_nu,
+        |c| c.delta_nu,
+        |c, v| c.delta_nu = v,
+    );
+    sync_internal_astero_f64(
+        ctrl,
+        "astero_support:delta_nu_sigma:l642",
+        "astero/private/astero_support.f90:642",
+        "delta_nu_sigma",
+        obs_data.delta_nu_sigma,
+        |c| c.delta_nu_sigma,
+        |c, v| c.delta_nu_sigma = v,
+    );
+    sync_internal_astero_l0_n_obs(ctrl, obs_data.l0_n_obs);
     Ok(())
 }
 
@@ -339,13 +376,18 @@ pub fn validate_astero_case_controls(
     inlist_opts: spyres_star::inlist::parser::InlistLoadOptions,
 ) -> Result<(), StarError> {
     if case_dir.join("inlist_astero_search_controls").is_file() {
-        let mut astero_ctrl =
+        let astero_ctrl =
             crate::inlist::parser::parse_astero_search_controls_with_options(
                 case_dir,
                 inlist_opts,
             )?;
+        let mut frozen =
+            spyres_schema::provenance::FrozenControls::freeze_default(
+                astero_ctrl,
+                "stage_1",
+            );
         if first_bundle.job.astero_just_call_my_extras_check_model {
-            init_obs_controls_for_bundle(first_bundle, &mut astero_ctrl)?;
+            init_obs_controls_for_bundle(first_bundle, &mut frozen)?;
         }
     }
     Ok(())
@@ -378,7 +420,11 @@ pub fn run_single_astero_track_with_case_hooks(
     // `run1_star` loads the star again for each sample, defining its net
     // again (`astero/private/astero_run_support.f90:224-235`, #1656).
     spyres_star::micro::rates_run::begin_star();
-    let mut active_ctrl = ctrl.clone();
+    let mut active_ctrl =
+        spyres_schema::provenance::FrozenControls::freeze_default(
+            ctrl.clone(),
+            "stage_1",
+        );
     init_obs_controls_for_bundle(base_bundle, &mut active_ctrl)?;
     let output_root = logs_opts.output_root.unwrap_or(case_dir);
     // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream

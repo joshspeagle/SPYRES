@@ -111,7 +111,13 @@ fn load_template_model_from_case(
                 .map_err(|e| format!("model init failed: {e}"))?;
                 // Prevent parallel batch workers from writing `final.mod` into
                 // the temporary staging directory after it is dropped.
-                model.job.save_model_when_terminate = false;
+                model.with_internal_job_diff(
+                    "bench:load_template_model_from_case:disable_save_model",
+                    "spyres:batch_bench_load_template",
+                    |j| {
+                        j.save_model_when_terminate = false;
+                    },
+                );
                 return Ok((model, bundle, ignored_set.into_iter().collect()));
             }
         }
@@ -175,7 +181,13 @@ pub fn run_batch_scaling_json(
                 if heterogeneous_alpha && count > 1 {
                     let delta =
                         ((idx as f64) / ((count - 1) as f64) - 0.5) * 0.04;
-                    m.controls.mixing_length_alpha += delta;
+                    let _ = m.override_controls_with(
+                        "spyres_bench:batch_bench",
+                        "heterogeneous mixing_length_alpha grid perturbation",
+                        |c| {
+                            c.mixing_length_alpha += delta;
+                        },
+                    );
                 }
                 m
             })

@@ -6,12 +6,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use spyres_num::SimplexOp;
+use spyres_schema::provenance::{FrozenControls, ProvenanceValue};
 use spyres_star::controls::StarError;
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::inlist::runner::{StageRunReport, StarLogsOptions};
 
 use crate::eval::sample::AsteroSampleResult;
 use crate::inlist::controls::{AsteroParamSet, AsteroSearchControls};
+use crate::inlist::overrides::override_astero_control;
 use crate::search::best_report::write_best_sample_file;
 use crate::search::methods::{
     build_scan_grid_params, checked_active_search_params,
@@ -121,19 +123,45 @@ pub fn run_star_astero_with_case_hooks(
     ctrl: &AsteroSearchControls,
     logs_opts: StarLogsOptions<'_>,
     inlist_opts: InlistLoadOptions,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+) -> Result<AsteroSearchReport, StarError> {
+    let base_bundle = InlistBundle::from_file_in_case_dir_with_options(
+        case_dir,
+        entry_inlist,
+        inlist_opts,
+    )?;
+    run_star_astero_from_bundle_with_case_hooks(
+        &base_bundle,
+        max_steps_per_stage,
+        ctrl,
+        logs_opts,
+        inlist_opts,
+        set_param,
+    )
+}
+
+/// Runs the multi-track asteroseismic search driver directly from a
+/// pre-resolved [`InlistBundle`] without re-reading Fortran `inlist` files
+/// (`#1827`).
+///
+/// # Errors
+/// Returns [`StarError`] when a named search parameter has no hook, the hook
+/// fails, or a track fails.
+pub fn run_star_astero_from_bundle_with_case_hooks(
+    base_bundle: &InlistBundle,
+    max_steps_per_stage: Option<usize>,
+    ctrl: &AsteroSearchControls,
+    logs_opts: StarLogsOptions<'_>,
+    _inlist_opts: InlistLoadOptions,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<AsteroSearchReport, StarError> {
+    let case_dir = base_bundle.case_dir.as_path();
     // One astero run is one upstream process: the `save`d state of ADIPLS
     // starts fresh (`astero_run_support.f90:117-124`) and is shared by every
     // track of this search.
     if ctrl.oscillation_code.trim().eq_ignore_ascii_case("adipls") {
         crate::pulse::adipls_support::AsteroAdipls::begin_run(case_dir);
     }
-    let base_bundle = InlistBundle::from_file_in_case_dir_with_options(
-        case_dir,
-        entry_inlist,
-        inlist_opts,
-    )?;
     let results_base = logs_opts.output_root.unwrap_or(case_dir);
     let out_dir: PathBuf = results_base.join(&ctrl.astero_results_directory);
     fs::create_dir_all(&out_dir).map_err(|e| {
@@ -143,21 +171,55 @@ pub fn run_star_astero_with_case_hooks(
         ))
     })?;
 
-    let mut active_ctrl = ctrl.clone();
+    let mut active_ctrl =
+        FrozenControls::freeze_default(ctrl.clone(), "stage_1");
     if max_steps_per_stage.is_some() {
-        (
-            active_ctrl.simplex_itermax,
-            active_ctrl.simplex_fcn_calls_max,
-        ) = (1, 2);
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "simplex_itermax",
+            None,
+            &ProvenanceValue::Int(1),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "simplex_fcn_calls_max",
+            None,
+            &ProvenanceValue::Int(2),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
         // NEWUOA needs MAXFUN >= NPT: with fewer calls upstream returns X
         // from an unset XOPT (`mod_newuoa.f:432-436, 691`, Deferred bug #755),
         // so the bounded smoke run allows exactly the NPT = 2n+1 initial
         // interpolation points.
         let n_newuoa = checked_active_search_params(&active_ctrl)?.len();
-        (
-            active_ctrl.newuoa_max_fcn_calls,
-            active_ctrl.bobyqa_max_fcn_calls,
-        ) = (2 * n_newuoa + 1, 2 * n_newuoa + 1);
+        let npt = i64::try_from(2 * n_newuoa + 1).unwrap_or(i64::MAX);
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "newuoa_max_fcn_calls",
+            None,
+            &ProvenanceValue::Int(npt),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        override_astero_control(
+            &mut active_ctrl,
+            "astero_search_controls",
+            "bobyqa_max_fcn_calls",
+            None,
+            &ProvenanceValue::Int(npt),
+            "runner:max_steps_cap",
+            "bounded smoke run",
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
     }
     let track_cap = if max_steps_per_stage.is_some() {
         1
@@ -167,7 +229,7 @@ pub fn run_star_astero_with_case_hooks(
     let want_logs = logs_opts.output_root.is_some()
         || logs_opts.explicit_history_file.is_some();
     active_ctrl.write_controls_if_requested(results_base)?;
-    init_obs_controls_for_bundle(&base_bundle, &mut active_ctrl)?;
+    init_obs_controls_for_bundle(base_bundle, &mut active_ctrl)?;
     let active_ctrl = &active_ctrl;
     let st = active_ctrl.search_type.trim().to_ascii_lowercase();
     let mut best_chi2_seen = f64::INFINITY;
@@ -187,13 +249,10 @@ pub fn run_star_astero_with_case_hooks(
                 &out_dir.join(&active_ctrl.scan_grid_output_filename),
                 active_ctrl,
             )?;
-            for s in &prior {
-                if s.chi2.is_finite() && s.chi2 < best_chi2_seen {
-                    best_chi2_seen = s.chi2;
-                }
-            }
+            // `astero/private/astero_run_support.f90:399-405` (#1389):
+            // save `scan_grid_skip_number = sample_number`, then reset
+            // `sample_number = 0` without reading uninitialized `sample_chi2`.
             scan_grid_skip = prior.len();
-            samples = prior;
         }
     } else if st == "simplex"
         && active_ctrl.restart_simplex_from_file
@@ -280,7 +339,7 @@ pub fn run_star_astero_with_case_hooks(
             track_astero_reason,
             wrote_history,
         } = run_track(
-            &base_bundle,
+            base_bundle,
             active_ctrl,
             p,
             next_sample_num,

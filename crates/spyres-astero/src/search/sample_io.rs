@@ -15,7 +15,9 @@ use crate::eval::ratios_chi2::{
     FrequencyRatiosR010,
 };
 use crate::eval::sample::AsteroSampleResult;
-use crate::inlist::controls::{AsteroSearchControls, MAX_CONSTRAINTS};
+use crate::inlist::controls::{
+    AsteroParamSet, AsteroSearchControls, MAX_CONSTRAINTS,
+};
 use crate::search::best_report::param_slot_value;
 use crate::search::methods::set_param_slot;
 
@@ -458,13 +460,96 @@ pub fn show_all_sample_results(
     Ok(buf)
 }
 
+/// Row parsed by [`read_samples_from_file`]
+/// (`astero/public/astero_def.f90:1585-1707`).
+///
+/// Upstream `read1_sample_from_file` (`:1596-1606`) omits reading
+/// `sample_chi2(i)`, leaving the pointer allocated by `realloc_double`
+/// (`astero_def.f90:750`, `utils/public/utils_lib.f90:142-158`) uninitialized
+/// (`#1389`, `#169`). Accordingly, [`Self::chi2`] is always `None` when
+/// returned by [`read_samples_from_file`], never a synthesized `f64`.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct AsteroSampleFileRow {
+    /// 1-based sample number read from column 1.
+    pub sample_number: usize,
+    /// Total chi-squared; always `None` from [`read_samples_from_file`] (`#1389`).
+    pub chi2: Option<f64>,
+    /// Active parameter values overlaid onto `ctrl.first_params()`.
+    pub params: AsteroParamSet,
+    /// Stellar model number.
+    pub model_number: usize,
+    /// Stellar age (years).
+    pub age_yr: f64,
+    /// Active spectroscopic constraint values.
+    pub constraint_values: [f64; MAX_CONSTRAINTS],
+    /// Large frequency separation (microHz).
+    pub delta_nu_uhz: f64,
+    /// Frequency of maximum oscillation power (microHz).
+    pub nu_max_uhz: f64,
+    /// Kjeldsen surface-correction coefficient `a_div_r` (or `-1.0`).
+    pub a_div_r: f64,
+    /// Kjeldsen surface-correction exponent `r` (or `-1.0`).
+    pub correction_r: f64,
+    /// Seismic chi-squared component.
+    pub chi2_seismo: f64,
+    /// Spectroscopic chi-squared component.
+    pub chi2_spectro: f64,
+    /// Uncorrected model frequencies by degree `l = 0..=3` (microHz).
+    pub model_freqs: [Vec<f64>; 4],
+    /// Surface-corrected model frequencies by degree `l = 0..=3` (microHz).
+    pub model_freqs_corr: [Vec<f64>; 4],
+    /// Mode inertias by degree `l = 0..=3`.
+    pub model_inertias: [Vec<f64>; 4],
+    /// Radial orders by degree `l = 0..=3`.
+    pub model_orders: [Vec<isize>; 4],
+    /// First surface-correction coefficient.
+    pub surf_coef1: f64,
+    /// Second surface-correction coefficient.
+    pub surf_coef2: f64,
+    /// Number of separation-ratio points.
+    pub ratios_n: usize,
+    /// 0-based start index of `l = 0` modes in `r010`.
+    pub ratios_l0_first: usize,
+    /// 0-based start index of `l = 1` modes in `r010`.
+    pub ratios_l1_first: usize,
+    /// Observed `r01` ratios.
+    pub obs_r01: Vec<f64>,
+    /// Observed `r01` uncertainties.
+    pub obs_r01_sigmas: Vec<f64>,
+    /// Model `r01` ratios.
+    pub model_r01: Vec<f64>,
+    /// Observed `r10` ratios.
+    pub obs_r10: Vec<f64>,
+    /// Observed `r10` uncertainties.
+    pub obs_r10_sigmas: Vec<f64>,
+    /// Model `r10` ratios.
+    pub model_r10: Vec<f64>,
+    /// Observed `r02` ratios.
+    pub obs_r02: Vec<f64>,
+    /// Observed `r02` uncertainties.
+    pub obs_r02_sigmas: Vec<f64>,
+    /// Model `r02` ratios.
+    pub model_r02: Vec<f64>,
+    /// Simplex operation label, if present.
+    pub op_code: Option<SimplexOp>,
+}
+
 /// Reads MESA-format sample results from file for `restart_scan_grid_from_file`
 /// and `restart_simplex_from_file` (`astero/public/astero_def.f90:1506-1708`).
+///
+/// Mirrors upstream `read1_sample_from_file` (`:1596-1628`), which omits
+/// `sample_chi2(i)` between `sample_number` and `sample_param(k, i)`
+/// (`#1389`, `#169`). Self-written tables from `show1_sample_results` shift
+/// left by one column and fail integer parsing at `model_number`
+/// (matching gfortran `iostat = 5010` in
+/// `benchmarks/fortran_mesa/astero_r2_oracles/mesa_26_4_1_astero_r2_oracles.tsv:804`);
+/// `chi2`-omitted tables parse cleanly with `chi2: None`.
 #[doc(hidden)]
 pub fn read_samples_from_file(
     path: &Path,
     ctrl: &AsteroSearchControls,
-) -> Result<Vec<AsteroSampleResult>, StarError> {
+) -> Result<Vec<AsteroSampleFileRow>, StarError> {
     let text = fs::read_to_string(path).map_err(|e| {
         StarError::IoError(format!(
             "failed reading samples file '{}': {e}",
@@ -573,11 +658,14 @@ pub fn read_samples_from_file(
                     ))
                 })
         };
-        // Deferred bug #1389 (Refs #169): upstream `read1_sample_from_file`
-        // (`astero/public/astero_def.f90:1596-1606`) omits reading
-        // `sample_chi2(i)` before `sample_param(k, i)`, shifting subsequent
-        // columns; read `chi2` explicitly here so restarts match `show1_sample_results`.
-        let chi2 = parse_f64_tok(next_tok(&mut cursor)?, "chi2")?;
+        // Upstream `read1_sample_from_file` (`astero/public/astero_def.f90:1596-1606`,
+        // #1389, #169) omits reading `sample_chi2(i)` before `sample_param(k, i)`.
+        // Self-written `show1_sample_results` files therefore shift subsequent
+        // columns left by one and fail integer parsing on `model_number`
+        // (matching gfortran `iostat = 5010`). On `chi2`-omitted rows,
+        // `sample_chi2(i)` stays uninitialized in `realloc_double`
+        // (`astero_def.f90:750`, `utils/public/utils_lib.f90:142-158`), so we
+        // represent it as `chi2: None`.
         let mut params = ctrl.first_params();
         for pname in &active_param_names {
             let val = parse_f64_tok(next_tok(&mut cursor)?, pname)?;
@@ -702,15 +790,12 @@ pub fn read_samples_from_file(
         } else {
             None
         };
-        samples.push(AsteroSampleResult {
+        samples.push(AsteroSampleFileRow {
             sample_number,
+            chi2: None,
             params,
             model_number,
             age_yr,
-            teff: 0.0,
-            logg: 0.0,
-            log_l: 0.0,
-            log_r: 0.0,
             constraint_values,
             delta_nu_uhz,
             nu_max_uhz,
@@ -728,12 +813,8 @@ pub fn read_samples_from_file(
             } else {
                 -1.0
             },
-            chi2,
             chi2_seismo,
             chi2_spectro,
-            chi2_radial: 0.0,
-            chi2_r010: 0.0,
-            chi2_r02: 0.0,
             model_freqs,
             model_freqs_corr,
             model_inertias,
@@ -752,16 +833,7 @@ pub fn read_samples_from_file(
             obs_r02,
             obs_r02_sigmas,
             model_r02,
-            model_freqs_alt_up: Default::default(),
-            model_freqs_corr_alt_up: Default::default(),
-            model_inertias_alt_up: Default::default(),
-            model_orders_alt_up: Default::default(),
-            model_freqs_alt_down: Default::default(),
-            model_freqs_corr_alt_down: Default::default(),
-            model_inertias_alt_down: Default::default(),
-            model_orders_alt_down: Default::default(),
             op_code,
-            freq_corr_applied: false,
         });
     }
     if samples.len() != num_samples {
@@ -782,7 +854,7 @@ fn split_sample_row_tokens(
     n_constraints: usize,
 ) -> Result<Vec<String>, StarError> {
     let ws: Vec<String> = line.split_whitespace().map(str::to_string).collect();
-    let min_cols = 17 + n_params + n_constraints;
+    let min_cols = 16 + n_params + n_constraints;
     if ws.len() >= min_cols {
         return Ok(ws);
     }
@@ -800,7 +872,9 @@ fn split_sample_row_tokens(
         out.push(s);
         true
     };
-    if !(take(&mut pos, iw, &mut out) && take(&mut pos, dw, &mut out)) {
+    // Upstream `read1_sample_from_file` omits `sample_chi2(i)` after
+    // `sample_number` (`astero/public/astero_def.f90:1596-1606`, #1389).
+    if !take(&mut pos, iw, &mut out) {
         return Err(StarError::InvalidInput(String::from(
             "unable to parse sample results row",
         )));

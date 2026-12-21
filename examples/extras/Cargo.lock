@@ -34,6 +34,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "equivalent"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "hashbrown"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+
+[[package]]
+name = "indexmap"
+version = "2.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
+dependencies = [
+ "equivalent",
+ "hashbrown",
+]
+
+[[package]]
+name = "memchr"
+version = "2.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -73,9 +101,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.230"
+version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -83,22 +111,45 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.230"
+version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.230"
+version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "spyres-adipls"
+version = "0.1.0"
+dependencies = [
+ "spyres-const",
+ "spyres-math",
+ "spyres-utils",
+]
+
+[[package]]
+name = "spyres-astero"
+version = "0.1.0"
+dependencies = [
+ "spyres-adipls",
+ "spyres-autodiff",
+ "spyres-const",
+ "spyres-gyre",
+ "spyres-math",
+ "spyres-num",
+ "spyres-schema",
+ "spyres-star",
 ]
 
 [[package]]
@@ -123,6 +174,21 @@ dependencies = [
  "serde",
  "spyres-const",
  "spyres-math",
+]
+
+[[package]]
+name = "spyres-binary"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "spyres-autodiff",
+ "spyres-const",
+ "spyres-interp1d",
+ "spyres-math",
+ "spyres-num",
+ "spyres-schema",
+ "spyres-star",
+ "spyres-utils",
 ]
 
 [[package]]
@@ -171,10 +237,13 @@ dependencies = [
 name = "spyres-examples-extras"
 version = "0.1.0"
 dependencies = [
+ "spyres-astero",
+ "spyres-binary",
  "spyres-const",
  "spyres-gyre",
  "spyres-interp1d",
  "spyres-math",
+ "spyres-runner",
  "spyres-star",
 ]
 
@@ -306,9 +375,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-runner"
+version = "0.1.0"
+dependencies = [
+ "spyres-adipls",
+ "spyres-astero",
+ "spyres-binary",
+ "spyres-const",
+ "spyres-gyre",
+ "spyres-math",
+ "spyres-schema",
+ "spyres-star",
+ "spyres-utils",
+]
+
+[[package]]
 name = "spyres-schema"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "spyres-utils",
 ]
 
@@ -337,6 +422,7 @@ dependencies = [
  "spyres-schema",
  "spyres-turb",
  "spyres-utils",
+ "toml_edit",
 ]
 
 [[package]]
@@ -361,9 +447,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.10"
+version = "3.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+checksum = "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -371,7 +457,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "toml_datetime"
+version = "1.1.2+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b86d767906c6c42421dcba507eb9d203e779497710a47782a224bb871653053"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
+name = "toml_edit"
+version = "0.25.18+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ec6e78bd70db9420d8d212fa9dc97f116448a1ceff5d00eabb991d407e21396"
+dependencies = [
+ "indexmap",
+ "toml_datetime",
+ "toml_parser",
+ "winnow",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.5+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+dependencies = [
+ "winnow",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "winnow"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+dependencies = [
+ "memchr",
+]

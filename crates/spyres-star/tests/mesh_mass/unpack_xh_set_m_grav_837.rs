@@ -56,7 +56,9 @@ fn test_set_m_grav_and_grav_reads_xh_lnr_preserves_r_rmid_and_errors_short_xh()
     model.ln_r[0] = xh_lnr0 + 0.25;
 
     for mass_corr in [false, true] {
-        model.controls.use_mass_corrections = mass_corr;
+        model.override_controls_with("test:unpack_xh_set_m_grav_837", "test setup", |__cfg| {
+            __cfg.use_mass_corrections = mass_corr;
+        }).unwrap();
         model.set_m_grav_and_grav().expect("set_m_grav_and_grav");
         for k in 0..model.nz {
             assert_eq!(
@@ -108,7 +110,9 @@ fn test_unpack_xh_sets_rho_t_r_and_set_rmid_bounds_and_latch() {
     }
 
     // Volumetric `set_rmid` vs linear RSP `set_rmid`, plus `rmid_start < 0` latch.
-    model.controls.rsp_flag = false;
+    model.override_controls_with("test:unpack_xh_set_m_grav_837", "test setup", |__cfg| {
+        __cfg.rsp_flag = false;
+    }).unwrap();
     model.set_rmid().expect("volumetric set_rmid");
     let latched_start = model.rmid.clone();
     assert_eq!(model.aux.rmid_start, latched_start);
@@ -122,7 +126,9 @@ fn test_unpack_xh_sets_rho_t_r_and_set_rmid_bounds_and_latch() {
         assert_eq!(model.rmid[k].to_bits(), want.to_bits());
     }
 
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test:unpack_xh_set_m_grav_837", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     model.set_rmid_range(1, 3).expect("partial rsp set_rmid");
     assert_ne!(
         model.rmid[0].to_bits(),
@@ -156,7 +162,9 @@ fn test_unpack_xh_sets_rho_t_r_and_set_rmid_bounds_and_latch() {
     // `set_RSP2_vars` uses to initialize from `get_scale_height_face_val`,
     // `hydro_rsp2.f90:63-66`) and physical values `< 1.0` (`hydro_vars.f90:323-325`).
     let mut hp_model = build_basic_geometry_model();
-    hp_model.controls.rsp2_flag = true;
+    hp_model.override_controls_with("test:unpack_xh_set_m_grav_837", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+    }).unwrap();
     hp_model.layout = VarLayout::with_rsp2(2, true, false, true);
     hp_model.lnd = vec![-12.5, -11.5, -10.5, -9.5];
     hp_model.ln_t = vec![10.1, 10.6, 11.1, 11.6];

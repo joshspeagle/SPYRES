@@ -51,8 +51,18 @@ fn main() {
     let (dt1, _) = sys
         .try_step_with_extras(1.0e3 * SECYER, &mut DefaultBinaryExtras)
         .expect("model 1");
-    sys.controls.fr_hard = 1.0e-5;
-    sys.donor.controls.max_number_retries = 40;
+    sys.override_control(
+        "binary_controls",
+        "fr_hard",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::float(1.0e-5),
+        "example:binary_rlof_every_call_dump",
+        "configure model 2 fr_hard",
+    )
+    .expect("override fr_hard");
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_number_retries = 40;
+    }).unwrap();
     let dt2 = dt1.max(1.0e4 * SECYER);
     let err = sys
         .try_step_with_extras(dt2, &mut DefaultBinaryExtras)

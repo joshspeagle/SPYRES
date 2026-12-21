@@ -265,10 +265,12 @@ fn unknown_op_mono_method_skips_inactive_paths_and_errors_at_dispatch() {
         crate::StarControls::default(),
     );
     model.ln_t.fill(6.0 * LN10);
-    model.controls.op_mono = OpMonoControls {
-        op_mono_method: String::from("seaton  "),
-        ..controls(6.3, 5.8)
-    };
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.op_mono = OpMonoControls {
+            op_mono_method: String::from("seaton  "),
+            ..controls(6.3, 5.8)
+        };
+    }).unwrap();
     assert!(!op_mono_may_be_active(&OpMonoControls {
         op_mono_method: String::from("seaton"),
         ..OpMonoControls::default()

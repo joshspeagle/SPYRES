@@ -485,6 +485,7 @@ pub(crate) fn run_star_ops(
                     crate::star::extras_updates_py::apply_star_updates(
                         model,
                         u.bind(py),
+                        "extras:star_op_updates",
                     )
                     .map_err(|e| StarError::InvalidInput(e.to_string()))
                 })
@@ -509,10 +510,9 @@ fn write_profile(
     )?;
     let hdr = ex.extra_profile_header_items(model)?;
     let cols = ex.extra_profile_columns(model)?;
-    let text =
-        spyres_star::io::profile::format_star_profile_text_with_extras(
-            model, &specs, &hdr, &cols,
-        )?;
+    let text = spyres_star::io::profile::format_star_profile_text_with_extras(
+        model, &specs, &hdr, &cols,
+    )?;
     std::fs::write(path, text).map_err(|e| {
         StarError::IoError(format!("failed to write {}: {e}", path.display()))
     })

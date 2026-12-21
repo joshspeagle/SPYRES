@@ -1532,15 +1532,21 @@ mod tests {
         model.r_center = 1.0e8;
         assert_eq!(wrap_dxh_lnr(&model, k).val, model.aux.dxh_lnr[k]);
 
-        model.controls.u_flag = false;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.u_flag = false;
+        }).unwrap();
         assert_eq!(wrap_dxh_v_face(&model, k).unwrap().d1[I33_V_00], 1.0);
-        model.controls.u_flag = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.u_flag = true;
+        }).unwrap();
         assert_eq!(wrap_dxh_v_face(&model, k).unwrap().d1[I33_V_M1], 0.5);
         assert_eq!(wrap_dxh_u_face(&model, 0).unwrap().d1[I33_V_00], 1.0);
         assert!(get_face_weights_ad_support(&model, 0).is_err());
 
-        model.controls.rotation_flag = true;
-        model.controls.use_gravity_rotation_correction = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rotation_flag = true;
+            ctl_mut.use_gravity_rotation_correction = true;
+        }).unwrap();
         let geff = wrap_geff_face(&model, k, false);
         assert!(geff.val > 0.0 && geff.d1[I33_LNR_00] < 0.0);
 
@@ -1548,7 +1554,9 @@ mod tests {
         assert_eq!(wrap_u_face_00(&model, k).d1[I33_LNT_00], 0.02);
         assert_eq!(wrap_u_face_p1(&model, k).d1[I33_LND_P1], 0.01);
         assert_eq!(wrap_u_p1(&model, k).d1[I33_V_P1], 1.0);
-        model.controls.using_velocity_time_centering = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.using_velocity_time_centering = true;
+        }).unwrap();
         assert_eq!(wrap_opt_time_center_u_p1(&model, k).d1[I33_V_P1], 0.5);
         assert_eq!(wrap_hp_m1(&model, k).val, model.aux.rsp.hp_face[0]);
 

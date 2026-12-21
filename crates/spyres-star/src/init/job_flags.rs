@@ -117,7 +117,11 @@ pub(crate) fn set_rsp2_flag(
     if model.controls.rsp2_flag == rsp2_flag {
         return Ok(());
     }
-    model.controls.rsp2_flag = rsp2_flag;
+    model.with_internal_controls_diff(
+        "set_flags:rsp2_flag",
+        "star/private/set_flags.f90",
+        |c| c.rsp2_flag = rsp2_flag,
+    );
     set_var_info(model);
     println!(" set_RSP2 variables and equations");
     if rsp2_flag {
@@ -196,7 +200,11 @@ pub(crate) fn set_rsp_flag(
     if model.controls.rsp_flag == rsp_flag {
         return Ok(());
     }
-    model.controls.rsp_flag = rsp_flag;
+    model.with_internal_controls_diff(
+        "set_flags:rsp_flag",
+        "star/private/set_flags.f90",
+        |c| c.rsp_flag = rsp_flag,
+    );
     set_var_info(model);
     if rsp_flag {
         let nz = model.nz;
@@ -301,7 +309,11 @@ pub(crate) fn set_rti_flag(model: &mut StarModel, rti_flag: bool) {
     if model.controls.rti_flag == rti_flag {
         return;
     }
-    model.controls.rti_flag = rti_flag;
+    model.with_internal_controls_diff(
+        "set_flags:rti_flag",
+        "star/private/set_flags.f90",
+        |c| c.rti_flag = rti_flag,
+    );
     set_var_info(model);
     if rti_flag {
         let nz = model.nz;
@@ -324,7 +336,11 @@ pub(crate) fn set_w_div_wc_flag(model: &mut StarModel, w_div_wc_flag: bool) {
     if model.controls.w_div_wc_flag == w_div_wc_flag {
         return;
     }
-    model.controls.w_div_wc_flag = w_div_wc_flag;
+    model.with_internal_controls_diff(
+        "set_flags:w_div_wc_flag",
+        "star/private/set_flags.f90:578-645",
+        |c| c.w_div_wc_flag = w_div_wc_flag,
+    );
     set_var_info(model);
 }
 
@@ -337,7 +353,11 @@ pub(crate) fn set_j_rot_flag(model: &mut StarModel, j_rot_flag: bool) {
     if model.controls.j_rot_flag == j_rot_flag {
         return;
     }
-    model.controls.j_rot_flag = j_rot_flag;
+    model.with_internal_controls_diff(
+        "set_flags:j_rot_flag",
+        "star/private/set_flags.f90:648-715",
+        |c| c.j_rot_flag = j_rot_flag,
+    );
     set_var_info(model);
 }
 
@@ -354,7 +374,11 @@ pub(crate) fn set_d_omega_flag(model: &mut StarModel, d_omega_flag: bool) {
     if model.controls.d_omega_flag == d_omega_flag {
         return;
     }
-    model.controls.d_omega_flag = d_omega_flag;
+    model.with_internal_controls_diff(
+        "set_flags:d_omega_flag",
+        "star/private/set_flags.f90:718-730",
+        |c| c.d_omega_flag = d_omega_flag,
+    );
     let nz = model.nz;
     model.aux.rotmix.d_omega.resize(nz, 0.0);
     model.aux.rotmix.d_omega[..nz].fill(0.0);
@@ -366,7 +390,11 @@ pub(crate) fn set_am_nu_rot_flag(model: &mut StarModel, am_nu_rot_flag: bool) {
     if model.controls.am_nu_rot_flag == am_nu_rot_flag {
         return;
     }
-    model.controls.am_nu_rot_flag = am_nu_rot_flag;
+    model.with_internal_controls_diff(
+        "set_flags:am_nu_rot_flag",
+        "star/private/set_flags.f90:733-745",
+        |c| c.am_nu_rot_flag = am_nu_rot_flag,
+    );
     let nz = model.nz;
     model.aux.am_nu_rot.resize(nz, 0.0);
     model.aux.am_nu_rot[..nz].fill(0.0);
@@ -393,7 +421,11 @@ fn set_rotation_flag_off(model: &mut StarModel) {
     if !model.controls.rotation_flag {
         return;
     }
-    model.controls.rotation_flag = false;
+    model.with_internal_controls_diff(
+        "set_flags:rotation_flag:off",
+        "star/private/set_flags.f90:748-772",
+        |c| c.rotation_flag = false,
+    );
     let nz = model.nz;
     model.omega[..nz].fill(0.0);
     model.j_rot[..nz].fill(0.0);

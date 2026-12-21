@@ -309,7 +309,9 @@ fn build_synth_model() -> StarModel {
     ctrl.zbase = 0.02;
     let mut model =
         StarModel::new(nz, chem_ids, StarJobControls::default(), ctrl);
-    model.kap_config.zbase = 0.02;
+    model.override_kap_config_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.zbase = 0.02;
+    }).unwrap();
     model.generations = 1;
     model.layout.i_alpha_rti = Some(model.layout.nvar_hydro - 1);
 
@@ -637,10 +639,12 @@ fn verify_private_def_and_utils(
     }
 
     // get_Lrad, get_Lconv, get_Ladv
-    m.controls.u_flag = false;
-    m.controls.v_flag = true;
-    m.controls.rsp_flag = false;
-    m.controls.rsp2_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+        __cfg.v_flag = true;
+        __cfg.rsp_flag = false;
+        __cfg.rsp2_flag = false;
+    }).unwrap();
     for k in 0..4 {
         t.assert_r_idx(
             "su_lum_1",
@@ -661,9 +665,13 @@ fn verify_private_def_and_utils(
             get_ladv(m, k).expect("ladv"),
         );
     }
-    m.controls.u_flag = true;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     t.assert_r("su_lum_1", "ladv_u3", get_ladv(m, 2).expect("ladv_u3"));
-    m.controls.u_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+    }).unwrap();
 
     // eval_integrated_total_energy_profile & eval_cell_section_total_energy
     let mut e_prof = vec![0.0; nz];
@@ -722,20 +730,26 @@ fn verify_private_def_and_utils(
     );
 
     // time scales
-    m.controls.v_flag = true;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     t.assert_r(
         "su_tscales_1",
         "qhse_v",
         qhse_time_scale(m, 3).expect("qhse"),
     );
-    m.controls.v_flag = false;
-    m.controls.u_flag = true;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.v_flag = false;
+        __cfg.u_flag = true;
+    }).unwrap();
     t.assert_r(
         "su_tscales_1",
         "qhse_u",
         qhse_time_scale(m, 3).expect("qhse"),
     );
-    m.controls.u_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+    }).unwrap();
     t.assert_r(
         "su_tscales_1",
         "qhse_0",
@@ -754,7 +768,9 @@ fn verify_private_def_and_utils(
     );
 
     // set_zero_alpha_RTI
-    m.controls.u_flag = true;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.aux.alpha_rti.fill(0.5);
     let ia = m.layout.i_alpha_rti.expect("i_alpha_rti");
     for k in 0..nz {
@@ -764,7 +780,9 @@ fn verify_private_def_and_utils(
     t.assert_ierr_ok("su_rti_1", "ierr", rti_res.is_ok());
     t.assert_r("su_rti_1", "alpha_1", m.aux.alpha_rti[0]);
     t.assert_r("su_rti_1", "xh_rti_nz", m.xh[(nz - 1) * nh + ia]);
-    m.controls.u_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+    }).unwrap();
 
     // interp_xa_to_pt
     let x15 = star_interp_xa_to_pt(&m.xa, sp, 1, 4, nz, &m.dq, "oracle")
@@ -775,11 +793,17 @@ fn verify_private_def_and_utils(
     t.assert_r("su_interp_1", "xa_pt_0_5", x05);
 
     // total_angular_momentum
-    m.controls.rotation_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+    }).unwrap();
     t.assert_r("su_jrot_1", "j_off", total_angular_momentum(m));
-    m.controls.rotation_flag = true;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     t.assert_r("su_jrot_1", "j_on", total_angular_momentum(m));
-    m.controls.rotation_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+    }).unwrap();
 }
 
 fn verify_other_hooks(t: &mut OracleTable, m: &mut StarModel) {
@@ -1400,7 +1424,9 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
             .expect("sl_interp"),
     );
 
-    m.controls.u_flag = true;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.aux.alpha_rti.fill(0.25);
     let ia = m.layout.i_alpha_rti.expect("i_alpha_rti");
     let nh = m.layout.nvar_hydro;
@@ -1410,7 +1436,9 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
     let r_z = star_zero_alpha_rti(m);
     t.assert_ierr_ok("sl_zero_1", "ierr_rti", r_z.is_ok());
     t.assert_r("sl_zero_1", "alpha_1", m.aux.alpha_rti[0]);
-    m.controls.u_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+    }).unwrap();
 
     star_zero_inner_v_by_mass_gm(m, 0.35 * m.mstar);
     t.assert_ierr_ok("sl_zero_1", "ierr_v", true);
@@ -1632,7 +1660,9 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
         )
         .is_ok(),
     );
-    m.controls.opacity_max = 10.0;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.opacity_max = 10.0;
+    }).unwrap();
     t.assert_ierr_ok(
         "sl_rlx_opmax",
         "ierr",
@@ -1705,13 +1735,17 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
         "ierr_nomatch",
         star_remove_center_by_ye(m, 0.10, &mut extras).is_ok(),
     );
-    m.controls.v_flag = true;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     t.assert_ierr_ok(
         "sl_rem_infall",
         "ierr_nomatch",
         star_remove_center_by_infall_kms(m, 1.0e6, &mut extras).is_ok(),
     );
-    m.controls.v_flag = false;
+    m.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.v_flag = false;
+    }).unwrap();
     t.assert_ierr_ok(
         "sl_rem_logrho",
         "ierr_nomatch",
@@ -1838,8 +1872,10 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
     t.assert_r("sl_rem_mgm", "m_center", mm.m_center);
 
     let mut mv = build_synth_model();
-    mv.controls.v_flag = true;
-    mv.controls.u_flag = false;
+    mv.override_controls_with("test:r2_star_core", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+        __cfg.u_flag = false;
+    }).unwrap();
     mv.v.fill(1.0e4);
     mv.v[9] = -2.5e6;
     let r_maxv = star_remove_center_at_inner_max_abs_v(&mut mv, &mut extras);

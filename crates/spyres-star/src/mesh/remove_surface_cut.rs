@@ -119,11 +119,19 @@ fn do_remove_surface_prune(
     let nz_new = nz_old - skip;
     do_prune_mesh_surface(model, nz_new)?;
 
-    model.controls.misc.tsurf_factor = tsurf_factor;
+    model.with_internal_controls_diff(
+        "remove_shells:tsurf_factor:l1130",
+        "star/private/remove_shells.f90:1130-1135",
+        |c| c.misc.tsurf_factor = tsurf_factor,
+    );
     model.aux.step_hist.force_tsurf_factor = tsurf_factor;
     // `star/private/remove_shells.f90:1132-1135`.
     if model.controls.use_momentum_outer_bc {
-        model.controls.tau_factor = tau_factor_new;
+        model.with_internal_controls_diff(
+            "remove_shells:tau_factor:l1133",
+            "star/private/remove_shells.f90:1132-1135",
+            |c| c.tau_factor = tau_factor_new,
+        );
         model.aux.step_hist.force_tau_factor = tau_factor_new;
     }
 
@@ -330,8 +338,8 @@ impl PreCutCarriedState {
     fn capture(model: &StarModel) -> Self {
         let sh = &model.aux.step_hist;
         Self {
-            eos_config: model.eos_config,
-            kap_config: model.kap_config.clone(),
+            eos_config: *model.eos_config.get(),
+            kap_config: model.kap_config.get().clone(),
             teff: model.teff,
             photosphere: model.photosphere,
             surf_pt: model.surf_pt,
@@ -513,8 +521,8 @@ impl PreCutCarriedState {
         // (`star/private/ctrls_io.f90:600-711`).
         new.controls_namelist = old.controls_namelist.take();
 
-        new.eos_config = self.eos_config;
-        new.kap_config = self.kap_config.clone();
+        new.replace_eos_config_pre_freeze(self.eos_config);
+        new.replace_kap_config_pre_freeze(self.kap_config.clone());
         // `s% Teff` (`init.f90:708`) and cached `photosphere_*` scalars keep
         // their pre-cut values across `load_zams_model` until `finish_load_model
         // -> do_report -> set_phot_info` (`read_model.f90:198`,
@@ -543,8 +551,15 @@ impl PreCutCarriedState {
         new.aux.rsp.case_dir.clone_from(&self.rsp_case_dir);
         new.aux.rsp.log_dir.clone_from(&self.rsp_log_dir);
         new.history_names = self.history_names.clone();
-        new.controls.output.need_to_set_history_names_etc =
-            self.need_to_set_history_names_etc;
+        let need_to_set_history_names_etc = self.need_to_set_history_names_etc;
+        new.with_internal_controls_diff(
+            "remove_shells:pre_cut_carried:history_names",
+            "star/private/remove_shells.f90:1200-1205",
+            |c| {
+                c.output.need_to_set_history_names_etc =
+                    need_to_set_history_names_etc;
+            },
+        );
         new.aux.num_solver_setvars = self.num_solver_setvars;
         new.solver_call_number = self.solver_call_number;
         new.aux.diffusion_call_number = self.diffusion_call_number;
@@ -810,7 +825,7 @@ pub fn do_relax_to_star_cut(
         model.controls.initial_y,
         model.controls.initial_mass,
     );
-    let mut controls = model.controls.clone();
+    let mut controls = (*model.controls).clone();
     controls.v_flag = false;
     controls.u_flag = false;
     // Upstream saves `RTI_flag` but never restores it (#533).
@@ -831,7 +846,7 @@ pub fn do_relax_to_star_cut(
     controls.initial_z = 0.02;
     controls.initial_y = 0.28;
     controls.initial_mass = model.m[kr] / M_SUN;
-    let mut job = model.job.clone();
+    let mut job = (*model.job).clone();
     job.net_name = String::from(ZAMS_NET);
     // `load_zams_model` runs `get_zams_model` (`remove_shells.f90:1166,
     // 1306`; `init.f90:818-824, 1009-1013`). A cut mass outside the catalog
@@ -894,12 +909,17 @@ pub fn do_relax_to_star_cut(
     carried.restore_after_prepare(model);
     crate::io::phase_tap::relax_sub_kind("star_cut", "cut_zams_net", model);
 
-    if turn_off_energy_sources_and_sinks {
-        model.controls.non_nuc_neu_factor = 0.0;
-        model.controls.eps_nuc_factor = 0.0;
-    }
-
-    model.controls.output.num_trace_history_values = 0;
+    model.with_internal_controls_diff(
+        "remove_shells:do_relax_to_star_cut:pre_relax",
+        "star/private/remove_shells.f90:1318-1325",
+        |c| {
+            if turn_off_energy_sources_and_sinks {
+                c.non_nuc_neu_factor = 0.0;
+                c.eps_nuc_factor = 0.0;
+            }
+            c.output.num_trace_history_values = 0;
+        },
+    );
     do_relax_composition(
         model,
         model.job.num_steps_to_relax_composition,
@@ -949,16 +969,31 @@ pub fn do_relax_to_star_cut(
     model.generations = 1;
     let nz_new = model.nz;
     if v_flag {
-        model.controls.v_flag = true;
         model.v = vec![0.0; nz_new];
         model.v_start = vec![0.0; nz_new];
         model.v_center = 0.0;
     }
     if u_flag {
-        model.controls.u_flag = true;
         model.u = vec![0.0; nz_new];
         model.u_start = vec![0.0; nz_new];
     }
+    model.with_internal_controls_diff(
+        "remove_shells:do_relax_to_star_cut:post_restore",
+        "star/private/remove_shells.f90:1373-1402",
+        |c| {
+            if v_flag {
+                c.v_flag = true;
+            }
+            if u_flag {
+                c.u_flag = true;
+            }
+            c.output.num_trace_history_values = num_trace_history_values;
+            c.non_nuc_neu_factor = non_nuc_neu_factor;
+            c.eps_nuc_factor = eps_nuc_factor;
+            (c.initial_z, c.initial_y, c.initial_mass) = initial;
+            c.output.photo_interval = photo_interval;
+        },
+    );
     model.layout = crate::controls::VarLayout::from_controls(
         model.species,
         &model.controls,
@@ -968,17 +1003,8 @@ pub fn do_relax_to_star_cut(
     model.doing_first_model_of_run = false;
     model.time_sec = time;
     model.model_number = model_number;
-    model.controls.output.num_trace_history_values = num_trace_history_values;
     model.aux.cumulative_energy_error = cumulative_energy_error;
     model.aux.step_hist.cumulative_extra_heating = cumulative_extra_heating;
-    model.controls.non_nuc_neu_factor = non_nuc_neu_factor;
-    model.controls.eps_nuc_factor = eps_nuc_factor;
-    (
-        model.controls.initial_z,
-        model.controls.initial_y,
-        model.controls.initial_mass,
-    ) = initial;
-    model.controls.output.photo_interval = photo_interval;
     model.aux.need_to_setvars = true;
     crate::io::phase_tap::relax_sub_kind("star_cut", "cut_post_restore", model);
     tap.exit(model);

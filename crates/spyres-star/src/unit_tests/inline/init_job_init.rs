@@ -381,10 +381,18 @@ fn reject_hook_flags_without_handler_respects_rotation_flag_and_am_mixing_noop()
             ..StarControls::default()
         });
         match flag {
-            "use_other_eval_i_rot" => s.controls.use_other_eval_i_rot = true,
-            "use_other_eval_fp_ft" => s.controls.use_other_eval_fp_ft = true,
+            "use_other_eval_i_rot" => s
+                .override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.use_other_eval_i_rot = true;
+                })
+                .unwrap(),
+            "use_other_eval_fp_ft" => s
+                .override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.use_other_eval_fp_ft = true;
+                })
+                .unwrap(),
             _ => unreachable!(),
-        }
+        };
         let err = reject_hook_flags_without_handler(&mut s, false)
             .expect_err("strict run must reject missing rotating handler");
         assert!(
@@ -588,16 +596,24 @@ impl crate::inlist::runner::StarExtras for RateFactorRouteProbe {
         ));
         if let Some(x0) = self.set_x_ctrl_0 {
             if model.controls.x_ctrl.is_empty() {
-                model.controls.x_ctrl.push(x0);
+                model.override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.x_ctrl.push(x0);
+                }).unwrap();
             } else {
-                model.controls.x_ctrl[0] = x0;
+                model.override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.x_ctrl[0] = x0;
+                }).unwrap();
             }
         }
         if let Some(alpha) = self.set_alpha {
-            model.controls.mixing_length_alpha = alpha;
+            model.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.mixing_length_alpha = alpha;
+            }).unwrap();
         }
         if let Some(pgstar) = self.set_pgstar_flag {
-            model.job.pgstar_flag = pgstar;
+            model.override_job_with("test", "test setup", |ctl_mut| {
+                ctl_mut.pgstar_flag = pgstar;
+            }).unwrap();
         }
         Ok(())
     }
@@ -617,17 +633,22 @@ impl crate::inlist::runner::StarExtras for RateFactorRouteProbe {
             factors: model.aux.rate_factors.as_ref().map(|(_, f)| f.clone()),
         });
         let mut built = crate::init::zams::load_zams_model(
-            model.controls.clone(),
-            model.job.clone(),
+            model.controls.get().clone(),
+            model.job.get().clone(),
         )?;
         built.net_definition = model.net_definition;
-        built.eos_config = model.eos_config;
-        built.kap_config = model.kap_config.clone();
+        built.replace_eos_config_pre_freeze(*model.eos_config.get());
+        built.replace_kap_config_pre_freeze(model.kap_config.get().clone());
         built.aux.rate_factors = model.aux.rate_factors.clone();
         built.aux.net_search_dir = model.aux.net_search_dir.clone();
         built.rates_run = model.rates_run.clone();
-        built.controls.x_ctrl = model.controls.x_ctrl.clone();
-        built.controls.mixing_length_alpha = model.controls.mixing_length_alpha;
+        built
+            .override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.x_ctrl = model.controls.x_ctrl.clone();
+                ctl_mut.mixing_length_alpha =
+                    model.controls.mixing_length_alpha;
+            })
+            .unwrap();
         built.controls_namelist = model.controls_namelist.clone();
         *model = built;
         Ok(true)
@@ -1086,7 +1107,9 @@ fn model_builder_non_rsp_et_rsp_mod_calls_set_rate_factors_twice_not_four() {
         StarJobControls::default(),
     )
     .expect("builtin zams");
-    rsp_m.controls.rsp_flag = true;
+    rsp_m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     rsp_m.aux.rsp.et_rsp = vec![1.0e10; rsp_m.nz];
     rsp_m.aux.rsp.erad_rsp = vec![1.0e10; rsp_m.nz];
     rsp_m.aux.rsp.fr_rsp = vec![0.0; rsp_m.nz];

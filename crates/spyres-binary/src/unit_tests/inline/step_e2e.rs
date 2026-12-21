@@ -18,10 +18,12 @@ fn test_cumulative_energy_error_hooks_do_not_overwrite_old() {
     spyres_star::io::report::set_phot_info(&mut s1);
     s1.star_age = 10.0;
     s1.model_number = 3;
-    s1.job
-        .set_cumulative_energy_error_each_step_if_age_less_than = 100.0;
-    s1.job.set_cumulative_energy_error_at_step = 3;
-    s1.job.new_cumulative_energy_error = -4.5e31;
+    s1.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.set_cumulative_energy_error_each_step_if_age_less_than = 100.0;
+        ctl_mut.set_cumulative_energy_error_at_step = 3;
+        ctl_mut.new_cumulative_energy_error = -4.5e31;
+    })
+    .unwrap();
 
     let mut bin = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
     // `prep_and_settle_binary_star` resets energy-accounting state at init.
@@ -93,8 +95,10 @@ fn test_binary_restart_clears_stale_final_model_and_errors_when_missing() {
     )
     .expect("1 Msun ZAMS");
     spyres_star::io::report::set_phot_info(&mut s1);
-    s1.job.save_model_when_terminate = false;
-    s1.job.save_model_filename = String::from("custom.mod");
+    s1.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_when_terminate = false;
+        ctl_mut.save_model_filename = String::from("custom.mod");
+    }).unwrap();
     let mut bin = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
     bin.donor.aux.step_hist.result_reason =
         spyres_star::state::aux_hooks::ResultReason::Normal;
@@ -125,7 +129,9 @@ fn test_binary_restart_clears_stale_final_model_and_errors_when_missing() {
 
     // When save_model_when_terminate saves the matching target_final_model, it succeeds.
     if let Some(s) = bin.star_mut(1) {
-        s.job.save_model_when_terminate = true;
+        s.override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.save_model_when_terminate = true;
+        }).unwrap();
     }
     let (rep, saved, _, _, _) = run_binary_evolve_session(
         &case_dir,
@@ -216,34 +222,52 @@ fn test_1920_binary_termination_mutates_save_numbers_and_writes_outputs() {
     fs::create_dir_all(&case_dir).unwrap();
 
     let mut s1 = load_binary_test_star(1.5);
-    s1.controls.max_model_number = Some(1);
-    s1.controls.output.write_profiles_flag = false;
-    s1.job.pulse_data_format = String::from("GYRE");
-    s1.job.save_model_when_terminate = true;
-    s1.job.save_model_filename = String::from("star1_end.mod");
-    s1.job.save_photo_when_terminate = true;
-    s1.job.save_photo_filename = String::from("star1_end.photo");
-    s1.job.save_pulse_data_when_terminate = true;
-    s1.job.save_pulse_data_filename = String::from("star1_end.gyre");
-    s1.job.required_termination_code_string =
-        vec![String::from("max_model_number")];
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_model_number = Some(1);
+        ctl_mut.output.write_profiles_flag = false;
+    }).unwrap();
+    s1.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pulse_data_format = String::from("GYRE");
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("star1_end.mod");
+        ctl_mut.save_photo_when_terminate = true;
+        ctl_mut.save_photo_filename = String::from("star1_end.photo");
+        ctl_mut.save_pulse_data_when_terminate = true;
+        ctl_mut.save_pulse_data_filename = String::from("star1_end.gyre");
+        ctl_mut.required_termination_code_string =
+            vec![String::from("max_model_number")];
+    }).unwrap();
 
     let mut s2 = load_binary_test_star(1.0);
-    s2.controls.output.write_profiles_flag = false;
-    s2.job.pulse_data_format = String::from("GYRE");
-    s2.job.save_model_when_terminate = true;
-    s2.job.save_model_filename = String::from("star2_end.mod");
-    s2.job.save_photo_when_terminate = true;
-    s2.job.save_photo_filename = String::new();
-    s2.job.save_pulse_data_when_terminate = false;
+    s2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.write_profiles_flag = false;
+    }).unwrap();
+    s2.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pulse_data_format = String::from("GYRE");
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("star2_end.mod");
+        ctl_mut.save_photo_when_terminate = true;
+        ctl_mut.save_photo_filename = String::new();
+        ctl_mut.save_pulse_data_when_terminate = false;
+    }).unwrap();
 
     let mut bin = BinarySystem::new_two_stars(s1, s2, 5.0, 0.0);
     // `new_two_stars` invokes `apply_binary_controls_to_star`, which mirrors
     // `binary_controls` (`run_binary_support.f90:880`) by resetting
     // `save_photo_when_terminate = false`; re-enable on both stars after init
     // to exercise `terminate_normal_evolve_loop` photo saves.
-    bin.star_mut(1).unwrap().job.save_photo_when_terminate = true;
-    bin.star_mut(2).unwrap().job.save_photo_when_terminate = true;
+    bin.star_mut(1)
+        .unwrap()
+        .override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.save_photo_when_terminate = true;
+        })
+        .unwrap();
+    bin.star_mut(2)
+        .unwrap()
+        .override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.save_photo_when_terminate = true;
+        })
+        .unwrap();
     let mut extras = CaptureBinaryAfterEvolveExtras::default();
     let (rep, saved, _, _, _) = run_binary_evolve_session(
         &case_dir,
@@ -305,24 +329,30 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
     //    mutations and writes, while `save_pulse_data_when_terminate` mutates
     //    and writes into `case_dir` even when `output_root` is `None`.
     let mut s1 = load_binary_test_star(1.5);
-    s1.controls.max_model_number = Some(1);
-    s1.controls.output.write_profiles_flag = false;
-    s1.job.pulse_data_format = String::from("GYRE");
-    s1.job.save_model_when_terminate = true;
-    s1.job.save_model_filename = String::from("should_not_exist.mod");
-    s1.job.save_photo_when_terminate = true;
-    s1.job.save_photo_filename = String::from("should_not_exist.photo");
-    s1.job.save_pulse_data_when_terminate = true;
-    s1.job.save_pulse_data_filename = String::from("no_root.gyre");
-    s1.job.required_termination_code_string = vec![String::from("max_age")];
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_model_number = Some(1);
+        ctl_mut.output.write_profiles_flag = false;
+    }).unwrap();
+    s1.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pulse_data_format = String::from("GYRE");
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("should_not_exist.mod");
+        ctl_mut.save_photo_when_terminate = true;
+        ctl_mut.save_photo_filename = String::from("should_not_exist.photo");
+        ctl_mut.save_pulse_data_when_terminate = true;
+        ctl_mut.save_pulse_data_filename = String::from("no_root.gyre");
+        ctl_mut.required_termination_code_string = vec![String::from("max_age")];
+    }).unwrap();
 
     let mut bin_no_root =
         BinarySystem::new_point_mass(s1, 1.4, 5.0, 0.0, false, 0.0);
     bin_no_root
         .star_mut(1)
         .unwrap()
-        .job
-        .save_photo_when_terminate = true;
+        .override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.save_photo_when_terminate = true;
+        })
+        .unwrap();
     let mut extras_no_root = CaptureBinaryAfterEvolveExtras::default();
     let (_, saved_no_root, _, _, _) = run_binary_evolve_session(
         &case_dir,
@@ -351,16 +381,26 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
     // 2. `MaxStepsCap` (`last_termination_reason == None`) does not mutate
     //    `save_*_number` and does not run termination saves.
     let mut s_cap = load_binary_test_star(1.5);
-    s_cap.controls.output.write_profiles_flag = false;
-    s_cap.job.save_model_when_terminate = true;
-    s_cap.job.save_model_filename = String::from("capped.mod");
-    s_cap.job.save_photo_when_terminate = true;
-    s_cap.job.save_photo_filename = String::from("capped.photo");
-    s_cap.job.save_pulse_data_when_terminate = true;
-    s_cap.job.save_pulse_data_filename = String::from("capped.gyre");
+    s_cap.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.write_profiles_flag = false;
+    }).unwrap();
+    s_cap.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("capped.mod");
+        ctl_mut.save_photo_when_terminate = true;
+        ctl_mut.save_photo_filename = String::from("capped.photo");
+        ctl_mut.save_pulse_data_when_terminate = true;
+        ctl_mut.save_pulse_data_filename = String::from("capped.gyre");
+    }).unwrap();
     let mut bin_cap =
         BinarySystem::new_point_mass(s_cap, 1.4, 5.0, 0.0, false, 0.0);
-    bin_cap.star_mut(1).unwrap().job.save_photo_when_terminate = true;
+    bin_cap
+        .star_mut(1)
+        .unwrap()
+        .override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.save_photo_when_terminate = true;
+        })
+        .unwrap();
     let mut extras_cap = CaptureBinaryAfterEvolveExtras::default();
     let (rep_cap, saved_cap, _, _, _) = run_binary_evolve_session(
         &case_dir,
@@ -395,19 +435,29 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
     let mut s_abn = load_binary_test_star(1.5);
     s_abn.aux.step_hist.result_reason =
         spyres_star::state::aux_hooks::ResultReason::TimestepLimits;
-    s_abn.job.save_model_when_terminate = true;
-    s_abn.job.save_model_filename = String::from("abn_s1.mod");
-    s_abn.job.save_photo_when_terminate = true;
-    s_abn.job.save_photo_filename = String::from("abn_s1.photo");
-    s_abn.job.save_pulse_data_when_terminate = true;
-    s_abn.job.save_pulse_data_filename = String::from("abn_s1.gyre");
+    s_abn.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("abn_s1.mod");
+        ctl_mut.save_photo_when_terminate = true;
+        ctl_mut.save_photo_filename = String::from("abn_s1.photo");
+        ctl_mut.save_pulse_data_when_terminate = true;
+        ctl_mut.save_pulse_data_filename = String::from("abn_s1.gyre");
+    }).unwrap();
     let mut s_ok = load_binary_test_star(1.0);
     s_ok.aux.step_hist.result_reason =
         spyres_star::state::aux_hooks::ResultReason::Normal;
-    s_ok.job.save_model_when_terminate = true;
-    s_ok.job.save_model_filename = String::from("ok_s2.mod");
+    s_ok.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("ok_s2.mod");
+    }).unwrap();
     let mut bin_mixed = BinarySystem::new_two_stars(s_abn, s_ok, 5.0, 0.0);
-    bin_mixed.star_mut(1).unwrap().job.save_photo_when_terminate = true;
+    bin_mixed
+        .star_mut(1)
+        .unwrap()
+        .override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.save_photo_when_terminate = true;
+        })
+        .unwrap();
     bin_mixed.last_termination_reason = Some(String::from("max_age"));
     let mut extras_mixed = CaptureBinaryAfterEvolveExtras::default();
     let (_, saved_mixed, _, _, _) = run_binary_evolve_session(
@@ -442,14 +492,18 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
     // 4. Mid-run `do_saves` writes model, photo, and pulse at `model_number == 1`
     //    while terminating at step 2 (`run_binary_support.f90:754-765`).
     let mut s_mid = load_binary_test_star(1.5);
-    s_mid.controls.output.write_profiles_flag = false;
-    s_mid.job.pulse_data_format = String::from("GYRE");
-    s_mid.job.save_model_number = 1;
-    s_mid.job.save_model_filename = String::from("mid.mod");
-    s_mid.job.save_photo_number = 1;
-    s_mid.job.save_photo_filename = String::from("mid.photo");
-    s_mid.job.save_pulse_data_for_model_number = 1;
-    s_mid.job.save_pulse_data_filename = String::from("mid.gyre");
+    s_mid.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.write_profiles_flag = false;
+    }).unwrap();
+    s_mid.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pulse_data_format = String::from("GYRE");
+        ctl_mut.save_model_number = 1;
+        ctl_mut.save_model_filename = String::from("mid.mod");
+        ctl_mut.save_photo_number = 1;
+        ctl_mut.save_photo_filename = String::from("mid.photo");
+        ctl_mut.save_pulse_data_for_model_number = 1;
+        ctl_mut.save_pulse_data_filename = String::from("mid.gyre");
+    }).unwrap();
     let mut bin_mid =
         BinarySystem::new_point_mass(s_mid, 1.4, 5.0, 0.0, false, 0.0);
     let mut extras_mid = CaptureBinaryAfterEvolveExtras {
@@ -497,25 +551,33 @@ fn test_1920_binary_profile_model_number_no_root_and_no_mkdir() {
     //    star 2 sets `write_profiles_flag = false` at step 2 so only its
     //    `.mod` writes.
     let mut s1 = load_binary_test_star(1.5);
-    s1.controls.output.write_profiles_flag = true;
-    s1.controls.output.log_directory = String::from("LOGS1");
-    s1.controls.output.profile_interval = 0;
-    s1.job.pulse_data_format = String::from("GYRE");
-    s1.job.profile_model_number = 1;
-    s1.job.save_model_number = 1;
-    s1.job.save_model_filename = String::from("mid_no_root.mod");
-    s1.job.save_photo_number = 1;
-    s1.job.save_photo_filename = String::from("mid_no_root.photo");
-    s1.job.save_pulse_data_for_model_number = 1;
-    s1.job.save_pulse_data_filename = String::from("mid_no_root.gyre");
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.log_directory = String::from("LOGS1");
+        ctl_mut.output.profile_interval = 0;
+    }).unwrap();
+    s1.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pulse_data_format = String::from("GYRE");
+        ctl_mut.profile_model_number = 1;
+        ctl_mut.save_model_number = 1;
+        ctl_mut.save_model_filename = String::from("mid_no_root.mod");
+        ctl_mut.save_photo_number = 1;
+        ctl_mut.save_photo_filename = String::from("mid_no_root.photo");
+        ctl_mut.save_pulse_data_for_model_number = 1;
+        ctl_mut.save_pulse_data_filename = String::from("mid_no_root.gyre");
+    }).unwrap();
 
     let mut s2 = load_binary_test_star(1.0);
-    s2.controls.max_model_number = Some(2);
-    s2.controls.output.write_profiles_flag = false;
-    s2.controls.output.log_directory = String::from("LOGS2");
-    s2.job.profile_model_number = 2;
-    s2.job.save_model_when_terminate = true;
-    s2.job.save_model_filename = String::from("term_s2.mod");
+    s2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_model_number = Some(2);
+        ctl_mut.output.write_profiles_flag = false;
+        ctl_mut.output.log_directory = String::from("LOGS2");
+    }).unwrap();
+    s2.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.profile_model_number = 2;
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("term_s2.mod");
+    }).unwrap();
 
     let mut bin_nr = BinarySystem::new_two_stars(s1, s2, 5.0, 0.0);
     let mut extras_nr = CaptureBinaryAfterEvolveExtras::default();
@@ -563,11 +625,15 @@ fn test_1920_binary_profile_model_number_no_root_and_no_mkdir() {
     // 2. Termination `profile_model_number` with `write_profiles_flag = true`
     //    under `output_root` writes `LOGS/profile1.data` and `profiles.index`.
     let mut s_term_prof = load_binary_test_star(1.5);
-    s_term_prof.controls.max_model_number = Some(1);
-    s_term_prof.controls.output.write_profiles_flag = true;
-    s_term_prof.controls.output.log_directory = String::from("LOGS_TERM");
-    s_term_prof.controls.output.profile_interval = 0;
-    s_term_prof.job.profile_model_number = 1;
+    s_term_prof.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_model_number = Some(1);
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.log_directory = String::from("LOGS_TERM");
+        ctl_mut.output.profile_interval = 0;
+    }).unwrap();
+    s_term_prof.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.profile_model_number = 1;
+    }).unwrap();
     let mut bin_tp =
         BinarySystem::new_point_mass(s_term_prof, 1.4, 5.0, 0.0, false, 0.0);
     let mut extras_tp = CaptureBinaryAfterEvolveExtras::default();
@@ -603,8 +669,10 @@ fn test_1920_binary_profile_model_number_no_root_and_no_mkdir() {
     //    `save_pulse_data_filename`.
     let mut s_mod_sub = load_binary_test_star(1.5);
     s_mod_sub.model_number = 1;
-    s_mod_sub.job.save_model_number = 1;
-    s_mod_sub.job.save_model_filename = String::from("missing_mod_dir/end.mod");
+    s_mod_sub.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_number = 1;
+        ctl_mut.save_model_filename = String::from("missing_mod_dir/end.mod");
+    }).unwrap();
     let ctx_empty =
         spyres_star::io::photo_mesa_build::MesaPhotoContext::default();
     assert!(
@@ -615,9 +683,11 @@ fn test_1920_binary_profile_model_number_no_root_and_no_mkdir() {
 
     let mut s_photo_sub = load_binary_test_star(1.5);
     s_photo_sub.model_number = 1;
-    s_photo_sub.job.save_photo_number = 1;
-    s_photo_sub.job.save_photo_filename =
-        String::from("missing_photo_dir/end.photo");
+    s_photo_sub.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_photo_number = 1;
+        ctl_mut.save_photo_filename =
+            String::from("missing_photo_dir/end.photo");
+    }).unwrap();
     assert!(
         do_star_saves(&mut s_photo_sub, &case_dir, &case_dir, &ctx_empty)
             .is_err()
@@ -626,10 +696,12 @@ fn test_1920_binary_profile_model_number_no_root_and_no_mkdir() {
 
     let mut s_pulse_sub = load_binary_test_star(1.5);
     s_pulse_sub.model_number = 1;
-    s_pulse_sub.job.pulse_data_format = String::from("GYRE");
-    s_pulse_sub.job.save_pulse_data_for_model_number = 1;
-    s_pulse_sub.job.save_pulse_data_filename =
-        String::from("missing_pulse_dir/end.gyre");
+    s_pulse_sub.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pulse_data_format = String::from("GYRE");
+        ctl_mut.save_pulse_data_for_model_number = 1;
+        ctl_mut.save_pulse_data_filename =
+            String::from("missing_pulse_dir/end.gyre");
+    }).unwrap();
     assert!(
         do_star_saves(&mut s_pulse_sub, &case_dir, &case_dir, &ctx_empty)
             .is_err()
@@ -691,10 +763,20 @@ fn test_start_step_terminate_exits_evolve_loop_without_history_or_terminate_save
     spyres_star::io::report::set_phot_info(&mut s1);
     s1.aux.step_hist.result_reason =
         spyres_star::state::aux_hooks::ResultReason::Normal;
-    s1.job.save_model_when_terminate = true;
-    s1.job.save_model_filename = String::from("should_not_exist.mod");
+    s1.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_when_terminate = true;
+        ctl_mut.save_model_filename = String::from("should_not_exist.mod");
+    }).unwrap();
     let mut bin = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
-    bin.controls.history_interval = 1;
+    bin.override_control(
+        "binary_job",
+        "history_interval",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Int(1),
+        "test:step_e2e",
+        "emit every history step",
+    )
+    .unwrap();
 
     let mut extras = StartStopExtras {
         finish_calls: 0,

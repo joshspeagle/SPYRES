@@ -115,7 +115,7 @@ macro_rules! impl_py_star_model {
 
             /// Base metallicity $Z_{\mathrm{base}}$ from `&kap` (`-1.0` default).
             #[getter]
-            pub const fn zbase(&self) -> f64 {
+            pub fn zbase(&self) -> f64 {
                 self.inner.kap_config.zbase
             }
 
@@ -233,14 +233,25 @@ macro_rules! impl_py_star_model {
 
             /// Whether stellar rotation (`s% rotation_flag`) is enabled.
             #[getter]
-            pub const fn rotation_flag(&self) -> bool {
+            pub fn rotation_flag(&self) -> bool {
                 self.inner.controls.rotation_flag
             }
 
             /// Sets `s% rotation_flag` on the model's star controls.
             #[setter]
-            pub fn set_rotation_flag(&mut self, enabled: bool) {
-                self.inner.controls.rotation_flag = enabled;
+            pub fn set_rotation_flag(&mut self, enabled: bool) -> PyResult<()> {
+                self.inner
+                    .override_controls_with(
+                        "spyres_py:set_rotation_flag",
+                        "Python StarModel.rotation_flag setter",
+                        |c| {
+                            c.rotation_flag = enabled;
+                        },
+                    )
+                    .map_err(|e| {
+                        pyo3::exceptions::PyValueError::new_err(e.to_string())
+                    })?;
+                Ok(())
             }
 
             /// Sets `mesh_delta_coeff` and `varcontrol_target` on `controls`.
@@ -251,9 +262,59 @@ macro_rules! impl_py_star_model {
                 &mut self,
                 mesh_delta_coeff: f64,
                 varcontrol_target: f64,
-            ) {
-                self.inner.controls.mesh_delta_coeff = mesh_delta_coeff;
-                self.inner.controls.varcontrol_target = varcontrol_target;
+            ) -> PyResult<()> {
+                self.inner
+                    .override_controls_with(
+                        "spyres_py:set_evolve_controls",
+                        "Python StarModel.set_evolve_controls",
+                        |c| {
+                            c.mesh_delta_coeff = mesh_delta_coeff;
+                            c.varcontrol_target = varcontrol_target;
+                        },
+                    )
+                    .map_err(|e| {
+                        pyo3::exceptions::PyValueError::new_err(e.to_string())
+                    })?;
+                Ok(())
+            }
+
+            /// Apply an audited `CFG-RTW-002` explicit override to a control.
+            #[pyo3(signature = (namelist, key, value, *, actor, reason, subscript=None))]
+            pub fn override_control(
+                &mut self,
+                namelist: &str,
+                key: &str,
+                value: &Bound<'_, PyAny>,
+                actor: &str,
+                reason: &str,
+                subscript: Option<&str>,
+            ) -> PyResult<()> {
+                let pv = crate::star::provenance_py::extract_provenance_value(value)?;
+                self.inner
+                    .override_control(namelist, key, subscript, &pv, actor, reason)
+                    .map_err(|e| {
+                        pyo3::exceptions::PyValueError::new_err(e.to_string())
+                    })
+            }
+
+            /// Return a read-only list of recorded provenance write events.
+            pub fn provenance_write_log<'py>(
+                &self,
+                py: Python<'py>,
+            ) -> PyResult<Vec<Bound<'py, pyo3::types::PyDict>>> {
+                let logs = crate::star::provenance_py::star_model_logs(&self.inner);
+                crate::star::provenance_py::logs_to_py_list(py, &logs)
+            }
+
+            /// Export a deterministic `spyres-run-record/1` JSON string.
+            #[pyo3(signature = (stage_id="stage_1"))]
+            pub fn run_record_json(&self, stage_id: &str) -> String {
+                let logs = crate::star::provenance_py::star_model_logs(&self.inner);
+                crate::star::provenance_py::build_run_record_json(
+                    "star",
+                    stage_id,
+                    &logs,
+                )
             }
 
             /// Snapshots current state arrays as start-of-step `*_start` values.

@@ -413,7 +413,15 @@ fn test_roche_synchronicity_assign_stars_psi_and_radii_match_788() {
     assert_eq!(got_fallback.to_bits(), want_fallback.to_bits());
 
     // `k == 1` rejects `NaN` `f_switch`; `k == 2` returns `Ok(NaN)`.
-    sys.controls.f_sync_switch_width = f64::NAN;
+    sys.override_control(
+        "binary_controls",
+        "f_sync_switch_width",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::float(f64::NAN),
+        "test:roche_deformation",
+        "verify NaN handling",
+    )
+    .unwrap();
     assert!(matches!(
         synchronicity(&sys, 1, 1, omega, None),
         Err(StarError::InvalidInput(_))
@@ -422,7 +430,15 @@ fn test_roche_synchronicity_assign_stars_psi_and_radii_match_788() {
     assert_eq!(k2_nan.to_bits(), 0xFFF8_0000_0000_0000);
 
     // `use_other_tidal_deformation_switch_function` calls custom hook or errors on null.
-    sys.controls.use_other_tidal_deformation_switch_function = true;
+    sys.override_control(
+        "binary_controls",
+        "use_other_tidal_deformation_switch_function",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:roche_deformation",
+        "exercise custom switch hook",
+    )
+    .unwrap();
     assert!(matches!(
         synchronicity(&sys, 1, 1, omega, None),
         Err(StarError::InvalidInput(_))

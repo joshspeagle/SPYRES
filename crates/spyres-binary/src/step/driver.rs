@@ -224,12 +224,51 @@ impl BinarySystem {
         dt: f64,
         extras: &mut dyn BinaryExtras,
     ) -> Result<BinaryStepOutcome, StarError> {
-        self.controls.mass_transfer_alpha = self.mass_transfer_alpha;
-        self.controls.mass_transfer_beta = self.mass_transfer_beta;
-        self.controls.mass_transfer_delta = self.mass_transfer_delta;
-        self.controls.mass_transfer_gamma = self.mass_transfer_gamma;
+        let mt_alpha = self.mass_transfer_alpha;
+        self.sync_internal_binary_control_f64(
+            "binary_driver:mass_transfer_alpha:sync",
+            "binary/private/binary_evolve.f90",
+            "mass_transfer_alpha",
+            mt_alpha,
+            |c| c.mass_transfer_alpha,
+            |c, v| c.mass_transfer_alpha = v,
+        );
+        let mt_beta = self.mass_transfer_beta;
+        self.sync_internal_binary_control_f64(
+            "binary_driver:mass_transfer_beta:sync",
+            "binary/private/binary_evolve.f90",
+            "mass_transfer_beta",
+            mt_beta,
+            |c| c.mass_transfer_beta,
+            |c, v| c.mass_transfer_beta = v,
+        );
+        let mt_delta = self.mass_transfer_delta;
+        self.sync_internal_binary_control_f64(
+            "binary_driver:mass_transfer_delta:sync",
+            "binary/private/binary_evolve.f90",
+            "mass_transfer_delta",
+            mt_delta,
+            |c| c.mass_transfer_delta,
+            |c, v| c.mass_transfer_delta = v,
+        );
+        let mt_gamma = self.mass_transfer_gamma;
+        self.sync_internal_binary_control_f64(
+            "binary_driver:mass_transfer_gamma:sync",
+            "binary/private/binary_evolve.f90",
+            "mass_transfer_gamma",
+            mt_gamma,
+            |c| c.mass_transfer_gamma,
+            |c, v| c.mass_transfer_gamma = v,
+        );
         if !self.use_implicit_rlof && self.controls.max_tries_to_achieve > 0 {
-            self.controls.max_tries_to_achieve = 0;
+            self.sync_internal_binary_control_i64(
+                "binary_driver:max_tries_to_achieve:sync",
+                "binary/private/binary_evolve.f90",
+                "max_tries_to_achieve",
+                0,
+                |c| c.max_tries_to_achieve,
+                |c, v| c.max_tries_to_achieve = v,
+            );
         }
         self.last_termination_reason = None;
         self.donor_started_implicit_wind = false;
@@ -1271,8 +1310,14 @@ impl BinarySystem {
                                 },
                             );
                             if solver.take_reset_solver_type_to_both() {
-                                self.controls.solver_type =
-                                    String::from("both");
+                                self.sync_internal_binary_control_string(
+                                    "binary_mdot:solver_type:l347",
+                                    "binary/private/binary_mdot.f90:347",
+                                    "solver_type",
+                                    String::from("both"),
+                                    |c| &c.solver_type,
+                                    |c, v| c.solver_type = v,
+                                );
                             }
                             let act = act_res?;
                             self.change_factor = solver.change_factor;

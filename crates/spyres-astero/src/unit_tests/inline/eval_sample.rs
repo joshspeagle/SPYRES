@@ -507,7 +507,9 @@ fn photosphere_cache_required_and_used_by_delta_nu_and_chi2() {
             .expect("cached chi2");
 
     // Mutate live `eval_photosphere_info` without refreshing cache (`report.f90:327`).
-    model.controls.tau_factor = 0.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
     model.tau_base = 1.0e99;
     model.l_center = 16.0 * spyres_const::L_SUN;
     let live = spyres_star::io::report::eval_photosphere_info(&model);

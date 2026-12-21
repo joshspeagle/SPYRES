@@ -99,8 +99,12 @@ fn two_star_binary(
         StarJobControls::default(),
     )
     .expect("star 2 ZAMS");
-    s1.controls.use_other_wind = true;
-    s2.controls.use_other_wind = true;
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_wind = true;
+    }).unwrap();
+    s2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_wind = true;
+    }).unwrap();
     spyres_star::io::report::set_phot_info(&mut s1);
     spyres_star::io::report::set_phot_info(&mut s2);
     // `set_start_of_step_info` latches these before `do_set_mdot` reads
@@ -224,11 +228,13 @@ fn test_fj_hard_retry_applies_j_reduction_after_dt_floor_check() {
 
     // `cur_dt = 500`, `retry_factor = 0.5 -> 250 > dt_floor = 100`, then
     // `dt_reduction_factor_for_j = 0.2` reduces trial 2 to `50 * SECYER`.
-    sys.controls.fj = 1.0e-3;
-    sys.controls.fj_hard = 1.0e-12;
-    sys.donor.controls.min_timestep_limit = 100.0 * SECYER;
-    sys.donor.controls.ts_stop.timestep_factor_for_retries = 0.5;
-    sys.controls.dt_reduction_factor_for_j = 0.2;
+    sys.override_control("binary_controls", "fj", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-3), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "fj_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-12), "test:binary_evolve", "test setup").unwrap();
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.min_timestep_limit = 100.0 * SECYER;
+        ctl_mut.ts_stop.timestep_factor_for_retries = 0.5;
+    }).unwrap();
+    sys.override_control("binary_controls", "dt_reduction_factor_for_j", None, &spyres_schema::provenance::ProvenanceValue::float(0.2), "test:binary_evolve", "test setup").unwrap();
 
     let mut sys_fail = sys.clone();
     let mut probe = JRetryProbe {
@@ -316,7 +322,7 @@ fn test_implicit_first_try_runs_unclamped_mtransfer_rate_before_clamp() {
     let raw_rate = -1.0e-3 * MSUN / SECYER;
     let cap_msun_yr = 1.0e-5;
     let cap_rate = -cap_msun_yr * MSUN / SECYER;
-    sys.controls.max_implicit_abs_mdot = cap_msun_yr;
+    sys.override_control("binary_controls", "max_implicit_abs_mdot", None, &spyres_schema::provenance::ProvenanceValue::float(cap_msun_yr), "test:binary_evolve", "test setup").unwrap();
     sys.mtransfer_rate = raw_rate;
 
     let mut probe = MdotProbe {
@@ -363,7 +369,9 @@ fn test_implicit_redo_past_max_tries_and_redo_limit_termination() {
     assert_eq!(sys.counters.num_implicit_trials, 4);
 
     let mut sys_lim = detached_pm_binary(10, 5.0, 1.0);
-    sys_lim.donor.controls.ts_stop.redo_limit = 2;
+    sys_lim.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.redo_limit = 2;
+    }).unwrap();
     let mut lim_extras = MultiRedoExtras {
         calls: 0,
         stop_after: 10,
@@ -542,7 +550,7 @@ fn star2_donor_wind_skip_counts(
     let mut sys = two_star_binary(1.2, 1.0, 5.0, 5);
     sys.rl_relative_gap = [-0.5, -0.2];
     assert!(sys.check_donor_switch(false).expect("donor switch"));
-    sys.controls.keep_donor_fixed = true;
+    sys.override_control("binary_controls", "keep_donor_fixed", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
     assert_eq!(sys.donor_i, 2);
     let mut probe = FlagProbe {
         donor_flag,
@@ -594,9 +602,9 @@ fn test_wind_accreting_donor_swaps_part2_order_and_transfers_xa_removed() {
     }
 
     let mut sys = two_star_binary(1.0, 2.0, 3.0, 0);
-    sys.controls.do_wind_mass_transfer_2 = true;
-    sys.controls.wind_bh_alpha_2 = 10.0;
-    sys.controls.max_wind_transfer_fraction_2 = 0.9;
+    sys.override_control("binary_controls", "do_wind_mass_transfer_2", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "wind_bh_alpha_2", None, &spyres_schema::provenance::ProvenanceValue::float(10.0), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "max_wind_transfer_fraction_2", None, &spyres_schema::provenance::ProvenanceValue::float(0.9), "test:binary_evolve", "test setup").unwrap();
 
     // Enrich star 2 surface c12 so `s2.aux.xa_removed` is distinct from star 1.
     let c12_idx = sys
@@ -650,10 +658,10 @@ fn test_adjust_mdots_unclamped_fixed_xfer_and_unconditional_do_j_accretion() {
     }
 
     let mut sys = two_star_binary(1.5, 1.2, 5.0, 0);
-    sys.controls.mass_transfer_alpha = 0.6;
-    sys.controls.mass_transfer_beta = 0.5;
-    sys.controls.mass_transfer_delta = 0.1;
-    sys.controls.do_j_accretion = true;
+    sys.override_control("binary_controls", "mass_transfer_alpha", None, &spyres_schema::provenance::ProvenanceValue::float(0.6), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "mass_transfer_beta", None, &spyres_schema::provenance::ProvenanceValue::float(0.5), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "mass_transfer_delta", None, &spyres_schema::provenance::ProvenanceValue::float(0.1), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_controls", "do_j_accretion", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
     let mtr = -1.0e-7 * MSUN / SECYER;
 
     let acc = match sys.companion {
@@ -689,7 +697,9 @@ fn test_adjust_mdots_unclamped_fixed_xfer_and_unconditional_do_j_accretion() {
         );
     }
 
-    sys.donor.controls.use_other_wind = false;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_wind = false;
+    }).unwrap();
     let _ = prepare_coupled_mdots(
         &sys.controls,
         &mut sys.donor,
@@ -775,7 +785,9 @@ fn test_star_skips_hard_limits_when_timestep_hold_reaches_model_number() {
         StarJobControls::default(),
     )
     .expect("ZAMS");
-    star.controls.ts_stop.never_skip_hard_limits = false;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.never_skip_hard_limits = false;
+    }).unwrap();
     // `skip_hard_limit = (s% timestep_hold >= s% model_number)`
     // (`star/private/timestep.f90:110-112`): the first-model value `-111`
     // and the after-relax value `-100` never skip; `0 >= 0` does.
@@ -795,7 +807,9 @@ fn test_star_skips_hard_limits_when_timestep_hold_reaches_model_number() {
     assert!(!star_skips_hard_limits(&star));
 
     star.model_number = 1;
-    star.controls.ts_stop.never_skip_hard_limits = true;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
     assert!(!star_skips_hard_limits(&star));
 }
 
@@ -820,7 +834,7 @@ fn test_850_donor_started_implicit_wind_and_star_check_redo_skip_accretor() {
     let mut sys = two_star_binary(1.2, 1.0, 5.0, 20);
     sys.rl_relative_gap = [-0.5, -0.2];
     assert!(sys.check_donor_switch(false).expect("donor switch"));
-    sys.controls.keep_donor_fixed = true;
+    sys.override_control("binary_controls", "keep_donor_fixed", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:binary_evolve", "test setup").unwrap();
     assert_eq!(sys.donor_i, 2);
 
     // Force `was_in_implicit_wind_limit = true` during donor part1 on try 1
@@ -828,15 +842,26 @@ fn test_850_donor_started_implicit_wind_and_star_check_redo_skip_accretor() {
     // plus a star-check `Redo` (`max_age` overshoot) so try 2 tests BOTH
     // `donor_started_implicit_wind` before `:444` (`#850` item 2) AND
     // accretor skip on star-check redo (`#850` item 3).
-    sys.donor.controls.rotation_flag = true;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     spyres_star::init::relax::apply_uniform_rotation(&mut sys.donor, 1.0e-5);
-    sys.donor.controls.surf_omega_div_omega_crit_limit = -1.0;
-    sys.donor.controls.mix_wind.max_mdot_redo_cnt = 10;
-    sys.donor.controls.mix_wind.min_years_dt_for_redo_mdot = 1.0e5;
-    sys.donor.controls.max_age = sys.donor.star_age + 5.0;
-    sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
-    sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
-    sys.donor.controls.ts_stop.redo_limit = 30;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.surf_omega_div_omega_crit_limit = -1.0;
+        ctl_mut.mix_wind.max_mdot_redo_cnt = 10;
+        ctl_mut.mix_wind.min_years_dt_for_redo_mdot = 1.0e5;
+    }).unwrap();
+    {
+        let val_rhs = sys.donor.star_age + 5.0;
+        sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age = val_rhs;
+        }).unwrap();
+    }
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 1.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+        ctl_mut.ts_stop.redo_limit = 30;
+    }).unwrap();
     if let BinaryCompanion::Star(ref mut acc) = sys.companion {
         acc.aux.step_hist.was_in_implicit_wind_limit = false;
     }
@@ -871,23 +896,36 @@ fn test_1048_off_cadence_star_limit_redo_latches_logs_to_disk() {
     use spyres_star::read_mesa_log_file;
 
     let mut sys = two_star_binary(1.0, 0.8, 5.0, 0);
-    sys.donor.controls.use_other_wind = false;
-    sys.donor.controls.output.log_directory = String::from("LOGS1");
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_wind = false;
+        ctl_mut.output.log_directory = String::from("LOGS1");
+    }).unwrap();
     if let BinaryCompanion::Star(ref mut s2) = sys.companion {
-        s2.controls.use_other_wind = false;
-        s2.controls.output.log_directory = String::from("LOGS2");
+        s2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.use_other_wind = false;
+            ctl_mut.output.log_directory = String::from("LOGS2");
+        }).unwrap();
     }
-    sys.controls.history_interval = 10;
-    sys.controls.append_to_star_history = false;
+    sys.override_control("binary_job", "history_interval", None, &spyres_schema::provenance::ProvenanceValue::Int(10), "test:binary_evolve", "test setup").unwrap();
+    sys.override_control("binary_job", "append_to_star_history", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:binary_evolve", "test setup").unwrap();
     sys.donor.model_number = 10;
     sys.donor.doing_first_model_of_run = false;
-    sys.donor.controls.output.history_interval = 10;
-    sys.donor.controls.output.write_profiles_flag = true;
-    sys.donor.controls.output.profile_interval = 10;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 10;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.profile_interval = 10;
+    }).unwrap();
     // Overshoot `max_age` on try 1 (`Redo` to `dt = 5 yr`) off cadence (`11 % 10 != 0`).
-    sys.donor.controls.max_age = sys.donor.star_age + 5.0;
-    sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
-    sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+    {
+        let val_rhs = sys.donor.star_age + 5.0;
+        sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age = val_rhs;
+        }).unwrap();
+    }
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 1.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
 
     let tmp = TempDir619::new("latch_1048");
     let mut writer =

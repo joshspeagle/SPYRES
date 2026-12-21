@@ -15,109 +15,109 @@ measured_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64
 environment = "hosted"
 cache = "cold"
 build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
-cases = 27
+cases = 105
 
 [[provenance]]
 environment = "local"
 cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
-cases = 79
+build_summary_sha256 = "78d359af8ad6d2fd6860d01633605b9382bbdf9cc5e66c1b525bec74b1183651"
+cases = 1
 
 [[case]]
 id = "astero/astero_adipls"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "astero/astero_gyre"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "astero/example_astero"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "astero/fast_from_file"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "astero/fast_newuoa"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "astero/fast_scan_grid"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "astero/fast_simplex"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "astero/surface_effects"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/double_bh"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/evolve_both_stars"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/jdot_gr_check"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/jdot_ls_check"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/jdot_ml_check"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/star_plus_point_mass"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/star_plus_point_mass_explicit_mdot"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "binary/wind_fed_bhhmxb"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/1.3M_ms_high_Z"
@@ -133,9 +133,9 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/1.5M_with_diffusion"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/12M_pre_ms_to_core_collapse"
@@ -145,21 +145,21 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/15M_dynamo"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/16M_conv_premix"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/16M_predictive_mix"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/1M_pre_ms_to_wd"
@@ -187,39 +187,39 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/5M_cepheid_blue_loop"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/7M_prems_to_AGB"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/R_CrB_star"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/T_tau_gradr"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/accreted_material_j"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/adjust_net"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/c13_pocket"
@@ -229,15 +229,15 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/carbon_kh"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/cburn_inward"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/ccsn_IIp"
@@ -247,33 +247,33 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/check_pulse_atm"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/check_redo"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/conductive_flame"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/conserve_angular_momentum"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/conv_core_cpm"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/custom_colors"
@@ -283,57 +283,57 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/custom_rates"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/diffusion_smoothness"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/extended_convective_penetration"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/gyre_in_mesa_bcep"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/gyre_in_mesa_envelope"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/gyre_in_mesa_ms"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/gyre_in_mesa_rsg"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/gyre_in_mesa_spb"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/gyre_in_mesa_wd"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/hb_2M"
@@ -343,81 +343,81 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/high_mass"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/high_rot_darkening"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/high_z"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/hot_cool_wind"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/hse_riemann"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/irradiated_planet"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/low_z"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/magnetic_braking"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_brown_dwarf"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_co_wd"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_env"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_he_wd"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_metals"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_o_ne_wd"
@@ -427,39 +427,39 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/make_planets"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_pre_ccsn_13bvn"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_sdb"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_zams"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_zams_low_mass"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/make_zams_ultra_high_mass"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/ns_c"
@@ -469,9 +469,9 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/ns_h"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/ns_he"
@@ -481,9 +481,9 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/other_physics_hooks"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/pisn"
@@ -505,69 +505,69 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/relax_composition_j_entropy"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_BEP"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_BLAP"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_Cepheid"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_Delta_Scuti"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_RR_Lyrae"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_Type_II_Cepheid"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_check_2nd_crossing"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_gyre"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/rsp_save_and_load_file"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/semiconvection"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/simplex_solar_calibration"
@@ -577,9 +577,9 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/split_burn_big_net"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/starspots"
@@ -597,7 +597,7 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 id = "star/twin_studies"
 environment = "local"
 cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+build_summary_sha256 = "78d359af8ad6d2fd6860d01633605b9382bbdf9cc5e66c1b525bec74b1183651"
 
 [[case]]
 id = "star/tzo"
@@ -607,9 +607,9 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/wd_acc_small_dm"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/wd_aic"
@@ -625,15 +625,15 @@ build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13
 
 [[case]]
 id = "star/wd_cool_0.6M"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/wd_diffusion"
-environment = "local"
-cache = "warm"
-build_summary_sha256 = "85ec67a59a33fe5b128518e3a22b57e97694ae432de713051ffdc5d4a1abf1fc"
+environment = "hosted"
+cache = "cold"
+build_summary_sha256 = "9c4a1ed54e79240544ce4d9f44b45757511f86d72db54c3211eccd13df7785a4"
 
 [[case]]
 id = "star/wd_he_shell_ignition"

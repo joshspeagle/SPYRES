@@ -53,8 +53,8 @@ pub(crate) fn load_restart_photo(
     m.doing_first_model_after_restart = true;
     m.aux.restart_photo = Some(ctx);
     super::job_init::check_initials(initial_mass, initial_z, &m);
-    m.eos_config = bundle.eos_config;
-    m.kap_config = bundle.kap_config.clone();
+    m.replace_eos_config_pre_freeze(bundle.eos_config);
+    m.replace_kap_config_pre_freeze(bundle.kap_config.clone());
     // Carry `extras_controls` hooks (e.g. `other_rate_get`) onto `m` before
     // `set_net` builds the reaction-rate tables
     // (`star/job/run_star_support.f90:430, 459`, `star/private/net.f90:754-760`).

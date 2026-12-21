@@ -22,6 +22,12 @@ case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64
 taken_unit = "body_statements"
 
 [[source]]
+reference = "benchmarks/fortran_mesa/colors_loader_oracles/mesa_26_4_1_colors_loader_oracles.tsv"
+reference_sha256 = "02273729039d2e9b91eeec550c85fbef92e3a5d660d95a93a8ca62f950ac4cc4"
+rows = 7
+rows_differing_under_coverage = []
+
+[[source]]
 reference = "benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"
 reference_sha256 = "05a51130f15b0cef0c5e750a34617c0c0e35c170ba39f0c680d48ede4a8e6d21"
 rows = 325
@@ -168,6 +174,30 @@ sources = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.ts
 unmeasured_sources = []
 
 [[routine]]
+id = "colors/private/colors_utils.f90::load_filter"
+case_taken_count = 21
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/colors_loader_oracles/mesa_26_4_1_colors_loader_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "colors/private/colors_utils.f90::load_lookup_table"
+case_taken_count = 52
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/colors_loader_oracles/mesa_26_4_1_colors_loader_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "colors/private/colors_utils.f90::load_sed"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/colors_loader_oracles/mesa_26_4_1_colors_loader_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "colors/private/colors_utils.f90::load_sed_cached"
 case_taken_count = 0
 unreached_count = 0
@@ -181,6 +211,14 @@ case_taken_count = 0
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv", "benchmarks/fortran_mesa/colors_r2_oracles/mesa_26_4_1_colors_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "colors/private/colors_utils.f90::load_vega_sed"
+case_taken_count = 20
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/colors_loader_oracles/mesa_26_4_1_colors_loader_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]

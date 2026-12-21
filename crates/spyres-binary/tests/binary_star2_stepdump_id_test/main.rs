@@ -26,7 +26,9 @@ fn rotating_zams(mass_msun: f64) -> spyres_star::StarModel {
         load_zams_model(ctrl, StarJobControls::default()).expect("ZAMS model");
     // Rotation already on, so the initial orbit sync is a relax
     // (`star_relax_uniform_omega`) that calls the solver.
-    s.controls.rotation_flag = true;
+    s.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     s.dt = 2.0 * SECYER;
     s.dt_next = 2.0 * SECYER;
     spyres_star::io::report::set_phot_info(&mut s);

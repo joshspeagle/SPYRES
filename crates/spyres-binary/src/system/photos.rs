@@ -548,7 +548,7 @@ mod tests {
         let (rebuilt, finish_old) = BinarySystem::from_mesa_binary_photo(
             &loaded,
             (Some(Box::new(make())), Some(Box::new(make()))),
-            sys.controls.clone(),
+            sys.controls.get().clone(),
         )
         .unwrap();
         assert_eq!(rebuilt.donor_i, 2);
@@ -572,7 +572,7 @@ mod tests {
         let default_err = BinarySystem::from_mesa_binary_photo(
             &custom_loaded,
             (Some(Box::new(make())), Some(Box::new(make()))),
-            sys.controls.clone(),
+            sys.controls.get().clone(),
         );
         assert!(matches!(
             default_err,
@@ -600,7 +600,7 @@ mod tests {
             BinarySystem::from_mesa_binary_photo_with_extras(
                 &hooked_loaded,
                 (Some(Box::new(make())), Some(Box::new(make()))),
-                sys.controls.clone(),
+                sys.controls.get().clone(),
                 &mut custom_extras,
             )
             .unwrap();

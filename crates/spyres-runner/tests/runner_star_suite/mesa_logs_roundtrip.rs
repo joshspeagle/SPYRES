@@ -440,12 +440,14 @@ fn test_two_step_evolve_writes_mesa_logs_and_split_headers() {
     // and stale-file clearing across stages.
     let split_tmp = TempTestDir::new("split_headers");
     let mut split_model = model;
-    split_model.controls.output.star_history_header_name =
-        String::from("history.hdr");
-    split_model.controls.output.profile_data_header_suffix =
-        String::from(".hdr");
-    split_model.controls.output.write_profiles_flag = true;
-    split_model.controls.output.profile_interval = 1;
+    split_model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.star_history_header_name =
+            String::from("history.hdr");
+        ctl_mut.output.profile_data_header_suffix =
+            String::from(".hdr");
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.profile_interval = 1;
+    }).unwrap();
     let mut split_logs = StarLogsWriter::for_stage(
         &split_model,
         split_tmp.path(),
@@ -1296,7 +1298,9 @@ fn test_1011_incremental_history_append_and_need_names_replace() {
         Some(false),
     )
     .expect("slw");
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     slw.sync_history_target(&model);
     assert!(model.controls.output.need_to_set_history_names_etc);
     assert!(slw.needs_history_header_for(&model, false));
@@ -1321,7 +1325,9 @@ fn test_1011_incremental_history_append_and_need_names_replace() {
     exp_slw
         .record_step(&mut model, true, false)
         .expect("explicit initial write");
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     exp_slw.sync_history_target(&model);
     assert!(model.controls.output.need_to_set_history_names_etc);
     assert!(exp_slw.needs_history_header_for(&model, false));
@@ -1353,13 +1359,17 @@ fn test_1011_photo_restart_preserves_need_to_set_history_names_etc() {
     // Mid-run `.photo` after history initialization cleared `need_to_set_history_names_etc`
     // (`star/private/photo_out.f90:151`, `star/private/photo_in.f90:248-250`),
     // while `need_to_update_history_now` is NOT serialized in `.photo` (`photo_out.f90`).
-    model.controls.output.need_to_set_history_names_etc = false;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.need_to_set_history_names_etc = false;
+        })
+        .unwrap();
     model.aux.step_hist.need_to_update_history_now = true;
     let photo_false = write_photo_bytes(&model);
-    let mut ctrl_true = model.controls.clone();
+    let mut ctrl_true = model.controls.get().clone();
     ctrl_true.output.need_to_set_history_names_etc = true;
     let restarted_false =
-        read_photo_bytes(&photo_false, ctrl_true, model.job.clone())
+        read_photo_bytes(&photo_false, ctrl_true, model.job.get().clone())
             .expect("restart false");
     assert!(
         !restarted_false
@@ -1374,12 +1384,17 @@ fn test_1011_photo_restart_preserves_need_to_set_history_names_etc() {
 
     // Pre-history-write `.photo` (`need_to_set_history_names_etc = true`) restores `true`
     // even when caller supplies `OutputControls::default()` (`false`).
-    model.controls.output.need_to_set_history_names_etc = true;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.need_to_set_history_names_etc = true;
+        })
+        .unwrap();
     let photo_true = write_photo_bytes(&model);
-    let mut ctrl_false = model.controls.clone();
+    let mut ctrl_false = model.controls.get().clone();
     ctrl_false.output.need_to_set_history_names_etc = false;
-    let restarted_true = read_photo_bytes(&photo_true, ctrl_false, model.job)
-        .expect("restart true");
+    let restarted_true =
+        read_photo_bytes(&photo_true, ctrl_false, model.job.get().clone())
+            .expect("restart true");
     assert!(restarted_true.controls.output.need_to_set_history_names_etc);
     assert!(!restarted_true.aux.step_hist.need_to_update_history_now);
 }

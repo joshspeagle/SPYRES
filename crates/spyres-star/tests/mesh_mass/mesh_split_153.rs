@@ -168,9 +168,11 @@ fn remesh_dt_limit_and_logt_suppress_before_cleanup_or_clamp() {
     model.xa[0] += orig_last;
     model.xa[last_sp] = 0.0;
 
-    model.controls.mesh_delta_coeff = 0.5;
-    model.controls.mix_wind.mesh_max_allowed_ratio = 2.0;
-    model.controls.mix_wind.remesh_dt_limit = 1.0e5;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 0.5;
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.0;
+        __cfg.mix_wind.remesh_dt_limit = 1.0e5;
+    }).unwrap();
     model.dt = 1.0e4;
 
     let nz_before = model.nz;
@@ -219,10 +221,14 @@ fn remesh_dt_limit_and_logt_suppress_before_cleanup_or_clamp() {
 
     // remesh_max_allowed_logT suppression also leaves clamp untouched.
     let mut m_hot = load_clean_zams_1m();
-    m_hot.controls.mix_wind.mesh_max_allowed_ratio = 2.0;
+    m_hot.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.0;
+    }).unwrap();
     let max_logt =
         m_hot.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10;
-    m_hot.controls.mix_wind.remesh_max_allowed_logt = max_logt - 0.1;
+    m_hot.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.remesh_max_allowed_logt = max_logt - 0.1;
+    }).unwrap();
     let hot_cfg = MeshFunctionConfig::from_controls(&m_hot.controls);
     assert!(try_plan_standard_mesh(&m_hot, &hot_cfg)
         .expect("try_plan_standard_mesh hot")
@@ -236,10 +242,14 @@ fn remesh_dt_limit_and_logt_suppress_before_cleanup_or_clamp() {
 #[test]
 fn mesh_max_allowed_ratio_250_clamps_even_when_planning_errors() {
     let mut model = load_clean_zams_1m();
-    model.controls.mix_wind.mesh_max_allowed_ratio = 2.1;
-    model.controls.mix_wind.p_function_weight = 0.0;
-    model.controls.mix_wind.t_function1_weight = 0.0;
-    model.controls.mix_wind.xa_function_weight.fill(0.0);
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.1;
+        __cfg.mix_wind.p_function_weight = 0.0;
+        __cfg.mix_wind.t_function1_weight = 0.0;
+    }).unwrap();
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.xa_function_weight.fill(0.0);
+    }).unwrap();
 
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let err = do_adjust_mesh(&mut model, &cfg)
@@ -254,13 +264,16 @@ fn mesh_max_allowed_ratio_250_clamps_even_when_planning_errors() {
 #[test]
 fn effective_mesh_delta_coeff_hight_blend_and_heaviest_isotope() {
     let mut model = synthetic_hydro_model(5);
-    model.controls.mesh_delta_coeff = 0.8;
-    model.controls.mix_wind.mesh_delta_coeff_for_hight = 2.4;
-    model
-        .controls
-        .mix_wind
-        .logt_max_for_standard_mesh_delta_coeff = 9.0;
-    model.controls.mix_wind.logt_min_for_hight_mesh_delta_coeff = 9.5;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 0.8;
+        __cfg.mix_wind.mesh_delta_coeff_for_hight = 2.4;
+    }).unwrap();
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.logt_max_for_standard_mesh_delta_coeff = 9.0;
+    }).unwrap();
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.logt_min_for_hight_mesh_delta_coeff = 9.5;
+    }).unwrap();
 
     // Below standard ceiling: uses mesh_delta_coeff directly.
     model.ln_t[4] = 8.5 * LN10;
@@ -291,10 +304,12 @@ fn effective_mesh_delta_coeff_hight_blend_and_heaviest_isotope() {
 
     // Non-heaviest species (`o16`) must not scale delta_coeff, while heaviest
     // species in net (`mg24`) multiplies delta_coeff (`adjust_mesh.f90:161-179`).
-    model.controls.mix_wind.xa_function_species[0] = String::from("o16");
-    model.controls.mix_wind.xa_mesh_delta_coeff[0] = 0.5;
-    model.controls.mix_wind.xa_function_species[1] = String::from("mg24");
-    model.controls.mix_wind.xa_mesh_delta_coeff[1] = 0.25;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.xa_function_species[0] = String::from("o16");
+        __cfg.mix_wind.xa_mesh_delta_coeff[0] = 0.5;
+        __cfg.mix_wind.xa_function_species[1] = String::from("mg24");
+        __cfg.mix_wind.xa_mesh_delta_coeff[1] = 0.25;
+    }).unwrap();
     assert!(
         (eval_effective_mesh_delta_coeff(&model, &model.controls.mix_wind)
             - 0.6)
@@ -307,8 +322,8 @@ fn effective_mesh_delta_coeff_hight_blend_and_heaviest_isotope() {
 fn builtin_gval_formulas_rotation_gate_and_duplicate_xa_overwrite() {
     let nz = 5_usize;
     let mut model = synthetic_hydro_model(nz);
-    {
-        let mw = &mut model.controls.mix_wind;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
         mw.e_function_weight = 10.0;
         mw.e_function_param = 14.5;
         mw.p_function_weight = 40.0;
@@ -336,7 +351,7 @@ fn builtin_gval_formulas_rotation_gate_and_duplicate_xa_overwrite() {
         mw.xa_function_species[1] = String::from("he4");
         mw.xa_function_weight[1] = 30.0;
         mw.xa_function_param[1] = 2.0e-2;
-    }
+    }).unwrap();
 
     let nfcns = num_mesh_functions(&model).expect("15 active functions");
     assert_eq!(nfcns, 15);
@@ -409,13 +424,17 @@ fn builtin_gval_formulas_rotation_gate_and_duplicate_xa_overwrite() {
     }
 
     // Disabling rotation_flag drops omega_function even if weight > 0.
-    model.controls.rotation_flag = false;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+    }).unwrap();
     assert_eq!(num_mesh_functions(&model).expect("non-rot count"), 14);
 
     // Duplicate xa_function_species entry overwrites earlier matching name slot.
-    model.controls.mix_wind.xa_function_species[2] = String::from("h1");
-    model.controls.mix_wind.xa_function_weight[2] = 50.0;
-    model.controls.mix_wind.xa_function_param[2] = 5.0e-2;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.xa_function_species[2] = String::from("h1");
+        __cfg.mix_wind.xa_function_weight[2] = 50.0;
+        __cfg.mix_wind.xa_function_param[2] = 5.0e-2;
+    }).unwrap();
     let n_dup = num_mesh_functions(&model).expect("dup count");
     assert_eq!(n_dup, 15);
     let data_dup = set_mesh_function_data(&model, n_dup).expect("dup data");
@@ -427,9 +446,11 @@ fn builtin_gval_formulas_rotation_gate_and_duplicate_xa_overwrite() {
 #[test]
 fn convective_bdy_dt_gate_dq_limit_step_and_241_limit() {
     let mut model = synthetic_hydro_model(7);
-    model.controls.mix_wind.convective_bdy_weight = 10.0;
-    model.controls.mix_wind.convective_bdy_dq_limit = 0.05;
-    model.controls.mix_wind.convective_bdy_min_dt_yrs = 1.0e-2;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.convective_bdy_weight = 10.0;
+        __cfg.mix_wind.convective_bdy_dq_limit = 0.05;
+        __cfg.mix_wind.convective_bdy_min_dt_yrs = 1.0e-2;
+    }).unwrap();
     // Center=convective(k1=7,6), radiative(k1=5,4), convective(k1=3), rad(2,1)
     model.mixing_type = vec![
         MixingType::NoMixing,
@@ -481,7 +502,9 @@ fn convective_bdy_dt_gate_dq_limit_step_and_241_limit() {
 #[test]
 fn other_mesh_functions_zero_cols_mismatch_and_min_dq_for_xa() {
     let mut model = synthetic_hydro_model(4);
-    model.controls.mix_wind.use_other_mesh_functions = true;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.use_other_mesh_functions = true;
+    }).unwrap();
 
     // 1. Hook returning 0 columns is valid when all built-ins are disabled.
     model.aux.other_mesh_functions = Some(OtherMeshFunctionsHandle(Arc::new(
@@ -509,15 +532,17 @@ fn other_mesh_functions_zero_cols_mismatch_and_min_dq_for_xa() {
     // 3. Compare `is_xa_function = true` vs `false` on `min_dq_for_xa` cutoff
     //    via `do_mesh_plan` on a steep step in zone `k1 = 3` (0-based `k0 = 2`).
     let mut m_xa = synthetic_hydro_model(5);
-    m_xa.controls.mix_wind.use_other_mesh_functions = true;
-    m_xa.controls.mix_wind.min_dq = 0.04;
-    m_xa.controls.mix_wind.min_dq_for_split = 0.01;
-    m_xa.controls.mix_wind.min_dq_for_xa = 0.25;
-    m_xa.controls.mix_wind.min_dq_for_xa_convective = 0.25;
-    m_xa.controls.mix_wind.max_dq = 0.5;
-    m_xa.controls.mix_wind.max_surface_cell_dq = 0.5;
-    m_xa.controls.mix_wind.max_center_cell_dq = 0.25;
-    m_xa.controls.mix_wind.mesh_ok_to_merge = false;
+    m_xa.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.use_other_mesh_functions = true;
+        __cfg.mix_wind.min_dq = 0.04;
+        __cfg.mix_wind.min_dq_for_split = 0.01;
+        __cfg.mix_wind.min_dq_for_xa = 0.25;
+        __cfg.mix_wind.min_dq_for_xa_convective = 0.25;
+        __cfg.mix_wind.max_dq = 0.5;
+        __cfg.mix_wind.max_surface_cell_dq = 0.5;
+        __cfg.mix_wind.max_center_cell_dq = 0.25;
+        __cfg.mix_wind.mesh_ok_to_merge = false;
+    }).unwrap();
 
     let step_vals = vec![0.0, 0.0, 100.0, 0.0, 0.0];
     let xq_old = vec![0.0, 0.2, 0.4, 0.6, 0.8];
@@ -624,9 +649,11 @@ fn delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers() {
     model.pgas = vec![0.25 * model.peos[0]; 5];
     model.pgas[1] = 0.04 * model.peos[1];
     model.pgas[4] = 0.0; // pow(0.0, 0.5) = 0.0 in MESA without guard
-    model.controls.mix_wind.p_function_weight = 40.0;
-    model.controls.mix_wind.mesh_pgas_div_p_exponent = 0.5;
-    model.controls.mix_wind.mesh_delta_coeff_factor_smooth_iters = 0;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.p_function_weight = 40.0;
+        __cfg.mix_wind.mesh_pgas_div_p_exponent = 0.5;
+        __cfg.mix_wind.mesh_delta_coeff_factor_smooth_iters = 0;
+    }).unwrap();
 
     let dg_pgas = set_delta_gval_max_with_controls(
         &model,
@@ -639,7 +666,9 @@ fn delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers() {
     assert!((dg_pgas[4] - 0.0).abs() < 1.0e-15);
 
     // #243 dlogX/dlogP uses abs(lnPeos[k] - lnPeos[k-1]) * LN10.
-    model.controls.mix_wind.mesh_pgas_div_p_exponent = 0.0;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_pgas_div_p_exponent = 0.0;
+    }).unwrap();
     model.ln_peos = vec![20.0 * LN10; 5];
     model.ln_peos[2] = 20.3 * LN10;
     model.ln_peos[3] = 20.3 * LN10;
@@ -647,11 +676,13 @@ fn delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers() {
     for k in 0..5 {
         model.xa[k * sp] = if k < 2 { 0.5 } else { 0.05 };
     }
-    model.controls.mix_wind.mesh_logx_species = vec![String::from("h1")];
-    model.controls.mix_wind.mesh_logx_min_for_extra = vec![-2.0];
-    model.controls.mix_wind.mesh_dlogx_dlogp_extra = vec![0.2];
-    model.controls.mix_wind.mesh_dlogx_dlogp_full_off = vec![1.0];
-    model.controls.mix_wind.mesh_dlogx_dlogp_full_on = vec![2.0];
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_logx_species = vec![String::from("h1")];
+        __cfg.mix_wind.mesh_logx_min_for_extra = vec![-2.0];
+        __cfg.mix_wind.mesh_dlogx_dlogp_extra = vec![0.2];
+        __cfg.mix_wind.mesh_dlogx_dlogp_full_off = vec![1.0];
+        __cfg.mix_wind.mesh_dlogx_dlogp_full_on = vec![2.0];
+    }).unwrap();
     // Upstream `1.0 / (0.3 * LN10^2) ~= 0.629 < 1.0` => inactive under #243,
     // whereas `1.0 / 0.3 = 3.333` without bug would saturate to 0.2.
     let dg_243_sub = set_delta_gval_max_with_controls(
@@ -666,8 +697,12 @@ fn delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers() {
     );
 
     // Steep nuclear category `other` (index 23) + smooth_iters 5 == 3 cap.
-    model.controls.mix_wind.mesh_logx_species.clear();
-    model.controls.mix_wind.mesh_dlog_other_dlogp_extra = 0.1;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_logx_species.clear();
+    }).unwrap();
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_dlog_other_dlogp_extra = 0.1;
+    }).unwrap();
     model.aux.eps_nuc_categories[2][23] = 1.0e8;
     model.aux.eps_nuc_categories[1][23] = 1.0e1;
     model.aux.eps_nuc_categories[3][23] = 1.0e1;
@@ -684,8 +719,10 @@ fn delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers() {
     assert!(dg_s3[2] < 1.0);
 
     // Custom `other_mesh_delta_coeff_factor` multiplies ginfo + eval_mesh_gval.
-    model.controls.mix_wind.mesh_delta_coeff_factor_smooth_iters = 0;
-    model.controls.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_delta_coeff_factor_smooth_iters = 0;
+        __cfg.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    }).unwrap();
     model.aux.other_mesh_delta_coeff_factor =
         Some(OtherMeshDeltaCoeffFactorHandle(Arc::new(
             CustomDeltaFactorHook(vec![0.5; 5]),
@@ -717,7 +754,9 @@ fn mesh_plan_dq_bounds_ratio_dlnr_and_check_validity() {
     // 2. Adjacent ratio limit + max_surface_cell_dq + max_center_cell_dq +
     //    do_prune_mesh_surface + eval_effective_mesh_delta_coeff scaling.
     let mut model = load_clean_zams_1m();
-    model.controls.mesh_delta_coeff = 2.0;
+    model.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 2.0;
+    }).unwrap();
     let mut mw = model.controls.mix_wind.clone();
     mw.p_function_weight = 1.0e-12;
     mw.t_function1_weight = 0.0;
@@ -778,12 +817,14 @@ fn mesh_plan_dq_bounds_ratio_dlnr_and_check_validity() {
     let mut m_dlnr = synthetic_hydro_model(5);
     m_dlnr.ln_peos[4] = m_dlnr.ln_peos[3];
     m_dlnr.peos[4] = m_dlnr.peos[3];
-    m_dlnr.controls.mix_wind.p_function_weight = 500.0;
-    m_dlnr.controls.mix_wind.max_surface_cell_dq = 1.0;
-    m_dlnr.controls.mix_wind.max_center_cell_dq = 0.5;
-    m_dlnr.controls.mix_wind.max_dq = 1.0;
-    m_dlnr.controls.mix_wind.mesh_ok_to_merge = false;
-    m_dlnr.controls.mix_wind.mesh_min_dlnr = 10.0;
+    m_dlnr.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.p_function_weight = 500.0;
+        __cfg.mix_wind.max_surface_cell_dq = 1.0;
+        __cfg.mix_wind.max_center_cell_dq = 0.5;
+        __cfg.mix_wind.max_dq = 1.0;
+        __cfg.mix_wind.mesh_ok_to_merge = false;
+        __cfg.mix_wind.mesh_min_dlnr = 10.0;
+    }).unwrap();
     let dlnr_cfg = MeshFunctionConfig::from_controls(&m_dlnr.controls);
     let plan_dlnr = try_plan_standard_mesh(&m_dlnr, &dlnr_cfg)
         .expect("dlnr try_plan")
@@ -821,12 +862,14 @@ fn split_merge_amr_alpha_mlt_preservation_minmod3_and_guards() {
         m_split.aux.mixing.alpha_mlt[k] = 3.5 + 0.002 * (k as f64);
     }
     let alpha_center_before = m_split.aux.mixing.alpha_mlt[m_split.nz - 1];
-    m_split.controls.mix_wind.use_split_merge_amr = true;
-    m_split.controls.mix_wind.split_merge_amr_nz_baseline = 2000;
-    m_split.controls.mix_wind.split_merge_amr_maxlong = 1.2;
-    m_split.controls.mix_wind.split_merge_amr_maxshort = 1.0e10;
-    m_split.controls.mix_wind.split_merge_amr_max_iters = 3;
-    m_split.controls.mix_wind.split_merge_amr_okay_to_split_nz = true;
+    m_split.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+        __cfg.mix_wind.split_merge_amr_nz_baseline = 2000;
+        __cfg.mix_wind.split_merge_amr_maxlong = 1.2;
+        __cfg.mix_wind.split_merge_amr_maxshort = 1.0e10;
+        __cfg.mix_wind.split_merge_amr_max_iters = 3;
+        __cfg.mix_wind.split_merge_amr_okay_to_split_nz = true;
+    }).unwrap();
 
     let (prev_ns, prev_nm) =
         preview_split_merge_amr(&m_split).expect("preview split");
@@ -854,8 +897,8 @@ fn split_merge_amr_alpha_mlt_preservation_minmod3_and_guards() {
     for k in 0..nz_before_merge {
         m_merge.aux.mixing.alpha_mlt[k] = 3.6 + 0.003 * (k as f64);
     }
-    {
-        let cfg = &mut m_merge.controls.mix_wind;
+    m_merge.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        let cfg = &mut __cfg.mix_wind;
         cfg.use_split_merge_amr = true;
         cfg.split_merge_amr_nz_baseline = 40;
         cfg.split_merge_amr_maxshort = 1.2;
@@ -863,13 +906,12 @@ fn split_merge_amr_alpha_mlt_preservation_minmod3_and_guards() {
         cfg.split_merge_amr_max_iters = 3;
         cfg.merge_amr_ignore_surface_cells = false;
         cfg.split_merge_amr_avoid_repeated_remesh = false;
-    }
+    }).unwrap();
 
     let mut m_merge_guard = m_merge.clone();
-    m_merge_guard
-        .controls
-        .mix_wind
-        .split_merge_amr_avoid_repeated_remesh = true;
+    m_merge_guard.override_controls_with("test:mesh_split_153", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_avoid_repeated_remesh = true;
+    }).unwrap();
 
     let (ns_m, nm_m) = remesh_split_merge(&mut m_merge).expect("remesh merge");
     assert!(nm_m > 0 && ns_m == 0);

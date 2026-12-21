@@ -21,26 +21,56 @@ where
 {
     let k_low = key.to_ascii_lowercase();
     for (sub_opt, raw_val) in ctrl.ordered_assignments(&k_low) {
-        let (idx1, ctx) = match sub_opt {
-            None => (1_usize, format!("'&controls::{k_low}'")),
+        let indices: Vec<usize> = match sub_opt {
+            None => vec![1_usize],
             Some(sub) => {
-                let parsed = sub.trim().parse::<usize>().map_err(|_| {
-                    StarError::InvalidInput(format!(
-                        "invalid subscript '({sub})' for '&controls::{k_low}'"
-                    ))
-                })?;
-                (parsed, format!("'&controls::{k_low}({sub})'"))
+                let s = sub.trim();
+                if s == ":" {
+                    (1..=len).collect()
+                } else if let Some((lo_s, hi_s)) = s.split_once(':') {
+                    let lo = lo_s.trim().parse::<usize>().map_err(|_| {
+                        StarError::InvalidInput(format!(
+                            "invalid slice '{s}' for '&controls::{k_low}'"
+                        ))
+                    })?;
+                    let hi = hi_s.trim().parse::<usize>().map_err(|_| {
+                        StarError::InvalidInput(format!(
+                            "invalid slice '{s}' for '&controls::{k_low}'"
+                        ))
+                    })?;
+                    if lo == 0 || hi > len || lo > hi {
+                        return Err(StarError::InvalidInput(format!(
+                            "1-based slice '({s})' out of range 1..={len} for '&controls::{k_low}'"
+                        )));
+                    }
+                    (lo..=hi).collect()
+                } else {
+                    let parsed = s.parse::<usize>().map_err(|_| {
+                        StarError::InvalidInput(format!(
+                            "invalid subscript '({sub})' for '&controls::{k_low}'"
+                        ))
+                    })?;
+                    vec![parsed]
+                }
             }
         };
-        if idx1 == 0 || idx1 > len {
-            return Err(StarError::InvalidInput(format!(
-                "1-based subscript '({idx1})' out of range 1..={len} for '&controls::{k_low}'"
-            )));
+        let ctx = sub_opt.map_or_else(
+            || format!("'&controls::{k_low}'"),
+            |sub| format!("'&controls::{k_low}({sub})'"),
+        );
+        for idx1 in indices {
+            if idx1 == 0 || idx1 > len {
+                return Err(StarError::InvalidInput(format!(
+                    "1-based subscript '({idx1})' out of range 1..={len} for '&controls::{k_low}'"
+                )));
+            }
+            let v = extract(raw_val).map_err(|msg| {
+                StarError::InvalidInput(format!(
+                    "invalid value for {ctx}: {msg}"
+                ))
+            })?;
+            set_at(idx1 - 1, v);
         }
-        let v = extract(raw_val).map_err(|msg| {
-            StarError::InvalidInput(format!("invalid value for {ctx}: {msg}"))
-        })?;
-        set_at(idx1 - 1, v);
     }
     Ok(())
 }

@@ -62,7 +62,10 @@ fn persistent_star_state_carries_alloc_only_fields_and_term_saves() {
     // relax counts and preserves Track 1's initial energy integral.
     let mut m2 =
         StarModel::new(4, vec![1], job.clone(), StarControls::default());
-    state.apply_to_job(&mut m2.job);
+    m2.override_job_with("test", "test setup", |ctl_mut| {
+        state.apply_to_job(ctl_mut);
+    })
+    .unwrap();
     assert_eq!(m2.job.save_photo_number, 298);
     assert_eq!(m2.job.save_model_number, 298);
     m2.aux.step_hist.total_step_attempts = 115;
@@ -604,11 +607,14 @@ fn init_obs_controls_unconditionally_copies_bundle_solar_constants() {
     .expect("write nonpos solar inlist");
     let bundle_nonpos = InlistBundle::from_file_in_case_dir(dir, "inlist")
         .expect("parse nonpos solar bundle");
-    let mut ctrl = AsteroSearchControls {
-        solar_nu_max: 3090.0,
-        solar_delta_nu: 135.1,
-        ..AsteroSearchControls::default()
-    };
+    let mut ctrl = spyres_schema::provenance::FrozenControls::freeze_default(
+        AsteroSearchControls {
+            solar_nu_max: 3090.0,
+            solar_delta_nu: 135.1,
+            ..AsteroSearchControls::default()
+        },
+        "stage_1",
+    );
     init_obs_controls_for_bundle(&bundle_nonpos, &mut ctrl)
         .expect("nl(0)=0 succeeds regardless of nonpositive solar constants");
     assert_eq!(ctrl.solar_nu_max, 0.0);

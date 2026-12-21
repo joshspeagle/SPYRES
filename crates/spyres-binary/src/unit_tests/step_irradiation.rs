@@ -26,8 +26,10 @@ fn test_eval_irradiation_heat_matches_upstream_partial_cell_straddling() {
     // Case A: sigma_max smaller than half of cell 0 column depth still heats cell 0 proportionally.
     let dq_small = 0.25 * star.dq[0];
     let sigma_small = dq_small * xmstar / (4.0 * PI * r0 * r0);
-    star.controls.irradiation_flux = f_irr;
-    star.controls.column_depth_for_irradiation = sigma_small;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.irradiation_flux = f_irr;
+        ctl_mut.column_depth_for_irradiation = sigma_small;
+    }).unwrap();
     refresh_star_irradiation_heat(&mut star);
     let eps_small = 0.25 * f_irr / sigma_small;
     let expected_0 = eps_small * (dq_small / star.dq[0]);
@@ -40,7 +42,9 @@ fn test_eval_irradiation_heat_matches_upstream_partial_cell_straddling() {
     // Case B: straddling cell 1 heats cell 0 fully and cell 1 by (irradiation_dq - xq1)/dq1.
     let dq_straddle = star.dq[0] + 0.4 * star.dq[1];
     let sigma_straddle = dq_straddle * xmstar / (4.0 * PI * r0 * r0);
-    star.controls.column_depth_for_irradiation = sigma_straddle;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.column_depth_for_irradiation = sigma_straddle;
+    }).unwrap();
     refresh_star_irradiation_heat(&mut star);
     let eps_straddle = 0.25 * f_irr / sigma_straddle;
     let xq1 = 1.0 - star.q[1];
@@ -80,8 +84,8 @@ fn test_adjust_irradiation_requires_and_reads_cached_accretor_photosphere() {
         max_f_irr: 1.0e20,
         ..BinaryInlistControls::default()
     };
-    let mut sys = BinarySystem::new_two_stars(s1, s2, 5.0, 0.0);
-    sys.controls = bctrl;
+    let mut sys =
+        BinarySystem::from_controls_two_stars(s1, s2, bctrl).expect("two-star");
     if let BinaryCompanion::Star(ref mut st2) = sys.companion {
         st2.photosphere = None;
     }
@@ -97,7 +101,9 @@ fn test_adjust_irradiation_requires_and_reads_cached_accretor_photosphere() {
     spyres_star::io::report::set_phot_info(s2_mut);
     let cached_s2 = spyres_star::io::report::cached_photosphere_info(s2_mut)
         .expect("cached s2");
-    s2_mut.controls.tau_factor = 0.5;
+    s2_mut.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
     s2_mut.tau_base = 1.0e99;
     s2_mut.l_center = 16.0 * spyres_const::L_SUN;
     let live_s2 = spyres_star::io::report::eval_photosphere_info(s2_mut);

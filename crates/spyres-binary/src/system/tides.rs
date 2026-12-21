@@ -90,7 +90,13 @@ pub fn apply_initial_orbit_sync(
     if star.controls.rotation_flag {
         spyres_star::relax_uniform_omega(star, target_omega, 100, 1.0e9)?;
     } else {
-        star.controls.rotation_flag = true;
+        star.with_internal_controls_diff(
+            "binary_tides:apply_initial_orbit_sync:rotation_flag",
+            "binary/private/run_binary_support.f90:319-339",
+            |c| {
+                c.rotation_flag = true;
+            },
+        );
         // Upstream `star_set_uniform_omega` -> `set_uniform_omega`
         // (`binary/private/run_binary_support.f90:319-339`,
         // `star/public/star_lib.f90:1664-1670`,

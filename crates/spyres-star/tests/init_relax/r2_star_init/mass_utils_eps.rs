@@ -220,7 +220,9 @@ fn adjust_mass_and_eps_mdot_0ulp() {
         set_hydro_vars(&mut model, false, false)
             .expect("initial set_hydro_vars");
         if icase == 3 {
-            model.controls.rotation_flag = true;
+            model.override_controls_with("test:mass_utils_eps", "test setup", |__cfg| {
+                __cfg.rotation_flag = true;
+            }).unwrap();
             apply_uniform_rotation(&mut model, 1.0e-5);
             set_hydro_vars(&mut model, false, false)
                 .expect("rot set_hydro_vars");

@@ -152,6 +152,7 @@ fn test_do_adjust_mesh_splits_and_merges_conserving_mass_and_isotopes() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_do_set_mdot_bjorklund_dutch_and_rotational_boost_match_analytic_laws() {
     let l_surf = 1.0e6 * L_SUN;
     let m_surf = 45.0 * M_SUN;
@@ -224,7 +225,9 @@ fn test_do_set_mdot_bjorklund_dutch_and_rotational_boost_match_analytic_laws() {
     assert!(mdot_no_rot < 0.0 && mdot_no_rot.is_finite());
 
     let mut m_gated = model.clone();
-    m_gated.controls.mix_wind.min_star_mass_for_loss = 5.0;
+    m_gated.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mix_wind.min_star_mass_for_loss = 5.0;
+    }).unwrap();
     let mdot_before_gate = do_set_mdot(&mut m_gated).expect("mdot before gate");
     assert!(mdot_before_gate < 0.0);
     do_adjust_mass_step(&mut m_gated, 1.0e3 * SECYER)
@@ -232,7 +235,9 @@ fn test_do_set_mdot_bjorklund_dutch_and_rotational_boost_match_analytic_laws() {
     assert_eq!(m_gated.mstar_dot, 0.0);
     assert_eq!(m_gated.mstar, model.mstar);
 
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
     // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
     for k in 0..model.nz {
@@ -243,7 +248,9 @@ fn test_do_set_mdot_bjorklund_dutch_and_rotational_boost_match_analytic_laws() {
         .3;
     }
     let omega_crit = eval_upstream_omega_crit(&model, 0);
-    model.controls.mix_wind.mdot_omega_power = 0.43;
+    model.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mix_wind.mdot_omega_power = 0.43;
+    }).unwrap();
     model.omega.fill(0.5 * omega_crit);
     // `do_report` stores the surface averages that `set_mdot` reads
     // (`star/private/report.f90:211`, `star/private/winds.f90:438`).
@@ -359,8 +366,8 @@ fn test_overshoot_16_param_sets_and_brunt_b_cutoff_follow_mesa_rules() {
     assert!(n_bdy > 0, "4 Msun ZAMS must have convective core");
 
     let mut m_exp = base.clone();
-    {
-        let s0 = &mut m_exp.controls.mix_wind.overshoot_sets[0];
+    m_exp.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        let s0 = &mut __cfg.mix_wind.overshoot_sets[0];
         s0.scheme = String::from("exponential");
         s0.zone_type = String::from("burn_H");
         s0.zone_loc = String::from("core");
@@ -369,7 +376,7 @@ fn test_overshoot_16_param_sets_and_brunt_b_cutoff_follow_mesa_rules() {
         s0.f0 = 0.005;
         s0.delta0 = 1.0;
 
-        let s1 = &mut m_exp.controls.mix_wind.overshoot_sets[1];
+        let s1 = &mut __cfg.mix_wind.overshoot_sets[1];
         s1.scheme = String::from("step");
         s1.zone_type = String::from("any");
         s1.zone_loc = String::from("core");
@@ -377,13 +384,16 @@ fn test_overshoot_16_param_sets_and_brunt_b_cutoff_follow_mesa_rules() {
         s1.f = 0.05;
         s1.f0 = 0.005;
         s1.delta0 = 1.0;
-    }
+    }).unwrap();
     let mut m_short_circuit = m_exp.clone();
-    m_short_circuit.controls.mix_wind.overshoot_sets[0].scheme =
-        String::from("none");
+    m_short_circuit.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mix_wind.overshoot_sets[0].scheme = String::from("none");
+    }).unwrap();
 
     let mut m_bmax = m_exp.clone();
-    m_bmax.controls.mix_wind.overshoot_brunt_b_max = 1.0e-6;
+    m_bmax.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mix_wind.overshoot_brunt_b_max = 1.0e-6;
+    }).unwrap();
     m_bmax.aux.mixing.unsmoothed_brunt_b.fill(1.0);
 
     add_overshooting(&mut m_exp).expect("exp overshoot");
@@ -463,13 +473,16 @@ fn test_conv_premix_predictive_mixing_and_extra_heat_in_evolve_step() {
     // thick gradient zone above the convective core, and verbatim predictive
     // mixing (`predictive_mix.f90`) expands the core outward under the
     // trial-mixed Schwarzschild criterion.
-    m_pred.controls.do_conv_premix = false;
-    m_pred.controls.use_ledoux_criterion = true;
-    m_pred
-        .controls
-        .mix_wind
-        .num_cells_for_smooth_gradl_composition_term = 0;
-    m_pred.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    m_pred.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.do_conv_premix = false;
+        __cfg.use_ledoux_criterion = true;
+    }).unwrap();
+    m_pred.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mix_wind.num_cells_for_smooth_gradl_composition_term = 0;
+    }).unwrap();
+    m_pred.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    }).unwrap();
     let _ = locate_convection_boundaries(&mut m_pred)
         .expect("locate_convection_boundaries");
     let k_bdy = m_pred.aux.mixing.conv_bdy_loc[0];
@@ -501,12 +514,14 @@ fn test_conv_premix_predictive_mixing_and_extra_heat_in_evolve_step() {
         m_pred.xa[k * sp + idx_he4] += delta;
     }
     set_hydro_vars(&mut m_pred, false, false).expect("refresh before pred");
-    let ps0 = &mut m_pred.controls.mix_wind.predictive_sets[0];
-    ps0.predictive_mix = true;
-    ps0.zone_type = String::from("any");
-    ps0.zone_loc = String::from("core");
-    ps0.bdy_loc = String::from("top");
-    ps0.superad_thresh = 0.0;
+    m_pred.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        let ps0 = &mut __cfg.mix_wind.predictive_sets[0];
+        ps0.predictive_mix = true;
+        ps0.zone_type = String::from("any");
+        ps0.zone_loc = String::from("core");
+        ps0.bdy_loc = String::from("top");
+        ps0.superad_thresh = 0.0;
+    }).unwrap();
     let extended = apply_predictive_mixing_from_controls(&mut m_pred)
         .expect("predictive mixing succeeds");
     assert!(
@@ -525,9 +540,11 @@ fn test_conv_premix_predictive_mixing_and_extra_heat_in_evolve_step() {
     )
     .expect("load 1 Msun ZAMS");
     set_hydro_vars(&mut m_heat, false, false).expect("set_hydro_vars");
-    m_heat.controls.mix_wind.inject_uniform_extra_heat = 1.0e2;
-    m_heat.controls.mix_wind.min_q_for_uniform_extra_heat = 0.2;
-    m_heat.controls.mix_wind.max_q_for_uniform_extra_heat = 0.8;
+    m_heat.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mix_wind.inject_uniform_extra_heat = 1.0e2;
+        __cfg.mix_wind.min_q_for_uniform_extra_heat = 0.2;
+        __cfg.mix_wind.max_q_for_uniform_extra_heat = 0.8;
+    }).unwrap();
 
     apply_step_pre_physics(&mut m_heat, 1.0e10).expect("pre_physics");
     let mut total_extra = 0.0_f64;
@@ -563,7 +580,9 @@ fn test_conv_premix_predictive_mixing_and_extra_heat_in_evolve_step() {
         .error_in_energy_conservation
         .is_finite());
 
-    m_heat.controls.energy_eqn_option = EnergyEqnOption::EpsGrav;
+    m_heat.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.energy_eqn_option = EnergyEqnOption::EpsGrav;
+    }).unwrap();
     let rep_eps = star_evolve_step(&mut m_heat, false, false, true)
         .expect("evolve_step EpsGrav");
     assert!(rep_eps.converged);
@@ -593,17 +612,18 @@ fn test_timestep_controller_hard_limit_triggers_retry_and_termination_stops_evol
     star_evolve_step(&mut model, false, false, true).expect("initial step");
 
     let mut m_retry = model.clone();
-    m_retry
-        .controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0e-12;
+    m_retry.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0e-12;
+    }).unwrap();
     m_retry.aux.step_hist.error_in_energy_conservation = 1.0e40;
     m_retry.aux.total_energy = 1.0e48;
     let (action, _) = timestep_controller(&mut m_retry);
     assert!(matches!(action, TimestepAction::Retry(_)));
 
     let mut m_lgt_retry = model.clone();
-    m_lgt_retry.controls.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    m_lgt_retry.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    }).unwrap();
     let kc = m_lgt_retry.nz - 1;
     let nc = m_lgt_retry.species;
     m_lgt_retry.xa_old[kc * nc] = 0.30;
@@ -614,7 +634,9 @@ fn test_timestep_controller_hard_limit_triggers_retry_and_termination_stops_evol
 
     let mut m_term = model;
     let start_num = m_term.model_number;
-    m_term.controls.max_model_number = Some(start_num + 2);
+    m_term.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(start_num + 2);
+    }).unwrap();
     let reports =
         star_evolve(&mut m_term, 6, false, false, true).expect("star_evolve");
     assert_eq!(reports.len(), 2);
@@ -668,9 +690,11 @@ fn test_compute_core_masses_matches_subcell_find0_oracles() {
     let nc = m.species;
     let j_he4 = m.iso_names.iter().position(|n| n == "he4").unwrap();
     let j_c12 = m.iso_names.iter().position(|n| n == "c12").unwrap();
-    m.controls.ts_stop.he_core_boundary_h1_fraction = 0.01;
-    m.controls.ts_stop.co_core_boundary_he4_fraction = 0.10;
-    m.controls.ts_stop.neutron_rich_core_boundary_ye_max = 0.49;
+    m.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.ts_stop.he_core_boundary_h1_fraction = 0.01;
+        __cfg.ts_stop.co_core_boundary_he4_fraction = 0.10;
+        __cfg.ts_stop.neutron_rich_core_boundary_ye_max = 0.49;
+    }).unwrap();
     let (k_he, k_co, k_nr) = (m.nz / 3, m.nz / 2, (3 * m.nz) / 4);
     for k in 0..m.nz {
         m.xa[k * nc..(k + 1) * nc].fill(0.0);
@@ -743,9 +767,11 @@ fn test_star_evolve_step_terminate_rolls_back_state_and_eps_mdot() {
     star_evolve_step(&mut m, false, false, true).expect("baseline step");
     assert!(m.eps_mdot.iter().any(|&v| v.abs() > 0.0));
     let (mod0, age0, eps0) = (m.model_number, m.star_age, m.eps_mdot.clone());
-    m.controls.mass_change = 1.0e-6;
-    m.controls.varcontrol_target = 1.0e-12;
-    m.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-6;
+    m.override_controls_with("test:evolve_fidelity2", "test setup", |__cfg| {
+        __cfg.mass_change = 1.0e-6;
+        __cfg.varcontrol_target = 1.0e-12;
+        __cfg.ts_stop.min_allowed_varcontrol_target = 1.0e-6;
+    }).unwrap();
     let err = star_evolve_step(&mut m, false, false, true)
         .expect_err("timestep controller terminate must error");
     assert!(

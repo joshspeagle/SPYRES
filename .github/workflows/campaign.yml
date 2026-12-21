@@ -321,6 +321,14 @@ jobs:
             --stale-gap-status 3 \
             --markdown-out "$OUT_DIR/known_gaps_gate.md" \
             --json-out "$OUT_DIR/known_gaps_gate.json" || kg_rc=$?
+          python -m spyres.testing.harness.run_record_gate \
+            --shards-dir "${{ runner.temp }}/campaign-shards" \
+            --harness-json "$OUT_DIR/case_table.json" \
+            --require-all-measured \
+            --expected-cases 106 \
+            --check-zero-unrecorded-writes \
+            --markdown-out "$OUT_DIR/run_record_gate.md" \
+            --json-out "$OUT_DIR/run_record_gate.json" || rr_rc=$?
           python3 - "$OUT_DIR/case_table.json" "$OUT_DIR/known_gaps_gate.json" <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
           import json, os, sys
           table = json.load(open(sys.argv[1]))
@@ -370,9 +378,13 @@ jobs:
           if [ -f "$OUT_DIR/known_gaps_gate.md" ]; then
             cat "$OUT_DIR/known_gaps_gate.md" >> "$GITHUB_STEP_SUMMARY" || true
           fi
+          if [ -f "$OUT_DIR/run_record_gate.md" ]; then
+            cat "$OUT_DIR/run_record_gate.md" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
           rc="${rc:-0}"
           kg_rc="${kg_rc:-0}"
-          if { [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; } || { [ "$kg_rc" -ne 0 ] && [ "$kg_rc" -ne 3 ]; }; then
+          rr_rc="${rr_rc:-0}"
+          if { [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; } || { [ "$kg_rc" -ne 0 ] && [ "$kg_rc" -ne 3 ]; } || [ "$rr_rc" -ne 0 ]; then
             exit 1
           fi
           # #682: status 3 means the only finding is declared gaps

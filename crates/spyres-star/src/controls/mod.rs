@@ -8,12 +8,14 @@
 pub mod ctrls_io;
 mod defaults;
 pub mod diffusion;
+pub mod digest;
 pub mod error_layout;
 pub(crate) mod job_rotation;
 pub mod misc;
 pub mod mix_wind;
 pub mod op_mono;
 pub mod output;
+pub mod overrides;
 pub mod read_controls;
 pub mod star_job;
 pub mod star_job_ctrls_io;

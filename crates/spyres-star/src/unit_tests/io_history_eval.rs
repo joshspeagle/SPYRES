@@ -48,10 +48,12 @@ fn sample_star_model() -> StarModel {
     m.dt = 1.0e4;
     m.teff = 6000.0;
     m.tau_base = 2.0 / 3.0;
-    m.controls.tau_factor = 0.5;
-    m.controls.v_flag = true;
-    m.controls.rotation_flag = true;
-    m.controls.calculate_brunt_n2 = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+        ctl_mut.v_flag = true;
+        ctl_mut.rotation_flag = true;
+        ctl_mut.calculate_brunt_n2 = true;
+    }).unwrap();
     m.k_below_just_added = 2;
     m.total_num_solver_iterations = 45;
     m.total_num_solver_calls = 9;
@@ -359,7 +361,9 @@ fn test_newly_added_scalar_history_columns_match_oracles() {
     );
 
     // `#467` guard applies to `one_div_yphot` and `log_one_div_yphot`.
-    model.controls.tau_factor = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 1.0;
+    }).unwrap();
     for col in ["one_div_yphot", "log_one_div_yphot"] {
         let err = evaluate_star_history_row_with_ctx(
             &model,

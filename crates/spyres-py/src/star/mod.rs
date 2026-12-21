@@ -15,6 +15,8 @@ pub mod extras_adapter_trait_py;
 pub mod extras_directives_py;
 /// `PyO3` trait adapters for Python `other_*` physics and mesh hooks.
 pub mod extras_hooks_py;
+/// Read-only generic `s%` field accessor bindings (`#1832`).
+pub mod extras_field_get_py;
 /// Per-cell `other_screening` and `other_kap_get` bridges for test-side extras.
 pub mod extras_micro_hooks_py;
 /// Ordered `star_lib` calls (`ops`) and continuations requested by
@@ -32,6 +34,8 @@ mod extras_tests;
 /// Python dictionary -> `StarModel` mutation bridge and
 /// `star_apply_extras_updates`.
 pub mod extras_updates_py;
+/// Shared `PyO3` helpers for `override_control` and provenance export.
+pub(crate) mod provenance_py;
 /// Domain bindings for `star` diffusion, rotation, premix, predictive mixing,
 /// and phase separation.
 pub mod star_diffusion_rot_py;
@@ -58,6 +62,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     extras_snapshot_scalars_py::register(m)?;
     extras_snapshot_arrays_py::register(m)?;
     extras_updates_py::register(m)?;
+    extras_field_get_py::register(m)?;
     star_e2e_py::register(m)?;
     star_diffusion_rot_py::register(m)?;
     star_hydro_rsp2_py::register(m)?;

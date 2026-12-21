@@ -117,9 +117,11 @@ fn test_binary_history_model0_tsync_zero_and_nonrotating_p_rot_div_p_orb() {
     spyres_star::io::report::set_phot_info(&mut s2);
 
     let mut sys_two = BinarySystem::new_two_stars(s1.clone(), s2, 3.0, 0.25);
-    sys_two.controls.do_tidal_sync = true;
-    sys_two.controls.sync_type_1 = String::from("Hut_conv");
-    sys_two.controls.sync_type_2 = String::from("Hut_conv");
+    let pv_true = spyres_schema::provenance::ProvenanceValue::Bool(true);
+    let pv_hut = spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_conv"));
+    sys_two.override_control("binary_controls", "do_tidal_sync", None, &pv_true, "test:binary_evolve_hist_160", "enable tidal sync").unwrap();
+    sys_two.override_control("binary_controls", "sync_type_1", None, &pv_hut, "test:binary_evolve_hist_160", "set sync_type_1").unwrap();
+    sys_two.override_control("binary_controls", "sync_type_2", None, &pv_hut, "test:binary_evolve_hist_160", "set sync_type_2").unwrap();
 
     let specs = parse_binary_history_columns(
         "lg_t_sync_1\nlg_t_sync_2\nP_rot_div_P_orb_1\nP_rot_div_P_orb_2\n\
@@ -266,12 +268,14 @@ fn test_binary_history_local_include_resolution() {
     assert_eq!(inc_named_default, default_specs);
 
     let mut s1 = load_test_zams_star(1.5);
-    s1.controls.output = OutputControls {
-        log_directory: String::from("LOGS1"),
-        history_interval: 1,
-        write_profiles_flag: false,
-        ..OutputControls::default()
-    };
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output = OutputControls {
+            log_directory: String::from("LOGS1"),
+            history_interval: 1,
+            write_profiles_flag: false,
+            ..OutputControls::default()
+        };
+    }).unwrap();
     let sys = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
     let resolved_local = resolve_binary_history_columns(&sys, Some(&local_dir))
         .expect("resolve local binary_history_columns.list");
@@ -290,15 +294,33 @@ fn test_binary_history_star_column_order_and_append() {
     // columns BEFORE binary columns, and appends `extra_bin_cols` AFTER them
     // when `append_to_star_history = true` (`star/private/history.f90:472-480`).
     let mut s1 = load_test_zams_star(1.5);
-    s1.controls.output = OutputControls {
-        log_directory: String::from("LOGS1"),
-        history_interval: 1,
-        write_profiles_flag: false,
-        ..OutputControls::default()
-    };
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output = OutputControls {
+            log_directory: String::from("LOGS1"),
+            history_interval: 1,
+            write_profiles_flag: false,
+            ..OutputControls::default()
+        };
+    }).unwrap();
     let mut sys = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
-    sys.controls.history_interval = 5;
-    sys.controls.append_to_star_history = true;
+    sys.override_control(
+        "binary_job",
+        "history_interval",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Int(5),
+        "test:binary_evolve_hist_160",
+        "set history_interval",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_job",
+        "append_to_star_history",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:binary_evolve_hist_160",
+        "enable append_to_star_history",
+    )
+    .unwrap();
     sys.model_number = 1;
     sys.donor.model_number = 1;
     // First model: `need_to_update_history_now = doing_first_model_of_run`
@@ -434,8 +456,24 @@ fn test_system_binary_job_overrides_preserve_start_and_old() {
     sys.donor.generations = 2;
     let saved_mstar_start = sys.donor.mstar_start;
     sys.donor.aux.step_hist.teff_old = 12345.0;
-    sys.controls.change_m2 = true;
-    sys.controls.new_m2 = 1.8;
+    sys.override_control(
+        "binary_job",
+        "change_m2",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::Bool(true),
+        "test:binary_evolve_hist_160",
+        "trigger m2 override",
+    )
+    .unwrap();
+    sys.override_control(
+        "binary_job",
+        "new_m2",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::float(1.8),
+        "test:binary_evolve_hist_160",
+        "set new_m2",
+    )
+    .unwrap();
     sys.apply_binary_job_controls_after(false)
         .expect("apply_binary_job_controls_after");
     assert!(
@@ -474,8 +512,26 @@ fn test_system_binary_job_overrides_preserve_start_and_old() {
         }
         BinaryCompanion::PointMass { .. } => unreachable!("expected two stars"),
     };
-    sys_two.controls.change_initial_ignore_rlof_flag = true;
-    sys_two.controls.new_ignore_rlof_flag = true;
+    sys_two
+        .override_control(
+            "binary_job",
+            "change_initial_ignore_rlof_flag",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(true),
+            "test:binary_evolve_hist_160",
+            "override initial ignore_rlof_flag",
+        )
+        .unwrap();
+    sys_two
+        .override_control(
+            "binary_job",
+            "new_ignore_rlof_flag",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(true),
+            "test:binary_evolve_hist_160",
+            "set new_ignore_rlof_flag",
+        )
+        .unwrap();
     sys_two
         .apply_binary_job_controls_after(false)
         .expect("two-star ignore_rlof_flag override");
@@ -764,7 +820,9 @@ fn test_evaluate_binary_history_row_requires_and_reads_cached_photosphere() {
     // Mutate live photosphere AND star caches (`tau_factor < 1`) without
     // refreshing `b% r`: `evaluate_binary_history_row` (`binary_history.f90:544-554`)
     // reads stored `b% r(1..2)` until `binary_evolve_step` refreshes it.
-    sys.donor.controls.tau_factor = 0.5;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
     sys.donor.tau_base = 1.0e99;
     sys.donor.l_center = 16.0 * spyres_const::LSUN;
     sys.donor.r_center = 0.5 * sys.donor.r[0];
@@ -774,7 +832,9 @@ fn test_evaluate_binary_history_row_requires_and_reads_cached_photosphere() {
     );
     spyres_star::io::report::set_phot_info(&mut sys.donor);
     if let BinaryCompanion::Star(st2) = &mut sys.companion {
-        st2.controls.tau_factor = 0.5;
+        st2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tau_factor = 0.5;
+        }).unwrap();
         st2.tau_base = 1.0e99;
         st2.l_center = 16.0 * spyres_const::LSUN;
         st2.r_center = 0.5 * st2.r[0];

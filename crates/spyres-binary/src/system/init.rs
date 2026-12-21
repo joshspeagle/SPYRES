@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_schema::provenance::FrozenControls;
 use spyres_star::{
     center_avg_x_by_name, eval_total_energy_integrals,
     init_model_from_zams_seed, init_or_update_model_from_bundle,
@@ -85,10 +86,22 @@ impl BinarySystem {
                 None
             };
             if let Some(vc) = vc {
-                self.donor.controls.varcontrol_target = vc;
+                self.donor.with_internal_controls_diff(
+                    "binary_init:update_stage_varcontrol:donor_xfer",
+                    "spyres:binary_update_stage_varcontrol",
+                    |c| {
+                        c.varcontrol_target = vc;
+                    },
+                );
                 if two_stars {
                     if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                        s2.controls.varcontrol_target = vc;
+                        s2.with_internal_controls_diff(
+                            "binary_init:update_stage_varcontrol:acc_xfer",
+                            "spyres:binary_update_stage_varcontrol",
+                            |c| {
+                                c.varcontrol_target = vc;
+                            },
+                        );
                     }
                 }
             }
@@ -96,19 +109,43 @@ impl BinarySystem {
             let (vc_ms, vc_post_ms) = (c.varcontrol_ms, c.varcontrol_post_ms);
             if donor_h1 > 1.0e-12 {
                 if vc_ms > 0.0 {
-                    self.donor.controls.varcontrol_target = vc_ms;
+                    self.donor.with_internal_controls_diff(
+                        "binary_init:update_stage_varcontrol:donor_ms",
+                        "spyres:binary_update_stage_varcontrol",
+                        |c| {
+                            c.varcontrol_target = vc_ms;
+                        },
+                    );
                 }
             } else if vc_post_ms > 0.0 {
-                self.donor.controls.varcontrol_target = vc_post_ms;
+                self.donor.with_internal_controls_diff(
+                    "binary_init:update_stage_varcontrol:donor_post_ms",
+                    "spyres:binary_update_stage_varcontrol",
+                    |c| {
+                        c.varcontrol_target = vc_post_ms;
+                    },
+                );
             }
             if two_stars {
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     if center_avg_x_by_name(s2, "h1")? > 1.0e-12 {
                         if vc_ms > 0.0 {
-                            s2.controls.varcontrol_target = vc_ms;
+                            s2.with_internal_controls_diff(
+                                "binary_init:update_stage_varcontrol:acc_ms",
+                                "spyres:binary_update_stage_varcontrol",
+                                |c| {
+                                    c.varcontrol_target = vc_ms;
+                                },
+                            );
                         }
                     } else if vc_post_ms > 0.0 {
-                        s2.controls.varcontrol_target = vc_post_ms;
+                        s2.with_internal_controls_diff(
+                            "binary_init:update_stage_varcontrol:acc_post_ms",
+                            "spyres:binary_update_stage_varcontrol",
+                            |c| {
+                                c.varcontrol_target = vc_post_ms;
+                            },
+                        );
                     }
                 }
             }
@@ -440,7 +477,7 @@ impl BinarySystem {
             env_old_by_star: [0.0; 2],
             xtra_old: crate::system::photo_mesa_build::BinaryXtra::default(),
             implicit_function_lo_hi: [None; 2],
-            controls,
+            controls: FrozenControls::freeze_default(controls, "stage_1"),
             point_mass_i,
             donor_i,
             ignore_rlof_flag: false,
@@ -834,7 +871,7 @@ impl BinarySystem {
             env_by_star: [o[26], o[28]],
             env_old_by_star: [o[27], o[29]],
             implicit_function_lo_hi: [None; 2],
-            controls,
+            controls: FrozenControls::freeze_default(controls, "stage_1"),
             point_mass_i: pm_i,
             donor_i: d_i,
             ignore_rlof_flag: p.ignore_rlof_flag[0],
@@ -979,9 +1016,21 @@ pub fn apply_binary_controls_to_star(
     model: &mut StarModel,
     photo_digits: usize,
 ) {
-    model.controls.output.photo_interval = -1;
-    model.job.save_photo_when_terminate = false;
-    model.controls.output.photo_digits = photo_digits;
+    model.with_internal_controls_diff(
+        "binary_init:apply_binary_controls_to_star:controls",
+        "binary/private/run_binary_support.f90:878-881",
+        |c| {
+            c.output.photo_interval = -1;
+            c.output.photo_digits = photo_digits;
+        },
+    );
+    model.with_internal_job_diff(
+        "binary_init:apply_binary_controls_to_star:job",
+        "binary/private/run_binary_support.f90:878-881",
+        |j| {
+            j.save_photo_when_terminate = false;
+        },
+    );
 }
 
 /// Initializes one binary component star model from `inlist_name` and
@@ -995,26 +1044,41 @@ pub(crate) fn init_binary_star_component(
     mass_msun: f64,
     options: InlistLoadOptions,
 ) -> Result<StarModel, StarError> {
-    let mut bundle = InlistBundle::from_file_in_case_dir_with_options(
+    let bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir,
         inlist_name,
         options,
     )?;
-    bundle.controls.initial_mass = mass_msun;
-    let init_bundle = bundle.clone();
-    let zams_fname = bundle.controls.zams_filename.trim();
+    init_binary_star_component_from_bundle(&bundle, mass_msun)
+}
+
+/// Initializes one binary component star model from a pre-resolved
+/// [`InlistBundle`] and `mass_msun`, applying binary photo-ownership controls
+/// (`#148`, `#1827`).
+///
+/// # Errors
+/// Propagates ZAMS catalog lookup or star initialization errors.
+pub(crate) fn init_binary_star_component_from_bundle(
+    bundle: &InlistBundle,
+    mass_msun: f64,
+) -> Result<StarModel, StarError> {
+    let case_dir = bundle.case_dir.as_path();
+    let mut init_bundle = bundle.clone();
+    init_bundle.controls.initial_mass = mass_msun;
+    let zams_fname = init_bundle.controls.zams_filename.trim();
     let custom_zams = !zams_fname.is_empty()
         && !zams_fname.eq_ignore_ascii_case("zams_z2m2_y28.data");
-    let uses_zams_catalog = !bundle.job.load_saved_model
-        && !bundle.job.create_pre_ms_model
-        && !bundle.job.create_initial_model
-        && !bundle.job.use_other_build_initial_model
+    let uses_zams_catalog = !init_bundle.job.load_saved_model
+        && !init_bundle.job.create_pre_ms_model
+        && !init_bundle.job.create_initial_model
+        && !init_bundle.job.use_other_build_initial_model
         && (custom_zams
-            || ((bundle.job.changes_z()
-                || (bundle.controls.initial_z - 0.02).abs() <= 1.0e-4)
-                && (bundle.job.changes_y()
-                    || bundle.controls.initial_y < 0.0
-                    || (bundle.controls.initial_y - 0.28).abs() <= 1.0e-4)));
+            || ((init_bundle.job.changes_z()
+                || (init_bundle.controls.initial_z - 0.02).abs() <= 1.0e-4)
+                && (init_bundle.job.changes_y()
+                    || init_bundle.controls.initial_y < 0.0
+                    || (init_bundle.controls.initial_y - 0.28).abs()
+                        <= 1.0e-4)));
     let seed_zams = if uses_zams_catalog {
         if let Some(cat) = resolve_zams_catalog(case_dir, zams_fname)? {
             Some(load_zams_model_from_catalog(
@@ -1044,7 +1108,7 @@ pub(crate) fn init_binary_star_component(
             &mut star_extras,
         )?,
     };
-    model.job = bundle.job.clone();
+    model.replace_job_pre_freeze(init_bundle.job.clone());
     apply_binary_controls_to_star(&mut model, 3);
     Ok(model)
 }

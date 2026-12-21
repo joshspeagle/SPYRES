@@ -20,11 +20,13 @@ fn test_eval1_work_pvsc_time_centred_with_captured_pvsc_start() {
     use crate::state::hydro_state::PVSC_START_UNSET;
     let mut model = build_solar_test_model(true);
     let k = 4;
-    model.controls.using_velocity_time_centering = false;
-    model.controls.include_p_in_velocity_time_centering = true;
-    model.controls.use_pvsc_art_visc = true;
-    model.controls.pvsc_cq = 2.0;
-    model.controls.mlt_pturb_factor = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.using_velocity_time_centering = false;
+        ctl_mut.include_p_in_velocity_time_centering = true;
+        ctl_mut.use_pvsc_art_visc = true;
+        ctl_mut.pvsc_cq = 2.0;
+        ctl_mut.mlt_pturb_factor = 0.0;
+    }).unwrap();
     let dr_k = (model.r[k] - model.r[k + 1]).max(1.0);
     let v_shock = -0.25 * model.csound[k] * (model.r[k] / dr_k);
     model.v[k - 1] = 2.0 * v_shock;
@@ -74,16 +76,22 @@ fn test_eval1_work_pvsc_time_centred_with_captured_pvsc_start() {
     // Above `max_logT_for_include_P_and_L_in_velocity_time_centering` or
     // without `include_P_in_velocity_time_centering`, `Pvsc` is not centred.
     let expected_plain = av * (pvsc_l * alfa + pvsc_r * beta);
+    let max_logt = model.ln_t[k] / spyres_const::LN10 - 1.0;
     model
-        .controls
-        .max_logt_for_include_p_and_l_in_velocity_time_centering =
-        model.ln_t[k] / spyres_const::LN10 - 1.0;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_logt_for_include_p_and_l_in_velocity_time_centering =
+                max_logt;
+        })
+        .unwrap();
     let w_hot = work(&model);
     assert!((w_hot - expected_plain).abs() <= 1.0e-14 * expected_plain.abs());
     model
-        .controls
-        .max_logt_for_include_p_and_l_in_velocity_time_centering = 1.0e99;
-    model.controls.include_p_in_velocity_time_centering = false;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_logt_for_include_p_and_l_in_velocity_time_centering =
+                1.0e99;
+            ctl_mut.include_p_in_velocity_time_centering = false;
+        })
+        .unwrap();
     let w_off = work(&model);
     assert!((w_off - expected_plain).abs() <= 1.0e-14 * expected_plain.abs());
 }
@@ -93,11 +101,13 @@ fn test_eval1_work_pvsc_time_centred_with_captured_pvsc_start() {
 /// `mlt_vc_ad` profile.
 fn tdc_viscosity_test_model() -> StarModel {
     let mut model = build_solar_test_model(true);
-    model.controls.rsp2_flag = false;
-    model.controls.mlt_option = MltOption::Tdc;
-    model.controls.tdc_alpha_m = 0.25;
-    model.controls.using_velocity_time_centering = false;
-    model.controls.steps_before_use_velocity_time_centering = -1;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2_flag = false;
+        ctl_mut.mlt_option = MltOption::Tdc;
+        ctl_mut.tdc_alpha_m = 0.25;
+        ctl_mut.using_velocity_time_centering = false;
+        ctl_mut.steps_before_use_velocity_time_centering = -1;
+    }).unwrap();
     for k in 0..model.nz {
         model.mlt_vc_ad[k] = StarAdOrder1::from_dlnd_dlnt_00(
             1.0e5 * (1.0 + 0.1 * (k as f64)),
@@ -190,17 +200,21 @@ fn test_tdc_eq_div_w_face_value_partials_and_forced_inner_cells() {
 
     let nz = model.nz;
     model
-        .controls
-        .mix_wind
-        .tdc_num_innermost_cells_forced_nonturbulent = nz - k;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.tdc_num_innermost_cells_forced_nonturbulent =
+                nz - k;
+        })
+        .unwrap();
     assert_eq!(
         compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val,
         0.0
     );
     model
-        .controls
-        .mix_wind
-        .tdc_num_innermost_cells_forced_nonturbulent = nz - k - 1;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.tdc_num_innermost_cells_forced_nonturbulent =
+                nz - k - 1;
+        })
+        .unwrap();
     assert_eq!(
         compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val,
         eq.val
@@ -228,10 +242,14 @@ fn test_tdc_eturb_heating_enters_energy_sources() {
     // (`auto_diff/private/auto_diff_real_star_order1_module.f90:1077-1085`).
     assert_eq!(eq_ad.val, expected);
 
-    model.controls.tdc_include_eturb_in_energy_equation = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tdc_include_eturb_in_energy_equation = false;
+    }).unwrap();
     let (sources_off, _, _) =
         setup_sources_and_others(&model, k).expect("sources");
-    model.controls.tdc_include_eturb_in_energy_equation = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tdc_include_eturb_in_energy_equation = true;
+    }).unwrap();
     let (sources_on, _, _) =
         setup_sources_and_others(&model, k).expect("sources");
     let diff = sources_on.val - sources_off.val;
@@ -284,17 +302,21 @@ fn test_tdc_uq_face_value_and_momentum_term() {
 
     let with_uq = crate::hydro::momentum::expected_non_hse_term(&mut model, k)
         .expect("tdc");
-    model.controls.tdc_alpha_m = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tdc_alpha_m = 0.0;
+    }).unwrap();
     let without = crate::hydro::momentum::expected_non_hse_term(&mut model, k)
         .expect("tdc");
     assert_eq!(with_uq.val, (without + uq).val);
 
     // Forced-nonturbulent outer cells give zero.
-    model.controls.tdc_alpha_m = 0.25;
     model
-        .controls
-        .mix_wind
-        .tdc_num_outermost_cells_forced_nonturbulent = k + 1;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tdc_alpha_m = 0.25;
+            ctl_mut.mix_wind.tdc_num_outermost_cells_forced_nonturbulent =
+                k + 1;
+        })
+        .unwrap();
     assert_eq!(compute_tdc_uq_face(&model, k).expect("tdc").val, 0.0);
 }
 
@@ -320,7 +342,9 @@ fn test_set_viscosity_vars_tdc_stores_outputs() {
     );
     assert!(model.aux.rsp.chi_rsp[k] != 0.0);
     assert!(model.aux.rsp.hp_face.iter().all(|&h| h > 0.0));
-    model.controls.v_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = false;
+    }).unwrap();
     crate::hydro::tdc_hydro::set_viscosity_vars_tdc(&mut model)
         .expect("tdc vars");
     assert_eq!(model.aux.eq_ad[k].val, 0.0);
@@ -334,7 +358,9 @@ fn test_set_viscosity_vars_tdc_stores_outputs() {
 #[test]
 fn test_set_viscosity_vars_tdc_errors_on_short_r_start_when_time_centred() {
     let mut model = tdc_viscosity_test_model();
-    model.controls.using_velocity_time_centering = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.using_velocity_time_centering = true;
+    }).unwrap();
     model.ln_r_start.clone_from(&model.ln_r);
     model.aux.r_start.clone_from(&model.r);
     crate::hydro::tdc_hydro::set_viscosity_vars_tdc(&mut model)
@@ -351,7 +377,9 @@ fn test_set_viscosity_vars_tdc_errors_on_short_r_start_when_time_centred() {
 #[test]
 fn test_set_mlt_option_for_new_step_switches_and_persists() {
     let mut model = tdc_viscosity_test_model();
-    model.controls.steps_before_use_tdc = 5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.steps_before_use_tdc = 5;
+    }).unwrap();
     model.model_number = 4;
     crate::hydro::tdc_hydro::set_mlt_option_for_new_step(&mut model);
     assert_eq!(model.controls.mlt_option, MltOption::Cox);
@@ -362,8 +390,10 @@ fn test_set_mlt_option_for_new_step_switches_and_persists() {
     model.aux.doing_relax = false;
     crate::hydro::tdc_hydro::set_mlt_option_for_new_step(&mut model);
     assert_eq!(model.controls.mlt_option, MltOption::Tdc);
-    model.controls.steps_before_use_tdc = 0;
-    model.controls.mlt_option = MltOption::Cox;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.steps_before_use_tdc = 0;
+        ctl_mut.mlt_option = MltOption::Cox;
+    }).unwrap();
     crate::hydro::tdc_hydro::set_mlt_option_for_new_step(&mut model);
     assert_eq!(model.controls.mlt_option, MltOption::Cox);
 }
@@ -375,7 +405,9 @@ fn test_set_mlt_option_for_new_step_switches_and_persists() {
 #[test]
 fn test_restore_from_old_restores_unclamped_alpha_rti_row() {
     let mut model = build_solar_test_model(false);
-    model.controls.rti_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rti_flag = true;
+    }).unwrap();
     model.layout = crate::controls::VarLayout::from_controls(
         model.species,
         &model.controls,
@@ -459,11 +491,13 @@ fn test_restore_from_old_regained_zones_hold_mixing_length_alpha() {
 fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     let mut model = build_solar_test_model(true);
     let k = 4;
-    model.controls.using_velocity_time_centering = true;
-    model.controls.include_p_in_velocity_time_centering = true;
-    model.controls.p_theta_for_velocity_time_centering = 0.55;
-    model.controls.mlt_pturb_factor = 0.6;
-    model.controls.use_pvsc_art_visc = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.using_velocity_time_centering = true;
+        ctl_mut.include_p_in_velocity_time_centering = true;
+        ctl_mut.p_theta_for_velocity_time_centering = 0.55;
+        ctl_mut.mlt_pturb_factor = 0.6;
+        ctl_mut.use_pvsc_art_visc = false;
+    }).unwrap();
     model.aux.mlt_vc_old[k] = 2.0e5;
     for j in 0..model.nz {
         model.ln_r_start[j] = model.ln_r[j] - 1.0e-4;
@@ -537,18 +571,22 @@ fn test_u_flag_simple_pdv_work_form_regression_snapshot() {
     use spyres_const::FOUR_PI;
     let mut model = build_solar_test_model(true);
     let k = 4;
-    model.controls.v_flag = false;
-    model.controls.u_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = false;
+        ctl_mut.u_flag = true;
+    }).unwrap();
     model.layout = crate::controls::VarLayout::new(model.species, false, true);
-    model.controls.using_velocity_time_centering = true;
     model
-        .controls
-        .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity = true;
-    model.controls.include_p_in_velocity_time_centering = true;
-    model.controls.p_theta_for_velocity_time_centering = 0.5;
-    model
-        .controls
-        .max_logt_for_include_p_and_l_in_velocity_time_centering = 99.0;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.using_velocity_time_centering = true;
+            ctl_mut.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity =
+                true;
+            ctl_mut.include_p_in_velocity_time_centering = true;
+            ctl_mut.p_theta_for_velocity_time_centering = 0.5;
+            ctl_mut.max_logt_for_include_p_and_l_in_velocity_time_centering =
+                99.0;
+        })
+        .unwrap();
     for j in 0..model.nz {
         model.u[j] = 2.0e4 + 5.0e3 * (j as f64);
         model.u_start[j] = 1.0e4 + 3.0e3 * (j as f64);
@@ -618,8 +656,10 @@ fn test_u_flag_simple_pdv_work_form_regression_snapshot() {
 #[test]
 fn test_tdc_uq_dm_cell_u_flag_value() {
     let mut model = tdc_viscosity_test_model();
-    model.controls.v_flag = false;
-    model.controls.u_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = false;
+        ctl_mut.u_flag = true;
+    }).unwrap();
     for k in 0..model.nz {
         model.u[k] = model.v[k];
     }
@@ -668,7 +708,9 @@ fn test_tdc_face_weights_mass_interp_and_surface_error() {
         get_tdc_alfa_beta_face_weights(&model, k).expect("k"),
         (0.5, 0.5)
     );
-    model.controls.tdc_hydro_use_mass_interp_face_values = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tdc_hydro_use_mass_interp_face_values = true;
+    }).unwrap();
     let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
     assert_eq!(
         get_tdc_alfa_beta_face_weights(&model, k).expect("k"),
@@ -706,7 +748,9 @@ fn test_tdc_density_form_face_value_and_chi_switch() {
     );
     assert!(got.d1[I_LND_00] != 0.0);
     let base = compute_chi_div_w_face(&model, k).expect("tdc").0.val;
-    model.controls.tdc_use_density_form_for_eddy_viscosity = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tdc_use_density_form_for_eddy_viscosity = true;
+    }).unwrap();
     let dens = compute_chi_div_w_face(&model, k).expect("tdc").0.val;
     assert_ne!(base.to_bits(), dens.to_bits());
 }
@@ -722,8 +766,10 @@ fn test_tdc_explicit_mlt_vc_uses_mlt_vc_old() {
     model.aux.mlt_vc_old = vec![2.5e4; model.nz];
     model.aux.okay_to_set_mlt_vc = true;
     model
-        .controls
-        .tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = true;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = true;
+        })
+        .unwrap();
     let (eq, eq_out) = compute_tdc_eq_div_w_face(&model, k).expect("tdc");
     let w = StarAdOrder1::constant(2.5e4 / spyres_const::SQRT_2_DIV_3);
     assert_eq!(eq_out.val.to_bits(), (eq * w).val.to_bits());
@@ -740,11 +786,15 @@ fn test_tdc_scale_height_rsp_form() {
     use crate::hydro::tdc_hydro::get_scale_height_face;
     let mut model = tdc_viscosity_test_model();
     let k = model.nz / 2;
-    model.controls.use_rsp_form_of_scale_height = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_rsp_form_of_scale_height = true;
+    }).unwrap();
     // `alt_scale_height_flag` defaults to `.true.`
     // (`star/defaults/controls.defaults:2272`), which upstream documents as
     // not compatible with the RSP form (`:2405`; #1989).
-    model.controls.mix_wind.alt_scale_height_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.alt_scale_height_flag = false;
+    }).unwrap();
     let hp = get_scale_height_face(&model, k).expect("tdc").val;
     let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let grav = model.cgrav[k] * model.m_grav[k] / (model.r[k] * model.r[k]);
@@ -769,8 +819,10 @@ fn test_tdc_scale_height_rsp_form_with_alt_flag_is_an_error() {
     };
     let mut model = tdc_viscosity_test_model();
     let k = model.nz / 2;
-    model.controls.use_rsp_form_of_scale_height = true;
-    model.controls.mix_wind.alt_scale_height_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_rsp_form_of_scale_height = true;
+        ctl_mut.mix_wind.alt_scale_height_flag = true;
+    }).unwrap();
     for err in [
         get_scale_height_face(&model, k).unwrap_err(),
         wrap_hp_cell(&model, k).unwrap_err(),

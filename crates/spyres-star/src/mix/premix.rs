@@ -41,9 +41,17 @@ pub fn do_conv_premix(
 
     let e_before = model.energy.clone();
     let prev_avoid = model.controls.mix_wind.conv_premix_avoid_increase;
-    model.controls.mix_wind.conv_premix_avoid_increase = avoid_fuel_increase;
+    model.with_internal_controls_diff(
+        "conv_premix:avoid_increase:set",
+        "star/private/conv_premix.f90",
+        |c| c.mix_wind.conv_premix_avoid_increase = avoid_fuel_increase,
+    );
     let res = crate::mix::conv_premix::do_conv_premix(model);
-    model.controls.mix_wind.conv_premix_avoid_increase = prev_avoid;
+    model.with_internal_controls_diff(
+        "conv_premix:avoid_increase:restore",
+        "star/private/conv_premix.f90",
+        |c| c.mix_wind.conv_premix_avoid_increase = prev_avoid,
+    );
     let total_advanced = res?;
 
     if total_advanced > 0 && model.controls.do_premix_heating && model.dt > 0.0
@@ -77,20 +85,26 @@ pub fn add_predictive_mixing(
         return Ok(0);
     }
     let saved_sets = model.controls.mix_wind.predictive_sets.clone();
-    for ps in &mut model.controls.mix_wind.predictive_sets {
-        ps.predictive_mix = false;
-    }
-    if let Some(ps0) = model.controls.mix_wind.predictive_sets.first_mut() {
-        ps0.predictive_mix = true;
-        ps0.zone_type = String::from("any");
-        ps0.zone_loc = String::from("any");
-        ps0.bdy_loc = String::from("any");
-        ps0.bdy_q_min = 0.0;
-        ps0.bdy_q_max = 1.0;
-        ps0.superad_thresh = superad_thresh;
-        ps0.avoid_reversal = String::new();
-        ps0.limit_ingestion = String::new();
-    }
+    model.with_internal_controls_diff(
+        "predictive_mix:temporary_sets",
+        "star/private/predictive_mix.f90",
+        |c| {
+            for ps in &mut c.mix_wind.predictive_sets {
+                ps.predictive_mix = false;
+            }
+            if let Some(ps0) = c.mix_wind.predictive_sets.first_mut() {
+                ps0.predictive_mix = true;
+                ps0.zone_type = String::from("any");
+                ps0.zone_loc = String::from("any");
+                ps0.bdy_loc = String::from("any");
+                ps0.bdy_q_min = 0.0;
+                ps0.bdy_q_max = 1.0;
+                ps0.superad_thresh = superad_thresh;
+                ps0.avoid_reversal = String::new();
+                ps0.limit_ingestion = String::new();
+            }
+        },
+    );
     if model.aux.mixing.conv_bdy_loc.is_empty() {
         let zeros = vec![0.0; model.nz];
         crate::mix::mix_info::locate_convection_boundaries_in_place(
@@ -98,7 +112,11 @@ pub fn add_predictive_mixing(
         );
     }
     let res = crate::mix::predictive_mix::add_predictive_mixing(model);
-    model.controls.mix_wind.predictive_sets = saved_sets;
+    model.with_internal_controls_diff(
+        "predictive_mix:restore_sets",
+        "star/private/predictive_mix.f90",
+        |c| c.mix_wind.predictive_sets = saved_sets,
+    );
     res
 }
 

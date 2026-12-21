@@ -695,14 +695,16 @@ fn test_eval_surf_bc_irradiated_grey_fixed_mode_and_tau_factor() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load ZAMS model");
-    model.controls.atm_option = AtmOption::IrradiatedGrey;
-    model.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
-    model.controls.atm_irradiated_t_eq = 1000.0;
-    model.controls.atm_irradiated_kap_v = 4.0e-3;
-    model.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
-    model.controls.atm_irradiated_p_surf = 1.0e6;
-    model.controls.atm_irradiated_errtol = 1.0e-9;
-    model.controls.atm_irradiated_max_iters = 50;
+    model.override_controls_with("test:atm_irradiated_w1", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::IrradiatedGrey;
+        __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+        __cfg.atm_irradiated_t_eq = 1000.0;
+        __cfg.atm_irradiated_kap_v = 4.0e-3;
+        __cfg.atm_irradiated_kap_v_div_kap_th = 0.0;
+        __cfg.atm_irradiated_p_surf = 1.0e6;
+        __cfg.atm_irradiated_errtol = 1.0e-9;
+        __cfg.atm_irradiated_max_iters = 50;
+    }).unwrap();
     model.tau_base = 10.0;
 
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
@@ -776,13 +778,15 @@ fn test_eval_surf_bc_irradiated_grey_iterated_mode_and_unchecked_controls_follow
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load ZAMS model");
-    model.controls.atm_option = AtmOption::IrradiatedGrey;
-    model.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
-    model.controls.atm_irradiated_t_eq = 1000.0;
-    model.controls.atm_irradiated_kap_v = 4.0e-3;
-    model.controls.atm_irradiated_p_surf = 1.0e6;
-    model.controls.atm_irradiated_errtol = 1.0e-9;
-    model.controls.atm_irradiated_max_iters = 50;
+    model.override_controls_with("test:atm_irradiated_w1", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::IrradiatedGrey;
+        __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
+        __cfg.atm_irradiated_t_eq = 1000.0;
+        __cfg.atm_irradiated_kap_v = 4.0e-3;
+        __cfg.atm_irradiated_p_surf = 1.0e6;
+        __cfg.atm_irradiated_errtol = 1.0e-9;
+        __cfg.atm_irradiated_max_iters = 50;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 
     let k0 = model.opacity[0];
@@ -844,14 +848,18 @@ fn test_eval_surf_bc_irradiated_grey_iterated_mode_and_unchecked_controls_follow
     // call on the NaN pressure or from get_surf_PT's bad-output check,
     // `star/private/hydro_vars.f90:1018-1027`) instead of a control check.
     let mut bad_p = model.clone();
-    bad_p.controls.atm_irradiated_p_surf = -1.0;
+    bad_p.override_controls_with("test:atm_irradiated_w1", "test setup", |__cfg| {
+        __cfg.atm_irradiated_p_surf = -1.0;
+    }).unwrap();
     let err = eval_surf_bc(&mut bad_p).expect_err("NaN lnP fails");
     assert!(!matches!(err, StarError::InvalidInput(_)), "{err}");
 
     // `max_iters = 0` skips the kap iteration and its partials
     // (`atm_irradiated.f90:114, 157, 166`) rather than failing.
     let mut zero_iters = model.clone();
-    zero_iters.controls.atm_irradiated_max_iters = 0;
+    zero_iters.override_controls_with("test:atm_irradiated_w1", "test setup", |__cfg| {
+        __cfg.atm_irradiated_max_iters = 0;
+    }).unwrap();
     eval_surf_bc(&mut zero_iters).expect("max_iters = 0 uses kap_guess");
 
     let mut bad_lum = model;
@@ -872,11 +880,13 @@ fn test_eval_surf_bc_irradiated_grey_takes_newton_step_on_zams_model() {
                 .expect("load ZAMS model");
         set_hydro_vars(&mut model, false, false).expect("init default hydro");
         let p_phot = model.peos[0];
-        model.controls.atm_option = AtmOption::IrradiatedGrey;
-        model.controls.atm_irradiated_opacity = opacity_mode;
-        model.controls.atm_irradiated_t_eq = 1000.0;
-        model.controls.atm_irradiated_kap_v = 4.0e-3;
-        model.controls.atm_irradiated_p_surf = p_phot;
+        model.override_controls_with("test:atm_irradiated_w1", "test setup", |__cfg| {
+            __cfg.atm_option = AtmOption::IrradiatedGrey;
+            __cfg.atm_irradiated_opacity = opacity_mode;
+            __cfg.atm_irradiated_t_eq = 1000.0;
+            __cfg.atm_irradiated_kap_v = 4.0e-3;
+            __cfg.atm_irradiated_p_surf = p_phot;
+        }).unwrap();
         set_hydro_vars(&mut model, false, false).expect("init irrad hydro");
         model.save_start_values().expect("save_start_values");
         model.save_old_values();

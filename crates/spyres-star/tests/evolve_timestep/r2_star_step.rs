@@ -417,13 +417,15 @@ mod mix_misc {
 
         for case in o.cases_with_prefix("ov_profiles_") {
             let mut m = overshoot_model(o, &case);
-            let s = &mut m.controls.mix_wind.overshoot_sets[0];
-            s.f = 0.25;
-            s.f0 = 0.05;
-            s.d0 = 1.0e6;
-            s.delta0 = 1.0;
-            s.mass_full_on = 2.0;
-            s.mass_full_off = 1.2;
+            m.override_controls_with("test:r2_star_step", "test setup", |__cfg| {
+                let s = &mut __cfg.mix_wind.overshoot_sets[0];
+                s.f = 0.25;
+                s.f0 = 0.05;
+                s.d0 = 1.0e6;
+                s.delta0 = 1.0;
+                s.mass_full_on = 2.0;
+                s.mass_full_off = 1.2;
+            }).unwrap();
 
             let mut d_arr = vec![0.0_f64; NZ];
             let mut vc_arr = vec![0.0_f64; NZ];
@@ -454,8 +456,8 @@ mod mix_misc {
 
         for case in o.cases_with_prefix("ov_add_") {
             let mut m = overshoot_model(o, &case);
-            {
-                let s0 = &mut m.controls.mix_wind.overshoot_sets[0];
+            m.override_controls_with("test:r2_star_step", "test setup", |__cfg| {
+                let s0 = &mut __cfg.mix_wind.overshoot_sets[0];
                 s0.scheme = String::from("exponential");
                 s0.zone_type = String::from("burn_H");
                 s0.zone_loc = String::from("core");
@@ -465,7 +467,7 @@ mod mix_misc {
                 s0.d0 = 0.0;
                 s0.delta0 = 1.0;
 
-                let s1 = &mut m.controls.mix_wind.overshoot_sets[1];
+                let s1 = &mut __cfg.mix_wind.overshoot_sets[1];
                 s1.scheme = String::from("step");
                 s1.zone_type = String::from("nonburn");
                 s1.zone_loc = String::from("shell");
@@ -474,7 +476,7 @@ mod mix_misc {
                 s1.f0 = 0.05;
                 s1.d0 = 1.0e6;
                 s1.delta0 = 0.5;
-            }
+            }).unwrap();
             add_overshooting(&mut m).expect("add_overshooting");
             for k in 0..NZ {
                 let kf = k + 1;
@@ -2384,7 +2386,9 @@ fn hydro_rotation_set_uniform_omega_matches_mesa() {
     for case in o.cases_with_prefix("hr_uniform_") {
         let mut m = rotation_model(&o, &case);
         let omega0 = o.input(&case, "omega0");
-        m.controls.rotation_flag = true;
+        m.override_controls_with("test:r2_star_step", "test setup", |__cfg| {
+            __cfg.rotation_flag = true;
+        }).unwrap();
         apply_uniform_rotation(&mut m, omega0);
         expect_rotation_state(&o, &case, &m, true);
     }
@@ -2396,8 +2400,9 @@ fn hydro_rotation_get_rotation_sigmas_matches_mesa() {
     let o = Oracle::load();
     for case in o.cases_with_prefix("hr_sigmas_") {
         let mut m = rotation_model(&o, &case);
-        m.controls.mix_wind.am_sig_term_limit =
-            o.input(&case, "am_sig_term_limit");
+        m.override_controls_with("test:r2_star_step", "test setup", |__cfg| {
+            __cfg.mix_wind.am_sig_term_limit = o.input(&case, "am_sig_term_limit");
+        }).unwrap();
         let dt = o.input(&case, "dt");
         // MESA `get_rotation_sigmas(s, 1, nz, dt, ierr)`: 1-based inclusive
         // `1..nz` is the 0-based half-open `0..nz`.

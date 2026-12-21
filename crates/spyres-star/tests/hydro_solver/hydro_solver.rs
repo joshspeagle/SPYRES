@@ -19,9 +19,12 @@ fn usize_to_f64(n: usize) -> f64 {
 }
 
 fn set_pure_helm(m: &mut StarModel) {
-    (m.eos_config.use_free_eos, m.eos_config.use_opal_scvh) = (false, false);
-    (m.eos_config.use_skye, m.eos_config.use_pc) = (false, false);
-    (m.eos_config.use_cms, m.eos_config.helm_blend_width) = (false, 0.0);
+    m.override_eos_config_with("test:hydro_solver", "test setup", |__cfg| {
+        (__cfg.use_free_eos, __cfg.use_opal_scvh) = (false, false);
+        (__cfg.use_skye, __cfg.use_pc) = (false, false);
+        (__cfg.use_cms, __cfg.helm_blend_width) = (false, 0.0);
+    })
+    .unwrap();
 }
 
 fn enable_all_zone_velocity(c: &mut StarControls) {
@@ -63,8 +66,8 @@ fn build_compact_zams(
     let mut m = StarModel::new(
         nz,
         full.chem_id.clone(),
-        full.job.clone(),
-        full.controls.clone(),
+        (*full.job).clone(),
+        (*full.controls).clone(),
     );
     (m.mstar, m.mstar_start, m.mstar_old, m.xmstar) =
         (full.mstar, full.mstar, full.mstar, full.xmstar);

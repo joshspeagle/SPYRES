@@ -180,51 +180,46 @@ pub fn read_photo_bytes_with_extras<
         model.controls.output.need_to_set_history_names_etc;
     let photo_net_name = model.job.net_name.clone();
 
-    model.controls = controls;
-    model.job = job;
-
     // Restore photo-authoritative state (`star/private/photo_in.f90:71-125, 248-250`).
     // Note: `j_rot_flag`, `set_to_this_Tsurf_factor`, and
     // `relax_to_this_opacity_factor` are not wired on `StarControls`/`StarJobControls`
     // (#169), while `force_tsurf_factor` and `force_opacity_factor` are preserved.
-    model.controls.initial_z = photo_initial_z;
-    model.controls.v_flag = photo_v_flag;
-    model.controls.u_flag = photo_u_flag;
-    model.controls.rotation_flag = photo_rotation_flag;
-    model.controls.rsp2_flag = photo_rsp2_flag;
-    model.controls.rsp_flag = photo_rsp_flag;
-    model.controls.rti_flag = photo_rti_flag;
-    model.controls.w_div_wc_flag = photo_w_div_wc_flag;
-    model.controls.d_omega_flag = photo_d_omega_flag;
-    model.controls.am_nu_rot_flag = photo_am_nu_rot_flag;
-    model.controls.output.need_to_set_history_names_etc =
+    let mut controls = controls;
+    let mut job = job;
+    controls.initial_z = photo_initial_z;
+    controls.v_flag = photo_v_flag;
+    controls.u_flag = photo_u_flag;
+    controls.rotation_flag = photo_rotation_flag;
+    controls.rsp2_flag = photo_rsp2_flag;
+    controls.rsp_flag = photo_rsp_flag;
+    controls.rti_flag = photo_rti_flag;
+    controls.w_div_wc_flag = photo_w_div_wc_flag;
+    controls.d_omega_flag = photo_d_omega_flag;
+    controls.am_nu_rot_flag = photo_am_nu_rot_flag;
+    controls.output.need_to_set_history_names_etc =
         photo_need_to_set_history_names_etc;
     if model.aux.step_hist.force_tau_factor > 0.0
-        && model.controls.tau_factor != model.aux.step_hist.force_tau_factor
-        && model.controls.tau_factor != model.job.set_to_this_tau_factor
+        && controls.tau_factor != model.aux.step_hist.force_tau_factor
+        && controls.tau_factor != job.set_to_this_tau_factor
     {
-        model.controls.tau_factor = model.aux.step_hist.force_tau_factor;
+        controls.tau_factor = model.aux.step_hist.force_tau_factor;
     }
     // `star/private/photo_in.f90:101-105`.
     let force_tsurf = model.aux.step_hist.force_tsurf_factor;
     if force_tsurf > 0.0
-        && model.controls.misc.tsurf_factor != force_tsurf
-        && model.controls.misc.tsurf_factor
-            != model.job.set_to_this_tsurf_factor
+        && controls.misc.tsurf_factor != force_tsurf
+        && controls.misc.tsurf_factor != job.set_to_this_tsurf_factor
     {
-        model.controls.misc.tsurf_factor = force_tsurf;
+        controls.misc.tsurf_factor = force_tsurf;
     }
     // `star/private/photo_in.f90:107-110`.
     if model.aux.step_hist.force_opacity_factor > 0.0
-        && model.controls.opacity_factor
-            != model.aux.step_hist.force_opacity_factor
-        && model.controls.opacity_factor
-            != model.job.relax_to_this_opacity_factor
+        && controls.opacity_factor != model.aux.step_hist.force_opacity_factor
+        && controls.opacity_factor != job.relax_to_this_opacity_factor
     {
-        model.controls.opacity_factor =
-            model.aux.step_hist.force_opacity_factor;
+        controls.opacity_factor = model.aux.step_hist.force_opacity_factor;
     }
-    model.job.net_name = if model.aux.step_hist.using_revised_net_name
+    job.net_name = if model.aux.step_hist.using_revised_net_name
         && !model.aux.step_hist.revised_net_name.is_empty()
     {
         model.aux.step_hist.revised_net_name.clone()
@@ -232,13 +227,14 @@ pub fn read_photo_bytes_with_extras<
         photo_net_name
     };
     if model.aux.step_hist.using_revised_max_yr_dt {
-        model.controls.max_years_for_timestep =
-            model.aux.step_hist.revised_max_yr_dt;
+        controls.max_years_for_timestep = model.aux.step_hist.revised_max_yr_dt;
     }
     if model.aux.step_hist.astero_using_revised_max_yr_dt {
-        model.controls.max_years_for_timestep =
+        controls.max_years_for_timestep =
             model.aux.step_hist.astero_revised_max_yr_dt;
     }
+    model.replace_controls_pre_freeze(controls);
+    model.replace_job_pre_freeze(job);
     // `star/private/photo_in.f90:174, 291`.
     if model.dt_next <= 0.0 {
         model.dt_next = model.aux.step_hist.dt_next_unclipped;

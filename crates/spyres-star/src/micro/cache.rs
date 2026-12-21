@@ -218,8 +218,8 @@ impl CachedMicroKey {
                 .iter()
                 .zip(&j.special_rate_factor)
                 .all(|(&b, &v)| b == v.to_bits())
-            || self.eos_config != model.eos_config
-            || self.kap_config != model.kap_config
+            || self.eos_config != *model.eos_config
+            || self.kap_config != *model.kap_config
         {
             return false;
         }
@@ -260,8 +260,8 @@ impl CachedMicroKey {
         self.rsp_flag = c.rsp_flag;
         self.rsp2_flag = c.rsp2_flag;
         self.screening_mode = c.screening_mode;
-        self.eos_config = model.eos_config;
-        self.kap_config = model.kap_config.clone();
+        self.eos_config = *model.eos_config.get();
+        self.kap_config = model.kap_config.get().clone();
         self.include_composition_in_eps_grav =
             c.include_composition_in_eps_grav;
         self.use_mass_corrections = c.use_mass_corrections;

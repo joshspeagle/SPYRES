@@ -209,7 +209,9 @@ fn test_rti_source_gates() {
     assert!(m.aux.source_plus_alpha_rti[1] > 0.0);
 
     let mut m = rti_model();
-    m.controls.rti_d = 0.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rti_d = 0.0;
+    }).unwrap();
     let _ = eval(&mut m, 1, 1.0);
     assert_eq!(m.aux.source_minus_alpha_rti[1], 0.0);
 }
@@ -253,7 +255,9 @@ fn test_rti_check_after_converge_accepts_failed_lnt_inversion() {
     let mut m = rti_model();
     m.aux.alpha_rti_xh.clone_from(&m.aux.alpha_rti);
     m.pack_xh();
-    m.controls.rti_energy_floor = f64::INFINITY;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rti_energy_floor = f64::INFINITY;
+    }).unwrap();
     m.aux.alpha_rti = vec![0.1, 0.2, 0.3, 0.4, 0.5];
     m.energy = vec![1.0e15; NZ];
     m.ln_e = vec![spyres_math::log(1.0e15); NZ];
@@ -278,7 +282,9 @@ fn test_dpdr_drhodr_info_is_set_once_per_reset() {
     let mut m = rti_model();
     m.peos = vec![5.0e10, 4.0e10, 3.0e10, 2.0e10, 1.0e10];
     m.rho = vec![1.0e-3, 3.0e-3, 2.0e-3, 5.0e-3, 4.0e-3];
-    m.controls.alpha_rti_src_min_v_div_cs = -1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.alpha_rti_src_min_v_div_cs = -1.0;
+    }).unwrap();
     let kept = m.aux.dpdr_drhodr_info.clone();
     set_dpdr_drhodr_info(&mut m).expect("already set");
     assert_eq!(m.aux.dpdr_drhodr_info, kept);
@@ -308,7 +314,9 @@ fn test_dpdr_drhodr_info_is_set_once_per_reset() {
 fn test_rti_check_after_converge_round_trips_u_through_ke() {
     let mut m = rti_model();
     m.pack_xh();
-    m.controls.rti_energy_floor = 0.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rti_energy_floor = 0.0;
+    }).unwrap();
     m.aux.alpha_rti = vec![0.1, 0.0, 1.0e-11, 0.3, 0.0];
     m.energy = vec![1.0e15; NZ];
     m.u = vec![7.18118198080426604e7, 3.0e5, -2.5e6, -1.234567e7, 3.3e7];

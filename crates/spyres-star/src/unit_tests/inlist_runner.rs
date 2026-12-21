@@ -23,7 +23,9 @@ fn test_stage_counters_read_model_totals_and_omit_rsp_solver_calls() {
             total_num_solver_calls: Some(5),
         }
     );
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     assert_eq!(StageCounters::of_model(&model).total_num_solver_calls, None);
 }
 

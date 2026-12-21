@@ -45,12 +45,15 @@ fn zams_4m() -> StarModel {
 /// above the convective core.
 fn build_ledoux_core_gradient_4m() -> StarModel {
     let mut model = zams_4m();
-    model.controls.use_ledoux_criterion = true;
-    model
-        .controls
-        .mix_wind
-        .num_cells_for_smooth_gradl_composition_term = 0;
-    model.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.use_ledoux_criterion = true;
+    }).unwrap();
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.num_cells_for_smooth_gradl_composition_term = 0;
+    }).unwrap();
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    }).unwrap();
     let _ = locate_convection_boundaries(&mut model)
         .expect("locate_convection_boundaries");
     let k_bdy = model.aux.mixing.conv_bdy_loc[0];
@@ -206,10 +209,12 @@ fn test_brunt_b_preserves_unsmoothed_b_and_brunt_n2_respects_gates() {
         model.xa[k * sp + idx_h1] -= d;
         model.xa[k * sp + idx_he4] += d;
     }
-    model.controls.calculate_brunt_b = true;
-    model.controls.calculate_brunt_n2 = true;
-    model.controls.mix_wind.num_cells_for_smooth_brunt_b = 2;
-    model.controls.mix_wind.threshold_for_smooth_brunt_b = 0.0;
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = true;
+        __cfg.calculate_brunt_n2 = true;
+        __cfg.mix_wind.num_cells_for_smooth_brunt_b = 2;
+        __cfg.mix_wind.threshold_for_smooth_brunt_b = 0.0;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 
     let peak_unsmoothed = model.aux.mixing.unsmoothed_brunt_b[k_step];
@@ -227,7 +232,9 @@ fn test_brunt_b_preserves_unsmoothed_b_and_brunt_n2_respects_gates() {
     let n2_orig = model.brunt_n2[k_step];
     let n2_comp_orig = model.aux.brunt_n2_composition_term[k_step];
     assert!(n2_orig.is_finite() && n2_comp_orig > 0.0);
-    model.controls.mix_wind.brunt_n2_coefficient = 2.5;
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.brunt_n2_coefficient = 2.5;
+    }).unwrap();
     do_brunt_n2(&mut model).expect("do_brunt_n2");
     assert!(
         (model.brunt_n2[k_step] - 2.5 * n2_orig).abs()
@@ -240,8 +247,10 @@ fn test_brunt_b_preserves_unsmoothed_b_and_brunt_n2_respects_gates() {
     );
 
     // `min_magnitude_brunt_b` clips sub-threshold `brunt_B` and `brunt_N2` to 0.
-    model.controls.mix_wind.brunt_n2_coefficient = 1.0;
-    model.controls.mix_wind.min_magnitude_brunt_b = peak_smoothed * 2.0;
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.brunt_n2_coefficient = 1.0;
+        __cfg.mix_wind.min_magnitude_brunt_b = peak_smoothed * 2.0;
+    }).unwrap();
     do_brunt_b(&mut model).expect("do_brunt_b");
     do_brunt_n2(&mut model).expect("do_brunt_n2");
     assert_eq!(model.brunt_b[k_step], 0.0);
@@ -259,7 +268,9 @@ fn test_mlt_call_site_gates_t_tau_gradr_and_mlt_vs_mixing_separation() {
     assert!(!model.controls.mix_wind.use_t_tau_gradr_factor);
     assert_eq!(model.aux.mixing.gradr_factor[0], 1.0);
     let mut m_surf = model.clone();
-    m_surf.controls.mix_wind.mlt_make_surface_no_mixing = true;
+    m_surf.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.mlt_make_surface_no_mixing = true;
+    }).unwrap();
     set_mlt_vars(&mut m_surf).expect("set_mlt_vars surface no mixing");
     assert_eq!(m_surf.aux.mixing.mlt_mixing_type[0], MixingType::NoMixing);
     assert_eq!(m_surf.gradt[0].to_bits(), m_surf.gradr[0].to_bits());
@@ -267,7 +278,9 @@ fn test_mlt_call_site_gates_t_tau_gradr_and_mlt_vs_mixing_separation() {
     // 2. `use_t_tau_gradr_factor = true` scales `gradr` by `1 + dQ/dtau`.
     let gradr0_plain = model.gradr[0];
     let mut m_ttau = model.clone();
-    m_ttau.controls.mix_wind.use_t_tau_gradr_factor = true;
+    m_ttau.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.use_t_tau_gradr_factor = true;
+    }).unwrap();
     set_hydro_vars(&mut m_ttau, false, false).expect("set_hydro_vars t_tau");
     let expected_fac = 1.0
         + spyres_atm::eval_t_tau_dq_dtau(
@@ -283,7 +296,9 @@ fn test_mlt_call_site_gates_t_tau_gradr_and_mlt_vs_mixing_separation() {
 
     // 3. `mlt_gradt_fraction` blends `gradt = f * grada_face + (1 - f) * gradr`.
     let mut m_gf = model.clone();
-    m_gf.controls.mix_wind.mlt_gradt_fraction = 0.35;
+    m_gf.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.mlt_gradt_fraction = 0.35;
+    }).unwrap();
     set_mlt_vars(&mut m_gf).expect("set_mlt_vars");
     let k_mid = m_gf.nz / 2;
     let want_gt =
@@ -322,8 +337,10 @@ fn test_mix_info_glitches_prune_bad_cz_min_d_mix_and_high_tc_sigma_taper() {
     // 2. `set_min_d_mix = true` + `min_d_mix` floors interior diffusivity and
     //    sets `MinimumMixing`.
     let mut m_min = zams_4m();
-    m_min.controls.mix_wind.set_min_d_mix = true;
-    m_min.controls.min_d_mix = 1.0e4;
+    m_min.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.set_min_d_mix = true;
+        __cfg.min_d_mix = 1.0e4;
+    }).unwrap();
     set_mixing_info(&mut m_min).expect("set_mixing_info min_d_mix");
     let k_rad = 12_usize;
     assert_eq!(m_min.mixing_type[k_rad], MixingType::MinimumMixing);
@@ -331,8 +348,10 @@ fn test_mix_info_glitches_prune_bad_cz_min_d_mix_and_high_tc_sigma_taper() {
 
     // 3. `d_mix_zero_region_top_q` / `bottom_q` zeroes `d_mix` inside [bot, top].
     let mut m_zero = m_min.clone();
-    m_zero.controls.mix_wind.d_mix_zero_region_bottom_q = 0.4;
-    m_zero.controls.mix_wind.d_mix_zero_region_top_q = 0.6;
+    m_zero.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.d_mix_zero_region_bottom_q = 0.4;
+        __cfg.mix_wind.d_mix_zero_region_top_q = 0.6;
+    }).unwrap();
     set_mixing_info(&mut m_zero).expect("set_mixing_info zero region");
     for k in 1..nz {
         if m_zero.q[k] >= 0.4 && m_zero.q[k] <= 0.6 {
@@ -352,19 +371,23 @@ fn test_mix_info_glitches_prune_bad_cz_min_d_mix_and_high_tc_sigma_taper() {
     m_hi.xa[(k_core - 1) * sp + idx_h1] += 0.1;
     m_hi.xa[(k_core - 1) * sp + idx_he4] -= 0.1;
     m_hi.dt = 1.0e12;
-    m_hi.controls.mix_wind.sig_min_factor_for_high_tcenter = 1.0e-4;
-    m_hi.controls
-        .mix_wind
-        .tcenter_max_for_sig_min_factor_full_off = 1.0e6;
-    m_hi.controls
-        .mix_wind
-        .tcenter_min_for_sig_min_factor_full_on = 1.0e7;
-    m_hi.controls.mix_wind.delta_m_lower_for_sig_min_factor = 1.0e35;
-    m_hi.controls.mix_wind.delta_m_upper_for_sig_min_factor = 2.0e35;
-    m_hi.controls.mix_wind.max_delta_m_to_bdy_for_sig_min_factor = 1.0;
-    m_hi.controls.sig_term_limit = 1.0e99;
+    m_hi.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.sig_min_factor_for_high_tcenter = 1.0e-4;
+    }).unwrap();
+    m_hi.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.tcenter_max_for_sig_min_factor_full_off = 1.0e6;
+        __cfg.mix_wind.tcenter_min_for_sig_min_factor_full_on = 1.0e7;
+    }).unwrap();
+    m_hi.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.delta_m_lower_for_sig_min_factor = 1.0e35;
+        __cfg.mix_wind.delta_m_upper_for_sig_min_factor = 2.0e35;
+        __cfg.mix_wind.max_delta_m_to_bdy_for_sig_min_factor = 1.0;
+        __cfg.sig_term_limit = 1.0e99;
+    }).unwrap();
     let mut m_lo = m_hi.clone();
-    m_lo.controls.mix_wind.sig_min_factor_for_high_tcenter = 1.0;
+    m_lo.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.sig_min_factor_for_high_tcenter = 1.0;
+    }).unwrap();
     update_sig_from_d_mix(&mut m_hi).unwrap();
     update_sig_from_d_mix(&mut m_lo).unwrap();
     assert!(m_lo.sig[k_core] > 0.0);
@@ -381,15 +404,17 @@ fn test_overshoot_cospi_ramp_other_scheme_error_and_unsmoothed_brunt_b() {
     model.mstar = 4.0 * M_SUN;
 
     // 1. Exponential overshoot populates `OvershootMixing` above the core.
-    let ov = &mut model.controls.mix_wind.overshoot_sets[0];
-    ov.scheme = String::from("exponential");
-    ov.zone_type = String::from("any");
-    ov.zone_loc = String::from("core");
-    ov.bdy_loc = String::from("top");
-    ov.f = 0.016;
-    ov.f0 = 0.004;
-    ov.mass_full_off = 3.0;
-    ov.mass_full_on = 5.0; // M = 4.0 is exact midpoint -> cospi ramp = 0.5
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        let ov = &mut __cfg.mix_wind.overshoot_sets[0];
+        ov.scheme = String::from("exponential");
+        ov.zone_type = String::from("any");
+        ov.zone_loc = String::from("core");
+        ov.bdy_loc = String::from("top");
+        ov.f = 0.016;
+        ov.f0 = 0.004;
+        ov.mass_full_off = 3.0;
+        ov.mass_full_on = 5.0; // M = 4.0 is exact midpoint -> cospi ramp = 0.5
+    }).unwrap();
 
     set_mixing_info(&mut model).expect("set_mixing_info with cospi overshoot");
     let n_ov_mid = model
@@ -405,15 +430,17 @@ fn test_overshoot_cospi_ramp_other_scheme_error_and_unsmoothed_brunt_b() {
     // 2. Below `mass_full_off`, cospi ramp zeroes overshoot completely.
     let mut m_off = zams_4m();
     m_off.mstar = 4.0 * M_SUN;
-    let ov_off = &mut m_off.controls.mix_wind.overshoot_sets[0];
-    ov_off.scheme = String::from("exponential");
-    ov_off.zone_type = String::from("any");
-    ov_off.zone_loc = String::from("core");
-    ov_off.bdy_loc = String::from("top");
-    ov_off.f = 0.016;
-    ov_off.f0 = 0.004;
-    ov_off.mass_full_off = 5.0;
-    ov_off.mass_full_on = 6.0;
+    m_off.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        let ov_off = &mut __cfg.mix_wind.overshoot_sets[0];
+        ov_off.scheme = String::from("exponential");
+        ov_off.zone_type = String::from("any");
+        ov_off.zone_loc = String::from("core");
+        ov_off.bdy_loc = String::from("top");
+        ov_off.f = 0.016;
+        ov_off.f0 = 0.004;
+        ov_off.mass_full_off = 5.0;
+        ov_off.mass_full_on = 6.0;
+    }).unwrap();
     set_mixing_info(&mut m_off).expect("set_mixing_info ramp off");
     let n_ov_off = m_off
         .mixing_type
@@ -425,13 +452,15 @@ fn test_overshoot_cospi_ramp_other_scheme_error_and_unsmoothed_brunt_b() {
     // 3. `overshoot_scheme = "other"` without a user hook must return an error
     //    matching MESA `26.4.1` `null_other_overshooting_scheme`.
     let mut m_other = zams_4m();
-    let ov_other = &mut m_other.controls.mix_wind.overshoot_sets[0];
-    ov_other.scheme = String::from("other");
-    ov_other.zone_type = String::from("any");
-    ov_other.zone_loc = String::from("core");
-    ov_other.bdy_loc = String::from("top");
-    ov_other.f = 0.016;
-    ov_other.f0 = 0.004;
+    m_other.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        let ov_other = &mut __cfg.mix_wind.overshoot_sets[0];
+        ov_other.scheme = String::from("other");
+        ov_other.zone_type = String::from("any");
+        ov_other.zone_loc = String::from("core");
+        ov_other.bdy_loc = String::from("top");
+        ov_other.f = 0.016;
+        ov_other.f0 = 0.004;
+    }).unwrap();
     assert!(
         add_overshooting(&mut m_other).is_err(),
         "'other' overshoot scheme without hook must fail loudly"
@@ -445,12 +474,14 @@ fn test_predictive_mix_trial_schwarzschild_restore_and_stop_controls() {
     let lnd_before = model.lnd.clone();
     let kap_before = model.opacity.clone();
 
-    let ps0 = &mut model.controls.mix_wind.predictive_sets[0];
-    ps0.predictive_mix = true;
-    ps0.zone_type = String::from("any");
-    ps0.zone_loc = String::from("core");
-    ps0.bdy_loc = String::from("top");
-    ps0.superad_thresh = 0.0;
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        let ps0 = &mut __cfg.mix_wind.predictive_sets[0];
+        ps0.predictive_mix = true;
+        ps0.zone_type = String::from("any");
+        ps0.zone_loc = String::from("core");
+        ps0.bdy_loc = String::from("top");
+        ps0.superad_thresh = 0.0;
+    }).unwrap();
 
     let n_ext =
         predictive_mix::add_predictive_mixing(&mut model).expect("pred mix");
@@ -471,13 +502,16 @@ fn test_predictive_mix_trial_schwarzschild_restore_and_stop_controls() {
 
     // Enabling both `do_conv_premix` and `predictive_mix` must error loudly.
     let mut m_conflict = model.clone();
-    m_conflict.controls.do_conv_premix = true;
+    m_conflict.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.do_conv_premix = true;
+    }).unwrap();
     assert!(predictive_mix::add_predictive_mixing(&mut m_conflict).is_err());
 
     // Invalid selector string must error loudly.
     let mut m_bad = model.clone();
-    m_bad.controls.mix_wind.predictive_sets[0].zone_type =
-        String::from("invalid_zone");
+    m_bad.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.predictive_sets[0].zone_type = String::from("invalid_zone");
+    }).unwrap();
     assert!(predictive_mix::add_predictive_mixing(&mut m_bad).is_err());
 }
 
@@ -498,7 +532,9 @@ fn test_conv_premix_ingestion_conservation_time_factor_and_fix_pgas_modes() {
 
     // 1. Tiny `conv_premix_time_factor` stops advancement at 0 cells.
     let mut m_zero_time = base.clone();
-    m_zero_time.controls.mix_wind.conv_premix_time_factor = 1.0e-20;
+    m_zero_time.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.conv_premix_time_factor = 1.0e-20;
+    }).unwrap();
     let n_zero = conv_premix::do_conv_premix(&mut m_zero_time)
         .expect("conv_premix tiny time_factor");
     assert_eq!(n_zero, 0, "tiny conv_premix_time_factor must block advance");
@@ -507,9 +543,11 @@ fn test_conv_premix_ingestion_conservation_time_factor_and_fix_pgas_modes() {
     //    into Ledoux-stabilized region, conserves mass of every isotope, and
     //    preserves gas pressure across modified cells.
     let mut fixed_pgas = base.clone();
-    fixed_pgas.controls.mix_wind.conv_premix_time_factor = -1.0;
-    fixed_pgas.controls.mix_wind.conv_premix_fix_pgas = true;
-    fixed_pgas.controls.mix_wind.conv_premix_avoid_increase = false;
+    fixed_pgas.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.conv_premix_time_factor = -1.0;
+        __cfg.mix_wind.conv_premix_fix_pgas = true;
+        __cfg.mix_wind.conv_premix_avoid_increase = false;
+    }).unwrap();
     let pgas_before = fixed_pgas.pgas.clone();
     let absorbed_pgas =
         conv_premix::do_conv_premix(&mut fixed_pgas).expect("conv_premix PT");
@@ -535,9 +573,11 @@ fn test_conv_premix_ingestion_conservation_time_factor_and_fix_pgas_modes() {
 
     // 3. `fix_pgas = false`: holds density (`lnd`) bit-identical on all cells.
     let mut fixed_rho = base.clone();
-    fixed_rho.controls.mix_wind.conv_premix_time_factor = -1.0;
-    fixed_rho.controls.mix_wind.conv_premix_fix_pgas = false;
-    fixed_rho.controls.mix_wind.conv_premix_avoid_increase = false;
+    fixed_rho.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.mix_wind.conv_premix_time_factor = -1.0;
+        __cfg.mix_wind.conv_premix_fix_pgas = false;
+        __cfg.mix_wind.conv_premix_avoid_increase = false;
+    }).unwrap();
     let lnd_before = fixed_rho.lnd.clone();
     let absorbed_rho =
         conv_premix::do_conv_premix(&mut fixed_rho).expect("conv_premix DT");
@@ -596,11 +636,13 @@ fn test_retry_rollback_preserves_alpha_mlt_and_boundaries_across_nz_change() {
 #[test]
 fn test_set_mixing_info_rotation_flag_clips_d_mix_and_refreshes_cdc() {
     let mut model = zams_4m();
-    model.controls.rotation_flag = true;
-    model.controls.mix_wind.am_d_mix_factor = 0.0;
-    model.controls.mix_wind.d_visc_factor = 0.0;
-    model.controls.mix_wind.set_min_d_mix = true;
-    model.controls.min_d_mix = 1.0e-12;
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.am_d_mix_factor = 0.0;
+        __cfg.mix_wind.d_visc_factor = 0.0;
+        __cfg.mix_wind.set_min_d_mix = true;
+        __cfg.min_d_mix = 1.0e-12;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 
     // Upstream `mix_info.f90:287-301`: even with `am_d_mix_factor = 0`,
@@ -622,7 +664,9 @@ fn test_set_mixing_info_rotation_flag_clips_d_mix_and_refreshes_cdc() {
 #[test]
 fn test_premix_add_predictive_mixing_fails_loudly_on_conv_premix_conflict() {
     let mut model = zams_4m();
-    model.controls.do_conv_premix = true;
+    model.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.do_conv_premix = true;
+    }).unwrap();
     let err = spyres_star::add_predictive_mixing(&mut model, 0.1, 0.005)
         .expect_err("must fail loudly when do_conv_premix is active");
     assert!(
@@ -650,13 +694,15 @@ fn test_overshoot_selectors_compare_case_sensitively_matching_upstream() {
     // Exact MESA 26.4.1 case (`'burn_H'`, `'core'`, `'top'`, `'exponential'`)
     // succeeds (`star/private/overshoot.f90:101-177`).
     let mut m_ok = zams_4m();
-    let ov = &mut m_ok.controls.mix_wind.overshoot_sets[0];
-    ov.scheme = String::from("exponential");
-    ov.zone_type = String::from("burn_H");
-    ov.zone_loc = String::from("core");
-    ov.bdy_loc = String::from("top");
-    ov.f = 0.016;
-    ov.f0 = 0.004;
+    m_ok.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        let ov = &mut __cfg.mix_wind.overshoot_sets[0];
+        ov.scheme = String::from("exponential");
+        ov.zone_type = String::from("burn_H");
+        ov.zone_loc = String::from("core");
+        ov.bdy_loc = String::from("top");
+        ov.f = 0.016;
+        ov.f0 = 0.004;
+    }).unwrap();
     add_overshooting(&mut m_ok).expect("exact MESA case must succeed");
 
     // Wrong case on any selector must return `Err(StarError::InvalidInput)`.
@@ -668,13 +714,15 @@ fn test_overshoot_selectors_compare_case_sensitively_matching_upstream() {
         ("none_case", "NONE", "any", "any", "any"),
     ] {
         let mut m_bad = zams_4m();
-        let s0 = &mut m_bad.controls.mix_wind.overshoot_sets[0];
-        s0.scheme = String::from(scheme);
-        s0.zone_type = String::from(zone_type);
-        s0.zone_loc = String::from(zone_loc);
-        s0.bdy_loc = String::from(bdy_loc);
-        s0.f = 0.016;
-        s0.f0 = 0.004;
+        m_bad.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+            let s0 = &mut __cfg.mix_wind.overshoot_sets[0];
+            s0.scheme = String::from(scheme);
+            s0.zone_type = String::from(zone_type);
+            s0.zone_loc = String::from(zone_loc);
+            s0.bdy_loc = String::from(bdy_loc);
+            s0.f = 0.016;
+            s0.f0 = 0.004;
+        }).unwrap();
         assert!(
             add_overshooting(&mut m_bad).is_err(),
             "wrong case on {label} must fail loudly"
@@ -719,7 +767,9 @@ fn test_set_mixing_info_rsp2_and_rti_branches_match_upstream() {
     //    `cdc`, and mixing_type thresholds from `w`/`hp_face`/`lt`/`lc`.
     let mut m_rsp2 = zams_4m();
     let nz = m_rsp2.nz;
-    m_rsp2.controls.rsp2_flag = true;
+    m_rsp2.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+    }).unwrap();
     m_rsp2.aux.rsp.w = vec![1.0e5; nz];
     m_rsp2.aux.rsp.hp_face = vec![1.0e9; nz];
     m_rsp2.aux.rsp.lc_rsp = vec![0.0; nz];
@@ -737,7 +787,9 @@ fn test_set_mixing_info_rsp2_and_rti_branches_match_upstream() {
 
     // Unsized RSP2 arrays must fail loudly rather than silently skipping.
     let mut m_bad_rsp2 = zams_4m();
-    m_bad_rsp2.controls.rsp2_flag = true;
+    m_bad_rsp2.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+    }).unwrap();
     m_bad_rsp2.aux.rsp.w.clear();
     assert!(set_mixing_info(&mut m_bad_rsp2).is_err());
 
@@ -745,8 +797,10 @@ fn test_set_mixing_info_rsp2_and_rti_branches_match_upstream() {
     //    `set_rti_mixing_info`, `set_dpdr_drhodr_info`, and `add_rti_turbulence`.
     let mut m_rti = zams_4m();
     let nz_r = m_rti.nz;
-    m_rti.controls.rti_flag = true;
-    m_rti.controls.composition_rti_diffusion_factor = 1.0;
+    m_rti.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+        __cfg.rti_flag = true;
+        __cfg.composition_rti_diffusion_factor = 1.0;
+    }).unwrap();
     m_rti.aux.alpha_rti = vec![0.05; nz_r];
     m_rti.aux.alpha_rti_start = vec![0.05; nz_r];
     let k_rad = (2..(nz_r - 2))
@@ -764,9 +818,11 @@ fn test_compute_convection_sigmas_errors_on_inconsistent_mix_boundaries() {
         let mut m = zams_4m();
         let nz = m.nz;
         m.t[nz - 1] = 1.0e9;
-        m.controls.mix_wind.sig_min_factor_for_high_tcenter = 1.0e-4;
-        m.controls.mix_wind.tcenter_max_for_sig_min_factor_full_off = 1.0e6;
-        m.controls.mix_wind.tcenter_min_for_sig_min_factor_full_on = 1.0e7;
+        m.override_controls_with("test:mixing_boundaries_155", "test setup", |__cfg| {
+            __cfg.mix_wind.sig_min_factor_for_high_tcenter = 1.0e-4;
+            __cfg.mix_wind.tcenter_max_for_sig_min_factor_full_off = 1.0e6;
+            __cfg.mix_wind.tcenter_min_for_sig_min_factor_full_on = 1.0e7;
+        }).unwrap();
         m
     };
 

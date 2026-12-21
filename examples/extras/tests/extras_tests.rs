@@ -19,7 +19,10 @@ use spyres_examples_extras::rsp_gyre::{
     apply_gyre_modes_to_model, write_eigfunc, GyreModeData, RspGyreExtras,
 };
 use spyres_examples_extras::rsp_period_limit::RspPeriodLimitExtras;
-use spyres_examples_extras::{dispatch_star_handler, LINKED_STAR_HANDLERS};
+use spyres_examples_extras::{
+    dispatch_star_handler, DispatchError, ExtrasDispatchRequest,
+    LINKED_STAR_HANDLERS,
+};
 use spyres_star::rsp::eos_kap::RspChemCache;
 use spyres_star::{
     ExtrasDirective, StarControls, StarExtras, StarJobControls, StarModel,
@@ -62,23 +65,65 @@ fn synthetic_model(nz: usize) -> StarModel {
     StarModel::new(nz, Vec::new(), StarJobControls::default(), controls)
 }
 
+fn dispatch_req<'a>(
+    language: &'a str,
+    handler: Option<&'a str>,
+    status: Option<&'a str>,
+) -> ExtrasDispatchRequest<'a> {
+    ExtrasDispatchRequest {
+        config_path: "spyres.toml",
+        table_name: "[extras]",
+        language,
+        handler,
+        status,
+        fortran_source: Some("src/run_star_extras.f90"),
+        detected_hooks: &["extras_finish_step"],
+        stub_path: Some("stubs/extras.rs"),
+    }
+}
+
 #[test]
-fn dispatch_resolves_all_ten_linked_handlers() {
-    assert_eq!(LINKED_STAR_HANDLERS.len(), 10);
+fn dispatch_resolves_all_linked_star_handlers() {
+    assert_eq!(LINKED_STAR_HANDLERS.len(), 11);
+    let rsp_keys = [
+        "examples_extras::star::rsp_BEP",
+        "examples_extras::star::rsp_BLAP",
+        "examples_extras::star::rsp_Cepheid",
+        "examples_extras::star::rsp_Delta_Scuti",
+        "examples_extras::star::rsp_RR_Lyrae",
+        "examples_extras::star::rsp_Type_II_Cepheid",
+        "examples_extras::star::rsp_check_2nd_crossing",
+        "examples_extras::star::rsp_gyre",
+        "examples_extras::star::rsp_save_and_load_file",
+        "examples_extras::star::twin_studies",
+    ];
+    for key in rsp_keys {
+        assert!(
+            LINKED_STAR_HANDLERS.contains(&key),
+            "missing '{key}' in LINKED_STAR_HANDLERS"
+        );
+    }
     for &key in LINKED_STAR_HANDLERS {
-        let handler = dispatch_star_handler(key);
+        let handler =
+            dispatch_star_handler(&dispatch_req("rust", Some(key), None));
         assert!(handler.is_ok(), "expected handler for '{key}'");
     }
 }
 
 #[test]
 fn dispatch_rejects_unknown_handler_listing_linked_names() {
-    let Err(err) = dispatch_star_handler("star/does_not_exist") else {
+    let Err(err) = dispatch_star_handler(&dispatch_req(
+        "rust",
+        Some("examples_extras::star::does_not_exist"),
+        None,
+    )) else {
         panic!("unknown handler must fail closed");
     };
-    assert!(err.contains("star/does_not_exist"));
+    assert!(matches!(err, DispatchError::UnknownHandler { .. }));
+    let msg = err.to_string();
+    assert!(msg.contains("examples_extras::star::does_not_exist"));
     for &key in LINKED_STAR_HANDLERS {
-        assert!(err.contains(key), "error should list '{key}': {err}");
+        assert!(msg.contains(key), "error should list '{key}': {msg}");
     }
 }
 
@@ -116,7 +161,9 @@ fn format_helpers_match_gfortran_descriptors() {
 fn period_limit_writes_lina_file_once_and_skips_on_restart() {
     let tmp = TempDirGuard::new("lina");
     let mut model = synthetic_model(4);
-    model.controls.x_character_ctrl[9] = String::from("LINA_summary.data");
+    model.apply_extras_controls_diff("test:rsp_period_limit", |c| {
+        c.x_character_ctrl[9] = String::from("LINA_summary.data");
+    });
     model.aux.rsp.lina_periods = [1.5, 1.0, 0.7];
     model.aux.rsp.lina_growth_rates = [0.02, -0.01, -0.05];
 
@@ -152,7 +199,9 @@ fn period_limit_writes_lina_file_once_and_skips_on_restart() {
 #[test]
 fn period_limit_reports_missing_case_dir_and_nmodes_cap() {
     let mut model = synthetic_model(4);
-    model.controls.x_character_ctrl[9] = String::from("LINA_summary.data");
+    model.apply_extras_controls_diff("test:rsp_period_limit", |c| {
+        c.x_character_ctrl[9] = String::from("LINA_summary.data");
+    });
     let mut extras = RspPeriodLimitExtras::new(false, true, false);
     extras.extras_startup(&mut model, false).expect("startup");
     assert!(matches!(
@@ -162,7 +211,9 @@ fn period_limit_reports_missing_case_dir_and_nmodes_cap() {
 
     let tmp = TempDirGuard::new("nmodes");
     extras.set_staged_case_dir(&tmp.path);
-    model.controls.rsp.nmodes = 4;
+    model.apply_extras_controls_diff("test:rsp_period_limit", |c| {
+        c.rsp.nmodes = 4;
+    });
     assert!(matches!(
         extras.extras_start_step(&mut model),
         ExtrasDirective::Error(msg) if msg.contains("lina_periods")
@@ -172,7 +223,9 @@ fn period_limit_reports_missing_case_dir_and_nmodes_cap() {
 #[test]
 fn period_limit_finish_step_and_extra_columns_match_upstream() {
     let mut model = synthetic_model(4);
-    model.controls.x_integer_ctrl[0] = 3;
+    model.apply_extras_controls_diff("test:rsp_period_limit", |c| {
+        c.x_integer_ctrl[0] = 3;
+    });
     model.aux.rsp.num_periods = 2;
     model.aux.rsp.period = 2.5 * SECDAY;
     model.aux.rsp.grekm_avg_abs = 1.0e-3;
@@ -208,7 +261,12 @@ fn period_limit_finish_step_and_extra_columns_match_upstream() {
     short_model.aux.rsp.lc_rsp.truncate(2);
     assert!(extras.extra_profile_columns(&short_model).is_err());
 
-    let twin = dispatch_star_handler("star/twin_studies").expect("twin");
+    let twin = dispatch_star_handler(&dispatch_req(
+        "rust",
+        Some("examples_extras::star::twin_studies"),
+        None,
+    ))
+    .expect("twin");
     assert_eq!(twin.extra_history_columns(&model).expect("hist"), []);
     assert_eq!(twin.extra_profile_columns(&model).expect("prof"), []);
 }
@@ -217,10 +275,12 @@ fn period_limit_finish_step_and_extra_columns_match_upstream() {
 fn rsp_gyre_applies_modes_and_preserves_lina_arrays() {
     let tmp = TempDirGuard::new("gyre");
     let mut model = synthetic_model(4);
-    model.controls.x_ctrl[3] = 0.0;
-    model.controls.x_ctrl[4] = 0.0;
-    model.controls.x_ctrl[5] = 2.0; // km/s
-    model.controls.rsp.mode_for_setting_periodlin = 0;
+    model.apply_extras_controls_diff("test:rsp_gyre", |c| {
+        c.x_ctrl[3] = 0.0;
+        c.x_ctrl[4] = 0.0;
+        c.x_ctrl[5] = 2.0; // km/s
+        c.rsp.mode_for_setting_periodlin = 0;
+    });
     model.aux.rsp.lina_periods = [9.0, 8.0, 7.0];
     model.aux.rsp.lina_growth_rates = [0.1, 0.2, 0.3];
 
@@ -258,8 +318,10 @@ fn rsp_gyre_applies_modes_and_preserves_lina_arrays() {
     assert!(err.to_string().contains("#169"));
 
     // Mixing sum > 1 fails closed.
-    model.controls.x_ctrl[3] = 0.6;
-    model.controls.x_ctrl[4] = 0.5;
+    model.apply_extras_controls_diff("test:rsp_gyre", |c| {
+        c.x_ctrl[3] = 0.6;
+        c.x_ctrl[4] = 0.5;
+    });
     assert!(apply_gyre_modes_to_model(&mut model, &[], &tmp.path).is_err());
 
     // Standalone write_eigfunc works independently.
@@ -277,12 +339,9 @@ fn rsp_gyre_applies_modes_and_preserves_lina_arrays() {
     // Missing set_staged_case_dir fails loudly.
     let mut gyre_extras = RspGyreExtras::new();
     let net = spyres_star::global_basic_net();
-    let chem = RspChemCache::from_controls(
-        &net.chem_id,
-        &model.job,
-        &model.controls,
-    )
-    .expect("chem cache");
+    let chem =
+        RspChemCache::from_controls(&net.chem_id, &model.job, &model.controls)
+            .expect("chem cache");
     let err = gyre_extras
         .other_rsp_linear_analysis(&mut model, &chem, None)
         .expect_err("missing case_dir must fail");

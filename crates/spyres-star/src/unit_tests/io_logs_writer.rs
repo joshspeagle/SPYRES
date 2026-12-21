@@ -33,7 +33,9 @@ fn test_star_logs_writer_record_step_clears_history_names_after_write_and_retain
         crate::StarJobControls::default(),
     )
     .expect("1 Msun ZAMS");
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
 
     let mut slw =
         StarLogsWriter::for_stage(&model, &dir, &dir, None, Some(false))
@@ -59,7 +61,9 @@ fn test_star_logs_writer_record_step_clears_history_names_after_write_and_retain
 
     // `sync_history_target` does not clear `need_to_set_history_names_etc`
     // before the write (`history.f90:499`); `record_step` replaces and clears.
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     slw.sync_history_target(&model);
     assert!(model.controls.output.need_to_set_history_names_etc);
     assert!(slw.needs_history_header_for(&model, false));
@@ -120,7 +124,9 @@ fn test_star_logs_writer_history_follows_latched_flag_not_interval_cadence() {
     assert!(!model.aux.step_hist.need_to_update_history_now);
 
     // No latch: no row, even on a multiple of any interval.
-    model.controls.output.history_interval = 2;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 2;
+    }).unwrap();
     model.model_number = 2;
     assert!(!slw.is_history_due(&model, false, false));
     slw.record_step(&mut model, false, false).expect("no row 2");
@@ -403,14 +409,16 @@ fn test_1923_rsp_after_step_map_respects_pgstar_flag_extra_profile_cols() {
         crate::StarJobControls::default(),
     )
     .expect("1 Msun ZAMS");
-    model.controls.rsp_flag = true;
-    model.controls.rsp.write_map = true;
-    model.controls.rsp.map_first_period = 1;
-    model.controls.rsp.map_last_period = 5;
-    model.controls.rsp.map_zone_interval = 1;
-    model.controls.rsp.nz_div_ibotom = 2.0;
-    model.controls.rsp.map_columns_filename = String::from("map_columns.list");
-    model.controls.rsp.map_filename = String::from("map.data");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+        ctl_mut.rsp.write_map = true;
+        ctl_mut.rsp.map_first_period = 1;
+        ctl_mut.rsp.map_last_period = 5;
+        ctl_mut.rsp.map_zone_interval = 1;
+        ctl_mut.rsp.nz_div_ibotom = 2.0;
+        ctl_mut.rsp.map_columns_filename = String::from("map_columns.list");
+        ctl_mut.rsp.map_filename = String::from("map.data");
+    }).unwrap();
     model.aux.rsp.num_periods = 0;
     model.aux.rsp.period = 1.0e5;
 
@@ -432,7 +440,9 @@ fn test_1923_rsp_after_step_map_respects_pgstar_flag_extra_profile_cols() {
 
     // Subcase B: once `pgstar_flag = true` updates `StarModel`, `rsp_after_step_map`
     // uses stored `extra_profile_col_*` without calling `extras` again.
-    model.job.pgstar_flag = true;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.pgstar_flag = true;
+    }).unwrap();
     model.update_pgstar_extra_profile_cols(&extras);
     assert_eq!(extras.calls.load(Ordering::SeqCst), 1);
     assert_eq!(model.num_extra_profile_cols(), 1);

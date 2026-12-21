@@ -15,7 +15,9 @@ fn test_apply_uniform_rotation_sets_need_to_setvars_and_zeroes_rotmix() {
     // First call with default empty `RotMixArrays` resizes and zeroes all
     // 13 `rotmix` arrays and sets `need_to_setvars = true`.
     model.aux.need_to_setvars = false;
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, 1.0e-5);
     assert!(model.aux.need_to_setvars);
 
@@ -74,7 +76,9 @@ fn test_apply_uniform_rotation_sets_need_to_setvars_and_zeroes_rotmix() {
     aux.rotmix.grad_temperature = vec![3.75; nz];
     aux.rotmix.d_mix_rotation = vec![5.0; nz];
 
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, 2.0e-5);
     assert!(model.aux.need_to_setvars);
 
@@ -141,9 +145,11 @@ fn multiply_tolerances_scales_coeffs_and_truncates_max_model_number() {
         crate::controls::StarJobControls::default(),
         crate::controls::StarControls::default(),
     );
-    m.controls.mesh_delta_coeff = 1.5;
-    m.controls.ts_stop.time_delta_coeff = 0.5;
-    m.controls.max_model_number = Some(101);
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mesh_delta_coeff = 1.5;
+        ctl_mut.ts_stop.time_delta_coeff = 0.5;
+        ctl_mut.max_model_number = Some(101);
+    }).unwrap();
     multiply_tolerances_with_factor(&mut m, Some("2")).expect("factor");
     assert_eq!(m.controls.mesh_delta_coeff, 3.0);
     assert_eq!(m.controls.ts_stop.time_delta_coeff, 1.0);
@@ -162,11 +168,15 @@ fn multiply_tolerances_turns_no_limit_into_a_zero_limit_above_factor_one() {
         crate::controls::StarJobControls::default(),
         crate::controls::StarControls::default(),
     );
-    m.controls.max_model_number = None;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_model_number = None;
+    }).unwrap();
     multiply_tolerances_with_factor(&mut m, Some("2")).expect("factor");
     assert_eq!(m.controls.max_model_number, Some(0));
     let mut n = m.clone();
-    n.controls.max_model_number = None;
+    n.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_model_number = None;
+    }).unwrap();
     multiply_tolerances_with_factor(&mut n, Some("0.5")).expect("factor");
     assert_eq!(n.controls.max_model_number, None);
 }

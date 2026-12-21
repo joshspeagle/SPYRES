@@ -520,9 +520,12 @@ fn build_profile_star_from_tsv(
         };
     }
 
-    s.controls.irradiation_flux = 0.0;
-    s.controls.column_depth_for_irradiation = 1.0;
-    s.controls.mix_wind.num_accretion_species = 0;
+    s.override_controls_with("test:r2_binary", "test setup", |ctl_mut| {
+        ctl_mut.irradiation_flux = 0.0;
+        ctl_mut.column_depth_for_irradiation = 1.0;
+        ctl_mut.mix_wind.num_accretion_species = 0;
+    })
+    .unwrap();
     s.photosphere = Some(PhotosphereInfo {
         r_cm: r_phot_rsun * RSUN,
         l_erg: l_phot_lsun * LSUN,
@@ -946,10 +949,10 @@ fn verify_tides_and_roche(tsv: &mut OracleTsv, s1_conv: &StarModel) {
         s_hut.clone(),
         s_hut.clone(),
     );
-    b_hut.controls.circ_type_1 = String::from("Hut_conv");
-    b_hut.controls.ftid_1 = 1.5;
-    b_hut.controls.tidal_reduction = 1.0;
-    b_hut.controls.do_tidal_circ = true;
+    b_hut.override_control("binary_controls", "circ_type_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_conv")), "test:r2_binary", "test setup").unwrap();
+    b_hut.override_control("binary_controls", "ftid_1", None, &spyres_schema::provenance::ProvenanceValue::float(1.5), "test:r2_binary", "test setup").unwrap();
+    b_hut.override_control("binary_controls", "tidal_reduction", None, &spyres_schema::provenance::ProvenanceValue::float(1.0), "test:r2_binary", "test setup").unwrap();
+    b_hut.override_control("binary_controls", "do_tidal_circ", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
     for cid in tsv.cases("edot_hut") {
         let e = tsv.f64_in("edot_hut", &cid, "e");
         let a = tsv.f64_in("edot_hut", &cid, "a");
@@ -992,7 +995,7 @@ fn verify_tides_and_roche(tsv: &mut OracleTsv, s1_conv: &StarModel) {
         s_hut.clone(),
         s_hut,
     );
-    b_ts.controls.ftid_1 = 1.2;
+    b_ts.override_control("binary_controls", "ftid_1", None, &spyres_schema::provenance::ProvenanceValue::float(1.2), "test:r2_binary", "test setup").unwrap();
     let r_gyr_sq = {
         let mut i_rot_sum = 0.0_f64;
         for k in 0..b_ts.donor.nz {
@@ -1130,15 +1133,15 @@ fn verify_tides_and_roche(tsv: &mut OracleTsv, s1_conv: &StarModel) {
         s1_conv.clone(),
         s1_conv.clone(),
     );
-    b_sync.controls.f_sync_switch_from_rot_defor = 0.25;
+    b_sync.override_control("binary_controls", "f_sync_switch_from_rot_defor", None, &spyres_schema::provenance::ProvenanceValue::float(0.25), "test:r2_binary", "test setup").unwrap();
     for cid in tsv.cases("roche_sync") {
         let use_def = tsv.bool_in("roche_sync", &cid, "use_def");
         let f = tsv.f64_in("roche_sync", &cid, "f");
         let f_lim = tsv.f64_in("roche_sync", &cid, "f_lim");
         let f_w = tsv.f64_in("roche_sync", &cid, "f_width");
-        b_sync.controls.use_tidal_deformation = use_def;
-        b_sync.controls.f_sync_switch_lim = f_lim;
-        b_sync.controls.f_sync_switch_width = f_w;
+        b_sync.override_control("binary_controls", "use_tidal_deformation", None, &spyres_schema::provenance::ProvenanceValue::Bool(use_def), "test:r2_binary", "test setup").unwrap();
+        b_sync.override_control("binary_controls", "f_sync_switch_lim", None, &spyres_schema::provenance::ProvenanceValue::float(f_lim), "test:r2_binary", "test setup").unwrap();
+        b_sync.override_control("binary_controls", "f_sync_switch_width", None, &spyres_schema::provenance::ProvenanceValue::float(f_w), "test:r2_binary", "test setup").unwrap();
         let sw = synchronicity(&b_sync, 1, 1, f, None).expect("synchronicity");
         tsv.check_f64("roche_sync", &cid, "switch", sw);
     }
@@ -1156,10 +1159,10 @@ fn verify_tides_and_roche(tsv: &mut OracleTsv, s1_conv: &StarModel) {
         s_rot,
         s1_conv.clone(),
     );
-    b_rot.controls.use_tidal_deformation = true;
-    b_rot.controls.f_sync_switch_from_rot_defor = 0.25;
-    b_rot.controls.f_sync_switch_lim = 0.25;
-    b_rot.controls.f_sync_switch_width = 0.10;
+    b_rot.override_control("binary_controls", "use_tidal_deformation", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+    b_rot.override_control("binary_controls", "f_sync_switch_from_rot_defor", None, &spyres_schema::provenance::ProvenanceValue::float(0.25), "test:r2_binary", "test setup").unwrap();
+    b_rot.override_control("binary_controls", "f_sync_switch_lim", None, &spyres_schema::provenance::ProvenanceValue::float(0.25), "test:r2_binary", "test setup").unwrap();
+    b_rot.override_control("binary_controls", "f_sync_switch_width", None, &spyres_schema::provenance::ProvenanceValue::float(0.10), "test:r2_binary", "test setup").unwrap();
     b_rot
         .refresh_tidal_deformation_hooks(false)
         .expect("roche hooks");
@@ -1315,8 +1318,12 @@ fn verify_mdot_stateful(
             p.r_cm = r1;
             p.r_rsun = r1 / RSUN;
         }
-        d_star.controls.use_other_wind = true;
-        d_star.controls.mix_wind.mdot_omega_power = 0.0;
+        d_star
+            .override_controls_with("test:r2_binary", "test setup", |ctl_mut| {
+                ctl_mut.use_other_wind = true;
+                ctl_mut.mix_wind.mdot_omega_power = 0.0;
+            })
+            .unwrap();
         d_star.mstar_dot = -1.0e-9 * MSUN / SECYER;
         let mut sys = build_binary_fixture(
             is_contact,
@@ -1328,15 +1335,24 @@ fn verify_mdot_stateful(
             d_star,
             a_star,
         );
-        sys.controls.mdot_scheme = scheme.clone();
-        sys.controls.use_radiation_corrected_transfer_rate = scheme == "Kolb";
-        sys.controls.limit_retention_by_mdot_edd =
-            scheme == "Ritter" || scheme == "Kolb";
-        sys.controls.mass_transfer_alpha = 0.1;
-        sys.controls.mass_transfer_beta = 0.2;
-        sys.controls.mass_transfer_delta = 0.05;
-        sys.controls.mass_transfer_gamma = 1.5;
-        sys.controls.do_wind_mass_transfer_1 = true;
+        sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(scheme.clone()), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "use_radiation_corrected_transfer_rate", None, &spyres_schema::provenance::ProvenanceValue::Bool(scheme == "Kolb"), "test:r2_binary", "test setup").unwrap();
+        sys.override_control(
+            "binary_controls",
+            "limit_retention_by_mdot_edd",
+            None,
+            &spyres_schema::provenance::ProvenanceValue::Bool(
+                scheme == "Ritter" || scheme == "Kolb",
+            ),
+            "test:r2_binary",
+            "test setup",
+        )
+        .unwrap();
+        sys.override_control("binary_controls", "mass_transfer_alpha", None, &spyres_schema::provenance::ProvenanceValue::float(0.1), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "mass_transfer_beta", None, &spyres_schema::provenance::ProvenanceValue::float(0.2), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "mass_transfer_delta", None, &spyres_schema::provenance::ProvenanceValue::float(0.05), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "mass_transfer_gamma", None, &spyres_schema::provenance::ProvenanceValue::float(1.5), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "do_wind_mass_transfer_1", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
         sys.mass_transfer_alpha = 0.1;
         sys.mass_transfer_beta = 0.2;
         sys.mass_transfer_delta = 0.05;
@@ -1535,9 +1551,9 @@ fn verify_wind_tides_edot_jdot(
             s1_conv.clone(),
             s2_rad.clone(),
         );
-        sys.controls.do_wind_mass_transfer_1 = true;
-        sys.controls.do_wind_mass_transfer_2 = true;
-        sys.controls.anomaly_steps = 50;
+        sys.override_control("binary_controls", "do_wind_mass_transfer_1", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "do_wind_mass_transfer_2", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "anomaly_steps", None, &spyres_schema::provenance::ProvenanceValue::Int(50), "test:r2_binary", "test setup").unwrap();
         let acct = prepare_coupled_mdots(
             &sys.controls,
             &mut sys.donor,
@@ -1578,11 +1594,11 @@ fn verify_wind_tides_edot_jdot(
             s1_conv.clone(),
             s2_rad.clone(),
         );
-        sys.controls.do_tidal_sync = true;
-        sys.controls.sync_type_1 = stype.to_string();
-        sys.controls.sync_mode_1 = String::from("Uniform");
-        sys.controls.ftid_1 = 1.0;
-        sys.controls.tidal_reduction = 1.0;
+        sys.override_control("binary_controls", "do_tidal_sync", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "sync_type_1", None, &spyres_schema::provenance::ProvenanceValue::String(stype.to_string()), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "sync_mode_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Uniform")), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "ftid_1", None, &spyres_schema::provenance::ProvenanceValue::float(1.0), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "tidal_reduction", None, &spyres_schema::provenance::ProvenanceValue::float(1.0), "test:r2_binary", "test setup").unwrap();
         sys.refresh_tidal_deformation_hooks(false).expect("hooks");
         let hook = sys
             .donor
@@ -1622,13 +1638,13 @@ fn verify_wind_tides_edot_jdot(
             s1_conv.clone(),
             s2_rad.clone(),
         );
-        sys.controls.do_tidal_circ = true;
-        sys.controls.circ_type_1 = String::from("Hut_conv");
-        sys.controls.use_eccentricity_enhancement = true;
-        sys.controls.mdot_scheme = scheme.to_string();
-        sys.controls.anomaly_steps = 100;
-        sys.controls.ftid_1 = 1.5;
-        sys.controls.tidal_reduction = 1.0;
+        sys.override_control("binary_controls", "do_tidal_circ", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "circ_type_1", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Hut_conv")), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "use_eccentricity_enhancement", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(scheme.to_string()), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "anomaly_steps", None, &spyres_schema::provenance::ProvenanceValue::Int(100), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "ftid_1", None, &spyres_schema::provenance::ProvenanceValue::float(1.5), "test:r2_binary", "test setup").unwrap();
+        sys.override_control("binary_controls", "tidal_reduction", None, &spyres_schema::provenance::ProvenanceValue::float(1.0), "test:r2_binary", "test setup").unwrap();
         let ed_enh_fn = eval_edot_enhancement_isotropic(
             sys.donor.mstar,
             sys.accretor_mass_g(),
@@ -1691,15 +1707,15 @@ fn verify_wind_tides_edot_jdot(
         s1_conv.clone(),
         s2_rad.clone(),
     );
-    sys_j.controls.do_jdot_gr = true;
-    sys_j.controls.do_jdot_ml = true;
-    sys_j.controls.do_jdot_ls = true;
-    sys_j.controls.do_jdot_missing_wind = true;
-    sys_j.controls.do_jdot_mb = true;
+    sys_j.override_control("binary_controls", "do_jdot_gr", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+    sys_j.override_control("binary_controls", "do_jdot_ml", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+    sys_j.override_control("binary_controls", "do_jdot_ls", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+    sys_j.override_control("binary_controls", "do_jdot_missing_wind", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+    sys_j.override_control("binary_controls", "do_jdot_mb", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
     sys_j.last_mdot.mdot_system_transfer = [-1.0e17, -5.0e16];
     sys_j.last_mdot.mdot_system_wind = [-2.0e16, -1.0e16];
     sys_j.last_mdot.mdot_system_cct = -3.0e16;
-    sys_j.controls.mass_transfer_gamma = 1.5;
+    sys_j.override_control("binary_controls", "mass_transfer_gamma", None, &spyres_schema::provenance::ProvenanceValue::float(1.5), "test:r2_binary", "test setup").unwrap();
     sys_j.mass_transfer_gamma = 1.5;
     sys_j.last_mdot.wind_xfer_fraction = [0.2, 0.1];
     let (mb_cond, qconv_env) =
@@ -1896,8 +1912,8 @@ fn verify_ce_irradiation_timestep(
         s1_conv.clone(),
         s2_rad.clone(),
     );
-    sys_ir.controls.accretion_powered_irradiation = true;
-    sys_ir.controls.col_depth_for_eps_extra = 2.0;
+    sys_ir.override_control("binary_controls", "accretion_powered_irradiation", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+    sys_ir.override_control("binary_controls", "col_depth_for_eps_extra", None, &spyres_schema::provenance::ProvenanceValue::float(2.0), "test:r2_binary", "test setup").unwrap();
     sys_ir.mtransfer_rate = -1.0e18;
     sys_ir.last_mdot.accretion_luminosity = 5.0e34;
     sys_ir.adjust_irradiation().expect("adjust_irradiation");
@@ -2141,10 +2157,10 @@ fn verify_mutators_and_evolve(
     assert_eq!(gap_direct.to_bits(), b_ev.rl_relative_gap[0].to_bits());
 
     b_ev.doing_first_model_of_run = false;
-    b_ev.controls.keep_donor_fixed = false;
-    b_ev.controls.mdot_scheme = String::from("roche_lobe");
+    b_ev.override_control("binary_controls", "keep_donor_fixed", None, &spyres_schema::provenance::ProvenanceValue::Bool(false), "test:r2_binary", "test setup").unwrap();
+    b_ev.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("roche_lobe")), "test:r2_binary", "test setup").unwrap();
     b_ev.mtransfer_rate = 0.0;
-    b_ev.controls.mdot_limit_donor_switch = 1.0e-5;
+    b_ev.override_control("binary_controls", "mdot_limit_donor_switch", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-5), "test:r2_binary", "test setup").unwrap();
     b_ev.rl_relative_gap = [-0.2, 0.05];
     b_ev.init_rl_relative_gap_old = [-0.2, 0.05];
     b_ev.set_donor_star(None).expect("set_donor_star");
@@ -2160,8 +2176,8 @@ fn verify_mutators_and_evolve(
         s1_conv.clone(),
         s2_rad.clone(),
     );
-    b_ev.controls.mdot_scheme = String::from("Ritter");
-    b_ev.controls.max_tries_to_achieve = 0;
+    b_ev.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:r2_binary", "test setup").unwrap();
+    b_ev.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:r2_binary", "test setup").unwrap();
 
     let snap_pre = b_ev.capture_snapshot();
     b_ev.mtransfer_rate = -1.0e17;
@@ -2296,8 +2312,12 @@ fn verify_history(
     b_h.last_mdot.acc_am_div_kep_am = 1.0;
     b_h.t_sync = [1.0e12, 0.0];
     b_h.eq_initial_bh_mass = 0.9 * MSUN;
-    b_h.controls.limit_retention_by_mdot_edd = true;
-    b_h.donor.controls.irradiation_flux = 1.0e11;
+    b_h.override_control("binary_controls", "limit_retention_by_mdot_edd", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
+    b_h.donor
+        .override_controls_with("test:r2_binary", "test setup", |ctl_mut| {
+            ctl_mut.irradiation_flux = 1.0e11;
+        })
+        .unwrap();
 
     let def_specs = default_binary_history_specs();
     tsv.check_i64("history_specs", "default", "n_cols", def_specs.len() as i64);
@@ -2473,9 +2493,13 @@ fn verify_io_photos_def_support_other(
         "&binary_job\n   evolve_both_stars = .false.\n   change_m1 = .true.\n   new_m1 = 2.5d0\n/\n&binary_controls\n   m1 = 2.5d0\n   m2 = 1.4d0\n   initial_period_in_days = 1.25d0\n   mdot_scheme = \"Kolb\"\n/\n",
     )
     .expect("write inlist");
-    let parsed =
+    let mut parsed =
         BinaryInlistControls::from_inlist_file(&scratch, "inlist_test")
             .expect("parse inlist");
+    set_binary_control(&mut parsed, "jdot_multiplier", "2.0d0 ")
+        .expect("set_binary_control");
+    set_binary_job(&mut parsed, "new_eccentricity", "0.25d0 ")
+        .expect("set_binary_job");
     let mut b_io = build_binary_fixture(
         parsed.evolve_both_stars,
         2,
@@ -2486,11 +2510,12 @@ fn verify_io_photos_def_support_other(
         s1_conv.clone(),
         s2_rad.clone(),
     );
-    b_io.controls = parsed;
+    b_io.controls = spyres_schema::provenance::FrozenControls::freeze_default(
+        parsed,
+        "stage_1",
+    );
     binary_set_control_namelist(&mut b_io, "initial_eccentricity", "0.15d0 ")
         .expect("set_control_namelist");
-    set_binary_control(&mut b_io.controls, "jdot_multiplier", "2.0d0 ")
-        .expect("set_binary_control");
     let _ = binary_get_control_namelist(&b_io, "m1").expect("get m1");
     let _ = get_binary_control(&b_io.controls, "jdot_multiplier")
         .expect("get jmult");
@@ -2506,8 +2531,6 @@ fn verify_io_photos_def_support_other(
 
     binary_set_star_job_namelist(&mut b_io, "new_m2", "1.8d0 ")
         .expect("set_star_job_namelist");
-    set_binary_job(&mut b_io.controls, "new_eccentricity", "0.25d0 ")
-        .expect("set_binary_job");
     let _ = binary_get_star_job_namelist(&b_io, "new_m2").expect("get new_m2");
     let _ = get_binary_job(&b_io.controls, "new_eccentricity")
         .expect("get new_ecc");

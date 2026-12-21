@@ -220,6 +220,12 @@ jobs:
                                   f"{p.stat().st_size}\t{rel.as_posix()}"
                               )
                               continue
+                          if p.name == "run_record.json":
+                              rel = p.relative_to(logs_dir)
+                              lines.append(
+                                  f"{p.stat().st_size}\t{rel.as_posix()}"
+                              )
+                              continue
                           if (
                               declared_artifacts.classify_artifact_kind(
                                   case_rel

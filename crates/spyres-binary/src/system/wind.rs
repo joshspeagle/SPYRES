@@ -89,9 +89,16 @@ pub(crate) fn eval_star_intrinsic_wind_cgs_eccentric_with_b_r(
     ignore_rlof: bool,
     extras: &mut dyn BinaryExtras,
 ) -> Result<f64, StarError> {
-    let saved_mc = std::mem::replace(&mut star.controls.mass_change, 0.0);
-    let saved_other_adj =
-        std::mem::replace(&mut star.controls.use_other_adjust_mdot, false);
+    let (saved_mc, saved_other_adj) = star.with_internal_controls_diff(
+        "binary_wind:eval_star_intrinsic_wind:enter",
+        "binary/private/binary_wind.f90:155",
+        |c| {
+            (
+                std::mem::replace(&mut c.mass_change, 0.0),
+                std::mem::replace(&mut c.use_other_adjust_mdot, false),
+            )
+        },
+    );
     let saved_mdot = star.mstar_dot;
     let saved_rot_boost = star.aux.step_hist.rotational_mdot_boost_old;
     let saved_sedd = star.aux.step_hist.super_eddington_wind_mdot;
@@ -106,8 +113,14 @@ pub(crate) fn eval_star_intrinsic_wind_cgs_eccentric_with_b_r(
     let res = do_set_mdot_with_extras(star, &adapter);
     let mut wind_cgs = star.mstar_dot;
 
-    star.controls.mass_change = saved_mc;
-    star.controls.use_other_adjust_mdot = saved_other_adj;
+    star.with_internal_controls_diff(
+        "binary_wind:eval_star_intrinsic_wind:restore",
+        "binary/private/binary_wind.f90:155",
+        |c| {
+            c.mass_change = saved_mc;
+            c.use_other_adjust_mdot = saved_other_adj;
+        },
+    );
     star.mstar_dot = saved_mdot;
     star.aux.step_hist.rotational_mdot_boost_old = saved_rot_boost;
     star.aux.step_hist.super_eddington_wind_mdot = saved_sedd;

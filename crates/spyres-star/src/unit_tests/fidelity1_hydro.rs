@@ -57,23 +57,33 @@ pub(super) fn sync_dxh_with_start(model: &mut StarModel) {
 fn test_hydro_momentum_and_radius_rotational_fp_drag_pvsc_rti_and_bounds() {
     let mut model = build_solar_test_model(true);
     let k = 4;
-    model.controls.rotation_flag = true;
-    model.controls.use_gravity_rotation_correction = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+        ctl_mut.use_gravity_rotation_correction = true;
+    }).unwrap();
     model.aux.fp_rot[k] = 0.88;
-    model.controls.use_mass_corrections = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_mass_corrections = true;
+    }).unwrap();
     model.aux.mass_correction[k] = 1.002;
     model.aux.mass_correction[k - 1] = 1.001;
-    model.controls.use_other_momentum = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_momentum = true;
+    }).unwrap();
     model.aux.extra_grav[k] = StarAdOrder1::constant(-1.0e2);
     model.aux.uq_ad[k] = StarAdOrder1::from_dlnd_dlnt_00(25.0, 2.0, -1.0);
-    model.controls.drag_coefficient = 0.15;
-    model.controls.use_pvsc_art_visc = true;
-    model.controls.mlt_pturb_factor = 0.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.drag_coefficient = 0.15;
+        ctl_mut.use_pvsc_art_visc = true;
+        ctl_mut.mlt_pturb_factor = 0.5;
+    }).unwrap();
     model.aux.mlt_vc_old[k] = 1.5e5;
     model.aux.mlt_vc_old[k - 1] = 1.2e5;
-    model.controls.rti_flag = true;
-    model.controls.dudt_rti_diffusion_factor = 1.2;
-    model.controls.dlnddt_rti_diffusion_factor = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rti_flag = true;
+        ctl_mut.dudt_rti_diffusion_factor = 1.2;
+        ctl_mut.dlnddt_rti_diffusion_factor = 1.0;
+    }).unwrap();
     model.aux.sigmid_rti[k - 1] = 1.0e22;
     model.aux.sigmid_rti[k] = 1.5e22;
     model.aux.eta_rti[k] = 1.0e14;
@@ -108,7 +118,9 @@ fn test_hydro_momentum_and_radius_rotational_fp_drag_pvsc_rti_and_bounds() {
     assert!((analytic_dv - fd_dv).abs() / fd_dv.abs().max(1.0e-12) < 1.0e-6);
 
     // Check `force_zero_v` bound in `do1_radius_eqn`
-    model.controls.velocity_q_upper_bound = 0.5; // q[0] = 1.0 > 0.5 -> force_zero_v
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.velocity_q_upper_bound = 0.5; // q[0] = 1.0 > 0.5 -> force_zero_v
+    }).unwrap();
     let x_scale_zero = x_scale.clone();
     let mut sys_zero = HenyeySystem::new(model.nz, nvar, x_scale);
     do1_radius_eqn(&model, 0, &mut sys_zero).expect("do1_radius_eqn");
@@ -132,7 +144,9 @@ fn test_hydro_temperature_gradt_dprad_lp_limiter_and_rsp_lsurf_bc() {
     let x_scale = compute_x_scale(&model, false);
 
     // 1. RSP Lsurf BC at k = 0 (`star/private/hydro_temperature.f90:358,369`)
-    model.controls.use_rsp_l_eqn_outer_bc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_rsp_l_eqn_outer_bc = true;
+    }).unwrap();
     let mut sys_rsp = HenyeySystem::new(model.nz, nvar, x_scale.clone());
     do1_temperature_eqn(&model, 0, &mut sys_rsp);
     let r_0 = spyres_math::exp(model.ln_r[0]);
@@ -159,8 +173,10 @@ fn test_hydro_temperature_gradt_dprad_lp_limiter_and_rsp_lsurf_bc() {
 
     // 2. Direct gradT form at k = 3
     model
-        .controls
-        .use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = true;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = true;
+        })
+        .unwrap();
     let mut sys_gt = HenyeySystem::new(model.nz, nvar, x_scale.clone());
     do1_temperature_eqn(&model, k, &mut sys_gt);
     assert!(sys_gt.equ[k * nvar + model.layout.i_equ_l].is_finite());
@@ -168,10 +184,12 @@ fn test_hydro_temperature_gradt_dprad_lp_limiter_and_rsp_lsurf_bc() {
     // 3. dPrad/dm with Levermore-Pomraning flux limiter at k = 3 (including optically
     // thin flux-limited regime where f_lp > 1.0 depends on ln_t[k])
     model
-        .controls
-        .use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
-    model.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
-    model.controls.use_flux_limiting_with_dprad_dm_form = true;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
+            ctl_mut.use_dprad_dm_form_of_t_gradient_eqn = true;
+            ctl_mut.use_flux_limiting_with_dprad_dm_form = true;
+        })
+        .unwrap();
     model.dm_bar[k] = 1.0e15;
     model.d_opacity_dlnt[k] = 0.0;
     model.gradt_ad[k] = StarAdOrder1::constant(model.gradt[k]);
@@ -229,11 +247,13 @@ fn test_fix_d_eos_dxa_partials_populates_skye_ideal_and_skips_below_threshold_or
     // interior zone squarely inside Skye's dense plasma domain (`logRho = 5`,
     // `logT = 7.5`) so `eos_frac_Skye == 1.0` and raw `do_eos` yields zero
     // analytic composition partials.
-    model.eos_config.use_free_eos = false;
-    model.eos_config.use_opal_scvh = false;
-    model.eos_config.use_cms = false;
-    model.eos_config.use_pc = false;
-    model.eos_config.use_skye = true;
+    model.override_eos_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_free_eos = false;
+        ctl_mut.use_opal_scvh = false;
+        ctl_mut.use_cms = false;
+        ctl_mut.use_pc = false;
+        ctl_mut.use_skye = true;
+    }).unwrap();
     let k = model.nz / 2;
     model.lnd[k] = 5.0 * LN10;
     model.ln_t[k] = 7.5 * LN10;
@@ -342,11 +362,13 @@ fn test_fix_d_eos_dxa_partials_populates_skye_ideal_and_skips_below_threshold_or
     // Pure HELM zone (`frac_without_dxa == 0`) must leave analytic partials
     // bit-for-bit untouched even when `|dxa| >= 1e-4`.
     let mut helm_model = build_solar_test_model(false);
-    helm_model.eos_config.use_free_eos = false;
-    helm_model.eos_config.use_opal_scvh = false;
-    helm_model.eos_config.use_skye = false;
-    helm_model.eos_config.use_pc = false;
-    helm_model.eos_config.use_cms = false;
+    helm_model.override_eos_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_free_eos = false;
+        ctl_mut.use_opal_scvh = false;
+        ctl_mut.use_skye = false;
+        ctl_mut.use_pc = false;
+        ctl_mut.use_cms = false;
+    }).unwrap();
     crate::micro::micro::set_basic_vars(&mut helm_model).expect("basic helm");
     crate::micro::micro::do_eos(&mut helm_model).expect("eos helm");
     helm_model.save_start_values().expect("save_start helm");
@@ -378,7 +400,9 @@ fn test_eval_face_dm_bar_innermost_zone_uses_symmetric_half_sum() {
     model.dm[k_last - 1] = 3.0e30;
     model.dm[k_last] = 1.0e30;
     model.dm_bar[k_last] = 0.5 * model.dm[k_last - 1] + model.dm[k_last];
-    model.controls.use_mass_corrections = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_mass_corrections = false;
+    }).unwrap();
 
     let expected_last = 0.5 * (model.dm[k_last - 1] + model.dm[k_last]);
     let got_last = crate::hydro::momentum::eval_face_dm_bar(&model, k_last);
@@ -400,7 +424,9 @@ fn test_eval_face_dm_bar_innermost_zone_uses_symmetric_half_sum() {
     assert!((got_mid - exp_mid).abs() <= 1.0e-15 * exp_mid);
 
     // With `use_mass_corrections = true`: `0.5 * (mc[k-1]*dm[k-1] + mc[k]*dm[k])`.
-    model.controls.use_mass_corrections = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_mass_corrections = true;
+    }).unwrap();
     model.aux.mass_correction.resize(nz, 1.0);
     model.aux.mass_correction[k_last - 1] = 1.02;
     model.aux.mass_correction[k_last] = 1.08;
@@ -423,9 +449,11 @@ fn test_fixed_vsurf_outer_bc_row_zero_survives_momentum_outer_bc() {
     // `use_momentum_outer_BC` must not rewrite row 0
     // (`star/private/hydro_eqns.f90:758-770,796`).
     let mut model = build_solar_test_model(true);
-    model.controls.use_fixed_vsurf_outer_bc = true;
-    model.controls.use_momentum_outer_bc = true;
-    model.controls.fixed_vsurf = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_fixed_vsurf_outer_bc = true;
+        ctl_mut.use_momentum_outer_bc = true;
+        ctl_mut.fixed_vsurf = 0.0;
+    }).unwrap();
     let row0 = surface_row_after_assembly(&mut model).expect("assembly");
     let expected = model.v[0] / model.aux.csound_start[0];
     assert!((row0 - expected).abs() <= 1.0e-14 * expected.abs());
@@ -437,8 +465,10 @@ fn test_compression_outer_bc_row_zero_uses_dxh_lnd_and_survives_momentum_bc() {
     // `(rho2*dxh_lnd(1) - rho1*dxh_lnd(2))/dt`, and it is not rewritten by
     // the momentum boundary equation.
     let mut model = build_solar_test_model(true);
-    model.controls.use_compression_outer_bc = true;
-    model.controls.use_momentum_outer_bc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_compression_outer_bc = true;
+        ctl_mut.use_momentum_outer_bc = true;
+    }).unwrap();
     model.aux.dxh_lnd[0] = 2.0e-3;
     model.aux.dxh_lnd[1] = -1.0e-3;
     let row0 = surface_row_after_assembly(&mut model).expect("assembly");
@@ -452,7 +482,9 @@ fn test_compression_outer_bc_row_zero_uses_dxh_lnd_and_survives_momentum_bc() {
 fn test_fixed_vsurf_outer_bc_without_velocity_flag_is_an_error() {
     // `star/private/hydro_eqns.f90:1113-1115`.
     let mut model = build_solar_test_model(false);
-    model.controls.use_fixed_vsurf_outer_bc = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_fixed_vsurf_outer_bc = true;
+    }).unwrap();
     assert!(matches!(
         surface_row_after_assembly(&mut model),
         Err(crate::controls::StarError::InvalidInput(_))
@@ -463,12 +495,16 @@ fn test_fixed_vsurf_outer_bc_without_velocity_flag_is_an_error() {
 fn test_u_flag_with_v_flag_or_mass_corrections_is_an_error() {
     // `star/private/evolve.f90:328-331` and `hydro_eqns.f90:82-83`.
     let mut model = build_solar_test_model(true);
-    model.controls.u_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = true;
+    }).unwrap();
     assert!(surface_row_after_assembly(&mut model).is_err());
     let mut model = build_solar_test_model(true);
-    model.controls.v_flag = false;
-    model.controls.u_flag = true;
-    model.controls.use_mass_corrections = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = false;
+        ctl_mut.u_flag = true;
+        ctl_mut.use_mass_corrections = true;
+    }).unwrap();
     assert!(surface_row_after_assembly(&mut model).is_err());
 }
 
@@ -511,8 +547,8 @@ fn test_new_model_alpha_mlt_is_mixing_length_alpha() {
     let fresh = StarModel::new(
         4,
         model.chem_id.clone(),
-        model.job.clone(),
-        model.controls.clone(),
+        model.job.get().clone(),
+        model.controls.get().clone(),
     );
     assert!(fresh.aux.mixing.alpha_mlt.iter().all(|&a| a == alpha));
 }

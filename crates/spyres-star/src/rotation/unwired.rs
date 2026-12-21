@@ -217,7 +217,9 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.controls.mix_wind.am_d_mix_factor = 1.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.am_d_mix_factor = 1.0;
+        }).unwrap();
         model.r = vec![3.0e10, 2.0e10, 1.0e10];
         model.rho = vec![1.0e-3, 1.0e-2, 1.0e-1];
         model.dm = vec![1.0e30, 1.0e30, 1.0e30];
@@ -235,7 +237,9 @@ mod tests {
         assert!(jf[0].d1[I_JROT_P1] > 0.0);
         assert_eq!(jf[2], JFluxOrder1::default());
 
-        model.controls.mix_wind.am_d_mix_factor = 0.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.am_d_mix_factor = 0.0;
+        }).unwrap();
         let jf_zero =
             compute_j_fluxes_and_extra_jdot(&mut model, &mut extras).unwrap();
         assert_eq!(jf_zero[0].val, 0.0);
@@ -250,7 +254,9 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.controls.mix_wind.am_d_mix_factor = 0.0;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.am_d_mix_factor = 0.0;
+        }).unwrap();
         model.r = vec![3.0e10, 2.0e10];
         model.rho = vec![1.0e-3, 1.0e-2];
         model.dm = vec![1.0e30, 1.0e30];

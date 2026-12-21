@@ -3,7 +3,7 @@
 
 [summary]
 schema_version = 1
-scanned_rust_files = 1218
+scanned_rust_files = 1235
 test_files_excluded = 186
 test_hits_excluded = 11
 suppressed_tier2_hits = 102
@@ -17,7 +17,7 @@ deferred_scope = 1
 api_subset = 12
 upstream_faithful = 11
 stale_scaffolding = 20
-comment_hits = 98
+comment_hits = 100
 stale_comments = 46
 
 [[branches]]

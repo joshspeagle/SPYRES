@@ -1247,7 +1247,9 @@ mod tests {
         // so that is `alpha_RTI` (`star/private/alloc.f90:2330, 2336, 2366,
         // 2395`).
         let mut mj = m.clone();
-        mj.controls.j_rot_flag = true;
+        mj.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.j_rot_flag = true;
+        }).unwrap();
         assert_eq!(
             lookup_nameofvar(&mj, "j_rot"),
             lookup_nameofvar(&mj, "alpha_RTI") + 1

@@ -665,10 +665,31 @@ impl InlistBundle {
                 Self::load_sections_in_case_dir(case_dir, inlist_name)?
             };
 
+        Self::from_sections_in_case_dir(
+            case_dir,
+            inlist_name,
+            sections,
+            options,
+        )
+    }
+
+    /// Validates pre-loaded flattened `sections` and populates typed control
+    /// structs using the identical rules as
+    /// [`Self::from_file_in_case_dir_with_options`] (`#1827`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] if validation fails or
+    /// [`StarError::IoError`] if saving requested namelists fails.
+    pub fn from_sections_in_case_dir(
+        case_dir: &Path,
+        entry_label: &str,
+        sections: HashMap<String, SectionControls>,
+        options: InlistLoadOptions,
+    ) -> Result<Self, StarError> {
         let resolution_factor = options.resolution_factor;
         let mut bundle = Self {
             case_dir: case_dir.to_path_buf(),
-            entry_inlist: inlist_name.to_string(),
+            entry_inlist: entry_label.to_string(),
             job: StarJobControls::default(),
             controls: StarControls::default(),
             eos_config: EosConfig::default(),

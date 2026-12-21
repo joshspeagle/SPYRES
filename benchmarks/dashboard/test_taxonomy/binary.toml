@@ -309,3 +309,17 @@ path = "crates/spyres-runner/tests/runner_binary_evolve/cov3c_binary_coverage.rs
 language = "rust"
 module = "binary"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-binary/tests/binary_evolve/config_intake_k3.rs"
+language = "rust"
+module = "binary"
+kind = "invariant"
+provenance = "Option B spyres-config/1 binary intake over binary_job, binary_controls, and both star1/star2 component blocks with FrozenControls provenance (#1827)."
+
+[[tests]]
+path = "crates/spyres-binary/tests/binary_evolve/field_accessor_xt4.rs"
+language = "rust"
+module = "binary"
+kind = "invariant"
+provenance = "Read-only b% field accessor checks over all 169 fields.toml rows, bit-exact scalar/array/substruct lookups, and explicit Unavailable/Unmapped errors (#1832)."

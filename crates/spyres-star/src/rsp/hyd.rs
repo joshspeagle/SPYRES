@@ -49,7 +49,11 @@ pub fn hyd(
     // `star/private/rsp_step.f90:219-229`: the solver partials self-test.
     let mut iter_for_dfridr: i64 = -1;
     let test_partials_k = model.controls.solver_test_partials_k;
-    model.controls.solver_test_partials_k = 0;
+    model.with_internal_controls_diff(
+        "rsp_step:solver_test_partials_k:l225",
+        "star/private/rsp_step.f90:219-229",
+        |c| c.solver_test_partials_k = 0,
+    );
     if model.model_number as i64
         == model.controls.solver_test_partials_call_number
         && model.controls.solver_test_partials_dx_0 > 0.0
@@ -108,7 +112,11 @@ pub fn hyd(
         for iter in 1..=max_iters {
             model.aux.solver_iter = iter;
             if iter as i64 == iter_for_dfridr {
-                model.controls.solver_test_partials_k = test_partials_k;
+                model.with_internal_controls_diff(
+                    "rsp_step:solver_test_partials_k:restore",
+                    "star/private/rsp_step.f90:219-229",
+                    |c| c.solver_test_partials_k = test_partials_k,
+                );
             }
             eval_vars(model, chem, dc, wk, iter, 1, nz)?;
             eval_eqns(model, dc, wk, band, p_surf);
@@ -140,7 +148,11 @@ pub fn hyd(
                 }
             }
             if converged {
-                model.controls.solver_test_partials_k = test_partials_k;
+                model.with_internal_controls_diff(
+                    "rsp_step:solver_test_partials_k:restore",
+                    "star/private/rsp_step.f90:219-229",
+                    |c| c.solver_test_partials_k = test_partials_k,
+                );
                 return Ok((iter - 1, retries));
             }
             // `start_time` / `update_time(..., s% time_solver_matrix)`

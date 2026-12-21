@@ -281,12 +281,13 @@ fn adjust_mass_conserves_accreted_species_interior_xa_and_cell_volumes() {
         (0..nz).map(|k| dm_old[k] * acc.cell_xa(k)[he4_idx]).sum();
 
     let delta_m = 5.0e-4 * M_SUN;
-    acc.controls.accrete_same_as_surface = false;
-    acc.controls.accrete_given_mass_fractions = true;
-    acc.controls.mix_wind.num_accretion_species = 2;
-    acc.controls.accretion_species_id =
-        vec![String::from("h1"), String::from("he4")];
-    acc.controls.accretion_species_xa = vec![0.20, 0.80];
+    acc.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = true;
+        __cfg.mix_wind.num_accretion_species = 2;
+        __cfg.accretion_species_id = vec![String::from("h1"), String::from("he4")];
+        __cfg.accretion_species_xa = vec![0.20, 0.80];
+    }).unwrap();
     acc.mstar_dot = delta_m / SECYER;
 
     let mut acc_direct = acc.clone();
@@ -354,10 +355,12 @@ fn adjust_mass_rotation_set1_omega_and_adjust_j_lost() {
     // 1. `use_accreted_material_j = true` exact total angular momentum conservation.
     let mut m_acc = zams_model(2.0);
     let nz = m_acc.nz;
-    m_acc.controls.rotation_flag = true;
-    m_acc.controls.mix_wind.do_adjust_j_lost = false;
-    m_acc.controls.mix_wind.use_accreted_material_j = true;
-    m_acc.controls.mix_wind.accreted_material_j = 5.0e16;
+    m_acc.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.do_adjust_j_lost = false;
+        __cfg.mix_wind.use_accreted_material_j = true;
+        __cfg.mix_wind.accreted_material_j = 5.0e16;
+    }).unwrap();
     for k in 0..nz {
         m_acc.omega[k] = 1.0e-5 * (1.0 + 0.25 * (k as f64 / nz as f64));
     }
@@ -380,10 +383,12 @@ fn adjust_mass_rotation_set1_omega_and_adjust_j_lost() {
     //    with updated `model.dm` (not stale `new_cell_mass`) and match
     //    `delta_j = actual_j_lost - j_removed` exactly.
     let mut base = zams_model(2.0);
-    base.controls.rotation_flag = true;
-    base.controls.mix_wind.adjust_j_fraction = 1.0;
-    base.controls.mix_wind.min_q_for_adjust_j_lost = 0.92;
-    base.controls.mix_wind.min_j_div_delta_j = 10.0;
+    base.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.adjust_j_fraction = 1.0;
+        __cfg.mix_wind.min_q_for_adjust_j_lost = 0.92;
+        __cfg.mix_wind.min_j_div_delta_j = 10.0;
+    }).unwrap();
     for k in 0..base.nz {
         base.omega[k] = 1.0e-5 * (1.0 + 0.5 * (k as f64 / base.nz as f64));
     }
@@ -412,12 +417,16 @@ fn adjust_mass_rotation_set1_omega_and_adjust_j_lost() {
     let delta_j_expected = lost * starting_j_surf - j_removed;
 
     let mut no_adj = base.clone();
-    no_adj.controls.mix_wind.do_adjust_j_lost = false;
+    no_adj.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.do_adjust_j_lost = false;
+    }).unwrap();
     do_adjust_mass(&mut no_adj, dm_loss, None, 0.998, 0.995)
         .expect("no adjust_j_lost");
 
     let mut with_adj = base.clone();
-    with_adj.controls.mix_wind.do_adjust_j_lost = true;
+    with_adj.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.do_adjust_j_lost = true;
+    }).unwrap();
     do_adjust_mass(&mut with_adj, dm_loss, None, 0.998, 0.995)
         .expect("with adjust_j_lost");
 
@@ -438,7 +447,9 @@ fn adjust_mass_rotation_set1_omega_and_adjust_j_lost() {
     // 3. Early returns in `adjust_j_lost` (`delta_j == 0` and `mass_lost <= 0`)
     //    must reset `adjust_j_q` to `1.0` (`adjust_mass.f90:1493, 1515`).
     let mut m_zero_dj = with_adj.clone();
-    m_zero_dj.controls.mix_wind.adjust_j_fraction = 0.0;
+    m_zero_dj.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.adjust_j_fraction = 0.0;
+    }).unwrap();
     do_adjust_mass(&mut m_zero_dj, -1.0e-5 * M_SUN, None, 0.998, 0.995)
         .expect("zero delta_j step");
     assert_eq!(m_zero_dj.adjust_j_q, 1.0);
@@ -473,20 +484,22 @@ fn accretion_xa_scales_custom_missing_metals_and_errors() {
         .position(|n| n == "o16")
         .expect("o16");
 
-    model.controls.accrete_same_as_surface = false;
-    model.controls.accrete_given_mass_fractions = false;
-    model.controls.accretion_h1 = 0.70;
-    model.controls.mix_wind.accretion_h2 = 1.0e-5;
-    model.controls.mix_wind.accretion_he3 = 3.0e-5;
-    model.controls.accretion_he4 = 0.279_96;
-    model
-        .controls
-        .mix_wind
-        .accretion_dump_missing_metals_into_heaviest = false;
+    model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = false;
+        __cfg.accretion_h1 = 0.70;
+        __cfg.mix_wind.accretion_h2 = 1.0e-5;
+        __cfg.mix_wind.accretion_he3 = 3.0e-5;
+        __cfg.accretion_he4 = 0.279_96;
+    }).unwrap();
+    model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_dump_missing_metals_into_heaviest = false;
+    }).unwrap();
 
     for id in 1_usize..=10 {
-        model.controls.mix_wind.accretion_zfracs =
-            i32::try_from(id).expect("1..=10");
+        model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+            __cfg.mix_wind.accretion_zfracs = i32::try_from(id).expect("1..=10");
+        }).unwrap();
         let xa = get_xa_for_accretion(&model).expect("solar zfrac scale");
         assert!((xa.iter().sum::<f64>() - 1.0).abs() < 1.0e-13);
         // `h2` is absent in `basic.net`, so `h1 + h2` maps to `xa[h1]`.
@@ -508,28 +521,28 @@ fn accretion_xa_scales_custom_missing_metals_and_errors() {
     }
 
     // Custom metal mixture with `dump_missing_metals_into_heaviest` true vs false.
-    model.controls.mix_wind.accretion_zfracs = 0;
-    model.controls.mix_wind.accretion_h2 = 0.0;
-    model.controls.mix_wind.accretion_he3 = 0.0;
-    model.controls.accretion_he4 = 0.28;
-    model.controls.mix_wind.z_fraction_c = 0.20;
-    model.controls.mix_wind.z_fraction_o = 0.50;
-    model.controls.mix_wind.z_fraction_fe = 0.30; // `fe` missing in basic net!
+    model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_zfracs = 0;
+        __cfg.mix_wind.accretion_h2 = 0.0;
+        __cfg.mix_wind.accretion_he3 = 0.0;
+        __cfg.accretion_he4 = 0.28;
+        __cfg.mix_wind.z_fraction_c = 0.20;
+        __cfg.mix_wind.z_fraction_o = 0.50;
+        __cfg.mix_wind.z_fraction_fe = 0.30; // `fe` missing in basic net!
+    }).unwrap();
 
-    model
-        .controls
-        .mix_wind
-        .accretion_dump_missing_metals_into_heaviest = false;
+    model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_dump_missing_metals_into_heaviest = false;
+    }).unwrap();
     let xa_renorm = get_xa_for_accretion(&model).expect("custom renorm");
     assert!(
         rel_err(xa_renorm[c12_idx] / xa_renorm[o16_idx], 0.20 / 0.50) < 1e-12
     );
     assert!((xa_renorm[c12_idx] + xa_renorm[o16_idx] - 0.02).abs() < 1e-12);
 
-    model
-        .controls
-        .mix_wind
-        .accretion_dump_missing_metals_into_heaviest = true;
+    model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_dump_missing_metals_into_heaviest = true;
+    }).unwrap();
     let xa_heavy = get_xa_for_accretion(&model).expect("custom dump heaviest");
     let heaviest_idx = model
         .chem_id
@@ -547,14 +560,18 @@ fn accretion_xa_scales_custom_missing_metals_and_errors() {
     assert!((xa_heavy[heaviest_idx] - 0.02 * 0.30).abs() < 1.0e-12);
 
     // Invalid scale is accepted iff metals == 0, rejected when metals > 0.
-    model.controls.mix_wind.accretion_zfracs = 999;
+    model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_zfracs = 999;
+    }).unwrap();
     assert!(matches!(
         get_xa_for_accretion(&model),
         Err(StarError::InvalidInput(_))
     ));
     let mut zero_z = model.clone();
-    zero_z.controls.accretion_h1 = 0.72;
-    zero_z.controls.accretion_he4 = 0.28;
+    zero_z.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.accretion_h1 = 0.72;
+        __cfg.accretion_he4 = 0.28;
+    }).unwrap();
     let xa_z0 = get_xa_for_accretion(&zero_z).expect("zero metals allowed");
     assert!((xa_z0[h1_idx] - 0.72).abs() < 1.0e-14);
     assert!((xa_z0[he4_idx] - 0.28).abs() < 1.0e-14);
@@ -564,9 +581,11 @@ fn accretion_xa_scales_custom_missing_metals_and_errors() {
     assert_eq!(fallback, model.cell_xa(0));
 
     // Negative `z_fraction_*` returns `InvalidInput`.
-    model.controls.mix_wind.accretion_zfracs = 0;
-    model.controls.mix_wind.z_fraction_c = -0.1;
-    model.controls.mix_wind.z_fraction_fe = 0.6;
+    model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_zfracs = 0;
+        __cfg.mix_wind.z_fraction_c = -0.1;
+        __cfg.mix_wind.z_fraction_fe = 0.6;
+    }).unwrap();
     assert!(matches!(
         get_xa_for_accretion(&model),
         Err(StarError::InvalidInput(_))
@@ -639,7 +658,9 @@ fn eps_mdot_early_return_clears_step_hist_and_sets_need_to_setvars() {
 
     let mut step_fac0 = zams_model(2.0);
     step_fac0.mstar_dot = -1.0e-4 * M_SUN / SECYER;
-    step_fac0.controls.mix_wind.eps_mdot_factor = 0.0;
+    step_fac0.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.eps_mdot_factor = 0.0;
+    }).unwrap();
     do_adjust_mass_step(&mut step_fac0, SECYER).expect("factor 0");
     assert!(step_fac0.aux.need_to_setvars);
     assert!(step_fac0.eps_mdot.iter().all(|&v| v == 0.0));
@@ -681,7 +702,9 @@ fn calculate_eps_mdot_other_accreting_state_sets_surface_face_values() {
             k_const_mass: 10,
         };
         model.mstar_dot = 1.0e-5 * M_SUN / SECYER;
-        model.controls.use_other_accreting_state = true;
+        model.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+            __cfg.use_other_accreting_state = true;
+        }).unwrap();
         model.aux.other_accreting_state = hook;
         let surf =
             calculate_eps_mdot(&mut model, &record, dt).expect("eps_mdot");
@@ -714,7 +737,9 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     // 1. Fast rotation (`w_div_wc ~ 0.78`), inverted surface temperature (negative
     //    `Lrad/Ledd` -> `gamma_factor > 1`), and optical depth edge cases.
     let mut rot = zams_model(2.0);
-    rot.controls.rotation_flag = true;
+    rot.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
     // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
     for k in 0..rot.nz {
@@ -739,11 +764,13 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     let tau_min = rot.controls.output.surf_avg_tau_min;
     let tau_max = rot.controls.output.surf_avg_tau;
     rot.t[0] = rot.t[1] * 1.25; // negative `get_lrad_div_ledd(rot, 0)`
-    rot.controls.tau_factor = 0.0;
-    rot.controls.output.surf_avg_tau_min = 0.0;
-    rot.controls.output.surf_avg_tau = 1.0e-6;
-    rot.controls.mix_wind.surf_avg_tau_min = 0.0;
-    rot.controls.mix_wind.surf_avg_tau = 1.0e-6;
+    rot.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.tau_factor = 0.0;
+        __cfg.output.surf_avg_tau_min = 0.0;
+        __cfg.output.surf_avg_tau = 1.0e-6;
+        __cfg.mix_wind.surf_avg_tau_min = 0.0;
+        __cfg.mix_wind.surf_avg_tau = 1.0e-6;
+    }).unwrap();
     set_rotation_info(&mut rot, true);
     let lrad_neg = get_lrad_div_ledd(&rot, 0).expect("face 1");
     assert!(
@@ -757,17 +784,21 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
 
     // Restore optical depth bounds and check `mix_wind.surf_avg_tau` override
     // forwarding when `output` is default, plus `tau0 >= surf_avg_tau`.
-    rot.controls.tau_factor = 1.0;
-    rot.controls.output.surf_avg_tau_min = tau_min;
-    rot.controls.output.surf_avg_tau = tau_max;
-    rot.controls.mix_wind.surf_avg_tau_min = tau_min;
-    rot.controls.mix_wind.surf_avg_tau = 50.0;
+    rot.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.tau_factor = 1.0;
+        __cfg.output.surf_avg_tau_min = tau_min;
+        __cfg.output.surf_avg_tau = tau_max;
+        __cfg.mix_wind.surf_avg_tau_min = tau_min;
+        __cfg.mix_wind.surf_avg_tau = 50.0;
+    }).unwrap();
     let w_mw_override = eval_surf_avg_w_div_w_crit(&mut rot);
     assert!(w_mw_override.is_finite() && w_mw_override > 0.0);
     assert_eq!(rot.controls.output.surf_avg_tau, 100.0);
 
-    rot.controls.mix_wind.surf_avg_tau = 100.0;
-    rot.controls.tau_factor = 300.0; // tau0 = 200 > 100
+    rot.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.surf_avg_tau = 100.0;
+        __cfg.tau_factor = 300.0; // tau0 = 200 > 100
+    }).unwrap();
     assert!(tau0 < tau_max && rot.controls.tau_factor * rot.tau_base > tau_max);
     let w_surf_only = eval_surf_avg_w_div_w_crit(&mut rot);
     let gamma_0 = 1.0 - get_lrad_div_ledd(&rot, 0).expect("face 1").min(0.9999);
@@ -788,9 +819,11 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     //    when `max_mdot_redo_cnt == 0` (`evolve.f90:766-775, 794`).
     let mut m_ign = zams_model(2.0);
     m_ign.generations = 2;
-    m_ign.controls.rotation_flag = true;
-    m_ign.controls.mix_wind.max_mdot_redo_cnt = 0;
-    m_ign.controls.mix_wind.mdot_revise_factor = 1.1;
+    m_ign.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.max_mdot_redo_cnt = 0;
+        __cfg.mix_wind.mdot_revise_factor = 1.1;
+    }).unwrap();
     m_ign.aux.step_hist.was_in_implicit_wind_limit = true;
     let mdot_old = -1.0e-5 * M_SUN / SECYER;
     m_ign.aux.step_hist.mstar_dot_old = mdot_old;
@@ -807,15 +840,17 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     // 3. `iwind` implicit wind iteration with `StarExtras::other_wind`, plus
     //    `rotational_mdot_boost_old` preservation.
     let mut m_iw = zams_model(2.0);
-    m_iw.controls.rotation_flag = false;
-    m_iw.controls.mix_wind.max_mdot_redo_cnt = 3;
-    m_iw.controls.max_tries_for_implicit_wind = 3;
-    m_iw.controls.iwind_tolerance = 1.0e-3;
-    m_iw.controls.iwind_lambda = 0.5;
-    m_iw.controls.use_other_wind = true;
-    m_iw.controls.mix_wind.hot_wind_scheme = String::from("other");
-    m_iw.controls.cool_wind_rgb_scheme = String::from("other");
-    m_iw.controls.cool_wind_agb_scheme = String::from("other");
+    m_iw.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+        __cfg.mix_wind.max_mdot_redo_cnt = 3;
+        __cfg.max_tries_for_implicit_wind = 3;
+        __cfg.iwind_tolerance = 1.0e-3;
+        __cfg.iwind_lambda = 0.5;
+        __cfg.use_other_wind = true;
+        __cfg.mix_wind.hot_wind_scheme = String::from("other");
+        __cfg.cool_wind_rgb_scheme = String::from("other");
+        __cfg.cool_wind_agb_scheme = String::from("other");
+    }).unwrap();
     // `set_start_of_step_info` sets `prev_Ledd` and `starting_T_center`
     // before any `set_mdot` (`star/private/evolve.f90:1784-1787`).
     m_iw.aux.step_hist.prev_ledd =
@@ -841,13 +876,15 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     // 4. `w > surf_limit` -> bracket -> bisect -> `Accept`, and `compute_delta_m`
     //    zeroing at mass limit.
     let mut m_bi = zams_model(2.0);
-    m_bi.controls.rotation_flag = true;
-    m_bi.controls.surf_omega_div_omega_crit_limit = 0.70;
-    m_bi.controls.mix_wind.surf_omega_div_omega_crit_tol = 0.05;
-    m_bi.controls.mix_wind.max_mdot_redo_cnt = 10;
-    m_bi.controls.mix_wind.mdot_revise_factor = 2.0;
-    m_bi.controls.mix_wind.rotational_mdot_boost_fac = 1.0e10;
-    m_bi.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+    m_bi.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.surf_omega_div_omega_crit_limit = 0.70;
+        __cfg.mix_wind.surf_omega_div_omega_crit_tol = 0.05;
+        __cfg.mix_wind.max_mdot_redo_cnt = 10;
+        __cfg.mix_wind.mdot_revise_factor = 2.0;
+        __cfg.mix_wind.rotational_mdot_boost_fac = 1.0e10;
+        __cfg.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+    }).unwrap();
     for k in 0..m_bi.nz {
         m_bi.omega[k] = 0.80 * eval_upstream_omega_crit(&m_bi, k);
     }
@@ -882,13 +919,17 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     assert_eq!(act3, SelectMdotAction::RedoWithMdot(1.25 * mdot0));
 
     // At max retries -> `ForceRetry`.
-    m_bi.controls.mix_wind.max_mdot_redo_cnt = 1;
+    m_bi.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.max_mdot_redo_cnt = 1;
+    }).unwrap();
     let mut m_max = zams_model(2.0);
-    m_max.controls.rotation_flag = true;
-    m_max.controls.surf_omega_div_omega_crit_limit = 0.50;
-    m_max.controls.mix_wind.max_mdot_redo_cnt = 1;
-    m_max.controls.mix_wind.rotational_mdot_boost_fac = 1.0e10;
-    m_max.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+    m_max.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.surf_omega_div_omega_crit_limit = 0.50;
+        __cfg.mix_wind.max_mdot_redo_cnt = 1;
+        __cfg.mix_wind.rotational_mdot_boost_fac = 1.0e10;
+        __cfg.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+    }).unwrap();
     for k in 0..m_max.nz {
         m_max.omega[k] = 0.80 * eval_upstream_omega_crit(&m_max, k);
     }
@@ -911,7 +952,9 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
 
     // Sanity check `compute_delta_m` stops at `max_star_mass_for_gain`.
     let mut m_lim = zams_model(2.0);
-    m_lim.controls.mix_wind.max_star_mass_for_gain = 1.9;
+    m_lim.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.mix_wind.max_star_mass_for_gain = 1.9;
+    }).unwrap();
     m_lim.mstar_dot = 1.0e-5 * M_SUN / SECYER;
     assert_eq!(compute_delta_m(&mut m_lim, SECYER).expect("dm"), 0.0);
 }
@@ -951,11 +994,13 @@ fn adjust_j_lost_uses_other_j_for_adjust_j_lost_hook_and_null_default_errors() {
     // (`star/private/adjust_mass.f90:1497-1506`,
     // `star/other/other_j_for_adjust_j_lost.f90:32-41`).
     let mut base = zams_model(2.0);
-    base.controls.rotation_flag = true;
-    base.controls.mix_wind.do_adjust_j_lost = true;
-    base.controls.mix_wind.adjust_j_fraction = 1.0;
-    base.controls.mix_wind.min_q_for_adjust_j_lost = 0.92;
-    base.controls.mix_wind.min_j_div_delta_j = 10.0;
+    base.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.do_adjust_j_lost = true;
+        __cfg.mix_wind.adjust_j_fraction = 1.0;
+        __cfg.mix_wind.min_q_for_adjust_j_lost = 0.92;
+        __cfg.mix_wind.min_j_div_delta_j = 10.0;
+    }).unwrap();
     for k in 0..base.nz {
         base.omega[k] = 1.0e-5 * (1.0 + 0.5 * (k as f64 / base.nz as f64));
     }
@@ -967,7 +1012,9 @@ fn adjust_j_lost_uses_other_j_for_adjust_j_lost_hook_and_null_default_errors() {
     do_adjust_mass(&mut plain, dm_loss, None, 0.998, 0.995).expect("plain");
 
     let mut same = base.clone();
-    same.controls.use_other_j_for_adjust_j_lost = true;
+    same.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.use_other_j_for_adjust_j_lost = true;
+    }).unwrap();
     same.aux.other_j_for_adjust_j_lost = Some(
         spyres_star::state::aux_hooks::OtherJForAdjustJLostHandle::new(
             SurfaceJ,
@@ -979,7 +1026,9 @@ fn adjust_j_lost_uses_other_j_for_adjust_j_lost_hook_and_null_default_errors() {
     }
 
     let mut doubled = base.clone();
-    doubled.controls.use_other_j_for_adjust_j_lost = true;
+    doubled.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.use_other_j_for_adjust_j_lost = true;
+    }).unwrap();
     doubled.aux.other_j_for_adjust_j_lost = Some(
         spyres_star::state::aux_hooks::OtherJForAdjustJLostHandle::new(
             DoubleSurfaceJ,
@@ -989,7 +1038,9 @@ fn adjust_j_lost_uses_other_j_for_adjust_j_lost_hook_and_null_default_errors() {
     assert!((0..base.nz).any(|k| doubled.j_rot[k] != plain.j_rot[k]));
 
     let mut null_hook = base;
-    null_hook.controls.use_other_j_for_adjust_j_lost = true;
+    null_hook.override_controls_with("test:mass_mdot_153", "test setup", |__cfg| {
+        __cfg.use_other_j_for_adjust_j_lost = true;
+    }).unwrap();
     let err = do_adjust_mass(&mut null_hook, dm_loss, None, 0.998, 0.995)
         .expect_err("null other_j_for_adjust_J_lost sets ierr = -1");
     assert!(err.is_retriable());

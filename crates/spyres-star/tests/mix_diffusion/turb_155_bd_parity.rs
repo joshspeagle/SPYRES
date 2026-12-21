@@ -139,13 +139,13 @@ fn build_bd_k375_k376_model() -> StarModel {
         StarJobControls::default(),
         controls,
     );
-    model.kap_config = KapConfig {
+    model.replace_kap_config_pre_freeze(KapConfig {
         zbase: 0.0001,
         kap_option: KapOption::Gs98,
         kap_co_option: KapCoOption::Gs98Co,
         kap_low_t_option: KapLowTOption::LowTFreedman11,
         ..KapConfig::default()
-    };
+    });
     model.tau_base = 2.0 / 3.0;
     model.mstar = 1.9892e31;
     model.xmstar = model.mstar;
@@ -351,7 +351,9 @@ fn test_k376_mlt_zeta_saturation_0_ulp_and_partials() {
         model_no_limit
             .opacity
             .fill(f64::from_bits(0x40B35E41F74F29B4));
-        model_no_limit.controls.mix_wind.remove_small_d_limit = -1.0;
+        model_no_limit.override_controls_with("test:turb_155_bd_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.remove_small_d_limit = -1.0;
+        }).unwrap();
         set_mlt_vars(&mut model_no_limit).expect("set_mlt_vars no limit");
         assert_eq!(
             model_no_limit.aux.mixing.mlt_mixing_type[1],
@@ -377,7 +379,9 @@ fn test_turb_support_unconditional_sc_and_thermohaline_fallbacks() {
                 + model_sc_nan.grada[0] * beta;
             target_gradr / model_sc_nan.gradr[1]
         };
-        model_sc_nan.controls.alpha_semiconvection = 0.0;
+        model_sc_nan.override_controls_with("test:turb_155_bd_parity", "test setup", |__cfg| {
+            __cfg.alpha_semiconvection = 0.0;
+        }).unwrap();
         model_sc_nan.lum[1] *= face_lum_to_gradr;
         set_mlt_vars(&mut model_sc_nan).expect("semiconvection NaN caught");
         assert_eq!(
@@ -397,9 +401,11 @@ fn test_turb_support_unconditional_sc_and_thermohaline_fallbacks() {
         // set_thermohaline (turb_support.f90:399-407) and resets via
         // remove_small_d_limit = 5.0 (gradT = gradr, vc = 0, D = 0, Gamma = 0).
         let mut model_thrm = build_bd_k375_k376_model();
-        model_thrm.controls.use_ledoux_criterion = true;
-        model_thrm.controls.thermohaline_coeff = 0.0;
-        model_thrm.controls.mix_wind.remove_small_d_limit = 5.0;
+        model_thrm.override_controls_with("test:turb_155_bd_parity", "test setup", |__cfg| {
+            __cfg.use_ledoux_criterion = true;
+            __cfg.thermohaline_coeff = 0.0;
+            __cfg.mix_wind.remove_small_d_limit = 5.0;
+        }).unwrap();
         model_thrm.aux.mixing.gradl_composition_term.fill(-0.05);
         model_thrm.lum.fill(1.0e20);
         set_mlt_vars(&mut model_thrm).expect("thermohaline with limit");
@@ -418,9 +424,11 @@ fn test_turb_support_unconditional_sc_and_thermohaline_fallbacks() {
         // With remove_small_d_limit < 0, unconditional call leaves
         // ThermohalineMixing even at thermohaline_coeff = 0.0.
         let mut model_thrm_nolim = build_bd_k375_k376_model();
-        model_thrm_nolim.controls.use_ledoux_criterion = true;
-        model_thrm_nolim.controls.thermohaline_coeff = 0.0;
-        model_thrm_nolim.controls.mix_wind.remove_small_d_limit = -1.0;
+        model_thrm_nolim.override_controls_with("test:turb_155_bd_parity", "test setup", |__cfg| {
+            __cfg.use_ledoux_criterion = true;
+            __cfg.thermohaline_coeff = 0.0;
+            __cfg.mix_wind.remove_small_d_limit = -1.0;
+        }).unwrap();
         model_thrm_nolim
             .aux
             .mixing

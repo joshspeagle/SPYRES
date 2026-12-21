@@ -354,7 +354,7 @@ fn mod_io_roundtrips_dt_and_validates_lnpgas_and_previous_model() {
         .and_then(|t| t.parse().ok())
         .expect("file_type header");
     assert_eq!(header_ft & 4, 0);
-    read_mod_str(&first_gen, loaded.controls.clone(), loaded.job.clone())
+    read_mod_str(&first_gen, (*loaded.controls).clone(), (*loaded.job).clone())
         .expect("first-generation .mod reloads");
 
     // 4. With a stored previous model (`generations > 1`, `nz_old == nz`),
@@ -375,7 +375,7 @@ fn mod_io_roundtrips_dt_and_validates_lnpgas_and_previous_model() {
         "expected model.dt in timestep (seconds), got: {ts_line}"
     );
     let reloaded =
-        read_mod_str(&exported, loaded.controls.clone(), loaded.job.clone())
+        read_mod_str(&exported, (*loaded.controls).clone(), (*loaded.job).clone())
             .expect("round-trip exported .mod");
     assert!((reloaded.dt - loaded.dt).abs() <= 1.0e-15 * loaded.dt);
 
@@ -621,12 +621,16 @@ fn photo_restart_preserves_checkpoint_z_flags_net_and_unclipped_dt() {
     .expect("load zams");
     // The loaded ZAMS model is on the catalog's net (`init_model.f90:185`);
     // the checkpointed net name below stands for a later `change_net`.
-    model.job.net_name = String::from("o18_and_ne22.net");
+    model.override_job_with("test:zams_io_154", "test setup", |__cfg| {
+        __cfg.net_name = String::from("o18_and_ne22.net");
+    }).unwrap();
     // The catalog is Z = 0.02 (`read_zams_header` rejects another
     // `initial_z`, `star/private/init_model.f90:304-316`); the checkpointed
     // Z below stands for a run that later changed it.
-    model.controls.initial_z = 0.01;
-    model.controls.zbase = 0.01;
+    model.override_controls_with("test:zams_io_154", "test setup", |__cfg| {
+        __cfg.initial_z = 0.01;
+        __cfg.zbase = 0.01;
+    }).unwrap();
     model.dt_next = 0.0;
     model.aux.step_hist.dt_next_unclipped = 1.234e9;
     model.aux.step_hist.using_revised_max_yr_dt = true;

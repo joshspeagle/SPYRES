@@ -68,23 +68,54 @@ fn cell_array<'a>(
     })
 }
 
-fn scalar<'a>(m: &'a mut StarModel, name: &str) -> PyResult<&'a mut f64> {
+fn get_scalar_value(m: &StarModel, name: &str) -> PyResult<f64> {
     Ok(match name {
-        "mstar" => &mut m.mstar,
-        "xmstar" => &mut m.xmstar,
-        "M_center" => &mut m.m_center,
-        "R_center" => &mut m.r_center,
-        "L_center" => &mut m.l_center,
-        "Teff" => &mut m.teff,
-        "tau_base" => &mut m.tau_base,
-        "star_age" => &mut m.star_age,
-        "crystal_core_boundary_mass" => &mut m.aux.crystal_core_boundary_mass,
-        "tau_factor" => &mut m.controls.tau_factor,
-        "Pextra_factor" => &mut m.controls.pextra_factor,
-        "mixing_length_alpha" => &mut m.controls.mixing_length_alpha,
-        "mlt_gradT_fraction" => &mut m.controls.mix_wind.mlt_gradt_fraction,
+        "mstar" => m.mstar,
+        "xmstar" => m.xmstar,
+        "M_center" => m.m_center,
+        "R_center" => m.r_center,
+        "L_center" => m.l_center,
+        "Teff" => m.teff,
+        "tau_base" => m.tau_base,
+        "star_age" => m.star_age,
+        "crystal_core_boundary_mass" => m.aux.crystal_core_boundary_mass,
+        "tau_factor" => m.controls.tau_factor,
+        "Pextra_factor" => m.controls.pextra_factor,
+        "mixing_length_alpha" => m.controls.mixing_length_alpha,
+        "mlt_gradT_fraction" => m.controls.mix_wind.mlt_gradt_fraction,
         other => return Err(unknown("scalar", other)),
     })
+}
+
+fn set_scalar_value(m: &mut StarModel, name: &str, val: f64) -> PyResult<()> {
+    match name {
+        "mstar" => m.mstar = val,
+        "xmstar" => m.xmstar = val,
+        "M_center" => m.m_center = val,
+        "R_center" => m.r_center = val,
+        "L_center" => m.l_center = val,
+        "Teff" => m.teff = val,
+        "tau_base" => m.tau_base = val,
+        "star_age" => m.star_age = val,
+        "crystal_core_boundary_mass" => m.aux.crystal_core_boundary_mass = val,
+        "tau_factor" | "Pextra_factor" | "mixing_length_alpha"
+        | "mlt_gradT_fraction" => {
+            m.override_controls_with(
+                "spyres_py:star_lib_set_scalar",
+                "Python StarLibModel.set_scalar",
+                |c| match name {
+                    "tau_factor" => c.tau_factor = val,
+                    "Pextra_factor" => c.pextra_factor = val,
+                    "mixing_length_alpha" => c.mixing_length_alpha = val,
+                    "mlt_gradT_fraction" => c.mix_wind.mlt_gradt_fraction = val,
+                    _ => unreachable!(),
+                },
+            )
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        }
+        other => return Err(unknown("scalar", other)),
+    }
+    Ok(())
 }
 
 fn sp(e: StarError) -> PyErr {
@@ -108,13 +139,13 @@ impl PyStarLibModel {
         let mut model = star_lib::star_new_model_for_build(
             net_name,
             nz,
-            src.controls.clone(),
-            src.job.clone(),
+            (*src.controls).clone(),
+            (*src.job).clone(),
             search_dir.map(Path::new),
         )
         .map_err(sp)?;
-        model.eos_config = src.eos_config;
-        model.kap_config = src.kap_config.clone();
+        model.replace_eos_config_pre_freeze(*src.eos_config);
+        model.replace_kap_config_pre_freeze((*src.kap_config).clone());
         Ok(Self { model })
     }
 
@@ -161,14 +192,13 @@ impl PyStarLibModel {
     }
 
     /// `s% <name>` for a scalar.
-    fn get_scalar(&mut self, name: &str) -> PyResult<f64> {
-        Ok(*scalar(&mut self.model, name)?)
+    fn get_scalar(&self, name: &str) -> PyResult<f64> {
+        get_scalar_value(&self.model, name)
     }
 
     /// Sets the scalar `s% <name> = val`.
     fn set_scalar(&mut self, name: &str, val: f64) -> PyResult<()> {
-        *scalar(&mut self.model, name)? = val;
-        Ok(())
+        set_scalar_value(&mut self.model, name, val)
     }
 
     /// `s% xa(:, k)`.
@@ -216,26 +246,36 @@ impl PyStarLibModel {
         relation: &str,
         opacity: &str,
     ) -> PyResult<()> {
-        let c = &mut self.model.controls;
-        c.atm_option = match option {
+        let atm_option = match option {
             "T_tau" => AtmOption::TTau,
             "table" => AtmOption::Table,
             "irradiated_grey" => AtmOption::IrradiatedGrey,
             other => return Err(unknown("atm_option", other)),
         };
-        c.atm_t_tau_relation = match relation {
+        let atm_t_tau_relation = match relation {
             "Eddington" => AtmTTauRelation::Eddington,
             "solar_Hopf" => AtmTTauRelation::SolarHopf,
             "Krishna_Swamy" => AtmTTauRelation::KrishnaSwamy,
             "Trampedach_solar" => AtmTTauRelation::TrampedachSolar,
             other => return Err(unknown("atm_T_tau_relation", other)),
         };
-        c.atm_t_tau_opacity = match opacity {
+        let atm_t_tau_opacity = match opacity {
             "fixed" => AtmTTauOpacity::Fixed,
             "iterated" => AtmTTauOpacity::Iterated,
             "varying" => AtmTTauOpacity::Varying,
             other => return Err(unknown("atm_T_tau_opacity", other)),
         };
+        self.model
+            .override_controls_with(
+                "spyres_py:star_lib_set_atm_options",
+                "Python StarLibModel.set_atm_options",
+                |c| {
+                    c.atm_option = atm_option;
+                    c.atm_t_tau_relation = atm_t_tau_relation;
+                    c.atm_t_tau_opacity = atm_t_tau_opacity;
+                },
+            )
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(())
     }
 

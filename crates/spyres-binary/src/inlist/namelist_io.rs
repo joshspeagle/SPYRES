@@ -947,6 +947,21 @@ pub fn binary_get_control_namelist(
     get_binary_control(&sys.controls, name)
 }
 
+fn split_namelist_key(name: &str) -> (&str, Option<&str>) {
+    let trimmed = name.trim();
+    if let Some(open) = trimmed.find('(') {
+        if let Some(close) = trimmed.rfind(')') {
+            if close > open {
+                return (
+                    trimmed[..open].trim(),
+                    Some(trimmed[open + 1..close].trim()),
+                );
+            }
+        }
+    }
+    (trimmed, None)
+}
+
 /// Sets a `&binary_controls` entry on `sys`
 /// (`binary_set_control_namelist`, `binary/public/binary_lib.f90:181-195`).
 ///
@@ -957,7 +972,43 @@ pub fn binary_set_control_namelist(
     name: &str,
     val: &str,
 ) -> Result<(), StarError> {
-    set_binary_control(&mut sys.controls, name, val)
+    let mut probe = sys.controls.get().clone();
+    set_binary_control(&mut probe, name, val)?;
+    let old_val = get_binary_control(&sys.controls, name)
+        .ok()
+        .map(spyres_schema::provenance::ProvenanceValue::String);
+    let (key, subscript) = split_namelist_key(name);
+    let mn = i64::try_from(sys.model_number).ok();
+    sys.controls
+        .apply_override(
+            spyres_schema::provenance::WriteRecord {
+                kind: spyres_schema::provenance::WriteKind::ExplicitOverride,
+                namelist: "binary_controls",
+                key,
+                subscript,
+                old_value: old_val,
+                value: spyres_schema::provenance::ProvenanceValue::String(
+                    val.to_owned(),
+                ),
+                model_number: mn,
+                source: spyres_schema::provenance::SourceLocation::new(
+                    "binary_lib:binary_set_control_namelist",
+                    None,
+                    "binary_controls",
+                ),
+                reason: Some("binary_lib namelist setter"),
+                actor: Some("binary_lib:binary_set_control_namelist"),
+                site_id: None,
+            },
+            |ctrl| {
+                set_binary_control(ctrl, name, val).map_err(|e| {
+                    spyres_schema::provenance::OverrideError::ValidationFailed {
+                        message: e.to_string(),
+                    }
+                })
+            },
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))
 }
 
 /// Reads a `&binary_job` entry on `sys`
@@ -982,7 +1033,43 @@ pub fn binary_set_star_job_namelist(
     name: &str,
     val: &str,
 ) -> Result<(), StarError> {
-    set_binary_job(&mut sys.controls, name, val)
+    let mut probe = sys.controls.get().clone();
+    set_binary_job(&mut probe, name, val)?;
+    let old_val = get_binary_job(&sys.controls, name)
+        .ok()
+        .map(spyres_schema::provenance::ProvenanceValue::String);
+    let (key, subscript) = split_namelist_key(name);
+    let mn = i64::try_from(sys.model_number).ok();
+    sys.controls
+        .apply_override(
+            spyres_schema::provenance::WriteRecord {
+                kind: spyres_schema::provenance::WriteKind::ExplicitOverride,
+                namelist: "binary_job",
+                key,
+                subscript,
+                old_value: old_val,
+                value: spyres_schema::provenance::ProvenanceValue::String(
+                    val.to_owned(),
+                ),
+                model_number: mn,
+                source: spyres_schema::provenance::SourceLocation::new(
+                    "binary_lib:binary_set_star_job_namelist",
+                    None,
+                    "binary_job",
+                ),
+                reason: Some("binary_lib namelist setter"),
+                actor: Some("binary_lib:binary_set_star_job_namelist"),
+                site_id: None,
+            },
+            |ctrl| {
+                set_binary_job(ctrl, name, val).map_err(|e| {
+                    spyres_schema::provenance::OverrideError::ValidationFailed {
+                        message: e.to_string(),
+                    }
+                })
+            },
+        )
+        .map_err(|e| StarError::InvalidInput(e.to_string()))
 }
 
 #[cfg(test)]
@@ -994,7 +1081,7 @@ mod tests {
         binary_get_control_namelist, binary_get_star_job_namelist,
         binary_set_control_namelist, binary_set_star_job_namelist,
         do_write_binary_job, get_binary_control, get_binary_job,
-        set_binary_control, set_binary_job, write_binary_controls,
+        write_binary_controls,
     };
     use crate::system::system::BinarySystem;
 
@@ -1018,7 +1105,7 @@ mod tests {
         assert!(nml.contains("&binary_controls"));
         assert!(nml.contains("mdot_scheme"));
 
-        set_binary_control(&mut sys.controls, "m1", "2.5d0").unwrap();
+        binary_set_control_namelist(&mut sys, "m1", "2.5d0").unwrap();
         assert!((sys.controls.m1_msun - 2.5).abs() < 1.0e-15);
         assert!(get_binary_control(&sys.controls, "M1")
             .unwrap()
@@ -1030,7 +1117,7 @@ mod tests {
             ".false."
         );
 
-        set_binary_job(&mut sys.controls, "evolve_both_stars", ".true.")
+        binary_set_star_job_namelist(&mut sys, "evolve_both_stars", ".true.")
             .unwrap();
         assert_eq!(
             get_binary_job(&sys.controls, "evolve_both_stars").unwrap(),

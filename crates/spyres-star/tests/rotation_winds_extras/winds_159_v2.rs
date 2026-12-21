@@ -96,17 +96,23 @@ fn set_species_zone(model: &mut StarModel, k: usize, name: &str, val: f64) {
 }
 
 fn clear_wind_schemes(model: &mut StarModel) {
-    model.controls.mix_wind.hot_wind_scheme.clear();
-    model.controls.cool_wind_rgb_scheme.clear();
-    model.controls.cool_wind_agb_scheme.clear();
-    model.controls.reimers_scaling_factor = 0.0;
-    model.controls.blocker_scaling_factor = 0.0;
-    model.controls.vink_scaling_factor = 0.0;
-    model.controls.dutch_scaling_factor = 0.0;
-    model.controls.mix_wind.nieuwenhuijzen_scaling_factor = 0.0;
-    model.controls.mix_wind.de_jager_scaling_factor = 0.0;
-    model.controls.mix_wind.van_loon_scaling_factor = 0.0;
-    model.controls.mix_wind.bjorklund_scaling_factor = 0.0;
+    model
+        .override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+            __cfg.mix_wind.hot_wind_scheme.clear();
+            __cfg.cool_wind_rgb_scheme.clear();
+            __cfg.cool_wind_agb_scheme.clear();
+        })
+        .unwrap();
+    model.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.reimers_scaling_factor = 0.0;
+        __cfg.blocker_scaling_factor = 0.0;
+        __cfg.vink_scaling_factor = 0.0;
+        __cfg.dutch_scaling_factor = 0.0;
+        __cfg.mix_wind.nieuwenhuijzen_scaling_factor = 0.0;
+        __cfg.mix_wind.de_jager_scaling_factor = 0.0;
+        __cfg.mix_wind.van_loon_scaling_factor = 0.0;
+        __cfg.mix_wind.bjorklund_scaling_factor = 0.0;
+    }).unwrap();
 }
 
 struct RecordingOtherWindExtras {
@@ -367,10 +373,12 @@ fn winds_159_v2_dutch_guards_and_set_mdot_cross_check() {
 
     // Cross-check `set_mdot` (`star/private/winds.f90:35-51`) vs `eval_reimers_wind`.
     let mut m = zams_model(1.0);
-    m.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
-    m.controls.cool_wind_rgb_scheme = String::from("Reimers");
-    m.controls.cool_wind_agb_scheme = String::from("Reimers");
-    m.controls.reimers_scaling_factor = 0.5;
+    m.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("Reimers");
+        __cfg.cool_wind_rgb_scheme = String::from("Reimers");
+        __cfg.cool_wind_agb_scheme = String::from("Reimers");
+        __cfg.reimers_scaling_factor = 0.5;
+    }).unwrap();
     let got_mdot = with_start_of_step_info(&mut m, |s| {
         set_mdot(s, &mut spyres_star::DefaultStarExtras)
     })
@@ -385,6 +393,7 @@ fn winds_159_v2_dutch_guards_and_set_mdot_cross_check() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn winds_159_v2_other_wind_precedence_and_error_guards() {
     let base = zams_model(10.0);
 
@@ -392,14 +401,16 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
     //    unknown scheme labels, allowing descriptive names like `'Kudritzki'`,
     //    `'Stern51'`, or `'Grafener'`.
     let mut m = base.clone();
-    m.controls.use_other_wind = true;
-    m.controls.hot_wind_full_on_t = 12_000.0;
-    m.controls.cool_wind_full_on_t = 8_000.0;
-    m.controls.mix_wind.hot_wind_scheme = String::from("Kudritzki");
-    m.controls.cool_wind_rgb_scheme = String::from("Stern51");
-    m.controls.cool_wind_agb_scheme = String::from("Grafener");
-    m.controls.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
-    m.controls.mix_wind.dutch_wind_lowt_scheme = String::from("invalid_unused");
+    m.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.use_other_wind = true;
+        __cfg.hot_wind_full_on_t = 12_000.0;
+        __cfg.cool_wind_full_on_t = 8_000.0;
+        __cfg.mix_wind.hot_wind_scheme = String::from("Kudritzki");
+        __cfg.cool_wind_rgb_scheme = String::from("Stern51");
+        __cfg.cool_wind_agb_scheme = String::from("Grafener");
+        __cfg.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
+        __cfg.mix_wind.dutch_wind_lowt_scheme = String::from("invalid_unused");
+    }).unwrap();
 
     // Hot branch (T > hot_wind_full_on_T): single hook call, exact L1/M1/R1/T1.
     m.teff = 20_000.0;
@@ -446,8 +457,10 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
     // 2. `scheme = 'other'` works even when `use_other_wind = false`.
     let mut m_sch = base.clone();
     clear_wind_schemes(&mut m_sch);
-    m_sch.controls.use_other_wind = false;
-    m_sch.controls.mix_wind.hot_wind_scheme = String::from("other");
+    m_sch.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.use_other_wind = false;
+        __cfg.mix_wind.hot_wind_scheme = String::from("other");
+    }).unwrap();
     m_sch.teff = 20_000.0;
     let extras_sch = RecordingOtherWindExtras::new(4.0e-8);
     let got_sch = do_set_mdot_with_extras(&mut m_sch, &extras_sch)
@@ -459,10 +472,12 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
     //    `star/private/init.f90:599`, `star/other/other_wind.f90:35-48`)
     //    bit-identically to running with `use_other_wind = false` (#859).
     let mut m_off = m.clone();
-    m_off.controls.use_other_wind = false;
-    m_off.controls.mix_wind.hot_wind_scheme = String::new();
-    m_off.controls.cool_wind_rgb_scheme = String::new();
-    m_off.controls.cool_wind_agb_scheme = String::new();
+    m_off.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.use_other_wind = false;
+        __cfg.mix_wind.hot_wind_scheme = String::new();
+        __cfg.cool_wind_rgb_scheme = String::new();
+        __cfg.cool_wind_agb_scheme = String::new();
+    }).unwrap();
     m_off.teff = 20_000.0;
     let w_off = do_set_mdot(&mut m_off).expect("empty schemes off gives -0.0");
     assert_eq!(w_off.to_bits(), (-0.0_f64).to_bits());
@@ -478,12 +493,16 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
     // `scheme == 'other'` is case-sensitive: `'Other'` is an unknown name
     // (`star/private/winds.f90:319,399-403`).
     let mut m_cap = m_sch.clone();
-    m_cap.controls.mix_wind.hot_wind_scheme = String::from("Other");
+    m_cap.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("Other");
+    }).unwrap();
     m_cap.teff = 20_000.0;
     assert!(do_set_mdot(&mut m_cap).is_err());
 
     // 4. Unknown scheme with `use_other_wind = false` still fails loudly.
-    m.controls.use_other_wind = false;
+    m.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.use_other_wind = false;
+    }).unwrap();
     m.teff = 20_000.0;
     let err_unknown = do_set_mdot(&mut m)
         .expect_err("unknown scheme without use_other_wind must fail loudly");
@@ -493,8 +512,10 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
 
     // 5. Inverted temperature thresholds write a message and return
     //    `ierr = -1` (`winds.f90:144-148`).
-    m.controls.cool_wind_full_on_t = 15_000.0;
-    m.controls.hot_wind_full_on_t = 12_000.0;
+    m.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.cool_wind_full_on_t = 15_000.0;
+        __cfg.hot_wind_full_on_t = 12_000.0;
+    }).unwrap();
     let err_temp = do_set_mdot(&mut m)
         .expect_err("hot_wind_full_on_T < cool_wind_full_on_T must fail");
     assert!(matches!(err_temp, StarError::MicrophysicsError(_)));
@@ -508,16 +529,20 @@ fn winds_159_v2_hot_cool_wind_and_7m_prems_to_agb_control_paths() {
     //    `hot_wind_scheme = 'Vink'`).
     let mut hc = zams_model(5.0);
     clear_wind_schemes(&mut hc);
-    hc.controls.hot_wind_full_on_t = 1.2e4;
-    hc.controls.cool_wind_full_on_t = 8.0e3;
-    hc.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-    hc.controls.vink_scaling_factor = 1.0;
-    hc.controls.cool_wind_rgb_scheme = String::from("Reimers");
-    hc.controls.cool_wind_agb_scheme = String::from("Blocker");
-    hc.controls.mix_wind.rgb_to_agb_wind_switch = -1.0;
-    hc.controls.reimers_scaling_factor = 1.0;
-    hc.controls.blocker_scaling_factor = 1.0;
-    hc.kap_config.zbase = 0.02;
+    hc.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.hot_wind_full_on_t = 1.2e4;
+        __cfg.cool_wind_full_on_t = 8.0e3;
+        __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+        __cfg.vink_scaling_factor = 1.0;
+        __cfg.cool_wind_rgb_scheme = String::from("Reimers");
+        __cfg.cool_wind_agb_scheme = String::from("Blocker");
+        __cfg.mix_wind.rgb_to_agb_wind_switch = -1.0;
+        __cfg.reimers_scaling_factor = 1.0;
+        __cfg.blocker_scaling_factor = 1.0;
+    }).unwrap();
+    hc.override_kap_config_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.zbase = 0.02;
+    }).unwrap();
 
     let phot = eval_photosphere_info(&hc);
     let l1 = phot.l_lsun * L_SUN;
@@ -565,7 +590,9 @@ fn winds_159_v2_hot_cool_wind_and_7m_prems_to_agb_control_paths() {
         exp_zbase.to_bits()
     );
 
-    hc.kap_config.zbase = -1.0;
+    hc.override_kap_config_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.zbase = -1.0;
+    }).unwrap();
     let z_present = 1.0 - (0.60 + 0.30);
     let exp_zpresent =
         -eval_vink_wind(l1, m1, 20_000.0, z_present, 1.0) * M_SUN / SECYER;
@@ -582,14 +609,18 @@ fn winds_159_v2_seven_m_prems_to_agb_control_path() {
     // `Reimers = 0.5`, `Blocker = 0.0003`, `RGB_to_AGB_wind_switch = 1d-4`).
     let mut m7 = zams_model(7.0);
     clear_wind_schemes(&mut m7);
-    m7.controls.cool_wind_full_on_t = 9.99e9;
-    m7.controls.hot_wind_full_on_t = 1.0e10;
-    m7.controls.cool_wind_rgb_scheme = String::from("Reimers");
-    m7.controls.reimers_scaling_factor = 0.5;
-    m7.controls.cool_wind_agb_scheme = String::from("Blocker");
-    m7.controls.blocker_scaling_factor = 0.0003;
-    m7.controls.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
-    m7.kap_config.zbase = 0.001;
+    m7.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.cool_wind_full_on_t = 9.99e9;
+        __cfg.hot_wind_full_on_t = 1.0e10;
+        __cfg.cool_wind_rgb_scheme = String::from("Reimers");
+        __cfg.reimers_scaling_factor = 0.5;
+        __cfg.cool_wind_agb_scheme = String::from("Blocker");
+        __cfg.blocker_scaling_factor = 0.0003;
+        __cfg.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
+    }).unwrap();
+    m7.override_kap_config_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.zbase = 0.001;
+    }).unwrap();
 
     let phot7 = eval_photosphere_info(&m7);
     let l7 = phot7.l_lsun * L_SUN;
@@ -620,6 +651,7 @@ fn winds_159_v2_seven_m_prems_to_agb_control_path() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn winds_159_v2_rotation_threshold_boost_and_caps() {
     let base = zams_model(10.0);
 
@@ -628,7 +660,9 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
     //    (`winds.f90:289-292`).
     let mut m_rot = base.clone();
     clear_wind_schemes(&mut m_rot);
-    m_rot.controls.rotation_flag = true;
+    m_rot.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
     // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
     for k in 0..m_rot.nz {
@@ -638,13 +672,15 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
         )
         .3;
     }
-    m_rot.controls.mix_wind.min_wind = 0.0;
-    m_rot.controls.mass_change = -1.0e-6;
-    m_rot.controls.mix_wind.mdot_omega_power = 0.43;
-    m_rot.controls.mix_wind.max_rotational_mdot_boost = 1.0e4;
-    m_rot.controls.mix_wind.rotational_mdot_boost_fac = 1.0e5;
-    m_rot.controls.mix_wind.rotational_mdot_kh_fac = 1.0e5;
-    m_rot.controls.mix_wind.max_mdot_jump_for_rotation = 1.0e5;
+    m_rot.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.min_wind = 0.0;
+        __cfg.mass_change = -1.0e-6;
+        __cfg.mix_wind.mdot_omega_power = 0.43;
+        __cfg.mix_wind.max_rotational_mdot_boost = 1.0e4;
+        __cfg.mix_wind.rotational_mdot_boost_fac = 1.0e5;
+        __cfg.mix_wind.rotational_mdot_kh_fac = 1.0e5;
+        __cfg.mix_wind.max_mdot_jump_for_rotation = 1.0e5;
+    }).unwrap();
 
     for k in 0..m_rot.nz {
         m_rot.omega[k] = 0.5 * eval_upstream_omega_crit(&m_rot, k);
@@ -688,7 +724,9 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
     }
     m_rot.aux.surf_avg_rot =
         spyres_star::io::report::eval_surf_avg_rotation_info(&m_rot);
-    m_rot.controls.mix_wind.max_rotational_mdot_boost = 500.0;
+    m_rot.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.max_rotational_mdot_boost = 500.0;
+    }).unwrap();
     let got_crit = do_set_mdot(&mut m_rot).expect("v/vc >= 1 clamp");
     assert!(got_crit.is_finite());
     assert_eq!(
@@ -700,8 +738,10 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
     // 3. `rotational_mdot_boost` records pre-`jump` / pre-`max_wind` boost,
     //    while `mdot_omega_power <= 0` or `!rotation_flag` skips boost.
     m_rot.aux.step_hist.mstar_dot_old = base_cgs;
-    m_rot.controls.mix_wind.max_mdot_jump_for_rotation = 2.0;
-    m_rot.controls.mix_wind.max_wind = 1.5e-6;
+    m_rot.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.max_mdot_jump_for_rotation = 2.0;
+        __cfg.mix_wind.max_wind = 1.5e-6;
+    }).unwrap();
     let got_capped = do_set_mdot(&mut m_rot).expect("post-rot max_wind cap");
     assert_eq!(got_capped.to_bits(), (-1.5e-6 * M_SUN / SECYER).to_bits());
     assert_eq!(
@@ -709,13 +749,17 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
         500.0_f64.to_bits()
     );
 
-    m_rot.controls.mix_wind.max_wind = -1.0;
-    m_rot.controls.mix_wind.mdot_omega_power = 0.0;
+    m_rot.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.max_wind = -1.0;
+        __cfg.mix_wind.mdot_omega_power = 0.0;
+    }).unwrap();
     let got_pow0 = do_set_mdot(&mut m_rot).expect("mdot_omega_power == 0");
     assert_eq!(got_pow0.to_bits(), base_cgs.to_bits());
 
-    m_rot.controls.mix_wind.mdot_omega_power = 0.43;
-    m_rot.controls.rotation_flag = false;
+    m_rot.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.mdot_omega_power = 0.43;
+        __cfg.rotation_flag = false;
+    }).unwrap();
     let got_norot = do_set_mdot(&mut m_rot).expect("rotation_flag == false");
     assert_eq!(got_norot.to_bits(), base_cgs.to_bits());
 }
@@ -729,18 +773,22 @@ fn winds_159_v2_rlo_scale_height_and_super_eddington() {
     //    positive `mass_change` accretion modulation (`winds.f90:133-141, 661-703`).
     let mut mr = base.clone();
     clear_wind_schemes(&mut mr);
-    mr.controls.mix_wind.rlo_scaling_factor = 2.0;
-    mr.controls.mix_wind.rlo_wind_base_mdot = 1.0e-8;
-    mr.controls.mix_wind.rlo_wind_min_l = 1.0;
-    mr.controls.mix_wind.rlo_wind_max_teff = 1.0e6;
-    mr.controls.mix_wind.rlo_wind_scale_height = 0.0;
-    mr.controls.mix_wind.roche_lobe_xfer_full_on = 0.90;
-    mr.controls.mix_wind.roche_lobe_xfer_full_off = 1.00;
+    mr.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_scaling_factor = 2.0;
+        __cfg.mix_wind.rlo_wind_base_mdot = 1.0e-8;
+        __cfg.mix_wind.rlo_wind_min_l = 1.0;
+        __cfg.mix_wind.rlo_wind_max_teff = 1.0e6;
+        __cfg.mix_wind.rlo_wind_scale_height = 0.0;
+        __cfg.mix_wind.roche_lobe_xfer_full_on = 0.90;
+        __cfg.mix_wind.roche_lobe_xfer_full_off = 1.00;
+    }).unwrap();
 
     let h_expected = mr.peos[0]
         / (mr.cgrav[0] * mr.m[0] * mr.rho[0] / (mr.r[0] * mr.r[0]))
         / R_SUN;
-    mr.controls.mix_wind.rlo_wind_roche_lobe_radius = 1.0e-3;
+    mr.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_wind_roche_lobe_radius = 1.0e-3;
+    }).unwrap();
     let mut xr = 1.0;
     let w_cap = eval_rlo_wind(&mr, 1.0e3, 10.0, 5.0e3, &mut xr);
     let exp_cap = 2.0 * 1.0e-8 * spyres_math::exp(6.0 * LN10);
@@ -748,7 +796,9 @@ fn winds_159_v2_rlo_scale_height_and_super_eddington() {
         rel_err(w_cap, exp_cap) < 1.0e-13,
         "rlo 6*ln10 cap mismatch: got {w_cap:.12e}, exp {exp_cap:.12e}"
     );
-    mr.controls.mix_wind.rlo_wind_roche_lobe_radius = 10.0 - h_expected;
+    mr.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_wind_roche_lobe_radius = 10.0 - h_expected;
+    }).unwrap();
     let w_one_h = eval_rlo_wind(&mr, 1.0e3, 10.0, 5.0e3, &mut xr);
     assert!(
         rel_err(w_one_h, 2.0 * 1.0e-8 * spyres_math::exp(1.0)) < 1.0e-12,
@@ -765,8 +815,10 @@ fn winds_159_v2_rlo_scale_height_and_super_eddington() {
     let t_r = mr.teff;
     let r1_r = (l1_r / (PI * CRAD * CLIGHT * t_r * t_r * t_r * t_r)).sqrt();
     let r_rsun_r = r1_r / R_SUN;
-    mr.controls.mix_wind.rlo_wind_roche_lobe_radius = r_rsun_r / 0.95;
-    mr.controls.mass_change = 1.0e-5;
+    mr.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_wind_roche_lobe_radius = r_rsun_r / 0.95;
+        __cfg.mass_change = 1.0e-5;
+    }).unwrap();
     let got_xfer = do_set_mdot(&mut mr).expect("rlo xfer midpoint accretion");
     assert!(
         rel_err(got_xfer, 0.5 * 1.0e-5 * M_SUN / SECYER) < 1.0e-12,
@@ -783,14 +835,16 @@ fn winds_159_v2_rlo_scale_height_and_super_eddington() {
     let r_s = (l_s / (PI * CRAD * CLIGHT * t_s * t_s * t_s * t_s)).sqrt();
     let ledd_s = 0.4 * l_s;
     ms.aux.step_hist.prev_ledd = Some(ledd_s);
-    ms.controls.super_eddington_scaling_factor = 0.0;
-    ms.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
-    ms.controls.reimers_scaling_factor = 1.0;
-    ms.controls.cool_wind_full_on_t = 1.0e3;
-    ms.controls.hot_wind_full_on_t = 2.0e3;
-    ms.controls.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
-    ms.controls.mix_wind.wind_boost_full_on_l_div_ledd = 2.0;
-    ms.controls.mix_wind.super_eddington_wind_max_boost = 10.0;
+    ms.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.super_eddington_scaling_factor = 0.0;
+        __cfg.mix_wind.hot_wind_scheme = String::from("Reimers");
+        __cfg.reimers_scaling_factor = 1.0;
+        __cfg.cool_wind_full_on_t = 1.0e3;
+        __cfg.hot_wind_full_on_t = 2.0e3;
+        __cfg.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
+        __cfg.mix_wind.wind_boost_full_on_l_div_ledd = 2.0;
+        __cfg.mix_wind.super_eddington_wind_max_boost = 10.0;
+    }).unwrap();
     let base_rei_cgs =
         eval_reimers_wind(l_s, ms.mstar, r_s, 1.0) * M_SUN / SECYER;
     let got_boost = do_set_mdot(&mut ms).expect("super-edd wind boost");
@@ -799,8 +853,10 @@ fn winds_159_v2_rlo_scale_height_and_super_eddington() {
 
     // With `super_eddington_scaling_factor > 0`, boost is skipped and direct
     // super-Eddington wind is used when `Leff > prev_Ledd`.
-    ms.controls.super_eddington_scaling_factor = 1.0;
-    ms.controls.mix_wind.super_eddington_wind_ledd_factor = 1.0;
+    ms.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.super_eddington_scaling_factor = 1.0;
+        __cfg.mix_wind.super_eddington_wind_ledd_factor = 1.0;
+    }).unwrap();
     let vesc2 = 2.0 * ms.cgrav[0] * ms.mstar / r_s;
     let exp_sedd = (l_s - ledd_s) / (0.5 * vesc2);
     let got_sedd = do_set_mdot(&mut ms).expect("direct super-edd wind");
@@ -821,13 +877,15 @@ fn winds_159_v2_wind_gates_taper_and_envelope_limits() {
     // and envelope limits zero `wind_mdot` after `min_wind`.
     let mut mg = zams_model(5.0);
     clear_wind_schemes(&mut mg);
-    mg.controls.cool_wind_full_on_t = 1.0e3;
-    mg.controls.hot_wind_full_on_t = 2.0e3;
-    mg.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
-    mg.controls.reimers_scaling_factor = 1.0;
-    mg.controls.mix_wind.min_wind = 1.0e-5;
-    mg.controls.rotation_flag = false;
-    mg.controls.mix_wind.no_wind_if_no_rotation = true;
+    mg.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.cool_wind_full_on_t = 1.0e3;
+        __cfg.hot_wind_full_on_t = 2.0e3;
+        __cfg.mix_wind.hot_wind_scheme = String::from("Reimers");
+        __cfg.reimers_scaling_factor = 1.0;
+        __cfg.mix_wind.min_wind = 1.0e-5;
+        __cfg.rotation_flag = false;
+        __cfg.mix_wind.no_wind_if_no_rotation = true;
+    }).unwrap();
     assert_eq!(
         do_set_mdot(&mut mg)
             .expect("no_wind_if_no_rotation overrides min_wind")
@@ -835,10 +893,14 @@ fn winds_159_v2_wind_gates_taper_and_envelope_limits() {
         0
     );
 
-    mg.controls.mix_wind.no_wind_if_no_rotation = false;
+    mg.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.no_wind_if_no_rotation = false;
+    }).unwrap();
     mg.dt = 10.0;
-    mg.controls.mix_wind.mass_change_full_off_dt = 10.0;
-    mg.controls.mix_wind.mass_change_full_on_dt = 20.0;
+    mg.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.mass_change_full_off_dt = 10.0;
+        __cfg.mix_wind.mass_change_full_on_dt = 20.0;
+    }).unwrap();
     assert_eq!(
         do_set_mdot(&mut mg)
             .expect("dt <= full_off overrides min_wind")
@@ -847,8 +909,10 @@ fn winds_159_v2_wind_gates_taper_and_envelope_limits() {
     );
 
     mg.dt = 100.0;
-    mg.controls.mix_wind.max_t_center_for_full_mass_loss = 5.0e8;
-    mg.controls.mix_wind.max_t_center_for_any_mass_loss = 1.0e9;
+    mg.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.max_t_center_for_full_mass_loss = 5.0e8;
+        __cfg.mix_wind.max_t_center_for_any_mass_loss = 1.0e9;
+    }).unwrap();
     mg.aux.step_hist.starting_t_center = Some(1.0e7);
     let full_mg =
         do_set_mdot(&mut mg).expect("active wind below T_c threshold");
@@ -869,7 +933,9 @@ fn winds_159_v2_wind_gates_taper_and_envelope_limits() {
     mg.aux.step_hist.starting_t_center = Some(1.0e7);
     let cores = compute_core_masses(&mg);
     let h_he_env = mg.mstar / M_SUN - cores.co_core_mass;
-    mg.controls.mix_wind.wind_h_he_envelope_limit = h_he_env + 0.05;
+    mg.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.wind_h_he_envelope_limit = h_he_env + 0.05;
+    }).unwrap();
     assert_eq!(
         do_set_mdot(&mut mg).expect("H+He envelope limit").to_bits(),
         (-0.0_f64).to_bits()
@@ -887,14 +953,16 @@ fn winds_159_v2_prev_ledd_zero_boost_and_nan_operand_order() {
     //    `L1 > 0.0`, `+inf >= full_on` applies `super_eddington_wind_max_boost`.
     let mut m = zams_model(5.0);
     clear_wind_schemes(&mut m);
-    m.controls.cool_wind_full_on_t = 1.0e3;
-    m.controls.hot_wind_full_on_t = 2.0e3;
-    m.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
-    m.controls.reimers_scaling_factor = 1.0;
-    m.controls.super_eddington_scaling_factor = 0.0;
-    m.controls.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
-    m.controls.mix_wind.wind_boost_full_on_l_div_ledd = 2.0;
-    m.controls.mix_wind.super_eddington_wind_max_boost = 5.0;
+    m.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.cool_wind_full_on_t = 1.0e3;
+        __cfg.hot_wind_full_on_t = 2.0e3;
+        __cfg.mix_wind.hot_wind_scheme = String::from("Reimers");
+        __cfg.reimers_scaling_factor = 1.0;
+        __cfg.super_eddington_scaling_factor = 0.0;
+        __cfg.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
+        __cfg.mix_wind.wind_boost_full_on_l_div_ledd = 2.0;
+        __cfg.mix_wind.super_eddington_wind_max_boost = 5.0;
+    }).unwrap();
 
     let phot = eval_photosphere_info(&m);
     let l1 = phot.l_lsun * L_SUN;
@@ -908,12 +976,14 @@ fn winds_159_v2_prev_ledd_zero_boost_and_nan_operand_order() {
 
     // 2. `eval_rlo_wind` (`winds.o:0x1433`: `minsd src=6*ln10, dst=(R-R_roche)/H`)
     //    clamps exponent at `6*ln10` over NaN `roche_lobe_radius`.
-    m.controls.mix_wind.rlo_scaling_factor = 1.0;
-    m.controls.mix_wind.rlo_wind_base_mdot = 1.0e-8;
-    m.controls.mix_wind.rlo_wind_scale_height = 1.0;
-    m.controls.mix_wind.rlo_wind_roche_lobe_radius = f64::NAN;
-    m.controls.mix_wind.rlo_wind_min_l = 0.0;
-    m.controls.mix_wind.rlo_wind_max_teff = 1.0e9;
+    m.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_scaling_factor = 1.0;
+        __cfg.mix_wind.rlo_wind_base_mdot = 1.0e-8;
+        __cfg.mix_wind.rlo_wind_scale_height = 1.0;
+        __cfg.mix_wind.rlo_wind_roche_lobe_radius = f64::NAN;
+        __cfg.mix_wind.rlo_wind_min_l = 0.0;
+        __cfg.mix_wind.rlo_wind_max_teff = 1.0e9;
+    }).unwrap();
     let mut xfer = 1.0;
     let rlo_nan_roche = eval_rlo_wind(&m, 100.0, 10.0, 5000.0, &mut xfer);
     assert!(rel_err(rlo_nan_roche, 1.0e-8 * 1.0e6) < 1.0e-13);
@@ -921,16 +991,20 @@ fn winds_159_v2_prev_ledd_zero_boost_and_nan_operand_order() {
     // 3. `apply_rotation_enhancement` (`winds.o:0x1c77`: `maxsd 1e-22, 1-w`;
     //    `0x1c63`: `minsd src=boost_fac*mdot, dst=kh_fac*M/kh_t`).
     let mut mr = m.clone();
-    mr.controls.mix_wind.rlo_scaling_factor = 0.0;
-    mr.controls.rotation_flag = true;
-    mr.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
-    mr.controls.mix_wind.mdot_omega_power = 0.43;
-    mr.controls.mix_wind.rotational_mdot_kh_fac = f64::NAN;
-    mr.controls.mix_wind.rotational_mdot_boost_fac = 1.0e3;
-    mr.controls.mix_wind.max_rotational_mdot_boost = 0.0;
-    mr.controls.super_eddington_scaling_factor = 1.0;
+    mr.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_scaling_factor = 0.0;
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.hot_wind_scheme = String::from("Reimers");
+        __cfg.mix_wind.mdot_omega_power = 0.43;
+        __cfg.mix_wind.rotational_mdot_kh_fac = f64::NAN;
+        __cfg.mix_wind.rotational_mdot_boost_fac = 1.0e3;
+        __cfg.mix_wind.max_rotational_mdot_boost = 0.0;
+        __cfg.super_eddington_scaling_factor = 1.0;
+    }).unwrap();
     mr.aux.step_hist.prev_ledd = Some(1.0e45);
-    mr.controls.mix_wind.min_wind = 1.0e-8;
+    mr.override_controls_with("test:winds_159_v2", "test setup", |__cfg| {
+        __cfg.mix_wind.min_wind = 1.0e-8;
+    }).unwrap();
     mr.omega.fill(f64::NAN);
     let mdot_rot_nan =
         do_set_mdot(&mut mr).expect("rot boost handles NaN v/vcrit and kh_fac");

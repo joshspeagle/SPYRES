@@ -119,7 +119,10 @@ impl StarExtras for RspCheck2ndCrossingExtras {
         bundle: &InlistBundle,
     ) -> Result<Option<RspBuildOutcome>, StarError> {
         println!(" rsp_check_2nd_crossing");
-        let work_dir = self.output_dir.as_deref().unwrap_or(bundle.case_dir.as_path());
+        let work_dir = self
+            .output_dir
+            .as_deref()
+            .unwrap_or(bundle.case_dir.as_path());
         let x_int = &model.controls.x_integer_ctrl;
         let x_char = &model.controls.x_character_ctrl;
         if x_int.len() < 5 {
@@ -146,9 +149,14 @@ impl StarExtras for RspCheck2ndCrossingExtras {
             .join(bundle.controls.output.log_directory.trim());
         let scan_result =
             scan_crossing_rows(&rows, params, &mut out_lines, |t, l, n| {
-                model.controls.rsp_teff = t;
-                model.controls.rsp_l = l;
-                model.controls.rsp.nmodes = n;
+                model.apply_extras_controls_diff(
+                    "extras:other_rsp_build_model",
+                    |c| {
+                        c.rsp_teff = t;
+                        c.rsp_l = l;
+                        c.rsp.nmodes = n;
+                    },
+                );
                 do1_rsp_build(model, Some(&log_dir))?;
                 let lina = model
                     .aux
@@ -299,7 +307,11 @@ pub fn format_report_header(model: &StarModel) -> Vec<String> {
         let _ = write!(cols, "{col:>20}");
     }
     vec![
-        format!("{:>55}{}", "RSP_mass", fmt_d(model.controls.rsp_mass, 26, 16)),
+        format!(
+            "{:>55}{}",
+            "RSP_mass",
+            fmt_d(model.controls.rsp_mass, 26, 16)
+        ),
         format!("{:>55}{}", "RSP_X", fmt_d(model.controls.rsp_x, 26, 16)),
         format!("{:>55}{}", "RSP_Z", fmt_d(model.controls.rsp_z, 26, 16)),
         format!(
@@ -340,7 +352,11 @@ pub fn scan_crossing_rows(
     rows: &[TrackRow],
     params: CrossingScanParams,
     out_lines: &mut Vec<String>,
-    mut eval_lina: impl FnMut(f64, f64, usize) -> Result<(Vec<f64>, Vec<f64>), StarError>,
+    mut eval_lina: impl FnMut(
+        f64,
+        f64,
+        usize,
+    ) -> Result<(Vec<f64>, Vec<f64>), StarError>,
 ) -> Result<bool, StarError> {
     let mut finished_1st = false;
     let mut in_2nd = false;
@@ -375,7 +391,8 @@ pub fn scan_crossing_rows(
             fmt_list_real(row.teff),
             fmt_list_real(row.lum),
         );
-        let Ok((periods_days, growths)) = eval_lina(row.teff, row.lum, 1) else {
+        let Ok((periods_days, growths)) = eval_lina(row.teff, row.lum, 1)
+        else {
             println!(" failed in star_do1_rsp_build");
             if num_beyond_blue > 0 || just_failed {
                 break;
@@ -387,11 +404,7 @@ pub fn scan_crossing_rows(
         let p_days = periods_days[0];
         let eta = growths[0];
         println!("            P(days)         growth");
-        println!(
-            "  0  {}{}",
-            fortran_e(p_days, 16, 5),
-            fortran_e(eta, 16, 5)
-        );
+        println!("  0  {}{}", fortran_e(p_days, 16, 5), fortran_e(eta, 16, 5));
         if !have_first && eta > 0.0 {
             println!(" failed to find red edge");
             return Err(StarError::InvalidInput(String::from(
@@ -405,7 +418,14 @@ pub fn scan_crossing_rows(
         if eta <= 0.0 && in_2nd {
             num_beyond_blue += 1;
         }
-        sampled.push((row.model_number, p_days, eta, row.teff, row.lum, row.age));
+        sampled.push((
+            row.model_number,
+            p_days,
+            eta,
+            row.teff,
+            row.lum,
+            row.age,
+        ));
         let mut line = format!("{:20}", row.model_number);
         for val in [p_days, eta, row.teff, row.lum, row.age] {
             line.push_str(&fmt_d(val, 20, 10));
@@ -452,7 +472,10 @@ fn emit_offset_table(
     teff_blue: f64,
     out_lines: &mut Vec<String>,
 ) -> Result<(), StarError> {
-    emit_both(out_lines, &format!("{:>10}{:>20}{:>20}", "offset", "Teff", "L"));
+    emit_both(
+        out_lines,
+        &format!("{:>10}{:>20}{:>20}", "offset", "Teff", "L"),
+    );
     let mut offset = 0.0_f64;
     loop {
         let reached_red = teff_blue - offset <= teff_red;
@@ -464,7 +487,10 @@ fn emit_offset_table(
         let y_val = interp_one(temp, lum_arr, x_val)?;
         #[allow(clippy::cast_possible_truncation)]
         let int_off = (teff_blue - x_val) as i64;
-        emit_both(out_lines, &format!("{int_off:10}{x_val:20.10}{y_val:20.10}"));
+        emit_both(
+            out_lines,
+            &format!("{int_off:10}{x_val:20.10}{y_val:20.10}"),
+        );
         if reached_red {
             break;
         }
@@ -487,7 +513,8 @@ fn find_red_edge(
                 && growth[i - 2] < 0.0
                 && growth[i - 3] < 0.0
             {
-                teff_red = interp_one(&growth[i - 3..=i], &temp[i - 3..=i], 0.0)?;
+                teff_red =
+                    interp_one(&growth[i - 3..=i], &temp[i - 3..=i], 0.0)?;
                 emit_both(out_lines, "");
                 emit_both(
                     out_lines,
@@ -527,7 +554,8 @@ fn find_blue_edge(
                 && growth[i + 2] < 0.0
                 && growth[i + 3] < 0.0
             {
-                teff_blue = interp_one(&growth[i..i + 4], &temp[i..i + 4], 0.0)?;
+                teff_blue =
+                    interp_one(&growth[i..i + 4], &temp[i..i + 4], 0.0)?;
                 emit_both(
                     out_lines,
                     &format!("{:>20}{teff_blue:20.10}", "Teff_blue_edge"),
@@ -541,8 +569,11 @@ fn find_blue_edge(
         && growth[n_pts - 2] > 0.0
         && growth[n_pts - 3] > 0.0
     {
-        teff_blue =
-            interp_one(&growth[n_pts - 3..n_pts], &temp[n_pts - 3..n_pts], 0.0)?;
+        teff_blue = interp_one(
+            &growth[n_pts - 3..n_pts],
+            &temp[n_pts - 3..n_pts],
+            0.0,
+        )?;
         emit_both(
             out_lines,
             &format!("{:>20}{teff_blue:20.10}", "Teff_blue_edge"),
@@ -551,7 +582,11 @@ fn find_blue_edge(
     Ok(teff_blue)
 }
 
-fn interp_one(x_old: &[f64], y_old: &[f64], x_new: f64) -> Result<f64, StarError> {
+fn interp_one(
+    x_old: &[f64],
+    y_old: &[f64],
+    x_new: f64,
+) -> Result<f64, StarError> {
     interpolate_vector_pm(x_old, y_old, &[x_new])
         .map(|v| v[0])
         .map_err(|e| {

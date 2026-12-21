@@ -163,13 +163,17 @@ fn ad_face_values_carry_cell_and_neighbour_partials() {
 fn gradr_face_time_centers_l_only_with_its_control() {
     let mut m = model3();
     let plain = get_gradr_face(&m, 1);
-    m.controls.include_mlt_in_velocity_time_centering = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.include_mlt_in_velocity_time_centering = true;
+    }).unwrap();
     // Without velocity time centering, `L_theta = 1`.
     let tc_off = get_gradr_face(&m, 1);
     assert_eq!(plain.val.to_bits(), tc_off.val.to_bits());
-    m.controls.using_velocity_time_centering = true;
-    m.controls.include_l_in_velocity_time_centering = true;
-    m.controls.l_theta_for_velocity_time_centering = 0.5;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.using_velocity_time_centering = true;
+        ctl_mut.include_l_in_velocity_time_centering = true;
+        ctl_mut.l_theta_for_velocity_time_centering = 0.5;
+    }).unwrap();
     let tc = get_gradr_face(&m, 1);
     let p = crate::state::star_utils_face::get_peos_face(&m, 1);
     let kap = crate::state::star_utils_face::get_kap_face(&m, 1);
@@ -190,9 +194,13 @@ fn grada_face_adds_mlt_pturb_only_when_every_gate_is_set() {
     let plain = get_grada_face(&m, 1);
     m.aux.have_mlt_vc = true;
     m.aux.okay_to_set_mlt_vc = true;
-    m.controls.mlt_pturb_factor = 2.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mlt_pturb_factor = 2.0;
+    }).unwrap();
     assert_eq!(get_grada_face(&m, 1).val.to_bits(), plain.val.to_bits());
-    m.controls.include_mlt_pturb_in_thermodynamic_gradients = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.include_mlt_pturb_in_thermodynamic_gradients = true;
+    }).unwrap();
     let with = get_grada_face(&m, 1);
     assert_ne!(with.val.to_bits(), plain.val.to_bits());
     // The surface face never takes the correction.
@@ -202,8 +210,10 @@ fn grada_face_adds_mlt_pturb_only_when_every_gate_is_set() {
 #[test]
 fn scale_height_rsp_form_with_alt_flag_keeps_the_rsp_value_or_errors() {
     let mut m = model3();
-    m.controls.use_rsp_form_of_scale_height = true;
-    m.controls.mix_wind.alt_scale_height_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_rsp_form_of_scale_height = true;
+        ctl_mut.mix_wind.alt_scale_height_flag = true;
+    }).unwrap();
     // `real(dp)` locals hold the `-finit-real=snan` value: the alternative is
     // NaN and the RSP form is kept (#1491).
     let (alfa, beta) = get_face_weights(&m, 1).expect("interior face");
@@ -213,10 +223,14 @@ fn scale_height_rsp_form_with_alt_flag_keeps_the_rsp_value_or_errors() {
     assert_eq!(get_scale_height_face_val(&m, 1).to_bits(), expect.to_bits());
     // The `auto_diff` locals are not initialised: explicit error (#169).
     assert!(get_scale_height_face(&m, 1).is_err());
-    m.controls.mix_wind.alt_scale_height_flag = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.alt_scale_height_flag = false;
+    }).unwrap();
     assert!(get_scale_height_face(&m, 1).is_ok());
     // The surface face uses the HSE form.
-    m.controls.mix_wind.alt_scale_height_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.alt_scale_height_flag = true;
+    }).unwrap();
     assert!(get_scale_height_face(&m, 0).is_ok());
 }
 

@@ -51,9 +51,11 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
 
     // 2. Redo (target-hitting `when_to_stop_atol` on `max_age`)
     sys.donor.star_age = 100.0;
-    sys.donor.controls.max_age = 50.0;
-    sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
-    sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_age = 50.0;
+        ctl_mut.ts_stop.when_to_stop_atol = 1.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     let dt_before = sys.donor.dt;
     let (dec_redo, dt_redo, _) = sys
         .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
@@ -65,31 +67,41 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
     assert_eq!(sys.donor.dt, 0.5 * dt_before);
 
     // 3. Terminate (within tolerance)
-    sys.donor.controls.ts_stop.when_to_stop_atol = 100.0;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 100.0;
+    }).unwrap();
     let (dec_term, dt_term, _) = sys
         .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect("target terminate");
     assert_eq!(dec_term, TrialDecision::Terminate(String::from("max_age")));
     assert!(dt_term.is_none());
-    sys.donor.controls.max_age = -1.0;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_age = -1.0;
+    }).unwrap();
 
     // 4. Retry (`retry_for_v_above_clight`)
-    sys.donor.controls.v_flag = true;
-    sys.donor.controls.ts_stop.retry_for_v_above_clight = true;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = true;
+        ctl_mut.ts_stop.retry_for_v_above_clight = true;
+    }).unwrap();
     sys.donor.v[0] = 1.1 * spyres_const::CLIGHT;
     let (dec_retry, _, _) = sys
         .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect("v > c retry");
     assert_eq!(dec_retry, TrialDecision::Retry);
     sys.donor.v[0] = 0.0;
-    sys.donor.controls.v_flag = false;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = false;
+    }).unwrap();
 
     // 5. Fatal Err (`#264` `peak_burn_vconv_div_cs > 0.75 * limit`)
     let k_pk = sys.donor.nz - 2;
     sys.donor.eps_nuc.fill(0.0);
     sys.donor.eps_nuc[k_pk] = 1.0e10;
     sys.donor.conv_vel[k_pk] = 0.8 * sys.donor.csound[k_pk];
-    sys.donor.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    }).unwrap();
     let err = sys
         .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect_err("#264 fatal error must propagate");
@@ -146,7 +158,15 @@ fn test_binary_pick_sets_max_timestep_varcontrol_and_clears_ignore_flag() {
 #[test]
 fn test_binary_pick_hard_limit_returns_retry_before_any_state_change() {
     let mut sys = point_mass_test_system(0);
-    sys.controls.fj_hard = 0.01;
+    sys.override_control(
+        "binary_controls",
+        "fj_hard",
+        None,
+        &spyres_schema::provenance::ProvenanceValue::float(0.01),
+        "test:step_retry_timestep",
+        "trigger fj_hard retry",
+    )
+    .unwrap();
     sys.ignore_hard_limits_this_step = false;
     sys.max_timestep_sec = 7.0;
     let vc0 = sys.donor.controls.varcontrol_target;
@@ -222,15 +242,19 @@ fn test_850_1048_eval_star_stopping_limits_checks_star1_first_and_latches_logs()
     // Off-cadence history/profile cadence (`10`) + `retry_for_v_above_clight`
     // so star 1 fails `Retry` cleanly when checked before star 2.
     s1.model_number = 2;
-    s1.controls.output.history_interval = 10;
-    s1.controls.output.write_profiles_flag = true;
-    s1.controls.output.profile_interval = 10;
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 10;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.profile_interval = 10;
+    }).unwrap();
     s1.dt = 10.0 * SECYER;
 
     s2.model_number = 2;
-    s2.controls.output.history_interval = 10;
-    s2.controls.output.write_profiles_flag = true;
-    s2.controls.output.profile_interval = 10;
+    s2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 10;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.profile_interval = 10;
+    }).unwrap();
     s2.dt = 10.0 * SECYER;
 
     let bctrl = BinaryInlistControls {
@@ -251,12 +275,16 @@ fn test_850_1048_eval_star_stopping_limits_checks_star1_first_and_latches_logs()
     // star 2 (`donor`) AFTER `from_controls_two_stars`, proving star 1 stops
     // first (`stale_s_star == 1`) and star 2 is never checked/latched.
     if let BinaryCompanion::Star(ref mut acc) = sys.companion {
-        acc.controls.v_flag = true;
-        acc.controls.ts_stop.retry_for_v_above_clight = true;
+        acc.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = true;
+            ctl_mut.ts_stop.retry_for_v_above_clight = true;
+        }).unwrap();
         acc.v[0] = 1.1 * spyres_const::CLIGHT;
     }
-    sys.donor.controls.v_flag = true;
-    sys.donor.controls.ts_stop.retry_for_v_above_clight = true;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = true;
+        ctl_mut.ts_stop.retry_for_v_above_clight = true;
+    }).unwrap();
     sys.donor.v[0] = 1.1 * spyres_const::CLIGHT;
 
     let mut stale_s_star = 0_usize;
@@ -300,8 +328,12 @@ fn test_twins_accretor_overflow_termination_and_apply_binary_photo_controls() {
     )
     .expect("ZAMS");
     spyres_star::io::report::set_phot_info(&mut s1);
-    s1.controls.output.photo_interval = 5;
-    s1.job.save_photo_when_terminate = true;
+    s1.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.photo_interval = 5;
+    }).unwrap();
+    s1.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_photo_when_terminate = true;
+    }).unwrap();
     apply_binary_controls_to_star(&mut s1, 4);
     assert_eq!(s1.controls.output.photo_interval, -1);
     assert!(!s1.job.save_photo_when_terminate);
@@ -364,11 +396,13 @@ fn test_1449_profile_interval_does_not_leak_need_to_save_profiles_to_model_51()
     )
     .expect("1.0 Msun ZAMS");
     set_phot_info(&mut donor);
-    donor.controls.use_other_wind = false;
-    donor.controls.output.log_directory = String::from("LOGS1");
-    donor.controls.output.history_interval = 10;
-    donor.controls.output.write_profiles_flag = true;
-    donor.controls.output.profile_interval = 50;
+    donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_wind = false;
+        ctl_mut.output.log_directory = String::from("LOGS1");
+        ctl_mut.output.history_interval = 10;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.profile_interval = 50;
+    }).unwrap();
     donor.dt = 10.0 * SECYER;
     donor.dt_next = 10.0 * SECYER;
 
@@ -455,9 +489,16 @@ fn test_1449_profile_interval_does_not_leak_need_to_save_profiles_to_model_51()
     assert_eq!(flags.save_profiles_model_priority, 2);
 
     // Confirm off-cadence `Redo` limit still latches flags end-to-end (`#1048`).
-    sys.donor.controls.max_age = sys.donor.star_age + 1.0e-6;
-    sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
-    sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+    {
+        let val_rhs = sys.donor.star_age + 1.0e-6;
+        sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age = val_rhs;
+        }).unwrap();
+    }
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 1.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     let _ = sys
         .try_step_with_extras(dt51, &mut DefaultBinaryExtras)
         .expect("off-cadence redo step 53");
@@ -499,8 +540,10 @@ fn test_1733_append_to_star_history_does_not_mark_binary_values_evaluated_until_
     )
     .expect("1.0 Msun ZAMS");
     set_phot_info(&mut donor);
-    donor.controls.output.log_directory = String::from("LOGS1");
-    donor.controls.output.history_interval = 5;
+    donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.log_directory = String::from("LOGS1");
+        ctl_mut.output.history_interval = 5;
+    }).unwrap();
     donor.dt = 10.0 * SECYER;
     donor.dt_next = 10.0 * SECYER;
 

@@ -157,9 +157,10 @@ fn test_missing_history_columns_file_errors_even_with_mesa_dir_set() {
     };
     let mut model = load_zams_model(ctrl, StarJobControls::default())
         .expect("load zams from embedded default");
-    model.job.mesa_dir = String::from("../../..");
-    model.job.history_columns_file =
-        String::from("no_such_history_columns.list");
+    model.override_job_with("test:mesa_dir_548", "test setup", |__cfg| {
+        __cfg.mesa_dir = String::from("../../..");
+        __cfg.history_columns_file = String::from("no_such_history_columns.list");
+    }).unwrap();
     let err = resolve_star_history_columns(&model, Some(&tmp.root))
         .expect_err("missing history_columns_file must fail");
     assert!(
@@ -289,7 +290,9 @@ fn test_non_blank_missing_mesa_dir_fails_loudly() {
         StarJobControls::default(),
     )
     .expect("zams in memory");
-    model.job.mesa_dir = String::from("no_such_mesa_tree");
+    model.override_job_with("test:mesa_dir_548", "test setup", |__cfg| {
+        __cfg.mesa_dir = String::from("no_such_mesa_tree");
+    }).unwrap();
     let herr = resolve_star_history_columns(&model, Some(&tmp.root))
         .expect_err("missing mesa_dir default history_columns must fail");
     assert!(matches!(herr, StarError::IoError(_)), "{herr:?}");
@@ -424,8 +427,12 @@ fn test_stop_warnings_for_rel_e_err_ignores_high_threshold() {
         StarJobControls::default(),
     )
     .expect("zams");
-    model.job.mesa_dir = tmp.root.to_string_lossy().into_owned();
-    model.controls.output.warn_when_large_rel_run_e_err = 123.0;
+    model.override_job_with("test:mesa_dir_548", "test setup", |__cfg| {
+        __cfg.mesa_dir = tmp.root.to_string_lossy().into_owned();
+    }).unwrap();
+    model.override_controls_with("test:mesa_dir_548", "test setup", |__cfg| {
+        __cfg.output.warn_when_large_rel_run_e_err = 123.0;
+    }).unwrap();
     spyres_star::inlist::runner::check_if_want_to_stop_warnings(
         &mut model,
         Some(&tmp.root),

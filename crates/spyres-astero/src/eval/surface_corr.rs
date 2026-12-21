@@ -694,6 +694,39 @@ pub fn eval_kjeldsen_corr(
     .expect("eval_kjeldsen_corr: valid radial order inputs")
 }
 
+pub(crate) fn eval_cubic_corr_fit_apply(
+    fit_obs: &[f64],
+    fit_sig: &[f64],
+    fit_mod: &[f64],
+    fit_in: &[f64],
+    apply_mod: &[f64],
+    apply_in: &[f64],
+    correction_factor: f64,
+) -> (Vec<f64>, f64) {
+    let n_fit = fit_obs
+        .len()
+        .min(fit_sig.len())
+        .min(fit_mod.len())
+        .min(fit_in.len());
+    let (mut xtx, mut xty) = (0.0_f64, 0.0_f64);
+    for i in 0..n_fit {
+        let f_m = fit_mod[i];
+        let x_i = pow3(f_m) / fit_in[i] / fit_sig[i];
+        let y_i = (fit_obs[i] - f_m) / fit_sig[i];
+        xtx += x_i * x_i;
+        xty += x_i * y_i;
+    }
+    let a3 = xty / xtx;
+    let n_apply = apply_mod.len().min(apply_in.len());
+    let corr = (0..n_apply)
+        .map(|i| {
+            let f_m = apply_mod[i];
+            f_m + correction_factor * a3 * pow3(f_m) / apply_in[i]
+        })
+        .collect();
+    (corr, a3)
+}
+
 /// Evaluates the Ball & Gizon (2014) 1-term cubic surface correction
 /// (`get_cubic_all_freq_corr`, `astero/private/astero_support.f90:865-926`).
 #[must_use]
@@ -704,55 +737,40 @@ pub fn eval_cubic_corr(
     model_inertias: &[f64],
     correction_factor: f64,
 ) -> (Vec<f64>, f64) {
-    let n = obs_freqs
-        .len()
-        .min(obs_sigmas.len())
-        .min(model_freqs.len())
-        .min(model_inertias.len());
-    let (mut xtx, mut xty) = (0.0_f64, 0.0_f64);
-    for i in 0..n {
-        let f_m = model_freqs[i];
-        let x_i = pow3(f_m) / model_inertias[i] / obs_sigmas[i];
-        let y_i = (obs_freqs[i] - f_m) / obs_sigmas[i];
-        xtx += x_i * x_i;
-        xty += x_i * y_i;
-    }
-    let a3 = xty / xtx;
-    let corr = (0..n)
-        .map(|i| {
-            let f_m = model_freqs[i];
-            f_m + correction_factor * a3 * pow3(f_m) / model_inertias[i]
-        })
-        .collect();
-    (corr, a3)
+    eval_cubic_corr_fit_apply(
+        obs_freqs,
+        obs_sigmas,
+        model_freqs,
+        model_inertias,
+        model_freqs,
+        model_inertias,
+        correction_factor,
+    )
 }
 
-/// Evaluates the Ball & Gizon (2014) 2-term inverse + cubic surface correction (`astero_support.f90:929-1007`).
-/// Fits the two-term combined Ball & Gizon (2014) surface correction
-/// ($a_{-1} \nu^{-1} + a_3 \nu^3$) matching `get_combined_all_freq_corr` in
-/// `astero/private/astero_support.f90:929-986`.
-#[must_use]
-pub fn eval_combined_corr(
-    obs_freqs: &[f64],
-    obs_sigmas: &[f64],
-    model_freqs: &[f64],
-    model_inertias: &[f64],
+pub(crate) fn eval_combined_corr_fit_apply(
+    fit_obs: &[f64],
+    fit_sig: &[f64],
+    fit_mod: &[f64],
+    fit_in: &[f64],
+    apply_mod: &[f64],
+    apply_in: &[f64],
     correction_factor: f64,
 ) -> (Vec<f64>, f64, f64) {
-    let n = obs_freqs
+    let n_fit = fit_obs
         .len()
-        .min(obs_sigmas.len())
-        .min(model_freqs.len())
-        .min(model_inertias.len());
+        .min(fit_sig.len())
+        .min(fit_mod.len())
+        .min(fit_in.len());
     let (mut xtx_11, mut xtx_12, mut xtx_22) = (0.0_f64, 0.0_f64, 0.0_f64);
     let (mut xty_1, mut xty_2) = (0.0_f64, 0.0_f64);
-    for i in 0..n {
-        let f_m = model_freqs[i];
-        let ine = model_inertias[i];
-        let sig = obs_sigmas[i];
+    for i in 0..n_fit {
+        let f_m = fit_mod[i];
+        let ine = fit_in[i];
+        let sig = fit_sig[i];
         let x1 = powm1(f_m) / ine / sig;
         let x2 = pow3(f_m) / ine / sig;
-        let y = (obs_freqs[i] - f_m) / sig;
+        let y = (fit_obs[i] - f_m) / sig;
         xtx_11 += x1 * x1;
         xtx_12 += x1 * x2;
         xtx_22 += x2 * x2;
@@ -767,22 +785,48 @@ pub fn eval_combined_corr(
     let xtxi_21 = -xtx_21 / det_xtx;
     let a1 = xtxi_11 * xty_1 + xtxi_12 * xty_2;
     let a3 = xtxi_21 * xty_1 + xtxi_22 * xty_2;
-    let corr = (0..n)
+    let n_apply = apply_mod.len().min(apply_in.len());
+    let corr = (0..n_apply)
         .map(|i| {
-            let f_m = model_freqs[i];
+            let f_m = apply_mod[i];
             f_m + correction_factor * (a1 * powm1(f_m) + a3 * pow3(f_m))
-                / model_inertias[i]
+                / apply_in[i]
         })
         .collect();
     (corr, a3, a1)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn fit_two_param_surface_corr<F>(
+/// Evaluates the Ball & Gizon (2014) 2-term inverse + cubic surface correction (`astero_support.f90:929-1007`).
+/// Fits the two-term combined Ball & Gizon (2014) surface correction
+/// ($a_{-1} \nu^{-1} + a_3 \nu^3$) matching `get_combined_all_freq_corr` in
+/// `astero/private/astero_support.f90:929-986`.
+#[must_use]
+pub fn eval_combined_corr(
     obs_freqs: &[f64],
     obs_sigmas: &[f64],
     model_freqs: &[f64],
     model_inertias: &[f64],
+    correction_factor: f64,
+) -> (Vec<f64>, f64, f64) {
+    eval_combined_corr_fit_apply(
+        obs_freqs,
+        obs_sigmas,
+        model_freqs,
+        model_inertias,
+        model_freqs,
+        model_inertias,
+        correction_factor,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fit_and_apply_two_param_surface_corr<F>(
+    fit_obs: &[f64],
+    fit_sig: &[f64],
+    fit_mod: &[f64],
+    fit_in: &[f64],
+    apply_mod: &[f64],
+    apply_in: &[f64],
     l0_freqs: &[f64],
     l0_inertias: &[f64],
     nu_max: f64,
@@ -795,17 +839,16 @@ fn fit_two_param_surface_corr<F>(
 where
     F: Fn(DualOrder1<2>, DualOrder1<2>, f64, f64) -> DualOrder1<2>,
 {
-    let n = obs_freqs
+    let n = fit_obs
         .len()
-        .min(obs_sigmas.len())
-        .min(model_freqs.len())
-        .min(model_inertias.len());
+        .min(fit_sig.len())
+        .min(fit_mod.len())
+        .min(fit_in.len());
     let (mut a, mut b) = (a_init, b_init);
     let q_arr: Vec<f64> = (0..n)
         .map(|i| {
-            let e0 =
-                interpolate_l0_inertia(model_freqs[i], l0_freqs, l0_inertias);
-            model_inertias[i] / e0
+            let e0 = interpolate_l0_inertia(fit_mod[i], l0_freqs, l0_inertias);
+            fit_in[i] / e0
         })
         .collect();
 
@@ -815,11 +858,10 @@ where
         let (mut s11, mut s12, mut s22, mut r1, mut r2) =
             (0.0, 0.0, 0.0, 0.0, 0.0);
         for i in 0..n {
-            let f_ad = eval_term(a_ad, b_ad, model_freqs[i], nu_max);
-            let sig = obs_sigmas[i];
+            let f_ad = eval_term(a_ad, b_ad, fit_mod[i], nu_max);
+            let sig = fit_sig[i];
             let (x1, x2) = (-f_ad.d1[0] / sig, -f_ad.d1[1] / sig);
-            let y =
-                ((obs_freqs[i] - model_freqs[i]) * q_arr[i] - f_ad.val) / sig;
+            let y = ((fit_obs[i] - fit_mod[i]) * q_arr[i] - f_ad.val) / sig;
             s11 += x1 * x1;
             s12 += x1 * x2;
             s22 += x2 * x2;
@@ -855,8 +897,8 @@ where
         a = 0.0;
     }
     let corr = apply_two_param_surface_corr(
-        model_freqs,
-        model_inertias,
+        apply_mod,
+        apply_in,
         l0_freqs,
         l0_inertias,
         nu_max,
@@ -866,6 +908,42 @@ where
         eval_term,
     );
     (corr, a, b)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fit_two_param_surface_corr<F>(
+    obs_freqs: &[f64],
+    obs_sigmas: &[f64],
+    model_freqs: &[f64],
+    model_inertias: &[f64],
+    l0_freqs: &[f64],
+    l0_inertias: &[f64],
+    nu_max: f64,
+    correction_factor: f64,
+    a_init: f64,
+    b_init: f64,
+    zero_a_when_b_neg: bool,
+    eval_term: F,
+) -> (Vec<f64>, f64, f64)
+where
+    F: Fn(DualOrder1<2>, DualOrder1<2>, f64, f64) -> DualOrder1<2>,
+{
+    fit_and_apply_two_param_surface_corr(
+        obs_freqs,
+        obs_sigmas,
+        model_freqs,
+        model_inertias,
+        model_freqs,
+        model_inertias,
+        l0_freqs,
+        l0_inertias,
+        nu_max,
+        correction_factor,
+        a_init,
+        b_init,
+        zero_a_when_b_neg,
+        eval_term,
+    )
 }
 
 /// Dual-number power-law surface correction term
@@ -953,6 +1031,99 @@ where
     corr
 }
 
+/// Fits and applies the Ball & Gizon (2017) free power-law surface correction.
+///
+/// # Errors
+///
+/// Returns `StarError::InvalidInput` when `apply_mod` or `apply_in` exceeds
+/// the fitted slice length, which reads uninitialized `Q(1:3,:)` in
+/// `astero/private/astero_support.f90:1038,1049-1061,1106-1111` (`#1414`, `#169`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_power_law_corr_fit_apply(
+    fit_obs: &[f64],
+    fit_sig: &[f64],
+    fit_mod: &[f64],
+    fit_in: &[f64],
+    apply_mod: &[f64],
+    apply_in: &[f64],
+    l0_freqs: &[f64],
+    l0_inertias: &[f64],
+    nu_max: f64,
+    correction_factor: f64,
+) -> Result<(Vec<f64>, f64, f64), StarError> {
+    if apply_mod.len() > fit_mod.len() || apply_in.len() > fit_in.len() {
+        return Err(StarError::InvalidInput(String::from(
+            "radial-only power_law surface correction leaves Q(1:3,:) \
+             uninitialized for non-radial modes in \
+             astero/private/astero_support.f90:1038,1049-1061,1106-1111 \
+             (#1414, #169)",
+        )));
+    }
+    Ok(fit_and_apply_two_param_surface_corr(
+        fit_obs,
+        fit_sig,
+        fit_mod,
+        fit_in,
+        apply_mod,
+        apply_in,
+        l0_freqs,
+        l0_inertias,
+        nu_max,
+        correction_factor,
+        -5.25,
+        5.37,
+        false,
+        power_law_dual,
+    ))
+}
+
+/// Fits and applies the Sonoi et al. (2015) modified Lorentzian surface
+/// correction.
+///
+/// # Errors
+///
+/// Returns `StarError::InvalidInput` when `apply_mod` or `apply_in` exceeds
+/// the fitted slice length, which reads uninitialized `Q(1:3,:)` in
+/// `astero/private/astero_support.f90:1168,1178-1190,1237-1242` (`#1414`, `#169`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_sonoi_corr_fit_apply(
+    fit_obs: &[f64],
+    fit_sig: &[f64],
+    fit_mod: &[f64],
+    fit_in: &[f64],
+    apply_mod: &[f64],
+    apply_in: &[f64],
+    l0_freqs: &[f64],
+    l0_inertias: &[f64],
+    nu_max: f64,
+    correction_factor: f64,
+) -> Result<(Vec<f64>, f64, f64), StarError> {
+    if apply_mod.len() > fit_mod.len() || apply_in.len() > fit_in.len() {
+        return Err(StarError::InvalidInput(String::from(
+            "radial-only sonoi surface correction leaves Q(1:3,:) \
+             uninitialized for non-radial modes in \
+             astero/private/astero_support.f90:1168,1178-1190,1237-1242 \
+             (#1414, #169)",
+        )));
+    }
+    Ok(fit_and_apply_two_param_surface_corr(
+        fit_obs,
+        fit_sig,
+        fit_mod,
+        fit_in,
+        apply_mod,
+        apply_in,
+        l0_freqs,
+        l0_inertias,
+        nu_max,
+        correction_factor,
+        -3.59e-3,
+        11.26,
+        true,
+        sonoi_dual,
+    ))
+}
+
 /// Evaluates the Ball & Gizon (2017) free power-law surface correction (`astero_support.f90:1010-1138`).
 #[allow(clippy::too_many_arguments)]
 #[must_use]
@@ -983,10 +1154,16 @@ pub fn eval_power_law_corr(
 }
 
 /// Evaluates the radial-only ($l=0$) Ball & Gizon (2017) power-law surface
-/// correction (`get_power_law_freq_corr`, `astero_support.f90:1010-1137`;
-/// `#169`, `#1414` on upstream uninitialized `Q(1:3,:)`).
+/// correction (`get_power_law_freq_corr`,
+/// `astero/private/astero_support.f90:1010-1137`).
+///
+/// # Errors
+///
+/// Returns `StarError::InvalidInput` if `model_freqs` or `model_inertias`
+/// contains non-radial modes (longer than or bit-unequal to `l0_freqs` /
+/// `l0_inertias`), which reads uninitialized `Q(1:3,:)` in
+/// `astero/private/astero_support.f90:1038,1049-1061,1106-1111` (`#1414`, `#169`).
 #[allow(clippy::too_many_arguments)]
-#[must_use]
 pub fn eval_power_law_corr_radial_only(
     l0_obs_freqs: &[f64],
     l0_obs_sigmas: &[f64],
@@ -996,7 +1173,25 @@ pub fn eval_power_law_corr_radial_only(
     model_inertias: &[f64],
     nu_max: f64,
     correction_factor: f64,
-) -> (Vec<f64>, f64, f64) {
+) -> Result<(Vec<f64>, f64, f64), StarError> {
+    let freqs_match = model_freqs.len() <= l0_freqs.len()
+        && model_freqs
+            .iter()
+            .zip(l0_freqs)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+    let inertias_match = model_inertias.len() <= l0_inertias.len()
+        && model_inertias
+            .iter()
+            .zip(l0_inertias)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+    if !freqs_match || !inertias_match {
+        return Err(StarError::InvalidInput(String::from(
+            "radial-only power_law surface correction leaves Q(1:3,:) \
+             uninitialized for non-radial modes in \
+             astero/private/astero_support.f90:1038,1049-1061,1106-1111 \
+             (#1414, #169)",
+        )));
+    }
     let (_, a, b) = eval_power_law_corr(
         l0_obs_freqs,
         l0_obs_sigmas,
@@ -1018,7 +1213,7 @@ pub fn eval_power_law_corr_radial_only(
         b,
         power_law_dual,
     );
-    (corr, a, b)
+    Ok((corr, a, b))
 }
 
 /// Evaluates the Sonoi et al. (2015) modified Lorentzian surface correction (`astero_support.f90:1140-1269`).
@@ -1052,10 +1247,15 @@ pub fn eval_sonoi_corr(
 
 /// Evaluates the radial-only ($l=0$) Sonoi et al. (2015) modified Lorentzian
 /// surface correction (`get_sonoi_freq_corr`,
-/// `astero/private/astero_support.f90:1140-1268, 1310-1319`; `#169`, `#1414` on
-/// upstream uninitialized `Q(1:3,:)`).
+/// `astero/private/astero_support.f90:1140-1268, 1310-1319`).
+///
+/// # Errors
+///
+/// Returns `StarError::InvalidInput` if `model_freqs` or `model_inertias`
+/// contains non-radial modes (longer than or bit-unequal to `l0_freqs` /
+/// `l0_inertias`), which reads uninitialized `Q(1:3,:)` in
+/// `astero/private/astero_support.f90:1168,1178-1190,1237-1242` (`#1414`, `#169`).
 #[allow(clippy::too_many_arguments)]
-#[must_use]
 pub fn eval_sonoi_corr_radial_only(
     l0_obs_freqs: &[f64],
     l0_obs_sigmas: &[f64],
@@ -1065,7 +1265,25 @@ pub fn eval_sonoi_corr_radial_only(
     model_inertias: &[f64],
     nu_max: f64,
     correction_factor: f64,
-) -> (Vec<f64>, f64, f64) {
+) -> Result<(Vec<f64>, f64, f64), StarError> {
+    let freqs_match = model_freqs.len() <= l0_freqs.len()
+        && model_freqs
+            .iter()
+            .zip(l0_freqs)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+    let inertias_match = model_inertias.len() <= l0_inertias.len()
+        && model_inertias
+            .iter()
+            .zip(l0_inertias)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+    if !freqs_match || !inertias_match {
+        return Err(StarError::InvalidInput(String::from(
+            "radial-only sonoi surface correction leaves Q(1:3,:) \
+             uninitialized for non-radial modes in \
+             astero/private/astero_support.f90:1168,1178-1190,1237-1242 \
+             (#1414, #169)",
+        )));
+    }
     let (_, a, b) = eval_sonoi_corr(
         l0_obs_freqs,
         l0_obs_sigmas,
@@ -1087,5 +1305,5 @@ pub fn eval_sonoi_corr_radial_only(
         b,
         sonoi_dual,
     );
-    (corr, a, b)
+    Ok((corr, a, b))
 }

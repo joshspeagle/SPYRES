@@ -21,6 +21,7 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, L_SUN, M_SUN, R_SUN, STANDARD_CGRAV};
 use spyres_eos::{EosConfig, NUM_EOS_BASIC_RESULTS};
 use spyres_kap::KapConfig;
+use spyres_schema::provenance::FrozenControls;
 
 use crate::controls::{StarControls, StarError, StarJobControls, VarLayout};
 use crate::state::hydro_state::HydroAuxState;
@@ -73,13 +74,13 @@ pub struct StarModel {
     /// Dynamic solver variable and equation layout (`VarLayout`).
     pub layout: VarLayout,
     /// Job-level controls (`&star_job`).
-    pub job: StarJobControls,
+    pub job: FrozenControls<StarJobControls>,
     /// Evolutionary and physics controls (`&controls`).
-    pub controls: StarControls,
+    pub controls: FrozenControls<StarControls>,
     /// EOS configuration (`EosConfig`).
-    pub eos_config: EosConfig,
+    pub eos_config: FrozenControls<EosConfig>,
     /// Opacity configuration (`KapConfig`).
-    pub kap_config: KapConfig,
+    pub kap_config: FrozenControls<KapConfig>,
 
     // --- Scalar Evolutionary State ---
     /// Current evolutionary step counter (`model_number`). During a step it
@@ -608,10 +609,13 @@ impl StarModel {
             iso_names,
             net_iso,
             layout: layout.clone(),
-            job,
-            controls,
-            eos_config: EosConfig::default(),
-            kap_config,
+            job: FrozenControls::freeze_default(job, "stage_1"),
+            controls: FrozenControls::freeze_default(controls, "stage_1"),
+            eos_config: FrozenControls::freeze_default(
+                EosConfig::default(),
+                "stage_1",
+            ),
+            kap_config: FrozenControls::freeze_default(kap_config, "stage_1"),
             model_number: 0,
             model_number_old: 0,
             generations: 0,
@@ -1140,7 +1144,11 @@ impl StarModel {
                     mid_nvar,
                     i_u_shifted,
                 );
-                self.controls.u_flag = false;
+                self.with_internal_controls_diff(
+                    "set_flags:u_flag:l149",
+                    "star/private/set_flags.f90:146-150",
+                    |c| c.u_flag = false,
+                );
                 // Equivalent to `del(s% xh_old)` (`set_flags.f90:149`); `u` and
                 // `u_start` stay untouched as in `set_flags.f90:146-150`.
                 if update_old {
@@ -1176,7 +1184,11 @@ impl StarModel {
             }
         }
 
-        self.controls.v_flag = v_flag;
+        self.with_internal_controls_diff(
+            "set_flags:v_flag",
+            "star/private/set_flags.f90",
+            |c| c.v_flag = v_flag,
+        );
         self.layout = new_layout;
         if self.layout.nvar_hydro != old_nvar || (v_flag && old_u_flag) {
             self.set_prev_mesh_species_or_nvar_hydro_changed(true);
@@ -1293,7 +1305,11 @@ impl StarModel {
                 if update_old {
                     self.v_old.fill(0.0);
                 }
-                self.controls.v_flag = false;
+                self.with_internal_controls_diff(
+                    "set_flags:v_flag:l184",
+                    "star/private/set_flags.f90:184-186",
+                    |c| c.v_flag = false,
+                );
             }
             self.xh = xh;
             self.xh_start = xh_start;
@@ -1310,7 +1326,11 @@ impl StarModel {
                 self.u_old.fill(0.0);
             }
         }
-        self.controls.u_flag = u_flag;
+        self.with_internal_controls_diff(
+            "set_flags:u_flag",
+            "star/private/set_flags.f90",
+            |c| c.u_flag = u_flag,
+        );
         self.layout = VarLayout::with_flags(
             self.species,
             self.controls.v_flag,

@@ -39,6 +39,12 @@ reference_sha256 = "202be62cf21e1ef906608b04eff9dbc47fab36775e7de13b89ed96c6fe96
 rows = 1006
 rows_differing_under_coverage = []
 
+[[source]]
+reference = "mesa_module_hex:adipls/exact_tested_values.tsv"
+reference_sha256 = "bundle-member"
+rows = 0
+rows_differing_under_coverage = []
+
 [[routine]]
 id = "adipls/adipack.c/adiajobs/sr/rseta4.c.d.f::rseta4"
 case_taken_count = 0
@@ -88,6 +94,14 @@ sources = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gens
 unmeasured_sources = []
 
 [[routine]]
+id = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist"
+case_taken_count = 89
+unreached_count = 89
+unreached = [69, 73, 74, 77, 82, 91, 95, 96, 115, 122, 125, 133, 135, 137, 140, 145, 147, 149, 152, 153, 158, 161, 166, 169, 171, 173, 176, 177, 183, 186, 188, 190, 193, 195, 196, 202, 215, 216, 217, 218, 219, 220, 221, 222, 226, 227, 228, 229, 230, 231, 232, 233, 237, 241, 247, 253, 259, 265, 271, 275, 276, 279, 281, 282, 284, 291, 297, 305, 311, 312, 313, 314, 315, 316, 322, 326, 330, 335, 336, 337, 347, 355, 357, 358, 359, 360, 361, 366, 367]
+sources = []
+unmeasured_sources = ["benchmarks/fortran_mesa/adipls_setup_stdout/srdist_parameter_call.txt", "benchmarks/fortran_mesa/srdist_redist/param_istdpr29/ttt.redistrb.out", "benchmarks/fortran_mesa/srdist_redist/summary.tsv", "benchmarks/fortran_mesa/srdist_redist/variants/a/summary.tsv"]
+
+[[routine]]
 id = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::stcvzb"
 case_taken_count = 0
 unreached_count = 0
@@ -122,10 +136,10 @@ unmeasured_sources = []
 [[routine]]
 id = "adipls/adipack.c/adipls/adipls.c.d.f::adipls"
 case_taken_count = 446
-unreached_count = 446
-unreached = [137, 138, 139, 140, 142, 474, 475, 483, 485, 489, 493, 495, 515, 521, 523, 525, 528, 530, 532, 548, 549, 551, 553, 555, 561, 564, 570, 579, 584, 585, 586, 594, 595, 596, 597, 638, 639, 640, 641, 642, 643, 644, 645, 660, 675, 676, 677, 678, 685, 686, 691, 692, 693, 700, 708, 716, 725, 729, 744, 745, 759, 760, 781, 786, 792, 795, 798, 805, 811, 816, 819, 822, 836, 838, 847, 852, 861, 864, 872, 876, 880, 885, 888, 891, 900, 921, 922, 926, 927, 940, 952, 953, 954, 955, 956, 957, 958, 959, 960, 968, 969, 972, 973, 976, 985, 986, 987, 990, 1029, 1031, 1032, 1034, 1038, 1040, 1044, 1050, 1051, 1053, 1054, 1055, 1056, 1058, 1060, 1062, 1063, 1065, 1067, 1072, 1075, 1077, 1078, 1079, 1083, 1084, 1085, 1086, 1087, 1088, 1089, 1090, 1094, 1099, 1107, 1109, 1110, 1111, 1112, 1113, 1114, 1118, 1120, 1121, 1123, 1124, 1125, 1126, 1127, 1128, 1129, 1130, 1131, 1132, 1136, 1144, 1146, 1147, 1148, 1152, 1154, 1155, 1156, 1157, 1158, 1159, 1161, 1163, 1165, 1166, 1167, 1169, 1173, 1175, 1176, 1177, 1178, 1179, 1180, 1181, 1182, 1183, 1184, 1185, 1186, 1187, 1189, 1190, 1194, 1206, 1215, 1216, 1217, 1218, 1222, 1227, 1228, 1230, 1231, 1247, 1251, 1252, 1255, 1256, 1257, 1258, 1259, 1261, 1266, 1268, 1273, 1278, 1279, 1284, 1291, 1297, 1307, 1315, 1323, 1332, 1337, 1338, 1342, 1343, 1347, 1354, 1361, 1362, 1363, 1365, 1367, 1368, 1369, 1370, 1374, 1376, 1378, 1379, 1380, 1381, 1382, 1383, 1384, 1388, 1394, 1396, 1397, 1401, 1403, 1404, 1405, 1406, 1408, 1410, 1411, 1412, 1416, 1418, 1419, 1420, 1421, 1422, 1423, 1424, 1425, 1426, 1427, 1431, 1442, 1444, 1445, 1446, 1447, 1448, 1449, 1450, 1452, 1453, 1454, 1455, 1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463, 1464, 1466, 1468, 1469, 1470, 1471, 1472, 1473, 1474, 1475, 1476, 1477, 1478, 1479, 1480, 1481, 1482, 1483, 1484, 1486, 1492, 1496, 1501, 1508, 1509, 1510, 1511, 1515, 1517, 1518, 1519, 1520, 1522, 1526, 1527, 1528, 1531, 1532, 1533, 1538, 1544, 1546, 1577, 1581, 1583, 1584, 1585, 1590, 1594, 1598, 1602, 1613, 1615, 1616, 1617, 1622, 1639, 1640, 1641, 1642, 1643, 1649, 1650, 1653, 1654, 1659, 1660, 1664, 1669, 1676, 1677, 1678, 1679, 1684, 1696, 1700, 1701, 1702, 1703, 1714, 1716, 1729, 1733, 1734, 1741, 1745, 1754, 1755, 1758, 1765, 1766, 1767, 1770, 1777, 1786, 1801, 1810, 1811, 1812, 1816, 1820, 1823, 1831, 1848, 1849, 1853, 1854, 1855, 1856, 1864, 1868, 1869, 1870, 1871, 1873, 1874, 1875, 1876, 1877, 1880, 1881, 1889, 1891, 1893, 1897, 1899, 1901, 1904, 1909, 1916, 1922, 1945, 1947, 1959, 1966, 1989, 2013, 2018, 2022, 2023, 2025, 2026, 2027, 2031, 2032, 2034, 2037, 2039, 2040, 2042]
-sources = []
-unmeasured_sources = ["benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__example_astero__c000029.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__fast_scan_grid__c000211.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000002.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000004.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_A.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_B.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_D.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_E.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_T.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_I.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_S.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_T.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_V.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_X.tsv"]
+unreached_count = 16
+unreached = [1216, 1217, 1218, 1222, 1227, 1228, 1230, 1231, 1251, 1252, 1268, 1273, 1544, 1546, 1616, 1617]
+sources = ["mesa_module_hex:adipls/exact_tested_values.tsv"]
+unmeasured_sources = ["benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__example_astero__c000029.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__fast_scan_grid__c000211.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000002.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000004.taps.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_A.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_B.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_D.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_E.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_T.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_I.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_S.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_T.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_V.tsv", "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_X.tsv", "benchmarks/fortran_mesa/adipls_program/agsm.mesa", "benchmarks/fortran_mesa/adipls_program/fort.9", "benchmarks/fortran_mesa/adipls_program/stdout.txt", "benchmarks/fortran_mesa/adipls_program/ttt.adipls.prt", "benchmarks/fortran_mesa/adipls_program/ttt.adipls.ssm", "benchmarks/fortran_mesa/adipls_setup_stdout/parameter_call.txt"]
 
 [[routine]]
 id = "adipls/adipack.c/adipls/adipls.c.d.f::testri"
@@ -206,6 +220,14 @@ unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/adipls_kiner_oracles/mesa_26_4_1_adipls_kiner.hex"]
 unmeasured_sources = []
+
+[[routine]]
+id = "adipls/adipack.c/adipls/main.c.d.f::runadi"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = []
+unmeasured_sources = ["benchmarks/fortran_mesa/adipls_program/agsm.mesa", "benchmarks/fortran_mesa/adipls_program/fort.9", "benchmarks/fortran_mesa/adipls_program/stdout.txt", "benchmarks/fortran_mesa/adipls_program/ttt.adipls.prt", "benchmarks/fortran_mesa/adipls_program/ttt.adipls.ssm"]
 
 [[routine]]
 id = "adipls/adipack.c/adipls/mchcff.d.f::mchcf1"

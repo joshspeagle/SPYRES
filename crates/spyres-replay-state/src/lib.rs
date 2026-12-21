@@ -608,11 +608,13 @@ fn set_string_control(
         let Value::Logical(b) = v else {
             return Some(Err(format!("{name}: expected a logical")));
         };
-        m.controls.energy_eqn_option = if *b {
+        let mut c = (*m.controls).clone();
+        c.energy_eqn_option = if *b {
             spyres_star::EnergyEqnOption::EpsGrav
         } else {
             spyres_star::EnergyEqnOption::Dedt
         };
+        m.replace_controls_pre_freeze(c);
         return Some(Ok(()));
     }
     let Value::Str(tok) = v else { return None };
@@ -620,8 +622,8 @@ fn set_string_control(
         Ok(t) => t,
         Err(e) => return Some(Err(e)),
     };
-    let c = &mut m.controls;
-    Some(match name {
+    let mut c = (*m.controls).clone();
+    let res = match name {
         "MLT_option" => spyres_turb::MltOption::from_str(&text)
             .map(|x| c.mlt_option = x)
             .map_err(|e| e.to_string()),
@@ -636,7 +638,11 @@ fn set_string_control(
                 .map_err(|e| e.to_string())
         }
         _ => return None,
-    })
+    };
+    if res.is_ok() {
+        m.replace_controls_pre_freeze(c);
+    }
+    Some(res)
 }
 
 /// Text of an `fm_put_h` token.
@@ -752,7 +758,7 @@ fn replay_call(
     );
     poison_all(&mut m);
     if let Some(cfg) = eos {
-        m.eos_config = *cfg;
+        m.replace_eos_config_pre_freeze(*cfg);
     }
     let mut hydrate_failed = false;
     // Entry fields given a value (a dropped field counts: it stays

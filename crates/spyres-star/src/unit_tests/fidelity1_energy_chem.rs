@@ -26,10 +26,14 @@ fn test_eps_grav_time_centering_pc_blending_and_latent_heat_match_fortran() {
     let k = model.nz / 2;
 
     // 1. Standard uncentered eps_grav vs default time-centered eps_grav
-    model.controls.use_time_centered_eps_grav = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_time_centered_eps_grav = false;
+    }).unwrap();
     let std_uncentered =
         eval_eps_grav_std_cell(&model, k).expect("eval_eps_grav_std_cell");
-    model.controls.use_time_centered_eps_grav = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_time_centered_eps_grav = true;
+    }).unwrap();
     model.aux.cp_start[k] = model.cp[k] * 1.10;
     model.aux.grada_start[k] = model.grada[k] * 0.95;
     model.aux.chi_t_start[k] = model.chi_t[k] * 1.05;
@@ -103,8 +107,10 @@ fn test_eps_grav_time_centering_pc_blending_and_latent_heat_match_fortran() {
     // once at the end (`star/private/eps_grav.f90:67,85-100`).
     model.gam_start[k] = 135.0; // midpoint of [120, 150] -> alfa = 0.5
     model.aux.eos_frac_pc[k] = 0.8; // using_PC = true
-    model.controls.eps_grav_factor = 0.75;
-    model.controls.include_composition_in_eps_grav = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.eps_grav_factor = 0.75;
+        ctl_mut.include_composition_in_eps_grav = true;
+    }).unwrap();
     let base = k * model.species;
     model.aux.dln_e_dxa_for_partials[base] = 0.5;
     model.aux.dln_peos_dxa_for_partials[base] = -0.3;
@@ -127,9 +133,11 @@ fn test_eps_grav_time_centering_pc_blending_and_latent_heat_match_fortran() {
 fn test_hydro_energy_luminosity_time_centering_and_heating_channels() {
     let mut model = build_solar_test_model(true);
     let k = 5;
-    model.controls.using_velocity_time_centering = true;
-    model.controls.include_l_in_velocity_time_centering = true;
-    model.controls.l_theta_for_velocity_time_centering = 0.6;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.using_velocity_time_centering = true;
+        ctl_mut.include_l_in_velocity_time_centering = true;
+        ctl_mut.l_theta_for_velocity_time_centering = 0.6;
+    }).unwrap();
     model.lum[k] = 1.2 * model.lum_start[k];
     model.lum[k + 1] = 0.9 * model.lum_start[k + 1];
 
@@ -144,25 +152,35 @@ fn test_hydro_energy_luminosity_time_centering_and_heating_channels() {
     model.aux.d_extra_heat_dlnd[k] = 2.0e2;
     model.aux.d_extra_heat_dlnt[k] = -3.0e2;
     model.aux.eps_wd_sedimentation[k] = 4.0e2;
-    model.controls.do_conv_premix = true;
-    model.controls.do_premix_heating = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_conv_premix = true;
+        ctl_mut.do_premix_heating = true;
+    }).unwrap();
     model.aux.eps_pre_mix[k] = 2.5e2;
-    model.controls.do_phase_separation = true;
-    model.controls.do_phase_separation_heating = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_phase_separation = true;
+        ctl_mut.do_phase_separation_heating = true;
+    }).unwrap();
     model.aux.eps_phase_separation[k] = 3.5e2;
     model.aux.irradiation_heat[k] = 1.0e2;
-    model.controls.rsp2_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2_flag = true;
+    }).unwrap();
     model.aux.eq_ad[k] = StarAdOrder1::from_dlnd_dlnt_00(5.0e2, 50.0, 25.0);
     // Upstream reads `pow2(w)` and `pow2(w_start)`
     // (`star/private/auto_diff_support.f90:396-400,434-439`).
     model.aux.rsp.w[k] = 2.0e11_f64.sqrt();
     model.aux.rsp.w_start[k] = 1.0e11_f64.sqrt();
-    model.controls.rti_flag = true;
-    model.controls.dedt_rti_diffusion_factor = 1.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rti_flag = true;
+        ctl_mut.dedt_rti_diffusion_factor = 1.5;
+    }).unwrap();
     model.aux.sig_rti[k] = 1.0e20;
     model.aux.sig_rti[k + 1] = 1.2e20;
-    model.controls.use_drag_energy = true;
-    model.controls.drag_coefficient = 0.2;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_drag_energy = true;
+        ctl_mut.drag_coefficient = 0.2;
+    }).unwrap();
 
     let (sources, _others, doing_op_split) =
         setup_sources_and_others(&model, k).expect("sources");
@@ -176,9 +194,11 @@ fn test_hydro_energy_luminosity_time_centering_and_heating_channels() {
     assert!((d_eturb.val - expected_eturb).abs() < 1.0e-10);
 
     // Check TDC turbulent energy time derivative
-    model.controls.rsp2_flag = false;
-    model.controls.mlt_option = MltOption::Tdc;
-    model.controls.tdc_include_eturb_in_energy_equation = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2_flag = false;
+        ctl_mut.mlt_option = MltOption::Tdc;
+        ctl_mut.tdc_include_eturb_in_energy_equation = true;
+    }).unwrap();
     model.mlt_vc_ad[k] = StarAdOrder1::from_dlnd_dlnt_00(1.0e5, 1.0e4, 2.0e4);
     model.mlt_vc_ad[k + 1] =
         StarAdOrder1::from_dlnd_dlnt_00(0.8e5, 0.5e4, 1.0e4);
@@ -198,13 +218,15 @@ fn test_hydro_energy_luminosity_time_centering_and_heating_channels() {
 fn test_hydro_energy_pressure_time_centering_pvsc_pturb_and_chem_partials() {
     let mut model = build_solar_test_model(true);
     let k = 4;
-    model.controls.energy_eqn_option = EnergyEqnOption::Dedt;
-    model.controls.using_velocity_time_centering = true;
-    model.controls.include_p_in_velocity_time_centering = true;
-    model.controls.p_theta_for_velocity_time_centering = 0.55;
-    model.controls.use_pvsc_art_visc = true;
-    model.controls.pvsc_cq = 2.0;
-    model.controls.mlt_pturb_factor = 0.6;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.energy_eqn_option = EnergyEqnOption::Dedt;
+        ctl_mut.using_velocity_time_centering = true;
+        ctl_mut.include_p_in_velocity_time_centering = true;
+        ctl_mut.p_theta_for_velocity_time_centering = 0.55;
+        ctl_mut.use_pvsc_art_visc = true;
+        ctl_mut.pvsc_cq = 2.0;
+        ctl_mut.mlt_pturb_factor = 0.6;
+    }).unwrap();
     model.aux.mlt_vc_old[k] = 2.0e5;
 
     // Subsonic compression stays below `pvsc_zshock = 0.1`, while supersonic shock triggers Pvsc > 0
@@ -297,10 +319,12 @@ fn test_hydro_chem_eqns_op_split_do_burn_do_mix_and_mix_factor() {
     let x_scale = compute_x_scale(&model, true);
 
     // 1. Coupled burn active (`op_split_burn = false`)
-    model.controls.op_split_burn = false;
-    model.controls.do_burn = true;
-    model.controls.do_mix = true;
-    model.controls.mix_factor = 2.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.op_split_burn = false;
+        ctl_mut.do_burn = true;
+        ctl_mut.do_mix = true;
+        ctl_mut.mix_factor = 2.0;
+    }).unwrap();
     model.sig[k] = 1.0e22;
     model.dxdt_nuc[k * model.species] = -1.0e-14;
     model.d_dxdt_nuc_dlnt[k * model.species] = -5.0e-14;
@@ -315,8 +339,10 @@ fn test_hydro_chem_eqns_op_split_do_burn_do_mix_and_mix_factor() {
     // 2. Operator-split burn active (`op_split_burn = true`, `t_start >= op_split_burn_min_t`):
     // residual skips `dxdt_nuc` (`hydro_chem_eqns.f90:114`), whereas the
     // Jacobian block keeps `do_burn` terms (`hydro_chem_eqns.f90:157,170`).
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = 1.0e5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.op_split_burn = true;
+        ctl_mut.op_split_burn_min_t = 1.0e5;
+    }).unwrap();
     let mut sys_opsplit = HenyeySystem::new(model.nz, nvar, x_scale);
     do1_chem_eqns(&model, k, &mut sys_opsplit);
     let d_lnt_opsplit =
@@ -338,11 +364,13 @@ fn test_eval_eps_grav_composition_finite_difference_partials_and_d_eps_grav_dx()
 
     let mut model = build_solar_test_model(false);
     // Use pure HELM so smooth analytic EOS partials support tight FD checks.
-    model.eos_config.use_free_eos = false;
-    model.eos_config.use_opal_scvh = false;
-    model.eos_config.use_skye = false;
-    model.eos_config.use_pc = false;
-    model.eos_config.use_cms = false;
+    model.override_eos_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_free_eos = false;
+        ctl_mut.use_opal_scvh = false;
+        ctl_mut.use_skye = false;
+        ctl_mut.use_pc = false;
+        ctl_mut.use_cms = false;
+    }).unwrap();
     crate::micro::micro::set_basic_vars(&mut model).expect("set_basic_vars");
     crate::micro::micro::do_eos(&mut model).expect("do_eos");
     model.save_start_values().expect("save_start_values");
@@ -420,12 +448,16 @@ fn test_eval_eps_grav_composition_finite_difference_partials_and_d_eps_grav_dx()
         (false, -de_uncentered / model.dt),
         (true, -de_centered / model.dt),
     ] {
-        model.controls.use_time_centered_eps_grav = time_centered;
-        model.controls.include_composition_in_eps_grav = false;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.use_time_centered_eps_grav = time_centered;
+            ctl_mut.include_composition_in_eps_grav = false;
+        }).unwrap();
         let eg_no_comp = eval_eps_grav_std_cell(&model, k)
             .expect("eval_eps_grav_std_cell without comp");
 
-        model.controls.include_composition_in_eps_grav = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.include_composition_in_eps_grav = true;
+        }).unwrap();
         let eg_with_comp = eval_eps_grav_std_cell(&model, k)
             .expect("eval_eps_grav_std_cell with comp");
         let comp_ad = eg_with_comp - eg_no_comp;
@@ -448,9 +480,13 @@ fn test_eval_eps_grav_composition_finite_difference_partials_and_d_eps_grav_dx()
         let eval_comp_val = |m: &mut StarModel| -> f64 {
             crate::micro::micro::set_basic_vars(m).expect("basic");
             crate::micro::micro::do_eos(m).expect("eos");
-            m.controls.include_composition_in_eps_grav = false;
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.include_composition_in_eps_grav = false;
+            }).unwrap();
             let a = eval_eps_grav_std_cell(m, k).expect("no comp").val;
-            m.controls.include_composition_in_eps_grav = true;
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.include_composition_in_eps_grav = true;
+            }).unwrap();
             let b = eval_eps_grav_std_cell(m, k).expect("with comp").val;
             b - a
         };
@@ -490,9 +526,13 @@ fn test_eval_eps_grav_composition_finite_difference_partials_and_d_eps_grav_dx()
     crate::micro::micro::set_basic_vars(&mut model)
         .expect("set_basic_vars rev");
     crate::micro::micro::do_eos(&mut model).expect("do_eos rev");
-    model.controls.include_composition_in_eps_grav = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.include_composition_in_eps_grav = false;
+    }).unwrap();
     let eg_rev_no = eval_eps_grav_std_cell(&model, k).expect("rev no comp");
-    model.controls.include_composition_in_eps_grav = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.include_composition_in_eps_grav = true;
+    }).unwrap();
     let eg_rev_yes = eval_eps_grav_std_cell(&model, k).expect("rev with comp");
     assert!(eg_rev_yes.val - eg_rev_no.val < 0.0);
 
@@ -537,7 +577,9 @@ fn test_eval_eps_grav_composition_finite_difference_partials_and_d_eps_grav_dx()
 fn test_hydrostatic_eps_grav_residual_includes_skip_p_work() {
     let mut model = build_solar_test_model(false);
     let k = 4;
-    model.controls.energy_eqn_option = EnergyEqnOption::EpsGrav;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.energy_eqn_option = EnergyEqnOption::EpsGrav;
+    }).unwrap();
     for j in 0..model.nz {
         model.ln_r_start[j] = model.ln_r[j] - 1.0e-4;
         model.aux.r_start[j] = spyres_math::exp(model.ln_r_start[j]);
@@ -556,7 +598,9 @@ fn test_hydrostatic_eps_grav_residual_includes_skip_p_work() {
     assert_eq!(w0.val, 0.0);
     let base = residual(&model);
 
-    model.controls.mlt_pturb_factor = 0.6;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mlt_pturb_factor = 0.6;
+    }).unwrap();
     model.aux.mlt_vc_old[k] = 2.0e5;
     let with_pturb = residual(&model);
     let (dwork_dm, _) =

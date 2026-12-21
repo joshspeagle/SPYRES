@@ -33,19 +33,26 @@ fn remesh_for_rsp2_initial_setvars_preserves_upstream_skipped_fields() {
     model.aux.rsp.w[k] = 1.0e4;
     // Stop right after `setvars` + `eval_surf_bc` (before mesh cloning) so
     // pre-remesh fields on `model` can be inspected directly.
-    model.controls.rsp2.t_anchor = spyres_math::exp(model.ln_t[0]) * 0.5;
+    {
+        let val_rhs = spyres_math::exp(model.ln_t[0]) * 0.5;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.t_anchor = val_rhs;
+        }).unwrap();
+    }
 
-    model.controls.use_other_cgrav = true;
-    model.controls.use_other_alpha_mlt = true;
-    model.controls.use_other_momentum = true;
-    model.controls.irradiation_flux = 1.0e11;
-    model.controls.column_depth_for_irradiation = 1.0e3;
-    model.controls.rotation_flag = true;
-    model.controls.w_div_wc_flag = false;
-    model.controls.calculate_brunt_b = true;
-    model.controls.use_ledoux_criterion = true;
-    model.controls.calculate_brunt_n2 = true;
-    model.controls.mix_wind.use_t_tau_gradr_factor = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_cgrav = true;
+        ctl_mut.use_other_alpha_mlt = true;
+        ctl_mut.use_other_momentum = true;
+        ctl_mut.irradiation_flux = 1.0e11;
+        ctl_mut.column_depth_for_irradiation = 1.0e3;
+        ctl_mut.rotation_flag = true;
+        ctl_mut.w_div_wc_flag = false;
+        ctl_mut.calculate_brunt_b = true;
+        ctl_mut.use_ledoux_criterion = true;
+        ctl_mut.calculate_brunt_n2 = true;
+        ctl_mut.mix_wind.use_t_tau_gradr_factor = true;
+    }).unwrap();
     model.aux.mixing.okay_to_set_mixing_info = true;
     model.aux.mixing.have_new_generation = true;
 

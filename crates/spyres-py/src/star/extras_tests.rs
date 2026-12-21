@@ -82,9 +82,13 @@ mod need_to_save_profiles_tests {
             StarJobControls::default(),
         )
         .expect("1 Msun ZAMS");
-        model.controls.output.write_profiles_flag = true;
-        model.controls.output.profile_interval = 10;
-        model.controls.output.profile_model = -1;
+        model
+            .override_controls_with("test:extras_tests", "test setup", |c| {
+                c.output.write_profiles_flag = true;
+                c.output.profile_interval = 10;
+                c.output.profile_model = -1;
+            })
+            .unwrap();
         model.init_model_number = 0;
         model.model_number_old = 0;
         model.model_number = 1;
@@ -105,10 +109,18 @@ mod need_to_save_profiles_tests {
         assert!(eval_need_to_save_profiles_now(&model, true));
 
         model.model_number = 3;
-        model.controls.output.profile_model = 3;
+        model
+            .override_controls_with("test:extras_tests", "test setup", |c| {
+                c.output.profile_model = 3;
+            })
+            .unwrap();
         assert!(eval_need_to_save_profiles_now(&model, true));
 
-        model.controls.output.profile_model = -1;
+        model
+            .override_controls_with("test:extras_tests", "test setup", |c| {
+                c.output.profile_model = -1;
+            })
+            .unwrap();
         model.aux.step_hist.termination_code = Some(String::from("max_age"));
         assert!(eval_need_to_save_profiles_now(&model, true));
     }
@@ -288,6 +300,7 @@ mod unconditional_hooks_py_adapter_tests {
     use crate::binary_astero::astero_case_hooks_py::PyAsteroCaseHooksAdapter;
     use crate::binary_astero::binary_extras_adapter_py::PyBinaryExtrasAdapter;
     use crate::star::extras_adapter_setup_py::PyStarExtrasAdapter;
+    use crate::star::star_py::PyStarModel;
 
     fn init_py() {
         static PY_INIT: std::sync::Once = std::sync::Once::new();
@@ -810,5 +823,126 @@ mod unconditional_hooks_py_adapter_tests {
             .expect_err("None return must fail");
         assert!(err.to_string().contains("expected length-"));
         let _ = Path::new(".");
+    }
+
+    #[test]
+    fn py_override_control_and_actor_tags_emit_run_record_json() {
+        init_py();
+        let mut model = PyStarModel {
+            inner: load_zams_model(
+                StarControls {
+                    initial_mass: 1.0,
+                    zbase: 0.02,
+                    varcontrol_target: 1.0e-4,
+                    ..StarControls::default()
+                },
+                StarJobControls::default(),
+            )
+            .expect("zams"),
+        };
+        Python::attach(|py| {
+            let bad_reason = model.override_control(
+                "controls",
+                "varcontrol_target",
+                pyo3::types::PyFloat::new(py, 3.0e-5).as_any(),
+                "notebook:cell_4",
+                "   ",
+                None,
+            );
+            assert!(bad_reason.is_err());
+            let bad_bool = model.override_control(
+                "controls",
+                "max_model_number",
+                pyo3::types::PyBool::new(py, true).as_any(),
+                "notebook:cell_4",
+                "reject bool as int",
+                None,
+            );
+            assert!(bad_bool.is_err());
+            model
+                .override_control(
+                    "controls",
+                    "varcontrol_target",
+                    pyo3::types::PyFloat::new(py, 3.0e-5).as_any(),
+                    "notebook:cell_4",
+                    "tighten varcontrol",
+                    None,
+                )
+                .expect("override_control succeeds");
+            let upd = pyo3::types::PyDict::new(py);
+            upd.set_item("tau_factor", 2.0).unwrap();
+            crate::star::extras_updates_py::apply_star_updates(
+                &mut model.inner,
+                &upd,
+                "extras:extras_check_model",
+            )
+            .expect("apply_star_updates succeeds");
+            let log = model.provenance_write_log(py).expect("write log");
+            assert_eq!(log.len(), 2);
+            let actors: Vec<String> = log
+                .iter()
+                .map(|d| {
+                    d.get_item("actor").unwrap().extract::<String>().unwrap()
+                })
+                .collect();
+            assert_eq!(
+                actors,
+                vec![
+                    String::from("notebook:cell_4"),
+                    String::from("extras:extras_check_model"),
+                ]
+            );
+            let json = model.run_record_json("stage_1");
+            assert!(json.contains("\"schema\": \"spyres-run-record/1\""));
+            assert!(json.contains("CFG-RTW-002:controls.varcontrol_target"));
+            assert!(json.contains("extras:extras_check_model"));
+        });
+    }
+
+    #[test]
+    fn py_binary_updates_tag_hook_actor_and_export_run_record_json() {
+        init_py();
+        let mut sys = crate::binary_astero::binary_system_py::PyBinarySystem {
+            inner: make_binary_point_mass(),
+        };
+        let mut hook = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Hook:\n\
+                 \x20   def extras_binary_start_step(self, s):\n\
+                 \x20       return ('keep_going', {'max_implicit_abs_mdot': 1234.0})\n",
+                "Hook",
+            );
+            PyBinaryExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        assert_eq!(
+            hook.start_step(&mut sys.inner).expect("start_step"),
+            BinaryExtrasAction::KeepGoing
+        );
+        Python::attach(|py| {
+            sys.override_control(
+                "binary_controls",
+                "terminate_if_l2_overflow",
+                pyo3::types::PyBool::new(py, true).as_any(),
+                "notebook:bin_cell",
+                "enable L2 stop",
+                None,
+            )
+            .expect("binary override_control");
+            let log = sys.provenance_write_log(py).expect("binary write log");
+            let actors: Vec<String> = log
+                .iter()
+                .filter_map(|d| {
+                    d.get_item("actor").unwrap().extract::<String>().ok()
+                })
+                .collect();
+            assert!(actors
+                .contains(&String::from("extras:extras_binary_start_step")));
+            assert!(actors.contains(&String::from("notebook:bin_cell")));
+            let json = sys.run_record_json("stage_1");
+            assert!(json.contains("\"schema\": \"spyres-run-record/1\""));
+            assert!(json.contains("binary_controls.max_implicit_abs_mdot"));
+            assert!(json.contains("extras:extras_binary_start_step"));
+        });
     }
 }

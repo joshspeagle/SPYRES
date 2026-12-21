@@ -1292,8 +1292,8 @@ pub(crate) fn read_mod_str_with_net_hook(
         None
     };
     if let Some(ref ns) = net_shell {
-        controls = ns.controls.clone();
-        job = ns.job.clone();
+        controls = ns.controls.get().clone();
+        job = ns.job.get().clone();
     }
 
     let (iso_names, chem_id, perm) = get_chem_col_names(
@@ -1510,7 +1510,9 @@ mod tests {
                 ..StarControls::default()
             },
         );
-        model.job.net_name.clear();
+        model.override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.net_name.clear();
+        }).unwrap();
         model.dq = vec![0.6, 0.4];
         model.xa = vec![0.7, 0.3, 0.7, 0.3];
         model.lnd = vec![-20.0, -10.0];
@@ -1581,7 +1583,9 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.job.net_name.clear();
+        model.override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.net_name.clear();
+        }).unwrap();
         model.dq = vec![0.6, 0.4];
         model.xa = vec![0.7, 0.3, 0.7, 0.3];
         model.lnd = vec![-20.0, -10.0];
@@ -1634,7 +1638,9 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.job.net_name.clear();
+        model.override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.net_name.clear();
+        }).unwrap();
         model.dq = vec![0.6, 0.4];
         model.xa = vec![0.7, 0.3, 0.7, 0.3];
         model.lnd = vec![-20.0, -10.0];
@@ -1669,7 +1675,9 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.job.net_name.clear();
+        model.override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.net_name.clear();
+        }).unwrap();
         model.dq = vec![0.6, 0.4];
         model.xa = vec![0.7, 0.3, 0.7, 0.3];
         model.lnd = vec![-20.0, -10.0];

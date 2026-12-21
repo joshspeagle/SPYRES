@@ -50,7 +50,9 @@ fn test_set_hydro_vars_invokes_other_alpha_mlt_leaving_do1_mlt_2_scalar() {
     set_hydro_vars(&mut m_scalar, false, false)
         .expect("baseline set_hydro_vars");
 
-    m_hook.controls.use_other_alpha_mlt = true;
+    m_hook.override_controls_with("test:other_alpha_mlt_231", "test setup", |__cfg| {
+        __cfg.use_other_alpha_mlt = true;
+    }).unwrap();
     m_hook.aux.other_alpha_mlt =
         Some(StarModelHookHandle::new(ZoneSplitAlphaHook {
             alpha_outer: 3.2,
@@ -104,7 +106,9 @@ fn test_use_other_alpha_mlt_without_hook_runs_default_bit_identical_to_flag_off(
     // `star/private/init.f90:617`): the same values the flag-off path sets
     // (`star/private/hydro_vars.f90:571`), so the result is bit-identical.
     let nz = m_scalar.nz;
-    m_default.controls.use_other_alpha_mlt = true;
+    m_default.override_controls_with("test:other_alpha_mlt_231", "test setup", |__cfg| {
+        __cfg.use_other_alpha_mlt = true;
+    }).unwrap();
     m_default.aux.other_alpha_mlt = None;
     set_hydro_vars(&mut m_default, false, false)
         .expect("default other_alpha_mlt set_hydro_vars");
@@ -143,7 +147,9 @@ fn test_set_mixing_info_propagates_per_zone_alpha_mlt_and_primary_state_round_tr
     set_hydro_vars(&mut m_scalar, false, false).expect("scalar hydro_vars");
     set_mixing_info(&mut m_scalar).expect("scalar set_mixing_info");
 
-    m_hook.controls.use_other_alpha_mlt = true;
+    m_hook.override_controls_with("test:other_alpha_mlt_231", "test setup", |__cfg| {
+        __cfg.use_other_alpha_mlt = true;
+    }).unwrap();
     m_hook.aux.other_alpha_mlt =
         Some(StarModelHookHandle::new(ZoneSplitAlphaHook {
             alpha_outer: 3.2,
@@ -221,9 +227,11 @@ fn test_op_split_burn_zones_and_do_struct_burn_mix_burn_num_iters() {
     set_basic_vars(&mut model).expect("set_basic_vars");
     do_eos(&mut model).expect("do_eos");
 
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = 1.0e8;
-    model.controls.eps_nuc_factor = 1.0;
+    model.override_controls_with("test:other_alpha_mlt_231", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = 1.0e8;
+        __cfg.eps_nuc_factor = 1.0;
+    }).unwrap();
     model.save_start_values().expect("save_start_values");
 
     // Pre-existing values in cool or skipped zones must be zeroed.
@@ -235,8 +243,10 @@ fn test_op_split_burn_zones_and_do_struct_burn_mix_burn_num_iters() {
 
     // Zeroing both burn factors skips split burn and resets `burn_num_iters`.
     let mut m_zero_factors = model.clone();
-    m_zero_factors.controls.eps_nuc_factor = 0.0;
-    m_zero_factors.controls.dxdt_nuc_factor = 0.0;
+    m_zero_factors.override_controls_with("test:other_alpha_mlt_231", "test setup", |__cfg| {
+        __cfg.eps_nuc_factor = 0.0;
+        __cfg.dxdt_nuc_factor = 0.0;
+    }).unwrap();
     op_split_burn_zones(&mut m_zero_factors, 10.0)
         .expect("op_split_burn_zones zero factors");
     assert!(m_zero_factors.aux.burn_num_iters.iter().all(|&n| n == 0));
