@@ -485,7 +485,6 @@ EXPLICIT_PYTHON_ONLY: frozenset[tuple[str, str]] = frozenset(
         ("src/spyres/data/fetch.py", "load_bundles_manifest"),
         ("src/spyres/data/fetch.py", "load_embedded_ionization_asset"),
         ("src/spyres/data/fetch.py", "load_upstream_reference"),
-        ("src/spyres/data/fetch.py", "resolve_mesa_astero_tracks_dir"),
         ("src/spyres/data/fetch.py", "resolve_mesa_histories_dir"),
         ("src/spyres/data/fetch.py", "resolve_mesa_module_hex_dir"),
         ("src/spyres/data/fetch.py", "select_bundles"),
