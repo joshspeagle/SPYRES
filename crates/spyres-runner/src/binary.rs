@@ -15,7 +15,7 @@ use spyres_binary::system::photos::load_mesa_binary_photo;
 use spyres_star::controls::StarError;
 use spyres_star::inlist::parser::InlistLoadOptions;
 
-use crate::inlist_env::{apply_runner_inlist_env, resolve_bench_log_enabled};
+use crate::inlist_env::apply_runner_inlist_env;
 use crate::staging::TempCaseStaging;
 use crate::star::{stage_cold_run_nets, ColdNetsOutputGuard};
 
@@ -93,20 +93,6 @@ pub fn run_binary_test_suite_case_with_extras(
     let report =
         run_binary_case(case_dir, max_steps_cap, logs_opts, inlist_opts, extras)?;
     cold_nets_guard.flush()?;
-    if resolve_bench_log_enabled() {
-        let uncapped = max_steps_cap.is_none();
-        eprintln!(
-            "[binary_e2e] case={} uncapped={uncapped} passed={} steps={} term={} m1={:.4} m2={:.4} sep={:.4} wall_s={:.2}",
-            report.case_name,
-            report.passed,
-            report.total_steps,
-            report.termination_code,
-            report.final_m1_msun,
-            report.final_m2_msun,
-            report.final_separation_rsun,
-            report.wall_time_ms / 1000.0,
-        );
-    }
     Ok(report)
 }
 
@@ -197,6 +183,7 @@ pub fn run_binary_test_suite_photo_restart_with_extras(
         photo_dir,
         photo_stem,
         &loaded,
+        bctrl,
         max_steps_cap,
         logs_opts,
         inlist_opts,

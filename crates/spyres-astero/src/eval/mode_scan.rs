@@ -306,29 +306,13 @@ pub fn astero_get_one_el_info(
     )
 }
 
-/// Resolves `MESA_DIR` from the process environment, treating empty or
-/// whitespace-only values as unset (`#1841`).
-pub(crate) fn resolve_mesa_dir_from_env() -> Option<std::path::PathBuf> {
-    std::env::var("MESA_DIR")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(std::path::PathBuf::from)
-}
-
-/// Resolves the effective `MESA_DIR` following upstream `do_const_init`
-/// (`const/public/const_def.f90:185-197`): explicit `mesa_dir`, else
-/// `env_mesa_dir`, else an explicit error (no `"."` fallback).
-fn resolve_mesa_dir_with_env(
+/// Resolves the effective `MESA_DIR` from an explicit path, matching
+/// `const/public/const_def.f90:185-197` (explicit path, else error; callers
+/// such as `spyres-runner` supply `MESA_DIR` from the process environment).
+pub(crate) fn resolve_mesa_dir(
     explicit: Option<&Path>,
-    env_mesa_dir: Option<&Path>,
 ) -> Result<String, StarError> {
     if let Some(p) = explicit {
-        let s = p.to_string_lossy();
-        if !s.trim().is_empty() {
-            return Ok(s.into_owned());
-        }
-    }
-    if let Some(p) = env_mesa_dir {
         let s = p.to_string_lossy();
         if !s.trim().is_empty() {
             return Ok(s.into_owned());
@@ -339,15 +323,6 @@ fn resolve_mesa_dir_with_env(
          inlist or by setting the MESA_DIR environment variable \
          (const/public/const_def.f90:186-197)",
     )))
-}
-
-/// Resolves the effective `MESA_DIR` from an explicit path or the `MESA_DIR`
-/// environment variable, matching `const/public/const_def.f90:185-197`.
-pub(crate) fn resolve_mesa_dir(
-    explicit: Option<&Path>,
-) -> Result<String, StarError> {
-    let env_mesa_dir = resolve_mesa_dir_from_env();
-    resolve_mesa_dir_with_env(explicit, env_mesa_dir.as_deref())
 }
 
 /// Variant of [`astero_get_one_el_info`] accepting an explicit `mesa_dir`
@@ -660,32 +635,21 @@ pub fn apply_surface_corr(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_mesa_dir_with_env;
+    use super::resolve_mesa_dir;
     use std::path::Path;
 
     #[test]
-    fn resolve_mesa_dir_prefers_explicit_then_env_else_errors() {
+    fn resolve_mesa_dir_requires_explicit_non_blank_path() {
         let exp = Path::new("/custom/mesa");
-        let env_p = Path::new("/env/mesa");
-        assert_eq!(
-            resolve_mesa_dir_with_env(Some(exp), Some(env_p)).unwrap(),
-            "/custom/mesa"
-        );
-        assert_eq!(
-            resolve_mesa_dir_with_env(Some(Path::new("   ")), Some(env_p))
-                .unwrap(),
-            "/env/mesa"
-        );
-        assert_eq!(
-            resolve_mesa_dir_with_env(None, Some(env_p)).unwrap(),
-            "/env/mesa"
-        );
-        let err = resolve_mesa_dir_with_env(None, None)
-            .expect_err("missing mesa_dir and MESA_DIR must error");
-        let msg = err.to_string();
-        assert!(
-            msg.contains("MESA_DIR") && msg.contains("const_def.f90:186-197"),
-            "{msg}"
-        );
+        assert_eq!(resolve_mesa_dir(Some(exp)).unwrap(), "/custom/mesa");
+        for blank in [Some(Path::new("   ")), None] {
+            let err = resolve_mesa_dir(blank)
+                .expect_err("missing or blank mesa_dir must error");
+            let msg = err.to_string();
+            assert!(
+                msg.contains("MESA_DIR") && msg.contains("const_def.f90:186-197"),
+                "{msg}"
+            );
+        }
     }
 }

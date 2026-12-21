@@ -144,10 +144,6 @@ pub fn run_star_astero_with_case_hooks(
     })?;
 
     let mut active_ctrl = ctrl.clone();
-    if active_ctrl.mesa_dir.is_none() {
-        active_ctrl.mesa_dir =
-            crate::eval::mode_scan::resolve_mesa_dir_from_env();
-    }
     if max_steps_per_stage.is_some() {
         (
             active_ctrl.simplex_itermax,

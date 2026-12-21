@@ -954,7 +954,7 @@ fn resolve_zams_catalog(
     }
     let text = std::fs::read_to_string(&path).map_err(|e| {
         StarError::IoError(format!(
-            "failed to read ZAMS catalog '{}': {e}",
+            "failed reading ZAMS catalog '{}': {e}",
             path.display()
         ))
     })?;

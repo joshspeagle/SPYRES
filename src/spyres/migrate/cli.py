@@ -13,6 +13,7 @@ from spyres.migrate import (
     check,
     extras_analyzer,
     lookup,
+    regenerate,
     resolver,
     schema,
     store,
@@ -299,6 +300,39 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Emit extras analysis report JSON on stdout.",
+    )
+
+    p_regen = sub.add_parser(
+        "regenerate",
+        help=(
+            "Regenerate repo-derived (and optional --mesa-dir) migration-map "
+            "columns while preserving hand-edited fields."
+        ),
+    )
+    _add_common_map_args(p_regen)
+    p_regen.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Optional MESA 26.4.1 root to also check/refresh mesa_source "
+            "references and internal_writes.toml."
+        ),
+    )
+    p_regen.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit non-zero if regenerating would change any fragment.",
+    )
+    p_regen.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit regeneration report JSON on stdout.",
+    )
+    p_regen.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress summary output when regeneration succeeds cleanly.",
     )
     return parser
 
@@ -654,6 +688,52 @@ def _run_analyze_extras(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_regenerate(args: argparse.Namespace) -> int:
+    repo_root, map_dir, github_snapshot = _resolve_common_paths(args)
+    mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
+    report = regenerate.regenerate_migration_map(
+        map_dir,
+        repo_root,
+        mesa_dir=mesa_dir,
+        check_only=args.check,
+        include_routines=not args.no_routines,
+        github_snapshot=github_snapshot,
+    )
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+
+    for err in report.errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+
+    if not args.json and not args.quiet:
+        for chg in report.changes:
+            verb = "WOULD UPDATE" if args.check else "UPDATED"
+            print(
+                f"{verb} {chg.fragment} ({chg.entry_id}).{chg.field}: "
+                f"{chg.old_value!r} -> {chg.new_value!r}"
+            )
+        if report.ok:
+            action = "up to date" if args.check else "updated"
+            print(
+                f"Migration map regenerate OK ({action}): "
+                f"{len(report.fragments_checked)} fragment(s), "
+                f"{len(report.changes)} field change(s), "
+                f"{report.routine_table_checked} routine_table row(s), "
+                f"{report.internal_writes_checked} internal write(s)."
+            )
+        elif args.check and report.fragments_changed:
+            joined = ", ".join(report.fragments_changed)
+            print(
+                f"Migration map regenerate --check failed: "
+                f"{len(report.changes)} change(s) pending in {joined}. "
+                "Run `spyres map regenerate`.",
+                file=sys.stderr,
+            )
+
+    return 0 if report.ok else 1
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -666,6 +746,8 @@ def main(
           errors.
         * ``lookup``: Exit ``0`` when at least one entry matches, and ``1`` on
           zero matches, invalid arguments, or map load failures.
+        * ``regenerate``: Exit ``0`` when up to date or regenerated cleanly,
+          and ``1`` on errors or when ``--check`` detects pending edits.
 
     Args:
         argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
@@ -684,6 +766,8 @@ def main(
         return _run_resolve(args)
     if args.map_command == "analyze-extras":
         return _run_analyze_extras(args)
+    if args.map_command == "regenerate":
+        return _run_regenerate(args)
     parser.print_help(sys.stderr)
     return 1
 
