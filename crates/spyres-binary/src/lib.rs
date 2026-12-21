@@ -110,6 +110,10 @@ pub use step::timestep::{
 pub use system::edot::{
     eval_coupled_edot, eval_coupled_edot_breakdown, EdotBreakdown,
 };
+pub use system::field_accessor::{
+    binary_field_catalog, binary_get_field, FieldDescriptor, FieldLookupError,
+    StarFieldValue, BINARY_FIELD_CATALOG,
+};
 pub use system::jdot::{eval_gated_jdot, JdotBreakdown};
 pub use system::photo_mesa_build::{
     BinaryPhotoHistory, BinaryStepValues, BinaryXtra,

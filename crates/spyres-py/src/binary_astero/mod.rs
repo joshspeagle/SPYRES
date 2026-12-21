@@ -19,6 +19,8 @@ pub mod astero_seism_py;
 pub mod binary_extras_adapter_py;
 /// MESA `binary_info` snapshot builder and `binary_extras_snapshot`.
 pub mod binary_extras_snapshot_py;
+/// Read-only generic `b%` field accessor bindings (`#1832`).
+pub mod binary_field_get_py;
 /// Domain bindings for `binary` orbital mechanics, RLOF, tides, and timestepping.
 pub mod binary_physics_py;
 /// `PyO3` wrapper class (`RustBinarySystem`) for [`spyres_binary::BinarySystem`].
@@ -32,6 +34,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     binary_system_py::register(m)?;
     binary_physics_py::register(m)?;
     binary_extras_snapshot_py::register(m)?;
+    binary_field_get_py::register(m)?;
     astero_seism_py::register(m)?;
     astero_opt_py::register(m)?;
     astero_adipls_py::register(m)?;

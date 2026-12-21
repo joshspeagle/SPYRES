@@ -394,6 +394,10 @@ pub use state::core_boundaries::{
     k_for_q_1based, snapshot_step_history_old, CoreBoundaryInfo, CoreMasses,
     PowerCategories,
 };
+pub use state::field_accessor::{
+    normalize_mesa_field_name, star_field_catalog, star_get_field,
+    FieldDescriptor, FieldLookupError, StarFieldValue, STAR_FIELD_CATALOG,
+};
 pub use state::hydro_state::HydroAuxState;
 pub use state::model::{StarModel, SurfPt};
 pub use state::primary_state::PrimaryStateBuffer;
