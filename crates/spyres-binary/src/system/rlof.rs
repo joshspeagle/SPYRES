@@ -134,12 +134,20 @@ pub fn set_accretion_composition(
             src.species
         )));
     }
-    dst.controls.accrete_same_as_surface = false;
-    dst.controls.accrete_given_mass_fractions = true;
-    dst.controls.mix_wind.num_accretion_species = src.species;
-    dst.controls.accretion_species_id = src.iso_names[..src.species].to_vec();
-    dst.controls.accretion_species_xa =
-        src.aux.xa_removed[..src.species].to_vec();
+    let species = src.species;
+    let iso_names = src.iso_names[..species].to_vec();
+    let xa_removed = src.aux.xa_removed[..species].to_vec();
+    dst.with_internal_controls_diff(
+        "binary_rlof:set_accretion_composition",
+        "binary/private/binary_mdot.f90:set_accretion_composition",
+        |c| {
+            c.accrete_same_as_surface = false;
+            c.accrete_given_mass_fractions = true;
+            c.mix_wind.num_accretion_species = species;
+            c.accretion_species_id = iso_names;
+            c.accretion_species_xa = xa_removed;
+        },
+    );
     Ok(())
 }
 
@@ -437,7 +445,13 @@ pub(crate) fn adjust_mdots_stage_transfer(
     // `star/private/evolve_support.f90:100`: upstream sets `s_donor% mstar_dot`
     // directly without mutating `mass_change` or `use_other_adjust_mdot` (so
     // `part1` snapshots `mstar_dot_old` per step).
-    donor.controls.mix_wind.use_accreted_material_j = false;
+    donor.with_internal_controls_diff(
+        "binary_mdot:prepare_coupled_mdots:use_accreted_material_j",
+        "binary/private/binary_mdot.f90:548-550",
+        |c| {
+            c.mix_wind.use_accreted_material_j = false;
+        },
+    );
     donor.mstar_dot = donor_net_mdot;
 
     let fixed_xfer = 1.0
@@ -556,8 +570,16 @@ pub(crate) fn adjust_mdots_stage_finish(
             out.acc_am_div_kep_am = acc_ratio;
             // `run_binary_support.f90:261-263` & `binary_mdot.f90:562-572`:
             // apply `do_j_accretion` unconditionally across net `mstar_dot`.
-            acc.controls.mix_wind.use_accreted_material_j = ctrl.do_j_accretion;
-            acc.controls.mix_wind.accreted_material_j = out.accreted_material_j;
+            let do_j_accretion = ctrl.do_j_accretion;
+            let accreted_j = out.accreted_material_j;
+            acc.with_internal_controls_diff(
+                "binary_mdot:adjust_mdots_stage_finish:accreted_j",
+                "binary/private/binary_mdot.f90:562-572",
+                |c| {
+                    c.mix_wind.use_accreted_material_j = do_j_accretion;
+                    c.mix_wind.accreted_material_j = accreted_j;
+                },
+            );
             out.component_mdot = [donor_net_mdot, acc_net_mdot];
         }
         // `binary/private/binary_mdot.f90:605-614`: only ascribe `alpha`/`beta`/`delta`

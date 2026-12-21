@@ -29,7 +29,9 @@ impl OtherBeforeStructBurnMix for TurnOnOpSplit {
         _dt: f64,
     ) -> Result<ExtrasDirective, StarError> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        model.controls.op_split_burn = true;
+        model.override_controls_with("test:before_struct_burn_mix", "test setup", |__cfg| {
+            __cfg.op_split_burn = true;
+        }).unwrap();
         Ok(ExtrasDirective::KeepGoing)
     }
 }
@@ -69,7 +71,9 @@ fn prepared_zams() -> StarModel {
 fn test_hook_that_sets_op_split_burn_makes_the_solve_split_and_it_persists() {
     let calls = Arc::new(AtomicUsize::new(0));
     let mut m = prepared_zams();
-    m.controls.use_other_before_struct_burn_mix = true;
+    m.override_controls_with("test:before_struct_burn_mix", "test setup", |__cfg| {
+        __cfg.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     m.aux.other_before_struct_burn_mix = Some(
         OtherBeforeStructBurnMixHandle::new(TurnOnOpSplit(Arc::clone(&calls))),
     );
@@ -88,7 +92,9 @@ fn test_hook_that_sets_op_split_burn_makes_the_solve_split_and_it_persists() {
 #[test]
 fn test_hook_flag_without_handler_is_an_error() {
     let mut m = prepared_zams();
-    m.controls.use_other_before_struct_burn_mix = true;
+    m.override_controls_with("test:before_struct_burn_mix", "test setup", |__cfg| {
+        __cfg.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     let err = do_struct_burn_mix(&mut m, 10.0, false, true, &[])
         .expect_err("no handler");
     assert!(err.to_string().contains("other_before_struct_burn_mix"));
@@ -99,7 +105,9 @@ fn test_hook_retry_returns_before_the_solve_as_a_retriable_failure() {
     // `if (do_struct_burn_mix /= keep_going) return`
     // (`star/private/struct_burn_mix.f90:64-67`).
     let mut m = prepared_zams();
-    m.controls.use_other_before_struct_burn_mix = true;
+    m.override_controls_with("test:before_struct_burn_mix", "test setup", |__cfg| {
+        __cfg.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     m.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(ReturnRetry));
     let err =

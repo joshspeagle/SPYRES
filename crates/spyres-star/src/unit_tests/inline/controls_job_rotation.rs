@@ -19,8 +19,10 @@ fn zams() -> StarModel {
 #[test]
 fn test_adjust_tau_factor_to_surf_density_sets_rho1_over_base() {
     let mut m = zams();
-    m.job.adjust_tau_factor_to_surf_density = true;
-    m.job.base_for_adjust_tau_factor_to_surf_density = 1.0e-9;
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.adjust_tau_factor_to_surf_density = true;
+        ctl_mut.base_for_adjust_tau_factor_to_surf_density = 1.0e-9;
+    }).unwrap();
     adjust_tau_factor(&mut m);
     assert_eq!(
         m.controls.tau_factor.to_bits(),
@@ -31,15 +33,21 @@ fn test_adjust_tau_factor_to_surf_density_sets_rho1_over_base() {
 #[test]
 fn test_relax_tau_factor_steps_by_dlogtau_and_clamps_at_target() {
     let mut m = zams();
-    m.controls.tau_factor = 1.0;
-    m.job.relax_to_this_tau_factor = 100.0;
-    m.job.dlogtau_factor = 0.5;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 1.0;
+    }).unwrap();
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.relax_to_this_tau_factor = 100.0;
+        ctl_mut.dlogtau_factor = 0.5;
+    }).unwrap();
     relax_tau_factor(&mut m);
     assert_eq!(
         m.controls.tau_factor.to_bits(),
         exp10(safe_log10(1.0) + 0.5).to_bits()
     );
-    m.job.dlogtau_factor = 10.0;
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.dlogtau_factor = 10.0;
+    }).unwrap();
     relax_tau_factor(&mut m);
     assert_eq!(m.controls.tau_factor, 100.0);
 }
@@ -49,9 +57,13 @@ fn test_near_zams_relax_with_zero_target_leaves_rotation_off() {
     // `near_zams_relax_omega_div_omega_crit .and.
     // new_omega_div_omega_crit /= 0d0` (`run_star_support.f90:1040-1041`).
     let mut m = zams();
-    m.controls.rotation_flag = false;
-    m.job.near_zams_relax_omega_div_omega_crit = true;
-    m.job.new_omega_div_omega_crit = 0.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.near_zams_relax_omega_div_omega_crit = true;
+        ctl_mut.new_omega_div_omega_crit = 0.0;
+    }).unwrap();
     let mut ex = crate::inlist::runner::DefaultStarExtras;
     do_rotation_near_zams(&mut m, &mut ex).expect("no-op");
     assert!(!m.controls.rotation_flag);
@@ -60,10 +72,14 @@ fn test_near_zams_relax_with_zero_target_leaves_rotation_off() {
 #[test]
 fn test_set_near_zams_omega_steps_switches_rotation_on_and_sets_limit() {
     let mut m = zams();
-    m.controls.rotation_flag = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
     m.model_number = 7;
-    m.job.set_near_zams_omega_steps = 3;
-    m.job.new_omega = 1.0e-5;
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.set_near_zams_omega_steps = 3;
+        ctl_mut.new_omega = 1.0e-5;
+    }).unwrap();
     let mut ex = crate::inlist::runner::DefaultStarExtras;
     do_rotation_near_zams(&mut m, &mut ex).expect("set limit");
     assert!(m.controls.rotation_flag);
@@ -93,8 +109,10 @@ fn test_do_rotation_surface_v_requires_cached_photosphere() {
     let mut m = zams();
     m.photosphere = None;
     m.model_number = 1;
-    m.job.set_surf_rotation_v_step_limit = 5;
-    m.job.new_surface_rotation_v = 50.0;
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.set_surf_rotation_v_step_limit = 5;
+        ctl_mut.new_surface_rotation_v = 50.0;
+    }).unwrap();
     let err = do_rotation(&mut m)
         .expect_err("do_rotation without photosphere cache must fail");
     assert!(matches!(err, StarError::InvalidInput(_)));

@@ -157,10 +157,9 @@ fn test_147_mesh_hooks_parsing_extras_installation_and_failures() {
     let n_base =
         num_mesh_functions(&base_model).expect("base mesh function count");
     let mut base_check = base_model;
-    base_check
-        .controls
-        .mix_wind
-        .use_other_mesh_delta_coeff_factor = false;
+    base_check.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.mix_wind.use_other_mesh_delta_coeff_factor = false;
+    }).unwrap();
     let dg_base = set_delta_gval_max_with_controls(
         &base_check,
         &base_check.controls.mix_wind,
@@ -258,25 +257,37 @@ fn test_147_virial_thm_rel_err_warning_gates_and_roundtrip() {
         .expect("0.10 > 0.05 threshold");
     assert!((err - 0.1).abs() < 1.0e-12);
 
-    model.controls.output.warn_when_large_virial_thm_rel_err = 0.2;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.output.warn_when_large_virial_thm_rel_err = 0.2;
+    }).unwrap();
     assert_eq!(virial_thm_rel_err_exceeds_warn_limit(&model), None);
 
-    model.controls.output.warn_when_large_virial_thm_rel_err = 0.05;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.output.warn_when_large_virial_thm_rel_err = 0.05;
+    }).unwrap();
     // Guard each mutating flag matches `run_star_support.f90:707-715`.
     let mut rot = model.clone();
-    rot.controls.rotation_flag = true;
+    rot.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     assert_eq!(virial_thm_rel_err_exceeds_warn_limit(&rot), None);
 
     let mut u_on = model.clone();
-    u_on.controls.u_flag = true;
+    u_on.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     assert_eq!(virial_thm_rel_err_exceeds_warn_limit(&u_on), None);
 
     let mut v_on = model.clone();
-    v_on.controls.v_flag = true;
+    v_on.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     assert_eq!(virial_thm_rel_err_exceeds_warn_limit(&v_on), None);
 
     let mut mc_on = model.clone();
-    mc_on.controls.use_mass_corrections = true;
+    mc_on.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = true;
+    }).unwrap();
     assert_eq!(virial_thm_rel_err_exceeds_warn_limit(&mc_on), None);
 
     let mut core_m = model.clone();
@@ -465,16 +476,17 @@ fn test_147_inject_extra_ergs_sec_fallback_region_error_and_roundtrip() {
     model.aux.need_to_setvars = false;
     record_start_of_step_energy_integrals(&mut model);
     let e_init = model.aux.step_hist.total_energy_initial;
-    model
-        .controls
-        .mix_wind
-        .inject_until_reach_model_with_total_energy = 1.0e50;
-    model.controls.mix_wind.total_mass_for_inject_extra_ergs_sec = 0.25;
-    model.controls.mix_wind.base_of_inject_extra_ergs_sec = -1.0;
-    model.controls.mix_wind.duration_for_inject_extra_ergs_sec = -1.0;
-    model.controls.max_age_in_seconds = None;
-    model.controls.ts_stop.max_age_in_days = 10.0;
-    model.controls.mix_wind.start_time_for_inject_extra_ergs_sec = 0.0;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.mix_wind.inject_until_reach_model_with_total_energy = 1.0e50;
+    }).unwrap();
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.mix_wind.total_mass_for_inject_extra_ergs_sec = 0.25;
+        __cfg.mix_wind.base_of_inject_extra_ergs_sec = -1.0;
+        __cfg.mix_wind.duration_for_inject_extra_ergs_sec = -1.0;
+        __cfg.max_age_in_seconds = None;
+        __cfg.ts_stop.max_age_in_days = 10.0;
+        __cfg.mix_wind.start_time_for_inject_extra_ergs_sec = 0.0;
+    }).unwrap();
     model.aux.step_hist.total_energy_old = e_init;
     model.time_old_sec = 0.0;
     model.time_sec = SECDAY;
@@ -491,7 +503,10 @@ fn test_147_inject_extra_ergs_sec_fallback_region_error_and_roundtrip() {
     // Zero injection span (`qmin == 1 == qmax`, `qspan == 0`) divides by zero
     // and fails `is_bad(extra)`, a `mesa_error` stop
     // (`star/private/evolve.f90:1725-1729`).
-    model.controls.mix_wind.base_of_inject_extra_ergs_sec = model.mstar / M_SUN;
+    let base_inj = model.mstar / M_SUN;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.mix_wind.base_of_inject_extra_ergs_sec = base_inj;
+    }).unwrap();
     assert!(matches!(
         apply_step_pre_physics(&mut model, SECDAY),
         Err(StarError::InvalidInput(_))
@@ -500,7 +515,9 @@ fn test_147_inject_extra_ergs_sec_fallback_region_error_and_roundtrip() {
     // Past the stellar surface (`base_of_inject_extra_ergs_sec > M_star`),
     // `qmax - qmin < 0` yields finite negative `extra` and the zone loop
     // skips every cell cleanly with zero heating (`evolve.f90:1716-1743`).
-    model.controls.mix_wind.base_of_inject_extra_ergs_sec = 5.0;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.mix_wind.base_of_inject_extra_ergs_sec = 5.0;
+    }).unwrap();
     apply_step_pre_physics(&mut model, SECDAY)
         .expect("qmin > 1 skips all cells cleanly");
     assert!(model.aux.extra_heat.iter().all(|&x| x == 0.0));
@@ -551,7 +568,9 @@ fn test_147_add_atmosphere_to_pulse_data_fgong_and_roundtrip() {
     assert_eq!(with_atm, direct_atm);
 
     let mut no_atm_model = model.clone();
-    no_atm_model.controls.add_atmosphere_to_pulse_data = false;
+    no_atm_model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.add_atmosphere_to_pulse_data = false;
+    }).unwrap();
     let without_atm = export_pulse_by_format(&no_atm_model, "FGONG");
     assert!(with_atm.len() > without_atm.len());
 
@@ -598,7 +617,9 @@ fn test_147_report_ierr_and_warn_rates_for_high_temp_behavior() {
         check_tau_with_report_ierr(&bad_tau),
         Err(StarError::MicrophysicsError(_))
     ));
-    bad_tau.controls.output.report_ierr = false;
+    bad_tau.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.output.report_ierr = false;
+    }).unwrap();
     assert!(matches!(
         check_tau_with_report_ierr(&bad_tau),
         Err(StarError::MicrophysicsError(_))
@@ -609,9 +630,13 @@ fn test_147_report_ierr_and_warn_rates_for_high_temp_behavior() {
     // (star/private/struct_burn_mix.f90:789-796). The per-evaluation line
     // itself is written by the rates evaluation
     // (rates/private/rates_support.f90:90-93).
-    model.controls.output.warn_rates_for_high_temp = false;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.output.warn_rates_for_high_temp = false;
+    }).unwrap();
     assert!(!rates_warning_active(&model));
-    model.controls.output.warn_rates_for_high_temp = true;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.output.warn_rates_for_high_temp = true;
+    }).unwrap();
     assert!(rates_warning_active(&model));
     model.aux.doing_solver_iterations = true;
     assert!(!rates_warning_active(&model));
@@ -700,7 +725,10 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
     // while `dt_next_unclipped` retains the pre-clip timestep (`evolve.f90:2077`).
     let step_yrs = 100.0;
     model.dt_next = step_yrs * SECYER;
-    model.controls.max_age = model.star_age + step_yrs;
+    let max_age = model.star_age + step_yrs;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.max_age = max_age;
+    }).unwrap();
     let rep = star_evolve_step(&mut model, false, false, true)
         .expect("step to max_age");
     assert_eq!(rep.dt_next, 0.0);
@@ -715,7 +743,7 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
     // (`write_model.f90:229`).
     let mod_text = write_mod_string(&model).expect("write .mod");
     let from_mod =
-        read_mod_str(&mod_text, model.controls.clone(), model.job.clone())
+        read_mod_str(&mod_text, (*model.controls).clone(), (*model.job).clone())
             .expect("read .mod");
     assert!(
         (from_mod.dt_next - unclipped).abs() <= 1.0e-12 * unclipped,
@@ -894,11 +922,15 @@ fn test_147_max_safe_logt_for_rates_clamping_and_net_behavior() {
         load_zams_model(bundle.controls.clone(), bundle.job.clone())
             .expect("zams");
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
-    model.controls.max_logt_for_net = 11.0;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.max_logt_for_net = 11.0;
+    }).unwrap();
     model.ln_t[0] = 10.1 * LN10;
     model.t[0] = temp_10_1;
-    model.controls.output.warn_rates_for_high_temp = true;
-    model.controls.output.max_safe_logt_for_rates = 10.5;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.output.warn_rates_for_high_temp = true;
+        __cfg.output.max_safe_logt_for_rates = 10.5;
+    }).unwrap();
 
     let net_hi = resolve_model_net(&model).expect("resolve 10.5");
     assert_eq!(net_hi.max_safe_logt_for_rates, 10.5);
@@ -906,7 +938,9 @@ fn test_147_max_safe_logt_for_rates_clamping_and_net_behavior() {
     let eps_hi = model.eps_nuc[0];
     let deps_dt_hi = model.d_epsnuc_dlnt[0];
 
-    model.controls.output.max_safe_logt_for_rates = 10.0;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.output.max_safe_logt_for_rates = 10.0;
+    }).unwrap();
     let net_lo = resolve_model_net(&model).expect("resolve 10.0");
     assert_eq!(net_lo.max_safe_logt_for_rates, 10.0);
     do_net(&mut model, &net_lo, false).expect("do_net 10.0");
@@ -965,8 +999,10 @@ fn test_147_max_dt_yrs_for_velocity_logt_lower_bound_behavior() {
     model.v[0] = 2.0e5;
     model.v_start[0] = 2.0e5;
     model.aux.dxh_lnr[0] = 0.0;
-    model.controls.velocity_q_upper_bound = 1.0e99;
-    model.controls.velocity_tau_lower_bound = -1.0e99;
+    model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.velocity_q_upper_bound = 1.0e99;
+        __cfg.velocity_tau_lower_bound = -1.0e99;
+    }).unwrap();
     let i_dlnr = model.layout.i_dlnr_dt.expect("i_dlnr_dt");
     let nvar = model.layout.nvar(true);
     let x_scale = vec![1.0; model.nz * nvar];
@@ -1245,20 +1281,26 @@ fn test_147_atm_off_table_option_eval_surf_bc_and_roundtrip() {
     // (`mesa_error` + `stop`) and unrecognized values raise non-retriable
     // `InvalidInput`.
     let mut base_table_model = default_zams();
-    base_table_model.controls.atm_option = AtmOption::Table;
-    base_table_model.controls.atm_table = String::from("tau_100");
+    base_table_model.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+        __cfg.atm_table = String::from("tau_100");
+    }).unwrap();
     base_table_model.tau_base = 100.0;
     set_hydro_vars(&mut base_table_model, false, false)
         .expect("set_hydro_vars");
 
     let mut on_table = base_table_model.clone();
-    on_table.controls.atm_off_table_option = String::from("T_tau");
+    on_table.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.atm_off_table_option = String::from("T_tau");
+    }).unwrap();
     eval_surf_bc(&mut on_table).expect("on-table T_tau");
     let ref_ln_t = on_table.surf_pt.ln_t;
     let ref_ln_p = on_table.surf_pt.ln_p;
 
     let mut on_table_blank = base_table_model.clone();
-    on_table_blank.controls.atm_off_table_option = String::new();
+    on_table_blank.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.atm_off_table_option = String::new();
+    }).unwrap();
     eval_surf_bc(&mut on_table_blank)
         .expect("alfa == 0 does not check atm_off_table_option");
     assert_eq!(on_table_blank.surf_pt.ln_t.to_bits(), ref_ln_t.to_bits());
@@ -1267,7 +1309,9 @@ fn test_147_atm_off_table_option_eval_surf_bc_and_roundtrip() {
 
     let mut off_ttau = base_table_model.clone();
     off_ttau.lum[0] *= 1.0e5;
-    off_ttau.controls.atm_off_table_option = String::from("T_tau");
+    off_ttau.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.atm_off_table_option = String::from("T_tau");
+    }).unwrap();
     eval_surf_bc(&mut off_ttau).expect("off-table T_tau fallback");
     assert!((off_ttau.tau_base - 2.0 / 3.0).abs() < 1.0e-12);
     assert!(off_ttau.surf_pt.ln_t.is_finite());
@@ -1275,7 +1319,9 @@ fn test_147_atm_off_table_option_eval_surf_bc_and_roundtrip() {
 
     let mut off_blank = base_table_model.clone();
     off_blank.lum[0] *= 1.0e5;
-    off_blank.controls.atm_off_table_option = String::new();
+    off_blank.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.atm_off_table_option = String::new();
+    }).unwrap();
     let err_blank = eval_surf_bc(&mut off_blank)
         .expect_err("off-table '' must fail loudly");
     assert!(
@@ -1289,7 +1335,9 @@ fn test_147_atm_off_table_option_eval_surf_bc_and_roundtrip() {
 
     let mut off_bogus = base_table_model;
     off_bogus.lum[0] *= 1.0e5;
-    off_bogus.controls.atm_off_table_option = String::from("bogus");
+    off_bogus.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.atm_off_table_option = String::from("bogus");
+    }).unwrap();
     let err_bogus = eval_surf_bc(&mut off_bogus)
         .expect_err("off-table bogus option must fail loudly");
     assert!(
@@ -1298,7 +1346,9 @@ fn test_147_atm_off_table_option_eval_surf_bc_and_roundtrip() {
     );
 
     // `.photo` roundtrip preserves `atm_off_table_option`.
-    on_table_blank.controls.atm_off_table_option = String::new();
+    on_table_blank.override_controls_with("test:controls_147_star", "test setup", |__cfg| {
+        __cfg.atm_off_table_option = String::new();
+    }).unwrap();
     let photo = write_photo_bytes(&on_table_blank);
     let reloaded = load_photo_bytes(&photo).expect("load photo");
     assert_eq!(reloaded.controls.atm_off_table_option, "");

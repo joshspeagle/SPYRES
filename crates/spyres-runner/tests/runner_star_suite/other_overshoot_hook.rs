@@ -205,7 +205,9 @@ impl StarExtras for RunnerOvershootExtras {
 #[test]
 fn test_other_overshoot_missing_null_oob_and_nan_fail_loudly() {
     let mut model = load_convective_core_zams("none");
-    model.controls.mix_wind.overshoot_sets[0].scheme = String::from("other");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.overshoot_sets[0].scheme = String::from("other");
+    }).unwrap();
 
     let err_missing = add_overshooting(&mut model)
         .expect_err("overshoot_scheme='other' without hook must fail");
@@ -274,7 +276,9 @@ fn test_other_overshoot_custom_hook_and_anchor_cache_consistency() {
 
     let k_cb = eval_conv_bdy_k(&model, 0).expect("conv_bdy_k");
     let calls = Arc::new(AtomicUsize::new(0));
-    model.controls.mix_wind.overshoot_sets[0].scheme = String::from("other");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.overshoot_sets[0].scheme = String::from("other");
+    }).unwrap();
     model.aux.other_overshooting_scheme =
         Some(OtherOvershootingSchemeHandle::new(StepOtherOvershootHook {
             calls: Arc::clone(&calls),

@@ -21,7 +21,9 @@ pub(crate) fn rotating_zams_star(mass_msun: f64, omega: f64) -> StarModel {
         StarJobControls::default(),
     )
     .expect("ZAMS model");
-    star.controls.rotation_flag = true;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut star, omega);
     star.dt = 10.0 * SECDAY;
     star.aux.extra_jdot = vec![0.0; star.nz];

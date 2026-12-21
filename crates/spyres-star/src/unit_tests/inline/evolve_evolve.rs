@@ -45,14 +45,16 @@ fn init_from_cached_mod(
     let mut model =
         init_or_update_model_from_bundle(&bundle, None, &mut extras)
             .expect("init rotating model from .mod");
-    model.controls.mix_wind.hot_wind_scheme = String::from("other");
-    model.controls.cool_wind_rgb_scheme = String::from("other");
-    model.controls.cool_wind_agb_scheme = String::from("other");
-    model.controls.use_other_wind = true;
-    model.controls.mix_wind.rotational_mdot_boost_fac = 1.0e10;
-    model.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
-    model.controls.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
-    model.controls.mix_wind.max_rotational_mdot_boost = 1.0e4;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.hot_wind_scheme = String::from("other");
+        ctl_mut.cool_wind_rgb_scheme = String::from("other");
+        ctl_mut.cool_wind_agb_scheme = String::from("other");
+        ctl_mut.use_other_wind = true;
+        ctl_mut.mix_wind.rotational_mdot_boost_fac = 1.0e10;
+        ctl_mut.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+        ctl_mut.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
+        ctl_mut.mix_wind.max_rotational_mdot_boost = 1.0e4;
+    }).unwrap();
     model.dt_next = dt_next;
     Some(model)
 }
@@ -284,12 +286,14 @@ fn test_781_rotational_mdot_boost_sets_and_clears_on_rotating_model() {
         "got {boost_1}, expected {expected_boost_1}"
     );
 
-    model.controls.use_other_wind = false;
-    model.controls.mix_wind.hot_wind_scheme.clear();
-    model.controls.cool_wind_rgb_scheme.clear();
-    model.controls.cool_wind_agb_scheme.clear();
-    model.controls.mass_change = 0.0;
-    model.controls.mix_wind.min_wind = 0.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_wind = false;
+        ctl_mut.mix_wind.hot_wind_scheme.clear();
+        ctl_mut.cool_wind_rgb_scheme.clear();
+        ctl_mut.cool_wind_agb_scheme.clear();
+        ctl_mut.mass_change = 0.0;
+        ctl_mut.mix_wind.min_wind = 0.0;
+    }).unwrap();
     let mut def_ex = DefaultStarExtras;
     let rep2 =
         star_evolve_step_with_extras(&mut model, true, true, true, &mut def_ex)
@@ -322,16 +326,18 @@ fn test_781_rotational_mdot_boost_resets_on_retry() {
         return;
     };
     retry_m.dt_next = 2.0 * SECYER;
-    retry_m.controls.use_other_torque_implicit = true;
-    retry_m.controls.mix_wind.premix_omega = false;
-    retry_m.controls.mix_wind.recalc_mixing_info_each_substep = false;
-    retry_m.controls.mix_wind.am_nu_omega_non_rot_factor = 0.0;
-    retry_m.controls.mix_wind.am_nu_omega_rot_factor = 0.0;
-    retry_m.controls.mix_wind.am_nu_j_non_rot_factor = 0.0;
-    retry_m.controls.mix_wind.am_nu_j_rot_factor = 0.0;
-    retry_m.controls.ts_stop.timestep_factor_for_retries = 0.5;
-    retry_m.controls.mix_wind.mass_change_full_on_dt = 2.0 * SECYER;
-    retry_m.controls.mix_wind.mass_change_full_off_dt = 1.5 * SECYER;
+    retry_m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_torque_implicit = true;
+        ctl_mut.mix_wind.premix_omega = false;
+        ctl_mut.mix_wind.recalc_mixing_info_each_substep = false;
+        ctl_mut.mix_wind.am_nu_omega_non_rot_factor = 0.0;
+        ctl_mut.mix_wind.am_nu_omega_rot_factor = 0.0;
+        ctl_mut.mix_wind.am_nu_j_non_rot_factor = 0.0;
+        ctl_mut.mix_wind.am_nu_j_rot_factor = 0.0;
+        ctl_mut.ts_stop.timestep_factor_for_retries = 0.5;
+        ctl_mut.mix_wind.mass_change_full_on_dt = 2.0 * SECYER;
+        ctl_mut.mix_wind.mass_change_full_off_dt = 1.5 * SECYER;
+    }).unwrap();
     let mut retry_ex = FailFirstTryTorqueExtras {
         wind_msun_yr: 1.0e-6,
         wind_calls: AtomicUsize::new(0),
@@ -373,10 +379,12 @@ fn test_781_rotational_mdot_boost_updates_on_iwind() {
     let Some(mut iw) = load_15m_dynamo_rotating() else {
         return;
     };
-    iw.controls.max_tries_for_implicit_wind = 3;
-    iw.controls.iwind_tolerance = 1.0e-3;
-    iw.controls.iwind_lambda = 1.0;
-    iw.controls.mix_wind.max_mdot_redo_cnt = 3;
+    iw.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_tries_for_implicit_wind = 3;
+        ctl_mut.iwind_tolerance = 1.0e-3;
+        ctl_mut.iwind_lambda = 1.0;
+        ctl_mut.mix_wind.max_mdot_redo_cnt = 3;
+    }).unwrap();
     let mut iw_ex = ImplicitWindRotExtras {
         wind_calls: AtomicUsize::new(0),
     };
@@ -496,8 +504,10 @@ fn test_step_entry_checks_stop_on_bad_dt_and_hold_and_terminate_on_u_and_v() {
     ));
     m.aux.step_hist.timestep_hold = m.model_number as i64 + 10000;
     assert!(do_step_part1_entry_checks(&m).is_ok());
-    m.controls.u_flag = true;
-    m.controls.v_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = true;
+        ctl_mut.v_flag = true;
+    }).unwrap();
     assert!(matches!(
         do_step_part1_entry_checks(&m),
         Err(StarError::Terminated { .. })
@@ -580,15 +590,21 @@ fn latch_with(m: &mut StarModel) -> Result<(bool, i32), StarError> {
 #[test]
 fn test_profile_priority_short_circuits_before_zero_priority_interval_mod() {
     let mut m = zams_1m();
-    m.controls.output.history_interval = 1;
-    m.controls.output.write_profiles_flag = true;
-    m.controls.output.priority_profile_interval = 0;
-    m.controls.output.profile_interval = 50;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 1;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.priority_profile_interval = 0;
+        ctl_mut.output.profile_interval = 50;
+    }).unwrap();
     m.doing_first_model_of_run = false;
     m.model_number = 7;
-    m.controls.output.profile_model = 7;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.profile_model = 7;
+    }).unwrap();
     assert_eq!(latch_with(&mut m).expect("profile_model"), (true, 2));
-    m.controls.output.profile_model = -1;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.profile_model = -1;
+    }).unwrap();
     m.doing_first_model_of_run = true;
     assert_eq!(latch_with(&mut m).expect("first model"), (true, 2));
     // Not on a profile_interval model: no mod by the priority interval.
@@ -603,20 +619,28 @@ fn test_profile_priority_short_circuits_before_zero_priority_interval_mod() {
 #[test]
 fn test_zero_priority_profile_interval_on_mod_path_is_an_explicit_error() {
     let mut m = zams_1m();
-    m.controls.output.history_interval = 1;
-    m.controls.output.write_profiles_flag = true;
-    m.controls.output.profile_interval = 50;
-    m.controls.output.profile_model = -1;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 1;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.profile_interval = 50;
+        ctl_mut.output.profile_model = -1;
+    }).unwrap();
     m.doing_first_model_of_run = false;
     m.model_number = 100;
-    m.controls.output.priority_profile_interval = 0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.priority_profile_interval = 0;
+    }).unwrap();
     assert!(matches!(
         latch_with(&mut m),
         Err(StarError::InvalidInput(_))
     ));
-    m.controls.output.priority_profile_interval = -100;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.priority_profile_interval = -100;
+    }).unwrap();
     assert_eq!(latch_with(&mut m).expect("negative interval"), (true, 2));
-    m.controls.output.priority_profile_interval = 30;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.priority_profile_interval = 30;
+    }).unwrap();
     assert_eq!(latch_with(&mut m).expect("not a multiple"), (true, 1));
 }
 
@@ -684,8 +708,10 @@ fn test_942_remesh_runs_when_okay_to_remesh_even_if_mesh_delta_coeff_is_zero()
     let mut m = zams_1m();
     m.doing_first_model_of_run = false;
     m.dt_next = 1.0e5 * spyres_const::SECYER;
-    m.controls.okay_to_remesh = true;
-    m.controls.mesh_delta_coeff = 0.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.okay_to_remesh = true;
+        ctl_mut.mesh_delta_coeff = 0.0;
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     let err = star_evolve_step_once(&mut m, true, &mut extras)
         .expect_err("non-positive mesh_delta_coeff still enters adjust_mesh");
@@ -779,11 +805,13 @@ fn test_1923_equal_species_change_net_sets_flag_and_blocks_retry_mesh_restore()
     let mut m = zams_1m();
     m.doing_first_model_of_run = false;
     m.dt_next = 1.0e2 * spyres_const::SECYER;
-    m.controls.mix_wind.restore_mesh_on_retry = true;
-    m.controls.okay_to_remesh = true;
-    m.controls.mesh_delta_coeff = 0.2;
-    m.controls.max_number_retries = 3;
-    m.controls.use_other_before_struct_burn_mix = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.restore_mesh_on_retry = true;
+        ctl_mut.okay_to_remesh = true;
+        ctl_mut.mesh_delta_coeff = 0.2;
+        ctl_mut.max_number_retries = 3;
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
 
     let pre_remesh_nz = m.nz;
     let pre_species = m.species;
@@ -858,11 +886,13 @@ fn test_1923_non_net_retry_restores_prev_mesh_and_nvar_hydro_change_blocks_it()
     let mut m_ok = zams_1m();
     m_ok.doing_first_model_of_run = false;
     m_ok.dt_next = 1.0e2 * spyres_const::SECYER;
-    m_ok.controls.mix_wind.restore_mesh_on_retry = true;
-    m_ok.controls.okay_to_remesh = true;
-    m_ok.controls.mesh_delta_coeff = 0.2;
-    m_ok.controls.max_number_retries = 3;
-    m_ok.controls.use_other_before_struct_burn_mix = true;
+    m_ok.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.restore_mesh_on_retry = true;
+        ctl_mut.okay_to_remesh = true;
+        ctl_mut.mesh_delta_coeff = 0.2;
+        ctl_mut.max_number_retries = 3;
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     let pre_remesh_nz = m_ok.nz;
     let retry_nz_ok = std::sync::Arc::new(AtomicUsize::new(0));
     let retry_nz_ok_c = std::sync::Arc::clone(&retry_nz_ok);
@@ -895,10 +925,12 @@ fn test_1923_non_net_retry_restores_prev_mesh_and_nvar_hydro_change_blocks_it()
     let mut m_dq = zams_1m();
     m_dq.doing_first_model_of_run = false;
     m_dq.dt_next = 1.0e2 * spyres_const::SECYER;
-    m_dq.controls.mix_wind.restore_mesh_on_retry = true;
-    m_dq.controls.okay_to_remesh = false;
-    m_dq.controls.max_number_retries = 3;
-    m_dq.controls.use_other_before_struct_burn_mix = true;
+    m_dq.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.restore_mesh_on_retry = true;
+        ctl_mut.okay_to_remesh = false;
+        ctl_mut.max_number_retries = 3;
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     let expected_dq0 = m_dq.dq[0];
     let seen_dq0 = std::sync::Arc::new(std::sync::Mutex::new(0.0_f64));
     let seen_dq0_c = std::sync::Arc::clone(&seen_dq0);
@@ -929,11 +961,13 @@ fn test_1923_non_net_retry_restores_prev_mesh_and_nvar_hydro_change_blocks_it()
     let mut m_nv = zams_1m();
     m_nv.doing_first_model_of_run = false;
     m_nv.dt_next = 1.0e2 * spyres_const::SECYER;
-    m_nv.controls.mix_wind.restore_mesh_on_retry = true;
-    m_nv.controls.okay_to_remesh = true;
-    m_nv.controls.mesh_delta_coeff = 0.2;
-    m_nv.controls.max_number_retries = 3;
-    m_nv.controls.use_other_before_struct_burn_mix = true;
+    m_nv.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.restore_mesh_on_retry = true;
+        ctl_mut.okay_to_remesh = true;
+        ctl_mut.mesh_delta_coeff = 0.2;
+        ctl_mut.max_number_retries = 3;
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     let pre_nv_nz = m_nv.nz;
     let post_nv_nz = std::sync::Arc::new(AtomicUsize::new(0));
     let retry_nv_nz = std::sync::Arc::new(AtomicUsize::new(0));
@@ -982,7 +1016,9 @@ fn test_1923_nvar_and_species_setters_track_zero_species_transitions() {
     );
     assert_eq!(m.species, 0);
     assert!(!m.prev_mesh_species_or_nvar_hydro_changed());
-    m.job.net_name = String::from("basic.net");
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.net_name = String::from("basic.net");
+    }).unwrap();
     crate::micro::micro::set_net(&mut m, "basic.net", None)
         .expect("set_net from species=0");
     assert_eq!(m.species, 8);

@@ -66,8 +66,8 @@ pub fn get_revised_mass(
     let mut loaded = load_saved_mod(
         case_dir,
         model_fname,
-        model.controls.clone(),
-        model.job.clone(),
+        model.controls.get().clone(),
+        model.job.get().clone(),
     )?;
     // `do_read_saved_model` sets `dt` and `dt_next` only from a
     // previous-model block (`star/private/read_model.f90:474-498`). The
@@ -90,7 +90,13 @@ pub fn get_revised_mass(
     finish_load_model(model, extras)?;
 
     do_relax_mass(model, init_mass, LG_MAX_ABS_MDOT, extras)?;
-    model.controls.initial_mass = init_mass;
+    model.with_internal_controls_diff(
+        "init_model:do_load_saved_model:initial_mass",
+        "star/private/init_model.f90:57-60",
+        |c| {
+            c.initial_mass = init_mass;
+        },
+    );
     // Matches `init_model.o` `minsd 0x10(%rax)[dt_next], %xmm0[1d2*secyer]`
     // (`min(s% dt_next, 1d2*secyer)` at `star/private/init_model.f90:60`).
     model.dt_next = f_min_mesa(1.0e2 * SECYER, model.dt_next);
@@ -189,7 +195,9 @@ mod tests {
         std::fs::write(&mod_path, mod_text).expect("write .mod file");
 
         // Request an incompatible initial_z so `init_model.f90:51-54` rejects.
-        model.controls.initial_z = 0.01;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.initial_z = 0.01;
+        }).unwrap();
         let mut extras = DefaultStarExtras;
         let err = get_revised_mass(
             &mut model,

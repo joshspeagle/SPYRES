@@ -50,15 +50,19 @@ fn test_sizequ_double_counts_chemistry_residuals_and_sizeb_matches_upstream_251(
     }
 
     // `do_chem_in_sizequ = false`: only `2 * nvar_h` hydro equations counted.
-    m.controls.do_burn = false;
-    m.controls.do_mix = false;
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.do_burn = false;
+        __cfg.do_mix = false;
+    }).unwrap();
     let (rnorm_no_chem, rmax_no_chem) =
         compute_residual_norms(&m, nvar, &sys.equ).expect("norms");
     assert!((rnorm_no_chem - 0.2).abs() <= 1.0e-15);
     assert!((rmax_no_chem - 0.2).abs() <= 1.0e-15);
 
     // `do_chem_in_sizequ = true`: `#177` counts chem residuals twice (`2 * (nvar_h + 2 * sp)`).
-    m.controls.do_burn = true;
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.do_burn = true;
+    }).unwrap();
     let (rnorm_chem, rmax_chem) =
         compute_residual_norms(&m, nvar, &sys.equ).expect("norms");
     let nvar_h_f = f64::from(u32::try_from(nvar_h).expect("nvar_h fits u32"));
@@ -76,7 +80,9 @@ fn test_sizequ_double_counts_chemistry_residuals_and_sizeb_matches_upstream_251(
         m.xa[k * sp + 2] = 0.002;
     }
     m.xa_start.clone_from(&m.xa);
-    m.controls.include_l_in_correction_limits = true;
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.include_l_in_correction_limits = true;
+    }).unwrap();
     m.lum = vec![0.9, 0.9];
     m.lum_start = vec![1.0, 1.0];
     let mut dx = vec![0.0; 2 * nvar];
@@ -502,11 +508,13 @@ fn test_select_mdot_action_solver_failure_retries_without_force_accept_139() {
     )
     .expect("1.5 Msun ZAMS");
     m.doing_first_model_of_run = false;
-    m.controls.mix_wind.max_mdot_redo_cnt = 5;
-    m.controls.mix_wind.min_years_dt_for_redo_mdot = 0.0;
-    m.controls.mix_wind.mdot_revise_factor = 1.0e12;
-    m.controls.mix_wind.rotational_mdot_boost_fac = 1.0e20;
-    m.controls.mix_wind.rotational_mdot_kh_fac = 1.0e20;
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.mix_wind.max_mdot_redo_cnt = 5;
+        __cfg.mix_wind.min_years_dt_for_redo_mdot = 0.0;
+        __cfg.mix_wind.mdot_revise_factor = 1.0e12;
+        __cfg.mix_wind.rotational_mdot_boost_fac = 1.0e20;
+        __cfg.mix_wind.rotational_mdot_kh_fac = 1.0e20;
+    }).unwrap();
     m.omega.fill(2.0e-4);
     spyres_star::use_xh_to_update_i_rot_and_j_rot(&mut m);
     spyres_star::set_rotation_info(&mut m, false);
@@ -566,7 +574,9 @@ fn test_redo_limit_terminates_and_delta_mdot_hard_limit_retries() {
         StarJobControls::default(),
     )
     .expect("zams");
-    redo_model.controls.ts_stop.redo_limit = 2;
+    redo_model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.redo_limit = 2;
+    }).unwrap();
     let mut extras = AlwaysRedoExtras;
     let redo_err = star_evolve_step_with_extras(
         &mut redo_model,
@@ -607,9 +617,11 @@ fn test_redo_limit_terminates_and_delta_mdot_hard_limit_retries() {
     mdot_model.save_start_values().expect("save_start_values");
     mdot_model.aux.step_hist.mstar_dot_old = -1.0e-8 * M_SUN / SECYER;
     mdot_model.mstar_dot = -1.0e-6 * M_SUN / SECYER;
-    mdot_model.controls.mix_wind.delta_mdot_hard_limit = 0.5;
-    mdot_model.controls.mix_wind.delta_mdot_rtol = 0.5;
-    mdot_model.controls.mix_wind.delta_mdot_atol = 1.0e-12;
+    mdot_model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.mix_wind.delta_mdot_hard_limit = 0.5;
+        __cfg.mix_wind.delta_mdot_rtol = 0.5;
+        __cfg.mix_wind.delta_mdot_atol = 1.0e-12;
+    }).unwrap();
     let (act_mdot, _) = timestep_controller(&mut mdot_model);
     assert_eq!(
         act_mdot,
@@ -644,9 +656,11 @@ fn test_timestep_checks_match_177_and_253() {
     // checks read the `*_start` arrays (`star/private/struct_burn_mix.f90:163`).
     ts_model.save_start_values().expect("save_start_values");
     ts_model.dt = 100.0;
-    ts_model.controls.ts_stop.use_dt_low_pass_controller = false;
-    ts_model.controls.ts_stop.min_timestep_factor = 0.0;
-    ts_model.controls.ts_stop.max_timestep_factor = 0.0;
+    ts_model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.min_timestep_factor = 0.0;
+        __cfg.ts_stop.max_timestep_factor = 0.0;
+    }).unwrap();
 
     // Perturb `h1` (`X`), `he4` (`Y`), and `c12` (`Z`) in radiative zone 0.
     let ih1 = ts_model
@@ -672,18 +686,22 @@ fn test_timestep_checks_match_177_and_253() {
     ts_model.xa[ic12] = 0.005;
 
     // `'X'` and `'Y'` rules must NOT bind (`#177`).
-    ts_model.controls.ts_stop.dx_limit_species[0] = String::from("X");
-    ts_model.controls.ts_stop.dx_hard_limit[0] = 0.01;
-    ts_model.controls.ts_stop.dx_limit_species[1] = String::from("Y");
-    ts_model.controls.ts_stop.dx_hard_limit[1] = 0.01;
+    ts_model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[0] = String::from("X");
+        __cfg.ts_stop.dx_hard_limit[0] = 0.01;
+        __cfg.ts_stop.dx_limit_species[1] = String::from("Y");
+        __cfg.ts_stop.dx_hard_limit[1] = 0.01;
+    }).unwrap();
     let (act_xy, _) = timestep_controller(&mut ts_model);
     assert_eq!(act_xy, TimestepAction::KeepGoing);
 
     // `'Z'` soft limit `0.005` on `delta_X = 0.015` gives `dt_limit_ratio = 3.0`,
     // and first-order controller sets `dt_next = 100.0 / 3.0` without `filter_limit`.
-    ts_model.controls.ts_stop.dx_limit_species[2] = String::from("Z");
-    ts_model.controls.ts_stop.dx_limit[2] = 0.005;
-    ts_model.controls.ts_stop.dx_limit_min_x[2] = 0.001;
+    ts_model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[2] = String::from("Z");
+        __cfg.ts_stop.dx_limit[2] = 0.005;
+        __cfg.ts_stop.dx_limit_min_x[2] = 0.001;
+    }).unwrap();
     let (act_z, rep_z) = timestep_controller(&mut ts_model);
     assert_eq!(act_z, TimestepAction::KeepGoing);
     assert!((rep_z.dt_limit_ratio - 3.0).abs() <= 1.0e-12);
@@ -711,8 +729,10 @@ fn test_timestep_checks_match_177_and_253() {
     big_net.xa[100] = 0.05;
     big_net.save_old_values();
     big_net.xa[100] = 0.06;
-    big_net.controls.ts_stop.dx_limit_species[0] = iso_101;
-    big_net.controls.ts_stop.dx_limit[0] = 0.001;
+    big_net.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[0] = iso_101;
+        __cfg.ts_stop.dx_limit[0] = 0.001;
+    }).unwrap();
     let (act_oob, _) = timestep_controller(&mut big_net);
     assert!(
         matches!(act_oob, TimestepAction::Terminate(ref msg) if msg.contains("#253")),
@@ -764,7 +784,9 @@ fn test_retry_keeps_max_timestep_hi_t_limit_switch_of_failed_try() {
                     (model.controls.ts_stop.max_timestep - 0.01 * SECYER).abs()
                         < 1.0e-6
                 );
-                model.controls.ts_stop.max_timestep_hi_t_limit = 1.0e30;
+                model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+                    __cfg.ts_stop.max_timestep_hi_t_limit = 1.0e30;
+                }).unwrap();
                 ExtrasDirective::Retry
             } else {
                 self.saw_second_try_max_timestep =
@@ -786,11 +808,13 @@ fn test_retry_keeps_max_timestep_hi_t_limit_switch_of_failed_try() {
     .expect("1.0 Msun ZAMS should load");
     let orig_max_years = 1.0e6;
     let orig_max_dt = 0.0;
-    model.controls.max_years_for_timestep = orig_max_years;
-    model.controls.ts_stop.max_timestep = orig_max_dt;
-    model.controls.ts_stop.max_timestep_hi_t_limit = 1.0e5;
-    model.controls.ts_stop.hi_t_max_years_for_timestep = 0.01;
-    model.controls.max_number_retries = 10;
+    model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.max_years_for_timestep = orig_max_years;
+        __cfg.ts_stop.max_timestep = orig_max_dt;
+        __cfg.ts_stop.max_timestep_hi_t_limit = 1.0e5;
+        __cfg.ts_stop.hi_t_max_years_for_timestep = 0.01;
+        __cfg.max_number_retries = 10;
+    }).unwrap();
     model.dt_next = 10.0 * SECYER;
 
     let mut extras = RejectOnceExtras {
@@ -845,7 +869,9 @@ fn test_redo_keeps_max_timestep_hi_t_limit_switch() {
                     (model.controls.ts_stop.max_timestep - 0.01 * SECYER).abs()
                         < 1.0e-6
                 );
-                model.controls.ts_stop.max_timestep_hi_t_limit = 1.0e30;
+                model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+                    __cfg.ts_stop.max_timestep_hi_t_limit = 1.0e30;
+                }).unwrap();
                 ExtrasDirective::Redo
             } else {
                 self.saw_second_try_max_timestep =
@@ -863,10 +889,12 @@ fn test_redo_keeps_max_timestep_hi_t_limit_switch() {
         StarJobControls::default(),
     )
     .expect("1.0 Msun ZAMS should load");
-    redo_model.controls.max_years_for_timestep = -1.0;
-    redo_model.controls.ts_stop.max_timestep = 0.0;
-    redo_model.controls.ts_stop.max_timestep_hi_t_limit = 1.0e5;
-    redo_model.controls.ts_stop.hi_t_max_years_for_timestep = 0.01;
+    redo_model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.max_years_for_timestep = -1.0;
+        __cfg.ts_stop.max_timestep = 0.0;
+        __cfg.ts_stop.max_timestep_hi_t_limit = 1.0e5;
+        __cfg.ts_stop.hi_t_max_years_for_timestep = 0.01;
+    }).unwrap();
     let mut redo_extras = RedoOnceExtras {
         calls: 0,
         saw_second_try_max_timestep: -1.0,
@@ -902,8 +930,10 @@ fn test_relax_uniform_omega_restores_all_timestamps_and_applies_ramped_omega_on_
     // Start within 5e-5 relative of `target_omega` so `done` triggers on step 1
     // even with `num_steps = 5`.
     let start_omega = target_omega * (1.0 - 5.0e-5);
-    model.controls.rotation_flag = true;
-    model.controls.okay_to_remesh = false;
+    model.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.okay_to_remesh = false;
+    }).unwrap();
     model.omega.fill(start_omega);
     model.star_age = 1.0e8;
     model.star_age_old = 9.999_9e7;
@@ -1007,9 +1037,11 @@ fn test_check_dx_hard_limit_retries_without_positivity_guard() {
     m.xa[ic12] = 0.019; // delta_X = 0.001 > 0.0
 
     // `dX_hard_limit = 0.0` (< 1.0 so slot is active) must trigger retry.
-    m.controls.ts_stop.dx_limit_species[0] = String::from("c12");
-    m.controls.ts_stop.dx_limit_min_x[0] = 0.001;
-    m.controls.ts_stop.dx_hard_limit[0] = 0.0;
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[0] = String::from("c12");
+        __cfg.ts_stop.dx_limit_min_x[0] = 0.001;
+        __cfg.ts_stop.dx_hard_limit[0] = 0.0;
+    }).unwrap();
     let (act_dx, _) = timestep_controller(&mut m);
     assert!(
         matches!(act_dx, TimestepAction::Retry(ref msg) if msg == "dX c12 hard limit"),
@@ -1017,9 +1049,11 @@ fn test_check_dx_hard_limit_retries_without_positivity_guard() {
     );
 
     // Disable dX hard limit (`>= 1.0`) and set `dX_div_X_hard_limit = 0.0`.
-    m.controls.ts_stop.dx_hard_limit[0] = 1.0e99;
-    m.controls.ts_stop.dx_div_x_limit_min_x[0] = 0.001;
-    m.controls.ts_stop.dx_div_x_hard_limit[0] = 0.0;
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_hard_limit[0] = 1.0e99;
+        __cfg.ts_stop.dx_div_x_limit_min_x[0] = 0.001;
+        __cfg.ts_stop.dx_div_x_hard_limit[0] = 0.0;
+    }).unwrap();
     let (act_dxx, _) = timestep_controller(&mut m);
     assert!(
         matches!(act_dxx, TimestepAction::Retry(ref msg) if msg == "dX_div_X c12 hard limit"),
@@ -1052,12 +1086,14 @@ fn test_gold_solver_iters_timestep_limit_overrides_relax_limit() {
     // checks read the `*_start` arrays (`star/private/struct_burn_mix.f90:163`).
     m.save_start_values().expect("save_start_values");
     m.dt = 100.0;
-    m.controls.ts_stop.use_dt_low_pass_controller = false;
-    m.controls.ts_stop.min_timestep_factor = 0.0;
-    m.controls.ts_stop.max_timestep_factor = 0.0;
-    m.controls.ts_stop.solver_iters_timestep_limit = 20;
-    m.controls.relax_solver_iters_timestep_limit = 50;
-    m.controls.ts_stop.gold_solver_iters_timestep_limit = 5;
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |__cfg| {
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.min_timestep_factor = 0.0;
+        __cfg.ts_stop.max_timestep_factor = 0.0;
+        __cfg.ts_stop.solver_iters_timestep_limit = 20;
+        __cfg.relax_solver_iters_timestep_limit = 50;
+        __cfg.ts_stop.gold_solver_iters_timestep_limit = 5;
+    }).unwrap();
     m.aux.doing_relax = true;
     m.aux.step_hist.last_solver_iterations = 10;
 

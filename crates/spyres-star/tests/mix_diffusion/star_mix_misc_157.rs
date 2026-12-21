@@ -74,9 +74,11 @@ fn build_cpm_ledoux_model() -> StarModel {
     // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
     model.aux.okay_to_set_mlt_vc = true;
     model.dt = 3.418e6 * SECYER;
-    model.controls.mix_wind.conv_premix_avoid_increase = true;
-    model.controls.mix_wind.conv_premix_time_factor = 1.0;
-    model.controls.mix_wind.conv_premix_fix_pgas = true;
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.conv_premix_avoid_increase = true;
+        __cfg.mix_wind.conv_premix_time_factor = 1.0;
+        __cfg.mix_wind.conv_premix_fix_pgas = true;
+    }).unwrap();
     model.aux.mixing.okay_to_set_mixing_info = true;
     set_hydro_vars(&mut model, false, false).expect("initial set_hydro_vars");
     model.sync_mesh_and_pack().expect("sync_mesh_and_pack");
@@ -170,23 +172,28 @@ fn test_accretion_xa_given_mass_fractions_nan_and_h2_without_h1() {
         StarControls::default(),
     );
     model.cell_xa_mut(0).copy_from_slice(&[0.64, 0.36]);
-    model.controls.accrete_same_as_surface = true;
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = true;
+    }).unwrap();
     assert_eq!(
         get_xa_for_accretion(&model).expect("same as surface"),
         vec![0.64, 0.36]
     );
 
-    model.controls.accrete_same_as_surface = false;
-    model.controls.accrete_given_mass_fractions = true;
-    model.controls.mix_wind.num_accretion_species = 2;
-    model.controls.accretion_species_id =
-        vec![String::from("h1"), String::from("he4")];
-    model.controls.accretion_species_xa = vec![0.7035, 0.3015]; // sum = 1.005
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = true;
+        __cfg.mix_wind.num_accretion_species = 2;
+        __cfg.accretion_species_id = vec![String::from("h1"), String::from("he4")];
+        __cfg.accretion_species_xa = vec![0.7035, 0.3015]; // sum = 1.005
+    }).unwrap();
     let norm = get_xa_for_accretion(&model).expect("normalized within tol");
     assert!(rel_err(norm[0], 0.7) < 1.0e-14);
     assert!(rel_err(norm[1], 0.3) < 1.0e-14);
 
-    model.controls.accretion_species_xa = vec![f64::NAN, 0.25];
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.accretion_species_xa = vec![f64::NAN, 0.25];
+    }).unwrap();
     assert!(
         matches!(
             get_xa_for_accretion(&model),
@@ -211,9 +218,11 @@ fn test_accretion_xa_given_mass_fractions_nan_and_h2_without_h1() {
             ..StarControls::default()
         },
     );
-    h2_only.controls.mix_wind.accretion_h2 = 0.02;
-    h2_only.controls.mix_wind.accretion_he3 = 0.0;
-    h2_only.controls.mix_wind.accretion_zfracs = 3;
+    h2_only.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_h2 = 0.02;
+        __cfg.mix_wind.accretion_he3 = 0.0;
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
     match get_xa_for_accretion(&h2_only) {
         Err(StarError::InvalidInput(msg)) => {
             assert_ne!(msg, "get_xa: require h1 to be in net");
@@ -224,8 +233,10 @@ fn test_accretion_xa_given_mass_fractions_nan_and_h2_without_h1() {
         }
     }
 
-    h2_only.controls.accretion_h1 = 0.0;
-    h2_only.controls.mix_wind.accretion_h2 = 0.72;
+    h2_only.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.accretion_h1 = 0.0;
+        __cfg.mix_wind.accretion_h2 = 0.72;
+    }).unwrap();
     match get_xa_for_accretion(&h2_only) {
         Err(StarError::InvalidInput(msg)) => {
             assert_ne!(msg, "get_xa: require h1 to be in net");
@@ -250,21 +261,21 @@ fn test_accretion_xa_given_mass_fractions_nan_and_h2_without_h1() {
             ..StarControls::default()
         },
     );
-    no_h2.controls.mix_wind.accretion_h2 = 0.02;
-    no_h2.controls.mix_wind.accretion_he3 = 0.0;
-    no_h2.controls.mix_wind.accretion_zfracs = 3;
-    no_h2
-        .controls
-        .mix_wind
-        .accretion_dump_missing_metals_into_heaviest = false;
+    no_h2.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_h2 = 0.02;
+        __cfg.mix_wind.accretion_he3 = 0.0;
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
+    no_h2.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_dump_missing_metals_into_heaviest = false;
+    }).unwrap();
     let xa_folded = get_xa_for_accretion(&no_h2).expect("metal-free h1+h2");
     assert!(rel_err(xa_folded[0], 0.72) < 1.0e-14);
     assert!(rel_err(xa_folded[1], 0.28) < 1.0e-14);
 
-    no_h2
-        .controls
-        .mix_wind
-        .accretion_dump_missing_metals_into_heaviest = true;
+    no_h2.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_dump_missing_metals_into_heaviest = true;
+    }).unwrap();
     let xa_upstream_quirk =
         get_xa_for_accretion(&no_h2).expect("upstream jskip quirk on H+He");
     assert!(rel_err(xa_upstream_quirk[0], 1.0) < 1.0e-14);
@@ -295,11 +306,15 @@ fn test_accretion_xa_standard_metals_zfracs_and_heaviest_dump() {
             ..StarControls::default()
         },
     );
-    model.controls.mix_wind.accretion_h2 = 5.0e-5;
-    model.controls.mix_wind.accretion_he3 = 5.0e-5;
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_h2 = 5.0e-5;
+        __cfg.mix_wind.accretion_he3 = 5.0e-5;
+    }).unwrap();
 
     for zf in 1..=10 {
-        model.controls.mix_wind.accretion_zfracs = zf;
+        model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+            __cfg.mix_wind.accretion_zfracs = zf;
+        }).unwrap();
         let xa = get_xa_for_accretion(&model).expect("valid zfracs 1..=10");
         assert!((xa.iter().sum::<f64>() - 1.0).abs() < 1.0e-14);
         assert!(rel_err(xa[0], 0.70) < 1.0e-14);
@@ -309,31 +324,35 @@ fn test_accretion_xa_standard_metals_zfracs_and_heaviest_dump() {
     }
 
     // Invalid zfracs is rejected when Z > 1e-8, but ignored when metal-free.
-    model.controls.mix_wind.accretion_zfracs = 99;
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_zfracs = 99;
+    }).unwrap();
     assert!(matches!(
         get_xa_for_accretion(&model),
         Err(StarError::InvalidInput(_))
     ));
     let mut mf = model.clone();
-    mf.controls.accretion_h1 = 0.72;
-    mf.controls.accretion_he4 = 0.28;
-    mf.controls.mix_wind.accretion_h2 = 0.0;
-    mf.controls.mix_wind.accretion_he3 = 0.0;
+    mf.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.accretion_h1 = 0.72;
+        __cfg.accretion_he4 = 0.28;
+        __cfg.mix_wind.accretion_h2 = 0.0;
+        __cfg.mix_wind.accretion_he3 = 0.0;
+    }).unwrap();
     let xa_mf = get_xa_for_accretion(&mf).expect("metal-free allows zfracs=99");
     assert!(rel_err(xa_mf[0], 0.72) < 1.0e-14);
 
     // `dump_missing_metals_into_heaviest` keeps lighter metals unscaled and
     // puts missing elements into `fe56`.
-    model.controls.mix_wind.accretion_zfracs = 3;
-    model
-        .controls
-        .mix_wind
-        .accretion_dump_missing_metals_into_heaviest = false;
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_dump_missing_metals_into_heaviest = false;
+    }).unwrap();
     let xa_renorm = get_xa_for_accretion(&model).expect("renorm");
-    model
-        .controls
-        .mix_wind
-        .accretion_dump_missing_metals_into_heaviest = true;
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_dump_missing_metals_into_heaviest = true;
+    }).unwrap();
     let xa_heaviest = get_xa_for_accretion(&model).expect("dump heaviest");
     assert!(
         xa_heaviest[8] > xa_renorm[8],
@@ -345,9 +364,11 @@ fn test_accretion_xa_standard_metals_zfracs_and_heaviest_dump() {
     );
 
     // Negative custom z_fraction fails loudly.
-    model.controls.mix_wind.accretion_zfracs = 0;
-    model.controls.mix_wind.z_fraction_c = -0.1;
-    model.controls.mix_wind.z_fraction_o = 1.1;
+    model.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_zfracs = 0;
+        __cfg.mix_wind.z_fraction_c = -0.1;
+        __cfg.mix_wind.z_fraction_o = 1.1;
+    }).unwrap();
     assert!(matches!(
         get_xa_for_accretion(&model),
         Err(StarError::InvalidInput(_))
@@ -387,7 +408,9 @@ fn test_conv_premix_updates_mass_correction_and_premix_early_return_flag() {
     // 2. Idle conv_premix leaves `mass_correction` bit-identical (`CellRangeSnapshot`
     //    zero drift) while setting `need_to_setvars`.
     let mut idle = build_cpm_ledoux_model();
-    idle.controls.mix_wind.conv_premix_time_factor = 1.0e-20;
+    idle.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.conv_premix_time_factor = 1.0e-20;
+    }).unwrap();
     let mc_idle_before: Vec<u64> = idle
         .aux
         .mass_correction
@@ -582,7 +605,9 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
         StarJobControls::default(),
     )
     .expect("4 Msun rot ZAMS");
-    flat.controls.mix_wind.simple_i_rot_flag = true;
+    flat.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.mix_wind.simple_i_rot_flag = true;
+    }).unwrap();
     flat.omega.fill(3.0e-5);
     use_xh_to_update_i_rot_and_j_rot(&mut flat);
     set_rotation_info(&mut flat, false);
@@ -605,7 +630,9 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
     // 3. `do_solve_omega_mix` with `dt_total <= 0.0` updates `omega = j_rot / i_rot`
     //    via `set_i_rot` + `set_omega` and returns `KeepGoing`.
     let mut rot_dt0 = flat.clone();
-    rot_dt0.controls.rotation_flag = true;
+    rot_dt0.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     rot_dt0.j_rot.fill(6.0e15);
     assert_eq!(
         do_solve_omega_mix(&mut rot_dt0, 0.0).expect("dt <= 0"),
@@ -698,7 +725,9 @@ fn test_cell_energy_pe_ke_rot_total_and_dke_dt_dpe_dt_oracles() {
     // `mass_correction_start`, which MESA never sets
     // (`star/private/star_utils.f90:2296`, `alloc.f90:641`; #169).
     assert!(get_dke_dt_dpe_dt(&m, 0, dt).is_err());
-    m.controls.use_mass_corrections = false;
+    m.override_controls_with("test:star_mix_misc_157", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = false;
+    }).unwrap();
     // The start-of-step potential energy reads `r_start` and
     // `m_grav_start` (`star/private/star_utils.f90:2305-2316`).
     m.aux.r_start = vec![4.2e10, 2.6e10, 1.1e10];

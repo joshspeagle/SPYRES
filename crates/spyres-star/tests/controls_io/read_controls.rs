@@ -99,7 +99,7 @@ fn test_read_controls_after_inlist_stores_what_one_read_of_both_stores() {
     let mut model = model_from(&dir, "inlist_a");
     star_read_controls(&mut model, &dir, "inlist_b").expect("re-read");
     let fresh = fresh_controls(&dir, "inlist_ab");
-    assert_eq!(format!("{:?}", model.controls), format!("{fresh:?}"));
+    assert_eq!(format!("{:?}", *model.controls), format!("{fresh:?}"));
     assert!(model.controls.use_other_wind);
     assert_eq!(model.controls.max_years_for_timestep, 5.0);
     // `&star_job` in the re-read file is not read.
@@ -111,12 +111,14 @@ fn test_read_controls_of_same_inlist_undoes_changes_made_since_the_read() {
     let dir = case_dir("same");
     let mut model = model_from(&dir, "inlist_a");
     // Code changes a control set in the inlist and one left at its default.
-    model.controls.max_years_for_timestep = 1.0;
-    model.controls.ts_stop.max_timestep = 123.0;
-    model.controls.use_other_wind = true;
+    model.override_controls_with("test:read_controls", "test setup", |__cfg| {
+        __cfg.max_years_for_timestep = 1.0;
+        __cfg.ts_stop.max_timestep = 123.0;
+        __cfg.use_other_wind = true;
+    }).unwrap();
     star_read_controls(&mut model, &dir, "inlist_a").expect("re-read");
     let fresh = fresh_controls(&dir, "inlist_a");
-    assert_eq!(format!("{:?}", model.controls), format!("{fresh:?}"));
+    assert_eq!(format!("{:?}", *model.controls), format!("{fresh:?}"));
     assert_eq!(
         model.controls.ts_stop.max_timestep,
         StarControls::default().ts_stop.max_timestep
@@ -127,9 +129,11 @@ fn test_read_controls_of_same_inlist_undoes_changes_made_since_the_read() {
 fn test_read_controls_keeps_star_state_that_is_not_a_namelist_variable() {
     let dir = case_dir("state");
     let mut model = model_from(&dir, "inlist_a");
-    model.controls.u_flag = true;
-    model.controls.using_velocity_time_centering = true;
-    model.controls.do_burn = false;
+    model.override_controls_with("test:read_controls", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+        __cfg.using_velocity_time_centering = true;
+        __cfg.do_burn = false;
+    }).unwrap();
     star_read_controls(&mut model, &dir, "inlist_b").expect("re-read");
     assert!(model.controls.u_flag);
     assert!(model.controls.using_velocity_time_centering);
@@ -148,7 +152,7 @@ fn test_read_controls_rejects_unknown_control_and_leaves_model_unchanged() {
     // The rejected read did not reach the namelist state either.
     star_read_controls(&mut model, &dir, "inlist_b").expect("re-read");
     let fresh = fresh_controls(&dir, "inlist_ab");
-    assert_eq!(format!("{:?}", model.controls), format!("{fresh:?}"));
+    assert_eq!(format!("{:?}", *model.controls), format!("{fresh:?}"));
 }
 
 #[test]
@@ -166,7 +170,9 @@ fn test_read_controls_blank_filename_restores_namelist_controls() {
     let dir = case_dir("blank_name");
     let mut model = model_from(&dir, "inlist_a");
     let expected = model.controls.max_years_for_timestep;
-    model.controls.max_years_for_timestep = 42.0;
+    model.override_controls_with("test:read_controls", "test setup", |__cfg| {
+        __cfg.max_years_for_timestep = 42.0;
+    }).unwrap();
     star_read_controls(&mut model, &dir, "   ")
         .expect("blank filename re-stores existing namelist controls (#1201)");
     assert_eq!(model.controls.max_years_for_timestep, expected);

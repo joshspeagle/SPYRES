@@ -57,11 +57,11 @@ fn make_o18_model(nz: usize, rsp_cfg: RspConfig) -> (StarModel, RspChemCache) {
     let mut model =
         StarModel::new(nz, net.chem_id.clone(), job.clone(), ctrl.clone());
     model.tau_base = 2.0 / 3.0;
-    model.eos_config = EosConfig::default();
-    model.kap_config = KapConfig {
+    model.replace_eos_config_pre_freeze(EosConfig::default());
+    model.replace_kap_config_pre_freeze(KapConfig {
         zbase: 0.007,
         ..KapConfig::default()
-    };
+    });
     model.cgrav.fill(spyres_const::STANDARD_CGRAV);
     let chem =
         RspChemCache::from_controls(&model.chem_id, &job, &ctrl).expect("chem");
@@ -258,9 +258,11 @@ fn run_6zone_hyd(o: &mut Oracle, c: &str) {
         ..RspConfig::default()
     };
     let (mut model, chem) = make_o18_model(nzn, cfg);
-    model.controls.rsp_mass = 4.165;
-    model.controls.rsp_l = 1438.8;
-    model.controls.rsp_teff = 6057.2;
+    model.override_controls_with("test:micro", "test setup", |__cfg| {
+        __cfg.rsp_mass = 4.165;
+        __cfg.rsp_l = 1438.8;
+        __cfg.rsp_teff = 6057.2;
+    }).unwrap();
 
     model.dt = o.input(c, "dt");
     model.mstar = o.input(c, "mstar");

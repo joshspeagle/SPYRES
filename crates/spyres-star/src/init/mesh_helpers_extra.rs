@@ -427,7 +427,9 @@ mod tests {
         assert!(d_om[1] > 2.0 && d_om[1] < 4.0);
 
         let mut ke_model = model.clone();
-        ke_model.controls.v_flag = true;
+        ke_model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = true;
+        }).unwrap();
         ke_model.v = vec![1.0e5; ke_model.nz];
         assert!(total_ke(&ke_model) > 0.0);
         assert!(total_pe(&model) < 0.0);

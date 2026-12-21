@@ -50,7 +50,9 @@ impl crate::state::aux_hooks::StarModelHook for HalfCgrav {
 #[test]
 fn set_cgrav_without_hook_runs_default_and_with_hook_runs_the_hook() {
     let mut m = model(&["h1", "he4"], &[0.7, 0.3, 0.7, 0.3]);
-    m.controls.use_other_cgrav = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_cgrav = true;
+    }).unwrap();
     m.cgrav.fill(-1.0);
     set_cgrav(&mut m).expect("default other_cgrav");
     assert_eq!(m.cgrav.len(), m.nz);
@@ -408,7 +410,9 @@ fn set_scale_height_matches_upstream_formula_and_skips_mlt_path() {
         StarJobControls::default(),
         StarControls::default(),
     );
-    m.controls.mix_wind.alt_scale_height_flag = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.alt_scale_height_flag = false;
+    }).unwrap();
     m.dq = vec![0.25, 0.25, 0.25, 0.25];
     m.cgrav = vec![1.0, 1.0, 0.0, 1.0];
     m.rho = vec![2.0, 4.0, 1.0, 1.0];
@@ -503,18 +507,20 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
 
     // Enable options and hooks that would clobber state or fail if the
     // skipped routines were executed during `remesh_for_RSP2` `setvars`.
-    m.controls.use_other_cgrav = true;
-    m.controls.use_other_alpha_mlt = true;
-    m.controls.use_other_momentum = true;
-    m.controls.irradiation_flux = 1.0e11;
-    m.controls.column_depth_for_irradiation = 1.0e3;
-    m.controls.rotation_flag = true;
-    m.controls.w_div_wc_flag = false;
-    m.controls.calculate_brunt_b = true;
-    m.controls.use_ledoux_criterion = true;
-    m.controls.calculate_brunt_n2 = true;
-    m.controls.mix_wind.use_t_tau_gradr_factor = true;
-    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_cgrav = true;
+        ctl_mut.use_other_alpha_mlt = true;
+        ctl_mut.use_other_momentum = true;
+        ctl_mut.irradiation_flux = 1.0e11;
+        ctl_mut.column_depth_for_irradiation = 1.0e3;
+        ctl_mut.rotation_flag = true;
+        ctl_mut.w_div_wc_flag = false;
+        ctl_mut.calculate_brunt_b = true;
+        ctl_mut.use_ledoux_criterion = true;
+        ctl_mut.calculate_brunt_n2 = true;
+        ctl_mut.mix_wind.use_t_tau_gradr_factor = true;
+        ctl_mut.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    }).unwrap();
     m.aux.mixing.okay_to_set_mixing_info = true;
     m.aux.mixing.have_new_generation = true;
 
@@ -626,7 +632,9 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
 
     // Upstream `hydro_vars.f90:539`: with `w_div_wc_flag = .true.`,
     // `set_rotation_info` still executes even when `skip_rotation = .true.`.
-    m.controls.w_div_wc_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.w_div_wc_flag = true;
+    }).unwrap();
     m.non_nuc_neu[k] = -7.75e-3;
     set_hydro_vars_with_skips(
         &mut m,
@@ -645,8 +653,10 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
     ctrl.rsp2_flag = false;
     let mut m2 = crate::load_zams_model(ctrl, StarJobControls::default())
         .expect("1 Msun ZAMS non-rsp2");
-    m2.controls.calculate_brunt_n2 = true;
-    m2.controls.mix_wind.use_t_tau_gradr_factor = true;
+    m2.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = true;
+        ctl_mut.mix_wind.use_t_tau_gradr_factor = true;
+    }).unwrap();
     m2.aux.mixing.okay_to_set_mixing_info = true;
     m2.aux.mixing.have_new_generation = true;
     let k2 = m2.nz / 2;
@@ -763,7 +773,9 @@ fn update_vars_resets_stale_adjust_mlt_gradt_fraction_and_mixing_type_before_mlt
     // With `rsp_flag` set, the reset runs only while `doing_finish_load_model`
     // (`star/private/hydro_vars.f90:225`).
     m.aux.other_adjust_mlt_gradt_fraction = None;
-    m.controls.rsp_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     m.aux.doing_finish_load_model = true;
     m.aux.mixing.adjust_mlt_gradt_fraction.fill(0.55);
     m.mixing_type.fill(MixingType::MinimumMixing);
@@ -804,14 +816,18 @@ fn solver_rsp_locked_and_set_final_vars_preserve_adjust_mlt_gradt_fraction() {
     m.aux.mixing.okay_to_set_mixing_info = true;
 
     // `RSP_flag` outside `finish_load_model`.
-    m.controls.rsp_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     m.aux.doing_finish_load_model = false;
     set_hydro_vars(&mut m, false, false).expect("RSP step preserves");
     assert_eq!(
         m.aux.mixing.adjust_mlt_gradt_fraction[k].to_bits(),
         sentinel.to_bits()
     );
-    m.controls.rsp_flag = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = false;
+    }).unwrap();
 
     // Direct `set_hydro_vars` callers such as `set_final_vars`.
     set_hydro_vars_with_skips(
@@ -913,7 +929,9 @@ fn test_set_vars_if_needed_set_final_vars_unpack_xh_and_set_grads_parity() {
 
     let teff = m.teff;
     m.tau_base = f64::NAN;
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     let err_tau = crate::hydro::brunt_surf::get_surf_pt(&mut m, teff)
         .expect_err("NaN tau_surf with stop_for_bad_nums must abort");
     assert!(matches!(err_tau, StarError::InvalidInput(_)));
@@ -1008,9 +1026,11 @@ fn test_m4_b3_vars_tdc_eq_scale_and_scale_height_nan_parity() {
     //    `eq_rsp` before bailing out on `bad_params`
     //    (`star/private/turb_support.f90:236-243,292-295`).
     let mut m_eq = m.clone();
-    m_eq.controls.v_flag = true;
-    m_eq.controls.mlt_option = MltOption::Tdc;
-    m_eq.controls.tdc_alpha_m = 0.5;
+    m_eq.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.v_flag = true;
+        ctl_mut.mlt_option = MltOption::Tdc;
+        ctl_mut.tdc_alpha_m = 0.5;
+    }).unwrap();
     m_eq.dt = 1.0e4;
     m_eq.aux.have_mlt_vc = true;
     let nz = m_eq.nz;
@@ -1048,12 +1068,16 @@ fn fixed_gradr_read_without_the_clearing_option_is_an_explicit_error() {
         StarJobControls::default(),
         StarControls::default(),
     );
-    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.make_gradr_sticky_in_solver_iters = false;
+    }).unwrap();
     let err = check_fixed_gradr_defined(&m, "turb_info.f90:220")
         .unwrap_err()
         .to_string();
     assert!(err.contains("turb_info.f90:220") && err.contains("#1491"));
-    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    }).unwrap();
     check_fixed_gradr_defined(&m, "turb_info.f90:220").unwrap();
 }
 
@@ -1075,22 +1099,27 @@ fn do1_mlt_2_sticky_by_min_logt_alone_errors_unless_the_array_is_defined() {
     .expect("load ZAMS");
     super::set_hydro_vars(&mut base, false, false).expect("set_hydro_vars");
     let k = base.nz / 2;
-    base.controls.mix_wind.make_gradr_sticky_in_solver_iters = false;
-    base.controls
-        .mix_wind
-        .min_logt_for_make_gradr_sticky_in_solver_iters = 0.0;
-    base.controls.mix_wind.zero_when_allocate = false;
+    base.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.make_gradr_sticky_in_solver_iters = false;
+        ctl_mut.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters = 0.0;
+        ctl_mut.mix_wind.zero_when_allocate = false;
+    })
+    .unwrap();
 
     let mut m = base.clone();
     let err = super::do1_mlt_2(&mut m, k, None, None).unwrap_err();
     assert!(err.to_string().contains("turb_info.f90:220"), "{err}");
 
     let mut m = base.clone();
-    m.controls.mix_wind.zero_when_allocate = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.zero_when_allocate = true;
+    }).unwrap();
     super::do1_mlt_2(&mut m, k, None, None).expect("defined .false.");
 
     let mut m = base;
-    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    }).unwrap();
     super::do1_mlt_2(&mut m, k, None, None).expect("cleared by hydro_vars");
 }
 
@@ -1106,7 +1135,9 @@ fn zams_hydro() -> (StarModel, usize) {
 #[test]
 fn mlt_option_none_gives_no_mixing_with_gradt_equal_gradr() {
     let (mut m, k) = zams_hydro();
-    m.controls.mlt_option = MltOption::None;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mlt_option = MltOption::None;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None).expect("none");
     assert_eq!(m.aux.mixing.mlt_mixing_type[k], MixingType::NoMixing);
     assert_eq!(m.mlt_d[k].to_bits(), 0);
@@ -1139,7 +1170,9 @@ impl crate::state::aux_hooks::OtherMltResultsHook for FixedMltResults {
 #[test]
 fn use_other_mlt_results_calls_hook_and_errors_without_one() {
     let (mut m, k) = zams_hydro();
-    m.controls.use_other_mlt_results = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_mlt_results = true;
+    }).unwrap();
     assert!(matches!(
         do1_mlt_2(&mut m, k, None, None),
         Err(StarError::InvalidInput(_))
@@ -1165,8 +1198,10 @@ fn use_other_mlt_results_calls_hook_and_errors_without_one() {
 #[test]
 fn rsp_form_scale_height_and_alt_flag_combination() {
     let (mut m, k) = zams_hydro();
-    m.controls.use_rsp_form_of_scale_height = true;
-    m.controls.mix_wind.alt_scale_height_flag = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_rsp_form_of_scale_height = true;
+        ctl_mut.mix_wind.alt_scale_height_flag = false;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None).expect("rsp form");
     let (alfa, beta) = m.get_face_weights(k).expect("face weights");
     let grav = m.cgrav[k] * m.m_grav[k] / (m.r[k] * m.r[k]);
@@ -1178,7 +1213,9 @@ fn rsp_form_scale_height_and_alt_flag_combination() {
         "{} vs {expected}",
         m.scale_height[k]
     );
-    m.controls.mix_wind.alt_scale_height_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.alt_scale_height_flag = true;
+    }).unwrap();
     assert!(matches!(
         do1_mlt_2(&mut m, k, None, None),
         Err(StarError::InvalidInput(_))
@@ -1195,10 +1232,14 @@ fn mlt_pturb_changes_grada_face_only_when_enabled() {
     m.aux.have_mlt_vc = true;
     m.aux.okay_to_set_mlt_vc = true;
     m.aux.mlt_vc_old = vec![1.0e5; m.nz];
-    m.controls.mlt_pturb_factor = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mlt_pturb_factor = 1.0;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None).expect("factor without control");
     assert_eq!(m.aux.mixing.grada_face[k].to_bits(), base.to_bits());
-    m.controls.include_mlt_pturb_in_thermodynamic_gradients = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.include_mlt_pturb_in_thermodynamic_gradients = true;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None).expect("pturb");
     let (alfa, beta) = m.get_face_weights(k).expect("face weights");
     let p = alfa * m.peos[k] + beta * m.peos[k - 1];
@@ -1224,7 +1265,9 @@ fn mlt_velocity_time_centering_reads_start_values() {
     let (mut m, k) = zams_hydro();
     do1_mlt_2(&mut m, k, None, None).expect("base");
     let base_gradr = m.gradr[k];
-    m.controls.include_mlt_in_velocity_time_centering = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.include_mlt_in_velocity_time_centering = true;
+    }).unwrap();
     m.aux.peos_face_start.clear();
     assert!(matches!(
         do1_mlt_2(&mut m, k, None, None),
@@ -1238,15 +1281,20 @@ fn mlt_velocity_time_centering_reads_start_values() {
     );
     assert_eq!(m.aux.peos_face_start[0].to_bits(), m.peos[0].to_bits());
     // Without velocity time centring both thetas are 1: unchanged.
-    m.controls.using_velocity_time_centering = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.using_velocity_time_centering = false;
+    }).unwrap();
     do1_mlt_2(&mut m, k, None, None).expect("theta = 1");
     assert_eq!(m.gradr[k].to_bits(), base_gradr.to_bits());
     // `L_theta = 1/2` with `L_start = 0` halves `L`, hence `gradr`.
-    m.controls.using_velocity_time_centering = true;
-    m.controls.include_l_in_velocity_time_centering = true;
-    m.controls.l_theta_for_velocity_time_centering = 0.5;
-    m.controls
-        .max_logt_for_include_p_and_l_in_velocity_time_centering = 1.0e99;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.using_velocity_time_centering = true;
+        ctl_mut.include_l_in_velocity_time_centering = true;
+        ctl_mut.l_theta_for_velocity_time_centering = 0.5;
+        ctl_mut.max_logt_for_include_p_and_l_in_velocity_time_centering =
+            1.0e99;
+    })
+    .unwrap();
     m.lum_start[k] = 0.0;
     do1_mlt_2(&mut m, k, None, None).expect("L_theta = 1/2");
     assert_eq!(m.gradr[k].to_bits(), (0.5 * base_gradr).to_bits());
@@ -1260,7 +1308,9 @@ fn mlt_velocity_time_centering_reads_start_values() {
 #[test]
 fn test_get_grad_t_for_model_radiative_convective_and_forced_k0() {
     let (mut model, _) = zams_hydro();
-    model.controls.mlt_option = MltOption::Cox;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mlt_option = MltOption::Cox;
+    }).unwrap();
     let (r, l, t, p, kap, rho) = (6.0e10, 3.8e33, 1.0e6, 1.0e14, 1.0, 0.1);
     let (chi_rho, chi_t, cp, grada, hp) = (1.0, 1.0, 3.0e8, 0.4, 1.0e9);
     let vals = |gradr: f64| {
@@ -1287,9 +1337,10 @@ fn test_get_grad_t_for_model_radiative_convective_and_forced_k0() {
     assert_eq!(mix, MixingType::ConvectiveMixing);
     assert!(out[0] > grada && out[0] < 0.8, "gradT = {}", out[0]);
     model
-        .controls
-        .mix_wind
-        .tdc_num_outermost_cells_forced_nonturbulent = 1;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.tdc_num_outermost_cells_forced_nonturbulent = 1;
+        })
+        .unwrap();
     let (mix, out) = call(&mut model, 0.8);
     assert_eq!(mix, MixingType::NoMixing);
     assert_eq!(out[0].to_bits(), 0.8_f64.to_bits());

@@ -51,7 +51,9 @@ impl crate::state::aux_hooks::OtherSurfacePtHook for ConstantSurfacePt {
 fn eval_surf_bc_with_other_surface_pt_hook_uses_the_hook_values_exactly() {
     let mut model = load_1m_zams_with_hydro();
     let atm = model.surf_pt;
-    model.controls.use_other_surface_pt = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_surface_pt = true;
+    }).unwrap();
     model.aux.other_surface_pt = Some(
         crate::state::aux_hooks::OtherSurfacePtHandle::new(ConstantSurfacePt {
             ln_t: 9.5,
@@ -77,7 +79,9 @@ fn eval_surf_bc_with_other_surface_pt_hook_uses_the_hook_values_exactly() {
 #[test]
 fn test_eval_surf_bc_errors_loudly_on_use_other_surface_pt_without_hook() {
     let mut model = load_1m_zams_with_hydro();
-    model.controls.use_other_surface_pt = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_surface_pt = true;
+    }).unwrap();
     let err = eval_surf_bc(&mut model)
         .expect_err("use_other_surface_pt without a hook must error");
     assert!(matches!(err, StarError::InvalidInput(_)), "got {err}");
@@ -85,7 +89,9 @@ fn test_eval_surf_bc_errors_loudly_on_use_other_surface_pt_without_hook() {
 
     // `RSP_flag` returns before `use_other_surface_PT`
     // (`hydro_vars.f90:421-435`).
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     eval_surf_bc(&mut model).expect("RSP_flag precedes use_other_surface_pt");
 }
 
@@ -141,14 +147,16 @@ fn set_vars_leaves_surface_bc_and_assembly_reads_opacity_changed_after_it() {
 fn failing_cell_equation_returns_its_error_before_the_atmosphere_runs() {
     let mut model = load_1m_zams_with_hydro();
     model.dt = 1.0;
-    model.controls.atm_option = AtmOption::IrradiatedGrey;
-    model.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
-    model.controls.atm_irradiated_t_eq = 1000.0;
-    model.controls.atm_irradiated_kap_v = 4.0e-3;
-    model.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
-    model.controls.atm_irradiated_p_surf = 1.0e6;
-    model.controls.atm_irradiated_errtol = 1.0e-9;
-    model.controls.atm_irradiated_max_iters = 50;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_option = AtmOption::IrradiatedGrey;
+        ctl_mut.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+        ctl_mut.atm_irradiated_t_eq = 1000.0;
+        ctl_mut.atm_irradiated_kap_v = 4.0e-3;
+        ctl_mut.atm_irradiated_kap_v_div_kap_th = 0.0;
+        ctl_mut.atm_irradiated_p_surf = 1.0e6;
+        ctl_mut.atm_irradiated_errtol = 1.0e-9;
+        ctl_mut.atm_irradiated_max_iters = 50;
+    }).unwrap();
     model.save_start_values().expect("save_start_values");
     crate::evolve::support::record_start_of_step_energy_integrals(&mut model);
     let sentinel = crate::state::model::SurfPt {
@@ -198,8 +206,10 @@ fn failing_cell_equation_returns_its_error_before_the_atmosphere_runs() {
 #[test]
 fn iterated_t_tau_atmosphere_reads_cell_abar_and_current_xa_zbar() {
     let mut model = load_1m_zams_with_hydro();
-    model.controls.atm_option = AtmOption::TTau;
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_option = AtmOption::TTau;
+        ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+    }).unwrap();
     let mut base = model.clone();
     eval_surf_bc(&mut base).expect("cell abar, zbar");
 
@@ -240,21 +250,25 @@ fn install_scaled_kap(
         factor,
         ks: std::sync::Mutex::new(Vec::new()),
     });
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get =
         Some(crate::micro::other_hooks::OtherKapGetHandle(hook.clone()));
     hook
 }
 
 fn set_irradiated_iterated(model: &mut StarModel) {
-    model.controls.atm_option = AtmOption::IrradiatedGrey;
-    model.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
-    model.controls.atm_irradiated_p_surf = 1.0e6;
-    model.controls.atm_irradiated_t_eq = 1000.0;
-    model.controls.atm_irradiated_kap_v = 1.0e-2;
-    model.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
-    model.controls.atm_irradiated_max_iters = 50;
-    model.controls.atm_irradiated_errtol = 1.0e-4;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_option = AtmOption::IrradiatedGrey;
+        ctl_mut.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
+        ctl_mut.atm_irradiated_p_surf = 1.0e6;
+        ctl_mut.atm_irradiated_t_eq = 1000.0;
+        ctl_mut.atm_irradiated_kap_v = 1.0e-2;
+        ctl_mut.atm_irradiated_kap_v_div_kap_th = 0.0;
+        ctl_mut.atm_irradiated_max_iters = 50;
+        ctl_mut.atm_irradiated_errtol = 1.0e-4;
+    }).unwrap();
 }
 
 /// `use_other_kap` with no hook calls upstream's `null_other_kap_get`,
@@ -265,11 +279,15 @@ fn set_irradiated_iterated(model: &mut StarModel) {
 #[test]
 fn test_atm_kap_proc_without_other_kap_hook_fails_as_upstream_null_hook() {
     let mut model = load_1m_zams_with_hydro();
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = None;
     for opacity in [AtmTTauOpacity::Iterated, AtmTTauOpacity::Varying] {
-        model.controls.atm_option = AtmOption::TTau;
-        model.controls.atm_t_tau_opacity = opacity;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.atm_option = AtmOption::TTau;
+            ctl_mut.atm_t_tau_opacity = opacity;
+        }).unwrap();
         let err = eval_surf_bc(&mut model).expect_err("null other_kap_get");
         assert!(matches!(err, StarError::MicrophysicsError(_)), "got {err}");
         assert!(err.to_string().contains("other_kap.f90:70-71"), "{err}");
@@ -278,13 +296,17 @@ fn test_atm_kap_proc_without_other_kap_hook_fails_as_upstream_null_hook() {
     let err = eval_surf_bc(&mut model).expect_err("null other_kap_get");
     assert!(err.to_string().contains("other_kap.f90:70-71"), "{err}");
 
-    model.controls.atm_option = AtmOption::TTau;
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
-    model.controls.use_simple_es_for_kap = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.atm_option = AtmOption::TTau;
+        ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+        ctl_mut.use_simple_es_for_kap = true;
+    }).unwrap();
     eval_surf_bc(&mut model)
         .expect("use_simple_es_for_kap precedes use_other_kap");
-    model.controls.use_simple_es_for_kap = false;
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_simple_es_for_kap = false;
+        ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    }).unwrap();
     eval_surf_bc(&mut model).expect("T_tau fixed skips atm_kap_proc");
 }
 
@@ -299,12 +321,16 @@ fn test_atm_kap_proc_calls_other_kap_hook_with_k_zero() {
         let mut base = load_1m_zams_with_hydro();
         match setup {
             0 => {
-                base.controls.atm_option = AtmOption::TTau;
-                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+                base.override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.atm_option = AtmOption::TTau;
+                    ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+                }).unwrap();
             }
             1 => {
-                base.controls.atm_option = AtmOption::TTau;
-                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+                base.override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.atm_option = AtmOption::TTau;
+                    ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+                }).unwrap();
             }
             _ => set_irradiated_iterated(&mut base),
         }
@@ -336,12 +362,16 @@ fn test_atm_kap_proc_ignores_cell_opacity_factor_and_limits() {
         let mut base = load_1m_zams_with_hydro();
         match setup {
             0 => {
-                base.controls.atm_option = AtmOption::TTau;
-                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+                base.override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.atm_option = AtmOption::TTau;
+                    ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+                }).unwrap();
             }
             1 => {
-                base.controls.atm_option = AtmOption::TTau;
-                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+                base.override_controls_with("test", "test setup", |ctl_mut| {
+                    ctl_mut.atm_option = AtmOption::TTau;
+                    ctl_mut.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+                }).unwrap();
             }
             _ => set_irradiated_iterated(&mut base),
         }
@@ -351,9 +381,11 @@ fn test_atm_kap_proc_ignores_cell_opacity_factor_and_limits() {
             [(3.0, 0.0, 0.0), (1.0, 1.0e-3, 0.0), (1.0, 0.0, 1.0e3)]
         {
             let mut m = base.clone();
-            m.controls.opacity_factor = factor;
-            m.controls.opacity_max = kmax;
-            m.controls.opacity_min = kmin;
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.opacity_factor = factor;
+                ctl_mut.opacity_max = kmax;
+                ctl_mut.opacity_min = kmin;
+            }).unwrap();
             eval_surf_bc(&mut m).expect("changed controls");
             assert_eq!(
                 m.surf_pt, plain.surf_pt,
@@ -372,7 +404,9 @@ fn test_eval_surf_bc_refreshes_photosphere_after_surface_pt_for_tau_below_one()
     let dtau0 = model.dm[0] * model.opacity[0]
         / (spyres_const::FOUR_PI * model.rmid[0] * model.rmid[0]);
     let tau_factor = 1.0 - (0.5 * dtau0 / model.tau_base.max(1.0e-30)).min(0.5);
-    model.controls.tau_factor = tau_factor;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = tau_factor;
+    }).unwrap();
     model.t_surf = 2.0;
     model.ln_t_surf_ad = crate::StarAdOrder1::constant(spyres_math::log(2.0));
     crate::io::report::set_phot_info(&mut model);
@@ -397,8 +431,10 @@ fn test_eval_surf_bc_refreshes_photosphere_after_surface_pt_for_tau_below_one()
     );
 
     let mut other_model = load_1m_zams_with_hydro();
-    other_model.controls.tau_factor = tau_factor;
-    other_model.controls.use_other_surface_pt = true;
+    other_model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = tau_factor;
+        ctl_mut.use_other_surface_pt = true;
+    }).unwrap();
     other_model.aux.other_surface_pt = Some(
         crate::state::aux_hooks::OtherSurfacePtHandle::new(ConstantSurfacePt {
             ln_t: 9.5,
@@ -483,7 +519,9 @@ fn test_1848_t_surf_and_p_surf_init_zero_rsp_eval_surf_bc_and_eqns() {
     let dtau0 = model.dm[0] * model.opacity[0]
         / (spyres_const::FOUR_PI * model.rmid[0] * model.rmid[0]);
     model.tau_base = 0.5 * dtau0;
-    model.controls.tau_factor = 0.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
 
     let specs = parse_star_profile_columns("logT_face\n", None)
         .expect("parse logT_face");
@@ -508,7 +546,9 @@ fn test_1848_t_surf_and_p_surf_init_zero_rsp_eval_surf_bc_and_eqns() {
 
     // 2. With `RSP_flag = true`, `eval_surf_bc` sets `t_surf = T(1)` and
     //    `p_surf = Peos(1)` (`hydro_vars.f90:415-416, 421-433`).
-    model.controls.rsp_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = true;
+    }).unwrap();
     eval_surf_bc(&mut model).expect("rsp eval_surf_bc");
     assert_eq!(model.t_surf.to_bits(), model.t[0].to_bits());
     assert_eq!(model.p_surf.to_bits(), model.peos[0].to_bits());
@@ -540,10 +580,12 @@ fn test_685_do_brunt_b_evaluates_uniform_faces_checks_logrho_and_preserves_comp_
     let nc = model.species;
     let k_mid = nz / 2;
 
-    model.controls.calculate_brunt_b = true;
-    model.controls.calculate_brunt_n2 = true;
-    model.controls.use_mass_corrections = false;
-    model.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_b = true;
+        ctl_mut.calculate_brunt_n2 = true;
+        ctl_mut.use_mass_corrections = false;
+        ctl_mut.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    }).unwrap();
 
     // Make composition strictly uniform across all cells so `xa_00 == xa_m1`
     // at every interior face.
@@ -611,7 +653,9 @@ fn test_685_do_brunt_b_evaluates_uniform_faces_checks_logrho_and_preserves_comp_
 
     // 3. `stop_for_bad_nums` triggers `fatal_bad_num_error` on non-finite `B` (`star/private/brunt.f90:327-330`).
     let mut bad_b = model.clone();
-    bad_b.controls.stop_for_bad_nums = true;
+    bad_b.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     bad_b.chi_t[k_mid - 1] = 0.0;
     bad_b.chi_t[k_mid] = 0.0;
     let stop_err = crate::hydro::vars::do_brunt_b(&mut bad_b)
@@ -693,8 +737,10 @@ fn use_other_brunt_replaces_mhm_form_and_smoothing_hook_runs_after_smoothing() {
     // Default `other_brunt` (`star/other/other_brunt.f90:30-39`) zeroes
     // `brunt_N2` and leaves `brunt_B`, which `do_brunt_B` then copies to
     // `unsmoothed_brunt_B` (`star/private/brunt.f90:59-81`).
-    model.controls.use_other_brunt = true;
-    model.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_brunt = true;
+        ctl_mut.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    }).unwrap();
     model.brunt_b.fill(0.25);
     model.brunt_n2.fill(3.0);
     crate::hydro::vars::do_brunt_b(&mut model).expect("default other_brunt");
@@ -726,7 +772,9 @@ fn use_other_brunt_replaces_mhm_form_and_smoothing_hook_runs_after_smoothing() {
     crate::hydro::vars::do_brunt_b(&mut model).expect("custom other_brunt");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(smooth_calls.load(Ordering::SeqCst), 0);
-    model.controls.use_other_brunt_smoothing = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_brunt_smoothing = true;
+    }).unwrap();
     crate::hydro::vars::do_brunt_b(&mut model).expect("custom smoothing");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(smooth_calls.load(Ordering::SeqCst), 1);

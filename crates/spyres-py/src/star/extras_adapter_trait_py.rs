@@ -506,8 +506,8 @@ impl StarExtras for PyStarExtrasAdapter {
             let placeholder = StarModel::new(
                 0,
                 Vec::new(),
-                model.job.clone(),
-                model.controls.clone(),
+                (*model.job).clone(),
+                (*model.controls).clone(),
             );
             let star = std::mem::replace(model, placeholder);
             let ctx = PyRspBuildContext::from_bundle(bundle).with_star(star);
@@ -553,8 +553,8 @@ impl StarExtras for PyStarExtrasAdapter {
             let placeholder = StarModel::new(
                 0,
                 Vec::new(),
-                model.job.clone(),
-                model.controls.clone(),
+                (*model.job).clone(),
+                (*model.controls).clone(),
             );
             let star = std::mem::replace(model, placeholder);
             let ctx = PyRspBuildContext::from_bundle_with_output_dir(

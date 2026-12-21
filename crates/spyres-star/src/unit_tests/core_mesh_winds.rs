@@ -47,10 +47,12 @@ fn test_convective_boundaries_overshoot_diffusion_and_winds_conserve_mass() {
 
     // Missing photosphere / start-of-step info fails explicitly (`set_mdot`
     // calls `do_set_mdot`).
-    model.controls.mix_wind.hot_wind_scheme = String::from("Dutch");
-    model.controls.cool_wind_rgb_scheme = String::from("Dutch");
-    model.controls.cool_wind_agb_scheme = String::from("Dutch");
-    model.controls.dutch_scaling_factor = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.hot_wind_scheme = String::from("Dutch");
+        ctl_mut.cool_wind_rgb_scheme = String::from("Dutch");
+        ctl_mut.cool_wind_agb_scheme = String::from("Dutch");
+        ctl_mut.dutch_scaling_factor = 1.0;
+    }).unwrap();
     model.photosphere = None;
     let err = set_mdot(&mut model, &mut crate::inlist::runner::DefaultStarExtras)
         .unwrap_err();
@@ -80,15 +82,21 @@ fn test_convective_boundaries_overshoot_diffusion_and_winds_conserve_mass() {
             Ok(Some(self.0 * pre_hook_mdot))
         }
     }
-    model.controls.use_other_adjust_mdot = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_adjust_mdot = true;
+    }).unwrap();
     let adjusted = set_mdot(&mut model, &mut FixedAdjustMdotExtras(2.0))
         .expect("set_mdot with other_adjust_mdot");
     assert_eq!(adjusted.to_bits(), (2.0 * mdot).to_bits());
     assert_eq!(model.mstar_dot.to_bits(), (2.0 * mdot).to_bits());
-    model.controls.use_other_adjust_mdot = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_adjust_mdot = false;
+    }).unwrap();
 
-    model.controls.hot_wind_full_on_t = 7_000.0;
-    model.controls.cool_wind_full_on_t = 8_000.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.hot_wind_full_on_t = 7_000.0;
+        ctl_mut.cool_wind_full_on_t = 8_000.0;
+    }).unwrap();
     let err = set_mdot(&mut model, &mut crate::inlist::runner::DefaultStarExtras)
         .unwrap_err();
     assert!(
@@ -176,9 +184,13 @@ fn test_default_star_controls_zbase_sentinel_and_wind_surface_z_fallback() {
         StarJobControls::default(),
     )
     .expect("20 Msun ZAMS");
-    m_lowz.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-    m_lowz.kap_config.use_type2_opacities = false;
-    m_lowz.kap_config.use_zbase_for_type1 = false;
+    m_lowz.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.hot_wind_scheme = String::from("Vink");
+    }).unwrap();
+    m_lowz.override_kap_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_type2_opacities = false;
+        ctl_mut.use_zbase_for_type1 = false;
+    }).unwrap();
     for k in 0..m_lowz.nz {
         let row = m_lowz.cell_xa_mut(k);
         row.fill(0.0);
@@ -197,7 +209,9 @@ fn test_default_star_controls_zbase_sentinel_and_wind_surface_z_fallback() {
         Some(crate::io::report::eval_ledd_erg_s(&m_lowz));
     m_lowz.aux.step_hist.starting_t_center = Some(m_lowz.t[m_lowz.nz - 1]);
     let mut m_solarz = m_lowz.clone();
-    m_solarz.kap_config.zbase = 0.02;
+    m_solarz.override_kap_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.zbase = 0.02;
+    }).unwrap();
 
     let mdot_lowz =
         crate::winds::driver::do_set_mdot(&mut m_lowz).expect("mdot lowz");
@@ -255,10 +269,12 @@ fn test_do_set_mdot_with_extras_requires_cache_and_reads_cached_photosphere() {
     crate::io::report::set_phot_info(&mut model);
     let cached = crate::io::report::cached_photosphere_info(&model)
         .expect("cached photosphere");
-    model.controls.use_other_wind = true;
-    model.controls.mix_wind.hot_wind_scheme = String::from("other");
-    model.controls.cool_wind_rgb_scheme = String::from("other");
-    model.controls.cool_wind_agb_scheme = String::from("other");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_wind = true;
+        ctl_mut.mix_wind.hot_wind_scheme = String::from("other");
+        ctl_mut.cool_wind_rgb_scheme = String::from("other");
+        ctl_mut.cool_wind_agb_scheme = String::from("other");
+    }).unwrap();
     let expected_l = cached.l_lsun * spyres_const::L_SUN;
     let mdot_before =
         crate::winds::driver::do_set_mdot_with_extras(&mut model, &extras)
@@ -318,15 +334,17 @@ fn test_mdot_redo_iwind_uses_live_get_phot_info_l() {
     )
     .expect("1 Msun ZAMS");
     set_hydro_vars(&mut model, false, false).expect("init hydro");
-    model.controls.rotation_flag = false;
-    model.controls.mix_wind.max_mdot_redo_cnt = 1;
-    model.controls.max_tries_for_implicit_wind = 1;
-    model.controls.iwind_tolerance = 1.0e-3;
-    model.controls.iwind_lambda = 0.5;
-    model.controls.use_other_wind = true;
-    model.controls.mix_wind.hot_wind_scheme = String::from("other");
-    model.controls.cool_wind_rgb_scheme = String::from("other");
-    model.controls.cool_wind_agb_scheme = String::from("other");
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+        ctl_mut.mix_wind.max_mdot_redo_cnt = 1;
+        ctl_mut.max_tries_for_implicit_wind = 1;
+        ctl_mut.iwind_tolerance = 1.0e-3;
+        ctl_mut.iwind_lambda = 0.5;
+        ctl_mut.use_other_wind = true;
+        ctl_mut.mix_wind.hot_wind_scheme = String::from("other");
+        ctl_mut.cool_wind_rgb_scheme = String::from("other");
+        ctl_mut.cool_wind_agb_scheme = String::from("other");
+    }).unwrap();
     model.mstar_dot = -2.0e-7 * M_SUN / SECYER;
     // `set_start_of_step_info` sets `prev_Ledd` and `starting_T_center`
     // before any `set_mdot` (`star/private/evolve.f90:1784-1787`).
@@ -404,7 +422,9 @@ fn test_premix_omega_other_torque_reads_cached_pre_adjust_mass_photosphere() {
 
     let mut model = load_zams_model(controls, StarJobControls::default())
         .expect("15 Msun ZAMS");
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     crate::init::relax::apply_uniform_rotation(&mut model, 1.0e-5);
     set_hydro_vars(&mut model, false, false).expect("init hydro");
     let init_r = crate::io::report::set_phot_info(&mut model);
@@ -483,14 +503,18 @@ fn test_gradt_excess_alpha_old_takes_before_do_mesh_alpha_over_two_steps() {
     assert_eq!(model.generations, 2);
     assert!(!model.doing_first_model_of_run);
 
-    let mw = &mut model.controls.mix_wind;
-    mw.okay_to_reduce_gradt_excess = true;
-    mw.gradt_excess_max_center_h1 = 1.0;
-    mw.gradt_excess_min_center_he4 = 0.0;
-    mw.gradt_excess_lambda1 = 0.0;
-    mw.gradt_excess_beta1 = 1.0e3;
-    mw.gradt_excess_age_fraction = 0.5;
-    mw.gradt_excess_max_change = -1.0;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            let mw = &mut ctl_mut.mix_wind;
+            mw.okay_to_reduce_gradt_excess = true;
+            mw.gradt_excess_max_center_h1 = 1.0;
+            mw.gradt_excess_min_center_he4 = 0.0;
+            mw.gradt_excess_lambda1 = 0.0;
+            mw.gradt_excess_beta1 = 1.0e3;
+            mw.gradt_excess_age_fraction = 0.5;
+            mw.gradt_excess_max_change = -1.0;
+        })
+        .unwrap();
     model.aux.mixing.gradt_excess_alpha = 0.0;
     model.aux.mixing.gradt_excess_alpha_old = 0.5;
 
@@ -573,7 +597,9 @@ fn test_before_do_mesh_start_of_step_info_sets_total_angular_momentum_old_from_p
     model.aux.edv.fill(1.0);
 
     // Finer mesh so `do_mesh` splits cells.
-    model.controls.mesh_delta_coeff = 0.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mesh_delta_coeff = 0.5;
+    }).unwrap();
     let dt_prev = model.dt;
     let (ns, nm, _) =
         crate::evolve::support::remesh_star_before_step(&mut model, dt_prev)
@@ -764,38 +790,65 @@ fn set_mdot_all_eight_schemes_on_zams_match_eval_scheme_rate_with_zbase() {
         ("Bjorklund", WindScheme::Bjorklund),
     ] {
         let mut model = zams.clone();
-        let c = &mut model.controls;
-        c.cool_wind_rgb_scheme = String::from(name);
-        c.cool_wind_agb_scheme = String::from(name);
-        c.mix_wind.hot_wind_scheme = String::from(name);
-        c.mix_wind.dutch_wind_lowt_scheme = String::from("de Jager");
-        c.reimers_scaling_factor = if ws == WindScheme::Reimers { 1.0 } else { 0.0 };
-        c.blocker_scaling_factor = if ws == WindScheme::Blocker { 1.0 } else { 0.0 };
-        c.vink_scaling_factor = if ws == WindScheme::Vink { 1.0 } else { 0.0 };
-        c.dutch_scaling_factor = if ws == WindScheme::Dutch { 1.0 } else { 0.0 };
-        c.mix_wind.nieuwenhuijzen_scaling_factor =
-            if ws == WindScheme::Nieuwenhuijzen { 1.0 } else { 0.0 };
-        c.mix_wind.de_jager_scaling_factor =
-            if ws == WindScheme::DeJager { 1.0 } else { 0.0 };
-        c.mix_wind.van_loon_scaling_factor =
-            if ws == WindScheme::VanLoon { 1.0 } else { 0.0 };
-        c.mix_wind.bjorklund_scaling_factor =
-            if ws == WindScheme::Bjorklund { 1.0 } else { 0.0 };
-        c.mass_change = 0.0;
-        c.super_eddington_scaling_factor = 0.0;
-        c.mix_wind.rlo_scaling_factor = 0.0;
-        c.mix_wind.rlo_wind_base_mdot = 0.0;
-        c.mix_wind.mass_change_full_on_dt = 0.0;
-        c.mix_wind.mass_change_full_off_dt = 0.0;
-        c.mix_wind.no_wind_if_no_rotation = false;
-        c.mix_wind.min_wind = 0.0;
-        c.mix_wind.max_wind = 0.0;
-        c.mix_wind.wind_h_envelope_limit = 0.0;
-        c.mix_wind.wind_h_he_envelope_limit = 0.0;
-        c.mix_wind.wind_he_layer_limit = 0.0;
-        c.mix_wind.max_t_center_for_any_mass_loss = 1.0e99;
-        c.mix_wind.max_t_center_for_full_mass_loss = 1.0e99;
-        c.mix_wind.mdot_omega_power = 0.0;
+        model
+            .override_controls_with("test", "test setup", |c| {
+                c.cool_wind_rgb_scheme = String::from(name);
+                c.cool_wind_agb_scheme = String::from(name);
+                c.mix_wind.hot_wind_scheme = String::from(name);
+                c.mix_wind.dutch_wind_lowt_scheme = String::from("de Jager");
+                c.reimers_scaling_factor = if ws == WindScheme::Reimers {
+                    1.0
+                } else {
+                    0.0
+                };
+                c.blocker_scaling_factor = if ws == WindScheme::Blocker {
+                    1.0
+                } else {
+                    0.0
+                };
+                c.vink_scaling_factor = if ws == WindScheme::Vink {
+                    1.0
+                } else {
+                    0.0
+                };
+                c.dutch_scaling_factor = if ws == WindScheme::Dutch {
+                    1.0
+                } else {
+                    0.0
+                };
+                c.mix_wind.nieuwenhuijzen_scaling_factor =
+                    if ws == WindScheme::Nieuwenhuijzen {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                c.mix_wind.de_jager_scaling_factor =
+                    if ws == WindScheme::DeJager { 1.0 } else { 0.0 };
+                c.mix_wind.van_loon_scaling_factor =
+                    if ws == WindScheme::VanLoon { 1.0 } else { 0.0 };
+                c.mix_wind.bjorklund_scaling_factor =
+                    if ws == WindScheme::Bjorklund {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                c.mass_change = 0.0;
+                c.super_eddington_scaling_factor = 0.0;
+                c.mix_wind.rlo_scaling_factor = 0.0;
+                c.mix_wind.rlo_wind_base_mdot = 0.0;
+                c.mix_wind.mass_change_full_on_dt = 0.0;
+                c.mix_wind.mass_change_full_off_dt = 0.0;
+                c.mix_wind.no_wind_if_no_rotation = false;
+                c.mix_wind.min_wind = 0.0;
+                c.mix_wind.max_wind = 0.0;
+                c.mix_wind.wind_h_envelope_limit = 0.0;
+                c.mix_wind.wind_h_he_envelope_limit = 0.0;
+                c.mix_wind.wind_he_layer_limit = 0.0;
+                c.mix_wind.max_t_center_for_any_mass_loss = 1.0e99;
+                c.mix_wind.max_t_center_for_full_mass_loss = 1.0e99;
+                c.mix_wind.mdot_omega_power = 0.0;
+            })
+            .unwrap();
 
         let mdot_rust =
             set_mdot(&mut model, &mut crate::inlist::runner::DefaultStarExtras)
@@ -826,7 +879,9 @@ fn set_mdot_all_eight_schemes_on_zams_match_eval_scheme_rate_with_zbase() {
 fn do_solve_omega_mix_on_zams_conserves_j_tot_and_matches_spherical_i_rot() {
     let mut rot = load_prepared_4msun_zams();
     let nz = rot.nz;
-    rot.controls.rotation_flag = true;
+    rot.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     let omega_init: Vec<f64> = (0..nz)
         .map(|k| {
             let kf = f64::from(u32::try_from(k).unwrap_or(0));

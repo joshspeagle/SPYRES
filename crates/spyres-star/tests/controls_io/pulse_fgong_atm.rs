@@ -79,9 +79,11 @@ fn test_fgong_atm_t_tau_modes_monotonicity_interior_identity_and_eos_consistency
         AtmTTauOpacity::Varying,
     ] {
         let mut model = base_model.clone();
-        model.controls.atm_option = AtmOption::TTau;
-        model.controls.atm_t_tau_relation = AtmTTauRelation::Eddington;
-        model.controls.atm_t_tau_opacity = opacity_mode;
+        model.override_controls_with("test:pulse_fgong_atm", "test setup", |__cfg| {
+            __cfg.atm_option = AtmOption::TTau;
+            __cfg.atm_t_tau_relation = AtmTTauRelation::Eddington;
+            __cfg.atm_t_tau_opacity = opacity_mode;
+        }).unwrap();
 
         let input = PulseDataInput::from_model(&model).expect("atm input");
         let (g, pd) = get_fgong_data(&input, true, false, true)
@@ -153,7 +155,9 @@ fn test_fgong_atm_unsupported_options_and_missing_inputs_fail_loudly() {
     // (`star/private/atm_support.f90:1021-1023`).
     for bad_opt in [AtmOption::Table, AtmOption::IrradiatedGrey] {
         let mut model = base_model.clone();
-        model.controls.atm_option = bad_opt;
+        model.override_controls_with("test:pulse_fgong_atm", "test setup", |__cfg| {
+            __cfg.atm_option = bad_opt;
+        }).unwrap();
         let input = PulseDataInput::from_model(&model).expect("input");
         let err = get_fgong_data(&input, true, false, true)
             .expect_err("non-T_tau build_atm is a mesa_error");
@@ -166,7 +170,9 @@ fn test_fgong_atm_unsupported_options_and_missing_inputs_fail_loudly() {
     // `use_other_kap` with no hook: upstream's `null_other_kap_get` fails
     // (`star/other/other_kap.f90:70-71`).
     let mut other_kap = base_model.clone();
-    other_kap.controls.use_other_kap = true;
+    other_kap.override_controls_with("test:pulse_fgong_atm", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     other_kap.aux.other_kap_get = None;
     let input_other_kap =
         PulseDataInput::from_model(&other_kap).expect("input");
@@ -286,8 +292,8 @@ fn load_and_hydrate_captured_mod(
             .unwrap_or_else(|e| {
                 panic!("read_mod failed {}: {e}", mod_path.display())
             });
-    model.eos_config = bundle.eos_config;
-    model.kap_config = bundle.kap_config;
+    model.replace_eos_config_pre_freeze(bundle.eos_config);
+    model.replace_kap_config_pre_freeze(bundle.kap_config);
     set_hydro_vars(&mut model, false, true).unwrap_or_else(|e| {
         panic!("set_hydro_vars failed {}: {e}", mod_path.display())
     });
@@ -403,8 +409,10 @@ impl OtherKapGetHook for ScaledKap {
 #[test]
 fn test_fgong_build_atm_calls_other_kap_hook_with_k_zero() {
     let mut model = build_hydrated_solar_zams();
-    model.controls.atm_option = AtmOption::TTau;
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+    model.override_controls_with("test:pulse_fgong_atm", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::TTau;
+        __cfg.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+    }).unwrap();
     let input = PulseDataInput::from_model(&model).expect("input");
     let (_, plain) =
         get_fgong_data(&input, true, false, true).expect("kap_get atm");
@@ -413,7 +421,9 @@ fn test_fgong_build_atm_calls_other_kap_hook_with_k_zero() {
         factor: 3.0,
         ks: std::sync::Mutex::new(Vec::new()),
     });
-    model.controls.use_other_kap = true;
+    model.override_controls_with("test:pulse_fgong_atm", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     model.aux.other_kap_get = Some(OtherKapGetHandle(hook.clone()));
     let input = PulseDataInput::from_model(&model).expect("input");
     let (_, scaled) =

@@ -315,7 +315,11 @@ fn revise_q_and_dq_upstream(
     } else {
         // Upstream mutates `s% max_q_for_k_below_const_q = mold_o_mnew`
         // (`adjust_mass.f90:657`).
-        model.controls.mix_wind.max_q_for_k_below_const_q = mold_o_mnew;
+        model.with_internal_controls_diff(
+            "adjust_mass:max_q_for_k_below_const_q:l657",
+            "star/private/adjust_mass.f90:657",
+            |c| c.mix_wind.max_q_for_k_below_const_q = mold_o_mnew,
+        );
         let mw = &model.controls.mix_wind;
         // `star/private/adjust_mass.f90:686-693, 709-716`.
         for (name, v) in [

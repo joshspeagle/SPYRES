@@ -471,8 +471,8 @@ fn load_and_hydrate_mod(case_dir: &Path, mod_path: &Path) -> StarModel {
     let mut model =
         read_mod_str_with_dir(&text, controls, bundle.job, Some(case_dir))
             .expect("read_mod_str_with_dir");
-    model.eos_config = bundle.eos_config;
-    model.kap_config = bundle.kap_config;
+    model.replace_eos_config_pre_freeze(bundle.eos_config);
+    model.replace_kap_config_pre_freeze(bundle.kap_config);
     set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
     model
 }
@@ -670,7 +670,9 @@ fn test_adipls_get_one_el_info_requires_cache_and_reads_cached_r_rsun() {
         .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
         .expect("cached get_one_el_info");
 
-    model.controls.tau_factor = 0.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
     model.tau_base = 1.0e99;
     model.l_center = 16.0 * spyres_const::L_SUN;
     let live = eval_photosphere_info(&model);

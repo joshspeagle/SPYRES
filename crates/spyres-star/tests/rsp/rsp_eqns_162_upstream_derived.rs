@@ -300,8 +300,10 @@ fn test_rsp_eqns_cell_and_face_residuals_jacobian_fd_and_band_solve() {
         let mut fd_model = build_synthetic_rsp_model(nz, false);
         // Zero eddy viscosity and coupling to isolate live eval_eqns w-terms (Lt, Lc, w^2),
         // and use a larger `dt` with matched `w_start` to keep FD subtraction well-conditioned.
-        fd_model.controls.rsp.alfam = 0.0;
-        fd_model.controls.rsp.alfap = 0.0;
+        fd_model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+            __cfg.rsp.alfam = 0.0;
+            __cfg.rsp.alfap = 0.0;
+        }).unwrap();
         fd_model.dt = 2.5e4;
         let dc_fd = RspDerivedConsts::from_config(&fd_model.controls.rsp, nz);
         let mut wk_fd = RspHydWork::from_model(&fd_model);
@@ -446,7 +448,9 @@ fn test_rsp_hyd_flux_ibotom_zero_matches_mesa_calc_lt_and_lc() {
 fn test_rsp_hyd_turb_and_zero_boundaries_parity() {
     let nz = 32;
     let mut model = build_synthetic_rsp_model(nz, false);
-    model.controls.rsp.gammar = 0.5;
+    model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.rsp.gammar = 0.5;
+    }).unwrap();
     let dc_active = RspDerivedConsts::from_config(&model.controls.rsp, nz);
     assert!(dc_active.ibotom >= 1);
 
@@ -883,7 +887,9 @@ fn test_rsp_driver_energy_integrals_and_bundle_overrides_zero_mesa_dir() {
     assert!(etot_rad.is_finite());
     assert!(rad_loss.is_finite());
 
-    model.controls.rsp.hydro_only = true;
+    model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.rsp.hydro_only = true;
+    }).unwrap();
     let (etot_hydro, rad_zero) = rsp_total_energy_integrals(&mut model);
     assert_eq!(rad_zero, 0.0, "hydro_only disables total_radiation");
     assert_eq!(etot_rad.to_bits(), etot_hydro.to_bits());
@@ -898,7 +904,9 @@ fn test_rsp_driver_energy_integrals_and_bundle_overrides_zero_mesa_dir() {
     prev.dt = 50.0;
     prev.dt_next = 50.0;
     prev.aux.rsp.rsp_dt = 50.0;
-    prev.controls.tau_factor = 1.0;
+    prev.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.tau_factor = 1.0;
+    }).unwrap();
     let prev_rsp_tau_factor = prev.aux.rsp.rsp_tau_factor;
 
     let job = StarJobControls {
@@ -908,7 +916,7 @@ fn test_rsp_driver_energy_integrals_and_bundle_overrides_zero_mesa_dir() {
         seconds_for_initial_dt: 12.5,
         ..StarJobControls::default()
     };
-    let mut ctrl = prev.controls.clone();
+    let mut ctrl = (*prev.controls).clone();
     ctrl.rsp_flag = true;
 
     let bundle = InlistBundle {
@@ -1065,13 +1073,17 @@ fn test_rsp_driver_other_linear_analysis_and_timestep_controls() {
     assert_eq!(extras.calls, 1);
 
     // `s% max_timestep` caps `target_dt` (`star/private/rsp.f90:653`).
-    model.controls.ts_stop.max_timestep = 10.0;
+    model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.ts_stop.max_timestep = 10.0;
+    }).unwrap();
     rsp_one_step_with_extras(&mut model, None, &mut extras)
         .expect("step 3 ts_stop.max_timestep");
     assert!((model.dt - 10.0).abs() < 1.0e-12);
 
     // `s% force_timestep` overrides `dt` (`star/private/rsp.f90:685`).
-    model.controls.ts_stop.force_timestep = 5.0;
+    model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.ts_stop.force_timestep = 5.0;
+    }).unwrap();
     rsp_one_step_with_extras(&mut model, None, &mut extras)
         .expect("step 4 ts_stop.force_timestep");
     assert!((model.dt - 5.0).abs() < 1.0e-12);
@@ -1079,11 +1091,15 @@ fn test_rsp_driver_other_linear_analysis_and_timestep_controls() {
     // `max_years_for_timestep` caps only `dt_next` after `finish_load_model`
     // (`star/private/init.f90:1052-1053`); `s% max_timestep` caps the loaded
     // model's `rsp_dt` (`star/private/rsp.f90:265-267`).
-    model.controls.ts_stop.force_timestep = 0.0;
-    model.controls.ts_stop.max_timestep = 0.0;
-    model.controls.rsp.initial_dt_factor = 1.0;
+    model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.ts_stop.force_timestep = 0.0;
+        __cfg.ts_stop.max_timestep = 0.0;
+        __cfg.rsp.initial_dt_factor = 1.0;
+    }).unwrap();
     model.dt_next = 100.0;
-    model.controls.max_years_for_timestep = 1.0e-8;
+    model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.max_years_for_timestep = 1.0e-8;
+    }).unwrap();
     rsp_setup_model(&mut model, false, false)
         .expect("setup caps dt_next via max_years_for_timestep");
     let expected_cap_yr = 1.0e-8 * SECYER;
@@ -1091,8 +1107,10 @@ fn test_rsp_driver_other_linear_analysis_and_timestep_controls() {
     assert!((model.dt - 100.0).abs() < 1.0e-12);
 
     model.dt_next = 100.0;
-    model.controls.max_years_for_timestep = 0.0;
-    model.controls.ts_stop.max_timestep = 0.1;
+    model.override_controls_with("test:rsp_eqns_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.max_years_for_timestep = 0.0;
+        __cfg.ts_stop.max_timestep = 0.1;
+    }).unwrap();
     rsp_setup_model(&mut model, false, false)
         .expect("setup caps dt_next via ts_stop.max_timestep");
     assert!((model.dt_next - 0.1).abs() < 1.0e-12);

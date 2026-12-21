@@ -73,7 +73,7 @@ fn eval_single_zone_do_net(oracle: &ZoneOracle) -> StarModel {
         ..Default::default()
     };
     let mut model = StarModel::new(1, g.chem_id, job, controls);
-    model.eos_config = EosConfig::default();
+    model.replace_eos_config_pre_freeze(EosConfig::default());
     model.lnd[0] = f64::from_bits(oracle.lnd_bits);
     model.ln_t[0] = f64::from_bits(oracle.ln_t_bits);
     model.ln_r[0] = 25.0;

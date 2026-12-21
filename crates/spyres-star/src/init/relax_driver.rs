@@ -215,61 +215,71 @@ impl SavedStuff {
 
     /// `restore_stuff` (`star/private/relax.f90:4234-4283`).
     fn restore(self, model: &mut StarModel) {
-        let c = &mut model.controls;
-        c.output.do_history_file = self.do_history_file;
-        c.output.write_profiles_flag = self.write_profiles_flag;
+        model.with_internal_controls_diff(
+            "relax:restore_stuff:l4234",
+            "star/private/relax.f90:4234-4283",
+            |c| {
+                c.output.do_history_file = self.do_history_file;
+                c.output.write_profiles_flag = self.write_profiles_flag;
+                // `star/private/relax.f90:4230`.
+                c.warning_limit_for_max_residual =
+                    self.warning_limit_for_max_residual;
+                c.mass_change = self.mass_change;
+                c.reimers_scaling_factor = self.reimers_scaling_factor;
+                c.blocker_scaling_factor = self.blocker_scaling_factor;
+                c.mix_wind.de_jager_scaling_factor =
+                    self.de_jager_scaling_factor;
+                c.mix_wind.van_loon_scaling_factor =
+                    self.van_loon_scaling_factor;
+                c.mix_wind.nieuwenhuijzen_scaling_factor =
+                    self.nieuwenhuijzen_scaling_factor;
+                c.vink_scaling_factor = self.vink_scaling_factor;
+                c.dutch_scaling_factor = self.dutch_scaling_factor;
+                c.mix_wind.bjorklund_scaling_factor =
+                    self.bjorklund_scaling_factor;
+                c.use_other_wind = self.use_other_wind;
+                c.dxdt_nuc_factor = self.dxdt_nuc_factor;
+                c.max_age = self.max_age;
+                c.ts_stop.max_age_in_days = self.max_age_in_days;
+                c.max_age_in_seconds = self.max_age_in_seconds;
+                c.ts_stop.max_timestep_factor = self.max_timestep_factor;
+                c.varcontrol_target = self.varcontrol_target;
+                c.ts_stop.max_timestep = self.max_timestep;
+                c.output.photo_interval = self.photo_interval;
+                c.output.profile_interval = self.profile_interval;
+                c.output.priority_profile_interval =
+                    self.priority_profile_interval;
+                c.max_number_retries = self.max_number_retries;
+                c.mlt_option = self.mlt_option;
+                c.use_gold2_tolerances = self.use_gold2_tolerances;
+                c.steps_before_use_gold2_tolerances =
+                    self.steps_before_use_gold2_tolerances;
+                c.use_gold_tolerances = self.use_gold_tolerances;
+                c.steps_before_use_gold_tolerances =
+                    self.steps_before_use_gold_tolerances;
+                c.ts_stop.solver_iters_timestep_limit =
+                    self.solver_iters_timestep_limit;
+                c.tol_correction_norm = self.tol_correction_norm;
+                c.tol_max_correction = self.tol_max_correction;
+                c.iter_for_resid_tol2 = self.iter_for_resid_tol2;
+                c.tol_residual_norm1 = self.tol_residual_norm1;
+                c.tol_max_residual1 = self.tol_max_residual1;
+                c.iter_for_resid_tol3 = self.iter_for_resid_tol3;
+                c.tol_residual_norm2 = self.tol_residual_norm2;
+                c.tol_max_residual2 = self.tol_max_residual2;
+                c.tol_residual_norm3 = self.tol_residual_norm3;
+                c.tol_max_residual3 = self.tol_max_residual3;
+                c.max_t_for_gold_tolerances = self.max_t_for_gold_tolerances;
+            },
+        );
         model.aux.step_hist.recent_log_header = self.recent_log_header;
-        // `star/private/relax.f90:4230`.
-        c.warning_limit_for_max_residual = self.warning_limit_for_max_residual;
-        c.mass_change = self.mass_change;
-        c.reimers_scaling_factor = self.reimers_scaling_factor;
-        c.blocker_scaling_factor = self.blocker_scaling_factor;
-        c.mix_wind.de_jager_scaling_factor = self.de_jager_scaling_factor;
-        c.mix_wind.van_loon_scaling_factor = self.van_loon_scaling_factor;
-        c.mix_wind.nieuwenhuijzen_scaling_factor =
-            self.nieuwenhuijzen_scaling_factor;
-        c.vink_scaling_factor = self.vink_scaling_factor;
-        c.dutch_scaling_factor = self.dutch_scaling_factor;
-        c.mix_wind.bjorklund_scaling_factor = self.bjorklund_scaling_factor;
-        c.use_other_wind = self.use_other_wind;
         model.num_retries = self.num_retries;
         model.star_age = self.star_age;
         model.time_sec = self.time_sec;
         model.model_number = self.model_number;
-        c.dxdt_nuc_factor = self.dxdt_nuc_factor;
-        c.max_age = self.max_age;
-        c.ts_stop.max_age_in_days = self.max_age_in_days;
-        c.max_age_in_seconds = self.max_age_in_seconds;
-        c.ts_stop.max_timestep_factor = self.max_timestep_factor;
-        c.varcontrol_target = self.varcontrol_target;
-        c.ts_stop.max_timestep = self.max_timestep;
         model.aux.step_hist.model_number_for_last_retry =
             self.model_number_for_last_retry;
-        c.output.photo_interval = self.photo_interval;
-        c.output.profile_interval = self.profile_interval;
-        c.output.priority_profile_interval = self.priority_profile_interval;
         model.dt_next = self.dt_next;
-        c.max_number_retries = self.max_number_retries;
-        c.mlt_option = self.mlt_option;
-        c.use_gold2_tolerances = self.use_gold2_tolerances;
-        c.steps_before_use_gold2_tolerances =
-            self.steps_before_use_gold2_tolerances;
-        c.use_gold_tolerances = self.use_gold_tolerances;
-        c.steps_before_use_gold_tolerances =
-            self.steps_before_use_gold_tolerances;
-        c.ts_stop.solver_iters_timestep_limit =
-            self.solver_iters_timestep_limit;
-        c.tol_correction_norm = self.tol_correction_norm;
-        c.tol_max_correction = self.tol_max_correction;
-        c.iter_for_resid_tol2 = self.iter_for_resid_tol2;
-        c.tol_residual_norm1 = self.tol_residual_norm1;
-        c.tol_max_residual1 = self.tol_max_residual1;
-        c.iter_for_resid_tol3 = self.iter_for_resid_tol3;
-        c.tol_residual_norm2 = self.tol_residual_norm2;
-        c.tol_max_residual2 = self.tol_max_residual2;
-        c.tol_residual_norm3 = self.tol_residual_norm3;
-        c.tol_max_residual3 = self.tol_max_residual3;
-        c.max_t_for_gold_tolerances = self.max_t_for_gold_tolerances;
         model.star_age_old = self.star_age_old;
         model.time_old_sec = self.time_old_sec;
         model.model_number_old = self.model_number_old;
@@ -286,91 +296,100 @@ impl SavedStuff {
 fn override_controls_for_relax(model: &mut StarModel) {
     // `s% recent_log_header = -1` (`star/private/relax.f90:3989`).
     model.aux.step_hist.recent_log_header = -1;
-    let c = &mut model.controls;
-    c.output.do_history_file = false;
-    c.output.write_profiles_flag = false;
-    // `star/private/relax.f90:3988`.
-    c.warning_limit_for_max_residual = 1.0e99;
-    c.max_number_retries = c.relax_max_number_retries;
-    c.use_gold_tolerances = c.relax_use_gold_tolerances;
-    c.steps_before_use_gold_tolerances = -1;
-    c.use_gold2_tolerances = false;
-    c.steps_before_use_gold2_tolerances = -1;
-    if c.mlt_option == MltOption::Tdc {
-        c.mlt_option = MltOption::Cox;
-    }
-
-    if c.relax_solver_iters_timestep_limit != 0 {
-        c.ts_stop.solver_iters_timestep_limit =
-            c.relax_solver_iters_timestep_limit;
-    }
-
-    if c.relax_tol_correction_norm != 0.0 {
-        c.tol_correction_norm = c.relax_tol_correction_norm;
-    }
-    if c.relax_tol_max_correction != 0.0 {
-        c.tol_max_correction = c.relax_tol_max_correction;
-    }
-
-    if c.relax_iter_for_resid_tol2 != 0 {
-        c.iter_for_resid_tol2 = c.relax_iter_for_resid_tol2;
-    }
-    if c.relax_tol_residual_norm1 != 0.0 {
-        c.tol_residual_norm1 = c.relax_tol_residual_norm1;
-    }
-    if c.relax_tol_max_residual1 != 0.0 {
-        c.tol_max_residual1 = c.relax_tol_max_residual1;
-    }
-
-    if c.relax_iter_for_resid_tol3 != 0 {
-        c.iter_for_resid_tol3 = c.relax_iter_for_resid_tol3;
-    }
-    if c.relax_tol_residual_norm2 != 0.0 {
-        c.tol_residual_norm2 = c.relax_tol_residual_norm2;
-    }
-    if c.relax_tol_max_residual2 != 0.0 {
-        c.tol_max_residual2 = c.relax_tol_max_residual2;
-    }
-
-    if c.relax_tol_residual_norm3 != 0.0 {
-        c.tol_residual_norm3 = c.relax_tol_residual_norm3;
-    }
-    if c.relax_tol_max_residual3 != 0.0 {
-        c.tol_max_residual3 = c.relax_tol_max_residual3;
-    }
-
-    if c.relax_maxt_for_gold_tolerances != 0.0 {
-        c.max_t_for_gold_tolerances = c.relax_maxt_for_gold_tolerances;
-    }
+    model.with_internal_controls_diff(
+        "relax:override_controls_for_relax:l3976",
+        "star/private/relax.f90:3976-4022",
+        |c| {
+            c.output.do_history_file = false;
+            c.output.write_profiles_flag = false;
+            // `star/private/relax.f90:3988`.
+            c.warning_limit_for_max_residual = 1.0e99;
+            c.max_number_retries = c.relax_max_number_retries;
+            c.use_gold_tolerances = c.relax_use_gold_tolerances;
+            c.steps_before_use_gold_tolerances = -1;
+            c.use_gold2_tolerances = false;
+            c.steps_before_use_gold2_tolerances = -1;
+            if c.mlt_option == MltOption::Tdc {
+                c.mlt_option = MltOption::Cox;
+            }
+            if c.relax_solver_iters_timestep_limit != 0 {
+                c.ts_stop.solver_iters_timestep_limit =
+                    c.relax_solver_iters_timestep_limit;
+            }
+            if c.relax_tol_correction_norm != 0.0 {
+                c.tol_correction_norm = c.relax_tol_correction_norm;
+            }
+            if c.relax_tol_max_correction != 0.0 {
+                c.tol_max_correction = c.relax_tol_max_correction;
+            }
+            if c.relax_iter_for_resid_tol2 != 0 {
+                c.iter_for_resid_tol2 = c.relax_iter_for_resid_tol2;
+            }
+            if c.relax_tol_residual_norm1 != 0.0 {
+                c.tol_residual_norm1 = c.relax_tol_residual_norm1;
+            }
+            if c.relax_tol_max_residual1 != 0.0 {
+                c.tol_max_residual1 = c.relax_tol_max_residual1;
+            }
+            if c.relax_iter_for_resid_tol3 != 0 {
+                c.iter_for_resid_tol3 = c.relax_iter_for_resid_tol3;
+            }
+            if c.relax_tol_residual_norm2 != 0.0 {
+                c.tol_residual_norm2 = c.relax_tol_residual_norm2;
+            }
+            if c.relax_tol_max_residual2 != 0.0 {
+                c.tol_max_residual2 = c.relax_tol_max_residual2;
+            }
+            if c.relax_tol_residual_norm3 != 0.0 {
+                c.tol_residual_norm3 = c.relax_tol_residual_norm3;
+            }
+            if c.relax_tol_max_residual3 != 0.0 {
+                c.tol_max_residual3 = c.relax_tol_max_residual3;
+            }
+            if c.relax_maxt_for_gold_tolerances != 0.0 {
+                c.max_t_for_gold_tolerances = c.relax_maxt_for_gold_tolerances;
+            }
+        },
+    );
 }
 
 /// `setup_before_relax` (`star/private/relax.f90:3878-3887`) with
 /// `turn_off_winds` (`star/private/relax.f90:3890-3902`).
 pub(crate) fn setup_before_relax(model: &mut StarModel) {
-    let c = &mut model.controls;
-    c.dxdt_nuc_factor = 0.0;
-    c.max_age = 1.0e50;
-    c.ts_stop.max_age_in_days = 1.0e50;
-    c.max_age_in_seconds = Some(1.0e50);
-    c.ts_stop.max_timestep_factor = 2.0;
-    // `max_model_number = -1111`: no limit.
-    c.max_model_number = None;
+    model.with_internal_controls_diff(
+        "relax:setup_before_relax:l3878",
+        "star/private/relax.f90:3878-3887",
+        |c| {
+            c.dxdt_nuc_factor = 0.0;
+            c.max_age = 1.0e50;
+            c.ts_stop.max_age_in_days = 1.0e50;
+            c.max_age_in_seconds = Some(1.0e50);
+            c.ts_stop.max_timestep_factor = 2.0;
+            // `max_model_number = -1111`: no limit.
+            c.max_model_number = None;
+        },
+    );
     turn_off_winds(model);
 }
 
 /// `turn_off_winds` (`star/private/relax.f90:3890-3902`).
 pub(crate) fn turn_off_winds(model: &mut StarModel) {
-    let c = &mut model.controls;
-    c.mass_change = 0.0;
-    c.reimers_scaling_factor = 0.0;
-    c.blocker_scaling_factor = 0.0;
-    c.mix_wind.de_jager_scaling_factor = 0.0;
-    c.mix_wind.van_loon_scaling_factor = 0.0;
-    c.mix_wind.nieuwenhuijzen_scaling_factor = 0.0;
-    c.vink_scaling_factor = 0.0;
-    c.dutch_scaling_factor = 0.0;
-    c.mix_wind.bjorklund_scaling_factor = 0.0;
-    c.use_other_wind = false;
+    model.with_internal_controls_diff(
+        "relax:turn_off_winds:l3890",
+        "star/private/relax.f90:3890-3902",
+        |c| {
+            c.mass_change = 0.0;
+            c.reimers_scaling_factor = 0.0;
+            c.blocker_scaling_factor = 0.0;
+            c.mix_wind.de_jager_scaling_factor = 0.0;
+            c.mix_wind.van_loon_scaling_factor = 0.0;
+            c.mix_wind.nieuwenhuijzen_scaling_factor = 0.0;
+            c.vink_scaling_factor = 0.0;
+            c.dutch_scaling_factor = 0.0;
+            c.mix_wind.bjorklund_scaling_factor = 0.0;
+            c.use_other_wind = false;
+        },
+    );
 }
 
 /// `do_internal_evolve` (`star/private/relax.f90:3905-4166`): evolves `model`
@@ -399,9 +418,15 @@ pub(crate) fn do_internal_evolve(
         model.aux.rsp.time_sec = 0.0;
         model.star_age = 0.0;
         model.aux.step_hist.model_number_for_last_retry = 0;
-        model.controls.output.photo_interval = 0;
-        model.controls.output.profile_interval = 0;
-        model.controls.output.priority_profile_interval = 0;
+        model.with_internal_controls_diff(
+            "relax:zero_intervals",
+            "star/private/relax.f90:4030",
+            |c| {
+                c.output.photo_interval = 0;
+                c.output.profile_interval = 0;
+                c.output.priority_profile_interval = 0;
+            },
+        );
     }
     // `pgstar_flag` (`star/private/relax.f90:4038-4050`): `SPYRES` runs
     // headless (`#147`).
@@ -558,11 +583,18 @@ impl RelaxHooks for RelaxNumSteps {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         setup_before_relax(model);
-        let c = &mut model.controls;
-        c.ts_stop.max_timestep = self.max_timestep;
-        c.max_years_for_timestep = c.ts_stop.max_timestep / SECYER;
+        let max_ts = self.max_timestep;
+        let num_steps = self.num_steps;
+        model.with_internal_controls_diff(
+            "relax_num_steps:before_evolve",
+            "star/private/relax.f90:3377-3419",
+            |c| {
+                c.ts_stop.max_timestep = max_ts;
+                c.max_years_for_timestep = max_ts / SECYER;
+                c.max_model_number = Some(num_steps);
+            },
+        );
         model.dt_next = model.controls.ts_stop.max_timestep;
-        model.controls.max_model_number = Some(self.num_steps);
         Ok(())
     }
 
@@ -612,22 +644,29 @@ pub fn do_relax_num_steps(
     let save_use_grad_t = model
         .controls
         .use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn;
-    model
-        .controls
-        .use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
+    model.with_internal_controls_diff(
+        "relax_num_steps:set_gradt",
+        "star/private/relax.f90:3350",
+        |c| c.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false,
+    );
     model.model_number = 0;
     let mut hooks = RelaxNumSteps {
         num_steps,
         max_timestep,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
     model.model_number = model_number;
-    model.controls.ts_stop.max_timestep = save_max_timestep;
-    model.controls.max_years_for_timestep = save_max_years_for_timestep;
-    model
-        .controls
-        .use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = save_use_grad_t;
+    model.with_internal_controls_diff(
+        "relax_num_steps:restore",
+        "star/private/relax.f90:3365",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.ts_stop.max_timestep = save_max_timestep;
+            c.max_years_for_timestep = save_max_years_for_timestep;
+            c.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn =
+                save_use_grad_t;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -717,10 +756,16 @@ pub(crate) fn do_relax_to_radiative_core(
         min_conv_mx1_bot: 1.0e99,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
     model.model_number = model_number;
-    model.controls.ts_stop.max_timestep = save_max_timestep;
-    model.controls.max_years_for_timestep = save_max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax_to_radiative_core:restore",
+        "star/private/relax.f90:3465",
+        |c| {
+            c.max_model_number = max_model_number;
+            c.ts_stop.max_timestep = save_max_timestep;
+            c.max_years_for_timestep = save_max_years_for_timestep;
+        },
+    );
     if res.is_ok() {
         tap.exit(model);
     }
@@ -862,19 +907,24 @@ pub(crate) fn do_relax_uniform_omega(
     };
     let tap = crate::io::phase_tap::RelaxScope::enter("uniform_omega", model);
 
-    let c = &mut model.controls;
-    let dxdt_nuc_factor = c.dxdt_nuc_factor;
-    c.dxdt_nuc_factor = 0.0;
-    let mix_factor = c.mix_factor;
-    let am_d_mix_factor = c.mix_wind.am_d_mix_factor;
-    c.mix_factor = 0.0;
-    c.mix_wind.am_d_mix_factor = 0.0;
-    let max_model_number = c.max_model_number;
+    let dxdt_nuc_factor = model.controls.dxdt_nuc_factor;
+    let mix_factor = model.controls.mix_factor;
+    let am_d_mix_factor = model.controls.mix_wind.am_d_mix_factor;
+    let max_model_number = model.controls.max_model_number;
+    let max_years_for_timestep = model.controls.max_years_for_timestep;
     // `setup_before_relax` then sets `max_model_number = -1111` in
     // `before_evolve`, as upstream (`relax.f90:1292, 1320`, `:3885`).
-    c.max_model_number = Some(num_steps_to_use + 1);
-    let max_years_for_timestep = c.max_years_for_timestep;
-    c.max_years_for_timestep = relax_omega_max_yrs_dt;
+    model.with_internal_controls_diff(
+        "relax_uniform_omega:set",
+        "star/private/relax.f90:1285-1295",
+        |c| {
+            c.dxdt_nuc_factor = 0.0;
+            c.mix_factor = 0.0;
+            c.mix_wind.am_d_mix_factor = 0.0;
+            c.max_model_number = Some(num_steps_to_use + 1);
+            c.max_years_for_timestep = relax_omega_max_yrs_dt;
+        },
+    );
 
     let mut hooks = RelaxOmega {
         kind,
@@ -885,12 +935,17 @@ pub(crate) fn do_relax_uniform_omega(
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
 
-    let c = &mut model.controls;
-    c.dxdt_nuc_factor = dxdt_nuc_factor;
-    c.mix_factor = mix_factor;
-    c.mix_wind.am_d_mix_factor = am_d_mix_factor;
-    c.max_model_number = max_model_number;
-    c.max_years_for_timestep = max_years_for_timestep;
+    model.with_internal_controls_diff(
+        "relax_uniform_omega:restore",
+        "star/private/relax.f90:1300-1308",
+        |c| {
+            c.dxdt_nuc_factor = dxdt_nuc_factor;
+            c.mix_factor = mix_factor;
+            c.mix_wind.am_d_mix_factor = am_d_mix_factor;
+            c.max_model_number = max_model_number;
+            c.max_years_for_timestep = max_years_for_timestep;
+        },
+    );
     // `s% D_omega(1:s% nz) = 0; s% am_nu_rot(1:s% nz) = 0`
     // (`star/private/relax.f90:1307-1308`).
     let nz = model.nz;

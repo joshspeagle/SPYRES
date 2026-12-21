@@ -18,7 +18,6 @@
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, L_SUN, M_SUN, PI, PI4, STANDARD_CGRAV};
 use spyres_eos::EosConfig;
-use spyres_kap::KapConfig;
 use spyres_math::{atan, exp, log, pow, with_numerics_mode, NumericsMode};
 use spyres_star::diffusion::diffusion::{
     adjust_timestep, do_solve_diffusion, do_solve_diffusion_with_stats,
@@ -297,10 +296,12 @@ fn test_diffusion_use_full_net_persists_calculates_ionization() {
     let mut model =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    model.controls.do_element_diffusion = true;
-    model.controls.diffusion.diffusion_use_full_net = true;
-    model.controls.diffusion.diffusion_calculates_ionization = false;
-    model.controls.diffusion.diffusion_dt_limit = 0.0;
+    model.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_use_full_net = true;
+        __cfg.diffusion.diffusion_calculates_ionization = false;
+        __cfg.diffusion.diffusion_dt_limit = 0.0;
+    }).unwrap();
     model.d_mix.fill(0.0);
 
     do_element_diffusion_step(&mut model, 1.0e11)
@@ -316,15 +317,21 @@ fn test_diffusion_use_full_net_persists_calculates_ionization() {
 
     // Subsequent lumped-class call with `diffusion_use_full_net = false` must
     // continue calculating ionization rather than reading the dummy table.
-    model.controls.diffusion.diffusion_use_full_net = false;
-    model.controls.diffusion.diffusion_num_classes = 4;
+    model.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.diffusion.diffusion_use_full_net = false;
+        __cfg.diffusion.diffusion_num_classes = 4;
+    }).unwrap();
     for (idx, name) in ["h1", "he4", "c12", "o16"].iter().enumerate() {
-        model.controls.diffusion.diffusion_class_representative[idx] =
-            String::from(*name);
-        model.controls.diffusion.diffusion_class_typical_charge[idx] = 99.0;
+        model.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+            __cfg.diffusion.diffusion_class_representative[idx] =
+                String::from(*name);
+            __cfg.diffusion.diffusion_class_typical_charge[idx] = 99.0;
+        }).unwrap();
     }
-    model.controls.diffusion.diffusion_class_a_max[..4]
+    model.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.diffusion.diffusion_class_a_max[..4]
         .copy_from_slice(&[2.0, 4.0, 12.0, 10000.0]);
+    }).unwrap();
 
     do_element_diffusion_step(&mut model, 1.0e11)
         .expect("subsequent lumped-class diffusion step");
@@ -456,7 +463,9 @@ fn test_element_diffusion_skip_sedimentation_heating_and_finish_accounting() {
 
     // 1. Skip when `do_element_diffusion == false`.
     let mut m_off = base.clone();
-    m_off.controls.do_element_diffusion = false;
+    m_off.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = false;
+    }).unwrap();
     m_off.aux.step_hist.num_diffusion_solver_steps = 7;
     m_off.aux.step_hist.num_diffusion_solver_iters = 11;
     m_off.aux.edv.resize(nz * sp, 1.0);
@@ -476,8 +485,10 @@ fn test_element_diffusion_skip_sedimentation_heating_and_finish_accounting() {
 
     // 2. Skip when `dt < diffusion_dt_limit`.
     let mut m_dt = base.clone();
-    m_dt.controls.do_element_diffusion = true;
-    m_dt.controls.diffusion.diffusion_dt_limit = 1.0e12;
+    m_dt.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_dt_limit = 1.0e12;
+    }).unwrap();
     m_dt.aux.step_hist.num_diffusion_solver_iters = 9;
     m_dt.aux.edv.resize(nz * sp, 1.0);
     m_dt.aux.edv.fill(1.0);
@@ -493,16 +504,17 @@ fn test_element_diffusion_skip_sedimentation_heating_and_finish_accounting() {
     // 3. Active WD sedimentation heating and surface/center boundary fills,
     //    followed by `finish_element_diffusion`.
     let mut m_heat = base;
-    m_heat.controls.do_element_diffusion = true;
-    m_heat.controls.diffusion.diffusion_dt_limit = 0.0;
-    m_heat.controls.diffusion.diffusion_use_full_net = true;
-    m_heat.controls.diffusion.diffusion_use_cgs_solver = true;
-    m_heat.controls.diffusion.do_diffusion_heating = false;
-    m_heat.controls.diffusion.do_wd_sedimentation_heating = true;
-    m_heat
-        .controls
-        .diffusion
-        .min_xa_for_wd_sedimentation_heating = 1.0e-10;
+    m_heat.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_dt_limit = 0.0;
+        __cfg.diffusion.diffusion_use_full_net = true;
+        __cfg.diffusion.diffusion_use_cgs_solver = true;
+        __cfg.diffusion.do_diffusion_heating = false;
+        __cfg.diffusion.do_wd_sedimentation_heating = true;
+    }).unwrap();
+    m_heat.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.diffusion.min_xa_for_wd_sedimentation_heating = 1.0e-10;
+    }).unwrap();
     m_heat.d_mix.fill(0.0);
     m_heat.d_mix[(nz - 4)..nz].fill(1.0e8);
 
@@ -559,12 +571,11 @@ fn build_16_zone_test_model() -> StarModel {
         .expect("load zams base");
     let nz = 16_usize;
     model.resize_zones(nz);
-    model.eos_config = EosConfig::default();
-    model.kap_config = KapConfig {
-        use_type2_opacities: true,
-        zbase: 0.02,
-        ..model.kap_config
-    };
+    model.replace_eos_config_pre_freeze(EosConfig::default());
+    model.override_kap_config_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.use_type2_opacities = true;
+        __cfg.zbase = 0.02;
+    }).unwrap();
     model.mstar = 1.0 * M_SUN;
     model.m_center = 0.90 * M_SUN;
     model.xmstar = model.mstar - model.m_center;
@@ -625,7 +636,9 @@ fn test_nzlo_nzhi_boundary_controls_and_phase_separation_cutoff() {
         // 1. `diffusion_min_dq_at_surface` stops cleanly at the h1->he4 jump
         //    (`k = 4`), so zones `0..=3` merge identically and have zero edv.
         let mut m_dq = base.clone();
-        m_dq.controls.diffusion.diffusion_min_dq_at_surface = 0.5;
+        m_dq.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+            __cfg.diffusion.diffusion_min_dq_at_surface = 0.5;
+        }).unwrap();
         do_element_diffusion_step(&mut m_dq, 1.0e12)
             .expect("min_dq stops at comp jump");
         for k in 0..=3 {
@@ -643,10 +656,12 @@ fn test_nzlo_nzhi_boundary_controls_and_phase_separation_cutoff() {
         // 2. `phase_separation_no_diffusion` zeroes zones beyond the phase-
         //    separation boundary (`k >= 10`) without altering their `xa`.
         let mut m_ps = base.clone();
-        m_ps.controls.do_phase_separation = true;
-        m_ps.controls.diffusion.phase_separation_no_diffusion = true;
-        m_ps.controls.diffusion.diffusion_min_t_at_surface =
-            f64::midpoint(m_ps.t[1], m_ps.t[2]);
+        let min_t_ps = f64::midpoint(m_ps.t[1], m_ps.t[2]);
+        m_ps.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+            __cfg.do_phase_separation = true;
+            __cfg.diffusion.phase_separation_no_diffusion = true;
+            __cfg.diffusion.diffusion_min_t_at_surface = min_t_ps;
+        }).unwrap();
         m_ps.mixing_type[10] = MixingType::PhaseSeparationMixing;
         let xa_pre_ps = m_ps.xa.clone();
         do_element_diffusion_step(&mut m_ps, 1.0e12)
@@ -663,10 +678,12 @@ fn test_nzlo_nzhi_boundary_controls_and_phase_separation_cutoff() {
         // 3. When `nzhi_eff <= nzlo_eff`, `do_solve_diffusion` returns cleanly
         //    with zero steps and leaves `xa` completely untouched.
         let mut m_empty = base;
-        m_empty.controls.do_phase_separation = true;
-        m_empty.controls.diffusion.phase_separation_no_diffusion = true;
-        m_empty.controls.diffusion.diffusion_min_t_at_surface =
-            f64::midpoint(m_empty.t[3], m_empty.t[4]);
+        let min_t_empty = f64::midpoint(m_empty.t[3], m_empty.t[4]);
+        m_empty.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+            __cfg.do_phase_separation = true;
+            __cfg.diffusion.phase_separation_no_diffusion = true;
+            __cfg.diffusion.diffusion_min_t_at_surface = min_t_empty;
+        }).unwrap();
         m_empty.mixing_type[2] = MixingType::PhaseSeparationMixing;
         let xa_pre_empty = m_empty.xa.clone();
         do_element_diffusion_step(&mut m_empty, 1.0e12)
@@ -1077,14 +1094,18 @@ fn test_diffusion_parity_guards_diagnostics_and_mombarg_wiring() {
     let mut zams_ps =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    zams_ps.controls.phase_separation_option = String::from("CO  ");
+    zams_ps.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.phase_separation_option = String::from("CO  ");
+    }).unwrap();
     if let Err(err) = do_phase_separation_step(&mut zams_ps, 1.0e11) {
         assert!(
             !err.to_string().contains("invalid phase_separation_option"),
             "trailing spaces in phase_separation_option should parse: {err}"
         );
     }
-    zams_ps.controls.phase_separation_option = String::from(" CO");
+    zams_ps.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.phase_separation_option = String::from(" CO");
+    }).unwrap();
     let err_lead = do_phase_separation_step(&mut zams_ps, 1.0e11)
         .expect_err("leading space in phase_separation_option must fail");
     assert!(
@@ -1266,10 +1287,12 @@ fn test_diffusion_parity_guards_diagnostics_and_mombarg_wiring() {
     let mut m_fail =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m_fail.controls.do_element_diffusion = true;
-    m_fail.controls.diffusion.diffusion_use_isolve = false;
-    m_fail.controls.diffusion.diffusion_dt_limit = 0.0;
-    m_fail.controls.ts_stop.diffusion_iters_hard_limit = 1;
+    m_fail.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_use_isolve = false;
+        __cfg.diffusion.diffusion_dt_limit = 0.0;
+        __cfg.ts_stop.diffusion_iters_hard_limit = 1;
+    }).unwrap();
     m_fail.d_mix.fill(0.0);
     let xa_orig = m_fail.xa.clone();
     let err_conv = do_element_diffusion_step(&mut m_fail, 1.0e14)
@@ -1290,10 +1313,12 @@ fn test_diffusion_parity_guards_diagnostics_and_mombarg_wiring() {
     let mut m_heat =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m_heat.controls.do_element_diffusion = true;
-    m_heat.controls.diffusion.diffusion_dt_limit = 0.0;
-    m_heat.controls.diffusion.do_diffusion_heating = true;
-    m_heat.controls.diffusion.do_wd_sedimentation_heating = true;
+    m_heat.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_dt_limit = 0.0;
+        __cfg.diffusion.do_diffusion_heating = true;
+        __cfg.diffusion.do_wd_sedimentation_heating = true;
+    }).unwrap();
     m_heat.d_mix.fill(0.0);
     let err_heat = do_element_diffusion_step(&mut m_heat, 1.0e11)
         .expect_err("heating flags conflict must fail");
@@ -1307,12 +1332,13 @@ fn test_diffusion_parity_guards_diagnostics_and_mombarg_wiring() {
     let mut m_mom =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m_mom.controls.do_element_diffusion = true;
-    m_mom.controls.diffusion.diffusion_dt_limit = 0.0;
-    m_mom.controls.diffusion.diffusion_max_t_for_radaccel = 1.0e9;
-    m_mom.controls.op_mono.op_mono_method = String::from("mombarg");
-    m_mom.controls.op_mono.emesh_data_for_op_mono_path =
-        String::from("/nonexistent/emesh_grid.txt");
+    m_mom.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_dt_limit = 0.0;
+        __cfg.diffusion.diffusion_max_t_for_radaccel = 1.0e9;
+        __cfg.op_mono.op_mono_method = String::from("mombarg");
+        __cfg.op_mono.emesh_data_for_op_mono_path = String::from("/nonexistent/emesh_grid.txt");
+    }).unwrap();
     m_mom.d_mix.fill(0.0);
     let err_mom = do_element_diffusion_step(&mut m_mom, 1.0e11)
         .expect_err("missing emesh master grid must error cleanly");
@@ -1373,7 +1399,9 @@ fn test_diffusion_parity_guards_diagnostics_and_mombarg_wiring() {
 #[test]
 fn test_use_other_diffusion_factor_populates_model_aux_extra_diffusion_factor() {
     let mut model = build_16_zone_test_model();
-    model.controls.diffusion.use_other_diffusion_factor = true;
+    model.override_controls_with("test:elem_diff_156", "test setup", |__cfg| {
+        __cfg.diffusion.use_other_diffusion_factor = true;
+    }).unwrap();
     model.aux.extra_diffusion_factor.fill(0.0);
     do_element_diffusion_step(&mut model, 1.0e11)
         .expect("element diffusion with use_other_diffusion_factor");

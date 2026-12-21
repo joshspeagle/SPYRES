@@ -701,7 +701,9 @@ fn test_apply_uniform_rotation_uses_roche_j_rot_and_matches_conserve_j_surface_z
     model.cp[0] = f64::from_bits(0x41A3_8A56_62F7_4C68);
     model.cp[1] = model.cp[0];
 
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:mlt_aux_parity", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, omega0);
 
     // Must use Roche shell moment of inertia (`use_xh_to_update_i_rot_and_j_rot`),
@@ -815,7 +817,9 @@ fn test_set_mlt_vars_uses_face_energy_and_lnd_start_per_upstream() {
         .find(|c| c.name == "gyre_in_mesa_ms")
         .expect("ms fixture");
     let mut e_model = build_two_zone_mlt_model(ms_case);
-    e_model.controls.rsp2.use_tdc_enthalpy_flux_limiter = true;
+    e_model.override_controls_with("test:mlt_aux_parity", "test setup", |__cfg| {
+        __cfg.rsp2.use_tdc_enthalpy_flux_limiter = true;
+    }).unwrap();
     e_model.lum[1] *= 20.0;
     e_model.energy[0] = 1.0e11;
     e_model.energy[1] = 2.0e12;
@@ -836,7 +840,9 @@ fn test_set_mlt_vars_uses_face_energy_and_lnd_start_per_upstream() {
     // 2. TDC compression work `dV = 1/rho - 1/rho_start` uses `lnd_start`, not `lnd_old`
     // (`turb_support.f90:167-168`).
     let mut dv_start_differs = build_two_zone_mlt_model(base_case);
-    dv_start_differs.controls.tdc_alpha_pt = 1.0;
+    dv_start_differs.override_controls_with("test:mlt_aux_parity", "test setup", |__cfg| {
+        __cfg.tdc_alpha_pt = 1.0;
+    }).unwrap();
     dv_start_differs.lnd_start[0] -= 0.05;
     dv_start_differs.lnd_start[1] -= 0.05;
     dv_start_differs.aux.rho_start[0] =
@@ -863,7 +869,9 @@ fn test_set_mlt_vars_uses_face_energy_and_lnd_start_per_upstream() {
     );
 
     let mut dv_zero = build_two_zone_mlt_model(base_case);
-    dv_zero.controls.tdc_alpha_pt = 1.0;
+    dv_zero.override_controls_with("test:mlt_aux_parity", "test setup", |__cfg| {
+        __cfg.tdc_alpha_pt = 1.0;
+    }).unwrap();
     set_mlt_vars(&mut dv_zero).expect("set_mlt_vars with zero dV");
     assert_ne!(
         dv_start_differs.mlt_vc[1].to_bits(),
@@ -883,9 +891,11 @@ fn test_do1_mlt_2_rotational_ft_fp_uses_auto_diff_reciprocal_zero_ulp() {
         .find(|c| c.name == "gyre_in_mesa_ms")
         .expect("ms fixture");
     let mut cam = build_two_zone_mlt_model(base_case);
-    cam.controls.rotation_flag = true;
-    cam.controls.mix_wind.mlt_use_rotation_correction = true;
-    cam.controls.mlt_option = spyres_turb::MltOption::Cox;
+    cam.override_controls_with("test:mlt_aux_parity", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.mlt_use_rotation_correction = true;
+        __cfg.mlt_option = spyres_turb::MltOption::Cox;
+    }).unwrap();
     cam.aux.doing_struct_burn_mix = true;
 
     cam.dq[0] = f64::from_bits(0x3D9B_7CDF_D9D7_BDB0);
@@ -933,9 +943,11 @@ fn test_do1_mlt_2_rotational_ft_fp_uses_auto_diff_reciprocal_zero_ulp() {
     // (`gradr_mesa = 0x3FC25EE5082ED22D`; direct `ft / fp` yields
     // `0x3FC25EE5082ED22C`, -1 ULP).
     let mut rcx = build_two_zone_mlt_model(base_case);
-    rcx.controls.rotation_flag = true;
-    rcx.controls.mix_wind.mlt_use_rotation_correction = true;
-    rcx.controls.mlt_option = spyres_turb::MltOption::Cox;
+    rcx.override_controls_with("test:mlt_aux_parity", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.mlt_use_rotation_correction = true;
+        __cfg.mlt_option = spyres_turb::MltOption::Cox;
+    }).unwrap();
     rcx.aux.doing_struct_burn_mix = true;
     rcx.dq[0] = f64::from_bits(0x3D6C_25C2_6849_7679);
     rcx.dm[0] = f64::from_bits(0x4489_F962_BA19_2299);
@@ -1041,7 +1053,9 @@ fn test_set_hydro_vars_runs_set_qs_after_adjust_mass_and_skips_rsp() {
     // `.not. RSP_flag` guard (`star/private/hydro_vars.f90:225`): RSP leaves
     // caller `q` untouched inside `set_hydro_vars`.
     let mut rsp_model = model.clone();
-    rsp_model.controls.rsp_flag = true;
+    rsp_model.override_controls_with("test:mlt_aux_parity", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     rsp_model.q[1] = 0.5;
     set_hydro_vars(&mut rsp_model, false, false)
         .expect("set_hydro_vars skips set_qs under rsp_flag");

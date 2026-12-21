@@ -138,11 +138,15 @@ fn test_pulse_exporters_gsm_matches_get_gyre_data_and_case_insensitive_text() {
     assert!(gsm_atm.n > gsm.n);
 
     let mut atm_model = model.clone();
-    atm_model.controls.add_atmosphere_to_pulse_data = true;
+    atm_model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.add_atmosphere_to_pulse_data = true;
+    }).unwrap();
     let gsm_atm_120 = try_export_gsm_data(&atm_model, true, false, true, 120)
         .expect("gsm v120 with atm");
     assert_eq!(gsm_atm_120.datasets.len(), 19);
-    atm_model.controls.atm_option = AtmOption::Table;
+    atm_model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+    }).unwrap();
     assert!(try_export_gsm_data(&atm_model, true, false, true, 120).is_err());
 
     let gyre_upper =
@@ -211,7 +215,9 @@ fn test_pulse_cafein_matches_mesa_formulas_log_deriv_and_formatting() {
         get_cafein_data(&model, true, true, true).expect("cafein T_tau atm");
     assert!(caf_atm_rows.len() > rows.len());
     let mut bad_caf = model.clone();
-    bad_caf.controls.atm_option = AtmOption::Table;
+    bad_caf.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::Table;
+    }).unwrap();
     assert!(get_cafein_data(&bad_caf, true, true, true).is_err());
 }
 
@@ -393,12 +399,16 @@ fn test_rsp2_time_centering_scal_and_unclamped_hp() {
     // 5. `set_energy_eqn_scal` applies `dedt_eqn_r_scale` to `do1_turbulent_energy_eqn`.
     model.aux.rsp.w[k_turb] *= 1.1_f64.sqrt();
     model.pack_xh();
-    model.controls.dedt_eqn_r_scale = 1.0e8;
+    model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.dedt_eqn_r_scale = 1.0e8;
+    }).unwrap();
     let res_hi = eval_rsp2_profile_equations(&mut model)
         .expect("RSP2 routine")
         .equ_etrb[k_turb];
     let scal_hi = set_energy_eqn_scal(&model, k_turb).expect("scal hi");
-    model.controls.dedt_eqn_r_scale = 1.0;
+    model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.dedt_eqn_r_scale = 1.0;
+    }).unwrap();
     let res_lo = eval_rsp2_profile_equations(&mut model)
         .expect("RSP2 routine")
         .equ_etrb[k_turb];
@@ -409,7 +419,9 @@ fn test_rsp2_time_centering_scal_and_unclamped_hp() {
     // 6. With `RSP2_flag` off and `w` still a variable, `do1_turbulent_energy_eqn`
     // holds `w - w_start` but `do1_rsp2_Hp_eqn`, dispatched with it, returns
     // `ierr = -1` (`star/private/hydro_rsp2.f90:175-178`, `hydro_eqns.f90:236-248`).
-    model.controls.rsp2_flag = false;
+    model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.rsp2_flag = false;
+    }).unwrap();
     assert!(eval_rsp2_profile_equations(&mut model).is_err());
 }
 
@@ -423,10 +435,12 @@ fn test_rsp2_hp_face_unclamped_and_get_scale_height_init() {
         StarControls::default(),
     );
     tiny.layout = VarLayout::with_rsp2(1, true, false, true);
-    tiny.controls.rsp2_flag = true;
-    tiny.controls.mixing_length_alpha = 0.0;
-    tiny.controls.rsp2.assume_hse = false;
-    tiny.controls.mix_wind.alt_scale_height_flag = false;
+    tiny.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+        __cfg.mixing_length_alpha = 0.0;
+        __cfg.rsp2.assume_hse = false;
+        __cfg.mix_wind.alt_scale_height_flag = false;
+    }).unwrap();
     tiny.r = vec![1.0, 0.5];
     tiny.ln_r = vec![0.0, spyres_math::log(0.5)];
     tiny.m = vec![1.0, 0.5];
@@ -484,13 +498,17 @@ fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
         *peos_k = 1.0e17 * spyres_math::exp(-kf * 0.1);
         dp_model.mu[k] = if k % 7 == 0 { 1.3 } else { 0.6 };
     }
-    dp_model.controls.add_double_points_to_pulse_data = true;
-    dp_model.controls.threshold_grad_mu_for_double_point = 0.01;
+    dp_model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.add_double_points_to_pulse_data = true;
+        __cfg.threshold_grad_mu_for_double_point = 0.01;
+    }).unwrap();
     let gyre_uncapped =
         GyreDataInput::from_model(&dp_model).expect("gyre uncapped");
     let (_, rows_uncapped) =
         get_gyre_data(&gyre_uncapped, true, false, false).expect("uncapped");
-    dp_model.controls.max_number_of_double_points = 3;
+    dp_model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.max_number_of_double_points = 3;
+    }).unwrap();
     let gyre_capped =
         GyreDataInput::from_model(&dp_model).expect("gyre capped");
     let (_, rows_capped) =
@@ -500,7 +518,9 @@ fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
 
     // 2. GYRE schema 120 + add_atmosphere (`T_tau` build_atm).
     let mut g120_model = model.clone();
-    g120_model.controls.gyre_data_schema = 120;
+    g120_model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.gyre_data_schema = 120;
+    }).unwrap();
     let g120_in = GyreDataInput::from_model(&g120_model).expect("g120 input");
     let (g120_no_atm, pts120_no_atm) =
         get_gyre_data(&g120_in, true, false, false).expect("g120 no atm");
@@ -557,7 +577,9 @@ fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
         assert!(e.to_string().contains("eval_eps_grav_and_partials"));
     }
     let mut g110_model = model.clone();
-    g110_model.controls.gyre_data_schema = 110;
+    g110_model.override_controls_with("test:pulse_rsp2_162_upstream_derived", "test setup", |__cfg| {
+        __cfg.gyre_data_schema = 110;
+    }).unwrap();
     let gsm_ds =
         get_pulse_data(&g110_model, "gsm", true, false, true).expect("gsm ds");
     let PulseDataset::Gyre { global, point } = &gsm_ds else {

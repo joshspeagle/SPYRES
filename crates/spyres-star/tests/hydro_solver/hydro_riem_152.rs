@@ -180,8 +180,10 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     );
 
     // Active drag (`q[1] = 0.8 > min_q_for_drag = 0.5`) and `RSP2 Uq_ad`.
-    m.controls.drag_coefficient = 0.25;
-    m.controls.rsp2_flag = true;
+    m.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.drag_coefficient = 0.25;
+        __cfg.rsp2_flag = true;
+    }).unwrap();
     let mut uq = StarAdOrder1::constant(120.0);
     uq.d1[I_V_00] = -0.3;
     m.aux.uq_ad[1] = uq;
@@ -408,7 +410,9 @@ fn test_do1_alt_dlnt_dm_eqn_convective_logt_gate_and_flux_limiter() {
     let nvar = sys_conv.nvar;
 
     let mut m_gated = m.clone();
-    m_gated.controls.mix_wind.max_logt_for_mlt = 4.5;
+    m_gated.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.mix_wind.max_logt_for_mlt = 4.5;
+    }).unwrap();
     let mut sys_gated = new_sys(&m_gated);
     do1_temperature_eqn(&m_gated, 1, &mut sys_gated);
 
@@ -849,7 +853,9 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
 
     let mut m_alt = m.clone();
     m_alt.m_grav = m_alt.m.iter().map(|&v| 0.5 * v).collect();
-    m_alt.controls.drag_coefficient = 5.0;
+    m_alt.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.drag_coefficient = 5.0;
+    }).unwrap();
     m_alt.aux.extra_grav[1] = StarAdOrder1::constant(999.0);
     let mut sys_alt = new_sys(&m_alt);
     do1_riemann_momentum_eqn(&m_alt, 1, &mut sys_alt)
@@ -1027,7 +1033,9 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
 
     // 1. Disabled Brunt B / N2 return NaN (`brunt.f90:53-57, 128-132`).
     let mut m_no_b = model.clone();
-    m_no_b.controls.calculate_brunt_b = false;
+    m_no_b.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.calculate_brunt_b = false;
+    }).unwrap();
     do_brunt_b(&mut m_no_b).expect("do_brunt_b disabled");
     do_brunt_n2(&mut m_no_b).expect("do_brunt_n2 disabled");
     assert!(m_no_b
@@ -1051,7 +1059,9 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
         .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
 
     let mut m_no_n2 = model.clone();
-    m_no_n2.controls.calculate_brunt_n2 = false;
+    m_no_n2.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.calculate_brunt_n2 = false;
+    }).unwrap();
     do_brunt_b(&mut m_no_n2).expect("do_brunt_b enabled");
     do_brunt_n2(&mut m_no_n2).expect("do_brunt_n2 disabled");
     assert!(m_no_n2.brunt_b.iter().all(|v| v.is_finite()));
@@ -1068,7 +1078,9 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
     // 2. `eval_surf_bc` with `rsp_flag` sets `T_surf = T(1)` and `P_surf = Peos(1)`
     //    with zero partials and tolerates `opacity[0] == 0.0`.
     let mut m_rsp = model.clone();
-    m_rsp.controls.rsp_flag = true;
+    m_rsp.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     m_rsp.opacity[0] = 0.0;
     eval_surf_bc(&mut m_rsp).expect("eval_surf_bc rsp_flag");
     assert_close(
@@ -1092,12 +1104,14 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
 
     // 3. `eval_irradiated_surf` uses `model.m[0]` rather than `model.m_grav[0]`.
     let mut m_irr = model;
-    m_irr.controls.atm_option = AtmOption::IrradiatedGrey;
-    m_irr.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
-    m_irr.controls.atm_irradiated_t_eq = 1000.0;
-    m_irr.controls.atm_irradiated_kap_v = 4.0e-3;
-    m_irr.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
-    m_irr.controls.atm_irradiated_p_surf = 1.0e6;
+    m_irr.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::IrradiatedGrey;
+        __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+        __cfg.atm_irradiated_t_eq = 1000.0;
+        __cfg.atm_irradiated_kap_v = 4.0e-3;
+        __cfg.atm_irradiated_kap_v_div_kap_th = 0.0;
+        __cfg.atm_irradiated_p_surf = 1.0e6;
+    }).unwrap();
     m_irr.m_grav[0] = 0.25 * m_irr.m[0];
     eval_surf_bc(&mut m_irr).expect("eval_surf_bc irradiated_grey");
 
@@ -1151,10 +1165,12 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
     // 1. `do_brunt_N2` is unconditionally fatal (`mesa_error`, not retriable)
     //    even with `stop_for_bad_nums = false` (`star/private/brunt.f90:161-168`).
     let mut m_n2 = model.clone();
-    m_n2.controls.stop_for_bad_nums = false;
-    m_n2.controls.calculate_brunt_b = true;
-    m_n2.controls.calculate_brunt_n2 = true;
-    m_n2.controls.mix_wind.min_magnitude_brunt_b = -1.0;
+    m_n2.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+        __cfg.calculate_brunt_b = true;
+        __cfg.calculate_brunt_n2 = true;
+        __cfg.mix_wind.min_magnitude_brunt_b = -1.0;
+    }).unwrap();
     m_n2.gradt[1] = 1.0;
     m_n2.brunt_b[1] = f64::NAN;
     m_n2.aux.mixing.gradt_sub_grada[1] = 0.1;
@@ -1166,8 +1182,10 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
     // 2. `do_brunt_B` writes `brunt_B(k)` before returning `Err` on bad num
     //    (`star/private/brunt.f90:306, 314-331`).
     let mut m_b = model.clone();
-    m_b.controls.stop_for_bad_nums = false;
-    m_b.controls.calculate_brunt_b = true;
+    m_b.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = false;
+        __cfg.calculate_brunt_b = true;
+    }).unwrap();
     m_b.chi_t[1] = 0.0;
     m_b.chi_t[2] = 0.0;
     m_b.brunt_b[2] = 42.0;
@@ -1178,12 +1196,14 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
     //    `opacity_start_surf` instead of rejecting `opacity[0] <= 0.0`
     //    (`star/private/atm_support.f90:769-773`).
     let mut m_irr = model.clone();
-    m_irr.controls.atm_option = AtmOption::IrradiatedGrey;
-    m_irr.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
-    m_irr.controls.atm_irradiated_t_eq = 1000.0;
-    m_irr.controls.atm_irradiated_kap_v = 4.0e-3;
-    m_irr.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
-    m_irr.controls.atm_irradiated_p_surf = 1.0e6;
+    m_irr.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.atm_option = AtmOption::IrradiatedGrey;
+        __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+        __cfg.atm_irradiated_t_eq = 1000.0;
+        __cfg.atm_irradiated_kap_v = 4.0e-3;
+        __cfg.atm_irradiated_kap_v_div_kap_th = 0.0;
+        __cfg.atm_irradiated_p_surf = 1.0e6;
+    }).unwrap();
     m_irr.aux.solver_iter = 1;
     m_irr.aux.opacity_start_surf = 0.5;
     m_irr.opacity[0] = 0.0;
@@ -1195,8 +1215,10 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
     // 4. `try_do1_temperature_eqn` under `use_dPrad_dm_form` writes
     //    `sys.equ[k * nvar + i_equ_l]` before fatal abort (`star/private/hydro_temperature.f90:131-138`).
     let mut m_t = model;
-    m_t.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
-    m_t.controls.stop_for_bad_nums = true;
+    m_t.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+        __cfg.use_dprad_dm_form_of_t_gradient_eqn = true;
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     m_t.save_start_values().expect("save_start_values");
     m_t.lum[1] = f64::from_bits(0x7FF8_0000_0000_0000);
     let nvar = m_t.layout.nvar_hydro;
@@ -1232,10 +1254,14 @@ fn test_calc_ptot_cell_ad_adds_extra_pressure_only_under_use_other_pressure() {
     for k in 0..m.nz {
         let without =
             calc_ptot_cell_ad(&m, k, false, false).expect("calc_ptot_cell_ad");
-        m.controls.use_other_pressure = true;
+        m.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+            __cfg.use_other_pressure = true;
+        }).unwrap();
         let with =
             calc_ptot_cell_ad(&m, k, false, false).expect("calc_ptot_cell_ad");
-        m.controls.use_other_pressure = false;
+        m.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+            __cfg.use_other_pressure = false;
+        }).unwrap();
         let expected = without + m.aux.extra_pressure[k];
         assert_eq!(with.val.to_bits(), expected.val.to_bits(), "cell {k}");
         for j in 0..NUM_STAR_AD_VARS {
@@ -1268,10 +1294,14 @@ fn test_face_work_extra_p_time_weights_neighbouring_cells() {
         let (off, _, _) = eval1_work_v_flag_ad(&m, k, true, false)
             .expect("eval1_work_v_flag_ad");
         assert_eq!(off.val, 0.0, "face {k} without use_other_pressure");
-        m.controls.use_other_pressure = true;
+        m.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+            __cfg.use_other_pressure = true;
+        }).unwrap();
         let (work, _, _) = eval1_work_v_flag_ad(&m, k, true, false)
             .expect("eval1_work_v_flag_ad");
-        m.controls.use_other_pressure = false;
+        m.override_controls_with("test:hydro_riem_152", "test setup", |__cfg| {
+            __cfg.use_other_pressure = false;
+        }).unwrap();
         let extra_p = if k > 0 {
             let (alfa, beta) = m.get_face_weights(k).expect("face weights");
             alfa * m.aux.extra_pressure[k]

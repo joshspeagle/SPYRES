@@ -17,7 +17,6 @@ use std::path::PathBuf;
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, AMU, L_SUN, ME, M_SUN, PI4, STANDARD_CGRAV};
 use spyres_eos::{SkyeSolidMixingRule, I_PHASE};
-use spyres_kap::KapConfig;
 use spyres_math::{with_numerics_mode, NumericsMode};
 use spyres_star::diffusion::diffusion::{
     do_solve_diffusion, eval_caplan_ocp_dstar, SolveDiffusionInput,
@@ -969,14 +968,15 @@ fn build_wd_phase_sep_model(is_one: bool) -> StarModel {
         .expect("load zams base");
     let nz = 8_usize;
     model.resize_zones(nz);
-    model.eos_config.use_skye = true;
-    model.eos_config.use_pc = false;
-    model.eos_config.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
-    model.kap_config = KapConfig {
-        use_type2_opacities: true,
-        zbase: 0.02,
-        ..model.kap_config
-    };
+    model.override_eos_config_with("test:diffusion_phase_sep_156", "test setup", |eos| {
+        eos.use_skye = true;
+        eos.use_pc = false;
+        eos.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+    }).unwrap();
+    model.override_kap_config_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.use_type2_opacities = true;
+        __cfg.zbase = 0.02;
+    }).unwrap();
     model.mstar = 0.6 * M_SUN;
     model.xmstar = model.mstar;
     model.m_center = 0.0;
@@ -1094,7 +1094,9 @@ fn test_phase_separation_co_and_one_match_mesa_26_4_1_oracles() {
         (false, true, "blouin_co_brunt"),
     ] {
         let mut model = build_wd_phase_sep_model(is_one);
-        model.controls.diffusion.phase_separation_mixing_use_brunt = use_brunt;
+        model.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+            __cfg.diffusion.phase_separation_mixing_use_brunt = use_brunt;
+        }).unwrap();
         let nz = model.nz;
         let sp = model.species;
         let catalog = NuclideCatalog::builtin_ref();
@@ -1275,11 +1277,12 @@ fn test_phase_sep_brunt_b_mode_rejection_and_unconditional_solid_shutoff() {
     //    both when phase_separation_mixing_use_brunt is true and false.
     for use_brunt in [true, false] {
         let mut m_no_brunt = build_wd_phase_sep_model(false);
-        m_no_brunt.controls.calculate_brunt_b = false;
-        m_no_brunt
-            .controls
-            .diffusion
-            .phase_separation_mixing_use_brunt = use_brunt;
+        m_no_brunt.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+            __cfg.calculate_brunt_b = false;
+        }).unwrap();
+        m_no_brunt.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+            __cfg.diffusion.phase_separation_mixing_use_brunt = use_brunt;
+        }).unwrap();
         let err = do_phase_separation_step(&mut m_no_brunt, 1.0e13)
             .expect_err("calculate_brunt_b = false must fail loudly");
         assert!(
@@ -1292,7 +1295,9 @@ fn test_phase_sep_brunt_b_mode_rejection_and_unconditional_solid_shutoff() {
     //    stability stopping) conserves species mass, updates shared `micro.rs`
     //    EOS/kap aux buffers, and stops at `brunt_B + grada_face - gradr > 0`.
     let mut m_brunt = build_wd_phase_sep_model(false);
-    m_brunt.controls.diffusion.phase_separation_mixing_use_brunt = true;
+    m_brunt.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.diffusion.phase_separation_mixing_use_brunt = true;
+    }).unwrap();
     let nz = m_brunt.nz;
     let sp = m_brunt.species;
     let catalog = NuclideCatalog::builtin_ref();
@@ -1374,7 +1379,9 @@ fn test_phase_sep_brunt_b_mode_rejection_and_unconditional_solid_shutoff() {
     //    `d_mix == 0`, `gradt == gradr` even with sentinel boundary masses
     //    (`sig` is left unchanged, #161).
     let mut m_off = build_wd_phase_sep_model(false);
-    m_off.controls.do_phase_separation = false;
+    m_off.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_phase_separation = false;
+    }).unwrap();
     m_off.aux.crystal_core_boundary_mass = -1.0;
     m_off.aux.phase_sep_mixing_mass = -1.0;
     m_off.sig.fill(1.0e25);
@@ -1500,9 +1507,11 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
     let mut base =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    base.controls.do_element_diffusion = true;
-    base.controls.diffusion.do_diffusion_heating = true;
-    base.controls.diffusion.do_wd_sedimentation_heating = true;
+    base.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.do_diffusion_heating = true;
+        __cfg.diffusion.do_wd_sedimentation_heating = true;
+    }).unwrap();
     let err_both = do_element_diffusion_step(&mut base, 1.0e11)
         .expect_err("both heating flags must fail loudly");
     assert!(matches!(err_both, StarError::InvalidInput(_)));
@@ -1511,9 +1520,11 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
     let mut rad_m =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    rad_m.controls.do_element_diffusion = true;
-    rad_m.controls.diffusion.diffusion_max_t_for_radaccel = 1.0e9;
-    rad_m.controls.diffusion.diffusion_min_t_for_radaccel = 1.0e3;
+    rad_m.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_max_t_for_radaccel = 1.0e9;
+        __cfg.diffusion.diffusion_min_t_for_radaccel = 1.0e3;
+    }).unwrap();
     rad_m.d_mix.fill(0.0);
     let err_rad = do_element_diffusion_step(&mut rad_m, 1.0e11)
         .expect_err("radlev op_mono request must fail loudly");
@@ -1523,11 +1534,13 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
     let mut m272 =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    m272.controls.do_element_diffusion = true;
-    m272.controls.diffusion.diffusion_min_dq_at_surface = 0.0;
-    m272.controls.diffusion.diffusion_min_dq_ratio_at_surface = 0.0;
-    m272.controls.diffusion.diffusion_min_t_at_surface = 0.0;
-    m272.controls.diffusion.d_mix_ignore_diffusion = 1.0;
+    m272.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_min_dq_at_surface = 0.0;
+        __cfg.diffusion.diffusion_min_dq_ratio_at_surface = 0.0;
+        __cfg.diffusion.diffusion_min_t_at_surface = 0.0;
+        __cfg.diffusion.d_mix_ignore_diffusion = 1.0;
+    }).unwrap();
     m272.d_mix.fill(0.0);
     m272.d_mix[0] = 1.0e8;
     let err_272 = do_element_diffusion_step(&mut m272, 1.0e11)
@@ -1538,10 +1551,12 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
     let mut m273 =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    m273.controls.do_element_diffusion = true;
-    m273.controls.diffusion.diffusion_num_classes = 1;
-    m273.controls.diffusion.diffusion_class_representative[0] =
+    m273.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_num_classes = 1;
+        __cfg.diffusion.diffusion_class_representative[0] =
         String::from("not_an_isotope");
+    }).unwrap();
     m273.d_mix.fill(0.0);
     let xa_before = m273.xa.clone();
     do_element_diffusion_step(&mut m273, 1.0e11)
@@ -1571,16 +1586,22 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
     let k = em.nz / 2;
-    em.controls.do_element_diffusion = true;
-    em.controls.diffusion.do_wd_sedimentation_heating = false;
-    em.controls.diffusion.do_diffusion_heating = false;
+    em.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.do_wd_sedimentation_heating = false;
+        __cfg.diffusion.do_diffusion_heating = false;
+    }).unwrap();
     em.aux.eps_wd_sedimentation[k] = 1.0e3;
     em.aux.eps_diffusion[k] = 2.0e3;
     let eq_off = setup_sources_and_others(&em, k).expect("sources").1.val;
-    em.controls.diffusion.do_wd_sedimentation_heating = true;
+    em.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.diffusion.do_wd_sedimentation_heating = true;
+    }).unwrap();
     let eq_wd = setup_sources_and_others(&em, k).expect("sources").1.val;
-    em.controls.diffusion.do_wd_sedimentation_heating = false;
-    em.controls.diffusion.do_diffusion_heating = true;
+    em.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.diffusion.do_wd_sedimentation_heating = false;
+        __cfg.diffusion.do_diffusion_heating = true;
+    }).unwrap();
     let eq_diff = setup_sources_and_others(&em, k).expect("sources").1.val;
     assert_ne!(
         eq_wd, eq_off,
@@ -1590,7 +1611,9 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
     assert_ne!(eq_wd, eq_diff, "the two heating channels must differ");
 
     // Verify finish_element_diffusion computes eps_diffusion when enabled
-    em.controls.diffusion.do_diffusion_heating = true;
+    em.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.diffusion.do_diffusion_heating = true;
+    }).unwrap();
     em.aux.eps_diffusion.fill(0.0);
     em.energy[k] = em.energy_start[k] - 5.0e12;
     finish_element_diffusion(&mut em, 1.0e10);
@@ -1623,7 +1646,7 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
         mod_txt.contains("crystal_core_boundary_mass"),
         ".mod must serialize positive crystal_core_boundary_mass"
     );
-    let wd_mod = read_mod_str(&mod_txt, wd.controls.clone(), wd.job.clone())
+    let wd_mod = read_mod_str(&mod_txt, (*wd.controls).clone(), (*wd.job).clone())
         .expect("read_mod_str");
     assert_close(
         "mod roundtrip crystal_core_boundary_mass",
@@ -1669,9 +1692,11 @@ fn test_phase_sep_update_model_range_matches_set_mlt_vars_and_rotation_gating()
     ] {
         let mut model = build_wd_phase_sep_model(false);
         let nz = model.nz;
-        model.controls.rotation_flag = rot_on;
-        model.controls.mix_wind.mlt_use_rotation_correction = mlt_rot;
-        model.controls.use_gravity_rotation_correction = grav_rot;
+        model.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+            __cfg.rotation_flag = rot_on;
+            __cfg.mix_wind.mlt_use_rotation_correction = mlt_rot;
+            __cfg.use_gravity_rotation_correction = grav_rot;
+        }).unwrap();
         model.aux.mixing.gradr_factor.fill(gradr_fac);
         model.aux.fp_rot = vec![0.85; nz];
         model.aux.ft_rot = vec![0.92; nz];
@@ -1737,9 +1762,11 @@ fn test_phase_sep_update_model_range_matches_set_mlt_vars_and_rotation_gating()
 
     let mut m_rot_off = build_wd_phase_sep_model(false);
     let nz = m_rot_off.nz;
-    m_rot_off.controls.rotation_flag = true;
-    m_rot_off.controls.mix_wind.mlt_use_rotation_correction = false;
-    m_rot_off.controls.use_gravity_rotation_correction = true;
+    m_rot_off.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.mlt_use_rotation_correction = false;
+        __cfg.use_gravity_rotation_correction = true;
+    }).unwrap();
     m_rot_off.aux.fp_rot = vec![0.8; nz];
     m_rot_off.aux.ft_rot = vec![0.9; nz];
     do_phase_separation_step(&mut m_rot_off, 1.0e13).expect("rot_off ps");
@@ -1750,9 +1777,11 @@ fn test_phase_sep_update_model_range_matches_set_mlt_vars_and_rotation_gating()
     );
 
     let mut m_rot_on = build_wd_phase_sep_model(false);
-    m_rot_on.controls.rotation_flag = true;
-    m_rot_on.controls.mix_wind.mlt_use_rotation_correction = true;
-    m_rot_on.controls.use_gravity_rotation_correction = false;
+    m_rot_on.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.mlt_use_rotation_correction = true;
+        __cfg.use_gravity_rotation_correction = false;
+    }).unwrap();
     m_rot_on.aux.fp_rot = vec![0.8; nz];
     m_rot_on.aux.ft_rot = vec![0.9; nz];
     do_phase_separation_step(&mut m_rot_on, 1.0e13).expect("rot_on ps");
@@ -1788,8 +1817,10 @@ fn test_diffusion_dump_call_number_and_deferred_286_287_288_guards() {
     let mut m_dump =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    m_dump.controls.do_element_diffusion = true;
-    m_dump.controls.diffusion.diffusion_dump_call_number = 2;
+    m_dump.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_dump_call_number = 2;
+    }).unwrap();
     m_dump.d_mix.fill(0.0);
     do_element_diffusion_step(&mut m_dump, 1.0e11)
         .expect("call 1 before diffusion_dump_call_number = 2 must succeed");
@@ -1811,10 +1842,11 @@ fn test_diffusion_dump_call_number_and_deferred_286_287_288_guards() {
     let mut m_rad =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    m_rad.controls.do_element_diffusion = true;
-    m_rad.controls.diffusion.diffusion_max_t_for_radaccel = 1.0e9;
-    m_rad.controls.op_mono.op_mono_data_path =
-        String::from("/nonexistent/op_mono");
+    m_rad.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_max_t_for_radaccel = 1.0e9;
+        __cfg.op_mono.op_mono_data_path = String::from("/nonexistent/op_mono");
+    }).unwrap();
     m_rad.d_mix.fill(0.0);
     let err_rad = do_element_diffusion_step(&mut m_rad, 1.0e11)
         .expect_err("op_mono must fail loudly");
@@ -1829,9 +1861,11 @@ fn test_diffusion_dump_call_number_and_deferred_286_287_288_guards() {
     let mut m_nc0 =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    m_nc0.controls.do_element_diffusion = true;
-    m_nc0.controls.diffusion.diffusion_use_full_net = false;
-    m_nc0.controls.diffusion.diffusion_num_classes = 0;
+    m_nc0.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_use_full_net = false;
+        __cfg.diffusion.diffusion_num_classes = 0;
+    }).unwrap();
     let err_nc0 = do_element_diffusion_step(&mut m_nc0, 1.0e11)
         .expect_err("diffusion_num_classes == 0 must fail loudly (#287)");
     assert!(
@@ -1843,12 +1877,13 @@ fn test_diffusion_dump_call_number_and_deferred_286_287_288_guards() {
     let mut m_dq_oob =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
-    m_dq_oob.controls.do_element_diffusion = true;
-    m_dq_oob.controls.diffusion.diffusion_min_t_at_surface = 1.0e20;
-    m_dq_oob
-        .controls
-        .diffusion
-        .diffusion_min_dq_ratio_at_surface = 10.0;
+    m_dq_oob.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.diffusion.diffusion_min_t_at_surface = 1.0e20;
+    }).unwrap();
+    m_dq_oob.override_controls_with("test:diffusion_phase_sep_156", "test setup", |__cfg| {
+        __cfg.diffusion.diffusion_min_dq_ratio_at_surface = 10.0;
+    }).unwrap();
     let err_dq = do_element_diffusion_step(&mut m_dq_oob, 1.0e11).expect_err(
         "nzlo == nz-1 with min_dq_ratio > 0 must fail loudly (#287)",
     );

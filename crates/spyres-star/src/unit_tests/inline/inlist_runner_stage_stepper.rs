@@ -198,7 +198,9 @@ impl StarExtras for LifecycleOrderExtras {
         if self.force_dt_on_finish > 0.0 && m.model_number >= 1 {
             // Normal termination must run `pick_next_timestep_after_terminate`
             // AFTER `extras_finish_step` (`run_star_support.f90:254-258, 781`).
-            m.controls.ts_stop.force_timestep = self.force_dt_on_finish;
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.ts_stop.force_timestep = self.force_dt_on_finish;
+            }).unwrap();
         }
         ExtrasDirective::KeepGoing
     }
@@ -328,9 +330,11 @@ impl StarExtras for BadDtNextThenForceExtras {
             // Bypass `check_dt_div_dt_cell_collapse` (`dt_coll = -1.0 < 1e-30` when
             // `v_flag` sees `r[nz - 1] <= r_center`) and `check_dx_nuc_drop_full` so
             // `NaN` `dt` reaches `filter_dt_next` cleanly.
-            m.controls.v_flag = true;
-            m.controls.dxdt_nuc_factor = 0.0;
-            m.controls.ts_stop.dt_div_min_dr_div_cs_limit = -1.0;
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.v_flag = true;
+                ctl_mut.dxdt_nuc_factor = 0.0;
+                ctl_mut.ts_stop.dt_div_min_dr_div_cs_limit = -1.0;
+            }).unwrap();
             if m.nz > 0 {
                 m.r[m.nz - 1] = m.r_center;
             }
@@ -345,8 +349,10 @@ impl StarExtras for BadDtNextThenForceExtras {
             m.doing_first_model_of_run = true;
         }
         if self.force_dt_on_finish > 0.0 {
-            m.controls.v_flag = false;
-            m.controls.ts_stop.force_timestep = self.force_dt_on_finish;
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.v_flag = false;
+                ctl_mut.ts_stop.force_timestep = self.force_dt_on_finish;
+            }).unwrap();
         }
         ExtrasDirective::KeepGoing
     }
@@ -466,7 +472,9 @@ fn test_stage_stepper_photo_interval_skips_abnormal_stop_and_writes_normal_stop(
         "",
         "max_model_number = 10\n  varcontrol_target = 1.0d-12\n  min_allowed_varcontrol_target = 1.0d-4\n",
     );
-    model_abn.controls.output.photo_interval = 1;
+    model_abn.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.photo_interval = 1;
+    }).unwrap();
     let mut stepper_abn = StageStepper::begin(
         &mut model_abn,
         &bundle_abn,
@@ -493,7 +501,9 @@ fn test_stage_stepper_photo_interval_skips_abnormal_stop_and_writes_normal_stop(
     //    the periodic `photo_interval = 1` restart file.
     let (tmp_norm, bundle_norm, mut model_norm, mut extras_norm) =
         setup_stage("photo_interval_normal_stop", "", "max_model_number = 1\n");
-    model_norm.controls.output.photo_interval = 1;
+    model_norm.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.photo_interval = 1;
+    }).unwrap();
     let mut stepper_norm = StageStepper::begin(
         &mut model_norm,
         &bundle_norm,
@@ -695,7 +705,9 @@ fn test_empty_photo_directory_fails_like_mesa_mkdir_of_empty_name() {
     // with `mesa_error` (`star/private/evolve_support.f90:291`,
     // `utils/public/utils_lib.f90:856-861`); nothing is written.
     let (tmp, _bundle, mut model, _) = setup_stage("empty_photo_dir", "", "");
-    model.controls.output.photo_directory = String::new();
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.photo_directory = String::new();
+    }).unwrap();
     let res = write_photo_to_case_dir(
         &model,
         &tmp.root,
@@ -772,9 +784,15 @@ fn test_before_step_loop_rsp2_flag_change_reaches_set_rsp2_flag() {
         setup_stage("rsp2_flag_change", "", "");
     assert!(!model.controls.rsp2_flag);
     model.aux.have_mlt_vc = false;
-    model.controls.rsp2.change_rsp2_flag_at_model_number =
-        isize::try_from(model.model_number).expect("model number");
-    model.controls.rsp2.new_rsp2_flag = true;
+    {
+        let val_rhs = isize::try_from(model.model_number).expect("model number");
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.change_rsp2_flag_at_model_number = val_rhs;
+        }).unwrap();
+    }
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2.new_rsp2_flag = true;
+    }).unwrap();
     let err = before_step_loop_tail(&mut model, &mut extras, 0.5)
         .expect_err("set_rsp2_flag true requires mlt_vc");
     assert!(err.to_string().contains("set_flags.f90:384-387"), "{err}");
@@ -789,16 +807,24 @@ fn test_do_saves_writes_the_model_for_save_model_number() {
     let mut stepper =
         StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
             .expect("begin stepper");
-    model.job.save_model_number =
-        isize::try_from(model.model_number).expect("model number");
-    model.job.save_model_filename = String::from("mid.mod");
+    {
+        let val_rhs = isize::try_from(model.model_number).expect("model number");
+        model.override_job_with("test", "test setup", |ctl_mut| {
+            ctl_mut.save_model_number = val_rhs;
+        }).unwrap();
+    }
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_filename = String::from("mid.mod");
+    }).unwrap();
     stepper
         .do_saves(&mut model, &mut extras, None)
         .expect("do_saves");
     assert!(tmp.root.join("mid.mod").is_file());
     // A model number that matches nothing writes nothing.
-    model.job.save_model_filename = String::from("other.mod");
-    model.job.save_model_number = -111;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_filename = String::from("other.mod");
+        ctl_mut.save_model_number = -111;
+    }).unwrap();
     stepper
         .do_saves(&mut model, &mut extras, None)
         .expect("do_saves");
@@ -829,10 +855,12 @@ fn test_stop_file_ends_the_run_before_a_step() {
 fn test_direct_save_profile_syncs_photo_filenames_when_hist_and_prof_not_due() {
     let (tmp, _bundle, mut model, extras) =
         setup_stage("direct_save_profile_photo_names", "", "");
-    model.controls.output.history_interval = 50;
-    model.controls.output.profile_interval = 50;
-    model.controls.output.write_profiles_flag = true;
-    model.controls.output.write_controls_info_with_profile = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.history_interval = 50;
+        ctl_mut.output.profile_interval = 50;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.write_controls_info_with_profile = false;
+    }).unwrap();
     model.model_number = 7;
     model.aux.step_hist.need_to_update_history_now = false;
     model.aux.step_hist.need_to_save_profiles_now = false;
@@ -1090,7 +1118,9 @@ fn test_1920_termination_save_numbers_gate_on_code_flags_and_normal_reason() {
             "save_photo_when_terminate = .true.\n  save_photo_filename = ''\n",
             "max_model_number = 2\n",
         );
-    model_blank.job.save_model_filename.clear();
+    model_blank.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.save_model_filename.clear();
+    }).unwrap();
     let stepper_blank = run_stepper_to_stop(
         &mut model_blank,
         &bundle_blank,

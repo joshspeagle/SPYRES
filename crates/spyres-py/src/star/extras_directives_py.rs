@@ -366,7 +366,9 @@ pub(super) fn parse_adjust_mdot_result(
 
     if res.is_none() {
         if let Some(j) = snap_acc_j {
-            model.controls.mix_wind.accreted_material_j = j;
+            model.apply_extras_controls_diff("extras:other_adjust_mdot", |c| {
+                c.mix_wind.accreted_material_j = j;
+            });
         }
         if let Some(mdot) = snap_mdot {
             return Ok(Some(mdot));
@@ -414,7 +416,9 @@ pub(super) fn parse_adjust_mdot_result(
             }
         }
         if let Some(j) = ret_acc_j.or(snap_acc_j) {
-            model.controls.mix_wind.accreted_material_j = j;
+            model.apply_extras_controls_diff("extras:other_adjust_mdot", |c| {
+                c.mix_wind.accreted_material_j = j;
+            });
         }
         if let Some(mdot) = ret_mdot.or(snap_mdot) {
             return Ok(Some(mdot));
@@ -427,7 +431,9 @@ pub(super) fn parse_adjust_mdot_result(
 
     let mdot = res.extract::<f64>()?;
     if let Some(j) = snap_acc_j {
-        model.controls.mix_wind.accreted_material_j = j;
+        model.apply_extras_controls_diff("extras:other_adjust_mdot", |c| {
+            c.mix_wind.accreted_material_j = j;
+        });
     }
     Ok(Some(mdot))
 }

@@ -98,8 +98,10 @@ fn run_binary_step2_remesh_redo_and_retry(restore_mesh_on_retry: bool) {
     let mut sys = common::build_rlof_binary();
     // Ensure step 2 runs `remesh_star_before_step` before `part1`, and toggle
     // `restore_mesh_on_retry` across both branches of `system_step.rs:352`.
-    sys.donor.controls.mesh_delta_coeff = 0.2;
-    sys.donor.controls.mix_wind.restore_mesh_on_retry = restore_mesh_on_retry;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mesh_delta_coeff = 0.2;
+        ctl_mut.mix_wind.restore_mesh_on_retry = restore_mesh_on_retry;
+    }).unwrap();
 
     assert_powers_bit_eq(
         current_powers(&sys.donor),
@@ -188,9 +190,12 @@ fn binary_loaded_mod_burn_powers_survive_init_and_step1_retry() {
         .join("\n")
         + "\n";
 
-    let mut donor =
-        read_mod_str(&patched, donor_base.controls, StarJobControls::default())
-            .expect("read patched donor .mod");
+    let mut donor = read_mod_str(
+        &patched,
+        donor_base.controls.get().clone(),
+        StarJobControls::default(),
+    )
+    .expect("read patched donor .mod");
     spyres_star::io::report::set_phot_info(&mut donor);
     donor.dt = 1.0e3 * SECYER;
     donor.dt_next = 1.0e3 * SECYER;

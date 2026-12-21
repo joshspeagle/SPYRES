@@ -469,7 +469,9 @@ mod tests {
                 < 1.0e-12
         );
 
-        model.controls.v_flag = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = true;
+        }).unwrap();
         model.v = vec![1.0e5, 2.0e6, 1.0e6, 0.0];
         let surf = get_info_at_surface(&model).expect("surface");
         assert_eq!(surf.bdy_time, 0.0);

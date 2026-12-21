@@ -350,8 +350,12 @@ fn test_tdc_mlt_vc_old_preserved_across_pre_step_remesh_and_mod_roundtrip() {
     // 1. Active remesh (`ns1 + nm1 > 0`) interpolates face `mlt_vc` onto new `xq`
     // without prematurely stepping TDC before `save_old_values()`.
     model.aux.okay_to_set_mlt_vc = false;
-    model.controls.okay_to_remesh = true;
-    model.controls.mesh_delta_coeff = 2.5;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.okay_to_remesh = true;
+            ctl_mut.mesh_delta_coeff = 2.5;
+        })
+        .unwrap();
     let dt1 = model.dt;
     let (ns1, nm1, _) =
         crate::evolve::support::remesh_star_before_step(&mut model, dt1)
@@ -386,9 +390,12 @@ fn test_tdc_mlt_vc_old_preserved_across_pre_step_remesh_and_mod_roundtrip() {
     model.mlt_vc.fill(0.0);
     model.aux.have_mlt_vc = true;
     let mod_txt = write_mod_string(&model).expect("write radiative .mod");
-    let reloaded =
-        read_mod_str(&mod_txt, model.controls.clone(), model.job.clone())
-            .expect("read radiative .mod");
+    let reloaded = read_mod_str(
+        &mod_txt,
+        model.controls.get().clone(),
+        model.job.get().clone(),
+    )
+    .expect("read radiative .mod");
     assert!(reloaded.aux.have_mlt_vc);
 }
 
@@ -506,7 +513,9 @@ fn test_pulse_gyre_saio_and_step_report_photosphere_paths() {
     assert!(crate::pulse::gyre_data::GyreDataInput::from_model(&model).is_err());
     let mut strict_model = model.clone();
     strict_model.nz = 1;
-    strict_model.controls.tau_factor = 1.0;
+    strict_model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 1.0;
+    }).unwrap();
     assert!(matches!(
         crate::pulse::saio::get_saio_data_strict(
             &strict_model,
@@ -517,7 +526,9 @@ fn test_pulse_gyre_saio_and_step_report_photosphere_paths() {
             if msg.contains("photosphere")
     ));
 
-    model.controls.tau_factor = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 1.0;
+    }).unwrap();
     crate::io::report::set_phot_info(&mut model);
     crate::io::report::set_phot_info(&mut strict_model);
     let cached = crate::io::report::cached_photosphere_info(&model)
@@ -525,7 +536,9 @@ fn test_pulse_gyre_saio_and_step_report_photosphere_paths() {
 
     // Shift live photospheric radius via `tau_factor < 1` without mutating
     // interior mesh arrays (on `nz == 1`, shift `strict_model.r[0]`).
-    model.controls.tau_factor = 0.01;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.01;
+    }).unwrap();
     strict_model.r[0] *= 2.0;
     let live = crate::io::report::eval_photosphere_info(&model);
     assert_ne!(live.r_rsun.to_bits(), cached.r_rsun.to_bits());

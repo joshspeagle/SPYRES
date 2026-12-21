@@ -319,7 +319,9 @@ fn test_resolve_net_for_star_empty_net_errors() {
     )
     .expect("load zams");
     let mut bad = model;
-    bad.job.net_name.clear();
+    bad.override_job_with("test:rates_cache_1656_star", "test setup", |__cfg| {
+        __cfg.net_name.clear();
+    }).unwrap();
     let err: StarError =
         set_net(&mut bad, "", None).expect_err("empty net_name fails");
     assert!(err.to_string().contains("missing net_name"));

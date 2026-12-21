@@ -311,8 +311,8 @@ fn test_rsp_grid_invariants_eos_prad_and_calc_chi_match_mesa_26_4_1() {
     let ctrl = delta_scuti_controls();
     let mut m = read_mod_str(&raw, ctrl.clone(), base_job(false))
         .expect("parse delta scuti mod");
-    m.eos_config = EosConfig::default();
-    m.kap_config = a09_kap(ctrl.rsp_z);
+    m.replace_eos_config_pre_freeze(EosConfig::default());
+    m.replace_kap_config_pre_freeze(a09_kap(ctrl.rsp_z));
     rsp_setup_model(&mut m, false, false).expect("rsp setup");
 
     let nz = m.nz;
@@ -883,7 +883,9 @@ fn test_rsp_profile_scalars_uq_photo_and_qvisc_invariance() {
     assert!((row0[4] - lr_div_l_0).abs() < 1.0e-12);
 
     let mut non_rsp = m_def.clone();
-    non_rsp.controls.rsp_flag = false;
+    non_rsp.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp_flag = false;
+    }).unwrap();
     let non_rsp_text = format_star_profile_text(&non_rsp, &specs);
     let non_rsp_row0: Vec<f64> = non_rsp_text
         .lines()
@@ -1104,14 +1106,18 @@ fn setup_stah_case_model(
     let net = get_or_load_net("o18_and_ne22.net", None).expect("load net");
     let nzn = ctrl.rsp.nz;
     let mut model = StarModel::new(nzn, net.chem_id.clone(), job, ctrl);
-    model.eos_config = EosConfig::default();
-    model.kap_config = a09_kap(model.controls.rsp_z);
-    model.controls.tau_factor =
-        if model.controls.rsp.use_atm_grey_with_kap_for_psurf {
-            model.controls.rsp.tau_surf_for_atm_grey_with_kap / model.tau_base
-        } else {
-            model.controls.rsp.surface_tau / model.tau_base
-        };
+    model.replace_eos_config_pre_freeze(EosConfig::default());
+    model.replace_kap_config_pre_freeze(a09_kap(model.controls.rsp_z));
+    let tau_factor = if model.controls.rsp.use_atm_grey_with_kap_for_psurf {
+        model.controls.rsp.tau_surf_for_atm_grey_with_kap / model.tau_base
+    } else {
+        model.controls.rsp.surface_tau / model.tau_base
+    };
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tau_factor = tau_factor;
+        })
+        .unwrap();
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, nzn);
     let chem = RspChemCache::from_controls(
         &model.chem_id,
@@ -1458,7 +1464,9 @@ fn test_rsp_calculate_energies_uses_quad_ke_pe_and_mass_correction() {
             .to_bits()
     );
 
-    model.controls.use_mass_corrections = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_mass_corrections = true;
+    }).unwrap();
     model.aux.mass_correction = vec![0.95, 1.05];
     let _ = calculate_energies(&mut model, &dc, &wk);
     let (expected_kin_m, expected_grav_m) = quad_ke_pe_oracle(&model);

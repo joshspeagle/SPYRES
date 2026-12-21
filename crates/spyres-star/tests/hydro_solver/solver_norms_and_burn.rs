@@ -48,8 +48,8 @@ fn build_compact_zams(
     let mut m = StarModel::new(
         nz,
         full.chem_id.clone(),
-        full.job.clone(),
-        full.controls.clone(),
+        (*full.job).clone(),
+        (*full.controls).clone(),
     );
     m.mstar = full.mstar;
     m.mstar_start = full.mstar;
@@ -178,7 +178,9 @@ fn test_multi_isotope_approx21_coupled_and_variable_t_const_density_op_split_bur
 
     // 1. Coupled 21-species Henyey solve (`op_split_burn = false`).
     let mut m_coupled = model.clone();
-    m_coupled.controls.op_split_burn = false;
+    m_coupled.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.op_split_burn = false;
+    }).unwrap();
     let dt = 10.0 * SECYER;
     let rep_coupled = do_struct_burn_mix(&mut m_coupled, dt, false, true, &[])
         .expect("coupled 21-isotope do_struct_burn_mix should succeed");
@@ -190,9 +192,11 @@ fn test_multi_isotope_approx21_coupled_and_variable_t_const_density_op_split_bur
 
     // 2. Variable-T `burn_1_zone_const_density` (`T_c ~ 1.5e7 > 1.2e7` K).
     let mut m_var_t = model;
-    m_var_t.controls.op_split_burn = true;
-    m_var_t.controls.op_split_burn_min_t = 1.0e7;
-    m_var_t.controls.op_split_burn_min_t_for_variable_t_solver = 1.2e7;
+    m_var_t.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = 1.0e7;
+        __cfg.op_split_burn_min_t_for_variable_t_solver = 1.2e7;
+    }).unwrap();
     assert!(spyres_math::exp(m_var_t.ln_t[m_var_t.nz - 1]) > 1.2e7);
     let rep_var_t = do_struct_burn_mix(&mut m_var_t, dt, true, true, &[])
         .expect("variable-T op_split_burn approx21 step should succeed");
@@ -222,7 +226,11 @@ fn test_photo_rti_and_u_flag_roundtrip_bit_parity_and_buffer_validation() {
 
     let bytes = write_photo_bytes(&model);
     let restored =
-        read_photo_bytes(&bytes, model.controls.clone(), model.job.clone())
+        read_photo_bytes(
+            &bytes,
+            (*model.controls).clone(),
+            (*model.job).clone(),
+        )
             .expect("photo round-trip should succeed");
     assert_eq!(restored.layout.nvar_hydro, model.layout.nvar_hydro);
     for k in 0..model.nz {
@@ -243,15 +251,19 @@ fn test_photo_rti_and_u_flag_roundtrip_bit_parity_and_buffer_validation() {
     let mut trailing = bytes.clone();
     trailing.push(0xFF);
     assert!(
-        read_photo_bytes(&trailing, model.controls.clone(), model.job.clone())
+        read_photo_bytes(
+            &trailing,
+            (*model.controls).clone(),
+            (*model.job).clone(),
+        )
             .is_err(),
         "trailing garbage bytes must fail read_photo_bytes"
     );
     assert!(
         read_photo_bytes(
             &bytes[..bytes.len() - 4],
-            model.controls.clone(),
-            model.job.clone()
+            (*model.controls).clone(),
+            (*model.job).clone()
         )
         .is_err(),
         "truncated photo bytes must fail read_photo_bytes"
@@ -259,6 +271,7 @@ fn test_photo_rti_and_u_flag_roundtrip_bit_parity_and_buffer_validation() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
     let mut model = build_compact_zams(
         6,
@@ -297,45 +310,61 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
 
     // 3. `ignore_species_in_max_correction` & `include_l_in_correction_limits`.
     dx_scaled[model.layout.chem_var_index(0)] = 0.8;
-    model.controls.ignore_species_in_max_correction = true;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.ignore_species_in_max_correction = true;
+    }).unwrap();
     let (cn_no_sp, mc_no_sp) = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
     )
     .expect("norms");
     assert!(cn_no_sp > 0.0 && mc_no_sp.abs() <= 1.0e-30);
-    model.controls.ignore_species_in_max_correction = false;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.ignore_species_in_max_correction = false;
+    }).unwrap();
     dx_scaled[model.layout.chem_var_index(0)] = 0.0;
     dx_scaled[model.layout.i_lum] = 1.0e33;
-    model.controls.include_l_in_correction_limits = false;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.include_l_in_correction_limits = false;
+    }).unwrap();
     let (_, mc_l_off) = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
     )
     .expect("norms");
     assert!(mc_l_off.abs() <= 1.0e-30);
-    model.controls.include_l_in_correction_limits = true;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.include_l_in_correction_limits = true;
+    }).unwrap();
     let (_, mc_l_on) = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
     )
     .expect("norms");
     assert!(mc_l_on > 0.0);
-    model.controls.include_l_in_correction_limits = false;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.include_l_in_correction_limits = false;
+    }).unwrap();
     dx_scaled[model.layout.i_lum] = 0.0;
 
     // 4. `sizequ` skips an ignored `equL` before its bad-number check, so a
     // `NaN` there leaves the norms finite (`star/private/solver_support.f90:224-227, 244-246`).
     let mut equ = vec![0.0; model.nz * nvar];
-    model.controls.convergence_ignore_equl_residuals = true;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.convergence_ignore_equl_residuals = true;
+    }).unwrap();
     equ[model.layout.i_equ_l] = f64::NAN;
     let (res_norm_nan, max_res_nan) =
         compute_residual_norms(&model, nvar, &equ).expect("norms");
     assert!(res_norm_nan.is_finite() && max_res_nan.is_finite());
-    model.controls.convergence_ignore_equl_residuals = false;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.convergence_ignore_equl_residuals = false;
+    }).unwrap();
 
     // 5. 3-stage `gold2` schedule and strict rejection of unconverged 1-iter solve.
     model.model_number = 200;
-    model.controls.use_gold_tolerances = false;
-    model.controls.use_gold2_tolerances = false;
-    model.controls.steps_before_use_gold2_tolerances = 100;
+    model.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.use_gold_tolerances = false;
+        __cfg.use_gold2_tolerances = false;
+        __cfg.steps_before_use_gold2_tolerances = 100;
+    }).unwrap();
     let (rn1, mr1, _, _) = active_solver_tolerances(&model, 1);
     let (rn2, mr2, _, _) = active_solver_tolerances(&model, 7);
     let (rn3, mr3, _, _) = active_solver_tolerances(&model, 15);
@@ -353,9 +382,11 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
 
     let mut perturbed = model;
     perturbed.doing_first_model_of_run = false;
-    perturbed.controls.solver_max_tries_before_reject = 1;
-    perturbed.controls.solver_itermin = 1;
-    perturbed.controls.use_gold_tolerances = true;
+    perturbed.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.solver_max_tries_before_reject = 1;
+        __cfg.solver_itermin = 1;
+        __cfg.use_gold_tolerances = true;
+    }).unwrap();
     perturbed.lnd[2] += 0.15;
     perturbed.pack_xh();
     let err = solve_henyey_step(&mut perturbed, false)
@@ -376,10 +407,12 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
 fn test_star_evolve_step_retry_exhaustion_returns_step_failure() {
     let mut evolve_fail = build_compact_zams(12, StarControls::default());
     evolve_fail.doing_first_model_of_run = false;
-    evolve_fail.controls.solver_max_tries_before_reject = 1;
-    evolve_fail.controls.max_tries_for_retry = 1;
-    evolve_fail.controls.solver_itermin = 1;
-    evolve_fail.controls.ts_stop.retry_limit = 1;
+    evolve_fail.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.solver_max_tries_before_reject = 1;
+        __cfg.max_tries_for_retry = 1;
+        __cfg.solver_itermin = 1;
+        __cfg.ts_stop.retry_limit = 1;
+    }).unwrap();
     evolve_fail.lnd[2] += 0.25;
     evolve_fail.pack_xh();
     let ev_err = star_evolve_step(&mut evolve_fail, false, false, true)
@@ -408,15 +441,18 @@ fn self_test_model(equ: &str, var: &str, sink: &str) -> StarModel {
     set_hydro_vars(&mut m, false, true).expect("hydro vars");
     m.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut m);
-    let c = &mut m.controls;
-    c.solver_test_partials_dx_0 = 1.0e-5;
-    c.solver_test_partials_k = 5;
-    c.solver_test_partials_call_number =
+    let call_number =
         i64::try_from(m.solver_call_number + 1).expect("call number");
-    c.solver_test_partials_iter_number = 1;
-    c.solver_test_partials_equ_name = equ.to_string();
-    c.solver_test_partials_var_name = var.to_string();
-    c.solver_test_partials_sink_name = sink.to_string();
+    m.override_controls_with("test:solver_norms_and_burn", "test setup", |c| {
+        c.solver_test_partials_dx_0 = 1.0e-5;
+        c.solver_test_partials_k = 5;
+        c.solver_test_partials_call_number = call_number;
+        c.solver_test_partials_iter_number = 1;
+        c.solver_test_partials_equ_name = equ.to_string();
+        c.solver_test_partials_var_name = var.to_string();
+        c.solver_test_partials_sink_name = sink.to_string();
+    })
+    .unwrap();
     m
 }
 
@@ -456,7 +492,9 @@ fn test_solver_test_partials_without_equation_differentiates_hook_value() {
     // `solver_test_eos_partials`: the EOS hook stores `abar` of the test
     // cell (`eos/private/eosdt_eval.f90:264-266`, `micro.f90:371-375`).
     let mut m = self_test_model("", "lnT", "");
-    m.controls.solver_test_eos_partials = true;
+    m.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.solver_test_eos_partials = true;
+    }).unwrap();
     let err = solve_henyey_step(&mut m, false)
         .expect_err("the self-test always stops the run");
     assert!(err.to_string().contains("done solver_test_partials"), "{err}");
@@ -467,7 +505,9 @@ fn test_solver_test_partials_without_equation_differentiates_hook_value() {
     // assigned by kap, so the copy stores zero
     // (`star/private/kap_support.f90:501-504`).
     let mut m = self_test_model("", "lnT", "");
-    m.controls.solver_test_kap_partials = true;
+    m.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.solver_test_kap_partials = true;
+    }).unwrap();
     m.aux.solver_test_partials_val = 7.0;
     let err = solve_henyey_step(&mut m, false)
         .expect_err("the self-test always stops the run");
@@ -520,7 +560,9 @@ fn test_solver_test_partials_show_dx_line_prints_lnd_dx_and_value_at_test_cell()
     assert!(solver_test_partials_dx_line(&m, false, &xh_start, &dx)
         .expect("ok")
         .is_none());
-    m.controls.solver_test_partials_show_dx_var_name = "lnd".to_string();
+    m.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.solver_test_partials_show_dx_var_name = "lnd".to_string();
+    }).unwrap();
     let line = solver_test_partials_dx_line(&m, false, &xh_start, &dx)
         .expect("ok")
         .expect("line");
@@ -539,12 +581,16 @@ fn test_solver_test_partials_show_dx_line_prints_lnd_dx_and_value_at_test_cell()
     );
 
     // An unknown name is `i_var = 0`: no line.
-    m.controls.solver_test_partials_show_dx_var_name = "nope".to_string();
+    m.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.solver_test_partials_show_dx_var_name = "nope".to_string();
+    }).unwrap();
     assert!(solver_test_partials_dx_line(&m, false, &xh_start, &dx)
         .expect("ok")
         .is_none());
     // An abundance row a structure-only solve never writes (#169).
-    m.controls.solver_test_partials_show_dx_var_name = "h1".to_string();
+    m.override_controls_with("test:solver_norms_and_burn", "test setup", |__cfg| {
+        __cfg.solver_test_partials_show_dx_var_name = "h1".to_string();
+    }).unwrap();
     let err = solver_test_partials_dx_line(&m, false, &xh_start, &dx)
         .expect_err("unset row");
     assert!(err.to_string().contains("#169"), "{err}");

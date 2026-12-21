@@ -364,12 +364,16 @@ fn run_star_support_and_relax_drivers_0ulp() {
 
     // 2. Down-meshed ZAMS model for fast relax driver checks (mirroring MESA batch)
     let mut base = load_zams_1msun_with_vars();
-    base.controls.okay_to_remesh = true;
-    base.controls.mesh_delta_coeff = 8.0;
+    base.override_controls_with("test:set_flags_relax", "test setup", |__cfg| {
+        __cfg.okay_to_remesh = true;
+        __cfg.mesh_delta_coeff = 8.0;
+    }).unwrap();
     let mesh_cfg = MeshFunctionConfig::from_controls(&base.controls);
     do_adjust_mesh(&mut base, &mesh_cfg).expect("downmesh");
-    base.controls.okay_to_remesh = false;
-    base.controls.mesh_delta_coeff = 1.0;
+    base.override_controls_with("test:set_flags_relax", "test setup", |__cfg| {
+        __cfg.okay_to_remesh = false;
+        __cfg.mesh_delta_coeff = 1.0;
+    }).unwrap();
     set_hydro_vars(&mut base, false, false).expect("set_hydro_vars base");
 
     // Standalone relax_* drivers (`star_lib_relax` + `star_lib` + `relax_mass_comp`)
@@ -414,13 +418,15 @@ fn run_star_support_and_relax_drivers_0ulp() {
     );
 
     let mut m_xacc = base.clone();
-    m_xacc.controls.accrete_same_as_surface = false;
-    m_xacc.controls.accrete_given_mass_fractions = false;
-    m_xacc.controls.accretion_h1 = 0.70;
-    m_xacc.controls.mix_wind.accretion_h2 = 0.0;
-    m_xacc.controls.mix_wind.accretion_he3 = 0.0;
-    m_xacc.controls.accretion_he4 = 0.28;
-    m_xacc.controls.mix_wind.accretion_zfracs = 3;
+    m_xacc.override_controls_with("test:set_flags_relax", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = false;
+        __cfg.accretion_h1 = 0.70;
+        __cfg.mix_wind.accretion_h2 = 0.0;
+        __cfg.mix_wind.accretion_he3 = 0.0;
+        __cfg.accretion_he4 = 0.28;
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
     do_relax_to_xaccrete(&mut m_xacc, 1, &mut extras).expect("RLX_XACC");
     let rlx_xa = rows_with_prefix("RLX_XACC");
     assert_eq!(
@@ -440,7 +446,9 @@ fn run_star_support_and_relax_drivers_0ulp() {
     );
 
     let mut m_opmax = base.clone();
-    m_opmax.controls.opacity_max = 10.0;
+    m_opmax.override_controls_with("test:set_flags_relax", "test setup", |__cfg| {
+        __cfg.opacity_max = 10.0;
+    }).unwrap();
     do_relax_opacity_max(&mut m_opmax, 1.0e5, 0.5, &mut extras)
         .expect("RLX_OPMAX");
     let rlx_om = rows_with_prefix("RLX_OPMAX");
@@ -461,7 +469,10 @@ fn run_star_support_and_relax_drivers_0ulp() {
     );
 
     let mut m_lim = base.clone();
-    m_lim.controls.max_model_number = Some(m_lim.model_number + 1);
+    let max_mn = m_lim.model_number + 1;
+    m_lim.override_controls_with("test:set_flags_relax", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(max_mn);
+    }).unwrap();
     do_relax_to_limit(&mut m_lim, true, &mut extras).expect("RLX_LIM");
     let rlx_lm = rows_with_prefix("RLX_LIM");
     assert_eq!(
@@ -472,7 +483,9 @@ fn run_star_support_and_relax_drivers_0ulp() {
 
     // Exercise star_relax_uniform_omega & do_relax_angular_momentum cleanly
     let mut m_omg = base.clone();
-    m_omg.controls.rotation_flag = true;
+    m_omg.override_controls_with("test:set_flags_relax", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     m_omg.omega.resize(m_omg.nz, 1.0e-5);
     m_omg.j_rot.resize(m_omg.nz, 0.0);
     set_hydro_vars(&mut m_omg, false, false).expect("vars before omg");

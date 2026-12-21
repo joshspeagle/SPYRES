@@ -20,7 +20,9 @@ fn build_report_test_model() -> StarModel {
         StarJobControls::default(),
         StarControls::default(),
     );
-    model.controls.calculate_brunt_n2 = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = true;
+    }).unwrap();
     model.dq = vec![0.1, 0.2, 0.3, 0.4];
     model.r = vec![4.0e10, 3.0e10, 2.0e10, 1.0e10];
     model.rmid = vec![3.5e10, 2.5e10, 1.5e10, 0.5e10];

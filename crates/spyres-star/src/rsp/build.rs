@@ -253,8 +253,8 @@ pub(crate) fn new_rsp_star_with_extras(
         let mut m = StarModel::new(
             nzn_init,
             net_shell.chem_id.clone(),
-            net_shell.job.clone(),
-            net_shell.controls.clone(),
+            net_shell.job.get().clone(),
+            net_shell.controls.get().clone(),
         );
         crate::init::job_init::apply_model_builder_net_state(&mut m, net_shell);
         m
@@ -266,19 +266,27 @@ pub(crate) fn new_rsp_star_with_extras(
     // from this model records it (`star/private/write_model.f90:129`) and
     // `do_read_saved_model` loads it to order the abundance columns
     // (`star/private/read_model.f90:381,405-420`).
-    model.job.net_name = net_name;
-    model.eos_config = *eos_config;
-    model.kap_config = kap_config;
+    model.with_internal_job_diff(
+        "rsp_build:net_name",
+        "star/private/rsp_build.f90",
+        |j| j.net_name = net_name,
+    );
+    model.replace_eos_config_pre_freeze(*eos_config);
+    model.replace_kap_config_pre_freeze(kap_config);
     // `do_star_job_controls_before` sets `s% tau_base` before the model is
     // built (`star/job/run_star_support.f90:1546`).
     model.tau_base =
         crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
-    model.controls.tau_factor =
-        if model.controls.rsp.use_atm_grey_with_kap_for_psurf {
-            model.controls.rsp.tau_surf_for_atm_grey_with_kap / model.tau_base
-        } else {
-            model.controls.rsp.surface_tau / model.tau_base
-        };
+    let tau_factor = if model.controls.rsp.use_atm_grey_with_kap_for_psurf {
+        model.controls.rsp.tau_surf_for_atm_grey_with_kap / model.tau_base
+    } else {
+        model.controls.rsp.surface_tau / model.tau_base
+    };
+    model.with_internal_controls_diff(
+        "rsp_build:tau_factor",
+        "star/private/rsp_build.f90",
+        |c| c.tau_factor = tau_factor,
+    );
 
     // `init_for_rsp_eos_and_kap` sets the module composition
     // (`star/private/rsp.f90:104`).

@@ -1013,14 +1013,24 @@ pub fn apply_overshoot_configs(
     if active == 0 {
         return Ok(());
     }
-    let saved_sets = std::mem::replace(
-        &mut model.controls.mix_wind.overshoot_sets,
-        temp_sets,
-    );
+    let saved_sets = model.controls.mix_wind.overshoot_sets.clone();
     let saved_d_min = model.controls.mix_wind.overshoot_d_min;
-    model.controls.mix_wind.overshoot_d_min = d_min_override;
+    model.with_internal_controls_diff(
+        "overshoot:temporary_sets",
+        "star/private/overshoot.f90",
+        |c| {
+            c.mix_wind.overshoot_sets = temp_sets;
+            c.mix_wind.overshoot_d_min = d_min_override;
+        },
+    );
     let res = add_overshooting(model);
-    model.controls.mix_wind.overshoot_sets = saved_sets;
-    model.controls.mix_wind.overshoot_d_min = saved_d_min;
+    model.with_internal_controls_diff(
+        "overshoot:restore_sets",
+        "star/private/overshoot.f90",
+        |c| {
+            c.mix_wind.overshoot_sets = saved_sets;
+            c.mix_wind.overshoot_d_min = saved_d_min;
+        },
+    );
     res
 }

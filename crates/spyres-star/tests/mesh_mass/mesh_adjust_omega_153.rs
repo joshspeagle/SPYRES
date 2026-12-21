@@ -148,7 +148,9 @@ fn build_rotating_4msun() -> StarModel {
 #[test]
 fn test_do_adjust_mesh_runs_adjust1_omega_on_unchanged_faces_bit_exact() {
     let mut model = build_rotating_4msun();
-    model.controls.mesh_delta_coeff = 1.5;
+    model.override_controls_with("test:mesh_adjust_omega_153", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 1.5;
+    }).unwrap();
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let plan = try_plan_standard_mesh(&model, &cfg)
         .expect("try_plan_standard_mesh")

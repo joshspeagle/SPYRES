@@ -219,9 +219,14 @@ pub(super) fn apply_binary_updates(
     }
     if let Some(val) = updates.get_item("delta_mdot_hard_limit")? {
         let lim = val.extract::<f64>()?;
-        bin.donor.controls.mix_wind.delta_mdot_hard_limit = lim;
+        bin.donor
+            .apply_extras_controls_diff("extras:binary_extras", |c| {
+                c.mix_wind.delta_mdot_hard_limit = lim;
+            });
         if let BinaryCompanion::Star(s2) = &mut bin.companion {
-            s2.controls.mix_wind.delta_mdot_hard_limit = lim;
+            s2.apply_extras_controls_diff("extras:binary_extras", |c| {
+                c.mix_wind.delta_mdot_hard_limit = lim;
+            });
         }
     }
     Ok(())

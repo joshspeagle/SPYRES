@@ -104,7 +104,9 @@ fn zams_hydrated() -> StarModel {
 fn zams_with_v_flag() -> StarModel {
     let mut m = zams_hydrated();
     let nz = m.nz;
-    m.controls.v_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     m.v.fill(1.0e4);
     m.v_start.fill(0.5e4);
     m.aux.mixing.l_conv.resize(nz, 0.0);
@@ -239,22 +241,26 @@ fn star_lib_change_to_xa_for_accretion_bounded_range_copies_surface_xa() {
 #[test]
 fn star_lib_change_to_xa_for_accretion_bad_fractions_returns_error() {
     let mut m = zams_hydrated();
-    m.controls.accrete_same_as_surface = false;
-    m.controls.accrete_given_mass_fractions = true;
-    m.controls.mix_wind.num_accretion_species = 1;
-    m.controls.accretion_species_id = vec![String::from("h1")];
-    m.controls.accretion_species_xa = vec![0.1];
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = true;
+        __cfg.mix_wind.num_accretion_species = 1;
+        __cfg.accretion_species_id = vec![String::from("h1")];
+        __cfg.accretion_species_xa = vec![0.1];
+    }).unwrap();
     assert!(change_to_xa_for_accretion(&mut m, -1, 5).is_err());
 }
 
 #[test]
 fn star_lib_change_to_xa_for_accretion_bad_fractions_sets_retry_message() {
     let mut m = zams_hydrated();
-    m.controls.accrete_same_as_surface = false;
-    m.controls.accrete_given_mass_fractions = true;
-    m.controls.mix_wind.num_accretion_species = 1;
-    m.controls.accretion_species_id = vec![String::from("h1")];
-    m.controls.accretion_species_xa = vec![0.1];
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = true;
+        __cfg.mix_wind.num_accretion_species = 1;
+        __cfg.accretion_species_id = vec![String::from("h1")];
+        __cfg.accretion_species_xa = vec![0.1];
+    }).unwrap();
     let _ = change_to_xa_for_accretion(&mut m, -1, 5);
     assert!(m.retry_message.contains("get_xa_for_accretion"));
 }
@@ -504,7 +510,9 @@ fn star_lib_get_kap_surface_zone_returns_positive_opacity() {
     let mut m = zams_hydrated();
     let xa0 = m.cell_xa(0).to_vec();
     let log_t0 = m.ln_t[0] / LN10;
-    m.controls.solver_test_kap_partials = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.solver_test_kap_partials = true;
+    }).unwrap();
     let (zbar0, log_rho0, lnfe0, eta0) =
         (m.zbar[0], m.lnd[0] / LN10, m.lnfree_e[0], m.eta[0]);
     let (_, kap, _, _) = star_get_kap(
@@ -528,10 +536,12 @@ fn star_lib_get_kap_test_partials_cell_zeroes_partials_state() {
     let log_t0 = m.ln_t[0] / LN10;
     let (zbar0, log_rho0, lnfe0, eta0) =
         (m.zbar[0], m.lnd[0] / LN10, m.lnfree_e[0], m.eta[0]);
-    m.controls.solver_test_kap_partials = true;
-    m.controls.solver_test_partials_k = 1;
-    m.controls.solver_test_partials_call_number = 0;
-    m.controls.solver_test_partials_iter_number = 0;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.solver_test_kap_partials = true;
+        __cfg.solver_test_partials_k = 1;
+        __cfg.solver_test_partials_call_number = 0;
+        __cfg.solver_test_partials_iter_number = 0;
+    }).unwrap();
     m.solver_call_number = 0;
     m.aux.solver_iter = 0;
     m.aux.solver_test_partials_val = 42.0;
@@ -1470,7 +1480,9 @@ fn star_utils_ext_get_lconv_rsp_mode_returns_nonzero_rsp_flux() {
     let mut m = zams_hydrated();
     let nz = m.nz;
     let k_mid = nz / 2;
-    m.controls.rsp_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     m.aux.rsp.resize(nz);
     m.aux.rsp.lc_rsp[k_mid] = 2.5e33;
     let got = get_lconv(&m, k_mid).expect("lconv rsp");
@@ -1508,8 +1520,10 @@ fn star_utils_ext_get_ladv_u_flag_matches_analytic_flux() {
     let mut m = zams_hydrated();
     let nz = m.nz;
     let k_mid = nz / 2;
-    m.controls.v_flag = false;
-    m.controls.u_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.v_flag = false;
+        __cfg.u_flag = true;
+    }).unwrap();
     m.u.resize(nz, 0.0);
     m.u[k_mid] = 2.0e4;
     let expected = PI4
@@ -1709,7 +1723,9 @@ fn star_utils_ext_get_phi_joss_oob_zone_returns_error() {
 #[test]
 fn star_utils_ext_model_var_and_equ_names_rti_flag_includes_alpha_rti() {
     let mut m = zams_hydrated();
-    m.controls.rti_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.rti_flag = true;
+    }).unwrap();
     let (vars, _) = model_var_and_equ_names(&m);
     assert!(vars.contains(&String::from("alpha_RTI")));
 }
@@ -1717,7 +1733,9 @@ fn star_utils_ext_model_var_and_equ_names_rti_flag_includes_alpha_rti() {
 #[test]
 fn star_utils_ext_model_var_and_equ_names_j_rot_flag_includes_dj_rot_dt() {
     let mut m = zams_hydrated();
-    m.controls.j_rot_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.j_rot_flag = true;
+    }).unwrap();
     let (_, equs) = model_var_and_equ_names(&m);
     assert!(equs.contains(&String::from("dj_rot_dt")));
 }
@@ -1725,7 +1743,9 @@ fn star_utils_ext_model_var_and_equ_names_j_rot_flag_includes_dj_rot_dt() {
 #[test]
 fn star_utils_ext_model_var_and_equ_names_rsp_flag_omits_luminosity_var() {
     let mut m = zams_hydrated();
-    m.controls.rsp_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     let (vars, _) = model_var_and_equ_names(&m);
     assert!(!vars.contains(&String::from("L")));
 }
@@ -1769,7 +1789,9 @@ fn star_utils_ext_qhse_time_scale_u_flag_matches_analytic_ratio() {
     let mut m = zams_hydrated();
     let nz = m.nz;
     let k = nz / 2;
-    m.controls.u_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.aux.u_face_ad.resize(nz, StarAdOrder1::ZERO);
     m.aux.u_face_ad[k] = StarAdOrder1::constant(2.5e4);
     m.aux.u_face_start.resize(nz, 0.0);
@@ -1868,13 +1890,17 @@ fn star_utils_ext_set_zero_alpha_rti_u_flag_and_rti_clears_arrays() {
 #[test]
 fn star_utils_ext_set_zero_alpha_rti_missing_layout_slot_returns_error() {
     let mut m = zams_hydrated();
-    m.controls.u_flag = true;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     assert!(set_zero_alpha_rti(&mut m).is_err());
 }
 
 #[test]
 fn star_utils_ext_set_zero_alpha_rti_u_flag_false_succeeds_as_noop() {
     let mut m = zams_hydrated();
-    m.controls.u_flag = false;
+    m.override_controls_with("test:cov4a1_star_lib_and_utils", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+    }).unwrap();
     assert!(set_zero_alpha_rti(&mut m).is_ok());
 }

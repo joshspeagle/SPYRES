@@ -251,7 +251,11 @@ fn do_2component_phase_separation(
     // Evaluate phase-separation energy with Skye_use_ion_offsets temporarily
     // disabled (phase_separation.f90:110-139), restoring unconditionally.
     let save_skye_ion_offsets = model.eos_config.skye.skye_use_ion_offsets;
-    model.eos_config.skye.skye_use_ion_offsets = false;
+    model.with_internal_eos_config_diff(
+        "phase_separation:skye_use_ion_offsets:l110",
+        "star/private/phase_separation.f90:110-139",
+        |e| e.skye.skye_use_ion_offsets = false,
+    );
 
     let result = (|| -> Result<(), StarError> {
         if model.aux.mixing.unsmoothed_brunt_b.len() != nz {
@@ -301,7 +305,11 @@ fn do_2component_phase_separation(
         Ok(())
     })();
 
-    model.eos_config.skye.skye_use_ion_offsets = save_skye_ion_offsets;
+    model.with_internal_eos_config_diff(
+        "phase_separation:skye_use_ion_offsets:restore",
+        "star/private/phase_separation.f90:110-139",
+        |e| e.skye.skye_use_ion_offsets = save_skye_ion_offsets,
+    );
     // `s% need_to_setvars = .true.` after the restore, inside the
     // `k_bound > 0` branch (`star/private/phase_separation.f90:138-139`).
     if result.is_ok() {
@@ -605,13 +613,22 @@ pub fn do_phase_separation(
     is_one_mixture: bool,
 ) -> Result<Vec<f64>, StarError> {
     let saved_opt = model.controls.phase_separation_option.clone();
-    model.controls.phase_separation_option = if is_one_mixture {
+    let next_opt = if is_one_mixture {
         String::from("ONe")
     } else {
         String::from("CO")
     };
+    model.with_internal_controls_diff(
+        "phase_separation:phase_separation_option",
+        "star/private/phase_separation.f90",
+        |c| c.phase_separation_option = next_opt,
+    );
     let res = do_phase_separation_step(model, dt);
-    model.controls.phase_separation_option = saved_opt;
+    model.with_internal_controls_diff(
+        "phase_separation:phase_separation_option:restore",
+        "star/private/phase_separation.f90",
+        |c| c.phase_separation_option = saved_opt,
+    );
     res?;
     Ok(model.aux.eps_phase_separation.clone())
 }

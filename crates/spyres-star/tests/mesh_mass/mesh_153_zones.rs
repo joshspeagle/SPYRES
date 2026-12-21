@@ -89,7 +89,9 @@ fn test_set_m_grav_and_grav_respects_use_mass_corrections() {
     }
 
     model.pack_xh();
-    model.controls.use_mass_corrections = false;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = false;
+    }).unwrap();
     model.set_m_grav_and_grav().expect("set_m_grav_and_grav");
     for k in 0..nz {
         assert_eq!(model.m_grav[k].to_bits(), model.m[k].to_bits());
@@ -100,7 +102,9 @@ fn test_set_m_grav_and_grav_respects_use_mass_corrections() {
         );
     }
 
-    model.controls.use_mass_corrections = true;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = true;
+    }).unwrap();
     model.set_m_grav_and_grav().expect("set_m_grav_and_grav");
     let mut expected_mg = vec![0.0_f64; nz];
     expected_mg[nz - 1] =
@@ -149,7 +153,9 @@ fn test_do_adjust_mesh_resets_cgrav_to_standard_cgrav_on_merge_and_split() {
     // Pass 1: coarsen ZAMS grid (`nz_new < nz_old`).
     let nz_old = model.nz;
     assign_profile(&mut model);
-    model.controls.mesh_delta_coeff = 1.8;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 1.8;
+    }).unwrap();
     let cfg_merge = MeshFunctionConfig::from_controls(&model.controls);
     let plan_merge = try_plan_standard_mesh(&model, &cfg_merge)
         .expect("try_plan_standard_mesh merge")
@@ -163,7 +169,9 @@ fn test_do_adjust_mesh_resets_cgrav_to_standard_cgrav_on_merge_and_split() {
     // Pass 2: refine from the coarsened grid (`nz_new > nz_coarse`).
     let nz_coarse = model.nz;
     assign_profile(&mut model);
-    model.controls.mesh_delta_coeff = 0.35;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 0.35;
+    }).unwrap();
     let cfg_split = MeshFunctionConfig::from_controls(&model.controls);
     let plan_split = try_plan_standard_mesh(&model, &cfg_split)
         .expect("try_plan_standard_mesh split")
@@ -189,7 +197,9 @@ fn test_do_prune_mesh_surface_shifts_upstream_arrays_and_keeps_cgrav_prefix() {
     let nz_old = model.nz;
     let skip = 5_usize;
     let nz_new = nz_old - skip;
-    model.controls.use_mass_corrections = true;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = true;
+    }).unwrap();
     for k in 0..nz_old {
         model.cgrav[k] = STANDARD_CGRAV * (1.0 + 1.0e-3 * (k as f64));
         model.aux.mass_correction[k] = 1.0 + 1.0e-4 * (k as f64);
@@ -260,7 +270,9 @@ fn test_mesh_functions_exact_weights_p_t_r_m_xa() {
     for j in 1..mw.xa_function_weight.len() {
         mw.xa_function_weight[j] = 0.0;
     }
-    model.controls.mix_wind = mw.clone();
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind = mw.clone();
+    }).unwrap();
 
     let nf = num_mesh_functions(&model).expect("num_mesh_functions");
     assert_eq!(nf, 6);
@@ -367,24 +379,34 @@ fn test_mesh_plan_dlnr_forced_merge_dlog_eps_sign_guard_and_roundoff() {
         tiny_model.ln_r[k] = ln_r_vals[k];
         tiny_model.r[k] = exp(ln_r_vals[k]);
     }
-    tiny_model.controls.mix_wind.p_function_weight = 150.0;
-    tiny_model.controls.mix_wind.t_function1_weight = 0.0;
-    tiny_model.controls.mix_wind.xa_function_weight.fill(0.0);
-    tiny_model.controls.mix_wind.max_surface_cell_dq = 0.05;
-    tiny_model.controls.mix_wind.max_center_cell_dq = 0.25;
-    tiny_model.controls.mix_wind.max_dq = 0.25;
-    tiny_model.controls.mix_wind.mesh_max_allowed_ratio = 2.5;
-    tiny_model.controls.mix_wind.mesh_min_dlnr = 1.0e-7;
-    tiny_model.controls.mix_wind.mesh_dlog_pp_dlogp_extra = 1.0;
+    tiny_model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.p_function_weight = 150.0;
+        __cfg.mix_wind.t_function1_weight = 0.0;
+    }).unwrap();
+    tiny_model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.xa_function_weight.fill(0.0);
+    }).unwrap();
+    tiny_model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.max_surface_cell_dq = 0.05;
+        __cfg.mix_wind.max_center_cell_dq = 0.25;
+        __cfg.mix_wind.max_dq = 0.25;
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.5;
+        __cfg.mix_wind.mesh_min_dlnr = 1.0e-7;
+        __cfg.mix_wind.mesh_dlog_pp_dlogp_extra = 1.0;
+    }).unwrap();
 
-    tiny_model.controls.mix_wind.merge_if_dlnr_too_small = false;
+    tiny_model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.merge_if_dlnr_too_small = false;
+    }).unwrap();
     let cfg_off = MeshFunctionConfig::from_controls(&tiny_model.controls);
     let plan_off = try_plan_standard_mesh(&tiny_model, &cfg_off)
         .expect("plan with merge_if_dlnr_too_small = false")
         .expect("some plan");
     assert_eq!(plan_off.num_merges, 0);
 
-    tiny_model.controls.mix_wind.merge_if_dlnr_too_small = true;
+    tiny_model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.merge_if_dlnr_too_small = true;
+    }).unwrap();
     let cfg = MeshFunctionConfig::from_controls(&tiny_model.controls);
     let plan_merged = try_plan_standard_mesh(&tiny_model, &cfg)
         .expect("plan with tiny dlnR")
@@ -466,14 +488,16 @@ fn test_mesh_plan_dlnr_forced_merge_dlog_eps_sign_guard_and_roundoff() {
             rk_model.xa[k * 2 + 1] = 0.7;
         }
     }
-    rk_model.controls.mix_wind.mesh_max_allowed_ratio = 2.5;
-    rk_model.controls.mix_wind.max_num_merge_cells = 2;
-    rk_model.controls.mix_wind.max_num_merge_surface_cells = 2;
-    rk_model.controls.mix_wind.max_surface_cell_dq = 1.0e-12;
-    rk_model.controls.mix_wind.max_center_cell_dq = 0.99;
-    rk_model.controls.mix_wind.max_dq = 1.0;
-    rk_model.controls.mix_wind.mesh_min_dlnr = 0.0;
-    rk_model.controls.mix_wind.merge_if_dlnr_too_small = false;
+    rk_model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.5;
+        __cfg.mix_wind.max_num_merge_cells = 2;
+        __cfg.mix_wind.max_num_merge_surface_cells = 2;
+        __cfg.mix_wind.max_surface_cell_dq = 1.0e-12;
+        __cfg.mix_wind.max_center_cell_dq = 0.99;
+        __cfg.mix_wind.max_dq = 1.0;
+        __cfg.mix_wind.mesh_min_dlnr = 0.0;
+        __cfg.mix_wind.merge_if_dlnr_too_small = false;
+    }).unwrap();
 
     let fcns_rk = MeshFunctionData {
         names: vec![String::from("P_function")],
@@ -547,11 +571,12 @@ fn test_remap_conservation_species_energy_and_volume() {
     let he4_before = total_species_mass(&model, ihe4);
     let nz_zams = model.nz;
 
-    model
-        .controls
-        .mix_wind
-        .max_rel_delta_ie_for_mesh_total_energy_balance = 0.0;
-    model.controls.mesh_delta_coeff = 1.6;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.max_rel_delta_ie_for_mesh_total_energy_balance = 0.0;
+    }).unwrap();
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 1.6;
+    }).unwrap();
     let cfg_merge = MeshFunctionConfig::from_controls(&model.controls);
     let (_, nm1) =
         do_adjust_mesh(&mut model, &cfg_merge).expect("merge remesh");
@@ -563,7 +588,9 @@ fn test_remap_conservation_species_energy_and_volume() {
         model.aux.mesh_adjust_ie_conservation
     );
 
-    model.controls.mesh_delta_coeff = 0.35;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 0.35;
+    }).unwrap();
     let cfg_split = MeshFunctionConfig::from_controls(&model.controls);
     let (ns2, _) =
         do_adjust_mesh(&mut model, &cfg_split).expect("split remesh");
@@ -574,11 +601,12 @@ fn test_remap_conservation_species_energy_and_volume() {
         model.aux.mesh_adjust_ie_conservation
     );
 
-    model
-        .controls
-        .mix_wind
-        .max_rel_delta_ie_for_mesh_total_energy_balance = 0.05;
-    model.controls.mesh_delta_coeff = 1.2;
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mix_wind.max_rel_delta_ie_for_mesh_total_energy_balance = 0.05;
+    }).unwrap();
+    model.override_controls_with("test:mesh_153_zones", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 1.2;
+    }).unwrap();
     let cfg_bal = MeshFunctionConfig::from_controls(&model.controls);
     let _ = do_adjust_mesh(&mut model, &cfg_bal).expect("balanced remesh");
     assert!(

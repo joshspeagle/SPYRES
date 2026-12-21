@@ -417,7 +417,11 @@ fn do_element_diffusion_step_timed_body(
     if dctrl.diffusion_use_full_net {
         // Upstream `element_diffusion.f90:244-246` sets this flag on `s`
         // unconditionally when `diffusion_use_full_net` is enabled.
-        model.controls.diffusion.diffusion_calculates_ionization = true;
+        model.with_internal_controls_diff(
+            "element_diffusion:diffusion_calculates_ionization:l244",
+            "star/private/element_diffusion.f90:244-246",
+            |c| c.diffusion.diffusion_calculates_ionization = true,
+        );
     }
     let calculate_ionization =
         model.controls.diffusion.diffusion_calculates_ionization;
@@ -819,21 +823,33 @@ pub fn do_element_diffusion(
     let saved_do = model.controls.do_element_diffusion;
     let saved_diff = model.controls.diffusion.clone();
 
-    model.controls.do_element_diffusion = true;
-    model.controls.diffusion.diffusion_dt_limit = 0.0;
-    model.controls.diffusion.diffusion_use_full_net = true;
-    model.controls.diffusion.diffusion_use_cgs_solver = true;
-    model.controls.diffusion.diffusion_use_iben_macdonald =
-        scheme == DiffusionScheme::IbenMacDonald;
-    model.controls.diffusion.diffusion_use_paquette =
-        scheme == DiffusionScheme::Paquette;
-    model.controls.diffusion.diffusion_use_caplan =
-        scheme == DiffusionScheme::CaplanOcp;
+    model.with_internal_controls_diff(
+        "element_diffusion:temporary_setup",
+        "star/private/element_diffusion.f90",
+        |c| {
+            c.do_element_diffusion = true;
+            c.diffusion.diffusion_dt_limit = 0.0;
+            c.diffusion.diffusion_use_full_net = true;
+            c.diffusion.diffusion_use_cgs_solver = true;
+            c.diffusion.diffusion_use_iben_macdonald =
+                scheme == DiffusionScheme::IbenMacDonald;
+            c.diffusion.diffusion_use_paquette =
+                scheme == DiffusionScheme::Paquette;
+            c.diffusion.diffusion_use_caplan =
+                scheme == DiffusionScheme::CaplanOcp;
+        },
+    );
 
     let res = do_element_diffusion_step(model, dt);
 
-    model.controls.do_element_diffusion = saved_do;
-    model.controls.diffusion = saved_diff;
+    model.with_internal_controls_diff(
+        "element_diffusion:restore",
+        "star/private/element_diffusion.f90",
+        |c| {
+            c.do_element_diffusion = saved_do;
+            c.diffusion = saved_diff;
+        },
+    );
 
     res?;
     Ok((

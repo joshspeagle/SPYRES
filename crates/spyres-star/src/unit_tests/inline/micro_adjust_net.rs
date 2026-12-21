@@ -39,10 +39,12 @@ fn check_adjust_net_preserves_stable_basic_net_and_nan_safe_floor() {
         .join(format!("spyres_adjust_net_test_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).expect("mkdir");
-    model.job.min_x_for_keep = 2.0;
-    model.job.min_x_for_n = 2.0;
-    model.job.min_x_for_add = 2.0;
-    model.job.net_name = String::from("basic.net   ");
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.min_x_for_keep = 2.0;
+        ctl_mut.min_x_for_n = 2.0;
+        ctl_mut.min_x_for_add = 2.0;
+        ctl_mut.net_name = String::from("basic.net   ");
+    }).unwrap();
     // Dropping non-baseline `he3` switches from `basic.net   ` to
     // `nets/00001_14.net`, exercising trailing-blank trimming (`adjust_net.f90:226`).
     check_adjust_net(&mut model, &tmp).expect("check_adjust_net switch");

@@ -88,9 +88,11 @@ pub fn star_read_controls(
         case_dir, &section, &model.job, allow,
     )?;
     keep_star_state(&mut controls, &model.controls);
-    model.controls = controls;
-    model.job.use_other_build_initial_model = job.use_other_build_initial_model;
-    model.job.pulse_data_format = job.pulse_data_format;
+    model.replace_controls_pre_freeze(controls);
+    model.apply_star_job_job_diff("read_controls", |j| {
+        j.use_other_build_initial_model = job.use_other_build_initial_model;
+        j.pulse_data_format = job.pulse_data_format;
+    });
     model.controls_namelist = Some(ControlsNamelist {
         section,
         allow_unsupported_controls: allow,

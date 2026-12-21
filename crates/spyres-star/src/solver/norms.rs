@@ -936,7 +936,11 @@ pub fn compute_model_correction_norms_in_solver(
 ) -> Result<(f64, f64, Option<(usize, usize)>), crate::controls::StarError> {
     let mut m = model.clone();
     m.nz = nz;
-    m.controls.solver_show_correction_info = false;
+    m.with_internal_controls_diff(
+        "solver_norms:solver_show_correction_info",
+        "star/private/star_newton.f90",
+        |c| c.solver_show_correction_info = false,
+    );
     let mut local = FlailingTracker::default();
     let (tol, tracker) = match flailing {
         Some((iter, tol, tracker)) => {

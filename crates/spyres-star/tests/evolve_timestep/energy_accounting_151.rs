@@ -114,7 +114,7 @@ fn test_eval_total_energy_integrals_quad_pe_ke_rotation_tdc_rsp_and_rsp2() {
         expected_rot_last
     );
 
-    let analytic_pe_cell = |k: usize| -> f64 {
+    let analytic_pe_cell = |m: &StarModel, k: usize| -> f64 {
         let g0 = m.cgrav[k];
         let grav00 = -(g0 * m.m_grav[k] / m.r[k]);
         let gravp1 = if k + 1 == nz {
@@ -124,12 +124,12 @@ fn test_eval_total_energy_integrals_quad_pe_ke_rotation_tdc_rsp_and_rsp2() {
         };
         0.5 * (gravp1 + grav00)
     };
-    let analytic_ke_cell = |k: usize| -> f64 {
+    let analytic_ke_cell = |m: &StarModel, k: usize| -> f64 {
         let v0 = m.v[k];
         let v1 = if k + 1 < nz { m.v[k + 1] } else { m.v_center };
         0.25 * (v0 * v0 + v1 * v1)
     };
-    let analytic_rot_cell = |k: usize| -> f64 {
+    let analytic_rot_cell = |m: &StarModel, k: usize| -> f64 {
         let e0 = m.aux.i_rot[k] * m.omega[k] * m.omega[k];
         let e1 = if k + 1 < nz {
             m.aux.i_rot[k + 1] * m.omega[k + 1] * m.omega[k + 1]
@@ -140,13 +140,15 @@ fn test_eval_total_energy_integrals_quad_pe_ke_rotation_tdc_rsp_and_rsp2() {
     };
     let inner_pe = -0.5 * 6.6743e-8 * 4.0e30 / 0.5;
     assert!(rel_err(cell_specific_pe(&m, nz - 1), inner_pe) < 1.0e-14);
-    assert!(rel_err(cell_specific_ke(&m, 0), analytic_ke_cell(0)) < 1.0e-14);
+    assert!(rel_err(cell_specific_ke(&m, 0), analytic_ke_cell(&m, 0)) < 1.0e-14);
 
     let expected_ie: f64 = (0..nz).map(|k| m.dm[k] * m.energy[k]).sum();
-    let expected_pe: f64 = (0..nz).map(|k| m.dm[k] * analytic_pe_cell(k)).sum();
-    let expected_ke: f64 = (0..nz).map(|k| m.dm[k] * analytic_ke_cell(k)).sum();
+    let expected_pe: f64 =
+        (0..nz).map(|k| m.dm[k] * analytic_pe_cell(&m, k)).sum();
+    let expected_ke: f64 =
+        (0..nz).map(|k| m.dm[k] * analytic_ke_cell(&m, k)).sum();
     let expected_rot: f64 =
-        (0..nz).map(|k| m.dm[k] * analytic_rot_cell(k)).sum();
+        (0..nz).map(|k| m.dm[k] * analytic_rot_cell(&m, k)).sum();
     let expected_tdc: f64 = (0..nz)
         .map(|k| {
             let e_k = if k + 1 < nz {
@@ -176,36 +178,42 @@ fn test_eval_total_energy_integrals_quad_pe_ke_rotation_tdc_rsp_and_rsp2() {
 
     // Enable `include_rotation_in_total_energy = true`: `e_rot` enters `e_tot`
     // and `cell_specific_total_energy`.
-    m.controls.include_rotation_in_total_energy = true;
+    m.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.include_rotation_in_total_energy = true;
+    }).unwrap();
     let (_, _, _, rot2, _, tot_with_rot) = eval_total_energy_integrals(&m);
     assert_eq!(rot2, expected_rot);
     assert!(rel_err(tot_with_rot, tot_no_rot + expected_rot) < 1.0e-14);
     let cell0_with_rot = cell_specific_total_energy(&m, 0);
     let expected_cell0 = m.energy[0]
-        + analytic_ke_cell(0)
-        + analytic_pe_cell(0)
-        + analytic_rot_cell(0);
+        + analytic_ke_cell(&m, 0)
+        + analytic_pe_cell(&m, 0)
+        + analytic_rot_cell(&m, 0);
     assert!(rel_err(cell0_with_rot, expected_cell0) < 1.0e-14);
 
     // `RSP2` overrides `TDC` turbulent energy (`star_utils.f90:2490-2505`),
     // and `RSP` adds `RSP_Et` independently (`star_utils.f90:2506-2510`).
-    m.controls.rsp2_flag = true;
-    m.controls.rsp_flag = false;
+    m.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.rsp2_flag = true;
+        __cfg.rsp_flag = false;
+    }).unwrap();
     m.aux.etrb = vec![1.0e11, 2.0e11, 3.0e11, 4.0e11];
     let (prof_rsp2, (_, _, _, _, turb_rsp2, _)) =
         eval_delta_m_total_energy_integrals(&m, 0, nz, m.mstar, true);
     let expected_rsp2: f64 = (0..nz).map(|k| m.dm[k] * m.aux.etrb[k]).sum();
     assert_eq!(turb_rsp2, expected_rsp2);
     let expected_prof0 = m.dm[0] * m.energy[0]
-        + m.dm[0] * analytic_ke_cell(0)
-        + m.dm[0] * analytic_pe_cell(0)
-        + m.dm[0] * analytic_rot_cell(0)
+        + m.dm[0] * analytic_ke_cell(&m, 0)
+        + m.dm[0] * analytic_pe_cell(&m, 0)
+        + m.dm[0] * analytic_rot_cell(&m, 0)
         + m.dm[0] * m.aux.etrb[0];
     assert!(rel_err(prof_rsp2[0], expected_prof0) < 1.0e-14);
 
-    m.controls.rsp2_flag = false;
-    m.controls.tdc_include_eturb_in_energy_equation = false;
-    m.controls.rsp_flag = true;
+    m.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.rsp2_flag = false;
+        __cfg.tdc_include_eturb_in_energy_equation = false;
+        __cfg.rsp_flag = true;
+    }).unwrap();
     m.aux.rsp.et_rsp = vec![5.0e10, 6.0e10, 7.0e10, 8.0e10];
     let (_, _, _, _, turb_rsp, _) = eval_total_energy_integrals(&m);
     let expected_rsp: f64 =
@@ -213,9 +221,9 @@ fn test_eval_total_energy_integrals_quad_pe_ke_rotation_tdc_rsp_and_rsp2() {
     assert_eq!(turb_rsp, expected_rsp);
     let cell0_rsp = cell_specific_total_energy(&m, 0);
     let expected_cell0_rsp = m.energy[0]
-        + analytic_ke_cell(0)
-        + analytic_pe_cell(0)
-        + analytic_rot_cell(0)
+        + analytic_ke_cell(&m, 0)
+        + analytic_pe_cell(&m, 0)
+        + analytic_rot_cell(&m, 0)
         + m.aux.rsp.et_rsp[0];
     assert!(rel_err(cell0_rsp, expected_cell0_rsp) < 1.0e-14);
 }
@@ -327,12 +335,10 @@ fn test_hard_limit_rel_energy_error_forces_retry_and_rolls_back_cumulative_err()
     // Advance past `doing_first_model_of_run` (`timestep.f90:132`) so
     // `check_rel_error_in_energy` (`timestep.f90:322-324`) is active.
     let mut base = solar_zams(EnergyEqnOption::EpsGrav);
-    base.controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0;
-    base.controls
-        .ts_stop
-        .limit_for_rel_error_in_energy_conservation = 1.0;
+    base.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0;
+        __cfg.ts_stop.limit_for_rel_error_in_energy_conservation = 1.0;
+    }).unwrap();
     base.dt = 1.0e5 * SECYER;
     base.dt_next = base.dt;
     let warm =
@@ -364,14 +370,10 @@ fn test_hard_limit_rel_energy_error_forces_retry_and_rolls_back_cumulative_err()
     // error from `cumulative_energy_error`.
     let hard_lim = 0.5 * probe_rel_err;
     let mut model = base;
-    model
-        .controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = hard_lim;
-    model
-        .controls
-        .ts_stop
-        .limit_for_rel_error_in_energy_conservation = 0.5 * hard_lim;
+    model.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = hard_lim;
+        __cfg.ts_stop.limit_for_rel_error_in_energy_conservation = 0.5 * hard_lim;
+    }).unwrap();
     model.dt = dt0;
     model.dt_next = dt0;
     let initial_cum_err = 1.25e42;
@@ -415,10 +417,9 @@ fn test_hard_limit_rel_energy_error_forces_retry_and_rolls_back_cumulative_err()
 fn test_eps_grav_reports_genuine_conservation_error_and_updates_cumulative_err()
 {
     let mut model = solar_zams(EnergyEqnOption::EpsGrav);
-    model
-        .controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0;
+    model.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0;
+    }).unwrap();
     model.dt = 5.0e6 * SECYER;
     model.dt_next = model.dt;
 
@@ -449,7 +450,9 @@ fn test_eps_grav_reports_genuine_conservation_error_and_updates_cumulative_err()
     assert!(history_float(&model, "log_rel_run_E_err").is_finite());
 
     // Signed cumulative mode (`absolute_cumulative_energy_err = false`).
-    model.controls.absolute_cumulative_energy_err = false;
+    model.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.absolute_cumulative_energy_err = false;
+    }).unwrap();
     let prev_cum = model.aux.cumulative_energy_error;
     let rep = star_evolve_step(&mut model, false, false, true)
         .expect("signed cumulative eps_grav step");
@@ -469,7 +472,9 @@ fn test_eps_grav_reports_genuine_conservation_error_and_updates_cumulative_err()
 #[test]
 fn test_adjust_mass_records_phase1_mdot_energy_accounting() {
     let mut model = solar_zams(EnergyEqnOption::Dedt);
-    model.controls.mix_wind.eps_mdot_factor = 0.0;
+    model.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.mix_wind.eps_mdot_factor = 0.0;
+    }).unwrap();
     model.mstar_dot = -1.0e-7 * M_SUN / SECYER;
     let dt = 1.0e4 * SECYER;
     model.save_old_values();
@@ -667,9 +672,11 @@ fn test_op_split_burn_with_zero_dxdt_nuc_factor_keeps_zero_burn_avg_and_eps_nuc(
 ) {
     let mut model = solar_zams(EnergyEqnOption::Dedt);
     let nz = model.nz;
-    model.controls.op_split_burn = true;
-    model.controls.op_split_burn_min_t = 1.0e5;
-    model.controls.dxdt_nuc_factor = 0.0;
+    model.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+        __cfg.op_split_burn = true;
+        __cfg.op_split_burn_min_t = 1.0e5;
+        __cfg.dxdt_nuc_factor = 0.0;
+    }).unwrap();
     model.aux.burn_avg_epsnuc = vec![0.0; nz];
     model.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut model);
@@ -691,12 +698,15 @@ fn test_op_split_burn_with_zero_dxdt_nuc_factor_keeps_zero_burn_avg_and_eps_nuc(
 fn test_velocity_time_centering_transition_step_is_consistent() {
     let setup = |steps_before: isize| {
         let mut m = solar_zams(EnergyEqnOption::Dedt);
-        m.controls.v_flag = false;
-        m.controls.include_l_in_velocity_time_centering = true;
-        m.controls.l_theta_for_velocity_time_centering = 0.5;
-        m.controls.steps_before_use_velocity_time_centering = steps_before;
-        m.controls
-            .max_logt_for_include_p_and_l_in_velocity_time_centering = 99.0;
+        m.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+            __cfg.v_flag = false;
+            __cfg.include_l_in_velocity_time_centering = true;
+            __cfg.l_theta_for_velocity_time_centering = 0.5;
+            __cfg.steps_before_use_velocity_time_centering = steps_before;
+        }).unwrap();
+        m.override_controls_with("test:energy_accounting_151", "test setup", |__cfg| {
+            __cfg.max_logt_for_include_p_and_l_in_velocity_time_centering = 99.0;
+        }).unwrap();
         m.model_number = 4;
         m.dt = 1.0e5 * SECYER;
         m.dt_next = m.dt;

@@ -77,7 +77,9 @@ fn test_quad_solve_omega_mix_conserves_j_at_1e13_stiffness_without_rescaling() {
     });
     let nz = model.nz;
     let dt = 1.0e5 * SECYER;
-    model.controls.mix_wind.am_sig_term_limit = 1.0e13;
+    model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_sig_term_limit = 1.0e13;
+    }).unwrap();
     model.aux.am_nu_omega.fill(1.0e26);
     model.aux.am_nu_j.fill(0.0);
 
@@ -136,7 +138,9 @@ fn test_quad_solve_omega_mix_conserves_j_at_1e13_stiffness_without_rescaling() {
         let frac = frac_u(k, nz_s);
         1.0e-7 * (1.0 + 0.5 * frac)
     });
-    m_small.controls.mix_wind.am_sig_term_limit = 1.0e13;
+    m_small.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_sig_term_limit = 1.0e13;
+    }).unwrap();
     m_small.aux.am_nu_omega.fill(1.0e26);
     m_small.aux.am_nu_j.fill(0.0);
     let j_s0 = total_angular_momentum(&m_small);
@@ -195,10 +199,12 @@ fn test_am_sig_j_d2irot_pure_j_diffusion_relaxes_toward_uniform_j_rot() {
     let nz = model.nz;
     let dt = 1.0e2 * SECYER;
 
-    model.controls.mix_wind.am_nu_omega_non_rot_factor = 0.0;
-    model.controls.mix_wind.am_nu_omega_rot_factor = 0.0;
-    model.controls.mix_wind.am_nu_j_non_rot_factor = 1.0;
-    model.controls.mix_wind.am_nu_j_rot_factor = 0.0;
+    model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_nu_omega_non_rot_factor = 0.0;
+        __cfg.mix_wind.am_nu_omega_rot_factor = 0.0;
+        __cfg.mix_wind.am_nu_j_non_rot_factor = 1.0;
+        __cfg.mix_wind.am_nu_j_rot_factor = 0.0;
+    }).unwrap();
     model.aux.am_nu_omega.fill(0.0);
     model.aux.am_nu_j.fill(1.0e14);
 
@@ -274,20 +280,21 @@ fn test_adaptive_substepping_and_recalc_mixing_info_each_substep() {
     // 2. Compare `recalc_mixing_info_each_substep = false` vs `true` using
     // rotational shear-driven diffusivities (`am_nu_non_rotation_factor = 0`).
     let mut no_recalc = base.clone();
-    no_recalc.controls.mix_wind.am_nu_non_rotation_factor = 0.0;
-    no_recalc.controls.mix_wind.am_nu_factor = 1.0;
-    no_recalc.controls.mix_wind.d_dsi_factor = 1.0;
-    no_recalc.controls.mix_wind.d_ssi_factor = 1.0;
-    no_recalc.controls.mix_wind.d_es_factor = 1.0;
-    no_recalc.controls.mix_wind.d_gsf_factor = 1.0;
-    no_recalc.controls.mix_wind.recalc_mixing_info_each_substep = false;
+    no_recalc.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.am_nu_non_rotation_factor = 0.0;
+        __cfg.mix_wind.am_nu_factor = 1.0;
+        __cfg.mix_wind.d_dsi_factor = 1.0;
+        __cfg.mix_wind.d_ssi_factor = 1.0;
+        __cfg.mix_wind.d_es_factor = 1.0;
+        __cfg.mix_wind.d_gsf_factor = 1.0;
+        __cfg.mix_wind.recalc_mixing_info_each_substep = false;
+    }).unwrap();
     set_hydro_vars(&mut no_recalc, false, false).expect("set_hydro_vars");
 
     let mut with_recalc = no_recalc.clone();
-    with_recalc
-        .controls
-        .mix_wind
-        .recalc_mixing_info_each_substep = true;
+    with_recalc.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.recalc_mixing_info_each_substep = true;
+    }).unwrap();
 
     let j0 = total_angular_momentum(&no_recalc);
     assert_eq!(
@@ -356,7 +363,9 @@ fn test_explicit_other_torque_extra_jdot_extra_omegadot_and_binary_hook() {
 
     // 1. Constant `extra_jdot` via `StarExtras::other_torque` with zero diffusion.
     let mut m_jdot = base.clone();
-    m_jdot.controls.use_other_torque = true;
+    m_jdot.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_torque = true;
+    }).unwrap();
     m_jdot.aux.am_nu_omega.fill(0.0);
     m_jdot.aux.am_nu_j.fill(0.0);
     let jdot_val = 2.5e9;
@@ -380,7 +389,9 @@ fn test_explicit_other_torque_extra_jdot_extra_omegadot_and_binary_hook() {
 
     // 2. Constant `extra_omegadot` via `StarExtras::apply_other_torque`.
     let mut m_omdot = base.clone();
-    m_omdot.controls.use_other_torque = true;
+    m_omdot.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_torque = true;
+    }).unwrap();
     m_omdot.aux.am_nu_omega.fill(0.0);
     m_omdot.aux.am_nu_j.fill(0.0);
     let omdot_val = -1.0e-12;
@@ -467,7 +478,9 @@ fn test_implicit_other_torque_jacobian_and_retry_on_error() {
     }
 
     let mut model = build_rotating_4msun(|_, _| 5.0e-5);
-    model.controls.use_other_torque_implicit = true;
+    model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_torque_implicit = true;
+    }).unwrap();
     model.aux.am_nu_omega.fill(0.0);
     model.aux.am_nu_j.fill(0.0);
     let dt = 1.0e6;
@@ -493,7 +506,9 @@ fn test_implicit_other_torque_jacobian_and_retry_on_error() {
 
     // Error returned from `other_torque_implicit` triggers `OmegaMixOutcome::Retry`.
     let mut fail_m = build_rotating_4msun(|_, _| 2.0e-5);
-    fail_m.controls.use_other_torque_implicit = true;
+    fail_m.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_torque_implicit = true;
+    }).unwrap();
     fail_m.aux.am_nu_omega.fill(0.0);
     fail_m.aux.am_nu_j.fill(0.0);
     let mut fail_ex = FailingImplicitExtras;
@@ -509,8 +524,10 @@ fn test_implicit_other_torque_jacobian_and_retry_on_error() {
     // `max_number_retries = 0` and terminates cleanly with `max_number_retries`.
     let mut step_m = build_rotating_4msun(|_, _| 2.0e-5);
     step_m.doing_first_model_of_run = false;
-    step_m.controls.use_other_torque_implicit = true;
-    step_m.controls.max_number_retries = 0;
+    step_m.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_torque_implicit = true;
+        __cfg.max_number_retries = 0;
+    }).unwrap();
     step_m.save_start_values().expect("save_start_values");
     step_m.save_old_values();
     let err = star_evolve_step_with_extras(
@@ -551,7 +568,9 @@ fn test_angular_momentum_error_retry_returns_retry_without_rescaling() {
 
     // Tight threshold below `expected_rel` must return `OmegaMixOutcome::Retry`.
     let mut m_tight = model.clone();
-    m_tight.controls.mix_wind.angular_momentum_error_retry = 0.5 * expected_rel;
+    m_tight.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.angular_momentum_error_retry = 0.5 * expected_rel;
+    }).unwrap();
     let out_retry =
         do_solve_omega_mix(&mut m_tight, 1.0e5).expect("tight conservation");
     assert!(
@@ -562,7 +581,9 @@ fn test_angular_momentum_error_retry_returns_retry_without_rescaling() {
     // Threshold above `expected_rel` succeeds and does NOT globally rescale `omega[nz - 1]`.
     let mut m_loose = model;
     let core_omega_before = m_loose.omega[m_loose.nz - 1];
-    m_loose.controls.mix_wind.angular_momentum_error_retry = 2.0 * expected_rel;
+    m_loose.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.angular_momentum_error_retry = 2.0 * expected_rel;
+    }).unwrap();
     let out_ok =
         do_solve_omega_mix(&mut m_loose, 1.0e5).expect("loose conservation");
     assert_eq!(out_ok, OmegaMixOutcome::KeepGoing);
@@ -596,7 +617,9 @@ fn test_153_handoff_adjust1_omega_and_remesh_split_merge_rapid_rotation() {
 
     // 1. Standard `do_adjust_mesh` (`adjust1_omega` in `mesh_remap.rs`).
     let mut m_std = base.clone();
-    m_std.controls.mesh_delta_coeff = 1.5;
+    m_std.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 1.5;
+    }).unwrap();
     let j0_std = total_angular_momentum(&m_std);
     let cfg = MeshFunctionConfig::from_controls(&m_std.controls);
     let (splits_std, merges_std) =
@@ -615,10 +638,12 @@ fn test_153_handoff_adjust1_omega_and_remesh_split_merge_rapid_rotation() {
 
     // 2. `remesh_split_merge` (`adjust_mesh_split_merge.rs`).
     let mut m_amr = base;
-    m_amr.controls.mix_wind.use_split_merge_amr = true;
-    m_amr.controls.mix_wind.split_merge_amr_nz_baseline = 500;
-    m_amr.controls.mix_wind.split_merge_amr_max_iters = 40;
-    m_amr.controls.mix_wind.split_merge_amr_log_zoning = true;
+    m_amr.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+        __cfg.mix_wind.split_merge_amr_nz_baseline = 500;
+        __cfg.mix_wind.split_merge_amr_max_iters = 40;
+        __cfg.mix_wind.split_merge_amr_log_zoning = true;
+    }).unwrap();
     let j0_amr = total_angular_momentum(&m_amr);
     let (splits_amr, merges_amr) =
         remesh_split_merge(&mut m_amr).expect("remesh_split_merge rotating");
@@ -692,8 +717,10 @@ impl StarExtras for AccretorExtras {
         let x_ctrl_1 = m.controls.x_ctrl[0];
         let x_ctrl_2 = m.controls.x_ctrl[1];
         let phot_r_rsun = eval_photosphere_info(m).r_rsun;
-        m.controls.mix_wind.accreted_material_j =
-            x_ctrl_1 * (((m.cgrav[0] * m.mstar) * phot_r_rsun) * R_SUN).sqrt();
+        let acc_j = x_ctrl_1 * (((m.cgrav[0] * m.mstar) * phot_r_rsun) * R_SUN).sqrt();
+        m.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+            __cfg.mix_wind.accreted_material_j = acc_j;
+        }).unwrap();
         let mdot_add_cgs = spyres_math::exp10(x_ctrl_2) * M_SUN / SECYER;
         Ok(Some(current_mdot + mdot_add_cgs))
     }
@@ -818,7 +845,9 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
             _current_mdot: f64,
         ) -> Result<Option<f64>, StarError> {
             m.mstar_dot = 4.56e17;
-            m.controls.mix_wind.accreted_material_j = 7.89e18;
+            m.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+                __cfg.mix_wind.accreted_material_j = 7.89e18;
+            }).unwrap();
             Ok(None)
         }
     }
@@ -838,7 +867,9 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
             let call_num = f64::from(
                 u32::try_from(self.observed_before_hook.len()).unwrap_or(0),
             );
-            m.controls.mix_wind.accreted_material_j = 1.0e18 * call_num;
+            m.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+                __cfg.mix_wind.accreted_material_j = 1.0e18 * call_num;
+            }).unwrap();
             Ok(Some(current_mdot + 1.0e17))
         }
 
@@ -877,7 +908,9 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
     let explicit_mdot = -1.23e17;
     let mut m_ref = base.clone();
     m_ref.mstar_dot = explicit_mdot;
-    m_ref.controls.mix_wind.accreted_material_j = 3.21e17;
+    m_ref.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.accreted_material_j = 3.21e17;
+    }).unwrap();
     star_evolve_step_with_extras(
         &mut m_ref,
         false,
@@ -887,9 +920,13 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
     )
     .expect("reference step");
     let mut m_none = base.clone();
-    m_none.controls.use_other_adjust_mdot = true;
+    m_none.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_adjust_mdot = true;
+    }).unwrap();
     m_none.mstar_dot = explicit_mdot;
-    m_none.controls.mix_wind.accreted_material_j = 3.21e17;
+    m_none.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.mix_wind.accreted_material_j = 3.21e17;
+    }).unwrap();
     let rep_none = star_evolve_step_with_extras(
         &mut m_none,
         false,
@@ -908,7 +945,9 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
     // 2. Returning `Ok(None)` while mutating `m.mstar_dot` and
     //    `m.controls.mix_wind.accreted_material_j` preserves both mutations.
     let mut m_mut = base.clone();
-    m_mut.controls.use_other_adjust_mdot = true;
+    m_mut.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_adjust_mdot = true;
+    }).unwrap();
     m_mut.mstar_dot = explicit_mdot;
     let mut mut_ex = MutateWithNoneExtras;
     let rep_mut = star_evolve_step_with_extras(
@@ -930,10 +969,12 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
     //    abandonment (`max_number_retries = 0`) and retry (`max_number_retries = 1`).
     let init_acc_j = 0.5e18;
     let mut m_abort = base.clone();
-    m_abort.controls.use_other_adjust_mdot = true;
-    m_abort.controls.use_other_torque_implicit = true;
-    m_abort.controls.max_number_retries = 0;
-    m_abort.controls.mix_wind.accreted_material_j = init_acc_j;
+    m_abort.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_adjust_mdot = true;
+        __cfg.use_other_torque_implicit = true;
+        __cfg.max_number_retries = 0;
+        __cfg.mix_wind.accreted_material_j = init_acc_j;
+    }).unwrap();
     let mut abort_ex = RetryAndAbandonExtras {
         observed_before_hook: Vec::new(),
         fail_first_call: true,
@@ -962,11 +1003,13 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
     );
 
     let mut m_retry = base;
-    m_retry.controls.use_other_adjust_mdot = true;
-    m_retry.controls.use_other_torque_implicit = true;
-    m_retry.controls.max_number_retries = 2;
-    m_retry.controls.ts_stop.retry_limit = 2;
-    m_retry.controls.mix_wind.accreted_material_j = init_acc_j;
+    m_retry.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+        __cfg.use_other_adjust_mdot = true;
+        __cfg.use_other_torque_implicit = true;
+        __cfg.max_number_retries = 2;
+        __cfg.ts_stop.retry_limit = 2;
+        __cfg.mix_wind.accreted_material_j = init_acc_j;
+    }).unwrap();
     let mut retry_ex = RetryAndAbandonExtras {
         observed_before_hook: Vec::new(),
         fail_first_call: true,
@@ -1501,14 +1544,16 @@ fn test_mesa_26_4_1_oracle_w_div_w_roche_and_rotation_sigmas() {
             oracle_val(&oracles, "rotation_sigmas", cid, "xmstar", 0, 0);
         model.mstar = model.xmstar;
         let dt = oracle_val(&oracles, "rotation_sigmas", cid, "dt", 0, 0);
-        model.controls.mix_wind.am_sig_term_limit = oracle_val(
+        model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+            __cfg.mix_wind.am_sig_term_limit = oracle_val(
             &oracles,
             "rotation_sigmas",
             cid,
             "am_sig_term_limit",
             0,
             0,
-        );
+            );
+        }).unwrap();
         for k in 0..nz {
             let kf = k + 1;
             model.r[k] =
@@ -1749,22 +1794,24 @@ fn test_mesa_26_4_1_oracle_do_solve_omega_mix_all_regimes() {
         model.mstar = model.xmstar;
         let dt_total =
             oracle_val(&oracles, "solve_omega_mix", cid, "dt_total", 0, 0);
-        model.controls.mix_wind.am_sig_term_limit = oracle_val(
+        model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+            __cfg.mix_wind.am_sig_term_limit = oracle_val(
             &oracles,
             "solve_omega_mix",
             cid,
             "am_sig_term_limit",
             0,
             0,
-        );
-        model.controls.mix_wind.angular_momentum_error_retry = oracle_val(
+            );
+            __cfg.mix_wind.angular_momentum_error_retry = oracle_val(
             &oracles,
             "solve_omega_mix",
             cid,
             "angular_momentum_error_retry",
             0,
             0,
-        );
+            );
+        }).unwrap();
         for k in 0..nz {
             let kf = k + 1;
             model.r[k] =
@@ -1808,7 +1855,9 @@ fn test_mesa_26_4_1_oracle_do_solve_omega_mix_all_regimes() {
         model.aux.step_hist.num_rotation_solver_steps = 0;
         let (outcome, got_imp_calls) = match cid {
             "explicit_extra_jdot" => {
-                model.controls.use_other_torque = true;
+                model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+                    __cfg.use_other_torque = true;
+                }).unwrap();
                 let mut ex = OracleExplicitJdot;
                 (
                     do_solve_omega_mix_with_extras(
@@ -1819,7 +1868,9 @@ fn test_mesa_26_4_1_oracle_do_solve_omega_mix_all_regimes() {
                 )
             }
             "explicit_extra_omegadot" => {
-                model.controls.use_other_torque = true;
+                model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+                    __cfg.use_other_torque = true;
+                }).unwrap();
                 let mut ex = OracleExplicitOmegadot;
                 (
                     do_solve_omega_mix_with_extras(
@@ -1830,7 +1881,9 @@ fn test_mesa_26_4_1_oracle_do_solve_omega_mix_all_regimes() {
                 )
             }
             "implicit_torque_tridiag" => {
-                model.controls.use_other_torque_implicit = true;
+                model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+                    __cfg.use_other_torque_implicit = true;
+                }).unwrap();
                 let mut ex = OracleImplicitTridiag { calls: 0 };
                 let out = do_solve_omega_mix_with_extras(
                     &mut model, dt_total, &mut ex,
@@ -1839,7 +1892,9 @@ fn test_mesa_26_4_1_oracle_do_solve_omega_mix_all_regimes() {
                 (out, ex.calls)
             }
             "max_iters_retry" => {
-                model.controls.use_other_torque_implicit = true;
+                model.override_controls_with("test:omega_mix_158", "test setup", |__cfg| {
+                    __cfg.use_other_torque_implicit = true;
+                }).unwrap();
                 let mut ex = OracleImplicitNonconverging { calls: 0 };
                 let out = do_solve_omega_mix_with_extras(
                     &mut model, dt_total, &mut ex,

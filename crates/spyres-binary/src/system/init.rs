@@ -86,10 +86,22 @@ impl BinarySystem {
                 None
             };
             if let Some(vc) = vc {
-                self.donor.controls.varcontrol_target = vc;
+                self.donor.with_internal_controls_diff(
+                    "binary_init:update_stage_varcontrol:donor_xfer",
+                    "spyres:binary_update_stage_varcontrol",
+                    |c| {
+                        c.varcontrol_target = vc;
+                    },
+                );
                 if two_stars {
                     if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                        s2.controls.varcontrol_target = vc;
+                        s2.with_internal_controls_diff(
+                            "binary_init:update_stage_varcontrol:acc_xfer",
+                            "spyres:binary_update_stage_varcontrol",
+                            |c| {
+                                c.varcontrol_target = vc;
+                            },
+                        );
                     }
                 }
             }
@@ -97,19 +109,43 @@ impl BinarySystem {
             let (vc_ms, vc_post_ms) = (c.varcontrol_ms, c.varcontrol_post_ms);
             if donor_h1 > 1.0e-12 {
                 if vc_ms > 0.0 {
-                    self.donor.controls.varcontrol_target = vc_ms;
+                    self.donor.with_internal_controls_diff(
+                        "binary_init:update_stage_varcontrol:donor_ms",
+                        "spyres:binary_update_stage_varcontrol",
+                        |c| {
+                            c.varcontrol_target = vc_ms;
+                        },
+                    );
                 }
             } else if vc_post_ms > 0.0 {
-                self.donor.controls.varcontrol_target = vc_post_ms;
+                self.donor.with_internal_controls_diff(
+                    "binary_init:update_stage_varcontrol:donor_post_ms",
+                    "spyres:binary_update_stage_varcontrol",
+                    |c| {
+                        c.varcontrol_target = vc_post_ms;
+                    },
+                );
             }
             if two_stars {
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     if center_avg_x_by_name(s2, "h1")? > 1.0e-12 {
                         if vc_ms > 0.0 {
-                            s2.controls.varcontrol_target = vc_ms;
+                            s2.with_internal_controls_diff(
+                                "binary_init:update_stage_varcontrol:acc_ms",
+                                "spyres:binary_update_stage_varcontrol",
+                                |c| {
+                                    c.varcontrol_target = vc_ms;
+                                },
+                            );
                         }
                     } else if vc_post_ms > 0.0 {
-                        s2.controls.varcontrol_target = vc_post_ms;
+                        s2.with_internal_controls_diff(
+                            "binary_init:update_stage_varcontrol:acc_post_ms",
+                            "spyres:binary_update_stage_varcontrol",
+                            |c| {
+                                c.varcontrol_target = vc_post_ms;
+                            },
+                        );
                     }
                 }
             }
@@ -980,9 +1016,21 @@ pub fn apply_binary_controls_to_star(
     model: &mut StarModel,
     photo_digits: usize,
 ) {
-    model.controls.output.photo_interval = -1;
-    model.job.save_photo_when_terminate = false;
-    model.controls.output.photo_digits = photo_digits;
+    model.with_internal_controls_diff(
+        "binary_init:apply_binary_controls_to_star:controls",
+        "binary/private/run_binary_support.f90:878-881",
+        |c| {
+            c.output.photo_interval = -1;
+            c.output.photo_digits = photo_digits;
+        },
+    );
+    model.with_internal_job_diff(
+        "binary_init:apply_binary_controls_to_star:job",
+        "binary/private/run_binary_support.f90:878-881",
+        |j| {
+            j.save_photo_when_terminate = false;
+        },
+    );
 }
 
 /// Initializes one binary component star model from `inlist_name` and
@@ -1045,7 +1093,7 @@ pub(crate) fn init_binary_star_component(
             &mut star_extras,
         )?,
     };
-    model.job = bundle.job.clone();
+    model.replace_job_pre_freeze(bundle.job.clone());
     apply_binary_controls_to_star(&mut model, 3);
     Ok(model)
 }

@@ -110,7 +110,9 @@ fn relax_tau_factor(model: &mut StarModel) {
         }
     };
     if next != tau {
-        model.controls.tau_factor = next;
+        model.apply_star_job_controls_diff("star_job:relax_tau_factor", |c| {
+            c.tau_factor = next;
+        });
         // `:1088`.
         println!(
             "{}{}{}",
@@ -134,15 +136,20 @@ fn adjust_tau_factor(model: &mut StarModel) {
     if job.adjust_tau_factor_to_surf_density
         && job.base_for_adjust_tau_factor_to_surf_density > 0.0
     {
-        model.controls.tau_factor =
+        let next_tau =
             model.rho[0] / job.base_for_adjust_tau_factor_to_surf_density;
+        model.apply_star_job_controls_diff("star_job:adjust_tau_factor", |c| {
+            c.tau_factor = next_tau;
+        });
         model.aux.need_to_setvars = true;
     }
     if job.set_tau_factor_after_core_he_burn > 0.0
         && differs(model.controls.tau_factor, job.set_to_this_tau_factor)
         && after_he_burn(model, job.set_tau_factor_after_core_he_burn)
     {
-        model.controls.tau_factor = job.set_to_this_tau_factor;
+        model.apply_star_job_controls_diff("star_job:set_tau_factor", |c| {
+            c.tau_factor = job.set_to_this_tau_factor;
+        });
         // `:929`.
         println!(
             "{}{}",
@@ -155,7 +162,9 @@ fn adjust_tau_factor(model: &mut StarModel) {
         && differs(model.controls.tau_factor, job.set_to_this_tau_factor)
         && after_c_burn(model, job.set_tau_factor_after_core_c_burn)
     {
-        model.controls.tau_factor = job.set_to_this_tau_factor;
+        model.apply_star_job_controls_diff("star_job:set_tau_factor", |c| {
+            c.tau_factor = job.set_to_this_tau_factor;
+        });
         // `:939`.
         println!(
             "{}{}",
@@ -200,7 +209,9 @@ pub(crate) fn set_flags_rotation_flag_on(model: &mut StarModel) {
         return;
     }
     let nz = model.nz;
-    model.controls.rotation_flag = true;
+    model.apply_star_job_controls_diff("star_job:set_rotation_flag", |c| {
+        c.rotation_flag = true;
+    });
     model.omega.resize(nz, 0.0);
     model.omega.fill(0.0);
     model.j_rot.resize(nz, 0.0);
@@ -270,10 +281,14 @@ fn do_rotation_near_zams(
     if job.set_near_zams_surface_rotation_v_steps > 0
         && job.new_surface_rotation_v != 0.0
     {
-        model.job.new_rotation_flag = true;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.new_rotation_flag = true;
+        });
         set_rotation_flag_on(model);
-        model.job.set_surf_rotation_v_step_limit =
-            mn + job.set_near_zams_surface_rotation_v_steps - 1;
+        let lim = mn + job.set_near_zams_surface_rotation_v_steps - 1;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.set_surf_rotation_v_step_limit = lim;
+        });
         // `:1006-1007`.
         println!(
             "{}",
@@ -284,9 +299,14 @@ fn do_rotation_near_zams(
             )
         );
     } else if job.set_near_zams_omega_steps > 0 && job.new_omega != 0.0 {
-        model.job.new_rotation_flag = true;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.new_rotation_flag = true;
+        });
         set_rotation_flag_on(model);
-        model.job.set_omega_step_limit = mn + job.set_near_zams_omega_steps - 1;
+        let lim = mn + job.set_near_zams_omega_steps - 1;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.set_omega_step_limit = lim;
+        });
         // `:1017`.
         println!(
             "{}",
@@ -299,10 +319,14 @@ fn do_rotation_near_zams(
     } else if job.set_near_zams_omega_div_omega_crit_steps > 0
         && job.new_omega_div_omega_crit != 0.0
     {
-        model.job.new_rotation_flag = true;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.new_rotation_flag = true;
+        });
         set_rotation_flag_on(model);
-        model.job.set_omega_div_omega_crit_step_limit =
-            mn + job.set_near_zams_omega_div_omega_crit_steps - 1;
+        let lim = mn + job.set_near_zams_omega_div_omega_crit_steps - 1;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.set_omega_div_omega_crit_step_limit = lim;
+        });
         // `:1026-1027`.
         println!(
             "{}",
@@ -313,7 +337,9 @@ fn do_rotation_near_zams(
             )
         );
     } else if job.near_zams_relax_omega && job.new_omega != 0.0 {
-        model.job.new_rotation_flag = true;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.new_rotation_flag = true;
+        });
         set_rotation_flag_on(model);
         // `:1034`.
         println!("{}", fmt2("new_omega", mn, Some(job.new_omega)));
@@ -321,7 +347,9 @@ fn do_rotation_near_zams(
     } else if job.near_zams_relax_omega_div_omega_crit
         && job.new_omega_div_omega_crit != 0.0
     {
-        model.job.new_rotation_flag = true;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.new_rotation_flag = true;
+        });
         set_rotation_flag_on(model);
         // `:1045-1046`.
         println!(
@@ -341,7 +369,9 @@ fn do_rotation_near_zams(
     } else if job.near_zams_relax_initial_surface_rotation_v
         && job.new_surface_rotation_v != 0.0
     {
-        model.job.new_rotation_flag = true;
+        model.apply_star_job_job_diff("star_job:do_rotation_near_zams", |j| {
+            j.new_rotation_flag = true;
+        });
         set_rotation_flag_on(model);
         // `:1057-1058`.
         println!(
@@ -374,8 +404,11 @@ fn do_rotation(model: &mut StarModel) -> Result<(), StarError> {
     let mn = isize::try_from(model.model_number).unwrap_or(isize::MAX);
     if mn <= model.job.set_surf_rotation_v_step_limit {
         let phot = crate::io::report::cached_photosphere_info(model)?;
-        model.job.new_omega =
+        let w_new =
             model.job.new_surface_rotation_v * 1.0e5 / (phot.r_rsun * R_SUN);
+        model.apply_star_job_job_diff("star_job:new_omega", |j| {
+            j.new_omega = w_new;
+        });
         // `:970-971`.
         println!(
             "{}",
@@ -397,7 +430,10 @@ fn do_rotation(model: &mut StarModel) -> Result<(), StarError> {
         // `star_surface_omega_crit` (`star/public/star_lib.f90:2338-2350`,
         // `star/job/run_star_support.f90:982-983`).
         let omega_crit = crate::io::report::star_surface_omega_crit(model);
-        model.job.new_omega = model.job.new_omega_div_omega_crit * omega_crit;
+        let w_new = model.job.new_omega_div_omega_crit * omega_crit;
+        model.apply_star_job_job_diff("star_job:new_omega", |j| {
+            j.new_omega = w_new;
+        });
         // `:984-986`.
         println!(
             "{}",

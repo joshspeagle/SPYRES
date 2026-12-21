@@ -449,9 +449,11 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.controls.use_simple_es_for_kap = true;
-        model.controls.atm_t_tau_errtol = 1.0e-6;
-        model.controls.atm_t_tau_max_iters = 30;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.use_simple_es_for_kap = true;
+            ctl_mut.atm_t_tau_errtol = 1.0e-6;
+            ctl_mut.atm_t_tau_max_iters = 30;
+        }).unwrap();
         model.chem_id = vec![1];
         model.xa = vec![1.0, 1.0];
         model.abar = vec![1.0, 1.0];

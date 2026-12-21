@@ -432,7 +432,9 @@ fn set_net_keeps_old_xa_layout_until_change_net_maps_it() {
     // `change_net` from the state set_net left: `net_name` is already the
     // new one, so restore it to make the fixup run, as a caller that went
     // through `do_composition_fixup` would.
-    model.job.net_name = String::from("basic.net");
+    model.override_job_with("test:change_net_parity", "test setup", |__cfg| {
+        __cfg.net_name = String::from("basic.net");
+    }).unwrap();
     change_model_network(&mut model, "approx21.net", None).expect("fixup");
     spyres_star::micro::micro::check_xa_follows_net(&model).expect("mapped");
     let a: Vec<u64> = model.xa.iter().map(|v| v.to_bits()).collect();

@@ -41,13 +41,17 @@ fn build_zams_with_mass(mass_msun: f64) -> StarModel {
 }
 
 fn build_coarse_zams(mut star: StarModel) -> StarModel {
-    star.controls.okay_to_remesh = true;
-    star.controls.mesh_delta_coeff = 8.0;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.okay_to_remesh = true;
+        ctl_mut.mesh_delta_coeff = 8.0;
+    }).unwrap();
     let dt_prev = star.dt;
     let _ = remesh_star_before_step(&mut star, dt_prev)
         .expect("coarse ZAMS remesh");
-    star.controls.okay_to_remesh = false;
-    star.controls.mesh_delta_coeff = 1.0;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.okay_to_remesh = false;
+        ctl_mut.mesh_delta_coeff = 1.0;
+    }).unwrap();
     set_vars(&mut star).expect("coarse ZAMS set_vars");
     set_phot_info(&mut star);
     star.save_start_values().expect("coarse ZAMS save_start");
@@ -1591,7 +1595,9 @@ fn tides_other_handle_debug_custom_formats_expected_label() {
 #[test]
 fn tides_initial_orbit_sync_nonpositive_period_leaves_rotation_false() {
     let mut star = zams_1msun();
-    star.controls.rotation_flag = false;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
     system::tides::apply_initial_orbit_sync(&mut star, 0.0)
         .expect("zero period sync");
     assert!(!star.controls.rotation_flag);
@@ -1603,7 +1609,9 @@ fn tides_initial_orbit_sync_already_rotating_relaxes_omega() {
     let target_period = 10.0 * SECDAY;
     let expected = 2.0 * PI / target_period;
     apply_uniform_rotation(&mut star, expected);
-    star.controls.rotation_flag = true;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     system::tides::apply_initial_orbit_sync(&mut star, target_period)
         .expect("relax uniform omega");
     assert!((star.omega[0] - expected).abs() < 1.0e-8);
@@ -1612,7 +1620,9 @@ fn tides_initial_orbit_sync_already_rotating_relaxes_omega() {
 #[test]
 fn tides_initial_orbit_sync_unrotating_enables_rotation_flag() {
     let mut star = zams_1msun();
-    star.controls.rotation_flag = false;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
     system::tides::apply_initial_orbit_sync(&mut star, 5.0 * SECDAY)
         .expect("enable rotation");
     assert!(star.controls.rotation_flag);
@@ -2752,7 +2762,9 @@ fn rlof_star_skips_hard_limits_never_skip_overrides_hold() {
     let mut star = zams_1msun();
     star.model_number = 5;
     star.aux.step_hist.timestep_hold = 10;
-    star.controls.ts_stop.never_skip_hard_limits = true;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
     assert!(!system::rlof::star_skips_hard_limits(&star));
 }
 
@@ -2761,8 +2773,10 @@ fn rlof_star_skips_hard_limits_relax_after_retry_true() {
     let mut star = zams_1msun();
     star.model_number = 5;
     star.aux.step_hist.model_number_for_last_retry = 5;
-    star.controls.ts_stop.never_skip_hard_limits = false;
-    star.controls.ts_stop.relax_hard_limits_after_retry = true;
+    star.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.never_skip_hard_limits = false;
+        ctl_mut.ts_stop.relax_hard_limits_after_retry = true;
+    }).unwrap();
     assert!(system::rlof::star_skips_hard_limits(&star));
 }
 
@@ -3043,9 +3057,13 @@ fn history_writer_incremental_duplicate_model_skips_second_row() {
 #[test]
 fn history_logs_writer_append_to_star_history_writes_logs() {
     let mut sys = detached_two_star_sys(5.0, 0.0);
-    sys.donor.controls.output.log_directory = String::from("LOGS1");
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.log_directory = String::from("LOGS1");
+    }).unwrap();
     if let Some(s2) = sys.star_mut(2) {
-        s2.controls.output.log_directory = String::from("LOGS2");
+        s2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.output.log_directory = String::from("LOGS2");
+        }).unwrap();
     }
     sys.override_control("binary_job", "append_to_star_history", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.override_control("binary_job", "history_interval", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
@@ -3539,7 +3557,9 @@ impl step::extras::BinaryExtras for ScriptedDriverExtras {
 #[test]
 fn driver_invalid_retry_factor_returns_invalid_input() {
     let mut sys = isolated_rlof_pm_sys();
-    sys.donor.controls.ts_stop.timestep_factor_for_retries = 1.25;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.timestep_factor_for_retries = 1.25;
+    }).unwrap();
     let res = sys.try_step(1.0e3 * SECYER);
     assert!(matches!(res, Err(StarError::InvalidInput(_))));
 }
@@ -3582,7 +3602,9 @@ fn driver_explicit_check_model_error_returns_convergence_failure() {
 #[test]
 fn driver_explicit_check_model_redo_limit_exceeded_errors() {
     let mut sys = coarse_isolated_rlof_pm_sys();
-    sys.donor.controls.ts_stop.redo_limit = 1;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.redo_limit = 1;
+    }).unwrap();
     let mut extras = ScriptedDriverExtras {
         check_action: Some(step::extras::BinaryExtrasAction::Redo),
         ..ScriptedDriverExtras::default()
@@ -3595,8 +3617,10 @@ fn driver_explicit_check_model_redo_limit_exceeded_errors() {
 fn driver_explicit_rlo_mdot_failure_retries_until_limit() {
     let mut sys = coarse_isolated_rlof_pm_sys();
     sys.override_control("binary_controls", "use_other_rlo_mdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
-    sys.donor.controls.ts_stop.retry_limit = 1;
-    sys.donor.controls.max_number_retries = 5;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.retry_limit = 1;
+        ctl_mut.max_number_retries = 5;
+    }).unwrap();
     let mut extras = ScriptedDriverExtras {
         rlo_err: true,
         ..ScriptedDriverExtras::default()
@@ -3676,13 +3700,17 @@ fn driver_explicit_accretor_first_order_completes_step() {
     sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:cov3c", "test setup").unwrap();
     sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
     sys.override_control("binary_controls", "use_other_adjust_mdots", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
-    sys.donor.controls.ts_stop.retry_limit = 2;
-    sys.donor.controls.ts_stop.redo_limit = 2;
-    sys.donor.controls.max_number_retries = 2;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.retry_limit = 2;
+        ctl_mut.ts_stop.redo_limit = 2;
+        ctl_mut.max_number_retries = 2;
+    }).unwrap();
     if let Some(s2) = sys.star_mut(2) {
-        s2.controls.ts_stop.retry_limit = 2;
-        s2.controls.ts_stop.redo_limit = 2;
-        s2.controls.max_number_retries = 2;
+        s2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.retry_limit = 2;
+            ctl_mut.ts_stop.redo_limit = 2;
+            ctl_mut.max_number_retries = 2;
+        }).unwrap();
     }
     let mut extras = ScriptedDriverExtras {
         adjust_donor_mdot: Some(1.0e14),
@@ -3716,9 +3744,11 @@ fn driver_explicit_negative_j_orb_applies_j_dt_reduction() {
     let mut sys = coarse_isolated_rlof_pm_sys();
     sys.override_control("binary_controls", "use_other_extra_jdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
     sys.override_control("binary_controls", "dt_reduction_factor_for_j", None, &spyres_schema::provenance::ProvenanceValue::float(0.25), "test:cov3c", "test setup").unwrap();
-    sys.donor.controls.ts_stop.timestep_factor_for_retries = 0.5;
-    sys.donor.controls.ts_stop.retry_limit = 2;
-    sys.donor.controls.max_number_retries = 2;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.timestep_factor_for_retries = 0.5;
+        ctl_mut.ts_stop.retry_limit = 2;
+        ctl_mut.max_number_retries = 2;
+    }).unwrap();
     let mut extras = ReduceJExtras {
         seen_dts: Vec::new(),
     };
@@ -3815,9 +3845,13 @@ fn driver_implicit_redo_limit_exceeded_with_tidal_deformation_errors() {
     let mut sys = coarse_detached_two_star_sys(5.0, 0.0);
     sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
     sys.override_control("binary_controls", "use_tidal_deformation", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
-    sys.donor.controls.ts_stop.redo_limit = 1;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.redo_limit = 1;
+    }).unwrap();
     if let Some(s2) = sys.star_mut(2) {
-        s2.controls.ts_stop.redo_limit = 1;
+        s2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.redo_limit = 1;
+        }).unwrap();
     }
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
     let mut extras = ScriptedDriverExtras {
@@ -4092,8 +4126,10 @@ fn driver_child_trace_worker_env_emits_trace() {
     if std::env::var_os("SPYRES_COV3C_TRACE_CHILD").is_some() {
         let mut retry_sys = detached_pm_sys(5.0, 0.0, false);
         retry_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
-        retry_sys.donor.controls.ts_stop.retry_limit = 1;
-        retry_sys.donor.controls.max_number_retries = 1;
+        retry_sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.retry_limit = 1;
+            ctl_mut.max_number_retries = 1;
+        }).unwrap();
         let mut extras = ScriptedDriverExtras {
             check_action: Some(step::extras::BinaryExtrasAction::Retry),
             ..ScriptedDriverExtras::default()
@@ -4102,8 +4138,10 @@ fn driver_child_trace_worker_env_emits_trace() {
 
         let mut imp_sys = detached_pm_sys(0.3, 0.0, false);
         imp_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
-        imp_sys.donor.controls.ts_stop.retry_limit = 1;
-        imp_sys.donor.controls.max_number_retries = 1;
+        imp_sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.retry_limit = 1;
+            ctl_mut.max_number_retries = 1;
+        }).unwrap();
         let mut def_extras = step::extras::DefaultBinaryExtras;
         let _ = imp_sys.try_step_with_extras(SECYER, &mut def_extras);
 
@@ -4112,16 +4150,20 @@ fn driver_child_trace_worker_env_emits_trace() {
         hard_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
         hard_sys.override_control("binary_controls", "fj_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-12), "test:cov3c", "test setup").unwrap();
         hard_sys.override_control("binary_controls", "fj", None, &spyres_schema::provenance::ProvenanceValue::float(0.01), "test:cov3c", "test setup").unwrap();
-        hard_sys.donor.controls.ts_stop.retry_limit = 1;
-        hard_sys.donor.controls.max_number_retries = 1;
+        hard_sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.retry_limit = 1;
+            ctl_mut.max_number_retries = 1;
+        }).unwrap();
         let _ =
             hard_sys.try_step_with_extras(100.0 * SECYER, &mut def_extras);
 
         let mut err_sys = detached_pm_sys(5.0, 0.0, false);
         err_sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(1), "test:cov3c", "test setup").unwrap();
         err_sys.override_control("binary_controls", "use_other_rlo_mdot", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:cov3c", "test setup").unwrap();
-        err_sys.donor.controls.ts_stop.retry_limit = 1;
-        err_sys.donor.controls.max_number_retries = 1;
+        err_sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.retry_limit = 1;
+            ctl_mut.max_number_retries = 1;
+        }).unwrap();
         let mut err_extras = ScriptedDriverExtras {
             rlo_err: true,
             ..ScriptedDriverExtras::default()
@@ -4504,9 +4546,11 @@ fn history_query_values_for_get1_populated_when_traced() {
     let mut sys = detached_pm_sys(5.0, 0.0, false);
     sys.history_column_specs =
         Some(history::columns::default_binary_history_specs());
-    sys.donor.controls.output.num_trace_history_values = 1;
-    sys.donor.controls.output.trace_history_value_name =
-        vec![String::from("period_days")];
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.num_trace_history_values = 1;
+        ctl_mut.output.trace_history_value_name =
+            vec![String::from("period_days")];
+    }).unwrap();
     let vals = sys
         .binary_history_values_for_get1(1)
         .expect("get1 trace vals");
@@ -4631,13 +4675,17 @@ fn driver_explicit_restore_mesh_on_retry_two_stars_completes() {
     let mut sys = coarse_detached_two_star_sys(5.0, 0.0);
     sys.override_control("binary_controls", "mdot_scheme", None, &spyres_schema::provenance::ProvenanceValue::String(String::from("Ritter")), "test:cov3c", "test setup").unwrap();
     sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(0), "test:cov3c", "test setup").unwrap();
-    sys.donor.controls.mix_wind.restore_mesh_on_retry = true;
-    sys.donor.controls.ts_stop.retry_limit = 2;
-    sys.donor.controls.max_number_retries = 2;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.restore_mesh_on_retry = true;
+        ctl_mut.ts_stop.retry_limit = 2;
+        ctl_mut.max_number_retries = 2;
+    }).unwrap();
     if let Some(s2) = sys.star_mut(2) {
-        s2.controls.mix_wind.restore_mesh_on_retry = true;
-        s2.controls.ts_stop.retry_limit = 2;
-        s2.controls.max_number_retries = 2;
+        s2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.restore_mesh_on_retry = true;
+            ctl_mut.ts_stop.retry_limit = 2;
+            ctl_mut.max_number_retries = 2;
+        }).unwrap();
     }
     let mut extras = StatefulStepExtras {
         calls: 0,
@@ -4657,13 +4705,17 @@ fn driver_explicit_restore_mesh_on_retry_two_stars_completes() {
 fn driver_implicit_redo_wind_limit_two_stars_completes() {
     let mut sys = coarse_detached_two_star_sys(5.0, 0.0);
     sys.override_control("binary_controls", "max_tries_to_achieve", None, &spyres_schema::provenance::ProvenanceValue::Int(3), "test:cov3c", "test setup").unwrap();
-    sys.donor.controls.ts_stop.redo_limit = 2;
-    sys.donor.controls.ts_stop.retry_limit = 2;
-    sys.donor.controls.max_number_retries = 2;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.redo_limit = 2;
+        ctl_mut.ts_stop.retry_limit = 2;
+        ctl_mut.max_number_retries = 2;
+    }).unwrap();
     if let Some(s2) = sys.star_mut(2) {
-        s2.controls.ts_stop.redo_limit = 2;
-        s2.controls.ts_stop.retry_limit = 2;
-        s2.controls.max_number_retries = 2;
+        s2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.redo_limit = 2;
+            ctl_mut.ts_stop.retry_limit = 2;
+            ctl_mut.max_number_retries = 2;
+        }).unwrap();
     }
     let mut extras = StatefulStepExtras {
         calls: 0,

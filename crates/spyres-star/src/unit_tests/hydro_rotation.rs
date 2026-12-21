@@ -189,7 +189,9 @@ fn test_eval_fp_ft_and_am_sig_match_objdump_nan_operand_order() {
     m.rho = vec![1.0, 1.0];
     m.dm = vec![1.0, 1.0];
     m.dq = vec![0.5, 0.5];
-    m.controls.mix_wind.am_sig_term_limit = 1.0e20;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.am_sig_term_limit = 1.0e20;
+    }).unwrap();
 
     // `am_nu[k]` is `dst` at `0xb0d` (`max(0, NaN)` = 0), whereas `0.0` is `dst`
     // at `0xb11` (`max(0, am_nu(k+1))`), so `NaN` in `am_nu[1]` propagates!
@@ -216,7 +218,9 @@ fn test_eval_fp_ft_and_am_sig_match_objdump_nan_operand_order() {
     );
 
     // `dmbar`: `dq[k]` is `dst` (`0xc38: minsd (%rcx), %xmm0` with `src=dq[k+1]`).
-    m.controls.mix_wind.am_sig_term_limit = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.am_sig_term_limit = 1.0;
+    }).unwrap();
     m.dq = vec![f64::NAN, 0.5];
     let mut am_sig_clamp = vec![0.0; 2];
     get1_am_sig(&m, 0, 2, &[1.0e10, 1.0e10], &mut am_sig_clamp, 1.0);
@@ -229,7 +233,9 @@ fn test_eval_fp_ft_and_am_sig_match_objdump_nan_operand_order() {
 
     // `get_rotation_sigmas` (`0x3191: maxsd 0.0, am_sig-am_sig_j`) selects `0.0`.
     m.dq = vec![0.5, 0.5];
-    m.controls.mix_wind.am_sig_term_limit = 1.0e20;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.am_sig_term_limit = 1.0e20;
+    }).unwrap();
     m.aux.am_nu_j = vec![1.0, 1.0];
     m.aux.am_nu_omega = vec![1.0, f64::NAN];
     get_rotation_sigmas(&mut m, 0, 2, 1.0);

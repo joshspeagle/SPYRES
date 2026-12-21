@@ -43,21 +43,21 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "alpha_RTI_diffusion_factor",
         rust: "controls.alpha_rti_diffusion_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.alpha_rti_diffusion_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.alpha_rti_diffusion_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.alpha_rti_diffusion_factor) },
     },
     FieldMap {
         mesa: "alpha_RTI_src_max_q",
         rust: "controls.alpha_rti_src_max_q",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.alpha_rti_src_max_q, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.alpha_rti_src_max_q, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.alpha_rti_src_max_q) },
     },
     FieldMap {
         mesa: "alpha_RTI_src_min_q",
         rust: "controls.alpha_rti_src_min_q",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.alpha_rti_src_min_q, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.alpha_rti_src_min_q, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.alpha_rti_src_min_q) },
     },
     FieldMap {
@@ -71,14 +71,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "alpha_semiconvection",
         rust: "controls.alpha_semiconvection",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.alpha_semiconvection, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.alpha_semiconvection, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.alpha_semiconvection) },
     },
     FieldMap {
         mesa: "alt_scale_height_flag",
         rust: "controls.mix_wind.alt_scale_height_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.alt_scale_height_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.mix_wind.alt_scale_height_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.alt_scale_height_flag) },
     },
     FieldMap {
@@ -295,21 +295,21 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "dedt_eqn_r_scale",
         rust: "controls.dedt_eqn_r_scale",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dedt_eqn_r_scale, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.dedt_eqn_r_scale, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dedt_eqn_r_scale) },
     },
     FieldMap {
         mesa: "diffusion_use_caplan",
         rust: "controls.diffusion.diffusion_use_caplan",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.diffusion.diffusion_use_caplan, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.diffusion.diffusion_use_caplan, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.diffusion.diffusion_use_caplan) },
     },
     FieldMap {
         mesa: "diffusion_use_paquette",
         rust: "controls.diffusion.diffusion_use_paquette",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.diffusion.diffusion_use_paquette, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.diffusion.diffusion_use_paquette, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.diffusion.diffusion_use_paquette) },
     },
     FieldMap {
@@ -330,7 +330,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "dlnddt_RTI_diffusion_factor",
         rust: "controls.dlnddt_rti_diffusion_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dlnddt_rti_diffusion_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.dlnddt_rti_diffusion_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dlnddt_rti_diffusion_factor) },
     },
     FieldMap {
@@ -365,70 +365,70 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "do_burn",
         rust: "controls.do_burn",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_burn, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_burn, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_burn) },
     },
     FieldMap {
         mesa: "do_conv_premix",
         rust: "controls.do_conv_premix",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_conv_premix, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_conv_premix, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_conv_premix) },
     },
     FieldMap {
         mesa: "do_diffusion_heating",
         rust: "controls.diffusion.do_diffusion_heating",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.diffusion.do_diffusion_heating, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.diffusion.do_diffusion_heating, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.diffusion.do_diffusion_heating) },
     },
     FieldMap {
         mesa: "do_element_diffusion",
         rust: "controls.do_element_diffusion",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_element_diffusion, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_element_diffusion, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_element_diffusion) },
     },
     FieldMap {
         mesa: "do_mix",
         rust: "controls.do_mix",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_mix, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_mix, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_mix) },
     },
     FieldMap {
         mesa: "do_phase_separation",
         rust: "controls.do_phase_separation",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_phase_separation, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_phase_separation, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_phase_separation) },
     },
     FieldMap {
         mesa: "do_phase_separation_heating",
         rust: "controls.do_phase_separation_heating",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_phase_separation_heating, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_phase_separation_heating, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_phase_separation_heating) },
     },
     FieldMap {
         mesa: "do_premix_heating",
         rust: "controls.do_premix_heating",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_premix_heating, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_premix_heating, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_premix_heating) },
     },
     FieldMap {
         mesa: "do_starspots",
         rust: "controls.do_starspots",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_starspots, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.do_starspots, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_starspots) },
     },
     FieldMap {
         mesa: "do_WD_sedimentation_heating",
         rust: "controls.diffusion.do_wd_sedimentation_heating",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.diffusion.do_wd_sedimentation_heating, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.diffusion.do_wd_sedimentation_heating, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.diffusion.do_wd_sedimentation_heating) },
     },
     FieldMap {
@@ -470,7 +470,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "drag_coefficient",
         rust: "controls.drag_coefficient",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.drag_coefficient, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.drag_coefficient, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.drag_coefficient) },
     },
     FieldMap {
@@ -505,7 +505,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "dudt_RTI_diffusion_factor",
         rust: "controls.dudt_rti_diffusion_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dudt_rti_diffusion_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.dudt_rti_diffusion_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dudt_rti_diffusion_factor) },
     },
     FieldMap {
@@ -540,7 +540,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "dxdt_nuc_factor",
         rust: "controls.dxdt_nuc_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dxdt_nuc_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.dxdt_nuc_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dxdt_nuc_factor) },
     },
     FieldMap {
@@ -694,7 +694,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "eps_grav_factor",
         rust: "controls.eps_grav_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.eps_grav_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.eps_grav_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.eps_grav_factor) },
     },
     FieldMap {
@@ -715,7 +715,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "eps_nuc_factor",
         rust: "controls.eps_nuc_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.eps_nuc_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.eps_nuc_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.eps_nuc_factor) },
     },
     FieldMap {
@@ -841,7 +841,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "fspot",
         rust: "controls.fspot",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.fspot, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.fspot, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.fspot) },
     },
     FieldMap {
@@ -883,14 +883,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "Gamma_lnS_eps_grav_full_off",
         rust: "controls.gamma_ln_s_eps_grav_full_off",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_off, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.gamma_ln_s_eps_grav_full_off, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.gamma_ln_s_eps_grav_full_off) },
     },
     FieldMap {
         mesa: "Gamma_lnS_eps_grav_full_on",
         rust: "controls.gamma_ln_s_eps_grav_full_on",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_on, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.gamma_ln_s_eps_grav_full_on, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.gamma_ln_s_eps_grav_full_on) },
     },
     FieldMap {
@@ -995,35 +995,35 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "gradT_excess_f1",
         rust: "controls.mix_wind.gradt_excess_f1",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_f1, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.gradt_excess_f1, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_f1) },
     },
     FieldMap {
         mesa: "gradT_excess_f2",
         rust: "controls.mix_wind.gradt_excess_f2",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_f2, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.gradt_excess_f2, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_f2) },
     },
     FieldMap {
         mesa: "gradT_excess_max_log_tau_full_off",
         rust: "controls.mix_wind.gradt_excess_max_log_tau_full_off",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_max_log_tau_full_off, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.gradt_excess_max_log_tau_full_off, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_max_log_tau_full_off) },
     },
     FieldMap {
         mesa: "gradT_excess_max_logT",
         rust: "controls.mix_wind.gradt_excess_max_logt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_max_logt, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.gradt_excess_max_logt, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_max_logt) },
     },
     FieldMap {
         mesa: "gradT_excess_min_log_tau_full_on",
         rust: "controls.mix_wind.gradt_excess_min_log_tau_full_on",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_min_log_tau_full_on, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.gradt_excess_min_log_tau_full_on, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_min_log_tau_full_on) },
     },
     FieldMap {
@@ -1051,14 +1051,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "Henyey_MLT_nu_param",
         rust: "controls.henyey_mlt_nu_param",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.henyey_mlt_nu_param, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.henyey_mlt_nu_param, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.henyey_mlt_nu_param) },
     },
     FieldMap {
         mesa: "Henyey_MLT_y_param",
         rust: "controls.henyey_mlt_y_param",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.henyey_mlt_y_param, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.henyey_mlt_y_param, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.henyey_mlt_y_param) },
     },
     FieldMap {
@@ -1135,42 +1135,42 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "include_composition_in_eps_grav",
         rust: "controls.include_composition_in_eps_grav",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_composition_in_eps_grav, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.include_composition_in_eps_grav, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_composition_in_eps_grav) },
     },
     FieldMap {
         mesa: "include_L_in_velocity_time_centering",
         rust: "controls.include_l_in_velocity_time_centering",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_l_in_velocity_time_centering, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.include_l_in_velocity_time_centering, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_l_in_velocity_time_centering) },
     },
     FieldMap {
         mesa: "include_mlt_corr_to_TDC",
         rust: "controls.include_mlt_corr_to_tdc",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_mlt_corr_to_tdc, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.include_mlt_corr_to_tdc, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_mlt_corr_to_tdc) },
     },
     FieldMap {
         mesa: "include_mlt_in_velocity_time_centering",
         rust: "controls.include_mlt_in_velocity_time_centering",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_mlt_in_velocity_time_centering, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.include_mlt_in_velocity_time_centering, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_mlt_in_velocity_time_centering) },
     },
     FieldMap {
         mesa: "include_mlt_Pturb_in_thermodynamic_gradients",
         rust: "controls.include_mlt_pturb_in_thermodynamic_gradients",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_mlt_pturb_in_thermodynamic_gradients, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.include_mlt_pturb_in_thermodynamic_gradients, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_mlt_pturb_in_thermodynamic_gradients) },
     },
     FieldMap {
         mesa: "include_P_in_velocity_time_centering",
         rust: "controls.include_p_in_velocity_time_centering",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_p_in_velocity_time_centering, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.include_p_in_velocity_time_centering, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_p_in_velocity_time_centering) },
     },
     FieldMap {
@@ -1184,7 +1184,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "j_rot_flag",
         rust: "controls.j_rot_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.j_rot_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.j_rot_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.j_rot_flag) },
     },
     FieldMap {
@@ -1233,7 +1233,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "L_theta_for_velocity_time_centering",
         rust: "controls.l_theta_for_velocity_time_centering",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.l_theta_for_velocity_time_centering, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.l_theta_for_velocity_time_centering, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.l_theta_for_velocity_time_centering) },
     },
     FieldMap {
@@ -1394,7 +1394,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "make_gradr_sticky_in_solver_iters",
         rust: "controls.mix_wind.make_gradr_sticky_in_solver_iters",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.make_gradr_sticky_in_solver_iters, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.mix_wind.make_gradr_sticky_in_solver_iters, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.make_gradr_sticky_in_solver_iters) },
     },
     FieldMap {
@@ -1408,140 +1408,140 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "max_abs_du_div_cs_for_convection",
         rust: "controls.mix_wind.max_abs_du_div_cs_for_convection",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_abs_du_div_cs_for_convection, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.max_abs_du_div_cs_for_convection, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_abs_du_div_cs_for_convection) },
     },
     FieldMap {
         mesa: "max_conv_vel_div_csound",
         rust: "controls.max_conv_vel_div_csound",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.max_conv_vel_div_csound, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.max_conv_vel_div_csound, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.max_conv_vel_div_csound) },
     },
     FieldMap {
         mesa: "max_conv_vel_div_csound_maxq",
         rust: "controls.output.max_conv_vel_div_csound_maxq",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.output.max_conv_vel_div_csound_maxq, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.output.max_conv_vel_div_csound_maxq, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.output.max_conv_vel_div_csound_maxq) },
     },
     FieldMap {
         mesa: "max_dt_yrs_for_velocity_logT_lower_bound",
         rust: "controls.max_dt_yrs_for_velocity_logt_lower_bound",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.max_dt_yrs_for_velocity_logt_lower_bound, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.max_dt_yrs_for_velocity_logt_lower_bound, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.max_dt_yrs_for_velocity_logt_lower_bound) },
     },
     FieldMap {
         mesa: "max_logT_for_include_P_and_L_in_velocity_time_centering",
         rust: "controls.max_logt_for_include_p_and_l_in_velocity_time_centering",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.max_logt_for_include_p_and_l_in_velocity_time_centering, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.max_logt_for_include_p_and_l_in_velocity_time_centering, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.max_logt_for_include_p_and_l_in_velocity_time_centering) },
     },
     FieldMap {
         mesa: "max_logT_for_mlt",
         rust: "controls.mix_wind.max_logt_for_mlt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_logt_for_mlt, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.max_logt_for_mlt, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_logt_for_mlt) },
     },
     FieldMap {
         mesa: "max_logT_for_opacity_factor_off",
         rust: "controls.rsp.max_logt_for_opacity_factor_off",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rsp.max_logt_for_opacity_factor_off, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rsp.max_logt_for_opacity_factor_off, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rsp.max_logt_for_opacity_factor_off) },
     },
     FieldMap {
         mesa: "max_logT_for_opacity_factor_on",
         rust: "controls.rsp.max_logt_for_opacity_factor_on",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rsp.max_logt_for_opacity_factor_on, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rsp.max_logt_for_opacity_factor_on, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rsp.max_logt_for_opacity_factor_on) },
     },
     FieldMap {
         mesa: "max_q_for_convection_with_hydro_on",
         rust: "controls.mix_wind.max_q_for_convection_with_hydro_on",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_q_for_convection_with_hydro_on, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.max_q_for_convection_with_hydro_on, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_q_for_convection_with_hydro_on) },
     },
     FieldMap {
         mesa: "max_v_div_cs_for_convection",
         rust: "controls.mix_wind.max_v_div_cs_for_convection",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_v_div_cs_for_convection, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.max_v_div_cs_for_convection, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_v_div_cs_for_convection) },
     },
     FieldMap {
         mesa: "max_v_for_convection",
         rust: "controls.mix_wind.max_v_for_convection",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_v_for_convection, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.max_v_for_convection, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_v_for_convection) },
     },
     FieldMap {
         mesa: "min_chem_eqn_scale",
         rust: "controls.min_chem_eqn_scale",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.min_chem_eqn_scale, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.min_chem_eqn_scale, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.min_chem_eqn_scale) },
     },
     FieldMap {
         mesa: "min_dq",
         rust: "controls.mix_wind.min_dq",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.min_dq, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.min_dq, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.min_dq) },
     },
     FieldMap {
         mesa: "min_kap_for_dPrad_dm_eqn",
         rust: "controls.min_kap_for_dprad_dm_eqn",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.min_kap_for_dprad_dm_eqn, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.min_kap_for_dprad_dm_eqn, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.min_kap_for_dprad_dm_eqn) },
     },
     FieldMap {
         mesa: "min_logT_for_make_gradr_sticky_in_solver_iters",
         rust: "controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters) },
     },
     FieldMap {
         mesa: "min_logT_for_opacity_factor_off",
         rust: "controls.rsp.min_logt_for_opacity_factor_off",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rsp.min_logt_for_opacity_factor_off, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rsp.min_logt_for_opacity_factor_off, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rsp.min_logt_for_opacity_factor_off) },
     },
     FieldMap {
         mesa: "min_logT_for_opacity_factor_on",
         rust: "controls.rsp.min_logt_for_opacity_factor_on",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rsp.min_logt_for_opacity_factor_on, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rsp.min_logt_for_opacity_factor_on, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rsp.min_logt_for_opacity_factor_on) },
     },
     FieldMap {
         mesa: "min_q_for_drag",
         rust: "controls.min_q_for_drag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.min_q_for_drag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.min_q_for_drag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.min_q_for_drag) },
     },
     FieldMap {
         mesa: "mix_factor",
         rust: "controls.mix_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_factor) },
     },
     FieldMap {
         mesa: "mixing_length_alpha",
         rust: "controls.mixing_length_alpha",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mixing_length_alpha, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mixing_length_alpha, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mixing_length_alpha) },
     },
     FieldMap {
@@ -1590,14 +1590,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "mlt_gradT_fraction",
         rust: "controls.mix_wind.mlt_gradt_fraction",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.mlt_gradt_fraction, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.mlt_gradt_fraction, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.mlt_gradt_fraction) },
     },
     FieldMap {
         mesa: "mlt_make_surface_no_mixing",
         rust: "controls.mix_wind.mlt_make_surface_no_mixing",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.mlt_make_surface_no_mixing, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.mix_wind.mlt_make_surface_no_mixing, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.mlt_make_surface_no_mixing) },
     },
     FieldMap {
@@ -1618,14 +1618,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "mlt_Pturb_factor",
         rust: "controls.mlt_pturb_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mlt_pturb_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mlt_pturb_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mlt_pturb_factor) },
     },
     FieldMap {
         mesa: "mlt_use_rotation_correction",
         rust: "controls.mix_wind.mlt_use_rotation_correction",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.mlt_use_rotation_correction, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.mix_wind.mlt_use_rotation_correction, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.mlt_use_rotation_correction) },
     },
     FieldMap {
@@ -1674,14 +1674,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "no_dedt_form_during_relax",
         rust: "controls.no_dedt_form_during_relax",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.no_dedt_form_during_relax, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.no_dedt_form_during_relax, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.no_dedt_form_during_relax) },
     },
     FieldMap {
         mesa: "no_MLT_below_shock",
         rust: "controls.mix_wind.no_mlt_below_shock",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.no_mlt_below_shock, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.mix_wind.no_mlt_below_shock, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.no_mlt_below_shock) },
     },
     FieldMap {
@@ -1695,7 +1695,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "non_nuc_neu_factor",
         rust: "controls.non_nuc_neu_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.non_nuc_neu_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.non_nuc_neu_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.non_nuc_neu_factor) },
     },
     FieldMap {
@@ -1709,7 +1709,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "nonlocal_NiCo_decay_heat",
         rust: "controls.nonlocal_nico_decay_heat",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.nonlocal_nico_decay_heat, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.nonlocal_nico_decay_heat, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.nonlocal_nico_decay_heat) },
     },
     FieldMap {
@@ -1779,14 +1779,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "op_split_burn",
         rust: "controls.op_split_burn",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.op_split_burn, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.op_split_burn, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.op_split_burn) },
     },
     FieldMap {
         mesa: "op_split_burn_min_T",
         rust: "controls.op_split_burn_min_t",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.op_split_burn_min_t, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.op_split_burn_min_t, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.op_split_burn_min_t) },
     },
     FieldMap {
@@ -1800,7 +1800,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "opacity_factor",
         rust: "controls.opacity_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.opacity_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.opacity_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.opacity_factor) },
     },
     FieldMap {
@@ -1821,7 +1821,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "P_theta_for_velocity_time_centering",
         rust: "controls.p_theta_for_velocity_time_centering",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.p_theta_for_velocity_time_centering, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.p_theta_for_velocity_time_centering, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.p_theta_for_velocity_time_centering) },
     },
     FieldMap {
@@ -1870,7 +1870,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "Pvsc_cq",
         rust: "controls.pvsc_cq",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.pvsc_cq, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.pvsc_cq, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.pvsc_cq) },
     },
     FieldMap {
@@ -1919,21 +1919,21 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "remove_small_D_limit",
         rust: "controls.mix_wind.remove_small_d_limit",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.remove_small_d_limit, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.remove_small_d_limit, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.remove_small_d_limit) },
     },
     FieldMap {
         mesa: "report_ierr",
         rust: "controls.output.report_ierr",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.output.report_ierr, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.output.report_ierr, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.output.report_ierr) },
     },
     FieldMap {
         mesa: "report_min_rcond_from_DGESXV",
         rust: "controls.report_min_rcond_from_dgesxv",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.report_min_rcond_from_dgesxv, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.report_min_rcond_from_dgesxv, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.report_min_rcond_from_dgesxv) },
     },
     FieldMap {
@@ -1961,35 +1961,35 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "rotation_flag",
         rust: "controls.rotation_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rotation_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.rotation_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rotation_flag) },
     },
     FieldMap {
         mesa: "RSP2_flag",
         rust: "controls.rsp2_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rsp2_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.rsp2_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rsp2_flag) },
     },
     FieldMap {
         mesa: "RTI_A",
         rust: "controls.rti_a",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rti_a, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rti_a, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rti_a) },
     },
     FieldMap {
         mesa: "RTI_B",
         rust: "controls.rti_b",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rti_b, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rti_b, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rti_b) },
     },
     FieldMap {
         mesa: "RTI_D",
         rust: "controls.rti_d",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rti_d, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rti_d, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rti_d) },
     },
     FieldMap {
@@ -2003,14 +2003,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "RTI_flag",
         rust: "controls.rti_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rti_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.rti_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rti_flag) },
     },
     FieldMap {
         mesa: "RTI_max_alpha",
         rust: "controls.rti_max_alpha",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.rti_max_alpha, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.rti_max_alpha, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.rti_max_alpha) },
     },
     FieldMap {
@@ -2066,21 +2066,21 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "solver_test_partials_call_number",
         rust: "controls.solver_test_partials_call_number",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.controls.solver_test_partials_call_number, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_int(&mut frozen_cfg.solver_test_partials_call_number, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.controls.solver_test_partials_call_number)) },
     },
     FieldMap {
         mesa: "solver_test_partials_iter_number",
         rust: "controls.solver_test_partials_iter_number",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.controls.solver_test_partials_iter_number, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_int(&mut frozen_cfg.solver_test_partials_iter_number, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.controls.solver_test_partials_iter_number)) },
     },
     FieldMap {
         mesa: "solver_test_partials_k",
         rust: "controls.solver_test_partials_k",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.controls.solver_test_partials_k, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_int(&mut frozen_cfg.solver_test_partials_k, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.controls.solver_test_partials_k)) },
     },
     FieldMap {
@@ -2108,14 +2108,14 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "stop_for_bad_nums",
         rust: "controls.stop_for_bad_nums",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.stop_for_bad_nums, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.stop_for_bad_nums, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.stop_for_bad_nums) },
     },
     FieldMap {
         mesa: "superad_reduction_diff_grads_limit",
         rust: "controls.mix_wind.superad_reduction_diff_grads_limit",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_diff_grads_limit, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.superad_reduction_diff_grads_limit, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_diff_grads_limit) },
     },
     FieldMap {
@@ -2129,28 +2129,28 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "superad_reduction_Gamma_inv_scale",
         rust: "controls.mix_wind.superad_reduction_gamma_inv_scale",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_inv_scale, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.superad_reduction_gamma_inv_scale, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_gamma_inv_scale) },
     },
     FieldMap {
         mesa: "superad_reduction_Gamma_limit",
         rust: "controls.mix_wind.superad_reduction_gamma_limit",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_limit, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.superad_reduction_gamma_limit, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit) },
     },
     FieldMap {
         mesa: "superad_reduction_Gamma_limit_scale",
         rust: "controls.mix_wind.superad_reduction_gamma_limit_scale",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_limit_scale, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.superad_reduction_gamma_limit_scale, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit_scale) },
     },
     FieldMap {
         mesa: "superad_reduction_limit",
         rust: "controls.mix_wind.superad_reduction_limit",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_limit, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.superad_reduction_limit, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_limit) },
     },
     FieldMap {
@@ -2171,49 +2171,49 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "TDC_alpha_C",
         rust: "controls.tdc_alpha_c",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_c, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.tdc_alpha_c, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_c) },
     },
     FieldMap {
         mesa: "TDC_alpha_D",
         rust: "controls.tdc_alpha_d",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_d, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.tdc_alpha_d, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_d) },
     },
     FieldMap {
         mesa: "TDC_alpha_M",
         rust: "controls.tdc_alpha_m",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_m, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.tdc_alpha_m, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_m) },
     },
     FieldMap {
         mesa: "TDC_alpha_Pt",
         rust: "controls.tdc_alpha_pt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_pt, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.tdc_alpha_pt, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_pt) },
     },
     FieldMap {
         mesa: "TDC_alpha_R",
         rust: "controls.tdc_alpha_r",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_r, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.tdc_alpha_r, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_r) },
     },
     FieldMap {
         mesa: "TDC_alpha_S",
         rust: "controls.tdc_alpha_s",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_s, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.tdc_alpha_s, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_s) },
     },
     FieldMap {
         mesa: "TDC_include_eturb_in_energy_equation",
         rust: "controls.tdc_include_eturb_in_energy_equation",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.tdc_include_eturb_in_energy_equation, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.tdc_include_eturb_in_energy_equation, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.tdc_include_eturb_in_energy_equation) },
     },
     FieldMap {
@@ -2227,7 +2227,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "thermohaline_coeff",
         rust: "controls.thermohaline_coeff",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.thermohaline_coeff, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.thermohaline_coeff, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.thermohaline_coeff) },
     },
     FieldMap {
@@ -2269,7 +2269,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "u_flag",
         rust: "controls.u_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.u_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.u_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.u_flag) },
     },
     FieldMap {
@@ -2283,182 +2283,182 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "use_DGESVX_in_bcyclic",
         rust: "controls.use_dgesvx_in_bcyclic",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_dgesvx_in_bcyclic, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_dgesvx_in_bcyclic, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_dgesvx_in_bcyclic) },
     },
     FieldMap {
         mesa: "use_dPrad_dm_form_of_T_gradient_eqn",
         rust: "controls.use_dprad_dm_form_of_t_gradient_eqn",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_dprad_dm_form_of_t_gradient_eqn, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_dprad_dm_form_of_t_gradient_eqn, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_dprad_dm_form_of_t_gradient_eqn) },
     },
     FieldMap {
         mesa: "use_drag_energy",
         rust: "controls.use_drag_energy",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_drag_energy, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_drag_energy, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_drag_energy) },
     },
     FieldMap {
         mesa: "use_equilibration_in_DGESVX",
         rust: "controls.use_equilibration_in_dgesvx",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_equilibration_in_dgesvx, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_equilibration_in_dgesvx, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_equilibration_in_dgesvx) },
     },
     FieldMap {
         mesa: "use_flux_limiting_with_dPrad_dm_form",
         rust: "controls.use_flux_limiting_with_dprad_dm_form",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_flux_limiting_with_dprad_dm_form, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_flux_limiting_with_dprad_dm_form, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_flux_limiting_with_dprad_dm_form) },
     },
     FieldMap {
         mesa: "use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn",
         rust: "controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn) },
     },
     FieldMap {
         mesa: "use_gravity_rotation_correction",
         rust: "controls.use_gravity_rotation_correction",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_gravity_rotation_correction, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_gravity_rotation_correction, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_gravity_rotation_correction) },
     },
     FieldMap {
         mesa: "use_Ledoux_criterion",
         rust: "controls.use_ledoux_criterion",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_ledoux_criterion, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_ledoux_criterion, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_ledoux_criterion) },
     },
     FieldMap {
         mesa: "use_mass_corrections",
         rust: "controls.use_mass_corrections",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_mass_corrections, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_mass_corrections, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_mass_corrections) },
     },
     FieldMap {
         mesa: "use_other_diffusion_coefficients",
         rust: "controls.diffusion.use_other_diffusion_coefficients",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.diffusion.use_other_diffusion_coefficients, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.diffusion.use_other_diffusion_coefficients, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.diffusion.use_other_diffusion_coefficients) },
     },
     FieldMap {
         mesa: "use_other_eps_grav",
         rust: "controls.use_other_eps_grav",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_eps_grav, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_eps_grav, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_eps_grav) },
     },
     FieldMap {
         mesa: "use_other_eval_i_rot",
         rust: "controls.use_other_eval_i_rot",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_eval_i_rot, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_eval_i_rot, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_eval_i_rot) },
     },
     FieldMap {
         mesa: "use_other_kap",
         rust: "controls.use_other_kap",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_kap, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_kap, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_kap) },
     },
     FieldMap {
         mesa: "use_other_momentum",
         rust: "controls.use_other_momentum",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_momentum, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_momentum, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_momentum) },
     },
     FieldMap {
         mesa: "use_other_momentum_implicit",
         rust: "controls.use_other_momentum_implicit",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_momentum_implicit, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_momentum_implicit, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_momentum_implicit) },
     },
     FieldMap {
         mesa: "use_other_neu",
         rust: "controls.use_other_neu",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_neu, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_neu, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_neu) },
     },
     FieldMap {
         mesa: "use_other_opacity_factor",
         rust: "controls.use_other_opacity_factor",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_opacity_factor, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_opacity_factor, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_opacity_factor) },
     },
     FieldMap {
         mesa: "use_other_pressure",
         rust: "controls.use_other_pressure",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_pressure, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_other_pressure, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_pressure) },
     },
     FieldMap {
         mesa: "use_P_d_1_div_rho_form_of_work_when_time_centering_velocity",
         rust: "controls.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity) },
     },
     FieldMap {
         mesa: "use_Pvsc_art_visc",
         rust: "controls.use_pvsc_art_visc",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_pvsc_art_visc, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_pvsc_art_visc, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_pvsc_art_visc) },
     },
     FieldMap {
         mesa: "use_rsp_form_of_scale_height",
         rust: "controls.use_rsp_form_of_scale_height",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_rsp_form_of_scale_height, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_rsp_form_of_scale_height, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_rsp_form_of_scale_height) },
     },
     FieldMap {
         mesa: "use_RSP_L_eqn_outer_BC",
         rust: "controls.use_rsp_l_eqn_outer_bc",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_rsp_l_eqn_outer_bc, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_rsp_l_eqn_outer_bc, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_rsp_l_eqn_outer_bc) },
     },
     FieldMap {
         mesa: "use_superad_reduction",
         rust: "controls.mix_wind.use_superad_reduction",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.use_superad_reduction, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.mix_wind.use_superad_reduction, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.use_superad_reduction) },
     },
     FieldMap {
         mesa: "use_TDC_enthalpy_flux_limiter",
         rust: "controls.rsp2.use_tdc_enthalpy_flux_limiter",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rsp2.use_tdc_enthalpy_flux_limiter, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.rsp2.use_tdc_enthalpy_flux_limiter, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rsp2.use_tdc_enthalpy_flux_limiter) },
     },
     FieldMap {
         mesa: "use_time_centered_eps_grav",
         rust: "controls.use_time_centered_eps_grav",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_time_centered_eps_grav, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.use_time_centered_eps_grav, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_time_centered_eps_grav) },
     },
     FieldMap {
         mesa: "using_velocity_time_centering",
         rust: "controls.using_velocity_time_centering",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.using_velocity_time_centering, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.using_velocity_time_centering, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.using_velocity_time_centering) },
     },
     FieldMap {
@@ -2479,7 +2479,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "v_flag",
         rust: "controls.v_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.v_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.v_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.v_flag) },
     },
     FieldMap {
@@ -2500,42 +2500,42 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "velocity_logT_lower_bound",
         rust: "controls.velocity_logt_lower_bound",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.velocity_logt_lower_bound, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.velocity_logt_lower_bound, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.velocity_logt_lower_bound) },
     },
     FieldMap {
         mesa: "velocity_q_upper_bound",
         rust: "controls.velocity_q_upper_bound",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.velocity_q_upper_bound, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.velocity_q_upper_bound, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.velocity_q_upper_bound) },
     },
     FieldMap {
         mesa: "velocity_tau_lower_bound",
         rust: "controls.velocity_tau_lower_bound",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.velocity_tau_lower_bound, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.velocity_tau_lower_bound, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.velocity_tau_lower_bound) },
     },
     FieldMap {
         mesa: "w_div_wc_flag",
         rust: "controls.w_div_wc_flag",
         how: "name",
-        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.w_div_wc_flag, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_bool(&mut frozen_cfg.w_div_wc_flag, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.w_div_wc_flag) },
     },
     FieldMap {
         mesa: "w_div_wcrit_max",
         rust: "controls.mix_wind.w_div_wcrit_max",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.w_div_wcrit_max, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.w_div_wcrit_max, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.w_div_wcrit_max) },
     },
     FieldMap {
         mesa: "w_div_wcrit_max2",
         rust: "controls.mix_wind.w_div_wcrit_max2",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.w_div_wcrit_max2, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.w_div_wcrit_max2, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.w_div_wcrit_max2) },
     },
     FieldMap {
@@ -2570,7 +2570,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "xa_clip_limit",
         rust: "controls.xa_clip_limit",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.xa_clip_limit, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.xa_clip_limit, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.xa_clip_limit) },
     },
     FieldMap {
@@ -2605,7 +2605,7 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "xspot",
         rust: "controls.xspot",
         how: "name",
-        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.xspot, v) },
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.xspot, v); if res.is_ok() { m.replace_controls_pre_freeze(frozen_cfg); } res },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.xspot) },
     },
     FieldMap {
@@ -3158,899 +3158,6 @@ pub fn poison_all(m: &mut StarModel) {
     m.cgrav.fill(POISON);
     m.chi_rho.fill(POISON);
     m.chi_t.fill(POISON);
-    m.controls.accretion_h1 = POISON;
-    m.controls.accretion_he4 = POISON;
-    m.controls.accretion_species_xa.fill(POISON);
-    m.controls.alpha_rti_diffusion_factor = POISON;
-    m.controls.alpha_rti_src_max_q = POISON;
-    m.controls.alpha_rti_src_min_q = POISON;
-    m.controls.alpha_rti_src_min_v_div_cs = POISON;
-    m.controls.alpha_semiconvection = POISON;
-    m.controls.atm_irradiated_errtol = POISON;
-    m.controls.atm_irradiated_kap_v = POISON;
-    m.controls.atm_irradiated_kap_v_div_kap_th = POISON;
-    m.controls.atm_irradiated_p_surf = POISON;
-    m.controls.atm_irradiated_t_eq = POISON;
-    m.controls.atm_t_tau_errtol = POISON;
-    m.controls.blocker_scaling_factor = POISON;
-    m.controls.colors.distance = POISON;
-    m.controls.colors.z_over_x_ref = POISON;
-    m.controls.column_depth_for_irradiation = POISON;
-    m.controls.composition_rti_diffusion_factor = POISON;
-    m.controls.conv_core_gap_dq_limit = POISON;
-    m.controls.cool_wind_full_on_t = POISON;
-    m.controls.corr_coeff_limit = POISON;
-    m.controls.corr_norm_jump_limit = POISON;
-    m.controls.corr_param_factor = POISON;
-    m.controls.correction_xa_limit = POISON;
-    m.controls.dedt_eqn_r_scale = POISON;
-    m.controls.dedt_rti_diffusion_factor = POISON;
-    m.controls.diffusion.cgs_thermal_diffusion_eta_full_off = POISON;
-    m.controls.diffusion.cgs_thermal_diffusion_eta_full_on = POISON;
-    m.controls.diffusion.d_mix_ignore_diffusion = POISON;
-    m.controls.diffusion.diffusion_ad_boost_factor = POISON;
-    m.controls.diffusion.diffusion_ad_dm_full_off = POISON;
-    m.controls.diffusion.diffusion_ad_dm_full_on = POISON;
-    m.controls.diffusion.diffusion_atol_for_isolve = POISON;
-    m.controls.diffusion.diffusion_class_a_max.fill(POISON);
-    m.controls.diffusion.diffusion_class_factor.fill(POISON);
-    m.controls
-        .diffusion
-        .diffusion_class_typical_charge
-        .fill(POISON);
-    m.controls.diffusion.diffusion_dt_div_timescale = POISON;
-    m.controls.diffusion.diffusion_dt_limit = POISON;
-    m.controls.diffusion.diffusion_gamma_full_off = POISON;
-    m.controls.diffusion.diffusion_gamma_full_on = POISON;
-    m.controls.diffusion.diffusion_gt_factor = POISON;
-    m.controls.diffusion.diffusion_max_t_for_radaccel = POISON;
-    m.controls.diffusion.diffusion_min_dq_at_surface = POISON;
-    m.controls.diffusion.diffusion_min_dq_ratio_at_surface = POISON;
-    m.controls.diffusion.diffusion_min_t_at_surface = POISON;
-    m.controls.diffusion.diffusion_min_t_for_radaccel = POISON;
-    m.controls.diffusion.diffusion_min_x_hard_limit = POISON;
-    m.controls.diffusion.diffusion_rtol_for_isolve = POISON;
-    m.controls.diffusion.diffusion_sig_factor = POISON;
-    m.controls.diffusion.diffusion_t_full_off = POISON;
-    m.controls.diffusion.diffusion_t_full_on = POISON;
-    m.controls.diffusion.diffusion_tol_correction_max = POISON;
-    m.controls.diffusion.diffusion_tol_correction_norm = POISON;
-    m.controls.diffusion.diffusion_upwind_abs_v_limit = POISON;
-    m.controls.diffusion.diffusion_v_max = POISON;
-    m.controls.diffusion.diffusion_vlimit = POISON;
-    m.controls.diffusion.diffusion_vlimit_dm_full_off = POISON;
-    m.controls.diffusion.diffusion_vlimit_dm_full_on = POISON;
-    m.controls.diffusion.diffusion_x_total_atol = POISON;
-    m.controls.diffusion.diffusion_x_total_rtol = POISON;
-    m.controls.diffusion.min_xa_for_wd_sedimentation_heating = POISON;
-    m.controls.dlnddt_rti_diffusion_factor = POISON;
-    m.controls.drag_coefficient = POISON;
-    m.controls.dudt_rti_diffusion_factor = POISON;
-    m.controls.dutch_scaling_factor = POISON;
-    m.controls.dxdt_nuc_factor = POISON;
-    m.controls.envelope_mass_limit = POISON;
-    m.controls.eps_grav_factor = POISON;
-    m.controls.eps_nuc_factor = POISON;
-    m.controls.fe56ec_fake_factor = POISON;
-    m.controls.fe_core_infall_limit = POISON;
-    m.controls.fgong_zero_a_inside_r = POISON;
-    m.controls.fixed_psurf = POISON;
-    m.controls.fixed_vsurf = POISON;
-    m.controls.fspot = POISON;
-    m.controls.gamma_ln_s_eps_grav_full_off = POISON;
-    m.controls.gamma_ln_s_eps_grav_full_on = POISON;
-    m.controls.gold2_tol_max_residual1 = POISON;
-    m.controls.gold2_tol_max_residual2 = POISON;
-    m.controls.gold2_tol_max_residual3 = POISON;
-    m.controls.gold2_tol_residual_norm1 = POISON;
-    m.controls.gold2_tol_residual_norm2 = POISON;
-    m.controls.gold2_tol_residual_norm3 = POISON;
-    m.controls.gold_tol_max_residual1 = POISON;
-    m.controls.gold_tol_max_residual2 = POISON;
-    m.controls.gold_tol_max_residual3 = POISON;
-    m.controls.gold_tol_residual_norm1 = POISON;
-    m.controls.gold_tol_residual_norm2 = POISON;
-    m.controls.gold_tol_residual_norm3 = POISON;
-    m.controls.he_layer_mass_lower_limit = POISON;
-    m.controls.henyey_mlt_nu_param = POISON;
-    m.controls.henyey_mlt_y_param = POISON;
-    m.controls.hot_wind_full_on_t = POISON;
-    m.controls.hydro_mtx_max_allowed_abs_dlogrho = POISON;
-    m.controls.hydro_mtx_max_allowed_abs_dlogt = POISON;
-    m.controls.hydro_mtx_max_allowed_logrho = POISON;
-    m.controls.hydro_mtx_max_allowed_logt = POISON;
-    m.controls.hydro_mtx_min_allowed_logrho = POISON;
-    m.controls.hydro_mtx_min_allowed_logt = POISON;
-    m.controls.initial_he3 = POISON;
-    m.controls.initial_mass = POISON;
-    m.controls.initial_y = POISON;
-    m.controls.initial_z = POISON;
-    m.controls.irradiation_flux = POISON;
-    m.controls.iwind_lambda = POISON;
-    m.controls.iwind_tolerance = POISON;
-    m.controls.l_theta_for_velocity_time_centering = POISON;
-    m.controls.lnuc_div_l_zams_limit = POISON;
-    m.controls.log_center_density_upper_limit = POISON;
-    m.controls.log_center_temp_upper_limit = POISON;
-    m.controls.log_max_temp_upper_limit = POISON;
-    m.controls.logt_max_for_min_xa_hard_limit = POISON;
-    m.controls.logt_max_for_sum_xa_hard_limit = POISON;
-    m.controls.logt_min_for_min_xa_hard_limit_for_hight = POISON;
-    m.controls.logt_min_for_sum_xa_hard_limit_for_hight = POISON;
-    m.controls.mass_change = POISON;
-    m.controls.max_abar_for_burning = POISON;
-    m.controls.max_abs_eps_nuc = POISON;
-    m.controls.max_abs_rel_change_surf_lns = POISON;
-    m.controls.max_age = POISON;
-    m.controls.max_conv_vel_div_csound = POISON;
-    m.controls.max_corr_jump_limit = POISON;
-    m.controls.max_dt_yrs_for_velocity_logt_lower_bound = POISON;
-    m.controls.max_frac_for_negative_surf_lum = POISON;
-    m.controls
-        .max_logt_for_include_p_and_l_in_velocity_time_centering = POISON;
-    m.controls.max_logt_for_net = POISON;
-    m.controls.max_resid_jump_limit = POISON;
-    m.controls.max_t_for_gold_tolerances = POISON;
-    m.controls.max_years_for_timestep = POISON;
-    m.controls.mesh_delta_coeff = POISON;
-    m.controls.min_chem_eqn_scale = POISON;
-    m.controls.min_d_mix = POISON;
-    m.controls.min_kap_for_dprad_dm_eqn = POISON;
-    m.controls.min_logt_for_hydro_mtx_max_allowed = POISON;
-    m.controls.min_q_for_drag = POISON;
-    m.controls.min_t_for_fe56ec_fake_factor = POISON;
-    m.controls.min_timestep_limit = POISON;
-    m.controls.min_xa_hard_limit = POISON;
-    m.controls.min_xa_hard_limit_for_hight = POISON;
-    m.controls.mix_factor = POISON;
-    m.controls.mix_wind.accreted_material_j = POISON;
-    m.controls.mix_wind.accretion_h2 = POISON;
-    m.controls.mix_wind.accretion_he3 = POISON;
-    m.controls.mix_wind.adjust_j_fraction = POISON;
-    m.controls.mix_wind.am_d_mix_factor = POISON;
-    m.controls.mix_wind.am_gradmu_factor = POISON;
-    m.controls.mix_wind.am_nu_dsi_factor = POISON;
-    m.controls.mix_wind.am_nu_es_factor = POISON;
-    m.controls.mix_wind.am_nu_factor = POISON;
-    m.controls.mix_wind.am_nu_gsf_factor = POISON;
-    m.controls.mix_wind.am_nu_j_non_rot_factor = POISON;
-    m.controls.mix_wind.am_nu_j_rot_factor = POISON;
-    m.controls.mix_wind.am_nu_non_rotation_factor = POISON;
-    m.controls.mix_wind.am_nu_omega_non_rot_factor = POISON;
-    m.controls.mix_wind.am_nu_omega_rot_factor = POISON;
-    m.controls.mix_wind.am_nu_sh_factor = POISON;
-    m.controls.mix_wind.am_nu_ssi_factor = POISON;
-    m.controls.mix_wind.am_nu_st_factor = POISON;
-    m.controls.mix_wind.am_nu_visc_factor = POISON;
-    m.controls.mix_wind.am_sig_term_limit = POISON;
-    m.controls.mix_wind.angular_momentum_error_retry = POISON;
-    m.controls.mix_wind.angular_momentum_error_warn = POISON;
-    m.controls.mix_wind.base_of_inject_extra_ergs_sec = POISON;
-    m.controls.mix_wind.bjorklund_scaling_factor = POISON;
-    m.controls.mix_wind.brunt_n2_coefficient = POISON;
-    m.controls.mix_wind.burn_h_mix_region_logt = POISON;
-    m.controls.mix_wind.burn_he_mix_region_logt = POISON;
-    m.controls.mix_wind.burn_z_mix_region_logt = POISON;
-    m.controls.mix_wind.clip_d_limit = POISON;
-    m.controls.mix_wind.conv_premix_time_factor = POISON;
-    m.controls.mix_wind.convective_bdy_dq_limit = POISON;
-    m.controls.mix_wind.convective_bdy_min_dt_yrs = POISON;
-    m.controls.mix_wind.convective_bdy_weight = POISON;
-    m.controls.mix_wind.d_dsi_factor = POISON;
-    m.controls.mix_wind.d_es_factor = POISON;
-    m.controls.mix_wind.d_gsf_factor = POISON;
-    m.controls.mix_wind.d_mix_rotation_max_logt_full_on = POISON;
-    m.controls.mix_wind.d_mix_rotation_min_logt_full_off = POISON;
-    m.controls.mix_wind.d_mix_rotation_min_tau_full_off = POISON;
-    m.controls.mix_wind.d_mix_rotation_min_tau_full_on = POISON;
-    m.controls.mix_wind.d_mix_zero_region_bottom_q = POISON;
-    m.controls.mix_wind.d_mix_zero_region_top_q = POISON;
-    m.controls.mix_wind.d_omega_mixing_rate = POISON;
-    m.controls.mix_wind.d_sh_factor = POISON;
-    m.controls.mix_wind.d_ssi_factor = POISON;
-    m.controls.mix_wind.d_st_factor = POISON;
-    m.controls.mix_wind.d_visc_factor = POISON;
-    m.controls.mix_wind.de_jager_scaling_factor = POISON;
-    m.controls.mix_wind.delta_m_lower_for_sig_min_factor = POISON;
-    m.controls.mix_wind.delta_m_upper_for_sig_min_factor = POISON;
-    m.controls.mix_wind.delta_mdot_atol = POISON;
-    m.controls.mix_wind.delta_mdot_hard_limit = POISON;
-    m.controls.mix_wind.delta_mdot_limit = POISON;
-    m.controls.mix_wind.delta_mdot_rtol = POISON;
-    m.controls.mix_wind.dq_d_mix_zero_at_h_c_crossover = POISON;
-    m.controls.mix_wind.dq_d_mix_zero_at_h_he_crossover = POISON;
-    m.controls.mix_wind.duration_for_inject_extra_ergs_sec = POISON;
-    m.controls.mix_wind.e_function_param = POISON;
-    m.controls.mix_wind.e_function_weight = POISON;
-    m.controls.mix_wind.eps_mdot_factor = POISON;
-    m.controls.mix_wind.eps_mdot_leak_frac_factor = POISON;
-    m.controls.mix_wind.eps_wd_sedimentation_factor = POISON;
-    m.controls.mix_wind.extra_power_source = POISON;
-    m.controls.mix_wind.gam_function_param1 = POISON;
-    m.controls.mix_wind.gam_function_param2 = POISON;
-    m.controls.mix_wind.gam_function_weight = POISON;
-    m.controls.mix_wind.gradt_excess_age_fraction = POISON;
-    m.controls.mix_wind.gradt_excess_beta1 = POISON;
-    m.controls.mix_wind.gradt_excess_beta2 = POISON;
-    m.controls.mix_wind.gradt_excess_dbeta = POISON;
-    m.controls.mix_wind.gradt_excess_dlambda = POISON;
-    m.controls.mix_wind.gradt_excess_f1 = POISON;
-    m.controls.mix_wind.gradt_excess_f2 = POISON;
-    m.controls.mix_wind.gradt_excess_lambda1 = POISON;
-    m.controls.mix_wind.gradt_excess_lambda2 = POISON;
-    m.controls.mix_wind.gradt_excess_max_center_h1 = POISON;
-    m.controls.mix_wind.gradt_excess_max_change = POISON;
-    m.controls.mix_wind.gradt_excess_max_log_tau_full_off = POISON;
-    m.controls.mix_wind.gradt_excess_max_logt = POISON;
-    m.controls.mix_wind.gradt_excess_min_center_he4 = POISON;
-    m.controls.mix_wind.gradt_excess_min_log_tau_full_on = POISON;
-    m.controls.mix_wind.gradt_function_weight = POISON;
-    m.controls.mix_wind.implicit_mdot_boost = POISON;
-    m.controls.mix_wind.inject_extra_ergs_sec = POISON;
-    m.controls.mix_wind.inject_uniform_extra_heat = POISON;
-    m.controls
-        .mix_wind
-        .inject_until_reach_model_with_total_energy = POISON;
-    m.controls.mix_wind.log_kap_function_weight = POISON;
-    m.controls.mix_wind.log_tau_function_weight = POISON;
-    m.controls.mix_wind.logt_max_for_standard_mesh_delta_coeff = POISON;
-    m.controls.mix_wind.logt_min_for_hight_mesh_delta_coeff = POISON;
-    m.controls.mix_wind.m_function_param = POISON;
-    m.controls.mix_wind.m_function_weight = POISON;
-    m.controls.mix_wind.mass_change_full_off_dt = POISON;
-    m.controls.mix_wind.mass_change_full_on_dt = POISON;
-    m.controls.mix_wind.mass_lower_limit_for_min_d_mix = POISON;
-    m.controls.mix_wind.mass_upper_limit_for_min_d_mix = POISON;
-    m.controls.mix_wind.max_abs_du_div_cs_for_convection = POISON;
-    m.controls.mix_wind.max_center_cell_dq = POISON;
-    m.controls.mix_wind.max_delta_m_to_bdy_for_sig_min_factor = POISON;
-    m.controls.mix_wind.max_delta_x_for_merge = POISON;
-    m.controls.mix_wind.max_dq = POISON;
-    m.controls.mix_wind.max_dropout_gradl_sub_grada = POISON;
-    m.controls.mix_wind.max_logt_for_k_below_const_q = POISON;
-    m.controls.mix_wind.max_logt_for_k_const_mass = POISON;
-    m.controls.mix_wind.max_logt_for_mlt = POISON;
-    m.controls.mix_wind.max_mdot_jump_for_rotation = POISON;
-    m.controls.mix_wind.max_q_for_convection_with_hydro_on = POISON;
-    m.controls
-        .mix_wind
-        .max_q_for_d_omega_zero_in_convection_region = POISON;
-    m.controls.mix_wind.max_q_for_k_below_const_q = POISON;
-    m.controls.mix_wind.max_q_for_k_const_mass = POISON;
-    m.controls
-        .mix_wind
-        .max_q_for_nu_omega_zero_in_convection_region = POISON;
-    m.controls.mix_wind.max_q_for_uniform_extra_heat = POISON;
-    m.controls
-        .mix_wind
-        .max_rel_delta_ie_for_mesh_total_energy_balance = POISON;
-    m.controls.mix_wind.max_rotational_mdot_boost = POISON;
-    m.controls.mix_wind.max_star_mass_for_gain = POISON;
-    m.controls.mix_wind.max_surface_cell_dq = POISON;
-    m.controls.mix_wind.max_t_center_for_any_mass_loss = POISON;
-    m.controls.mix_wind.max_t_center_for_full_mass_loss = POISON;
-    m.controls.mix_wind.max_v_div_cs_for_convection = POISON;
-    m.controls.mix_wind.max_v_for_convection = POISON;
-    m.controls.mix_wind.max_wind = POISON;
-    m.controls.mix_wind.max_x_for_burn_he_mix_region = POISON;
-    m.controls.mix_wind.max_y_for_burn_z_mix_region = POISON;
-    m.controls.mix_wind.mdot_omega_power = POISON;
-    m.controls.mix_wind.mdot_revise_factor = POISON;
-    m.controls.mix_wind.merge_amr_logt_for_ignore_core_cells = POISON;
-    m.controls.mix_wind.merge_amr_max_abs_du_div_cs = POISON;
-    m.controls.mix_wind.mesh_delta_coeff_for_hight = POISON;
-    m.controls.mix_wind.mesh_dlog_3alf_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_ar_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_c_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_ca_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_cr_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_fe_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_mg_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_n_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_na_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_ne_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_o_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_s_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_si_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_burn_ti_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_cc_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_cno_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_co_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_eps_dlogp_full_off = POISON;
-    m.controls.mix_wind.mesh_dlog_eps_dlogp_full_on = POISON;
-    m.controls.mix_wind.mesh_dlog_eps_min_for_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_oo_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_other_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_photo_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_pnhe4_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlog_pp_dlogp_extra = POISON;
-    m.controls.mix_wind.mesh_dlogx_dlogp_extra.fill(POISON);
-    m.controls.mix_wind.mesh_dlogx_dlogp_full_off.fill(POISON);
-    m.controls.mix_wind.mesh_dlogx_dlogp_full_on.fill(POISON);
-    m.controls.mix_wind.mesh_logx_min_for_extra.fill(POISON);
-    m.controls.mix_wind.mesh_max_allowed_ratio = POISON;
-    m.controls.mix_wind.mesh_min_dlnr = POISON;
-    m.controls.mix_wind.mesh_min_dr_div_cs = POISON;
-    m.controls.mix_wind.mesh_min_dr_div_drstar = POISON;
-    m.controls.mix_wind.mesh_pgas_div_p_exponent = POISON;
-    m.controls.mix_wind.min_am_nu_non_rot = POISON;
-    m.controls.mix_wind.min_center_ye_for_min_am_nu_non_rot = POISON;
-    m.controls.mix_wind.min_center_ye_for_min_d_mix = POISON;
-    m.controls.mix_wind.min_convective_gap = POISON;
-    m.controls.mix_wind.min_d_mix_below_tmax = POISON;
-    m.controls.mix_wind.min_d_mix_in_h_he = POISON;
-    m.controls.mix_wind.min_dq = POISON;
-    m.controls.mix_wind.min_dq_for_logt = POISON;
-    m.controls.mix_wind.min_dq_for_split = POISON;
-    m.controls.mix_wind.min_dq_for_xa = POISON;
-    m.controls.mix_wind.min_dq_for_xa_convective = POISON;
-    m.controls.mix_wind.min_j_div_delta_j = POISON;
-    m.controls
-        .mix_wind
-        .min_logt_for_make_gradr_sticky_in_solver_iters = POISON;
-    m.controls.mix_wind.min_magnitude_brunt_b = POISON;
-    m.controls.mix_wind.min_overshoot_q = POISON;
-    m.controls.mix_wind.min_q_for_adjust_j_lost = POISON;
-    m.controls.mix_wind.min_q_for_k_below_const_q = POISON;
-    m.controls.mix_wind.min_q_for_k_const_mass = POISON;
-    m.controls.mix_wind.min_q_for_uniform_extra_heat = POISON;
-    m.controls.mix_wind.min_semiconvection_gap = POISON;
-    m.controls.mix_wind.min_star_mass_for_loss = POISON;
-    m.controls.mix_wind.min_surface_cell_dq = POISON;
-    m.controls.mix_wind.min_thermohaline_dropout = POISON;
-    m.controls.mix_wind.min_thermohaline_gap = POISON;
-    m.controls.mix_wind.min_wind = POISON;
-    m.controls.mix_wind.min_years_dt_for_redo_mdot = POISON;
-    m.controls.mix_wind.mlt_gradt_fraction = POISON;
-    m.controls.mix_wind.nieuwenhuijzen_scaling_factor = POISON;
-    m.controls.mix_wind.nu_omega_mixing_rate = POISON;
-    m.controls.mix_wind.omega_function_weight = POISON;
-    m.controls.mix_wind.overshoot_alpha = POISON;
-    m.controls.mix_wind.overshoot_brunt_b_max = POISON;
-    m.controls.mix_wind.overshoot_d_min = POISON;
-    m.controls.mix_wind.p_function_weight = POISON;
-    m.controls.mix_wind.prune_bad_cz_min_hp_height = POISON;
-    m.controls.mix_wind.prune_bad_cz_min_log_eps_nuc = POISON;
-    m.controls.mix_wind.r_function2_param1 = POISON;
-    m.controls.mix_wind.r_function2_param2 = POISON;
-    m.controls.mix_wind.r_function2_weight = POISON;
-    m.controls.mix_wind.r_function3_weight = POISON;
-    m.controls.mix_wind.r_function_param = POISON;
-    m.controls.mix_wind.r_function_weight = POISON;
-    m.controls.mix_wind.remesh_dt_limit = POISON;
-    m.controls.mix_wind.remesh_max_allowed_logt = POISON;
-    m.controls.mix_wind.remove_small_d_limit = POISON;
-    m.controls.mix_wind.rgb_to_agb_wind_switch = POISON;
-    m.controls.mix_wind.rlo_scaling_factor = POISON;
-    m.controls.mix_wind.rlo_wind_base_mdot = POISON;
-    m.controls.mix_wind.rlo_wind_max_teff = POISON;
-    m.controls.mix_wind.rlo_wind_min_l = POISON;
-    m.controls.mix_wind.rlo_wind_roche_lobe_radius = POISON;
-    m.controls.mix_wind.rlo_wind_scale_height = POISON;
-    m.controls.mix_wind.roche_lobe_xfer_full_off = POISON;
-    m.controls.mix_wind.roche_lobe_xfer_full_on = POISON;
-    m.controls.mix_wind.rotational_mdot_boost_fac = POISON;
-    m.controls.mix_wind.rotational_mdot_kh_fac = POISON;
-    m.controls.mix_wind.sig_min_factor_for_high_tcenter = POISON;
-    m.controls.mix_wind.smooth_outer_xa_big = POISON;
-    m.controls.mix_wind.smooth_outer_xa_small = POISON;
-    m.controls.mix_wind.split_amr_logt_for_ignore_core_cells = POISON;
-    m.controls.mix_wind.split_merge_amr_dq_max = POISON;
-    m.controls.mix_wind.split_merge_amr_dq_min = POISON;
-    m.controls.mix_wind.split_merge_amr_maxlong = POISON;
-    m.controls.mix_wind.split_merge_amr_maxshort = POISON;
-    m.controls.mix_wind.split_merge_amr_mesh_delta_coeff = POISON;
-    m.controls.mix_wind.split_merge_amr_nz_r_core_fraction = POISON;
-    m.controls.mix_wind.split_merge_amr_r_core_cm = POISON;
-    m.controls.mix_wind.st_angsml = POISON;
-    m.controls.mix_wind.st_angsmt = POISON;
-    m.controls.mix_wind.start_time_for_inject_extra_ergs_sec = POISON;
-    m.controls.mix_wind.super_eddington_wind_ledd_factor = POISON;
-    m.controls.mix_wind.super_eddington_wind_max_boost = POISON;
-    m.controls.mix_wind.superad_reduction_diff_grads_limit = POISON;
-    m.controls.mix_wind.superad_reduction_gamma_inv_scale = POISON;
-    m.controls.mix_wind.superad_reduction_gamma_limit = POISON;
-    m.controls.mix_wind.superad_reduction_gamma_limit_scale = POISON;
-    m.controls.mix_wind.superad_reduction_limit = POISON;
-    m.controls.mix_wind.surf_avg_tau = POISON;
-    m.controls.mix_wind.surf_avg_tau_min = POISON;
-    m.controls.mix_wind.surf_omega_div_omega_crit_tol = POISON;
-    m.controls.mix_wind.t_function1_weight = POISON;
-    m.controls.mix_wind.t_function2_param = POISON;
-    m.controls.mix_wind.t_function2_weight = POISON;
-    m.controls.mix_wind.t_mix_limit = POISON;
-    m.controls.mix_wind.tcenter_max_for_sig_min_factor_full_off = POISON;
-    m.controls.mix_wind.tcenter_min_for_sig_min_factor_full_on = POISON;
-    m.controls.mix_wind.threshold_for_smooth_brunt_b = POISON;
-    m.controls
-        .mix_wind
-        .threshold_for_smooth_gradl_composition_term = POISON;
-    m.controls.mix_wind.total_mass_for_inject_extra_ergs_sec = POISON;
-    m.controls.mix_wind.uniform_am_nu_non_rot = POISON;
-    m.controls.mix_wind.van_loon_scaling_factor = POISON;
-    m.controls.mix_wind.w_div_wcrit_max = POISON;
-    m.controls.mix_wind.w_div_wcrit_max2 = POISON;
-    m.controls.mix_wind.wind_boost_full_off_l_div_ledd = POISON;
-    m.controls.mix_wind.wind_boost_full_on_l_div_ledd = POISON;
-    m.controls.mix_wind.wind_h_envelope_limit = POISON;
-    m.controls.mix_wind.wind_h_he_envelope_limit = POISON;
-    m.controls.mix_wind.wind_he_layer_limit = POISON;
-    m.controls.mix_wind.xa_function_param.fill(POISON);
-    m.controls.mix_wind.xa_function_weight.fill(POISON);
-    m.controls.mix_wind.xa_mesh_delta_coeff.fill(POISON);
-    m.controls.mix_wind.z_fraction_al = POISON;
-    m.controls.mix_wind.z_fraction_ar = POISON;
-    m.controls.mix_wind.z_fraction_b = POISON;
-    m.controls.mix_wind.z_fraction_be = POISON;
-    m.controls.mix_wind.z_fraction_c = POISON;
-    m.controls.mix_wind.z_fraction_ca = POISON;
-    m.controls.mix_wind.z_fraction_cl = POISON;
-    m.controls.mix_wind.z_fraction_co = POISON;
-    m.controls.mix_wind.z_fraction_cr = POISON;
-    m.controls.mix_wind.z_fraction_cu = POISON;
-    m.controls.mix_wind.z_fraction_f = POISON;
-    m.controls.mix_wind.z_fraction_fe = POISON;
-    m.controls.mix_wind.z_fraction_k = POISON;
-    m.controls.mix_wind.z_fraction_li = POISON;
-    m.controls.mix_wind.z_fraction_mg = POISON;
-    m.controls.mix_wind.z_fraction_mn = POISON;
-    m.controls.mix_wind.z_fraction_n = POISON;
-    m.controls.mix_wind.z_fraction_na = POISON;
-    m.controls.mix_wind.z_fraction_ne = POISON;
-    m.controls.mix_wind.z_fraction_ni = POISON;
-    m.controls.mix_wind.z_fraction_o = POISON;
-    m.controls.mix_wind.z_fraction_p = POISON;
-    m.controls.mix_wind.z_fraction_s = POISON;
-    m.controls.mix_wind.z_fraction_sc = POISON;
-    m.controls.mix_wind.z_fraction_si = POISON;
-    m.controls.mix_wind.z_fraction_ti = POISON;
-    m.controls.mix_wind.z_fraction_v = POISON;
-    m.controls.mix_wind.z_fraction_zn = POISON;
-    m.controls.mixing_length_alpha = POISON;
-    m.controls.mlt_pturb_factor = POISON;
-    m.controls.net_logtcut_lim = POISON;
-    m.controls.net_logtcut_lo = POISON;
-    m.controls.non_nuc_neu_factor = POISON;
-    m.controls.op_mono.high_logt_op_mono_full_off = POISON;
-    m.controls.op_mono.high_logt_op_mono_full_on = POISON;
-    m.controls.op_mono.low_logt_op_mono_full_off = POISON;
-    m.controls.op_mono.low_logt_op_mono_full_on = POISON;
-    m.controls.op_mono.op_mono_min_x_to_include = POISON;
-    m.controls.op_split_burn_eps = POISON;
-    m.controls.op_split_burn_eps_nuc_infall_limit = POISON;
-    m.controls.op_split_burn_min_t = POISON;
-    m.controls.op_split_burn_min_t_for_variable_t_solver = POISON;
-    m.controls.op_split_burn_odescal = POISON;
-    m.controls.opacity_factor = POISON;
-    m.controls.opacity_max = POISON;
-    m.controls.opacity_min = POISON;
-    m.controls.output.astero_teff_sun = POISON;
-    m.controls.output.burn_min1 = POISON;
-    m.controls.output.burn_min2 = POISON;
-    m.controls.output.center_avg_value_dq = POISON;
-    m.controls.output.delta_nu_sun = POISON;
-    m.controls.output.delta_pg_mode_freq = POISON;
-    m.controls.output.gamma1_limit_max_q = POISON;
-    m.controls.output.gamma1_limit_max_v_div_vesc = POISON;
-    m.controls.output.max_conv_vel_div_csound_maxq = POISON;
-    m.controls.output.max_q_for_conv_timescale = POISON;
-    m.controls.output.max_q_for_dt_div_min_dr_div_cs_limit = POISON;
-    m.controls.output.max_safe_logt_for_rates = POISON;
-    m.controls.output.max_x_for_conv_timescale = POISON;
-    m.controls
-        .output
-        .min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit = POISON;
-    m.controls
-        .output
-        .min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit = POISON;
-    m.controls.output.min_q_for_conv_timescale = POISON;
-    m.controls.output.min_q_for_dt_div_min_dr_div_cs_limit = POISON;
-    m.controls.output.min_x_for_conv_timescale = POISON;
-    m.controls.output.mixing_d_limit_for_log = POISON;
-    m.controls.output.nu_max_sun = POISON;
-    m.controls.output.surf_avg_tau = POISON;
-    m.controls.output.surf_avg_tau_min = POISON;
-    m.controls.output.surface_avg_abundance_dq = POISON;
-    m.controls.output.warn_when_large_rel_run_e_err = POISON;
-    m.controls.output.warn_when_large_virial_thm_rel_err = POISON;
-    m.controls.p_theta_for_velocity_time_centering = POISON;
-    m.controls.pextra_factor = POISON;
-    m.controls.pvsc_cq = POISON;
-    m.controls.pvsc_zshock = POISON;
-    m.controls.reaction_neuqs_factor = POISON;
-    m.controls.reimers_scaling_factor = POISON;
-    m.controls.relax_dlnz = POISON;
-    m.controls.relax_dy = POISON;
-    m.controls.relax_maxt_for_gold_tolerances = POISON;
-    m.controls.relax_tol_correction_norm = POISON;
-    m.controls.relax_tol_max_correction = POISON;
-    m.controls.relax_tol_max_residual1 = POISON;
-    m.controls.relax_tol_max_residual2 = POISON;
-    m.controls.relax_tol_max_residual3 = POISON;
-    m.controls.relax_tol_residual_norm1 = POISON;
-    m.controls.relax_tol_residual_norm2 = POISON;
-    m.controls.relax_tol_residual_norm3 = POISON;
-    m.controls.remnant_mass_min_limit = POISON;
-    m.controls.resid_norm_jump_limit = POISON;
-    m.controls.rsp.alfa = POISON;
-    m.controls.rsp.alfac = POISON;
-    m.controls.rsp.alfad = POISON;
-    m.controls.rsp.alfam = POISON;
-    m.controls.rsp.alfap = POISON;
-    m.controls.rsp.alfas = POISON;
-    m.controls.rsp.alfat = POISON;
-    m.controls.rsp.arnd = POISON;
-    m.controls.rsp.avel = POISON;
-    m.controls.rsp.cq = POISON;
-    m.controls.rsp.default_periodlin = POISON;
-    m.controls.rsp.dq_1_factor = POISON;
-    m.controls.rsp.efl0 = POISON;
-    m.controls.rsp.force_timestep = POISON;
-    m.controls.rsp.force_timestep_min = POISON;
-    m.controls.rsp.fraction_1st_overtone = POISON;
-    m.controls.rsp.fraction_2nd_overtone = POISON;
-    m.controls.rsp.gam = POISON;
-    m.controls.rsp.gammar = POISON;
-    m.controls.rsp.grekm_avg_abs_frac_new = POISON;
-    m.controls.rsp.grekm_avg_abs_limit = POISON;
-    m.controls.rsp.initial_dt_factor = POISON;
-    m.controls.rsp.kap_density_factor = POISON;
-    m.controls.rsp.kick_vsurf_km_per_sec = POISON;
-    m.controls.rsp.max_dt = POISON;
-    m.controls.rsp.max_dt_times_min_dr_div_cs = POISON;
-    m.controls.rsp.max_dt_times_min_rad_diff_time = POISON;
-    m.controls.rsp.max_logt_for_opacity_factor_off = POISON;
-    m.controls.rsp.max_logt_for_opacity_factor_on = POISON;
-    m.controls.rsp.max_timestep = POISON;
-    m.controls.rsp.max_timestep_factor = POISON;
-    m.controls.rsp.min_deltar_for_periods = POISON;
-    m.controls.rsp.min_logt_for_opacity_factor_off = POISON;
-    m.controls.rsp.min_logt_for_opacity_factor_on = POISON;
-    m.controls.rsp.min_max_r_for_periods = POISON;
-    m.controls.rsp.min_period_div_periodlin = POISON;
-    m.controls.rsp.min_tau_for_turbulent_flux = POISON;
-    m.controls.rsp.nz_div_ibotom = POISON;
-    m.controls.rsp.psurf = POISON;
-    m.controls.rsp.qvisc_linear = POISON;
-    m.controls.rsp.qvisc_quadratic = POISON;
-    m.controls.rsp.relax_dm_tolerance = POISON;
-    m.controls.rsp.set_psurf_to_multiple_of_initial_p1 = POISON;
-    m.controls.rsp.surface_tau = POISON;
-    m.controls.rsp.t_anchor = POISON;
-    m.controls.rsp.t_anchor_tolerance = POISON;
-    m.controls.rsp.t_inner = POISON;
-    m.controls.rsp.t_inner_tolerance = POISON;
-    m.controls.rsp.tau_surf_for_atm_grey_with_kap = POISON;
-    m.controls.rsp.theta = POISON;
-    m.controls.rsp.thetae = POISON;
-    m.controls.rsp.thetaq = POISON;
-    m.controls.rsp.thetat = POISON;
-    m.controls.rsp.thetau = POISON;
-    m.controls.rsp.tol_max_corr = POISON;
-    m.controls.rsp.tol_max_resid = POISON;
-    m.controls.rsp.v_div_cs_threshold_for_dt_limit = POISON;
-    m.controls.rsp.wtc = POISON;
-    m.controls.rsp.wtr = POISON;
-    m.controls.rsp.wtt = POISON;
-    m.controls.rsp.zsh = POISON;
-    m.controls.rsp2.alfad = POISON;
-    m.controls.rsp2.alfam = POISON;
-    m.controls.rsp2.alfap = POISON;
-    m.controls.rsp2.alfar = POISON;
-    m.controls.rsp2.alfat = POISON;
-    m.controls.rsp2.dq_1_factor = POISON;
-    m.controls.rsp2.lsurf_factor = POISON;
-    m.controls.rsp2.nz_div_ibotom = POISON;
-    m.controls.rsp2.source_seed = POISON;
-    m.controls.rsp2.t_anchor = POISON;
-    m.controls.rsp2.w_fix_if_neg = POISON;
-    m.controls.rsp2.w_min_for_damping = POISON;
-    m.controls.rsp_l = POISON;
-    m.controls.rsp_mass = POISON;
-    m.controls.rsp_teff = POISON;
-    m.controls.rsp_x = POISON;
-    m.controls.rsp_z = POISON;
-    m.controls.rti_a = POISON;
-    m.controls.rti_b = POISON;
-    m.controls.rti_c = POISON;
-    m.controls.rti_c_x0_frac = POISON;
-    m.controls.rti_c_x_factor = POISON;
-    m.controls.rti_d = POISON;
-    m.controls.rti_d_mix_floor = POISON;
-    m.controls.rti_dm_for_center_eta_nondecreasing = POISON;
-    m.controls.rti_energy_floor = POISON;
-    m.controls.rti_log_max_boost = POISON;
-    m.controls.rti_m_full_boost = POISON;
-    m.controls.rti_m_no_boost = POISON;
-    m.controls.rti_max_alpha = POISON;
-    m.controls.rti_min_dm_behind_shock_for_full_on = POISON;
-    m.controls.rti_smooth_fraction = POISON;
-    m.controls.rti_smooth_mass = POISON;
-    m.controls.scale_correction_norm = POISON;
-    m.controls.scale_max_correction = POISON;
-    m.controls.sig_term_limit = POISON;
-    m.controls.solver_reduced_min_corr_coeff = POISON;
-    m.controls.solver_test_partials_dx_0 = POISON;
-    m.controls.star_mass_max_limit = POISON;
-    m.controls.star_mass_min_limit = POISON;
-    m.controls.star_species_mass_max_limit = POISON;
-    m.controls.star_species_mass_min_limit = POISON;
-    m.controls.sum_xa_hard_limit = POISON;
-    m.controls.sum_xa_hard_limit_for_hight = POISON;
-    m.controls.super_eddington_scaling_factor = POISON;
-    m.controls.surf_omega_div_omega_crit_limit = POISON;
-    m.controls.tau_factor = POISON;
-    m.controls.tdc_alpha_c = POISON;
-    m.controls.tdc_alpha_d = POISON;
-    m.controls.tdc_alpha_m = POISON;
-    m.controls.tdc_alpha_pt = POISON;
-    m.controls.tdc_alpha_r = POISON;
-    m.controls.tdc_alpha_s = POISON;
-    m.controls.thermohaline_coeff = POISON;
-    m.controls.threshold_grad_mu_for_double_point = POISON;
-    m.controls.tiny_corr_factor = POISON;
-    m.controls.tol_bad_max_correction = POISON;
-    m.controls.tol_correction_extreme_t_limit = POISON;
-    m.controls.tol_correction_high_t_limit = POISON;
-    m.controls.tol_correction_norm = POISON;
-    m.controls.tol_correction_norm_extreme_t = POISON;
-    m.controls.tol_correction_norm_high_t = POISON;
-    m.controls.tol_max_correction = POISON;
-    m.controls.tol_max_correction_extreme_t = POISON;
-    m.controls.tol_max_correction_high_t = POISON;
-    m.controls.tol_max_residual1 = POISON;
-    m.controls.tol_max_residual2 = POISON;
-    m.controls.tol_max_residual3 = POISON;
-    m.controls.tol_residual_norm1 = POISON;
-    m.controls.tol_residual_norm2 = POISON;
-    m.controls.tol_residual_norm3 = POISON;
-    m.controls.ts_stop.abs_diff_lg_lh_lg_ls_limit = POISON;
-    m.controls.ts_stop.adjust_j_q_hard_limit = POISON;
-    m.controls.ts_stop.adjust_j_q_limit = POISON;
-    m.controls.ts_stop.center_entropy_lower_limit = POISON;
-    m.controls.ts_stop.center_entropy_upper_limit = POISON;
-    m.controls.ts_stop.center_ye_lower_limit = POISON;
-    m.controls.ts_stop.co_core_boundary_he4_fraction = POISON;
-    m.controls.ts_stop.delta_dx_div_x_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_dx_div_x_cntr_limit = POISON;
-    m.controls.ts_stop.delta_dx_div_x_cntr_max = POISON;
-    m.controls.ts_stop.delta_dx_div_x_cntr_min = POISON;
-    m.controls.ts_stop.delta_hr_ds_l = POISON;
-    m.controls.ts_stop.delta_hr_ds_teff = POISON;
-    m.controls.ts_stop.delta_hr_hard_limit = POISON;
-    m.controls.ts_stop.delta_hr_limit = POISON;
-    m.controls.ts_stop.delta_lg_star_mass_hard_limit = POISON;
-    m.controls.ts_stop.delta_lg_star_mass_limit = POISON;
-    m.controls.ts_stop.delta_lg_xc_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lg_xc_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lg_xc_cntr_max = POISON;
-    m.controls.ts_stop.delta_lg_xc_cntr_min = POISON;
-    m.controls.ts_stop.delta_lg_xh_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lg_xh_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lg_xh_cntr_max = POISON;
-    m.controls.ts_stop.delta_lg_xh_cntr_min = POISON;
-    m.controls.ts_stop.delta_lg_xhe_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lg_xhe_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lg_xhe_cntr_max = POISON;
-    m.controls.ts_stop.delta_lg_xhe_cntr_min = POISON;
-    m.controls.ts_stop.delta_lg_xne_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lg_xne_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lg_xne_cntr_max = POISON;
-    m.controls.ts_stop.delta_lg_xne_cntr_min = POISON;
-    m.controls.ts_stop.delta_lg_xo_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lg_xo_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lg_xo_cntr_max = POISON;
-    m.controls.ts_stop.delta_lg_xo_cntr_min = POISON;
-    m.controls.ts_stop.delta_lg_xsi_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lg_xsi_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lg_xsi_cntr_max = POISON;
-    m.controls.ts_stop.delta_lg_xsi_cntr_min = POISON;
-    m.controls.ts_stop.delta_lge_hard_limit = POISON;
-    m.controls.ts_stop.delta_lge_limit = POISON;
-    m.controls.ts_stop.delta_lge_limit_min_lge = POISON;
-    m.controls.ts_stop.delta_lgl_h_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_h_limit = POISON;
-    m.controls.ts_stop.delta_lgl_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_he_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_he_limit = POISON;
-    m.controls.ts_stop.delta_lgl_limit = POISON;
-    m.controls.ts_stop.delta_lgl_limit_l_min = POISON;
-    m.controls.ts_stop.delta_lgl_nuc_at_high_t_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_nuc_at_high_t_limit = POISON;
-    m.controls.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min = POISON;
-    m.controls.ts_stop.delta_lgl_nuc_cat_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_nuc_cat_limit = POISON;
-    m.controls.ts_stop.delta_lgl_nuc_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_nuc_limit = POISON;
-    m.controls.ts_stop.delta_lgl_power_photo_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_power_photo_limit = POISON;
-    m.controls.ts_stop.delta_lgl_z_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgl_z_limit = POISON;
-    m.controls.ts_stop.delta_lgp_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgp_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lgp_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgp_limit = POISON;
-    m.controls.ts_stop.delta_lgp_limit_min_lgp = POISON;
-    m.controls.ts_stop.delta_lgr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgr_limit = POISON;
-    m.controls.ts_stop.delta_lgr_limit_min_lgr = POISON;
-    m.controls.ts_stop.delta_lgrho_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgrho_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lgrho_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgrho_limit = POISON;
-    m.controls.ts_stop.delta_lgrho_limit_min_lgrho = POISON;
-    m.controls.ts_stop.delta_lgt_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgt_cntr_limit = POISON;
-    m.controls.ts_stop.delta_lgt_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgt_limit = POISON;
-    m.controls.ts_stop.delta_lgt_limit_min_lgt = POISON;
-    m.controls.ts_stop.delta_lgt_max_at_high_t_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgt_max_at_high_t_limit = POISON;
-    m.controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min = POISON;
-    m.controls.ts_stop.delta_lgt_max_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgt_max_limit = POISON;
-    m.controls.ts_stop.delta_lgt_max_limit_lgt_min = POISON;
-    m.controls.ts_stop.delta_lgteff_hard_limit = POISON;
-    m.controls.ts_stop.delta_lgteff_limit = POISON;
-    m.controls.ts_stop.delta_log_eps_nuc_hard_limit = POISON;
-    m.controls.ts_stop.delta_log_eps_nuc_limit = POISON;
-    m.controls.ts_stop.delta_nu_lower_limit = POISON;
-    m.controls.ts_stop.delta_nu_upper_limit = POISON;
-    m.controls.ts_stop.delta_pg_lower_limit = POISON;
-    m.controls.ts_stop.delta_pg_upper_limit = POISON;
-    m.controls.ts_stop.delta_xc_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_xc_cntr_limit = POISON;
-    m.controls.ts_stop.delta_xh_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_xh_cntr_limit = POISON;
-    m.controls.ts_stop.delta_xhe_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_xhe_cntr_limit = POISON;
-    m.controls.ts_stop.delta_xne_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_xne_cntr_limit = POISON;
-    m.controls.ts_stop.delta_xo_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_xo_cntr_limit = POISON;
-    m.controls.ts_stop.delta_xsi_cntr_hard_limit = POISON;
-    m.controls.ts_stop.delta_xsi_cntr_limit = POISON;
-    m.controls.ts_stop.delta_ye_hight_hard_limit = POISON;
-    m.controls.ts_stop.delta_ye_hight_limit = POISON;
-    m.controls.ts_stop.dl_div_l_hard_limit = POISON;
-    m.controls.ts_stop.dl_div_l_limit = POISON;
-    m.controls.ts_stop.dl_div_l_limit_min_l = POISON;
-    m.controls.ts_stop.dt_div_dt_cell_collapse_hard_limit = POISON;
-    m.controls.ts_stop.dt_div_dt_cell_collapse_limit = POISON;
-    m.controls.ts_stop.dt_div_min_dr_div_cs_hard_limit = POISON;
-    m.controls.ts_stop.dt_div_min_dr_div_cs_limit = POISON;
-    m.controls.ts_stop.dt_years_for_steps_before_max_age = POISON;
-    m.controls
-        .ts_stop
-        .dx_div_x_at_high_t_hard_limit
-        .fill(POISON);
-    m.controls.ts_stop.dx_div_x_at_high_t_limit.fill(POISON);
-    m.controls
-        .ts_stop
-        .dx_div_x_at_high_t_limit_lgt_min
-        .fill(POISON);
-    m.controls.ts_stop.dx_div_x_hard_limit.fill(POISON);
-    m.controls.ts_stop.dx_div_x_limit.fill(POISON);
-    m.controls.ts_stop.dx_div_x_limit_min_x.fill(POISON);
-    m.controls.ts_stop.dx_hard_limit.fill(POISON);
-    m.controls.ts_stop.dx_limit.fill(POISON);
-    m.controls.ts_stop.dx_limit_min_x.fill(POISON);
-    m.controls.ts_stop.dx_mix_dist_limit = POISON;
-    m.controls.ts_stop.dx_nuc_drop_hard_limit = POISON;
-    m.controls.ts_stop.dx_nuc_drop_limit = POISON;
-    m.controls.ts_stop.dx_nuc_drop_limit_at_high_t = POISON;
-    m.controls.ts_stop.dx_nuc_drop_max_a_limit = POISON;
-    m.controls.ts_stop.dx_nuc_drop_min_x_limit = POISON;
-    m.controls.ts_stop.dx_nuc_drop_min_yrs_for_dt = POISON;
-    m.controls.ts_stop.ejecta_mass_max_limit = POISON;
-    m.controls.ts_stop.envelope_fraction_left_limit = POISON;
-    m.controls.ts_stop.fe_core_boundary_si28_fraction = POISON;
-    m.controls.ts_stop.fe_core_infall_mass = POISON;
-    m.controls.ts_stop.fe_core_mass_limit = POISON;
-    m.controls.ts_stop.force_timestep = POISON;
-    m.controls.ts_stop.force_timestep_min = POISON;
-    m.controls.ts_stop.force_timestep_min_factor = POISON;
-    m.controls.ts_stop.force_timestep_min_years = POISON;
-    m.controls.ts_stop.force_timestep_years = POISON;
-    m.controls.ts_stop.gamma1_limit = POISON;
-    m.controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = POISON;
-    m.controls.ts_stop.hb_limit = POISON;
-    m.controls.ts_stop.he_core_boundary_h1_fraction = POISON;
-    m.controls.ts_stop.hi_t_max_years_for_timestep = POISON;
-    m.controls.ts_stop.lgl_h_burn_min = POISON;
-    m.controls.ts_stop.lgl_h_burn_relative_limit = POISON;
-    m.controls.ts_stop.lgl_h_drop_factor = POISON;
-    m.controls.ts_stop.lgl_he_burn_min = POISON;
-    m.controls.ts_stop.lgl_he_burn_relative_limit = POISON;
-    m.controls.ts_stop.lgl_he_drop_factor = POISON;
-    m.controls.ts_stop.lgl_nuc_burn_min = POISON;
-    m.controls.ts_stop.lgl_nuc_cat_burn_min = POISON;
-    m.controls.ts_stop.lgl_nuc_drop_factor = POISON;
-    m.controls.ts_stop.lgl_nuc_mix_dist_limit = POISON;
-    m.controls.ts_stop.lgl_power_photo_burn_min = POISON;
-    m.controls.ts_stop.lgl_power_photo_drop_factor = POISON;
-    m.controls.ts_stop.lgl_z_burn_min = POISON;
-    m.controls.ts_stop.lgl_z_burn_relative_limit = POISON;
-    m.controls.ts_stop.lgl_z_drop_factor = POISON;
-    m.controls
-        .ts_stop
-        .limit_for_rel_error_in_energy_conservation = POISON;
-    m.controls.ts_stop.lnuc_div_l_lower_limit = POISON;
-    m.controls.ts_stop.lnuc_div_l_upper_limit = POISON;
-    m.controls.ts_stop.log_dsurf_lower_limit = POISON;
-    m.controls.ts_stop.log_dsurf_upper_limit = POISON;
-    m.controls.ts_stop.log_max_temp_lower_limit = POISON;
-    m.controls.ts_stop.log_psurf_lower_limit = POISON;
-    m.controls.ts_stop.log_rsurf_lower_limit = POISON;
-    m.controls.ts_stop.log_tsurf_lower_limit = POISON;
-    m.controls.ts_stop.log_tsurf_upper_limit = POISON;
-    m.controls.ts_stop.max_abs_rel_run_e_err = POISON;
-    m.controls.ts_stop.max_age_in_days = POISON;
-    m.controls.ts_stop.max_entropy_lower_limit = POISON;
-    m.controls.ts_stop.max_entropy_upper_limit = POISON;
-    m.controls.ts_stop.max_lgt_for_lgl_nuc_limit = POISON;
-    m.controls.ts_stop.max_timestep = POISON;
-    m.controls.ts_stop.max_timestep_factor = POISON;
-    m.controls.ts_stop.max_timestep_factor_at_high_t = POISON;
-    m.controls.ts_stop.max_timestep_hi_t_limit = POISON;
-    m.controls.ts_stop.min_allowed_varcontrol_target = POISON;
-    m.controls.ts_stop.min_boundary_fraction = POISON;
-    m.controls.ts_stop.min_lgt_for_lgl_power_photo_limit = POISON;
-    m.controls
-        .ts_stop
-        .min_logt_for_max_timestep_factor_at_high_t = POISON;
-    m.controls.ts_stop.min_timestep_factor = POISON;
-    m.controls.ts_stop.mint_for_hight_ye_limit = POISON;
-    m.controls.ts_stop.neutron_rich_core_boundary_ye_max = POISON;
-    m.controls.ts_stop.neutron_rich_core_mass_limit = POISON;
-    m.controls.ts_stop.non_fe_core_infall_mass = POISON;
-    m.controls.ts_stop.non_fe_core_rebound_limit = POISON;
-    m.controls.ts_stop.omega_div_omega_crit_limit = POISON;
-    m.controls.ts_stop.one_core_boundary_he4_c12_fraction = POISON;
-    m.controls.ts_stop.peak_burn_vconv_div_cs_limit = POISON;
-    m.controls.ts_stop.pgas_div_p_limit = POISON;
-    m.controls.ts_stop.pgas_div_p_limit_max_q = POISON;
-    m.controls.ts_stop.photosphere_m_lower_limit = POISON;
-    m.controls.ts_stop.photosphere_m_sub_m_center_limit = POISON;
-    m.controls.ts_stop.photosphere_m_upper_limit = POISON;
-    m.controls.ts_stop.photosphere_r_lower_limit = POISON;
-    m.controls.ts_stop.photosphere_r_upper_limit = POISON;
-    m.controls.ts_stop.reduction_factor_for_max_timestep = POISON;
-    m.controls.ts_stop.shock_mass_upper_limit = POISON;
-    m.controls
-        .ts_stop
-        .stop_when_reach_this_cumulative_extra_heating = POISON;
-    m.controls.ts_stop.time_delta_coeff = POISON;
-    m.controls.ts_stop.timestep_dt_factor = POISON;
-    m.controls.ts_stop.timestep_factor_for_retries = POISON;
-    m.controls.ts_stop.v_div_csound_max_limit = POISON;
-    m.controls.ts_stop.v_div_csound_surf_limit = POISON;
-    m.controls.ts_stop.v_surf_div_v_kh_lower_limit = POISON;
-    m.controls.ts_stop.v_surf_kms_limit = POISON;
-    m.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max = POISON;
-    m.controls.ts_stop.when_to_stop_atol = POISON;
-    m.controls.ts_stop.when_to_stop_rtol = POISON;
-    m.controls.ts_stop.xa_average_lower_limit.fill(POISON);
-    m.controls.ts_stop.xa_average_upper_limit.fill(POISON);
-    m.controls.ts_stop.xa_surface_lower_limit.fill(POISON);
-    m.controls.ts_stop.xa_surface_upper_limit.fill(POISON);
-    m.controls.ts_stop.xmstar_max_limit = POISON;
-    m.controls.ts_stop.xmstar_min_limit = POISON;
-    m.controls.varcontrol_target = POISON;
-    m.controls.velocity_logt_lower_bound = POISON;
-    m.controls.velocity_q_upper_bound = POISON;
-    m.controls.velocity_tau_lower_bound = POISON;
-    m.controls.vink_scaling_factor = POISON;
-    m.controls.weak_rate_factor = POISON;
-    m.controls.x_ctrl.fill(POISON);
-    m.controls.xa_central_lower_limit.fill(POISON);
-    m.controls.xa_central_upper_limit.fill(POISON);
-    m.controls.xa_clip_limit = POISON;
-    m.controls.xa_scale = POISON;
-    m.controls.xspot = POISON;
-    m.controls.zbase = POISON;
     m.conv_vel.fill(POISON);
     m.cp.fill(POISON);
     m.csound.fill(POISON);
@@ -4119,86 +3226,6 @@ pub fn poison_all(m: &mut StarModel) {
     }
     m.grav.fill(POISON);
     m.j_rot.fill(POISON);
-    m.job.abs_e01_tolerance_for_create_initial_model = POISON;
-    m.job.abs_e02_tolerance_for_create_initial_model = POISON;
-    m.job.base_for_adjust_tau_factor_to_surf_density = POISON;
-    m.job.center_log_p_1st_try_for_create_initial_model = POISON;
-    m.job.change_mass_years_for_dt = POISON;
-    m.job.column_depth_for_irradiation = POISON;
-    m.job.core_avg_eps = POISON;
-    m.job.core_avg_rho = POISON;
-    m.job.dlg_core_mass_per_step = POISON;
-    m.job.dlgm_per_step = POISON;
-    m.job.dlogtau_factor = POISON;
-    m.job.entropy_1st_try_for_create_initial_model = POISON;
-    m.job.extra_mass_retained_by_remove_h_env = POISON;
-    m.job.initial_age = POISON;
-    m.job.initial_h1 = POISON;
-    m.job.initial_h2 = POISON;
-    m.job.initial_he3 = POISON;
-    m.job.initial_he4 = POISON;
-    m.job.initial_model_eps = POISON;
-    m.job.lg_max_abs_mdot = POISON;
-    m.job.mass_in_gm_for_create_initial_model = POISON;
-    m.job.max_a_for_add = POISON;
-    m.job.max_dt_for_relax_angular_momentum = POISON;
-    m.job.max_dt_for_relax_entropy = POISON;
-    m.job.max_n_for_add = POISON;
-    m.job.max_z_for_add = POISON;
-    m.job.min_x_for_add = POISON;
-    m.job.min_x_for_keep = POISON;
-    m.job.min_x_for_n = POISON;
-    m.job.new_core_mass = POISON;
-    m.job.new_cumulative_energy_error = POISON;
-    m.job.new_irradiation_flux = POISON;
-    m.job.new_l_center = POISON;
-    m.job.new_mass = POISON;
-    m.job.new_omega = POISON;
-    m.job.new_omega_div_omega_crit = POISON;
-    m.job.new_r_center = POISON;
-    m.job.new_surface_rotation_v = POISON;
-    m.job.new_v_center = POISON;
-    m.job.new_y = POISON;
-    m.job.new_z = POISON;
-    m.job.num_timescales_for_relax_angular_momentum = POISON;
-    m.job.num_timescales_for_relax_entropy = POISON;
-    m.job.pre_ms_check_radiative_core_lnuc_div_l_limit = POISON;
-    m.job.pre_ms_check_radiative_core_min_mass = POISON;
-    m.job.pre_ms_check_radiative_core_start = POISON;
-    m.job.pre_ms_check_radiative_core_stop = POISON;
-    m.job.pre_ms_d_log10_p = POISON;
-    m.job.pre_ms_guess_rho_c = POISON;
-    m.job.pre_ms_log_lum_factor = POISON;
-    m.job.pre_ms_log_p_surf_limit = POISON;
-    m.job.pre_ms_log_t_surf_limit = POISON;
-    m.job.pre_ms_t_c = POISON;
-    m.job.radius_in_cm_for_create_initial_model = POISON;
-    m.job.relax_core_years_for_dt = POISON;
-    m.job.relax_irradiation_max_yrs_dt = POISON;
-    m.job.relax_m_center_dt = POISON;
-    m.job.relax_omega_max_yrs_dt = POISON;
-    m.job.relax_tau_factor_after_core_c_burn = POISON;
-    m.job.relax_tau_factor_after_core_he_burn = POISON;
-    m.job.relax_to_this_tau_factor = POISON;
-    m.job.relax_y_maxq = POISON;
-    m.job.relax_y_minq = POISON;
-    m.job.relax_z_maxq = POISON;
-    m.job.relax_z_minq = POISON;
-    m.job.remove_center_by_entropy = POISON;
-    m.job.remove_fallback_speed_limit = POISON;
-    m.job.remove_initial_center_by_entropy = POISON;
-    m.job.remove_initial_center_by_temperature = POISON;
-    m.job.seconds_for_initial_dt = POISON;
-    m.job.set_cumulative_energy_error_each_step_if_age_less_than = POISON;
-    m.job.set_tau_factor_after_core_c_burn = POISON;
-    m.job.set_tau_factor_after_core_he_burn = POISON;
-    m.job.set_to_this_irrad_flux = POISON;
-    m.job.set_to_this_tau_factor = POISON;
-    m.job.special_rate_factor.fill(POISON);
-    m.job.timescale_for_relax_angular_momentum = POISON;
-    m.job.timescale_for_relax_composition = POISON;
-    m.job.timescale_for_relax_entropy = POISON;
-    m.job.years_for_initial_dt = POISON;
     m.l_center = POISON;
     m.l_center_old = POISON;
     m.ln_e.fill(POISON);
@@ -4328,6 +3355,982 @@ pub fn poison_all(m: &mut StarModel) {
     m.z53bar.fill(POISON);
     m.z_mass.fill(POISON);
     m.zbar.fill(POISON);
+    let mut frozen_cfg = (*m.controls).clone();
+    frozen_cfg.accretion_h1 = POISON;
+    frozen_cfg.accretion_he4 = POISON;
+    frozen_cfg.accretion_species_xa.fill(POISON);
+    frozen_cfg.alpha_rti_diffusion_factor = POISON;
+    frozen_cfg.alpha_rti_src_max_q = POISON;
+    frozen_cfg.alpha_rti_src_min_q = POISON;
+    frozen_cfg.alpha_rti_src_min_v_div_cs = POISON;
+    frozen_cfg.alpha_semiconvection = POISON;
+    frozen_cfg.atm_irradiated_errtol = POISON;
+    frozen_cfg.atm_irradiated_kap_v = POISON;
+    frozen_cfg.atm_irradiated_kap_v_div_kap_th = POISON;
+    frozen_cfg.atm_irradiated_p_surf = POISON;
+    frozen_cfg.atm_irradiated_t_eq = POISON;
+    frozen_cfg.atm_t_tau_errtol = POISON;
+    frozen_cfg.blocker_scaling_factor = POISON;
+    frozen_cfg.colors.distance = POISON;
+    frozen_cfg.colors.z_over_x_ref = POISON;
+    frozen_cfg.column_depth_for_irradiation = POISON;
+    frozen_cfg.composition_rti_diffusion_factor = POISON;
+    frozen_cfg.conv_core_gap_dq_limit = POISON;
+    frozen_cfg.cool_wind_full_on_t = POISON;
+    frozen_cfg.corr_coeff_limit = POISON;
+    frozen_cfg.corr_norm_jump_limit = POISON;
+    frozen_cfg.corr_param_factor = POISON;
+    frozen_cfg.correction_xa_limit = POISON;
+    frozen_cfg.dedt_eqn_r_scale = POISON;
+    frozen_cfg.dedt_rti_diffusion_factor = POISON;
+    frozen_cfg.diffusion.cgs_thermal_diffusion_eta_full_off = POISON;
+    frozen_cfg.diffusion.cgs_thermal_diffusion_eta_full_on = POISON;
+    frozen_cfg.diffusion.d_mix_ignore_diffusion = POISON;
+    frozen_cfg.diffusion.diffusion_ad_boost_factor = POISON;
+    frozen_cfg.diffusion.diffusion_ad_dm_full_off = POISON;
+    frozen_cfg.diffusion.diffusion_ad_dm_full_on = POISON;
+    frozen_cfg.diffusion.diffusion_atol_for_isolve = POISON;
+    frozen_cfg.diffusion.diffusion_class_a_max.fill(POISON);
+    frozen_cfg.diffusion.diffusion_class_factor.fill(POISON);
+    frozen_cfg.diffusion.diffusion_dt_div_timescale = POISON;
+    frozen_cfg.diffusion.diffusion_dt_limit = POISON;
+    frozen_cfg.diffusion.diffusion_gamma_full_off = POISON;
+    frozen_cfg.diffusion.diffusion_gamma_full_on = POISON;
+    frozen_cfg.diffusion.diffusion_gt_factor = POISON;
+    frozen_cfg.diffusion.diffusion_max_t_for_radaccel = POISON;
+    frozen_cfg.diffusion.diffusion_min_dq_at_surface = POISON;
+    frozen_cfg.diffusion.diffusion_min_dq_ratio_at_surface = POISON;
+    frozen_cfg.diffusion.diffusion_min_t_at_surface = POISON;
+    frozen_cfg.diffusion.diffusion_min_t_for_radaccel = POISON;
+    frozen_cfg.diffusion.diffusion_min_x_hard_limit = POISON;
+    frozen_cfg.diffusion.diffusion_rtol_for_isolve = POISON;
+    frozen_cfg.diffusion.diffusion_sig_factor = POISON;
+    frozen_cfg.diffusion.diffusion_t_full_off = POISON;
+    frozen_cfg.diffusion.diffusion_t_full_on = POISON;
+    frozen_cfg.diffusion.diffusion_tol_correction_max = POISON;
+    frozen_cfg.diffusion.diffusion_tol_correction_norm = POISON;
+    frozen_cfg.diffusion.diffusion_upwind_abs_v_limit = POISON;
+    frozen_cfg.diffusion.diffusion_v_max = POISON;
+    frozen_cfg.diffusion.diffusion_vlimit = POISON;
+    frozen_cfg.diffusion.diffusion_vlimit_dm_full_off = POISON;
+    frozen_cfg.diffusion.diffusion_vlimit_dm_full_on = POISON;
+    frozen_cfg.diffusion.diffusion_x_total_atol = POISON;
+    frozen_cfg.diffusion.diffusion_x_total_rtol = POISON;
+    frozen_cfg.diffusion.min_xa_for_wd_sedimentation_heating = POISON;
+    frozen_cfg.dlnddt_rti_diffusion_factor = POISON;
+    frozen_cfg.drag_coefficient = POISON;
+    frozen_cfg.dudt_rti_diffusion_factor = POISON;
+    frozen_cfg.dutch_scaling_factor = POISON;
+    frozen_cfg.dxdt_nuc_factor = POISON;
+    frozen_cfg.envelope_mass_limit = POISON;
+    frozen_cfg.eps_grav_factor = POISON;
+    frozen_cfg.eps_nuc_factor = POISON;
+    frozen_cfg.fe56ec_fake_factor = POISON;
+    frozen_cfg.fe_core_infall_limit = POISON;
+    frozen_cfg.fgong_zero_a_inside_r = POISON;
+    frozen_cfg.fixed_psurf = POISON;
+    frozen_cfg.fixed_vsurf = POISON;
+    frozen_cfg.fspot = POISON;
+    frozen_cfg.gamma_ln_s_eps_grav_full_off = POISON;
+    frozen_cfg.gamma_ln_s_eps_grav_full_on = POISON;
+    frozen_cfg.gold2_tol_max_residual1 = POISON;
+    frozen_cfg.gold2_tol_max_residual2 = POISON;
+    frozen_cfg.gold2_tol_max_residual3 = POISON;
+    frozen_cfg.gold2_tol_residual_norm1 = POISON;
+    frozen_cfg.gold2_tol_residual_norm2 = POISON;
+    frozen_cfg.gold2_tol_residual_norm3 = POISON;
+    frozen_cfg.gold_tol_max_residual1 = POISON;
+    frozen_cfg.gold_tol_max_residual2 = POISON;
+    frozen_cfg.gold_tol_max_residual3 = POISON;
+    frozen_cfg.gold_tol_residual_norm1 = POISON;
+    frozen_cfg.gold_tol_residual_norm2 = POISON;
+    frozen_cfg.gold_tol_residual_norm3 = POISON;
+    frozen_cfg.he_layer_mass_lower_limit = POISON;
+    frozen_cfg.henyey_mlt_nu_param = POISON;
+    frozen_cfg.henyey_mlt_y_param = POISON;
+    frozen_cfg.hot_wind_full_on_t = POISON;
+    frozen_cfg.hydro_mtx_max_allowed_abs_dlogrho = POISON;
+    frozen_cfg.hydro_mtx_max_allowed_abs_dlogt = POISON;
+    frozen_cfg.hydro_mtx_max_allowed_logrho = POISON;
+    frozen_cfg.hydro_mtx_max_allowed_logt = POISON;
+    frozen_cfg.hydro_mtx_min_allowed_logrho = POISON;
+    frozen_cfg.hydro_mtx_min_allowed_logt = POISON;
+    frozen_cfg.initial_he3 = POISON;
+    frozen_cfg.initial_mass = POISON;
+    frozen_cfg.initial_y = POISON;
+    frozen_cfg.initial_z = POISON;
+    frozen_cfg.irradiation_flux = POISON;
+    frozen_cfg.iwind_lambda = POISON;
+    frozen_cfg.iwind_tolerance = POISON;
+    frozen_cfg.l_theta_for_velocity_time_centering = POISON;
+    frozen_cfg.lnuc_div_l_zams_limit = POISON;
+    frozen_cfg.log_center_density_upper_limit = POISON;
+    frozen_cfg.log_center_temp_upper_limit = POISON;
+    frozen_cfg.log_max_temp_upper_limit = POISON;
+    frozen_cfg.logt_max_for_min_xa_hard_limit = POISON;
+    frozen_cfg.logt_max_for_sum_xa_hard_limit = POISON;
+    frozen_cfg.logt_min_for_min_xa_hard_limit_for_hight = POISON;
+    frozen_cfg.logt_min_for_sum_xa_hard_limit_for_hight = POISON;
+    frozen_cfg.mass_change = POISON;
+    frozen_cfg.max_abar_for_burning = POISON;
+    frozen_cfg.max_abs_eps_nuc = POISON;
+    frozen_cfg.max_abs_rel_change_surf_lns = POISON;
+    frozen_cfg.max_age = POISON;
+    frozen_cfg.max_conv_vel_div_csound = POISON;
+    frozen_cfg.max_corr_jump_limit = POISON;
+    frozen_cfg.max_dt_yrs_for_velocity_logt_lower_bound = POISON;
+    frozen_cfg.max_frac_for_negative_surf_lum = POISON;
+    frozen_cfg.max_logt_for_net = POISON;
+    frozen_cfg.max_resid_jump_limit = POISON;
+    frozen_cfg.max_t_for_gold_tolerances = POISON;
+    frozen_cfg.max_years_for_timestep = POISON;
+    frozen_cfg.mesh_delta_coeff = POISON;
+    frozen_cfg.min_chem_eqn_scale = POISON;
+    frozen_cfg.min_d_mix = POISON;
+    frozen_cfg.min_kap_for_dprad_dm_eqn = POISON;
+    frozen_cfg.min_logt_for_hydro_mtx_max_allowed = POISON;
+    frozen_cfg.min_q_for_drag = POISON;
+    frozen_cfg.min_t_for_fe56ec_fake_factor = POISON;
+    frozen_cfg.min_timestep_limit = POISON;
+    frozen_cfg.min_xa_hard_limit = POISON;
+    frozen_cfg.min_xa_hard_limit_for_hight = POISON;
+    frozen_cfg.mix_factor = POISON;
+    frozen_cfg.mix_wind.accreted_material_j = POISON;
+    frozen_cfg.mix_wind.accretion_h2 = POISON;
+    frozen_cfg.mix_wind.accretion_he3 = POISON;
+    frozen_cfg.mix_wind.adjust_j_fraction = POISON;
+    frozen_cfg.mix_wind.am_d_mix_factor = POISON;
+    frozen_cfg.mix_wind.am_gradmu_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_dsi_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_es_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_gsf_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_j_non_rot_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_j_rot_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_non_rotation_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_omega_non_rot_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_omega_rot_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_sh_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_ssi_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_st_factor = POISON;
+    frozen_cfg.mix_wind.am_nu_visc_factor = POISON;
+    frozen_cfg.mix_wind.am_sig_term_limit = POISON;
+    frozen_cfg.mix_wind.angular_momentum_error_retry = POISON;
+    frozen_cfg.mix_wind.angular_momentum_error_warn = POISON;
+    frozen_cfg.mix_wind.base_of_inject_extra_ergs_sec = POISON;
+    frozen_cfg.mix_wind.bjorklund_scaling_factor = POISON;
+    frozen_cfg.mix_wind.brunt_n2_coefficient = POISON;
+    frozen_cfg.mix_wind.burn_h_mix_region_logt = POISON;
+    frozen_cfg.mix_wind.burn_he_mix_region_logt = POISON;
+    frozen_cfg.mix_wind.burn_z_mix_region_logt = POISON;
+    frozen_cfg.mix_wind.clip_d_limit = POISON;
+    frozen_cfg.mix_wind.conv_premix_time_factor = POISON;
+    frozen_cfg.mix_wind.convective_bdy_dq_limit = POISON;
+    frozen_cfg.mix_wind.convective_bdy_min_dt_yrs = POISON;
+    frozen_cfg.mix_wind.convective_bdy_weight = POISON;
+    frozen_cfg.mix_wind.d_dsi_factor = POISON;
+    frozen_cfg.mix_wind.d_es_factor = POISON;
+    frozen_cfg.mix_wind.d_gsf_factor = POISON;
+    frozen_cfg.mix_wind.d_mix_rotation_max_logt_full_on = POISON;
+    frozen_cfg.mix_wind.d_mix_rotation_min_logt_full_off = POISON;
+    frozen_cfg.mix_wind.d_mix_rotation_min_tau_full_off = POISON;
+    frozen_cfg.mix_wind.d_mix_rotation_min_tau_full_on = POISON;
+    frozen_cfg.mix_wind.d_mix_zero_region_bottom_q = POISON;
+    frozen_cfg.mix_wind.d_mix_zero_region_top_q = POISON;
+    frozen_cfg.mix_wind.d_omega_mixing_rate = POISON;
+    frozen_cfg.mix_wind.d_sh_factor = POISON;
+    frozen_cfg.mix_wind.d_ssi_factor = POISON;
+    frozen_cfg.mix_wind.d_st_factor = POISON;
+    frozen_cfg.mix_wind.d_visc_factor = POISON;
+    frozen_cfg.mix_wind.de_jager_scaling_factor = POISON;
+    frozen_cfg.mix_wind.delta_m_lower_for_sig_min_factor = POISON;
+    frozen_cfg.mix_wind.delta_m_upper_for_sig_min_factor = POISON;
+    frozen_cfg.mix_wind.delta_mdot_atol = POISON;
+    frozen_cfg.mix_wind.delta_mdot_hard_limit = POISON;
+    frozen_cfg.mix_wind.delta_mdot_limit = POISON;
+    frozen_cfg.mix_wind.delta_mdot_rtol = POISON;
+    frozen_cfg.mix_wind.dq_d_mix_zero_at_h_c_crossover = POISON;
+    frozen_cfg.mix_wind.dq_d_mix_zero_at_h_he_crossover = POISON;
+    frozen_cfg.mix_wind.duration_for_inject_extra_ergs_sec = POISON;
+    frozen_cfg.mix_wind.e_function_param = POISON;
+    frozen_cfg.mix_wind.e_function_weight = POISON;
+    frozen_cfg.mix_wind.eps_mdot_factor = POISON;
+    frozen_cfg.mix_wind.eps_mdot_leak_frac_factor = POISON;
+    frozen_cfg.mix_wind.eps_wd_sedimentation_factor = POISON;
+    frozen_cfg.mix_wind.extra_power_source = POISON;
+    frozen_cfg.mix_wind.gam_function_param1 = POISON;
+    frozen_cfg.mix_wind.gam_function_param2 = POISON;
+    frozen_cfg.mix_wind.gam_function_weight = POISON;
+    frozen_cfg.mix_wind.gradt_excess_age_fraction = POISON;
+    frozen_cfg.mix_wind.gradt_excess_beta1 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_beta2 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_dbeta = POISON;
+    frozen_cfg.mix_wind.gradt_excess_dlambda = POISON;
+    frozen_cfg.mix_wind.gradt_excess_f1 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_f2 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_lambda1 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_lambda2 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_max_center_h1 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_max_change = POISON;
+    frozen_cfg.mix_wind.gradt_excess_max_log_tau_full_off = POISON;
+    frozen_cfg.mix_wind.gradt_excess_max_logt = POISON;
+    frozen_cfg.mix_wind.gradt_excess_min_center_he4 = POISON;
+    frozen_cfg.mix_wind.gradt_excess_min_log_tau_full_on = POISON;
+    frozen_cfg.mix_wind.gradt_function_weight = POISON;
+    frozen_cfg.mix_wind.implicit_mdot_boost = POISON;
+    frozen_cfg.mix_wind.inject_extra_ergs_sec = POISON;
+    frozen_cfg.mix_wind.inject_uniform_extra_heat = POISON;
+    frozen_cfg.mix_wind.log_kap_function_weight = POISON;
+    frozen_cfg.mix_wind.log_tau_function_weight = POISON;
+    frozen_cfg.mix_wind.logt_max_for_standard_mesh_delta_coeff = POISON;
+    frozen_cfg.mix_wind.logt_min_for_hight_mesh_delta_coeff = POISON;
+    frozen_cfg.mix_wind.m_function_param = POISON;
+    frozen_cfg.mix_wind.m_function_weight = POISON;
+    frozen_cfg.mix_wind.mass_change_full_off_dt = POISON;
+    frozen_cfg.mix_wind.mass_change_full_on_dt = POISON;
+    frozen_cfg.mix_wind.mass_lower_limit_for_min_d_mix = POISON;
+    frozen_cfg.mix_wind.mass_upper_limit_for_min_d_mix = POISON;
+    frozen_cfg.mix_wind.max_abs_du_div_cs_for_convection = POISON;
+    frozen_cfg.mix_wind.max_center_cell_dq = POISON;
+    frozen_cfg.mix_wind.max_delta_m_to_bdy_for_sig_min_factor = POISON;
+    frozen_cfg.mix_wind.max_delta_x_for_merge = POISON;
+    frozen_cfg.mix_wind.max_dq = POISON;
+    frozen_cfg.mix_wind.max_dropout_gradl_sub_grada = POISON;
+    frozen_cfg.mix_wind.max_logt_for_k_below_const_q = POISON;
+    frozen_cfg.mix_wind.max_logt_for_k_const_mass = POISON;
+    frozen_cfg.mix_wind.max_logt_for_mlt = POISON;
+    frozen_cfg.mix_wind.max_mdot_jump_for_rotation = POISON;
+    frozen_cfg.mix_wind.max_q_for_convection_with_hydro_on = POISON;
+    frozen_cfg.mix_wind.max_q_for_k_below_const_q = POISON;
+    frozen_cfg.mix_wind.max_q_for_k_const_mass = POISON;
+    frozen_cfg.mix_wind.max_q_for_uniform_extra_heat = POISON;
+    frozen_cfg.mix_wind.max_rotational_mdot_boost = POISON;
+    frozen_cfg.mix_wind.max_star_mass_for_gain = POISON;
+    frozen_cfg.mix_wind.max_surface_cell_dq = POISON;
+    frozen_cfg.mix_wind.max_t_center_for_any_mass_loss = POISON;
+    frozen_cfg.mix_wind.max_t_center_for_full_mass_loss = POISON;
+    frozen_cfg.mix_wind.max_v_div_cs_for_convection = POISON;
+    frozen_cfg.mix_wind.max_v_for_convection = POISON;
+    frozen_cfg.mix_wind.max_wind = POISON;
+    frozen_cfg.mix_wind.max_x_for_burn_he_mix_region = POISON;
+    frozen_cfg.mix_wind.max_y_for_burn_z_mix_region = POISON;
+    frozen_cfg.mix_wind.mdot_omega_power = POISON;
+    frozen_cfg.mix_wind.mdot_revise_factor = POISON;
+    frozen_cfg.mix_wind.merge_amr_logt_for_ignore_core_cells = POISON;
+    frozen_cfg.mix_wind.merge_amr_max_abs_du_div_cs = POISON;
+    frozen_cfg.mix_wind.mesh_delta_coeff_for_hight = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_3alf_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_ar_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_c_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_ca_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_cr_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_fe_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_mg_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_n_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_na_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_ne_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_o_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_s_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_si_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_burn_ti_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_cc_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_cno_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_co_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_eps_dlogp_full_off = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_eps_dlogp_full_on = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_eps_min_for_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_oo_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_other_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_photo_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_pnhe4_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlog_pp_dlogp_extra = POISON;
+    frozen_cfg.mix_wind.mesh_dlogx_dlogp_extra.fill(POISON);
+    frozen_cfg.mix_wind.mesh_dlogx_dlogp_full_off.fill(POISON);
+    frozen_cfg.mix_wind.mesh_dlogx_dlogp_full_on.fill(POISON);
+    frozen_cfg.mix_wind.mesh_logx_min_for_extra.fill(POISON);
+    frozen_cfg.mix_wind.mesh_max_allowed_ratio = POISON;
+    frozen_cfg.mix_wind.mesh_min_dlnr = POISON;
+    frozen_cfg.mix_wind.mesh_min_dr_div_cs = POISON;
+    frozen_cfg.mix_wind.mesh_min_dr_div_drstar = POISON;
+    frozen_cfg.mix_wind.mesh_pgas_div_p_exponent = POISON;
+    frozen_cfg.mix_wind.min_am_nu_non_rot = POISON;
+    frozen_cfg.mix_wind.min_center_ye_for_min_am_nu_non_rot = POISON;
+    frozen_cfg.mix_wind.min_center_ye_for_min_d_mix = POISON;
+    frozen_cfg.mix_wind.min_convective_gap = POISON;
+    frozen_cfg.mix_wind.min_d_mix_below_tmax = POISON;
+    frozen_cfg.mix_wind.min_d_mix_in_h_he = POISON;
+    frozen_cfg.mix_wind.min_dq = POISON;
+    frozen_cfg.mix_wind.min_dq_for_logt = POISON;
+    frozen_cfg.mix_wind.min_dq_for_split = POISON;
+    frozen_cfg.mix_wind.min_dq_for_xa = POISON;
+    frozen_cfg.mix_wind.min_dq_for_xa_convective = POISON;
+    frozen_cfg.mix_wind.min_j_div_delta_j = POISON;
+    frozen_cfg.mix_wind.min_magnitude_brunt_b = POISON;
+    frozen_cfg.mix_wind.min_overshoot_q = POISON;
+    frozen_cfg.mix_wind.min_q_for_adjust_j_lost = POISON;
+    frozen_cfg.mix_wind.min_q_for_k_below_const_q = POISON;
+    frozen_cfg.mix_wind.min_q_for_k_const_mass = POISON;
+    frozen_cfg.mix_wind.min_q_for_uniform_extra_heat = POISON;
+    frozen_cfg.mix_wind.min_semiconvection_gap = POISON;
+    frozen_cfg.mix_wind.min_star_mass_for_loss = POISON;
+    frozen_cfg.mix_wind.min_surface_cell_dq = POISON;
+    frozen_cfg.mix_wind.min_thermohaline_dropout = POISON;
+    frozen_cfg.mix_wind.min_thermohaline_gap = POISON;
+    frozen_cfg.mix_wind.min_wind = POISON;
+    frozen_cfg.mix_wind.min_years_dt_for_redo_mdot = POISON;
+    frozen_cfg.mix_wind.mlt_gradt_fraction = POISON;
+    frozen_cfg.mix_wind.nieuwenhuijzen_scaling_factor = POISON;
+    frozen_cfg.mix_wind.nu_omega_mixing_rate = POISON;
+    frozen_cfg.mix_wind.omega_function_weight = POISON;
+    frozen_cfg.mix_wind.overshoot_alpha = POISON;
+    frozen_cfg.mix_wind.overshoot_brunt_b_max = POISON;
+    frozen_cfg.mix_wind.overshoot_d_min = POISON;
+    frozen_cfg.mix_wind.p_function_weight = POISON;
+    frozen_cfg.mix_wind.prune_bad_cz_min_hp_height = POISON;
+    frozen_cfg.mix_wind.prune_bad_cz_min_log_eps_nuc = POISON;
+    frozen_cfg.mix_wind.r_function2_param1 = POISON;
+    frozen_cfg.mix_wind.r_function2_param2 = POISON;
+    frozen_cfg.mix_wind.r_function2_weight = POISON;
+    frozen_cfg.mix_wind.r_function3_weight = POISON;
+    frozen_cfg.mix_wind.r_function_param = POISON;
+    frozen_cfg.mix_wind.r_function_weight = POISON;
+    frozen_cfg.mix_wind.remesh_dt_limit = POISON;
+    frozen_cfg.mix_wind.remesh_max_allowed_logt = POISON;
+    frozen_cfg.mix_wind.remove_small_d_limit = POISON;
+    frozen_cfg.mix_wind.rgb_to_agb_wind_switch = POISON;
+    frozen_cfg.mix_wind.rlo_scaling_factor = POISON;
+    frozen_cfg.mix_wind.rlo_wind_base_mdot = POISON;
+    frozen_cfg.mix_wind.rlo_wind_max_teff = POISON;
+    frozen_cfg.mix_wind.rlo_wind_min_l = POISON;
+    frozen_cfg.mix_wind.rlo_wind_roche_lobe_radius = POISON;
+    frozen_cfg.mix_wind.rlo_wind_scale_height = POISON;
+    frozen_cfg.mix_wind.roche_lobe_xfer_full_off = POISON;
+    frozen_cfg.mix_wind.roche_lobe_xfer_full_on = POISON;
+    frozen_cfg.mix_wind.rotational_mdot_boost_fac = POISON;
+    frozen_cfg.mix_wind.rotational_mdot_kh_fac = POISON;
+    frozen_cfg.mix_wind.sig_min_factor_for_high_tcenter = POISON;
+    frozen_cfg.mix_wind.smooth_outer_xa_big = POISON;
+    frozen_cfg.mix_wind.smooth_outer_xa_small = POISON;
+    frozen_cfg.mix_wind.split_amr_logt_for_ignore_core_cells = POISON;
+    frozen_cfg.mix_wind.split_merge_amr_dq_max = POISON;
+    frozen_cfg.mix_wind.split_merge_amr_dq_min = POISON;
+    frozen_cfg.mix_wind.split_merge_amr_maxlong = POISON;
+    frozen_cfg.mix_wind.split_merge_amr_maxshort = POISON;
+    frozen_cfg.mix_wind.split_merge_amr_mesh_delta_coeff = POISON;
+    frozen_cfg.mix_wind.split_merge_amr_nz_r_core_fraction = POISON;
+    frozen_cfg.mix_wind.split_merge_amr_r_core_cm = POISON;
+    frozen_cfg.mix_wind.st_angsml = POISON;
+    frozen_cfg.mix_wind.st_angsmt = POISON;
+    frozen_cfg.mix_wind.start_time_for_inject_extra_ergs_sec = POISON;
+    frozen_cfg.mix_wind.super_eddington_wind_ledd_factor = POISON;
+    frozen_cfg.mix_wind.super_eddington_wind_max_boost = POISON;
+    frozen_cfg.mix_wind.superad_reduction_diff_grads_limit = POISON;
+    frozen_cfg.mix_wind.superad_reduction_gamma_inv_scale = POISON;
+    frozen_cfg.mix_wind.superad_reduction_gamma_limit = POISON;
+    frozen_cfg.mix_wind.superad_reduction_gamma_limit_scale = POISON;
+    frozen_cfg.mix_wind.superad_reduction_limit = POISON;
+    frozen_cfg.mix_wind.surf_avg_tau = POISON;
+    frozen_cfg.mix_wind.surf_avg_tau_min = POISON;
+    frozen_cfg.mix_wind.surf_omega_div_omega_crit_tol = POISON;
+    frozen_cfg.mix_wind.t_function1_weight = POISON;
+    frozen_cfg.mix_wind.t_function2_param = POISON;
+    frozen_cfg.mix_wind.t_function2_weight = POISON;
+    frozen_cfg.mix_wind.t_mix_limit = POISON;
+    frozen_cfg.mix_wind.tcenter_max_for_sig_min_factor_full_off = POISON;
+    frozen_cfg.mix_wind.tcenter_min_for_sig_min_factor_full_on = POISON;
+    frozen_cfg.mix_wind.threshold_for_smooth_brunt_b = POISON;
+    frozen_cfg.mix_wind.total_mass_for_inject_extra_ergs_sec = POISON;
+    frozen_cfg.mix_wind.uniform_am_nu_non_rot = POISON;
+    frozen_cfg.mix_wind.van_loon_scaling_factor = POISON;
+    frozen_cfg.mix_wind.w_div_wcrit_max = POISON;
+    frozen_cfg.mix_wind.w_div_wcrit_max2 = POISON;
+    frozen_cfg.mix_wind.wind_boost_full_off_l_div_ledd = POISON;
+    frozen_cfg.mix_wind.wind_boost_full_on_l_div_ledd = POISON;
+    frozen_cfg.mix_wind.wind_h_envelope_limit = POISON;
+    frozen_cfg.mix_wind.wind_h_he_envelope_limit = POISON;
+    frozen_cfg.mix_wind.wind_he_layer_limit = POISON;
+    frozen_cfg.mix_wind.xa_function_param.fill(POISON);
+    frozen_cfg.mix_wind.xa_function_weight.fill(POISON);
+    frozen_cfg.mix_wind.xa_mesh_delta_coeff.fill(POISON);
+    frozen_cfg.mix_wind.z_fraction_al = POISON;
+    frozen_cfg.mix_wind.z_fraction_ar = POISON;
+    frozen_cfg.mix_wind.z_fraction_b = POISON;
+    frozen_cfg.mix_wind.z_fraction_be = POISON;
+    frozen_cfg.mix_wind.z_fraction_c = POISON;
+    frozen_cfg.mix_wind.z_fraction_ca = POISON;
+    frozen_cfg.mix_wind.z_fraction_cl = POISON;
+    frozen_cfg.mix_wind.z_fraction_co = POISON;
+    frozen_cfg.mix_wind.z_fraction_cr = POISON;
+    frozen_cfg.mix_wind.z_fraction_cu = POISON;
+    frozen_cfg.mix_wind.z_fraction_f = POISON;
+    frozen_cfg.mix_wind.z_fraction_fe = POISON;
+    frozen_cfg.mix_wind.z_fraction_k = POISON;
+    frozen_cfg.mix_wind.z_fraction_li = POISON;
+    frozen_cfg.mix_wind.z_fraction_mg = POISON;
+    frozen_cfg.mix_wind.z_fraction_mn = POISON;
+    frozen_cfg.mix_wind.z_fraction_n = POISON;
+    frozen_cfg.mix_wind.z_fraction_na = POISON;
+    frozen_cfg.mix_wind.z_fraction_ne = POISON;
+    frozen_cfg.mix_wind.z_fraction_ni = POISON;
+    frozen_cfg.mix_wind.z_fraction_o = POISON;
+    frozen_cfg.mix_wind.z_fraction_p = POISON;
+    frozen_cfg.mix_wind.z_fraction_s = POISON;
+    frozen_cfg.mix_wind.z_fraction_sc = POISON;
+    frozen_cfg.mix_wind.z_fraction_si = POISON;
+    frozen_cfg.mix_wind.z_fraction_ti = POISON;
+    frozen_cfg.mix_wind.z_fraction_v = POISON;
+    frozen_cfg.mix_wind.z_fraction_zn = POISON;
+    frozen_cfg.mixing_length_alpha = POISON;
+    frozen_cfg.mlt_pturb_factor = POISON;
+    frozen_cfg.net_logtcut_lim = POISON;
+    frozen_cfg.net_logtcut_lo = POISON;
+    frozen_cfg.non_nuc_neu_factor = POISON;
+    frozen_cfg.op_mono.high_logt_op_mono_full_off = POISON;
+    frozen_cfg.op_mono.high_logt_op_mono_full_on = POISON;
+    frozen_cfg.op_mono.low_logt_op_mono_full_off = POISON;
+    frozen_cfg.op_mono.low_logt_op_mono_full_on = POISON;
+    frozen_cfg.op_mono.op_mono_min_x_to_include = POISON;
+    frozen_cfg.op_split_burn_eps = POISON;
+    frozen_cfg.op_split_burn_eps_nuc_infall_limit = POISON;
+    frozen_cfg.op_split_burn_min_t = POISON;
+    frozen_cfg.op_split_burn_min_t_for_variable_t_solver = POISON;
+    frozen_cfg.op_split_burn_odescal = POISON;
+    frozen_cfg.opacity_factor = POISON;
+    frozen_cfg.opacity_max = POISON;
+    frozen_cfg.opacity_min = POISON;
+    frozen_cfg.output.astero_teff_sun = POISON;
+    frozen_cfg.output.burn_min1 = POISON;
+    frozen_cfg.output.burn_min2 = POISON;
+    frozen_cfg.output.center_avg_value_dq = POISON;
+    frozen_cfg.output.delta_nu_sun = POISON;
+    frozen_cfg.output.delta_pg_mode_freq = POISON;
+    frozen_cfg.output.gamma1_limit_max_q = POISON;
+    frozen_cfg.output.gamma1_limit_max_v_div_vesc = POISON;
+    frozen_cfg.output.max_conv_vel_div_csound_maxq = POISON;
+    frozen_cfg.output.max_q_for_conv_timescale = POISON;
+    frozen_cfg.output.max_q_for_dt_div_min_dr_div_cs_limit = POISON;
+    frozen_cfg.output.max_safe_logt_for_rates = POISON;
+    frozen_cfg.output.max_x_for_conv_timescale = POISON;
+    frozen_cfg.output.min_q_for_conv_timescale = POISON;
+    frozen_cfg.output.min_q_for_dt_div_min_dr_div_cs_limit = POISON;
+    frozen_cfg.output.min_x_for_conv_timescale = POISON;
+    frozen_cfg.output.mixing_d_limit_for_log = POISON;
+    frozen_cfg.output.nu_max_sun = POISON;
+    frozen_cfg.output.surf_avg_tau = POISON;
+    frozen_cfg.output.surf_avg_tau_min = POISON;
+    frozen_cfg.output.surface_avg_abundance_dq = POISON;
+    frozen_cfg.output.warn_when_large_rel_run_e_err = POISON;
+    frozen_cfg.output.warn_when_large_virial_thm_rel_err = POISON;
+    frozen_cfg.p_theta_for_velocity_time_centering = POISON;
+    frozen_cfg.pextra_factor = POISON;
+    frozen_cfg.pvsc_cq = POISON;
+    frozen_cfg.pvsc_zshock = POISON;
+    frozen_cfg.reaction_neuqs_factor = POISON;
+    frozen_cfg.reimers_scaling_factor = POISON;
+    frozen_cfg.relax_dlnz = POISON;
+    frozen_cfg.relax_dy = POISON;
+    frozen_cfg.relax_maxt_for_gold_tolerances = POISON;
+    frozen_cfg.relax_tol_correction_norm = POISON;
+    frozen_cfg.relax_tol_max_correction = POISON;
+    frozen_cfg.relax_tol_max_residual1 = POISON;
+    frozen_cfg.relax_tol_max_residual2 = POISON;
+    frozen_cfg.relax_tol_max_residual3 = POISON;
+    frozen_cfg.relax_tol_residual_norm1 = POISON;
+    frozen_cfg.relax_tol_residual_norm2 = POISON;
+    frozen_cfg.relax_tol_residual_norm3 = POISON;
+    frozen_cfg.remnant_mass_min_limit = POISON;
+    frozen_cfg.resid_norm_jump_limit = POISON;
+    frozen_cfg.rsp.alfa = POISON;
+    frozen_cfg.rsp.alfac = POISON;
+    frozen_cfg.rsp.alfad = POISON;
+    frozen_cfg.rsp.alfam = POISON;
+    frozen_cfg.rsp.alfap = POISON;
+    frozen_cfg.rsp.alfas = POISON;
+    frozen_cfg.rsp.alfat = POISON;
+    frozen_cfg.rsp.arnd = POISON;
+    frozen_cfg.rsp.avel = POISON;
+    frozen_cfg.rsp.cq = POISON;
+    frozen_cfg.rsp.default_periodlin = POISON;
+    frozen_cfg.rsp.dq_1_factor = POISON;
+    frozen_cfg.rsp.efl0 = POISON;
+    frozen_cfg.rsp.force_timestep = POISON;
+    frozen_cfg.rsp.force_timestep_min = POISON;
+    frozen_cfg.rsp.fraction_1st_overtone = POISON;
+    frozen_cfg.rsp.fraction_2nd_overtone = POISON;
+    frozen_cfg.rsp.gam = POISON;
+    frozen_cfg.rsp.gammar = POISON;
+    frozen_cfg.rsp.grekm_avg_abs_frac_new = POISON;
+    frozen_cfg.rsp.grekm_avg_abs_limit = POISON;
+    frozen_cfg.rsp.initial_dt_factor = POISON;
+    frozen_cfg.rsp.kap_density_factor = POISON;
+    frozen_cfg.rsp.kick_vsurf_km_per_sec = POISON;
+    frozen_cfg.rsp.max_dt = POISON;
+    frozen_cfg.rsp.max_dt_times_min_dr_div_cs = POISON;
+    frozen_cfg.rsp.max_dt_times_min_rad_diff_time = POISON;
+    frozen_cfg.rsp.max_logt_for_opacity_factor_off = POISON;
+    frozen_cfg.rsp.max_logt_for_opacity_factor_on = POISON;
+    frozen_cfg.rsp.max_timestep = POISON;
+    frozen_cfg.rsp.max_timestep_factor = POISON;
+    frozen_cfg.rsp.min_deltar_for_periods = POISON;
+    frozen_cfg.rsp.min_logt_for_opacity_factor_off = POISON;
+    frozen_cfg.rsp.min_logt_for_opacity_factor_on = POISON;
+    frozen_cfg.rsp.min_max_r_for_periods = POISON;
+    frozen_cfg.rsp.min_period_div_periodlin = POISON;
+    frozen_cfg.rsp.min_tau_for_turbulent_flux = POISON;
+    frozen_cfg.rsp.nz_div_ibotom = POISON;
+    frozen_cfg.rsp.psurf = POISON;
+    frozen_cfg.rsp.qvisc_linear = POISON;
+    frozen_cfg.rsp.qvisc_quadratic = POISON;
+    frozen_cfg.rsp.relax_dm_tolerance = POISON;
+    frozen_cfg.rsp.set_psurf_to_multiple_of_initial_p1 = POISON;
+    frozen_cfg.rsp.surface_tau = POISON;
+    frozen_cfg.rsp.t_anchor = POISON;
+    frozen_cfg.rsp.t_anchor_tolerance = POISON;
+    frozen_cfg.rsp.t_inner = POISON;
+    frozen_cfg.rsp.t_inner_tolerance = POISON;
+    frozen_cfg.rsp.tau_surf_for_atm_grey_with_kap = POISON;
+    frozen_cfg.rsp.theta = POISON;
+    frozen_cfg.rsp.thetae = POISON;
+    frozen_cfg.rsp.thetaq = POISON;
+    frozen_cfg.rsp.thetat = POISON;
+    frozen_cfg.rsp.thetau = POISON;
+    frozen_cfg.rsp.tol_max_corr = POISON;
+    frozen_cfg.rsp.tol_max_resid = POISON;
+    frozen_cfg.rsp.v_div_cs_threshold_for_dt_limit = POISON;
+    frozen_cfg.rsp.wtc = POISON;
+    frozen_cfg.rsp.wtr = POISON;
+    frozen_cfg.rsp.wtt = POISON;
+    frozen_cfg.rsp.zsh = POISON;
+    frozen_cfg.rsp2.alfad = POISON;
+    frozen_cfg.rsp2.alfam = POISON;
+    frozen_cfg.rsp2.alfap = POISON;
+    frozen_cfg.rsp2.alfar = POISON;
+    frozen_cfg.rsp2.alfat = POISON;
+    frozen_cfg.rsp2.dq_1_factor = POISON;
+    frozen_cfg.rsp2.lsurf_factor = POISON;
+    frozen_cfg.rsp2.nz_div_ibotom = POISON;
+    frozen_cfg.rsp2.source_seed = POISON;
+    frozen_cfg.rsp2.t_anchor = POISON;
+    frozen_cfg.rsp2.w_fix_if_neg = POISON;
+    frozen_cfg.rsp2.w_min_for_damping = POISON;
+    frozen_cfg.rsp_l = POISON;
+    frozen_cfg.rsp_mass = POISON;
+    frozen_cfg.rsp_teff = POISON;
+    frozen_cfg.rsp_x = POISON;
+    frozen_cfg.rsp_z = POISON;
+    frozen_cfg.rti_a = POISON;
+    frozen_cfg.rti_b = POISON;
+    frozen_cfg.rti_c = POISON;
+    frozen_cfg.rti_c_x0_frac = POISON;
+    frozen_cfg.rti_c_x_factor = POISON;
+    frozen_cfg.rti_d = POISON;
+    frozen_cfg.rti_d_mix_floor = POISON;
+    frozen_cfg.rti_dm_for_center_eta_nondecreasing = POISON;
+    frozen_cfg.rti_energy_floor = POISON;
+    frozen_cfg.rti_log_max_boost = POISON;
+    frozen_cfg.rti_m_full_boost = POISON;
+    frozen_cfg.rti_m_no_boost = POISON;
+    frozen_cfg.rti_max_alpha = POISON;
+    frozen_cfg.rti_min_dm_behind_shock_for_full_on = POISON;
+    frozen_cfg.rti_smooth_fraction = POISON;
+    frozen_cfg.rti_smooth_mass = POISON;
+    frozen_cfg.scale_correction_norm = POISON;
+    frozen_cfg.scale_max_correction = POISON;
+    frozen_cfg.sig_term_limit = POISON;
+    frozen_cfg.solver_reduced_min_corr_coeff = POISON;
+    frozen_cfg.solver_test_partials_dx_0 = POISON;
+    frozen_cfg.star_mass_max_limit = POISON;
+    frozen_cfg.star_mass_min_limit = POISON;
+    frozen_cfg.star_species_mass_max_limit = POISON;
+    frozen_cfg.star_species_mass_min_limit = POISON;
+    frozen_cfg.sum_xa_hard_limit = POISON;
+    frozen_cfg.sum_xa_hard_limit_for_hight = POISON;
+    frozen_cfg.super_eddington_scaling_factor = POISON;
+    frozen_cfg.surf_omega_div_omega_crit_limit = POISON;
+    frozen_cfg.tau_factor = POISON;
+    frozen_cfg.tdc_alpha_c = POISON;
+    frozen_cfg.tdc_alpha_d = POISON;
+    frozen_cfg.tdc_alpha_m = POISON;
+    frozen_cfg.tdc_alpha_pt = POISON;
+    frozen_cfg.tdc_alpha_r = POISON;
+    frozen_cfg.tdc_alpha_s = POISON;
+    frozen_cfg.thermohaline_coeff = POISON;
+    frozen_cfg.threshold_grad_mu_for_double_point = POISON;
+    frozen_cfg.tiny_corr_factor = POISON;
+    frozen_cfg.tol_bad_max_correction = POISON;
+    frozen_cfg.tol_correction_extreme_t_limit = POISON;
+    frozen_cfg.tol_correction_high_t_limit = POISON;
+    frozen_cfg.tol_correction_norm = POISON;
+    frozen_cfg.tol_correction_norm_extreme_t = POISON;
+    frozen_cfg.tol_correction_norm_high_t = POISON;
+    frozen_cfg.tol_max_correction = POISON;
+    frozen_cfg.tol_max_correction_extreme_t = POISON;
+    frozen_cfg.tol_max_correction_high_t = POISON;
+    frozen_cfg.tol_max_residual1 = POISON;
+    frozen_cfg.tol_max_residual2 = POISON;
+    frozen_cfg.tol_max_residual3 = POISON;
+    frozen_cfg.tol_residual_norm1 = POISON;
+    frozen_cfg.tol_residual_norm2 = POISON;
+    frozen_cfg.tol_residual_norm3 = POISON;
+    frozen_cfg.ts_stop.abs_diff_lg_lh_lg_ls_limit = POISON;
+    frozen_cfg.ts_stop.adjust_j_q_hard_limit = POISON;
+    frozen_cfg.ts_stop.adjust_j_q_limit = POISON;
+    frozen_cfg.ts_stop.center_entropy_lower_limit = POISON;
+    frozen_cfg.ts_stop.center_entropy_upper_limit = POISON;
+    frozen_cfg.ts_stop.center_ye_lower_limit = POISON;
+    frozen_cfg.ts_stop.co_core_boundary_he4_fraction = POISON;
+    frozen_cfg.ts_stop.delta_dx_div_x_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_dx_div_x_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_dx_div_x_cntr_max = POISON;
+    frozen_cfg.ts_stop.delta_dx_div_x_cntr_min = POISON;
+    frozen_cfg.ts_stop.delta_hr_ds_l = POISON;
+    frozen_cfg.ts_stop.delta_hr_ds_teff = POISON;
+    frozen_cfg.ts_stop.delta_hr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_hr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_star_mass_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_star_mass_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xc_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xc_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xc_cntr_max = POISON;
+    frozen_cfg.ts_stop.delta_lg_xc_cntr_min = POISON;
+    frozen_cfg.ts_stop.delta_lg_xh_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xh_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xh_cntr_max = POISON;
+    frozen_cfg.ts_stop.delta_lg_xh_cntr_min = POISON;
+    frozen_cfg.ts_stop.delta_lg_xhe_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xhe_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xhe_cntr_max = POISON;
+    frozen_cfg.ts_stop.delta_lg_xhe_cntr_min = POISON;
+    frozen_cfg.ts_stop.delta_lg_xne_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xne_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xne_cntr_max = POISON;
+    frozen_cfg.ts_stop.delta_lg_xne_cntr_min = POISON;
+    frozen_cfg.ts_stop.delta_lg_xo_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xo_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xo_cntr_max = POISON;
+    frozen_cfg.ts_stop.delta_lg_xo_cntr_min = POISON;
+    frozen_cfg.ts_stop.delta_lg_xsi_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xsi_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lg_xsi_cntr_max = POISON;
+    frozen_cfg.ts_stop.delta_lg_xsi_cntr_min = POISON;
+    frozen_cfg.ts_stop.delta_lge_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lge_limit = POISON;
+    frozen_cfg.ts_stop.delta_lge_limit_min_lge = POISON;
+    frozen_cfg.ts_stop.delta_lgl_h_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_h_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_he_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_he_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_limit_l_min = POISON;
+    frozen_cfg.ts_stop.delta_lgl_nuc_at_high_t_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_nuc_at_high_t_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min = POISON;
+    frozen_cfg.ts_stop.delta_lgl_nuc_cat_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_nuc_cat_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_nuc_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_nuc_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_power_photo_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_power_photo_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_z_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgl_z_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgp_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgp_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgp_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgp_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgp_limit_min_lgp = POISON;
+    frozen_cfg.ts_stop.delta_lgr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgr_limit_min_lgr = POISON;
+    frozen_cfg.ts_stop.delta_lgrho_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgrho_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgrho_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgrho_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgrho_limit_min_lgrho = POISON;
+    frozen_cfg.ts_stop.delta_lgt_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_limit_min_lgt = POISON;
+    frozen_cfg.ts_stop.delta_lgt_max_at_high_t_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_max_at_high_t_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min = POISON;
+    frozen_cfg.ts_stop.delta_lgt_max_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_max_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgt_max_limit_lgt_min = POISON;
+    frozen_cfg.ts_stop.delta_lgteff_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_lgteff_limit = POISON;
+    frozen_cfg.ts_stop.delta_log_eps_nuc_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_log_eps_nuc_limit = POISON;
+    frozen_cfg.ts_stop.delta_nu_lower_limit = POISON;
+    frozen_cfg.ts_stop.delta_nu_upper_limit = POISON;
+    frozen_cfg.ts_stop.delta_pg_lower_limit = POISON;
+    frozen_cfg.ts_stop.delta_pg_upper_limit = POISON;
+    frozen_cfg.ts_stop.delta_xc_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_xc_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_xh_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_xh_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_xhe_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_xhe_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_xne_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_xne_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_xo_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_xo_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_xsi_cntr_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_xsi_cntr_limit = POISON;
+    frozen_cfg.ts_stop.delta_ye_hight_hard_limit = POISON;
+    frozen_cfg.ts_stop.delta_ye_hight_limit = POISON;
+    frozen_cfg.ts_stop.dl_div_l_hard_limit = POISON;
+    frozen_cfg.ts_stop.dl_div_l_limit = POISON;
+    frozen_cfg.ts_stop.dl_div_l_limit_min_l = POISON;
+    frozen_cfg.ts_stop.dt_div_dt_cell_collapse_hard_limit = POISON;
+    frozen_cfg.ts_stop.dt_div_dt_cell_collapse_limit = POISON;
+    frozen_cfg.ts_stop.dt_div_min_dr_div_cs_hard_limit = POISON;
+    frozen_cfg.ts_stop.dt_div_min_dr_div_cs_limit = POISON;
+    frozen_cfg.ts_stop.dt_years_for_steps_before_max_age = POISON;
+    frozen_cfg.ts_stop.dx_div_x_at_high_t_limit.fill(POISON);
+    frozen_cfg.ts_stop.dx_div_x_hard_limit.fill(POISON);
+    frozen_cfg.ts_stop.dx_div_x_limit.fill(POISON);
+    frozen_cfg.ts_stop.dx_div_x_limit_min_x.fill(POISON);
+    frozen_cfg.ts_stop.dx_hard_limit.fill(POISON);
+    frozen_cfg.ts_stop.dx_limit.fill(POISON);
+    frozen_cfg.ts_stop.dx_limit_min_x.fill(POISON);
+    frozen_cfg.ts_stop.dx_mix_dist_limit = POISON;
+    frozen_cfg.ts_stop.dx_nuc_drop_hard_limit = POISON;
+    frozen_cfg.ts_stop.dx_nuc_drop_limit = POISON;
+    frozen_cfg.ts_stop.dx_nuc_drop_limit_at_high_t = POISON;
+    frozen_cfg.ts_stop.dx_nuc_drop_max_a_limit = POISON;
+    frozen_cfg.ts_stop.dx_nuc_drop_min_x_limit = POISON;
+    frozen_cfg.ts_stop.dx_nuc_drop_min_yrs_for_dt = POISON;
+    frozen_cfg.ts_stop.ejecta_mass_max_limit = POISON;
+    frozen_cfg.ts_stop.envelope_fraction_left_limit = POISON;
+    frozen_cfg.ts_stop.fe_core_boundary_si28_fraction = POISON;
+    frozen_cfg.ts_stop.fe_core_infall_mass = POISON;
+    frozen_cfg.ts_stop.fe_core_mass_limit = POISON;
+    frozen_cfg.ts_stop.force_timestep = POISON;
+    frozen_cfg.ts_stop.force_timestep_min = POISON;
+    frozen_cfg.ts_stop.force_timestep_min_factor = POISON;
+    frozen_cfg.ts_stop.force_timestep_min_years = POISON;
+    frozen_cfg.ts_stop.force_timestep_years = POISON;
+    frozen_cfg.ts_stop.gamma1_limit = POISON;
+    frozen_cfg.ts_stop.hb_limit = POISON;
+    frozen_cfg.ts_stop.he_core_boundary_h1_fraction = POISON;
+    frozen_cfg.ts_stop.hi_t_max_years_for_timestep = POISON;
+    frozen_cfg.ts_stop.lgl_h_burn_min = POISON;
+    frozen_cfg.ts_stop.lgl_h_burn_relative_limit = POISON;
+    frozen_cfg.ts_stop.lgl_h_drop_factor = POISON;
+    frozen_cfg.ts_stop.lgl_he_burn_min = POISON;
+    frozen_cfg.ts_stop.lgl_he_burn_relative_limit = POISON;
+    frozen_cfg.ts_stop.lgl_he_drop_factor = POISON;
+    frozen_cfg.ts_stop.lgl_nuc_burn_min = POISON;
+    frozen_cfg.ts_stop.lgl_nuc_cat_burn_min = POISON;
+    frozen_cfg.ts_stop.lgl_nuc_drop_factor = POISON;
+    frozen_cfg.ts_stop.lgl_nuc_mix_dist_limit = POISON;
+    frozen_cfg.ts_stop.lgl_power_photo_burn_min = POISON;
+    frozen_cfg.ts_stop.lgl_power_photo_drop_factor = POISON;
+    frozen_cfg.ts_stop.lgl_z_burn_min = POISON;
+    frozen_cfg.ts_stop.lgl_z_burn_relative_limit = POISON;
+    frozen_cfg.ts_stop.lgl_z_drop_factor = POISON;
+    frozen_cfg.ts_stop.lnuc_div_l_lower_limit = POISON;
+    frozen_cfg.ts_stop.lnuc_div_l_upper_limit = POISON;
+    frozen_cfg.ts_stop.log_dsurf_lower_limit = POISON;
+    frozen_cfg.ts_stop.log_dsurf_upper_limit = POISON;
+    frozen_cfg.ts_stop.log_max_temp_lower_limit = POISON;
+    frozen_cfg.ts_stop.log_psurf_lower_limit = POISON;
+    frozen_cfg.ts_stop.log_rsurf_lower_limit = POISON;
+    frozen_cfg.ts_stop.log_tsurf_lower_limit = POISON;
+    frozen_cfg.ts_stop.log_tsurf_upper_limit = POISON;
+    frozen_cfg.ts_stop.max_abs_rel_run_e_err = POISON;
+    frozen_cfg.ts_stop.max_age_in_days = POISON;
+    frozen_cfg.ts_stop.max_entropy_lower_limit = POISON;
+    frozen_cfg.ts_stop.max_entropy_upper_limit = POISON;
+    frozen_cfg.ts_stop.max_lgt_for_lgl_nuc_limit = POISON;
+    frozen_cfg.ts_stop.max_timestep = POISON;
+    frozen_cfg.ts_stop.max_timestep_factor = POISON;
+    frozen_cfg.ts_stop.max_timestep_factor_at_high_t = POISON;
+    frozen_cfg.ts_stop.max_timestep_hi_t_limit = POISON;
+    frozen_cfg.ts_stop.min_allowed_varcontrol_target = POISON;
+    frozen_cfg.ts_stop.min_boundary_fraction = POISON;
+    frozen_cfg.ts_stop.min_lgt_for_lgl_power_photo_limit = POISON;
+    frozen_cfg.ts_stop.min_timestep_factor = POISON;
+    frozen_cfg.ts_stop.mint_for_hight_ye_limit = POISON;
+    frozen_cfg.ts_stop.neutron_rich_core_boundary_ye_max = POISON;
+    frozen_cfg.ts_stop.neutron_rich_core_mass_limit = POISON;
+    frozen_cfg.ts_stop.non_fe_core_infall_mass = POISON;
+    frozen_cfg.ts_stop.non_fe_core_rebound_limit = POISON;
+    frozen_cfg.ts_stop.omega_div_omega_crit_limit = POISON;
+    frozen_cfg.ts_stop.one_core_boundary_he4_c12_fraction = POISON;
+    frozen_cfg.ts_stop.peak_burn_vconv_div_cs_limit = POISON;
+    frozen_cfg.ts_stop.pgas_div_p_limit = POISON;
+    frozen_cfg.ts_stop.pgas_div_p_limit_max_q = POISON;
+    frozen_cfg.ts_stop.photosphere_m_lower_limit = POISON;
+    frozen_cfg.ts_stop.photosphere_m_sub_m_center_limit = POISON;
+    frozen_cfg.ts_stop.photosphere_m_upper_limit = POISON;
+    frozen_cfg.ts_stop.photosphere_r_lower_limit = POISON;
+    frozen_cfg.ts_stop.photosphere_r_upper_limit = POISON;
+    frozen_cfg.ts_stop.reduction_factor_for_max_timestep = POISON;
+    frozen_cfg.ts_stop.shock_mass_upper_limit = POISON;
+    frozen_cfg.ts_stop.time_delta_coeff = POISON;
+    frozen_cfg.ts_stop.timestep_dt_factor = POISON;
+    frozen_cfg.ts_stop.timestep_factor_for_retries = POISON;
+    frozen_cfg.ts_stop.v_div_csound_max_limit = POISON;
+    frozen_cfg.ts_stop.v_div_csound_surf_limit = POISON;
+    frozen_cfg.ts_stop.v_surf_div_v_kh_lower_limit = POISON;
+    frozen_cfg.ts_stop.v_surf_kms_limit = POISON;
+    frozen_cfg.ts_stop.varcontrol_dt_limit_ratio_hard_max = POISON;
+    frozen_cfg.ts_stop.when_to_stop_atol = POISON;
+    frozen_cfg.ts_stop.when_to_stop_rtol = POISON;
+    frozen_cfg.ts_stop.xa_average_lower_limit.fill(POISON);
+    frozen_cfg.ts_stop.xa_average_upper_limit.fill(POISON);
+    frozen_cfg.ts_stop.xa_surface_lower_limit.fill(POISON);
+    frozen_cfg.ts_stop.xa_surface_upper_limit.fill(POISON);
+    frozen_cfg.ts_stop.xmstar_max_limit = POISON;
+    frozen_cfg.ts_stop.xmstar_min_limit = POISON;
+    frozen_cfg.varcontrol_target = POISON;
+    frozen_cfg.velocity_logt_lower_bound = POISON;
+    frozen_cfg.velocity_q_upper_bound = POISON;
+    frozen_cfg.velocity_tau_lower_bound = POISON;
+    frozen_cfg.vink_scaling_factor = POISON;
+    frozen_cfg.weak_rate_factor = POISON;
+    frozen_cfg.x_ctrl.fill(POISON);
+    frozen_cfg.xa_central_lower_limit.fill(POISON);
+    frozen_cfg.xa_central_upper_limit.fill(POISON);
+    frozen_cfg.xa_clip_limit = POISON;
+    frozen_cfg.xa_scale = POISON;
+    frozen_cfg.xspot = POISON;
+    frozen_cfg.zbase = POISON;
+    frozen_cfg
+        .diffusion
+        .diffusion_class_typical_charge
+        .fill(POISON);
+    frozen_cfg.max_logt_for_include_p_and_l_in_velocity_time_centering = POISON;
+    frozen_cfg
+        .mix_wind
+        .inject_until_reach_model_with_total_energy = POISON;
+    frozen_cfg
+        .mix_wind
+        .max_q_for_d_omega_zero_in_convection_region = POISON;
+    frozen_cfg
+        .mix_wind
+        .max_q_for_nu_omega_zero_in_convection_region = POISON;
+    frozen_cfg
+        .mix_wind
+        .max_rel_delta_ie_for_mesh_total_energy_balance = POISON;
+    frozen_cfg
+        .mix_wind
+        .min_logt_for_make_gradr_sticky_in_solver_iters = POISON;
+    frozen_cfg
+        .mix_wind
+        .threshold_for_smooth_gradl_composition_term = POISON;
+    frozen_cfg
+        .output
+        .min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit = POISON;
+    frozen_cfg
+        .output
+        .min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit = POISON;
+    frozen_cfg
+        .ts_stop
+        .dx_div_x_at_high_t_hard_limit
+        .fill(POISON);
+    frozen_cfg
+        .ts_stop
+        .dx_div_x_at_high_t_limit_lgt_min
+        .fill(POISON);
+    frozen_cfg
+        .ts_stop
+        .hard_limit_for_rel_error_in_energy_conservation = POISON;
+    frozen_cfg
+        .ts_stop
+        .limit_for_rel_error_in_energy_conservation = POISON;
+    frozen_cfg
+        .ts_stop
+        .min_logt_for_max_timestep_factor_at_high_t = POISON;
+    frozen_cfg
+        .ts_stop
+        .stop_when_reach_this_cumulative_extra_heating = POISON;
+    m.replace_controls_pre_freeze(frozen_cfg);
+    let mut frozen_cfg = (*m.job).clone();
+    frozen_cfg.abs_e01_tolerance_for_create_initial_model = POISON;
+    frozen_cfg.abs_e02_tolerance_for_create_initial_model = POISON;
+    frozen_cfg.base_for_adjust_tau_factor_to_surf_density = POISON;
+    frozen_cfg.center_log_p_1st_try_for_create_initial_model = POISON;
+    frozen_cfg.change_mass_years_for_dt = POISON;
+    frozen_cfg.column_depth_for_irradiation = POISON;
+    frozen_cfg.core_avg_eps = POISON;
+    frozen_cfg.core_avg_rho = POISON;
+    frozen_cfg.dlg_core_mass_per_step = POISON;
+    frozen_cfg.dlgm_per_step = POISON;
+    frozen_cfg.dlogtau_factor = POISON;
+    frozen_cfg.entropy_1st_try_for_create_initial_model = POISON;
+    frozen_cfg.extra_mass_retained_by_remove_h_env = POISON;
+    frozen_cfg.initial_age = POISON;
+    frozen_cfg.initial_h1 = POISON;
+    frozen_cfg.initial_h2 = POISON;
+    frozen_cfg.initial_he3 = POISON;
+    frozen_cfg.initial_he4 = POISON;
+    frozen_cfg.initial_model_eps = POISON;
+    frozen_cfg.lg_max_abs_mdot = POISON;
+    frozen_cfg.mass_in_gm_for_create_initial_model = POISON;
+    frozen_cfg.max_a_for_add = POISON;
+    frozen_cfg.max_dt_for_relax_angular_momentum = POISON;
+    frozen_cfg.max_dt_for_relax_entropy = POISON;
+    frozen_cfg.max_n_for_add = POISON;
+    frozen_cfg.max_z_for_add = POISON;
+    frozen_cfg.min_x_for_add = POISON;
+    frozen_cfg.min_x_for_keep = POISON;
+    frozen_cfg.min_x_for_n = POISON;
+    frozen_cfg.new_core_mass = POISON;
+    frozen_cfg.new_cumulative_energy_error = POISON;
+    frozen_cfg.new_irradiation_flux = POISON;
+    frozen_cfg.new_l_center = POISON;
+    frozen_cfg.new_mass = POISON;
+    frozen_cfg.new_omega = POISON;
+    frozen_cfg.new_omega_div_omega_crit = POISON;
+    frozen_cfg.new_r_center = POISON;
+    frozen_cfg.new_surface_rotation_v = POISON;
+    frozen_cfg.new_v_center = POISON;
+    frozen_cfg.new_y = POISON;
+    frozen_cfg.new_z = POISON;
+    frozen_cfg.num_timescales_for_relax_angular_momentum = POISON;
+    frozen_cfg.num_timescales_for_relax_entropy = POISON;
+    frozen_cfg.pre_ms_check_radiative_core_lnuc_div_l_limit = POISON;
+    frozen_cfg.pre_ms_check_radiative_core_min_mass = POISON;
+    frozen_cfg.pre_ms_check_radiative_core_start = POISON;
+    frozen_cfg.pre_ms_check_radiative_core_stop = POISON;
+    frozen_cfg.pre_ms_d_log10_p = POISON;
+    frozen_cfg.pre_ms_guess_rho_c = POISON;
+    frozen_cfg.pre_ms_log_lum_factor = POISON;
+    frozen_cfg.pre_ms_log_p_surf_limit = POISON;
+    frozen_cfg.pre_ms_log_t_surf_limit = POISON;
+    frozen_cfg.pre_ms_t_c = POISON;
+    frozen_cfg.radius_in_cm_for_create_initial_model = POISON;
+    frozen_cfg.relax_core_years_for_dt = POISON;
+    frozen_cfg.relax_irradiation_max_yrs_dt = POISON;
+    frozen_cfg.relax_m_center_dt = POISON;
+    frozen_cfg.relax_omega_max_yrs_dt = POISON;
+    frozen_cfg.relax_tau_factor_after_core_c_burn = POISON;
+    frozen_cfg.relax_tau_factor_after_core_he_burn = POISON;
+    frozen_cfg.relax_to_this_tau_factor = POISON;
+    frozen_cfg.relax_y_maxq = POISON;
+    frozen_cfg.relax_y_minq = POISON;
+    frozen_cfg.relax_z_maxq = POISON;
+    frozen_cfg.relax_z_minq = POISON;
+    frozen_cfg.remove_center_by_entropy = POISON;
+    frozen_cfg.remove_fallback_speed_limit = POISON;
+    frozen_cfg.remove_initial_center_by_entropy = POISON;
+    frozen_cfg.remove_initial_center_by_temperature = POISON;
+    frozen_cfg.seconds_for_initial_dt = POISON;
+    frozen_cfg.set_cumulative_energy_error_each_step_if_age_less_than = POISON;
+    frozen_cfg.set_tau_factor_after_core_c_burn = POISON;
+    frozen_cfg.set_tau_factor_after_core_he_burn = POISON;
+    frozen_cfg.set_to_this_irrad_flux = POISON;
+    frozen_cfg.set_to_this_tau_factor = POISON;
+    frozen_cfg.special_rate_factor.fill(POISON);
+    frozen_cfg.timescale_for_relax_angular_momentum = POISON;
+    frozen_cfg.timescale_for_relax_composition = POISON;
+    frozen_cfg.timescale_for_relax_entropy = POISON;
+    frozen_cfg.years_for_initial_dt = POISON;
+    m.replace_job_pre_freeze(frozen_cfg);
 }
 
 /// Calls `f` on every real storage reachable from `StarModel`, and `f_ad`
@@ -9946,3889 +9949,6 @@ pub fn visit_reals_mut(
     f("cgrav", &mut m.cgrav[..]);
     f("chi_rho", &mut m.chi_rho[..]);
     f("chi_t", &mut m.chi_t[..]);
-    f(
-        "controls.accretion_h1",
-        std::slice::from_mut(&mut m.controls.accretion_h1),
-    );
-    f(
-        "controls.accretion_he4",
-        std::slice::from_mut(&mut m.controls.accretion_he4),
-    );
-    f(
-        "controls.accretion_species_xa",
-        &mut m.controls.accretion_species_xa[..],
-    );
-    f(
-        "controls.alpha_rti_diffusion_factor",
-        std::slice::from_mut(&mut m.controls.alpha_rti_diffusion_factor),
-    );
-    f(
-        "controls.alpha_rti_src_max_q",
-        std::slice::from_mut(&mut m.controls.alpha_rti_src_max_q),
-    );
-    f(
-        "controls.alpha_rti_src_min_q",
-        std::slice::from_mut(&mut m.controls.alpha_rti_src_min_q),
-    );
-    f(
-        "controls.alpha_rti_src_min_v_div_cs",
-        std::slice::from_mut(&mut m.controls.alpha_rti_src_min_v_div_cs),
-    );
-    f(
-        "controls.alpha_semiconvection",
-        std::slice::from_mut(&mut m.controls.alpha_semiconvection),
-    );
-    f(
-        "controls.atm_irradiated_errtol",
-        std::slice::from_mut(&mut m.controls.atm_irradiated_errtol),
-    );
-    f(
-        "controls.atm_irradiated_kap_v",
-        std::slice::from_mut(&mut m.controls.atm_irradiated_kap_v),
-    );
-    f(
-        "controls.atm_irradiated_kap_v_div_kap_th",
-        std::slice::from_mut(&mut m.controls.atm_irradiated_kap_v_div_kap_th),
-    );
-    f(
-        "controls.atm_irradiated_p_surf",
-        std::slice::from_mut(&mut m.controls.atm_irradiated_p_surf),
-    );
-    f(
-        "controls.atm_irradiated_t_eq",
-        std::slice::from_mut(&mut m.controls.atm_irradiated_t_eq),
-    );
-    f(
-        "controls.atm_t_tau_errtol",
-        std::slice::from_mut(&mut m.controls.atm_t_tau_errtol),
-    );
-    f(
-        "controls.blocker_scaling_factor",
-        std::slice::from_mut(&mut m.controls.blocker_scaling_factor),
-    );
-    f(
-        "controls.colors.distance",
-        std::slice::from_mut(&mut m.controls.colors.distance),
-    );
-    f(
-        "controls.colors.z_over_x_ref",
-        std::slice::from_mut(&mut m.controls.colors.z_over_x_ref),
-    );
-    f(
-        "controls.column_depth_for_irradiation",
-        std::slice::from_mut(&mut m.controls.column_depth_for_irradiation),
-    );
-    f(
-        "controls.composition_rti_diffusion_factor",
-        std::slice::from_mut(&mut m.controls.composition_rti_diffusion_factor),
-    );
-    f(
-        "controls.conv_core_gap_dq_limit",
-        std::slice::from_mut(&mut m.controls.conv_core_gap_dq_limit),
-    );
-    f(
-        "controls.cool_wind_full_on_t",
-        std::slice::from_mut(&mut m.controls.cool_wind_full_on_t),
-    );
-    f(
-        "controls.corr_coeff_limit",
-        std::slice::from_mut(&mut m.controls.corr_coeff_limit),
-    );
-    f(
-        "controls.corr_norm_jump_limit",
-        std::slice::from_mut(&mut m.controls.corr_norm_jump_limit),
-    );
-    f(
-        "controls.corr_param_factor",
-        std::slice::from_mut(&mut m.controls.corr_param_factor),
-    );
-    f(
-        "controls.correction_xa_limit",
-        std::slice::from_mut(&mut m.controls.correction_xa_limit),
-    );
-    f(
-        "controls.dedt_eqn_r_scale",
-        std::slice::from_mut(&mut m.controls.dedt_eqn_r_scale),
-    );
-    f(
-        "controls.dedt_rti_diffusion_factor",
-        std::slice::from_mut(&mut m.controls.dedt_rti_diffusion_factor),
-    );
-    f(
-        "controls.diffusion.cgs_thermal_diffusion_eta_full_off",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.cgs_thermal_diffusion_eta_full_off,
-        ),
-    );
-    f(
-        "controls.diffusion.cgs_thermal_diffusion_eta_full_on",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.cgs_thermal_diffusion_eta_full_on,
-        ),
-    );
-    f(
-        "controls.diffusion.d_mix_ignore_diffusion",
-        std::slice::from_mut(&mut m.controls.diffusion.d_mix_ignore_diffusion),
-    );
-    f(
-        "controls.diffusion.diffusion_ad_boost_factor",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_ad_boost_factor,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_ad_dm_full_off",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_ad_dm_full_off,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_ad_dm_full_on",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_ad_dm_full_on),
-    );
-    f(
-        "controls.diffusion.diffusion_atol_for_isolve",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_atol_for_isolve,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_class_a_max",
-        &mut m.controls.diffusion.diffusion_class_a_max[..],
-    );
-    f(
-        "controls.diffusion.diffusion_class_factor",
-        &mut m.controls.diffusion.diffusion_class_factor[..],
-    );
-    f(
-        "controls.diffusion.diffusion_class_typical_charge",
-        &mut m.controls.diffusion.diffusion_class_typical_charge[..],
-    );
-    f(
-        "controls.diffusion.diffusion_dt_div_timescale",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_dt_div_timescale,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_dt_limit",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_dt_limit),
-    );
-    f(
-        "controls.diffusion.diffusion_gamma_full_off",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_gamma_full_off,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_gamma_full_on",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_gamma_full_on),
-    );
-    f(
-        "controls.diffusion.diffusion_gt_factor",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_gt_factor),
-    );
-    f(
-        "controls.diffusion.diffusion_max_t_for_radaccel",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_max_t_for_radaccel,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_min_dq_at_surface",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_min_dq_at_surface,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_min_dq_ratio_at_surface",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_min_dq_ratio_at_surface,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_min_t_at_surface",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_min_t_at_surface,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_min_t_for_radaccel",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_min_t_for_radaccel,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_min_x_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_min_x_hard_limit,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_rtol_for_isolve",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_rtol_for_isolve,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_sig_factor",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_sig_factor),
-    );
-    f(
-        "controls.diffusion.diffusion_t_full_off",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_t_full_off),
-    );
-    f(
-        "controls.diffusion.diffusion_t_full_on",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_t_full_on),
-    );
-    f(
-        "controls.diffusion.diffusion_tol_correction_max",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_tol_correction_max,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_tol_correction_norm",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_tol_correction_norm,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_upwind_abs_v_limit",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_upwind_abs_v_limit,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_v_max",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_v_max),
-    );
-    f(
-        "controls.diffusion.diffusion_vlimit",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_vlimit),
-    );
-    f(
-        "controls.diffusion.diffusion_vlimit_dm_full_off",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_vlimit_dm_full_off,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_vlimit_dm_full_on",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.diffusion_vlimit_dm_full_on,
-        ),
-    );
-    f(
-        "controls.diffusion.diffusion_x_total_atol",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_x_total_atol),
-    );
-    f(
-        "controls.diffusion.diffusion_x_total_rtol",
-        std::slice::from_mut(&mut m.controls.diffusion.diffusion_x_total_rtol),
-    );
-    f(
-        "controls.diffusion.min_xa_for_wd_sedimentation_heating",
-        std::slice::from_mut(
-            &mut m.controls.diffusion.min_xa_for_wd_sedimentation_heating,
-        ),
-    );
-    f(
-        "controls.dlnddt_rti_diffusion_factor",
-        std::slice::from_mut(&mut m.controls.dlnddt_rti_diffusion_factor),
-    );
-    f(
-        "controls.drag_coefficient",
-        std::slice::from_mut(&mut m.controls.drag_coefficient),
-    );
-    f(
-        "controls.dudt_rti_diffusion_factor",
-        std::slice::from_mut(&mut m.controls.dudt_rti_diffusion_factor),
-    );
-    f(
-        "controls.dutch_scaling_factor",
-        std::slice::from_mut(&mut m.controls.dutch_scaling_factor),
-    );
-    f(
-        "controls.dxdt_nuc_factor",
-        std::slice::from_mut(&mut m.controls.dxdt_nuc_factor),
-    );
-    f(
-        "controls.envelope_mass_limit",
-        std::slice::from_mut(&mut m.controls.envelope_mass_limit),
-    );
-    f(
-        "controls.eps_grav_factor",
-        std::slice::from_mut(&mut m.controls.eps_grav_factor),
-    );
-    f(
-        "controls.eps_nuc_factor",
-        std::slice::from_mut(&mut m.controls.eps_nuc_factor),
-    );
-    f(
-        "controls.fe56ec_fake_factor",
-        std::slice::from_mut(&mut m.controls.fe56ec_fake_factor),
-    );
-    f(
-        "controls.fe_core_infall_limit",
-        std::slice::from_mut(&mut m.controls.fe_core_infall_limit),
-    );
-    f(
-        "controls.fgong_zero_a_inside_r",
-        std::slice::from_mut(&mut m.controls.fgong_zero_a_inside_r),
-    );
-    f(
-        "controls.fixed_psurf",
-        std::slice::from_mut(&mut m.controls.fixed_psurf),
-    );
-    f(
-        "controls.fixed_vsurf",
-        std::slice::from_mut(&mut m.controls.fixed_vsurf),
-    );
-    f(
-        "controls.fspot",
-        std::slice::from_mut(&mut m.controls.fspot),
-    );
-    f(
-        "controls.gamma_ln_s_eps_grav_full_off",
-        std::slice::from_mut(&mut m.controls.gamma_ln_s_eps_grav_full_off),
-    );
-    f(
-        "controls.gamma_ln_s_eps_grav_full_on",
-        std::slice::from_mut(&mut m.controls.gamma_ln_s_eps_grav_full_on),
-    );
-    f(
-        "controls.gold2_tol_max_residual1",
-        std::slice::from_mut(&mut m.controls.gold2_tol_max_residual1),
-    );
-    f(
-        "controls.gold2_tol_max_residual2",
-        std::slice::from_mut(&mut m.controls.gold2_tol_max_residual2),
-    );
-    f(
-        "controls.gold2_tol_max_residual3",
-        std::slice::from_mut(&mut m.controls.gold2_tol_max_residual3),
-    );
-    f(
-        "controls.gold2_tol_residual_norm1",
-        std::slice::from_mut(&mut m.controls.gold2_tol_residual_norm1),
-    );
-    f(
-        "controls.gold2_tol_residual_norm2",
-        std::slice::from_mut(&mut m.controls.gold2_tol_residual_norm2),
-    );
-    f(
-        "controls.gold2_tol_residual_norm3",
-        std::slice::from_mut(&mut m.controls.gold2_tol_residual_norm3),
-    );
-    f(
-        "controls.gold_tol_max_residual1",
-        std::slice::from_mut(&mut m.controls.gold_tol_max_residual1),
-    );
-    f(
-        "controls.gold_tol_max_residual2",
-        std::slice::from_mut(&mut m.controls.gold_tol_max_residual2),
-    );
-    f(
-        "controls.gold_tol_max_residual3",
-        std::slice::from_mut(&mut m.controls.gold_tol_max_residual3),
-    );
-    f(
-        "controls.gold_tol_residual_norm1",
-        std::slice::from_mut(&mut m.controls.gold_tol_residual_norm1),
-    );
-    f(
-        "controls.gold_tol_residual_norm2",
-        std::slice::from_mut(&mut m.controls.gold_tol_residual_norm2),
-    );
-    f(
-        "controls.gold_tol_residual_norm3",
-        std::slice::from_mut(&mut m.controls.gold_tol_residual_norm3),
-    );
-    f(
-        "controls.he_layer_mass_lower_limit",
-        std::slice::from_mut(&mut m.controls.he_layer_mass_lower_limit),
-    );
-    f(
-        "controls.henyey_mlt_nu_param",
-        std::slice::from_mut(&mut m.controls.henyey_mlt_nu_param),
-    );
-    f(
-        "controls.henyey_mlt_y_param",
-        std::slice::from_mut(&mut m.controls.henyey_mlt_y_param),
-    );
-    f(
-        "controls.hot_wind_full_on_t",
-        std::slice::from_mut(&mut m.controls.hot_wind_full_on_t),
-    );
-    f(
-        "controls.hydro_mtx_max_allowed_abs_dlogrho",
-        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_abs_dlogrho),
-    );
-    f(
-        "controls.hydro_mtx_max_allowed_abs_dlogt",
-        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_abs_dlogt),
-    );
-    f(
-        "controls.hydro_mtx_max_allowed_logrho",
-        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_logrho),
-    );
-    f(
-        "controls.hydro_mtx_max_allowed_logt",
-        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_logt),
-    );
-    f(
-        "controls.hydro_mtx_min_allowed_logrho",
-        std::slice::from_mut(&mut m.controls.hydro_mtx_min_allowed_logrho),
-    );
-    f(
-        "controls.hydro_mtx_min_allowed_logt",
-        std::slice::from_mut(&mut m.controls.hydro_mtx_min_allowed_logt),
-    );
-    f(
-        "controls.initial_he3",
-        std::slice::from_mut(&mut m.controls.initial_he3),
-    );
-    f(
-        "controls.initial_mass",
-        std::slice::from_mut(&mut m.controls.initial_mass),
-    );
-    f(
-        "controls.initial_y",
-        std::slice::from_mut(&mut m.controls.initial_y),
-    );
-    f(
-        "controls.initial_z",
-        std::slice::from_mut(&mut m.controls.initial_z),
-    );
-    f(
-        "controls.irradiation_flux",
-        std::slice::from_mut(&mut m.controls.irradiation_flux),
-    );
-    f(
-        "controls.iwind_lambda",
-        std::slice::from_mut(&mut m.controls.iwind_lambda),
-    );
-    f(
-        "controls.iwind_tolerance",
-        std::slice::from_mut(&mut m.controls.iwind_tolerance),
-    );
-    f(
-        "controls.l_theta_for_velocity_time_centering",
-        std::slice::from_mut(
-            &mut m.controls.l_theta_for_velocity_time_centering,
-        ),
-    );
-    f(
-        "controls.lnuc_div_l_zams_limit",
-        std::slice::from_mut(&mut m.controls.lnuc_div_l_zams_limit),
-    );
-    f(
-        "controls.log_center_density_upper_limit",
-        std::slice::from_mut(&mut m.controls.log_center_density_upper_limit),
-    );
-    f(
-        "controls.log_center_temp_upper_limit",
-        std::slice::from_mut(&mut m.controls.log_center_temp_upper_limit),
-    );
-    f(
-        "controls.log_max_temp_upper_limit",
-        std::slice::from_mut(&mut m.controls.log_max_temp_upper_limit),
-    );
-    f(
-        "controls.logt_max_for_min_xa_hard_limit",
-        std::slice::from_mut(&mut m.controls.logt_max_for_min_xa_hard_limit),
-    );
-    f(
-        "controls.logt_max_for_sum_xa_hard_limit",
-        std::slice::from_mut(&mut m.controls.logt_max_for_sum_xa_hard_limit),
-    );
-    f(
-        "controls.logt_min_for_min_xa_hard_limit_for_hight",
-        std::slice::from_mut(
-            &mut m.controls.logt_min_for_min_xa_hard_limit_for_hight,
-        ),
-    );
-    f(
-        "controls.logt_min_for_sum_xa_hard_limit_for_hight",
-        std::slice::from_mut(
-            &mut m.controls.logt_min_for_sum_xa_hard_limit_for_hight,
-        ),
-    );
-    f(
-        "controls.mass_change",
-        std::slice::from_mut(&mut m.controls.mass_change),
-    );
-    f(
-        "controls.max_abar_for_burning",
-        std::slice::from_mut(&mut m.controls.max_abar_for_burning),
-    );
-    f(
-        "controls.max_abs_eps_nuc",
-        std::slice::from_mut(&mut m.controls.max_abs_eps_nuc),
-    );
-    f(
-        "controls.max_abs_rel_change_surf_lns",
-        std::slice::from_mut(&mut m.controls.max_abs_rel_change_surf_lns),
-    );
-    f(
-        "controls.max_age",
-        std::slice::from_mut(&mut m.controls.max_age),
-    );
-    f(
-        "controls.max_conv_vel_div_csound",
-        std::slice::from_mut(&mut m.controls.max_conv_vel_div_csound),
-    );
-    f(
-        "controls.max_corr_jump_limit",
-        std::slice::from_mut(&mut m.controls.max_corr_jump_limit),
-    );
-    f(
-        "controls.max_dt_yrs_for_velocity_logt_lower_bound",
-        std::slice::from_mut(
-            &mut m.controls.max_dt_yrs_for_velocity_logt_lower_bound,
-        ),
-    );
-    f(
-        "controls.max_frac_for_negative_surf_lum",
-        std::slice::from_mut(&mut m.controls.max_frac_for_negative_surf_lum),
-    );
-    f(
-        "controls.max_logt_for_include_p_and_l_in_velocity_time_centering",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .max_logt_for_include_p_and_l_in_velocity_time_centering,
-        ),
-    );
-    f(
-        "controls.max_logt_for_net",
-        std::slice::from_mut(&mut m.controls.max_logt_for_net),
-    );
-    f(
-        "controls.max_resid_jump_limit",
-        std::slice::from_mut(&mut m.controls.max_resid_jump_limit),
-    );
-    f(
-        "controls.max_t_for_gold_tolerances",
-        std::slice::from_mut(&mut m.controls.max_t_for_gold_tolerances),
-    );
-    f(
-        "controls.max_years_for_timestep",
-        std::slice::from_mut(&mut m.controls.max_years_for_timestep),
-    );
-    f(
-        "controls.mesh_delta_coeff",
-        std::slice::from_mut(&mut m.controls.mesh_delta_coeff),
-    );
-    f(
-        "controls.min_chem_eqn_scale",
-        std::slice::from_mut(&mut m.controls.min_chem_eqn_scale),
-    );
-    f(
-        "controls.min_d_mix",
-        std::slice::from_mut(&mut m.controls.min_d_mix),
-    );
-    f(
-        "controls.min_kap_for_dprad_dm_eqn",
-        std::slice::from_mut(&mut m.controls.min_kap_for_dprad_dm_eqn),
-    );
-    f(
-        "controls.min_logt_for_hydro_mtx_max_allowed",
-        std::slice::from_mut(
-            &mut m.controls.min_logt_for_hydro_mtx_max_allowed,
-        ),
-    );
-    f(
-        "controls.min_q_for_drag",
-        std::slice::from_mut(&mut m.controls.min_q_for_drag),
-    );
-    f(
-        "controls.min_t_for_fe56ec_fake_factor",
-        std::slice::from_mut(&mut m.controls.min_t_for_fe56ec_fake_factor),
-    );
-    f(
-        "controls.min_timestep_limit",
-        std::slice::from_mut(&mut m.controls.min_timestep_limit),
-    );
-    f(
-        "controls.min_xa_hard_limit",
-        std::slice::from_mut(&mut m.controls.min_xa_hard_limit),
-    );
-    f(
-        "controls.min_xa_hard_limit_for_hight",
-        std::slice::from_mut(&mut m.controls.min_xa_hard_limit_for_hight),
-    );
-    f(
-        "controls.mix_factor",
-        std::slice::from_mut(&mut m.controls.mix_factor),
-    );
-    f(
-        "controls.mix_wind.accreted_material_j",
-        std::slice::from_mut(&mut m.controls.mix_wind.accreted_material_j),
-    );
-    f(
-        "controls.mix_wind.accretion_h2",
-        std::slice::from_mut(&mut m.controls.mix_wind.accretion_h2),
-    );
-    f(
-        "controls.mix_wind.accretion_he3",
-        std::slice::from_mut(&mut m.controls.mix_wind.accretion_he3),
-    );
-    f(
-        "controls.mix_wind.adjust_j_fraction",
-        std::slice::from_mut(&mut m.controls.mix_wind.adjust_j_fraction),
-    );
-    f(
-        "controls.mix_wind.am_d_mix_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_d_mix_factor),
-    );
-    f(
-        "controls.mix_wind.am_gradmu_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_gradmu_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_dsi_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_dsi_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_es_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_es_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_gsf_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_gsf_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_j_non_rot_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_j_non_rot_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_j_rot_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_j_rot_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_non_rotation_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.am_nu_non_rotation_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.am_nu_omega_non_rot_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.am_nu_omega_non_rot_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.am_nu_omega_rot_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_omega_rot_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_sh_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_sh_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_ssi_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_ssi_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_st_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_st_factor),
-    );
-    f(
-        "controls.mix_wind.am_nu_visc_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_visc_factor),
-    );
-    f(
-        "controls.mix_wind.am_sig_term_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.am_sig_term_limit),
-    );
-    f(
-        "controls.mix_wind.angular_momentum_error_retry",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.angular_momentum_error_retry,
-        ),
-    );
-    f(
-        "controls.mix_wind.angular_momentum_error_warn",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.angular_momentum_error_warn,
-        ),
-    );
-    f(
-        "controls.mix_wind.base_of_inject_extra_ergs_sec",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.base_of_inject_extra_ergs_sec,
-        ),
-    );
-    f(
-        "controls.mix_wind.bjorklund_scaling_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.bjorklund_scaling_factor),
-    );
-    f(
-        "controls.mix_wind.brunt_n2_coefficient",
-        std::slice::from_mut(&mut m.controls.mix_wind.brunt_n2_coefficient),
-    );
-    f(
-        "controls.mix_wind.burn_h_mix_region_logt",
-        std::slice::from_mut(&mut m.controls.mix_wind.burn_h_mix_region_logt),
-    );
-    f(
-        "controls.mix_wind.burn_he_mix_region_logt",
-        std::slice::from_mut(&mut m.controls.mix_wind.burn_he_mix_region_logt),
-    );
-    f(
-        "controls.mix_wind.burn_z_mix_region_logt",
-        std::slice::from_mut(&mut m.controls.mix_wind.burn_z_mix_region_logt),
-    );
-    f(
-        "controls.mix_wind.clip_d_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.clip_d_limit),
-    );
-    f(
-        "controls.mix_wind.conv_premix_time_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.conv_premix_time_factor),
-    );
-    f(
-        "controls.mix_wind.convective_bdy_dq_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.convective_bdy_dq_limit),
-    );
-    f(
-        "controls.mix_wind.convective_bdy_min_dt_yrs",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.convective_bdy_min_dt_yrs,
-        ),
-    );
-    f(
-        "controls.mix_wind.convective_bdy_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.convective_bdy_weight),
-    );
-    f(
-        "controls.mix_wind.d_dsi_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_dsi_factor),
-    );
-    f(
-        "controls.mix_wind.d_es_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_es_factor),
-    );
-    f(
-        "controls.mix_wind.d_gsf_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_gsf_factor),
-    );
-    f(
-        "controls.mix_wind.d_mix_rotation_max_logt_full_on",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.d_mix_rotation_max_logt_full_on,
-        ),
-    );
-    f(
-        "controls.mix_wind.d_mix_rotation_min_logt_full_off",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.d_mix_rotation_min_logt_full_off,
-        ),
-    );
-    f(
-        "controls.mix_wind.d_mix_rotation_min_tau_full_off",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.d_mix_rotation_min_tau_full_off,
-        ),
-    );
-    f(
-        "controls.mix_wind.d_mix_rotation_min_tau_full_on",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.d_mix_rotation_min_tau_full_on,
-        ),
-    );
-    f(
-        "controls.mix_wind.d_mix_zero_region_bottom_q",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.d_mix_zero_region_bottom_q,
-        ),
-    );
-    f(
-        "controls.mix_wind.d_mix_zero_region_top_q",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_mix_zero_region_top_q),
-    );
-    f(
-        "controls.mix_wind.d_omega_mixing_rate",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_omega_mixing_rate),
-    );
-    f(
-        "controls.mix_wind.d_sh_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_sh_factor),
-    );
-    f(
-        "controls.mix_wind.d_ssi_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_ssi_factor),
-    );
-    f(
-        "controls.mix_wind.d_st_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_st_factor),
-    );
-    f(
-        "controls.mix_wind.d_visc_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.d_visc_factor),
-    );
-    f(
-        "controls.mix_wind.de_jager_scaling_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.de_jager_scaling_factor),
-    );
-    f(
-        "controls.mix_wind.delta_m_lower_for_sig_min_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.delta_m_lower_for_sig_min_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.delta_m_upper_for_sig_min_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.delta_m_upper_for_sig_min_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.delta_mdot_atol",
-        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_atol),
-    );
-    f(
-        "controls.mix_wind.delta_mdot_hard_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_hard_limit),
-    );
-    f(
-        "controls.mix_wind.delta_mdot_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_limit),
-    );
-    f(
-        "controls.mix_wind.delta_mdot_rtol",
-        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_rtol),
-    );
-    f(
-        "controls.mix_wind.dq_d_mix_zero_at_h_c_crossover",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.dq_d_mix_zero_at_h_c_crossover,
-        ),
-    );
-    f(
-        "controls.mix_wind.dq_d_mix_zero_at_h_he_crossover",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.dq_d_mix_zero_at_h_he_crossover,
-        ),
-    );
-    f(
-        "controls.mix_wind.duration_for_inject_extra_ergs_sec",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.duration_for_inject_extra_ergs_sec,
-        ),
-    );
-    f(
-        "controls.mix_wind.e_function_param",
-        std::slice::from_mut(&mut m.controls.mix_wind.e_function_param),
-    );
-    f(
-        "controls.mix_wind.e_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.e_function_weight),
-    );
-    f(
-        "controls.mix_wind.eps_mdot_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.eps_mdot_factor),
-    );
-    f(
-        "controls.mix_wind.eps_mdot_leak_frac_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.eps_mdot_leak_frac_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.eps_wd_sedimentation_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.eps_wd_sedimentation_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.extra_power_source",
-        std::slice::from_mut(&mut m.controls.mix_wind.extra_power_source),
-    );
-    f(
-        "controls.mix_wind.gam_function_param1",
-        std::slice::from_mut(&mut m.controls.mix_wind.gam_function_param1),
-    );
-    f(
-        "controls.mix_wind.gam_function_param2",
-        std::slice::from_mut(&mut m.controls.mix_wind.gam_function_param2),
-    );
-    f(
-        "controls.mix_wind.gam_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.gam_function_weight),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_age_fraction",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.gradt_excess_age_fraction,
-        ),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_beta1",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_beta1),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_beta2",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_beta2),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_dbeta",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_dbeta),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_dlambda",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_dlambda),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_f1",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_f1),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_f2",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_f2),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_lambda1",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_lambda1),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_lambda2",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_lambda2),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_max_center_h1",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.gradt_excess_max_center_h1,
-        ),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_max_change",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_max_change),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_max_log_tau_full_off",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.gradt_excess_max_log_tau_full_off,
-        ),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_max_logt",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_max_logt),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_min_center_he4",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.gradt_excess_min_center_he4,
-        ),
-    );
-    f(
-        "controls.mix_wind.gradt_excess_min_log_tau_full_on",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.gradt_excess_min_log_tau_full_on,
-        ),
-    );
-    f(
-        "controls.mix_wind.gradt_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.gradt_function_weight),
-    );
-    f(
-        "controls.mix_wind.implicit_mdot_boost",
-        std::slice::from_mut(&mut m.controls.mix_wind.implicit_mdot_boost),
-    );
-    f(
-        "controls.mix_wind.inject_extra_ergs_sec",
-        std::slice::from_mut(&mut m.controls.mix_wind.inject_extra_ergs_sec),
-    );
-    f(
-        "controls.mix_wind.inject_uniform_extra_heat",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.inject_uniform_extra_heat,
-        ),
-    );
-    f(
-        "controls.mix_wind.inject_until_reach_model_with_total_energy",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .mix_wind
-                .inject_until_reach_model_with_total_energy,
-        ),
-    );
-    f(
-        "controls.mix_wind.log_kap_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.log_kap_function_weight),
-    );
-    f(
-        "controls.mix_wind.log_tau_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.log_tau_function_weight),
-    );
-    f(
-        "controls.mix_wind.logt_max_for_standard_mesh_delta_coeff",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.logt_max_for_standard_mesh_delta_coeff,
-        ),
-    );
-    f(
-        "controls.mix_wind.logt_min_for_hight_mesh_delta_coeff",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.logt_min_for_hight_mesh_delta_coeff,
-        ),
-    );
-    f(
-        "controls.mix_wind.m_function_param",
-        std::slice::from_mut(&mut m.controls.mix_wind.m_function_param),
-    );
-    f(
-        "controls.mix_wind.m_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.m_function_weight),
-    );
-    f(
-        "controls.mix_wind.mass_change_full_off_dt",
-        std::slice::from_mut(&mut m.controls.mix_wind.mass_change_full_off_dt),
-    );
-    f(
-        "controls.mix_wind.mass_change_full_on_dt",
-        std::slice::from_mut(&mut m.controls.mix_wind.mass_change_full_on_dt),
-    );
-    f(
-        "controls.mix_wind.mass_lower_limit_for_min_d_mix",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mass_lower_limit_for_min_d_mix,
-        ),
-    );
-    f(
-        "controls.mix_wind.mass_upper_limit_for_min_d_mix",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mass_upper_limit_for_min_d_mix,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_abs_du_div_cs_for_convection",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_abs_du_div_cs_for_convection,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_center_cell_dq",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_center_cell_dq),
-    );
-    f(
-        "controls.mix_wind.max_delta_m_to_bdy_for_sig_min_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_delta_m_to_bdy_for_sig_min_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_delta_x_for_merge",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_delta_x_for_merge),
-    );
-    f(
-        "controls.mix_wind.max_dq",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_dq),
-    );
-    f(
-        "controls.mix_wind.max_dropout_gradl_sub_grada",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_dropout_gradl_sub_grada,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_logt_for_k_below_const_q",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_logt_for_k_below_const_q,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_logt_for_k_const_mass",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_logt_for_k_const_mass,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_logt_for_mlt",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_logt_for_mlt),
-    );
-    f(
-        "controls.mix_wind.max_mdot_jump_for_rotation",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_mdot_jump_for_rotation,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_q_for_convection_with_hydro_on",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_q_for_convection_with_hydro_on,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_q_for_d_omega_zero_in_convection_region",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .mix_wind
-                .max_q_for_d_omega_zero_in_convection_region,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_q_for_k_below_const_q",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_q_for_k_below_const_q,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_q_for_k_const_mass",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_q_for_k_const_mass),
-    );
-    f(
-        "controls.mix_wind.max_q_for_nu_omega_zero_in_convection_region",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .mix_wind
-                .max_q_for_nu_omega_zero_in_convection_region,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_q_for_uniform_extra_heat",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_q_for_uniform_extra_heat,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_rel_delta_ie_for_mesh_total_energy_balance",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .mix_wind
-                .max_rel_delta_ie_for_mesh_total_energy_balance,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_rotational_mdot_boost",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_rotational_mdot_boost,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_star_mass_for_gain",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_star_mass_for_gain),
-    );
-    f(
-        "controls.mix_wind.max_surface_cell_dq",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_surface_cell_dq),
-    );
-    f(
-        "controls.mix_wind.max_t_center_for_any_mass_loss",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_t_center_for_any_mass_loss,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_t_center_for_full_mass_loss",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_t_center_for_full_mass_loss,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_v_div_cs_for_convection",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_v_div_cs_for_convection,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_v_for_convection",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_v_for_convection),
-    );
-    f(
-        "controls.mix_wind.max_wind",
-        std::slice::from_mut(&mut m.controls.mix_wind.max_wind),
-    );
-    f(
-        "controls.mix_wind.max_x_for_burn_he_mix_region",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_x_for_burn_he_mix_region,
-        ),
-    );
-    f(
-        "controls.mix_wind.max_y_for_burn_z_mix_region",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.max_y_for_burn_z_mix_region,
-        ),
-    );
-    f(
-        "controls.mix_wind.mdot_omega_power",
-        std::slice::from_mut(&mut m.controls.mix_wind.mdot_omega_power),
-    );
-    f(
-        "controls.mix_wind.mdot_revise_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.mdot_revise_factor),
-    );
-    f(
-        "controls.mix_wind.merge_amr_logt_for_ignore_core_cells",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.merge_amr_logt_for_ignore_core_cells,
-        ),
-    );
-    f(
-        "controls.mix_wind.merge_amr_max_abs_du_div_cs",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.merge_amr_max_abs_du_div_cs,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_delta_coeff_for_hight",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_delta_coeff_for_hight,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_3alf_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_3alf_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_ar_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_ar_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_c_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_c_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_ca_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_ca_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_cr_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_cr_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_fe_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_fe_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_mg_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_mg_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_n_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_n_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_na_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_na_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_ne_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_ne_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_o_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_o_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_s_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_s_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_si_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_si_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_burn_ti_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_burn_ti_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_cc_dlogp_extra",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_cc_dlogp_extra),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_cno_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_cno_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_co_dlogp_extra",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_co_dlogp_extra),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_eps_dlogp_full_off",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_eps_dlogp_full_off,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_eps_dlogp_full_on",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_eps_dlogp_full_on,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_eps_min_for_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_eps_min_for_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_oo_dlogp_extra",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_oo_dlogp_extra),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_other_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_other_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_photo_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_photo_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_pnhe4_dlogp_extra",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.mesh_dlog_pnhe4_dlogp_extra,
-        ),
-    );
-    f(
-        "controls.mix_wind.mesh_dlog_pp_dlogp_extra",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_pp_dlogp_extra),
-    );
-    f(
-        "controls.mix_wind.mesh_dlogx_dlogp_extra",
-        &mut m.controls.mix_wind.mesh_dlogx_dlogp_extra[..],
-    );
-    f(
-        "controls.mix_wind.mesh_dlogx_dlogp_full_off",
-        &mut m.controls.mix_wind.mesh_dlogx_dlogp_full_off[..],
-    );
-    f(
-        "controls.mix_wind.mesh_dlogx_dlogp_full_on",
-        &mut m.controls.mix_wind.mesh_dlogx_dlogp_full_on[..],
-    );
-    f(
-        "controls.mix_wind.mesh_logx_min_for_extra",
-        &mut m.controls.mix_wind.mesh_logx_min_for_extra[..],
-    );
-    f(
-        "controls.mix_wind.mesh_max_allowed_ratio",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_max_allowed_ratio),
-    );
-    f(
-        "controls.mix_wind.mesh_min_dlnr",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_min_dlnr),
-    );
-    f(
-        "controls.mix_wind.mesh_min_dr_div_cs",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_min_dr_div_cs),
-    );
-    f(
-        "controls.mix_wind.mesh_min_dr_div_drstar",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_min_dr_div_drstar),
-    );
-    f(
-        "controls.mix_wind.mesh_pgas_div_p_exponent",
-        std::slice::from_mut(&mut m.controls.mix_wind.mesh_pgas_div_p_exponent),
-    );
-    f(
-        "controls.mix_wind.min_am_nu_non_rot",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_am_nu_non_rot),
-    );
-    f(
-        "controls.mix_wind.min_center_ye_for_min_am_nu_non_rot",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.min_center_ye_for_min_am_nu_non_rot,
-        ),
-    );
-    f(
-        "controls.mix_wind.min_center_ye_for_min_d_mix",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.min_center_ye_for_min_d_mix,
-        ),
-    );
-    f(
-        "controls.mix_wind.min_convective_gap",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_convective_gap),
-    );
-    f(
-        "controls.mix_wind.min_d_mix_below_tmax",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_d_mix_below_tmax),
-    );
-    f(
-        "controls.mix_wind.min_d_mix_in_h_he",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_d_mix_in_h_he),
-    );
-    f(
-        "controls.mix_wind.min_dq",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_dq),
-    );
-    f(
-        "controls.mix_wind.min_dq_for_logt",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_logt),
-    );
-    f(
-        "controls.mix_wind.min_dq_for_split",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_split),
-    );
-    f(
-        "controls.mix_wind.min_dq_for_xa",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_xa),
-    );
-    f(
-        "controls.mix_wind.min_dq_for_xa_convective",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_xa_convective),
-    );
-    f(
-        "controls.mix_wind.min_j_div_delta_j",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_j_div_delta_j),
-    );
-    f(
-        "controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .mix_wind
-                .min_logt_for_make_gradr_sticky_in_solver_iters,
-        ),
-    );
-    f(
-        "controls.mix_wind.min_magnitude_brunt_b",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_magnitude_brunt_b),
-    );
-    f(
-        "controls.mix_wind.min_overshoot_q",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_overshoot_q),
-    );
-    f(
-        "controls.mix_wind.min_q_for_adjust_j_lost",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_q_for_adjust_j_lost),
-    );
-    f(
-        "controls.mix_wind.min_q_for_k_below_const_q",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.min_q_for_k_below_const_q,
-        ),
-    );
-    f(
-        "controls.mix_wind.min_q_for_k_const_mass",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_q_for_k_const_mass),
-    );
-    f(
-        "controls.mix_wind.min_q_for_uniform_extra_heat",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.min_q_for_uniform_extra_heat,
-        ),
-    );
-    f(
-        "controls.mix_wind.min_semiconvection_gap",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_semiconvection_gap),
-    );
-    f(
-        "controls.mix_wind.min_star_mass_for_loss",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_star_mass_for_loss),
-    );
-    f(
-        "controls.mix_wind.min_surface_cell_dq",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_surface_cell_dq),
-    );
-    f(
-        "controls.mix_wind.min_thermohaline_dropout",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_thermohaline_dropout),
-    );
-    f(
-        "controls.mix_wind.min_thermohaline_gap",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_thermohaline_gap),
-    );
-    f(
-        "controls.mix_wind.min_wind",
-        std::slice::from_mut(&mut m.controls.mix_wind.min_wind),
-    );
-    f(
-        "controls.mix_wind.min_years_dt_for_redo_mdot",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.min_years_dt_for_redo_mdot,
-        ),
-    );
-    f(
-        "controls.mix_wind.mlt_gradt_fraction",
-        std::slice::from_mut(&mut m.controls.mix_wind.mlt_gradt_fraction),
-    );
-    f(
-        "controls.mix_wind.nieuwenhuijzen_scaling_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.nieuwenhuijzen_scaling_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.nu_omega_mixing_rate",
-        std::slice::from_mut(&mut m.controls.mix_wind.nu_omega_mixing_rate),
-    );
-    f(
-        "controls.mix_wind.omega_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.omega_function_weight),
-    );
-    f(
-        "controls.mix_wind.overshoot_alpha",
-        std::slice::from_mut(&mut m.controls.mix_wind.overshoot_alpha),
-    );
-    f(
-        "controls.mix_wind.overshoot_brunt_b_max",
-        std::slice::from_mut(&mut m.controls.mix_wind.overshoot_brunt_b_max),
-    );
-    f(
-        "controls.mix_wind.overshoot_d_min",
-        std::slice::from_mut(&mut m.controls.mix_wind.overshoot_d_min),
-    );
-    f(
-        "controls.mix_wind.p_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.p_function_weight),
-    );
-    f(
-        "controls.mix_wind.prune_bad_cz_min_hp_height",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.prune_bad_cz_min_hp_height,
-        ),
-    );
-    f(
-        "controls.mix_wind.prune_bad_cz_min_log_eps_nuc",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.prune_bad_cz_min_log_eps_nuc,
-        ),
-    );
-    f(
-        "controls.mix_wind.r_function2_param1",
-        std::slice::from_mut(&mut m.controls.mix_wind.r_function2_param1),
-    );
-    f(
-        "controls.mix_wind.r_function2_param2",
-        std::slice::from_mut(&mut m.controls.mix_wind.r_function2_param2),
-    );
-    f(
-        "controls.mix_wind.r_function2_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.r_function2_weight),
-    );
-    f(
-        "controls.mix_wind.r_function3_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.r_function3_weight),
-    );
-    f(
-        "controls.mix_wind.r_function_param",
-        std::slice::from_mut(&mut m.controls.mix_wind.r_function_param),
-    );
-    f(
-        "controls.mix_wind.r_function_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.r_function_weight),
-    );
-    f(
-        "controls.mix_wind.remesh_dt_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.remesh_dt_limit),
-    );
-    f(
-        "controls.mix_wind.remesh_max_allowed_logt",
-        std::slice::from_mut(&mut m.controls.mix_wind.remesh_max_allowed_logt),
-    );
-    f(
-        "controls.mix_wind.remove_small_d_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.remove_small_d_limit),
-    );
-    f(
-        "controls.mix_wind.rgb_to_agb_wind_switch",
-        std::slice::from_mut(&mut m.controls.mix_wind.rgb_to_agb_wind_switch),
-    );
-    f(
-        "controls.mix_wind.rlo_scaling_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.rlo_scaling_factor),
-    );
-    f(
-        "controls.mix_wind.rlo_wind_base_mdot",
-        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_base_mdot),
-    );
-    f(
-        "controls.mix_wind.rlo_wind_max_teff",
-        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_max_teff),
-    );
-    f(
-        "controls.mix_wind.rlo_wind_min_l",
-        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_min_l),
-    );
-    f(
-        "controls.mix_wind.rlo_wind_roche_lobe_radius",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.rlo_wind_roche_lobe_radius,
-        ),
-    );
-    f(
-        "controls.mix_wind.rlo_wind_scale_height",
-        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_scale_height),
-    );
-    f(
-        "controls.mix_wind.roche_lobe_xfer_full_off",
-        std::slice::from_mut(&mut m.controls.mix_wind.roche_lobe_xfer_full_off),
-    );
-    f(
-        "controls.mix_wind.roche_lobe_xfer_full_on",
-        std::slice::from_mut(&mut m.controls.mix_wind.roche_lobe_xfer_full_on),
-    );
-    f(
-        "controls.mix_wind.rotational_mdot_boost_fac",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.rotational_mdot_boost_fac,
-        ),
-    );
-    f(
-        "controls.mix_wind.rotational_mdot_kh_fac",
-        std::slice::from_mut(&mut m.controls.mix_wind.rotational_mdot_kh_fac),
-    );
-    f(
-        "controls.mix_wind.sig_min_factor_for_high_tcenter",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.sig_min_factor_for_high_tcenter,
-        ),
-    );
-    f(
-        "controls.mix_wind.smooth_outer_xa_big",
-        std::slice::from_mut(&mut m.controls.mix_wind.smooth_outer_xa_big),
-    );
-    f(
-        "controls.mix_wind.smooth_outer_xa_small",
-        std::slice::from_mut(&mut m.controls.mix_wind.smooth_outer_xa_small),
-    );
-    f(
-        "controls.mix_wind.split_amr_logt_for_ignore_core_cells",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.split_amr_logt_for_ignore_core_cells,
-        ),
-    );
-    f(
-        "controls.mix_wind.split_merge_amr_dq_max",
-        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_dq_max),
-    );
-    f(
-        "controls.mix_wind.split_merge_amr_dq_min",
-        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_dq_min),
-    );
-    f(
-        "controls.mix_wind.split_merge_amr_maxlong",
-        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_maxlong),
-    );
-    f(
-        "controls.mix_wind.split_merge_amr_maxshort",
-        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_maxshort),
-    );
-    f(
-        "controls.mix_wind.split_merge_amr_mesh_delta_coeff",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.split_merge_amr_mesh_delta_coeff,
-        ),
-    );
-    f(
-        "controls.mix_wind.split_merge_amr_nz_r_core_fraction",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.split_merge_amr_nz_r_core_fraction,
-        ),
-    );
-    f(
-        "controls.mix_wind.split_merge_amr_r_core_cm",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.split_merge_amr_r_core_cm,
-        ),
-    );
-    f(
-        "controls.mix_wind.st_angsml",
-        std::slice::from_mut(&mut m.controls.mix_wind.st_angsml),
-    );
-    f(
-        "controls.mix_wind.st_angsmt",
-        std::slice::from_mut(&mut m.controls.mix_wind.st_angsmt),
-    );
-    f(
-        "controls.mix_wind.start_time_for_inject_extra_ergs_sec",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.start_time_for_inject_extra_ergs_sec,
-        ),
-    );
-    f(
-        "controls.mix_wind.super_eddington_wind_ledd_factor",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.super_eddington_wind_ledd_factor,
-        ),
-    );
-    f(
-        "controls.mix_wind.super_eddington_wind_max_boost",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.super_eddington_wind_max_boost,
-        ),
-    );
-    f(
-        "controls.mix_wind.superad_reduction_diff_grads_limit",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.superad_reduction_diff_grads_limit,
-        ),
-    );
-    f(
-        "controls.mix_wind.superad_reduction_gamma_inv_scale",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.superad_reduction_gamma_inv_scale,
-        ),
-    );
-    f(
-        "controls.mix_wind.superad_reduction_gamma_limit",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.superad_reduction_gamma_limit,
-        ),
-    );
-    f(
-        "controls.mix_wind.superad_reduction_gamma_limit_scale",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.superad_reduction_gamma_limit_scale,
-        ),
-    );
-    f(
-        "controls.mix_wind.superad_reduction_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.superad_reduction_limit),
-    );
-    f(
-        "controls.mix_wind.surf_avg_tau",
-        std::slice::from_mut(&mut m.controls.mix_wind.surf_avg_tau),
-    );
-    f(
-        "controls.mix_wind.surf_avg_tau_min",
-        std::slice::from_mut(&mut m.controls.mix_wind.surf_avg_tau_min),
-    );
-    f(
-        "controls.mix_wind.surf_omega_div_omega_crit_tol",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.surf_omega_div_omega_crit_tol,
-        ),
-    );
-    f(
-        "controls.mix_wind.t_function1_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.t_function1_weight),
-    );
-    f(
-        "controls.mix_wind.t_function2_param",
-        std::slice::from_mut(&mut m.controls.mix_wind.t_function2_param),
-    );
-    f(
-        "controls.mix_wind.t_function2_weight",
-        std::slice::from_mut(&mut m.controls.mix_wind.t_function2_weight),
-    );
-    f(
-        "controls.mix_wind.t_mix_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.t_mix_limit),
-    );
-    f(
-        "controls.mix_wind.tcenter_max_for_sig_min_factor_full_off",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.tcenter_max_for_sig_min_factor_full_off,
-        ),
-    );
-    f(
-        "controls.mix_wind.tcenter_min_for_sig_min_factor_full_on",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.tcenter_min_for_sig_min_factor_full_on,
-        ),
-    );
-    f(
-        "controls.mix_wind.threshold_for_smooth_brunt_b",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.threshold_for_smooth_brunt_b,
-        ),
-    );
-    f(
-        "controls.mix_wind.threshold_for_smooth_gradl_composition_term",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .mix_wind
-                .threshold_for_smooth_gradl_composition_term,
-        ),
-    );
-    f(
-        "controls.mix_wind.total_mass_for_inject_extra_ergs_sec",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.total_mass_for_inject_extra_ergs_sec,
-        ),
-    );
-    f(
-        "controls.mix_wind.uniform_am_nu_non_rot",
-        std::slice::from_mut(&mut m.controls.mix_wind.uniform_am_nu_non_rot),
-    );
-    f(
-        "controls.mix_wind.van_loon_scaling_factor",
-        std::slice::from_mut(&mut m.controls.mix_wind.van_loon_scaling_factor),
-    );
-    f(
-        "controls.mix_wind.w_div_wcrit_max",
-        std::slice::from_mut(&mut m.controls.mix_wind.w_div_wcrit_max),
-    );
-    f(
-        "controls.mix_wind.w_div_wcrit_max2",
-        std::slice::from_mut(&mut m.controls.mix_wind.w_div_wcrit_max2),
-    );
-    f(
-        "controls.mix_wind.wind_boost_full_off_l_div_ledd",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.wind_boost_full_off_l_div_ledd,
-        ),
-    );
-    f(
-        "controls.mix_wind.wind_boost_full_on_l_div_ledd",
-        std::slice::from_mut(
-            &mut m.controls.mix_wind.wind_boost_full_on_l_div_ledd,
-        ),
-    );
-    f(
-        "controls.mix_wind.wind_h_envelope_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.wind_h_envelope_limit),
-    );
-    f(
-        "controls.mix_wind.wind_h_he_envelope_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.wind_h_he_envelope_limit),
-    );
-    f(
-        "controls.mix_wind.wind_he_layer_limit",
-        std::slice::from_mut(&mut m.controls.mix_wind.wind_he_layer_limit),
-    );
-    f(
-        "controls.mix_wind.xa_function_param",
-        &mut m.controls.mix_wind.xa_function_param[..],
-    );
-    f(
-        "controls.mix_wind.xa_function_weight",
-        &mut m.controls.mix_wind.xa_function_weight[..],
-    );
-    f(
-        "controls.mix_wind.xa_mesh_delta_coeff",
-        &mut m.controls.mix_wind.xa_mesh_delta_coeff[..],
-    );
-    f(
-        "controls.mix_wind.z_fraction_al",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_al),
-    );
-    f(
-        "controls.mix_wind.z_fraction_ar",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ar),
-    );
-    f(
-        "controls.mix_wind.z_fraction_b",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_b),
-    );
-    f(
-        "controls.mix_wind.z_fraction_be",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_be),
-    );
-    f(
-        "controls.mix_wind.z_fraction_c",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_c),
-    );
-    f(
-        "controls.mix_wind.z_fraction_ca",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ca),
-    );
-    f(
-        "controls.mix_wind.z_fraction_cl",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_cl),
-    );
-    f(
-        "controls.mix_wind.z_fraction_co",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_co),
-    );
-    f(
-        "controls.mix_wind.z_fraction_cr",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_cr),
-    );
-    f(
-        "controls.mix_wind.z_fraction_cu",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_cu),
-    );
-    f(
-        "controls.mix_wind.z_fraction_f",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_f),
-    );
-    f(
-        "controls.mix_wind.z_fraction_fe",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_fe),
-    );
-    f(
-        "controls.mix_wind.z_fraction_k",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_k),
-    );
-    f(
-        "controls.mix_wind.z_fraction_li",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_li),
-    );
-    f(
-        "controls.mix_wind.z_fraction_mg",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_mg),
-    );
-    f(
-        "controls.mix_wind.z_fraction_mn",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_mn),
-    );
-    f(
-        "controls.mix_wind.z_fraction_n",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_n),
-    );
-    f(
-        "controls.mix_wind.z_fraction_na",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_na),
-    );
-    f(
-        "controls.mix_wind.z_fraction_ne",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ne),
-    );
-    f(
-        "controls.mix_wind.z_fraction_ni",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ni),
-    );
-    f(
-        "controls.mix_wind.z_fraction_o",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_o),
-    );
-    f(
-        "controls.mix_wind.z_fraction_p",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_p),
-    );
-    f(
-        "controls.mix_wind.z_fraction_s",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_s),
-    );
-    f(
-        "controls.mix_wind.z_fraction_sc",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_sc),
-    );
-    f(
-        "controls.mix_wind.z_fraction_si",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_si),
-    );
-    f(
-        "controls.mix_wind.z_fraction_ti",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ti),
-    );
-    f(
-        "controls.mix_wind.z_fraction_v",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_v),
-    );
-    f(
-        "controls.mix_wind.z_fraction_zn",
-        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_zn),
-    );
-    f(
-        "controls.mixing_length_alpha",
-        std::slice::from_mut(&mut m.controls.mixing_length_alpha),
-    );
-    f(
-        "controls.mlt_pturb_factor",
-        std::slice::from_mut(&mut m.controls.mlt_pturb_factor),
-    );
-    f(
-        "controls.net_logtcut_lim",
-        std::slice::from_mut(&mut m.controls.net_logtcut_lim),
-    );
-    f(
-        "controls.net_logtcut_lo",
-        std::slice::from_mut(&mut m.controls.net_logtcut_lo),
-    );
-    f(
-        "controls.non_nuc_neu_factor",
-        std::slice::from_mut(&mut m.controls.non_nuc_neu_factor),
-    );
-    f(
-        "controls.op_mono.high_logt_op_mono_full_off",
-        std::slice::from_mut(
-            &mut m.controls.op_mono.high_logt_op_mono_full_off,
-        ),
-    );
-    f(
-        "controls.op_mono.high_logt_op_mono_full_on",
-        std::slice::from_mut(&mut m.controls.op_mono.high_logt_op_mono_full_on),
-    );
-    f(
-        "controls.op_mono.low_logt_op_mono_full_off",
-        std::slice::from_mut(&mut m.controls.op_mono.low_logt_op_mono_full_off),
-    );
-    f(
-        "controls.op_mono.low_logt_op_mono_full_on",
-        std::slice::from_mut(&mut m.controls.op_mono.low_logt_op_mono_full_on),
-    );
-    f(
-        "controls.op_mono.op_mono_min_x_to_include",
-        std::slice::from_mut(&mut m.controls.op_mono.op_mono_min_x_to_include),
-    );
-    f(
-        "controls.op_split_burn_eps",
-        std::slice::from_mut(&mut m.controls.op_split_burn_eps),
-    );
-    f(
-        "controls.op_split_burn_eps_nuc_infall_limit",
-        std::slice::from_mut(
-            &mut m.controls.op_split_burn_eps_nuc_infall_limit,
-        ),
-    );
-    f(
-        "controls.op_split_burn_min_t",
-        std::slice::from_mut(&mut m.controls.op_split_burn_min_t),
-    );
-    f(
-        "controls.op_split_burn_min_t_for_variable_t_solver",
-        std::slice::from_mut(
-            &mut m.controls.op_split_burn_min_t_for_variable_t_solver,
-        ),
-    );
-    f(
-        "controls.op_split_burn_odescal",
-        std::slice::from_mut(&mut m.controls.op_split_burn_odescal),
-    );
-    f(
-        "controls.opacity_factor",
-        std::slice::from_mut(&mut m.controls.opacity_factor),
-    );
-    f(
-        "controls.opacity_max",
-        std::slice::from_mut(&mut m.controls.opacity_max),
-    );
-    f(
-        "controls.opacity_min",
-        std::slice::from_mut(&mut m.controls.opacity_min),
-    );
-    f(
-        "controls.output.astero_teff_sun",
-        std::slice::from_mut(&mut m.controls.output.astero_teff_sun),
-    );
-    f(
-        "controls.output.burn_min1",
-        std::slice::from_mut(&mut m.controls.output.burn_min1),
-    );
-    f(
-        "controls.output.burn_min2",
-        std::slice::from_mut(&mut m.controls.output.burn_min2),
-    );
-    f(
-        "controls.output.center_avg_value_dq",
-        std::slice::from_mut(&mut m.controls.output.center_avg_value_dq),
-    );
-    f(
-        "controls.output.delta_nu_sun",
-        std::slice::from_mut(&mut m.controls.output.delta_nu_sun),
-    );
-    f(
-        "controls.output.delta_pg_mode_freq",
-        std::slice::from_mut(&mut m.controls.output.delta_pg_mode_freq),
-    );
-    f(
-        "controls.output.gamma1_limit_max_q",
-        std::slice::from_mut(&mut m.controls.output.gamma1_limit_max_q),
-    );
-    f(
-        "controls.output.gamma1_limit_max_v_div_vesc",
-        std::slice::from_mut(
-            &mut m.controls.output.gamma1_limit_max_v_div_vesc,
-        ),
-    );
-    f(
-        "controls.output.max_conv_vel_div_csound_maxq",
-        std::slice::from_mut(
-            &mut m.controls.output.max_conv_vel_div_csound_maxq,
-        ),
-    );
-    f(
-        "controls.output.max_q_for_conv_timescale",
-        std::slice::from_mut(&mut m.controls.output.max_q_for_conv_timescale),
-    );
-    f(
-        "controls.output.max_q_for_dt_div_min_dr_div_cs_limit",
-        std::slice::from_mut(
-            &mut m.controls.output.max_q_for_dt_div_min_dr_div_cs_limit,
-        ),
-    );
-    f(
-        "controls.output.max_safe_logt_for_rates",
-        std::slice::from_mut(&mut m.controls.output.max_safe_logt_for_rates),
-    );
-    f(
-        "controls.output.max_x_for_conv_timescale",
-        std::slice::from_mut(&mut m.controls.output.max_x_for_conv_timescale),
-    );
-    f(
-        "controls.output.min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .output
-                .min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit,
-        ),
-    );
-    f(
-        "controls.output.min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .output
-                .min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit,
-        ),
-    );
-    f(
-        "controls.output.min_q_for_conv_timescale",
-        std::slice::from_mut(&mut m.controls.output.min_q_for_conv_timescale),
-    );
-    f(
-        "controls.output.min_q_for_dt_div_min_dr_div_cs_limit",
-        std::slice::from_mut(
-            &mut m.controls.output.min_q_for_dt_div_min_dr_div_cs_limit,
-        ),
-    );
-    f(
-        "controls.output.min_x_for_conv_timescale",
-        std::slice::from_mut(&mut m.controls.output.min_x_for_conv_timescale),
-    );
-    f(
-        "controls.output.mixing_d_limit_for_log",
-        std::slice::from_mut(&mut m.controls.output.mixing_d_limit_for_log),
-    );
-    f(
-        "controls.output.nu_max_sun",
-        std::slice::from_mut(&mut m.controls.output.nu_max_sun),
-    );
-    f(
-        "controls.output.surf_avg_tau",
-        std::slice::from_mut(&mut m.controls.output.surf_avg_tau),
-    );
-    f(
-        "controls.output.surf_avg_tau_min",
-        std::slice::from_mut(&mut m.controls.output.surf_avg_tau_min),
-    );
-    f(
-        "controls.output.surface_avg_abundance_dq",
-        std::slice::from_mut(&mut m.controls.output.surface_avg_abundance_dq),
-    );
-    f(
-        "controls.output.warn_when_large_rel_run_e_err",
-        std::slice::from_mut(
-            &mut m.controls.output.warn_when_large_rel_run_e_err,
-        ),
-    );
-    f(
-        "controls.output.warn_when_large_virial_thm_rel_err",
-        std::slice::from_mut(
-            &mut m.controls.output.warn_when_large_virial_thm_rel_err,
-        ),
-    );
-    f(
-        "controls.p_theta_for_velocity_time_centering",
-        std::slice::from_mut(
-            &mut m.controls.p_theta_for_velocity_time_centering,
-        ),
-    );
-    f(
-        "controls.pextra_factor",
-        std::slice::from_mut(&mut m.controls.pextra_factor),
-    );
-    f(
-        "controls.pvsc_cq",
-        std::slice::from_mut(&mut m.controls.pvsc_cq),
-    );
-    f(
-        "controls.pvsc_zshock",
-        std::slice::from_mut(&mut m.controls.pvsc_zshock),
-    );
-    f(
-        "controls.reaction_neuqs_factor",
-        std::slice::from_mut(&mut m.controls.reaction_neuqs_factor),
-    );
-    f(
-        "controls.reimers_scaling_factor",
-        std::slice::from_mut(&mut m.controls.reimers_scaling_factor),
-    );
-    f(
-        "controls.relax_dlnz",
-        std::slice::from_mut(&mut m.controls.relax_dlnz),
-    );
-    f(
-        "controls.relax_dy",
-        std::slice::from_mut(&mut m.controls.relax_dy),
-    );
-    f(
-        "controls.relax_maxt_for_gold_tolerances",
-        std::slice::from_mut(&mut m.controls.relax_maxt_for_gold_tolerances),
-    );
-    f(
-        "controls.relax_tol_correction_norm",
-        std::slice::from_mut(&mut m.controls.relax_tol_correction_norm),
-    );
-    f(
-        "controls.relax_tol_max_correction",
-        std::slice::from_mut(&mut m.controls.relax_tol_max_correction),
-    );
-    f(
-        "controls.relax_tol_max_residual1",
-        std::slice::from_mut(&mut m.controls.relax_tol_max_residual1),
-    );
-    f(
-        "controls.relax_tol_max_residual2",
-        std::slice::from_mut(&mut m.controls.relax_tol_max_residual2),
-    );
-    f(
-        "controls.relax_tol_max_residual3",
-        std::slice::from_mut(&mut m.controls.relax_tol_max_residual3),
-    );
-    f(
-        "controls.relax_tol_residual_norm1",
-        std::slice::from_mut(&mut m.controls.relax_tol_residual_norm1),
-    );
-    f(
-        "controls.relax_tol_residual_norm2",
-        std::slice::from_mut(&mut m.controls.relax_tol_residual_norm2),
-    );
-    f(
-        "controls.relax_tol_residual_norm3",
-        std::slice::from_mut(&mut m.controls.relax_tol_residual_norm3),
-    );
-    f(
-        "controls.remnant_mass_min_limit",
-        std::slice::from_mut(&mut m.controls.remnant_mass_min_limit),
-    );
-    f(
-        "controls.resid_norm_jump_limit",
-        std::slice::from_mut(&mut m.controls.resid_norm_jump_limit),
-    );
-    f(
-        "controls.rsp.alfa",
-        std::slice::from_mut(&mut m.controls.rsp.alfa),
-    );
-    f(
-        "controls.rsp.alfac",
-        std::slice::from_mut(&mut m.controls.rsp.alfac),
-    );
-    f(
-        "controls.rsp.alfad",
-        std::slice::from_mut(&mut m.controls.rsp.alfad),
-    );
-    f(
-        "controls.rsp.alfam",
-        std::slice::from_mut(&mut m.controls.rsp.alfam),
-    );
-    f(
-        "controls.rsp.alfap",
-        std::slice::from_mut(&mut m.controls.rsp.alfap),
-    );
-    f(
-        "controls.rsp.alfas",
-        std::slice::from_mut(&mut m.controls.rsp.alfas),
-    );
-    f(
-        "controls.rsp.alfat",
-        std::slice::from_mut(&mut m.controls.rsp.alfat),
-    );
-    f(
-        "controls.rsp.arnd",
-        std::slice::from_mut(&mut m.controls.rsp.arnd),
-    );
-    f(
-        "controls.rsp.avel",
-        std::slice::from_mut(&mut m.controls.rsp.avel),
-    );
-    f(
-        "controls.rsp.cq",
-        std::slice::from_mut(&mut m.controls.rsp.cq),
-    );
-    f(
-        "controls.rsp.default_periodlin",
-        std::slice::from_mut(&mut m.controls.rsp.default_periodlin),
-    );
-    f(
-        "controls.rsp.dq_1_factor",
-        std::slice::from_mut(&mut m.controls.rsp.dq_1_factor),
-    );
-    f(
-        "controls.rsp.efl0",
-        std::slice::from_mut(&mut m.controls.rsp.efl0),
-    );
-    f(
-        "controls.rsp.force_timestep",
-        std::slice::from_mut(&mut m.controls.rsp.force_timestep),
-    );
-    f(
-        "controls.rsp.force_timestep_min",
-        std::slice::from_mut(&mut m.controls.rsp.force_timestep_min),
-    );
-    f(
-        "controls.rsp.fraction_1st_overtone",
-        std::slice::from_mut(&mut m.controls.rsp.fraction_1st_overtone),
-    );
-    f(
-        "controls.rsp.fraction_2nd_overtone",
-        std::slice::from_mut(&mut m.controls.rsp.fraction_2nd_overtone),
-    );
-    f(
-        "controls.rsp.gam",
-        std::slice::from_mut(&mut m.controls.rsp.gam),
-    );
-    f(
-        "controls.rsp.gammar",
-        std::slice::from_mut(&mut m.controls.rsp.gammar),
-    );
-    f(
-        "controls.rsp.grekm_avg_abs_frac_new",
-        std::slice::from_mut(&mut m.controls.rsp.grekm_avg_abs_frac_new),
-    );
-    f(
-        "controls.rsp.grekm_avg_abs_limit",
-        std::slice::from_mut(&mut m.controls.rsp.grekm_avg_abs_limit),
-    );
-    f(
-        "controls.rsp.initial_dt_factor",
-        std::slice::from_mut(&mut m.controls.rsp.initial_dt_factor),
-    );
-    f(
-        "controls.rsp.kap_density_factor",
-        std::slice::from_mut(&mut m.controls.rsp.kap_density_factor),
-    );
-    f(
-        "controls.rsp.kick_vsurf_km_per_sec",
-        std::slice::from_mut(&mut m.controls.rsp.kick_vsurf_km_per_sec),
-    );
-    f(
-        "controls.rsp.max_dt",
-        std::slice::from_mut(&mut m.controls.rsp.max_dt),
-    );
-    f(
-        "controls.rsp.max_dt_times_min_dr_div_cs",
-        std::slice::from_mut(&mut m.controls.rsp.max_dt_times_min_dr_div_cs),
-    );
-    f(
-        "controls.rsp.max_dt_times_min_rad_diff_time",
-        std::slice::from_mut(
-            &mut m.controls.rsp.max_dt_times_min_rad_diff_time,
-        ),
-    );
-    f(
-        "controls.rsp.max_logt_for_opacity_factor_off",
-        std::slice::from_mut(
-            &mut m.controls.rsp.max_logt_for_opacity_factor_off,
-        ),
-    );
-    f(
-        "controls.rsp.max_logt_for_opacity_factor_on",
-        std::slice::from_mut(
-            &mut m.controls.rsp.max_logt_for_opacity_factor_on,
-        ),
-    );
-    f(
-        "controls.rsp.max_timestep",
-        std::slice::from_mut(&mut m.controls.rsp.max_timestep),
-    );
-    f(
-        "controls.rsp.max_timestep_factor",
-        std::slice::from_mut(&mut m.controls.rsp.max_timestep_factor),
-    );
-    f(
-        "controls.rsp.min_deltar_for_periods",
-        std::slice::from_mut(&mut m.controls.rsp.min_deltar_for_periods),
-    );
-    f(
-        "controls.rsp.min_logt_for_opacity_factor_off",
-        std::slice::from_mut(
-            &mut m.controls.rsp.min_logt_for_opacity_factor_off,
-        ),
-    );
-    f(
-        "controls.rsp.min_logt_for_opacity_factor_on",
-        std::slice::from_mut(
-            &mut m.controls.rsp.min_logt_for_opacity_factor_on,
-        ),
-    );
-    f(
-        "controls.rsp.min_max_r_for_periods",
-        std::slice::from_mut(&mut m.controls.rsp.min_max_r_for_periods),
-    );
-    f(
-        "controls.rsp.min_period_div_periodlin",
-        std::slice::from_mut(&mut m.controls.rsp.min_period_div_periodlin),
-    );
-    f(
-        "controls.rsp.min_tau_for_turbulent_flux",
-        std::slice::from_mut(&mut m.controls.rsp.min_tau_for_turbulent_flux),
-    );
-    f(
-        "controls.rsp.nz_div_ibotom",
-        std::slice::from_mut(&mut m.controls.rsp.nz_div_ibotom),
-    );
-    f(
-        "controls.rsp.psurf",
-        std::slice::from_mut(&mut m.controls.rsp.psurf),
-    );
-    f(
-        "controls.rsp.qvisc_linear",
-        std::slice::from_mut(&mut m.controls.rsp.qvisc_linear),
-    );
-    f(
-        "controls.rsp.qvisc_quadratic",
-        std::slice::from_mut(&mut m.controls.rsp.qvisc_quadratic),
-    );
-    f(
-        "controls.rsp.relax_dm_tolerance",
-        std::slice::from_mut(&mut m.controls.rsp.relax_dm_tolerance),
-    );
-    f(
-        "controls.rsp.set_psurf_to_multiple_of_initial_p1",
-        std::slice::from_mut(
-            &mut m.controls.rsp.set_psurf_to_multiple_of_initial_p1,
-        ),
-    );
-    f(
-        "controls.rsp.surface_tau",
-        std::slice::from_mut(&mut m.controls.rsp.surface_tau),
-    );
-    f(
-        "controls.rsp.t_anchor",
-        std::slice::from_mut(&mut m.controls.rsp.t_anchor),
-    );
-    f(
-        "controls.rsp.t_anchor_tolerance",
-        std::slice::from_mut(&mut m.controls.rsp.t_anchor_tolerance),
-    );
-    f(
-        "controls.rsp.t_inner",
-        std::slice::from_mut(&mut m.controls.rsp.t_inner),
-    );
-    f(
-        "controls.rsp.t_inner_tolerance",
-        std::slice::from_mut(&mut m.controls.rsp.t_inner_tolerance),
-    );
-    f(
-        "controls.rsp.tau_surf_for_atm_grey_with_kap",
-        std::slice::from_mut(
-            &mut m.controls.rsp.tau_surf_for_atm_grey_with_kap,
-        ),
-    );
-    f(
-        "controls.rsp.theta",
-        std::slice::from_mut(&mut m.controls.rsp.theta),
-    );
-    f(
-        "controls.rsp.thetae",
-        std::slice::from_mut(&mut m.controls.rsp.thetae),
-    );
-    f(
-        "controls.rsp.thetaq",
-        std::slice::from_mut(&mut m.controls.rsp.thetaq),
-    );
-    f(
-        "controls.rsp.thetat",
-        std::slice::from_mut(&mut m.controls.rsp.thetat),
-    );
-    f(
-        "controls.rsp.thetau",
-        std::slice::from_mut(&mut m.controls.rsp.thetau),
-    );
-    f(
-        "controls.rsp.tol_max_corr",
-        std::slice::from_mut(&mut m.controls.rsp.tol_max_corr),
-    );
-    f(
-        "controls.rsp.tol_max_resid",
-        std::slice::from_mut(&mut m.controls.rsp.tol_max_resid),
-    );
-    f(
-        "controls.rsp.v_div_cs_threshold_for_dt_limit",
-        std::slice::from_mut(
-            &mut m.controls.rsp.v_div_cs_threshold_for_dt_limit,
-        ),
-    );
-    f(
-        "controls.rsp.wtc",
-        std::slice::from_mut(&mut m.controls.rsp.wtc),
-    );
-    f(
-        "controls.rsp.wtr",
-        std::slice::from_mut(&mut m.controls.rsp.wtr),
-    );
-    f(
-        "controls.rsp.wtt",
-        std::slice::from_mut(&mut m.controls.rsp.wtt),
-    );
-    f(
-        "controls.rsp.zsh",
-        std::slice::from_mut(&mut m.controls.rsp.zsh),
-    );
-    f(
-        "controls.rsp2.alfad",
-        std::slice::from_mut(&mut m.controls.rsp2.alfad),
-    );
-    f(
-        "controls.rsp2.alfam",
-        std::slice::from_mut(&mut m.controls.rsp2.alfam),
-    );
-    f(
-        "controls.rsp2.alfap",
-        std::slice::from_mut(&mut m.controls.rsp2.alfap),
-    );
-    f(
-        "controls.rsp2.alfar",
-        std::slice::from_mut(&mut m.controls.rsp2.alfar),
-    );
-    f(
-        "controls.rsp2.alfat",
-        std::slice::from_mut(&mut m.controls.rsp2.alfat),
-    );
-    f(
-        "controls.rsp2.dq_1_factor",
-        std::slice::from_mut(&mut m.controls.rsp2.dq_1_factor),
-    );
-    f(
-        "controls.rsp2.lsurf_factor",
-        std::slice::from_mut(&mut m.controls.rsp2.lsurf_factor),
-    );
-    f(
-        "controls.rsp2.nz_div_ibotom",
-        std::slice::from_mut(&mut m.controls.rsp2.nz_div_ibotom),
-    );
-    f(
-        "controls.rsp2.source_seed",
-        std::slice::from_mut(&mut m.controls.rsp2.source_seed),
-    );
-    f(
-        "controls.rsp2.t_anchor",
-        std::slice::from_mut(&mut m.controls.rsp2.t_anchor),
-    );
-    f(
-        "controls.rsp2.w_fix_if_neg",
-        std::slice::from_mut(&mut m.controls.rsp2.w_fix_if_neg),
-    );
-    f(
-        "controls.rsp2.w_min_for_damping",
-        std::slice::from_mut(&mut m.controls.rsp2.w_min_for_damping),
-    );
-    f(
-        "controls.rsp_l",
-        std::slice::from_mut(&mut m.controls.rsp_l),
-    );
-    f(
-        "controls.rsp_mass",
-        std::slice::from_mut(&mut m.controls.rsp_mass),
-    );
-    f(
-        "controls.rsp_teff",
-        std::slice::from_mut(&mut m.controls.rsp_teff),
-    );
-    f(
-        "controls.rsp_x",
-        std::slice::from_mut(&mut m.controls.rsp_x),
-    );
-    f(
-        "controls.rsp_z",
-        std::slice::from_mut(&mut m.controls.rsp_z),
-    );
-    f(
-        "controls.rti_a",
-        std::slice::from_mut(&mut m.controls.rti_a),
-    );
-    f(
-        "controls.rti_b",
-        std::slice::from_mut(&mut m.controls.rti_b),
-    );
-    f(
-        "controls.rti_c",
-        std::slice::from_mut(&mut m.controls.rti_c),
-    );
-    f(
-        "controls.rti_c_x0_frac",
-        std::slice::from_mut(&mut m.controls.rti_c_x0_frac),
-    );
-    f(
-        "controls.rti_c_x_factor",
-        std::slice::from_mut(&mut m.controls.rti_c_x_factor),
-    );
-    f(
-        "controls.rti_d",
-        std::slice::from_mut(&mut m.controls.rti_d),
-    );
-    f(
-        "controls.rti_d_mix_floor",
-        std::slice::from_mut(&mut m.controls.rti_d_mix_floor),
-    );
-    f(
-        "controls.rti_dm_for_center_eta_nondecreasing",
-        std::slice::from_mut(
-            &mut m.controls.rti_dm_for_center_eta_nondecreasing,
-        ),
-    );
-    f(
-        "controls.rti_energy_floor",
-        std::slice::from_mut(&mut m.controls.rti_energy_floor),
-    );
-    f(
-        "controls.rti_log_max_boost",
-        std::slice::from_mut(&mut m.controls.rti_log_max_boost),
-    );
-    f(
-        "controls.rti_m_full_boost",
-        std::slice::from_mut(&mut m.controls.rti_m_full_boost),
-    );
-    f(
-        "controls.rti_m_no_boost",
-        std::slice::from_mut(&mut m.controls.rti_m_no_boost),
-    );
-    f(
-        "controls.rti_max_alpha",
-        std::slice::from_mut(&mut m.controls.rti_max_alpha),
-    );
-    f(
-        "controls.rti_min_dm_behind_shock_for_full_on",
-        std::slice::from_mut(
-            &mut m.controls.rti_min_dm_behind_shock_for_full_on,
-        ),
-    );
-    f(
-        "controls.rti_smooth_fraction",
-        std::slice::from_mut(&mut m.controls.rti_smooth_fraction),
-    );
-    f(
-        "controls.rti_smooth_mass",
-        std::slice::from_mut(&mut m.controls.rti_smooth_mass),
-    );
-    f(
-        "controls.scale_correction_norm",
-        std::slice::from_mut(&mut m.controls.scale_correction_norm),
-    );
-    f(
-        "controls.scale_max_correction",
-        std::slice::from_mut(&mut m.controls.scale_max_correction),
-    );
-    f(
-        "controls.sig_term_limit",
-        std::slice::from_mut(&mut m.controls.sig_term_limit),
-    );
-    f(
-        "controls.solver_reduced_min_corr_coeff",
-        std::slice::from_mut(&mut m.controls.solver_reduced_min_corr_coeff),
-    );
-    f(
-        "controls.solver_test_partials_dx_0",
-        std::slice::from_mut(&mut m.controls.solver_test_partials_dx_0),
-    );
-    f(
-        "controls.star_mass_max_limit",
-        std::slice::from_mut(&mut m.controls.star_mass_max_limit),
-    );
-    f(
-        "controls.star_mass_min_limit",
-        std::slice::from_mut(&mut m.controls.star_mass_min_limit),
-    );
-    f(
-        "controls.star_species_mass_max_limit",
-        std::slice::from_mut(&mut m.controls.star_species_mass_max_limit),
-    );
-    f(
-        "controls.star_species_mass_min_limit",
-        std::slice::from_mut(&mut m.controls.star_species_mass_min_limit),
-    );
-    f(
-        "controls.sum_xa_hard_limit",
-        std::slice::from_mut(&mut m.controls.sum_xa_hard_limit),
-    );
-    f(
-        "controls.sum_xa_hard_limit_for_hight",
-        std::slice::from_mut(&mut m.controls.sum_xa_hard_limit_for_hight),
-    );
-    f(
-        "controls.super_eddington_scaling_factor",
-        std::slice::from_mut(&mut m.controls.super_eddington_scaling_factor),
-    );
-    f(
-        "controls.surf_omega_div_omega_crit_limit",
-        std::slice::from_mut(&mut m.controls.surf_omega_div_omega_crit_limit),
-    );
-    f(
-        "controls.tau_factor",
-        std::slice::from_mut(&mut m.controls.tau_factor),
-    );
-    f(
-        "controls.tdc_alpha_c",
-        std::slice::from_mut(&mut m.controls.tdc_alpha_c),
-    );
-    f(
-        "controls.tdc_alpha_d",
-        std::slice::from_mut(&mut m.controls.tdc_alpha_d),
-    );
-    f(
-        "controls.tdc_alpha_m",
-        std::slice::from_mut(&mut m.controls.tdc_alpha_m),
-    );
-    f(
-        "controls.tdc_alpha_pt",
-        std::slice::from_mut(&mut m.controls.tdc_alpha_pt),
-    );
-    f(
-        "controls.tdc_alpha_r",
-        std::slice::from_mut(&mut m.controls.tdc_alpha_r),
-    );
-    f(
-        "controls.tdc_alpha_s",
-        std::slice::from_mut(&mut m.controls.tdc_alpha_s),
-    );
-    f(
-        "controls.thermohaline_coeff",
-        std::slice::from_mut(&mut m.controls.thermohaline_coeff),
-    );
-    f(
-        "controls.threshold_grad_mu_for_double_point",
-        std::slice::from_mut(
-            &mut m.controls.threshold_grad_mu_for_double_point,
-        ),
-    );
-    f(
-        "controls.tiny_corr_factor",
-        std::slice::from_mut(&mut m.controls.tiny_corr_factor),
-    );
-    f(
-        "controls.tol_bad_max_correction",
-        std::slice::from_mut(&mut m.controls.tol_bad_max_correction),
-    );
-    f(
-        "controls.tol_correction_extreme_t_limit",
-        std::slice::from_mut(&mut m.controls.tol_correction_extreme_t_limit),
-    );
-    f(
-        "controls.tol_correction_high_t_limit",
-        std::slice::from_mut(&mut m.controls.tol_correction_high_t_limit),
-    );
-    f(
-        "controls.tol_correction_norm",
-        std::slice::from_mut(&mut m.controls.tol_correction_norm),
-    );
-    f(
-        "controls.tol_correction_norm_extreme_t",
-        std::slice::from_mut(&mut m.controls.tol_correction_norm_extreme_t),
-    );
-    f(
-        "controls.tol_correction_norm_high_t",
-        std::slice::from_mut(&mut m.controls.tol_correction_norm_high_t),
-    );
-    f(
-        "controls.tol_max_correction",
-        std::slice::from_mut(&mut m.controls.tol_max_correction),
-    );
-    f(
-        "controls.tol_max_correction_extreme_t",
-        std::slice::from_mut(&mut m.controls.tol_max_correction_extreme_t),
-    );
-    f(
-        "controls.tol_max_correction_high_t",
-        std::slice::from_mut(&mut m.controls.tol_max_correction_high_t),
-    );
-    f(
-        "controls.tol_max_residual1",
-        std::slice::from_mut(&mut m.controls.tol_max_residual1),
-    );
-    f(
-        "controls.tol_max_residual2",
-        std::slice::from_mut(&mut m.controls.tol_max_residual2),
-    );
-    f(
-        "controls.tol_max_residual3",
-        std::slice::from_mut(&mut m.controls.tol_max_residual3),
-    );
-    f(
-        "controls.tol_residual_norm1",
-        std::slice::from_mut(&mut m.controls.tol_residual_norm1),
-    );
-    f(
-        "controls.tol_residual_norm2",
-        std::slice::from_mut(&mut m.controls.tol_residual_norm2),
-    );
-    f(
-        "controls.tol_residual_norm3",
-        std::slice::from_mut(&mut m.controls.tol_residual_norm3),
-    );
-    f(
-        "controls.ts_stop.abs_diff_lg_lh_lg_ls_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.abs_diff_lg_lh_lg_ls_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.adjust_j_q_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.adjust_j_q_hard_limit),
-    );
-    f(
-        "controls.ts_stop.adjust_j_q_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.adjust_j_q_limit),
-    );
-    f(
-        "controls.ts_stop.center_entropy_lower_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.center_entropy_lower_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.center_entropy_upper_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.center_entropy_upper_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.center_ye_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.center_ye_lower_limit),
-    );
-    f(
-        "controls.ts_stop.co_core_boundary_he4_fraction",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.co_core_boundary_he4_fraction,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_dx_div_x_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_dx_div_x_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_dx_div_x_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_dx_div_x_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_dx_div_x_cntr_max",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_dx_div_x_cntr_max),
-    );
-    f(
-        "controls.ts_stop.delta_dx_div_x_cntr_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_dx_div_x_cntr_min),
-    );
-    f(
-        "controls.ts_stop.delta_hr_ds_l",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_ds_l),
-    );
-    f(
-        "controls.ts_stop.delta_hr_ds_teff",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_ds_teff),
-    );
-    f(
-        "controls.ts_stop.delta_hr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_hr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_star_mass_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lg_star_mass_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lg_star_mass_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_star_mass_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xc_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lg_xc_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xc_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xc_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xc_cntr_max",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xc_cntr_max),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xc_cntr_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xc_cntr_min),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xh_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lg_xh_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xh_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xh_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xh_cntr_max",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xh_cntr_max),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xh_cntr_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xh_cntr_min),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xhe_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lg_xhe_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xhe_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xhe_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xhe_cntr_max",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xhe_cntr_max),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xhe_cntr_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xhe_cntr_min),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xne_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lg_xne_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xne_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xne_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xne_cntr_max",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xne_cntr_max),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xne_cntr_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xne_cntr_min),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xo_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lg_xo_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xo_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xo_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xo_cntr_max",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xo_cntr_max),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xo_cntr_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xo_cntr_min),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xsi_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lg_xsi_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xsi_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xsi_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xsi_cntr_max",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xsi_cntr_max),
-    );
-    f(
-        "controls.ts_stop.delta_lg_xsi_cntr_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xsi_cntr_min),
-    );
-    f(
-        "controls.ts_stop.delta_lge_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lge_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lge_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lge_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lge_limit_min_lge",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lge_limit_min_lge),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_h_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_h_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_h_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_h_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_he_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_he_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_he_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_he_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_limit_l_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_limit_l_min),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_nuc_at_high_t_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgl_nuc_at_high_t_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_nuc_at_high_t_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgl_nuc_at_high_t_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_nuc_cat_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgl_nuc_cat_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_nuc_cat_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_nuc_cat_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_nuc_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_nuc_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_nuc_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_nuc_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_power_photo_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgl_power_photo_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_power_photo_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgl_power_photo_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_z_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_z_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgl_z_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_z_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgp_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgp_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgp_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgp_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgp_limit_min_lgp",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_limit_min_lgp),
-    );
-    f(
-        "controls.ts_stop.delta_lgr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgr_limit_min_lgr",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgr_limit_min_lgr),
-    );
-    f(
-        "controls.ts_stop.delta_lgrho_cntr_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgrho_cntr_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgrho_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgrho_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgrho_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgrho_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgrho_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgrho_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgrho_limit_min_lgrho",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgrho_limit_min_lgrho,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_limit_min_lgt",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_limit_min_lgt),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_max_at_high_t_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgt_max_at_high_t_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_max_at_high_t_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgt_max_at_high_t_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_max_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_max_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_max_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_max_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgt_max_limit_lgt_min",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_lgt_max_limit_lgt_min,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_lgteff_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgteff_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_lgteff_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgteff_limit),
-    );
-    f(
-        "controls.ts_stop.delta_log_eps_nuc_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.delta_log_eps_nuc_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.delta_log_eps_nuc_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_log_eps_nuc_limit),
-    );
-    f(
-        "controls.ts_stop.delta_nu_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_nu_lower_limit),
-    );
-    f(
-        "controls.ts_stop.delta_nu_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_nu_upper_limit),
-    );
-    f(
-        "controls.ts_stop.delta_pg_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_pg_lower_limit),
-    );
-    f(
-        "controls.ts_stop.delta_pg_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_pg_upper_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xc_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xc_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xc_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xc_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xh_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xh_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xh_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xh_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xhe_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xhe_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xhe_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xhe_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xne_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xne_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xne_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xne_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xo_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xo_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xo_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xo_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xsi_cntr_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xsi_cntr_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_xsi_cntr_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_xsi_cntr_limit),
-    );
-    f(
-        "controls.ts_stop.delta_ye_hight_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_ye_hight_hard_limit),
-    );
-    f(
-        "controls.ts_stop.delta_ye_hight_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.delta_ye_hight_limit),
-    );
-    f(
-        "controls.ts_stop.dl_div_l_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.dl_div_l_hard_limit),
-    );
-    f(
-        "controls.ts_stop.dl_div_l_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.dl_div_l_limit),
-    );
-    f(
-        "controls.ts_stop.dl_div_l_limit_min_l",
-        std::slice::from_mut(&mut m.controls.ts_stop.dl_div_l_limit_min_l),
-    );
-    f(
-        "controls.ts_stop.dt_div_dt_cell_collapse_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.dt_div_dt_cell_collapse_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.dt_div_dt_cell_collapse_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.dt_div_dt_cell_collapse_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.dt_div_min_dr_div_cs_hard_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.dt_div_min_dr_div_cs_hard_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.dt_div_min_dr_div_cs_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.dt_div_min_dr_div_cs_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.dt_years_for_steps_before_max_age",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.dt_years_for_steps_before_max_age,
-        ),
-    );
-    f(
-        "controls.ts_stop.dx_div_x_at_high_t_hard_limit",
-        &mut m.controls.ts_stop.dx_div_x_at_high_t_hard_limit[..],
-    );
-    f(
-        "controls.ts_stop.dx_div_x_at_high_t_limit",
-        &mut m.controls.ts_stop.dx_div_x_at_high_t_limit[..],
-    );
-    f(
-        "controls.ts_stop.dx_div_x_at_high_t_limit_lgt_min",
-        &mut m.controls.ts_stop.dx_div_x_at_high_t_limit_lgt_min[..],
-    );
-    f(
-        "controls.ts_stop.dx_div_x_hard_limit",
-        &mut m.controls.ts_stop.dx_div_x_hard_limit[..],
-    );
-    f(
-        "controls.ts_stop.dx_div_x_limit",
-        &mut m.controls.ts_stop.dx_div_x_limit[..],
-    );
-    f(
-        "controls.ts_stop.dx_div_x_limit_min_x",
-        &mut m.controls.ts_stop.dx_div_x_limit_min_x[..],
-    );
-    f(
-        "controls.ts_stop.dx_hard_limit",
-        &mut m.controls.ts_stop.dx_hard_limit[..],
-    );
-    f(
-        "controls.ts_stop.dx_limit",
-        &mut m.controls.ts_stop.dx_limit[..],
-    );
-    f(
-        "controls.ts_stop.dx_limit_min_x",
-        &mut m.controls.ts_stop.dx_limit_min_x[..],
-    );
-    f(
-        "controls.ts_stop.dx_mix_dist_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.dx_mix_dist_limit),
-    );
-    f(
-        "controls.ts_stop.dx_nuc_drop_hard_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_hard_limit),
-    );
-    f(
-        "controls.ts_stop.dx_nuc_drop_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_limit),
-    );
-    f(
-        "controls.ts_stop.dx_nuc_drop_limit_at_high_t",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.dx_nuc_drop_limit_at_high_t,
-        ),
-    );
-    f(
-        "controls.ts_stop.dx_nuc_drop_max_a_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_max_a_limit),
-    );
-    f(
-        "controls.ts_stop.dx_nuc_drop_min_x_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_min_x_limit),
-    );
-    f(
-        "controls.ts_stop.dx_nuc_drop_min_yrs_for_dt",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.dx_nuc_drop_min_yrs_for_dt,
-        ),
-    );
-    f(
-        "controls.ts_stop.ejecta_mass_max_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.ejecta_mass_max_limit),
-    );
-    f(
-        "controls.ts_stop.envelope_fraction_left_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.envelope_fraction_left_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.fe_core_boundary_si28_fraction",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.fe_core_boundary_si28_fraction,
-        ),
-    );
-    f(
-        "controls.ts_stop.fe_core_infall_mass",
-        std::slice::from_mut(&mut m.controls.ts_stop.fe_core_infall_mass),
-    );
-    f(
-        "controls.ts_stop.fe_core_mass_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.fe_core_mass_limit),
-    );
-    f(
-        "controls.ts_stop.force_timestep",
-        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep),
-    );
-    f(
-        "controls.ts_stop.force_timestep_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_min),
-    );
-    f(
-        "controls.ts_stop.force_timestep_min_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_min_factor),
-    );
-    f(
-        "controls.ts_stop.force_timestep_min_years",
-        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_min_years),
-    );
-    f(
-        "controls.ts_stop.force_timestep_years",
-        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_years),
-    );
-    f(
-        "controls.ts_stop.gamma1_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.gamma1_limit),
-    );
-    f(
-        "controls.ts_stop.hard_limit_for_rel_error_in_energy_conservation",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .ts_stop
-                .hard_limit_for_rel_error_in_energy_conservation,
-        ),
-    );
-    f(
-        "controls.ts_stop.hb_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.hb_limit),
-    );
-    f(
-        "controls.ts_stop.he_core_boundary_h1_fraction",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.he_core_boundary_h1_fraction,
-        ),
-    );
-    f(
-        "controls.ts_stop.hi_t_max_years_for_timestep",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.hi_t_max_years_for_timestep,
-        ),
-    );
-    f(
-        "controls.ts_stop.lgl_h_burn_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_h_burn_min),
-    );
-    f(
-        "controls.ts_stop.lgl_h_burn_relative_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_h_burn_relative_limit),
-    );
-    f(
-        "controls.ts_stop.lgl_h_drop_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_h_drop_factor),
-    );
-    f(
-        "controls.ts_stop.lgl_he_burn_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_he_burn_min),
-    );
-    f(
-        "controls.ts_stop.lgl_he_burn_relative_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.lgl_he_burn_relative_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.lgl_he_drop_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_he_drop_factor),
-    );
-    f(
-        "controls.ts_stop.lgl_nuc_burn_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_burn_min),
-    );
-    f(
-        "controls.ts_stop.lgl_nuc_cat_burn_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_cat_burn_min),
-    );
-    f(
-        "controls.ts_stop.lgl_nuc_drop_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_drop_factor),
-    );
-    f(
-        "controls.ts_stop.lgl_nuc_mix_dist_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_mix_dist_limit),
-    );
-    f(
-        "controls.ts_stop.lgl_power_photo_burn_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_power_photo_burn_min),
-    );
-    f(
-        "controls.ts_stop.lgl_power_photo_drop_factor",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.lgl_power_photo_drop_factor,
-        ),
-    );
-    f(
-        "controls.ts_stop.lgl_z_burn_min",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_z_burn_min),
-    );
-    f(
-        "controls.ts_stop.lgl_z_burn_relative_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_z_burn_relative_limit),
-    );
-    f(
-        "controls.ts_stop.lgl_z_drop_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.lgl_z_drop_factor),
-    );
-    f(
-        "controls.ts_stop.limit_for_rel_error_in_energy_conservation",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .ts_stop
-                .limit_for_rel_error_in_energy_conservation,
-        ),
-    );
-    f(
-        "controls.ts_stop.lnuc_div_l_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.lnuc_div_l_lower_limit),
-    );
-    f(
-        "controls.ts_stop.lnuc_div_l_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.lnuc_div_l_upper_limit),
-    );
-    f(
-        "controls.ts_stop.log_dsurf_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.log_dsurf_lower_limit),
-    );
-    f(
-        "controls.ts_stop.log_dsurf_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.log_dsurf_upper_limit),
-    );
-    f(
-        "controls.ts_stop.log_max_temp_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.log_max_temp_lower_limit),
-    );
-    f(
-        "controls.ts_stop.log_psurf_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.log_psurf_lower_limit),
-    );
-    f(
-        "controls.ts_stop.log_rsurf_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.log_rsurf_lower_limit),
-    );
-    f(
-        "controls.ts_stop.log_tsurf_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.log_tsurf_lower_limit),
-    );
-    f(
-        "controls.ts_stop.log_tsurf_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.log_tsurf_upper_limit),
-    );
-    f(
-        "controls.ts_stop.max_abs_rel_run_e_err",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_abs_rel_run_e_err),
-    );
-    f(
-        "controls.ts_stop.max_age_in_days",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_age_in_days),
-    );
-    f(
-        "controls.ts_stop.max_entropy_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_entropy_lower_limit),
-    );
-    f(
-        "controls.ts_stop.max_entropy_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_entropy_upper_limit),
-    );
-    f(
-        "controls.ts_stop.max_lgt_for_lgl_nuc_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_lgt_for_lgl_nuc_limit),
-    );
-    f(
-        "controls.ts_stop.max_timestep",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_timestep),
-    );
-    f(
-        "controls.ts_stop.max_timestep_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_timestep_factor),
-    );
-    f(
-        "controls.ts_stop.max_timestep_factor_at_high_t",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.max_timestep_factor_at_high_t,
-        ),
-    );
-    f(
-        "controls.ts_stop.max_timestep_hi_t_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.max_timestep_hi_t_limit),
-    );
-    f(
-        "controls.ts_stop.min_allowed_varcontrol_target",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.min_allowed_varcontrol_target,
-        ),
-    );
-    f(
-        "controls.ts_stop.min_boundary_fraction",
-        std::slice::from_mut(&mut m.controls.ts_stop.min_boundary_fraction),
-    );
-    f(
-        "controls.ts_stop.min_lgt_for_lgl_power_photo_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.min_lgt_for_lgl_power_photo_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.min_logt_for_max_timestep_factor_at_high_t",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .ts_stop
-                .min_logt_for_max_timestep_factor_at_high_t,
-        ),
-    );
-    f(
-        "controls.ts_stop.min_timestep_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.min_timestep_factor),
-    );
-    f(
-        "controls.ts_stop.mint_for_hight_ye_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.mint_for_hight_ye_limit),
-    );
-    f(
-        "controls.ts_stop.neutron_rich_core_boundary_ye_max",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.neutron_rich_core_boundary_ye_max,
-        ),
-    );
-    f(
-        "controls.ts_stop.neutron_rich_core_mass_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.neutron_rich_core_mass_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.non_fe_core_infall_mass",
-        std::slice::from_mut(&mut m.controls.ts_stop.non_fe_core_infall_mass),
-    );
-    f(
-        "controls.ts_stop.non_fe_core_rebound_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.non_fe_core_rebound_limit),
-    );
-    f(
-        "controls.ts_stop.omega_div_omega_crit_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.omega_div_omega_crit_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.one_core_boundary_he4_c12_fraction",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.one_core_boundary_he4_c12_fraction,
-        ),
-    );
-    f(
-        "controls.ts_stop.peak_burn_vconv_div_cs_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.peak_burn_vconv_div_cs_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.pgas_div_p_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.pgas_div_p_limit),
-    );
-    f(
-        "controls.ts_stop.pgas_div_p_limit_max_q",
-        std::slice::from_mut(&mut m.controls.ts_stop.pgas_div_p_limit_max_q),
-    );
-    f(
-        "controls.ts_stop.photosphere_m_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_m_lower_limit),
-    );
-    f(
-        "controls.ts_stop.photosphere_m_sub_m_center_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.photosphere_m_sub_m_center_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.photosphere_m_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_m_upper_limit),
-    );
-    f(
-        "controls.ts_stop.photosphere_r_lower_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_r_lower_limit),
-    );
-    f(
-        "controls.ts_stop.photosphere_r_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_r_upper_limit),
-    );
-    f(
-        "controls.ts_stop.reduction_factor_for_max_timestep",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.reduction_factor_for_max_timestep,
-        ),
-    );
-    f(
-        "controls.ts_stop.shock_mass_upper_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.shock_mass_upper_limit),
-    );
-    f(
-        "controls.ts_stop.stop_when_reach_this_cumulative_extra_heating",
-        std::slice::from_mut(
-            &mut m
-                .controls
-                .ts_stop
-                .stop_when_reach_this_cumulative_extra_heating,
-        ),
-    );
-    f(
-        "controls.ts_stop.time_delta_coeff",
-        std::slice::from_mut(&mut m.controls.ts_stop.time_delta_coeff),
-    );
-    f(
-        "controls.ts_stop.timestep_dt_factor",
-        std::slice::from_mut(&mut m.controls.ts_stop.timestep_dt_factor),
-    );
-    f(
-        "controls.ts_stop.timestep_factor_for_retries",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.timestep_factor_for_retries,
-        ),
-    );
-    f(
-        "controls.ts_stop.v_div_csound_max_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.v_div_csound_max_limit),
-    );
-    f(
-        "controls.ts_stop.v_div_csound_surf_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.v_div_csound_surf_limit),
-    );
-    f(
-        "controls.ts_stop.v_surf_div_v_kh_lower_limit",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.v_surf_div_v_kh_lower_limit,
-        ),
-    );
-    f(
-        "controls.ts_stop.v_surf_kms_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.v_surf_kms_limit),
-    );
-    f(
-        "controls.ts_stop.varcontrol_dt_limit_ratio_hard_max",
-        std::slice::from_mut(
-            &mut m.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max,
-        ),
-    );
-    f(
-        "controls.ts_stop.when_to_stop_atol",
-        std::slice::from_mut(&mut m.controls.ts_stop.when_to_stop_atol),
-    );
-    f(
-        "controls.ts_stop.when_to_stop_rtol",
-        std::slice::from_mut(&mut m.controls.ts_stop.when_to_stop_rtol),
-    );
-    f(
-        "controls.ts_stop.xa_average_lower_limit",
-        &mut m.controls.ts_stop.xa_average_lower_limit[..],
-    );
-    f(
-        "controls.ts_stop.xa_average_upper_limit",
-        &mut m.controls.ts_stop.xa_average_upper_limit[..],
-    );
-    f(
-        "controls.ts_stop.xa_surface_lower_limit",
-        &mut m.controls.ts_stop.xa_surface_lower_limit[..],
-    );
-    f(
-        "controls.ts_stop.xa_surface_upper_limit",
-        &mut m.controls.ts_stop.xa_surface_upper_limit[..],
-    );
-    f(
-        "controls.ts_stop.xmstar_max_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.xmstar_max_limit),
-    );
-    f(
-        "controls.ts_stop.xmstar_min_limit",
-        std::slice::from_mut(&mut m.controls.ts_stop.xmstar_min_limit),
-    );
-    f(
-        "controls.varcontrol_target",
-        std::slice::from_mut(&mut m.controls.varcontrol_target),
-    );
-    f(
-        "controls.velocity_logt_lower_bound",
-        std::slice::from_mut(&mut m.controls.velocity_logt_lower_bound),
-    );
-    f(
-        "controls.velocity_q_upper_bound",
-        std::slice::from_mut(&mut m.controls.velocity_q_upper_bound),
-    );
-    f(
-        "controls.velocity_tau_lower_bound",
-        std::slice::from_mut(&mut m.controls.velocity_tau_lower_bound),
-    );
-    f(
-        "controls.vink_scaling_factor",
-        std::slice::from_mut(&mut m.controls.vink_scaling_factor),
-    );
-    f(
-        "controls.weak_rate_factor",
-        std::slice::from_mut(&mut m.controls.weak_rate_factor),
-    );
-    f("controls.x_ctrl", &mut m.controls.x_ctrl[..]);
-    f(
-        "controls.xa_central_lower_limit",
-        &mut m.controls.xa_central_lower_limit[..],
-    );
-    f(
-        "controls.xa_central_upper_limit",
-        &mut m.controls.xa_central_upper_limit[..],
-    );
-    f(
-        "controls.xa_clip_limit",
-        std::slice::from_mut(&mut m.controls.xa_clip_limit),
-    );
-    f(
-        "controls.xa_scale",
-        std::slice::from_mut(&mut m.controls.xa_scale),
-    );
-    f(
-        "controls.xspot",
-        std::slice::from_mut(&mut m.controls.xspot),
-    );
-    f(
-        "controls.zbase",
-        std::slice::from_mut(&mut m.controls.zbase),
-    );
     f("conv_vel", &mut m.conv_vel[..]);
     f("cp", &mut m.cp[..]);
     f("csound", &mut m.csound[..]);
@@ -13893,330 +10013,6 @@ pub fn visit_reals_mut(
     }
     f("grav", &mut m.grav[..]);
     f("j_rot", &mut m.j_rot[..]);
-    f(
-        "job.abs_e01_tolerance_for_create_initial_model",
-        std::slice::from_mut(
-            &mut m.job.abs_e01_tolerance_for_create_initial_model,
-        ),
-    );
-    f(
-        "job.abs_e02_tolerance_for_create_initial_model",
-        std::slice::from_mut(
-            &mut m.job.abs_e02_tolerance_for_create_initial_model,
-        ),
-    );
-    f(
-        "job.base_for_adjust_tau_factor_to_surf_density",
-        std::slice::from_mut(
-            &mut m.job.base_for_adjust_tau_factor_to_surf_density,
-        ),
-    );
-    f(
-        "job.center_log_p_1st_try_for_create_initial_model",
-        std::slice::from_mut(
-            &mut m.job.center_log_p_1st_try_for_create_initial_model,
-        ),
-    );
-    f(
-        "job.change_mass_years_for_dt",
-        std::slice::from_mut(&mut m.job.change_mass_years_for_dt),
-    );
-    f(
-        "job.column_depth_for_irradiation",
-        std::slice::from_mut(&mut m.job.column_depth_for_irradiation),
-    );
-    f(
-        "job.core_avg_eps",
-        std::slice::from_mut(&mut m.job.core_avg_eps),
-    );
-    f(
-        "job.core_avg_rho",
-        std::slice::from_mut(&mut m.job.core_avg_rho),
-    );
-    f(
-        "job.dlg_core_mass_per_step",
-        std::slice::from_mut(&mut m.job.dlg_core_mass_per_step),
-    );
-    f(
-        "job.dlgm_per_step",
-        std::slice::from_mut(&mut m.job.dlgm_per_step),
-    );
-    f(
-        "job.dlogtau_factor",
-        std::slice::from_mut(&mut m.job.dlogtau_factor),
-    );
-    f(
-        "job.entropy_1st_try_for_create_initial_model",
-        std::slice::from_mut(
-            &mut m.job.entropy_1st_try_for_create_initial_model,
-        ),
-    );
-    f(
-        "job.extra_mass_retained_by_remove_h_env",
-        std::slice::from_mut(&mut m.job.extra_mass_retained_by_remove_h_env),
-    );
-    f(
-        "job.initial_age",
-        std::slice::from_mut(&mut m.job.initial_age),
-    );
-    f(
-        "job.initial_h1",
-        std::slice::from_mut(&mut m.job.initial_h1),
-    );
-    f(
-        "job.initial_h2",
-        std::slice::from_mut(&mut m.job.initial_h2),
-    );
-    f(
-        "job.initial_he3",
-        std::slice::from_mut(&mut m.job.initial_he3),
-    );
-    f(
-        "job.initial_he4",
-        std::slice::from_mut(&mut m.job.initial_he4),
-    );
-    f(
-        "job.initial_model_eps",
-        std::slice::from_mut(&mut m.job.initial_model_eps),
-    );
-    f(
-        "job.lg_max_abs_mdot",
-        std::slice::from_mut(&mut m.job.lg_max_abs_mdot),
-    );
-    f(
-        "job.mass_in_gm_for_create_initial_model",
-        std::slice::from_mut(&mut m.job.mass_in_gm_for_create_initial_model),
-    );
-    f(
-        "job.max_a_for_add",
-        std::slice::from_mut(&mut m.job.max_a_for_add),
-    );
-    f(
-        "job.max_dt_for_relax_angular_momentum",
-        std::slice::from_mut(&mut m.job.max_dt_for_relax_angular_momentum),
-    );
-    f(
-        "job.max_dt_for_relax_entropy",
-        std::slice::from_mut(&mut m.job.max_dt_for_relax_entropy),
-    );
-    f(
-        "job.max_n_for_add",
-        std::slice::from_mut(&mut m.job.max_n_for_add),
-    );
-    f(
-        "job.max_z_for_add",
-        std::slice::from_mut(&mut m.job.max_z_for_add),
-    );
-    f(
-        "job.min_x_for_add",
-        std::slice::from_mut(&mut m.job.min_x_for_add),
-    );
-    f(
-        "job.min_x_for_keep",
-        std::slice::from_mut(&mut m.job.min_x_for_keep),
-    );
-    f(
-        "job.min_x_for_n",
-        std::slice::from_mut(&mut m.job.min_x_for_n),
-    );
-    f(
-        "job.new_core_mass",
-        std::slice::from_mut(&mut m.job.new_core_mass),
-    );
-    f(
-        "job.new_cumulative_energy_error",
-        std::slice::from_mut(&mut m.job.new_cumulative_energy_error),
-    );
-    f(
-        "job.new_irradiation_flux",
-        std::slice::from_mut(&mut m.job.new_irradiation_flux),
-    );
-    f(
-        "job.new_l_center",
-        std::slice::from_mut(&mut m.job.new_l_center),
-    );
-    f("job.new_mass", std::slice::from_mut(&mut m.job.new_mass));
-    f("job.new_omega", std::slice::from_mut(&mut m.job.new_omega));
-    f(
-        "job.new_omega_div_omega_crit",
-        std::slice::from_mut(&mut m.job.new_omega_div_omega_crit),
-    );
-    f(
-        "job.new_r_center",
-        std::slice::from_mut(&mut m.job.new_r_center),
-    );
-    f(
-        "job.new_surface_rotation_v",
-        std::slice::from_mut(&mut m.job.new_surface_rotation_v),
-    );
-    f(
-        "job.new_v_center",
-        std::slice::from_mut(&mut m.job.new_v_center),
-    );
-    f("job.new_y", std::slice::from_mut(&mut m.job.new_y));
-    f("job.new_z", std::slice::from_mut(&mut m.job.new_z));
-    f(
-        "job.num_timescales_for_relax_angular_momentum",
-        std::slice::from_mut(
-            &mut m.job.num_timescales_for_relax_angular_momentum,
-        ),
-    );
-    f(
-        "job.num_timescales_for_relax_entropy",
-        std::slice::from_mut(&mut m.job.num_timescales_for_relax_entropy),
-    );
-    f(
-        "job.pre_ms_check_radiative_core_lnuc_div_l_limit",
-        std::slice::from_mut(
-            &mut m.job.pre_ms_check_radiative_core_lnuc_div_l_limit,
-        ),
-    );
-    f(
-        "job.pre_ms_check_radiative_core_min_mass",
-        std::slice::from_mut(&mut m.job.pre_ms_check_radiative_core_min_mass),
-    );
-    f(
-        "job.pre_ms_check_radiative_core_start",
-        std::slice::from_mut(&mut m.job.pre_ms_check_radiative_core_start),
-    );
-    f(
-        "job.pre_ms_check_radiative_core_stop",
-        std::slice::from_mut(&mut m.job.pre_ms_check_radiative_core_stop),
-    );
-    f(
-        "job.pre_ms_d_log10_p",
-        std::slice::from_mut(&mut m.job.pre_ms_d_log10_p),
-    );
-    f(
-        "job.pre_ms_guess_rho_c",
-        std::slice::from_mut(&mut m.job.pre_ms_guess_rho_c),
-    );
-    f(
-        "job.pre_ms_log_lum_factor",
-        std::slice::from_mut(&mut m.job.pre_ms_log_lum_factor),
-    );
-    f(
-        "job.pre_ms_log_p_surf_limit",
-        std::slice::from_mut(&mut m.job.pre_ms_log_p_surf_limit),
-    );
-    f(
-        "job.pre_ms_log_t_surf_limit",
-        std::slice::from_mut(&mut m.job.pre_ms_log_t_surf_limit),
-    );
-    f(
-        "job.pre_ms_t_c",
-        std::slice::from_mut(&mut m.job.pre_ms_t_c),
-    );
-    f(
-        "job.radius_in_cm_for_create_initial_model",
-        std::slice::from_mut(&mut m.job.radius_in_cm_for_create_initial_model),
-    );
-    f(
-        "job.relax_core_years_for_dt",
-        std::slice::from_mut(&mut m.job.relax_core_years_for_dt),
-    );
-    f(
-        "job.relax_irradiation_max_yrs_dt",
-        std::slice::from_mut(&mut m.job.relax_irradiation_max_yrs_dt),
-    );
-    f(
-        "job.relax_m_center_dt",
-        std::slice::from_mut(&mut m.job.relax_m_center_dt),
-    );
-    f(
-        "job.relax_omega_max_yrs_dt",
-        std::slice::from_mut(&mut m.job.relax_omega_max_yrs_dt),
-    );
-    f(
-        "job.relax_tau_factor_after_core_c_burn",
-        std::slice::from_mut(&mut m.job.relax_tau_factor_after_core_c_burn),
-    );
-    f(
-        "job.relax_tau_factor_after_core_he_burn",
-        std::slice::from_mut(&mut m.job.relax_tau_factor_after_core_he_burn),
-    );
-    f(
-        "job.relax_to_this_tau_factor",
-        std::slice::from_mut(&mut m.job.relax_to_this_tau_factor),
-    );
-    f(
-        "job.relax_y_maxq",
-        std::slice::from_mut(&mut m.job.relax_y_maxq),
-    );
-    f(
-        "job.relax_y_minq",
-        std::slice::from_mut(&mut m.job.relax_y_minq),
-    );
-    f(
-        "job.relax_z_maxq",
-        std::slice::from_mut(&mut m.job.relax_z_maxq),
-    );
-    f(
-        "job.relax_z_minq",
-        std::slice::from_mut(&mut m.job.relax_z_minq),
-    );
-    f(
-        "job.remove_center_by_entropy",
-        std::slice::from_mut(&mut m.job.remove_center_by_entropy),
-    );
-    f(
-        "job.remove_fallback_speed_limit",
-        std::slice::from_mut(&mut m.job.remove_fallback_speed_limit),
-    );
-    f(
-        "job.remove_initial_center_by_entropy",
-        std::slice::from_mut(&mut m.job.remove_initial_center_by_entropy),
-    );
-    f(
-        "job.remove_initial_center_by_temperature",
-        std::slice::from_mut(&mut m.job.remove_initial_center_by_temperature),
-    );
-    f(
-        "job.seconds_for_initial_dt",
-        std::slice::from_mut(&mut m.job.seconds_for_initial_dt),
-    );
-    f(
-        "job.set_cumulative_energy_error_each_step_if_age_less_than",
-        std::slice::from_mut(
-            &mut m.job.set_cumulative_energy_error_each_step_if_age_less_than,
-        ),
-    );
-    f(
-        "job.set_tau_factor_after_core_c_burn",
-        std::slice::from_mut(&mut m.job.set_tau_factor_after_core_c_burn),
-    );
-    f(
-        "job.set_tau_factor_after_core_he_burn",
-        std::slice::from_mut(&mut m.job.set_tau_factor_after_core_he_burn),
-    );
-    f(
-        "job.set_to_this_irrad_flux",
-        std::slice::from_mut(&mut m.job.set_to_this_irrad_flux),
-    );
-    f(
-        "job.set_to_this_tau_factor",
-        std::slice::from_mut(&mut m.job.set_to_this_tau_factor),
-    );
-    f(
-        "job.special_rate_factor",
-        &mut m.job.special_rate_factor[..],
-    );
-    f(
-        "job.timescale_for_relax_angular_momentum",
-        std::slice::from_mut(&mut m.job.timescale_for_relax_angular_momentum),
-    );
-    f(
-        "job.timescale_for_relax_composition",
-        std::slice::from_mut(&mut m.job.timescale_for_relax_composition),
-    );
-    f(
-        "job.timescale_for_relax_entropy",
-        std::slice::from_mut(&mut m.job.timescale_for_relax_entropy),
-    );
-    f(
-        "job.years_for_initial_dt",
-        std::slice::from_mut(&mut m.job.years_for_initial_dt),
-    );
     f("l_center", std::slice::from_mut(&mut m.l_center));
     f("l_center_old", std::slice::from_mut(&mut m.l_center_old));
     f("ln_e", &mut m.ln_e[..]);
@@ -14364,4 +10160,4225 @@ pub fn visit_reals_mut(
     f("z53bar", &mut m.z53bar[..]);
     f("z_mass", &mut m.z_mass[..]);
     f("zbar", &mut m.zbar[..]);
+    let mut frozen_cfg = (*m.controls).clone();
+    f(
+        "controls.accretion_h1",
+        std::slice::from_mut(&mut frozen_cfg.accretion_h1),
+    );
+    f(
+        "controls.accretion_he4",
+        std::slice::from_mut(&mut frozen_cfg.accretion_he4),
+    );
+    f(
+        "controls.accretion_species_xa",
+        &mut frozen_cfg.accretion_species_xa[..],
+    );
+    f(
+        "controls.alpha_rti_diffusion_factor",
+        std::slice::from_mut(&mut frozen_cfg.alpha_rti_diffusion_factor),
+    );
+    f(
+        "controls.alpha_rti_src_max_q",
+        std::slice::from_mut(&mut frozen_cfg.alpha_rti_src_max_q),
+    );
+    f(
+        "controls.alpha_rti_src_min_q",
+        std::slice::from_mut(&mut frozen_cfg.alpha_rti_src_min_q),
+    );
+    f(
+        "controls.alpha_rti_src_min_v_div_cs",
+        std::slice::from_mut(&mut frozen_cfg.alpha_rti_src_min_v_div_cs),
+    );
+    f(
+        "controls.alpha_semiconvection",
+        std::slice::from_mut(&mut frozen_cfg.alpha_semiconvection),
+    );
+    f(
+        "controls.atm_irradiated_errtol",
+        std::slice::from_mut(&mut frozen_cfg.atm_irradiated_errtol),
+    );
+    f(
+        "controls.atm_irradiated_kap_v",
+        std::slice::from_mut(&mut frozen_cfg.atm_irradiated_kap_v),
+    );
+    f(
+        "controls.atm_irradiated_kap_v_div_kap_th",
+        std::slice::from_mut(&mut frozen_cfg.atm_irradiated_kap_v_div_kap_th),
+    );
+    f(
+        "controls.atm_irradiated_p_surf",
+        std::slice::from_mut(&mut frozen_cfg.atm_irradiated_p_surf),
+    );
+    f(
+        "controls.atm_irradiated_t_eq",
+        std::slice::from_mut(&mut frozen_cfg.atm_irradiated_t_eq),
+    );
+    f(
+        "controls.atm_t_tau_errtol",
+        std::slice::from_mut(&mut frozen_cfg.atm_t_tau_errtol),
+    );
+    f(
+        "controls.blocker_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.blocker_scaling_factor),
+    );
+    f(
+        "controls.colors.distance",
+        std::slice::from_mut(&mut frozen_cfg.colors.distance),
+    );
+    f(
+        "controls.colors.z_over_x_ref",
+        std::slice::from_mut(&mut frozen_cfg.colors.z_over_x_ref),
+    );
+    f(
+        "controls.column_depth_for_irradiation",
+        std::slice::from_mut(&mut frozen_cfg.column_depth_for_irradiation),
+    );
+    f(
+        "controls.composition_rti_diffusion_factor",
+        std::slice::from_mut(&mut frozen_cfg.composition_rti_diffusion_factor),
+    );
+    f(
+        "controls.conv_core_gap_dq_limit",
+        std::slice::from_mut(&mut frozen_cfg.conv_core_gap_dq_limit),
+    );
+    f(
+        "controls.cool_wind_full_on_t",
+        std::slice::from_mut(&mut frozen_cfg.cool_wind_full_on_t),
+    );
+    f(
+        "controls.corr_coeff_limit",
+        std::slice::from_mut(&mut frozen_cfg.corr_coeff_limit),
+    );
+    f(
+        "controls.corr_norm_jump_limit",
+        std::slice::from_mut(&mut frozen_cfg.corr_norm_jump_limit),
+    );
+    f(
+        "controls.corr_param_factor",
+        std::slice::from_mut(&mut frozen_cfg.corr_param_factor),
+    );
+    f(
+        "controls.correction_xa_limit",
+        std::slice::from_mut(&mut frozen_cfg.correction_xa_limit),
+    );
+    f(
+        "controls.dedt_eqn_r_scale",
+        std::slice::from_mut(&mut frozen_cfg.dedt_eqn_r_scale),
+    );
+    f(
+        "controls.dedt_rti_diffusion_factor",
+        std::slice::from_mut(&mut frozen_cfg.dedt_rti_diffusion_factor),
+    );
+    f(
+        "controls.diffusion.cgs_thermal_diffusion_eta_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.cgs_thermal_diffusion_eta_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.cgs_thermal_diffusion_eta_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.cgs_thermal_diffusion_eta_full_on,
+        ),
+    );
+    f(
+        "controls.diffusion.d_mix_ignore_diffusion",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.d_mix_ignore_diffusion),
+    );
+    f(
+        "controls.diffusion.diffusion_ad_boost_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_ad_boost_factor,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_ad_dm_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_ad_dm_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_ad_dm_full_on",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_ad_dm_full_on),
+    );
+    f(
+        "controls.diffusion.diffusion_atol_for_isolve",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_atol_for_isolve,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_class_a_max",
+        &mut frozen_cfg.diffusion.diffusion_class_a_max[..],
+    );
+    f(
+        "controls.diffusion.diffusion_class_factor",
+        &mut frozen_cfg.diffusion.diffusion_class_factor[..],
+    );
+    f(
+        "controls.diffusion.diffusion_class_typical_charge",
+        &mut frozen_cfg.diffusion.diffusion_class_typical_charge[..],
+    );
+    f(
+        "controls.diffusion.diffusion_dt_div_timescale",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_dt_div_timescale,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_dt_limit",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_dt_limit),
+    );
+    f(
+        "controls.diffusion.diffusion_gamma_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_gamma_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_gamma_full_on",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_gamma_full_on),
+    );
+    f(
+        "controls.diffusion.diffusion_gt_factor",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_gt_factor),
+    );
+    f(
+        "controls.diffusion.diffusion_max_t_for_radaccel",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_max_t_for_radaccel,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_dq_at_surface",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_min_dq_at_surface,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_dq_ratio_at_surface",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_min_dq_ratio_at_surface,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_t_at_surface",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_min_t_at_surface,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_t_for_radaccel",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_min_t_for_radaccel,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_x_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_min_x_hard_limit,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_rtol_for_isolve",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_rtol_for_isolve,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_sig_factor",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_sig_factor),
+    );
+    f(
+        "controls.diffusion.diffusion_t_full_off",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_t_full_off),
+    );
+    f(
+        "controls.diffusion.diffusion_t_full_on",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_t_full_on),
+    );
+    f(
+        "controls.diffusion.diffusion_tol_correction_max",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_tol_correction_max,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_tol_correction_norm",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_tol_correction_norm,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_upwind_abs_v_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_upwind_abs_v_limit,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_v_max",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_v_max),
+    );
+    f(
+        "controls.diffusion.diffusion_vlimit",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_vlimit),
+    );
+    f(
+        "controls.diffusion.diffusion_vlimit_dm_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_vlimit_dm_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_vlimit_dm_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.diffusion_vlimit_dm_full_on,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_x_total_atol",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_x_total_atol),
+    );
+    f(
+        "controls.diffusion.diffusion_x_total_rtol",
+        std::slice::from_mut(&mut frozen_cfg.diffusion.diffusion_x_total_rtol),
+    );
+    f(
+        "controls.diffusion.min_xa_for_wd_sedimentation_heating",
+        std::slice::from_mut(
+            &mut frozen_cfg.diffusion.min_xa_for_wd_sedimentation_heating,
+        ),
+    );
+    f(
+        "controls.dlnddt_rti_diffusion_factor",
+        std::slice::from_mut(&mut frozen_cfg.dlnddt_rti_diffusion_factor),
+    );
+    f(
+        "controls.drag_coefficient",
+        std::slice::from_mut(&mut frozen_cfg.drag_coefficient),
+    );
+    f(
+        "controls.dudt_rti_diffusion_factor",
+        std::slice::from_mut(&mut frozen_cfg.dudt_rti_diffusion_factor),
+    );
+    f(
+        "controls.dutch_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.dutch_scaling_factor),
+    );
+    f(
+        "controls.dxdt_nuc_factor",
+        std::slice::from_mut(&mut frozen_cfg.dxdt_nuc_factor),
+    );
+    f(
+        "controls.envelope_mass_limit",
+        std::slice::from_mut(&mut frozen_cfg.envelope_mass_limit),
+    );
+    f(
+        "controls.eps_grav_factor",
+        std::slice::from_mut(&mut frozen_cfg.eps_grav_factor),
+    );
+    f(
+        "controls.eps_nuc_factor",
+        std::slice::from_mut(&mut frozen_cfg.eps_nuc_factor),
+    );
+    f(
+        "controls.fe56ec_fake_factor",
+        std::slice::from_mut(&mut frozen_cfg.fe56ec_fake_factor),
+    );
+    f(
+        "controls.fe_core_infall_limit",
+        std::slice::from_mut(&mut frozen_cfg.fe_core_infall_limit),
+    );
+    f(
+        "controls.fgong_zero_a_inside_r",
+        std::slice::from_mut(&mut frozen_cfg.fgong_zero_a_inside_r),
+    );
+    f(
+        "controls.fixed_psurf",
+        std::slice::from_mut(&mut frozen_cfg.fixed_psurf),
+    );
+    f(
+        "controls.fixed_vsurf",
+        std::slice::from_mut(&mut frozen_cfg.fixed_vsurf),
+    );
+    f(
+        "controls.fspot",
+        std::slice::from_mut(&mut frozen_cfg.fspot),
+    );
+    f(
+        "controls.gamma_ln_s_eps_grav_full_off",
+        std::slice::from_mut(&mut frozen_cfg.gamma_ln_s_eps_grav_full_off),
+    );
+    f(
+        "controls.gamma_ln_s_eps_grav_full_on",
+        std::slice::from_mut(&mut frozen_cfg.gamma_ln_s_eps_grav_full_on),
+    );
+    f(
+        "controls.gold2_tol_max_residual1",
+        std::slice::from_mut(&mut frozen_cfg.gold2_tol_max_residual1),
+    );
+    f(
+        "controls.gold2_tol_max_residual2",
+        std::slice::from_mut(&mut frozen_cfg.gold2_tol_max_residual2),
+    );
+    f(
+        "controls.gold2_tol_max_residual3",
+        std::slice::from_mut(&mut frozen_cfg.gold2_tol_max_residual3),
+    );
+    f(
+        "controls.gold2_tol_residual_norm1",
+        std::slice::from_mut(&mut frozen_cfg.gold2_tol_residual_norm1),
+    );
+    f(
+        "controls.gold2_tol_residual_norm2",
+        std::slice::from_mut(&mut frozen_cfg.gold2_tol_residual_norm2),
+    );
+    f(
+        "controls.gold2_tol_residual_norm3",
+        std::slice::from_mut(&mut frozen_cfg.gold2_tol_residual_norm3),
+    );
+    f(
+        "controls.gold_tol_max_residual1",
+        std::slice::from_mut(&mut frozen_cfg.gold_tol_max_residual1),
+    );
+    f(
+        "controls.gold_tol_max_residual2",
+        std::slice::from_mut(&mut frozen_cfg.gold_tol_max_residual2),
+    );
+    f(
+        "controls.gold_tol_max_residual3",
+        std::slice::from_mut(&mut frozen_cfg.gold_tol_max_residual3),
+    );
+    f(
+        "controls.gold_tol_residual_norm1",
+        std::slice::from_mut(&mut frozen_cfg.gold_tol_residual_norm1),
+    );
+    f(
+        "controls.gold_tol_residual_norm2",
+        std::slice::from_mut(&mut frozen_cfg.gold_tol_residual_norm2),
+    );
+    f(
+        "controls.gold_tol_residual_norm3",
+        std::slice::from_mut(&mut frozen_cfg.gold_tol_residual_norm3),
+    );
+    f(
+        "controls.he_layer_mass_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.he_layer_mass_lower_limit),
+    );
+    f(
+        "controls.henyey_mlt_nu_param",
+        std::slice::from_mut(&mut frozen_cfg.henyey_mlt_nu_param),
+    );
+    f(
+        "controls.henyey_mlt_y_param",
+        std::slice::from_mut(&mut frozen_cfg.henyey_mlt_y_param),
+    );
+    f(
+        "controls.hot_wind_full_on_t",
+        std::slice::from_mut(&mut frozen_cfg.hot_wind_full_on_t),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_abs_dlogrho",
+        std::slice::from_mut(&mut frozen_cfg.hydro_mtx_max_allowed_abs_dlogrho),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_abs_dlogt",
+        std::slice::from_mut(&mut frozen_cfg.hydro_mtx_max_allowed_abs_dlogt),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_logrho",
+        std::slice::from_mut(&mut frozen_cfg.hydro_mtx_max_allowed_logrho),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_logt",
+        std::slice::from_mut(&mut frozen_cfg.hydro_mtx_max_allowed_logt),
+    );
+    f(
+        "controls.hydro_mtx_min_allowed_logrho",
+        std::slice::from_mut(&mut frozen_cfg.hydro_mtx_min_allowed_logrho),
+    );
+    f(
+        "controls.hydro_mtx_min_allowed_logt",
+        std::slice::from_mut(&mut frozen_cfg.hydro_mtx_min_allowed_logt),
+    );
+    f(
+        "controls.initial_he3",
+        std::slice::from_mut(&mut frozen_cfg.initial_he3),
+    );
+    f(
+        "controls.initial_mass",
+        std::slice::from_mut(&mut frozen_cfg.initial_mass),
+    );
+    f(
+        "controls.initial_y",
+        std::slice::from_mut(&mut frozen_cfg.initial_y),
+    );
+    f(
+        "controls.initial_z",
+        std::slice::from_mut(&mut frozen_cfg.initial_z),
+    );
+    f(
+        "controls.irradiation_flux",
+        std::slice::from_mut(&mut frozen_cfg.irradiation_flux),
+    );
+    f(
+        "controls.iwind_lambda",
+        std::slice::from_mut(&mut frozen_cfg.iwind_lambda),
+    );
+    f(
+        "controls.iwind_tolerance",
+        std::slice::from_mut(&mut frozen_cfg.iwind_tolerance),
+    );
+    f(
+        "controls.l_theta_for_velocity_time_centering",
+        std::slice::from_mut(
+            &mut frozen_cfg.l_theta_for_velocity_time_centering,
+        ),
+    );
+    f(
+        "controls.lnuc_div_l_zams_limit",
+        std::slice::from_mut(&mut frozen_cfg.lnuc_div_l_zams_limit),
+    );
+    f(
+        "controls.log_center_density_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.log_center_density_upper_limit),
+    );
+    f(
+        "controls.log_center_temp_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.log_center_temp_upper_limit),
+    );
+    f(
+        "controls.log_max_temp_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.log_max_temp_upper_limit),
+    );
+    f(
+        "controls.logt_max_for_min_xa_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.logt_max_for_min_xa_hard_limit),
+    );
+    f(
+        "controls.logt_max_for_sum_xa_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.logt_max_for_sum_xa_hard_limit),
+    );
+    f(
+        "controls.logt_min_for_min_xa_hard_limit_for_hight",
+        std::slice::from_mut(
+            &mut frozen_cfg.logt_min_for_min_xa_hard_limit_for_hight,
+        ),
+    );
+    f(
+        "controls.logt_min_for_sum_xa_hard_limit_for_hight",
+        std::slice::from_mut(
+            &mut frozen_cfg.logt_min_for_sum_xa_hard_limit_for_hight,
+        ),
+    );
+    f(
+        "controls.mass_change",
+        std::slice::from_mut(&mut frozen_cfg.mass_change),
+    );
+    f(
+        "controls.max_abar_for_burning",
+        std::slice::from_mut(&mut frozen_cfg.max_abar_for_burning),
+    );
+    f(
+        "controls.max_abs_eps_nuc",
+        std::slice::from_mut(&mut frozen_cfg.max_abs_eps_nuc),
+    );
+    f(
+        "controls.max_abs_rel_change_surf_lns",
+        std::slice::from_mut(&mut frozen_cfg.max_abs_rel_change_surf_lns),
+    );
+    f(
+        "controls.max_age",
+        std::slice::from_mut(&mut frozen_cfg.max_age),
+    );
+    f(
+        "controls.max_conv_vel_div_csound",
+        std::slice::from_mut(&mut frozen_cfg.max_conv_vel_div_csound),
+    );
+    f(
+        "controls.max_corr_jump_limit",
+        std::slice::from_mut(&mut frozen_cfg.max_corr_jump_limit),
+    );
+    f(
+        "controls.max_dt_yrs_for_velocity_logt_lower_bound",
+        std::slice::from_mut(
+            &mut frozen_cfg.max_dt_yrs_for_velocity_logt_lower_bound,
+        ),
+    );
+    f(
+        "controls.max_frac_for_negative_surf_lum",
+        std::slice::from_mut(&mut frozen_cfg.max_frac_for_negative_surf_lum),
+    );
+    f(
+        "controls.max_logt_for_net",
+        std::slice::from_mut(&mut frozen_cfg.max_logt_for_net),
+    );
+    f(
+        "controls.max_resid_jump_limit",
+        std::slice::from_mut(&mut frozen_cfg.max_resid_jump_limit),
+    );
+    f(
+        "controls.max_t_for_gold_tolerances",
+        std::slice::from_mut(&mut frozen_cfg.max_t_for_gold_tolerances),
+    );
+    f(
+        "controls.max_years_for_timestep",
+        std::slice::from_mut(&mut frozen_cfg.max_years_for_timestep),
+    );
+    f(
+        "controls.mesh_delta_coeff",
+        std::slice::from_mut(&mut frozen_cfg.mesh_delta_coeff),
+    );
+    f(
+        "controls.min_chem_eqn_scale",
+        std::slice::from_mut(&mut frozen_cfg.min_chem_eqn_scale),
+    );
+    f(
+        "controls.min_d_mix",
+        std::slice::from_mut(&mut frozen_cfg.min_d_mix),
+    );
+    f(
+        "controls.min_kap_for_dprad_dm_eqn",
+        std::slice::from_mut(&mut frozen_cfg.min_kap_for_dprad_dm_eqn),
+    );
+    f(
+        "controls.min_logt_for_hydro_mtx_max_allowed",
+        std::slice::from_mut(
+            &mut frozen_cfg.min_logt_for_hydro_mtx_max_allowed,
+        ),
+    );
+    f(
+        "controls.min_q_for_drag",
+        std::slice::from_mut(&mut frozen_cfg.min_q_for_drag),
+    );
+    f(
+        "controls.min_t_for_fe56ec_fake_factor",
+        std::slice::from_mut(&mut frozen_cfg.min_t_for_fe56ec_fake_factor),
+    );
+    f(
+        "controls.min_timestep_limit",
+        std::slice::from_mut(&mut frozen_cfg.min_timestep_limit),
+    );
+    f(
+        "controls.min_xa_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.min_xa_hard_limit),
+    );
+    f(
+        "controls.min_xa_hard_limit_for_hight",
+        std::slice::from_mut(&mut frozen_cfg.min_xa_hard_limit_for_hight),
+    );
+    f(
+        "controls.mix_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_factor),
+    );
+    f(
+        "controls.mix_wind.accreted_material_j",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.accreted_material_j),
+    );
+    f(
+        "controls.mix_wind.accretion_h2",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.accretion_h2),
+    );
+    f(
+        "controls.mix_wind.accretion_he3",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.accretion_he3),
+    );
+    f(
+        "controls.mix_wind.adjust_j_fraction",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.adjust_j_fraction),
+    );
+    f(
+        "controls.mix_wind.am_d_mix_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_d_mix_factor),
+    );
+    f(
+        "controls.mix_wind.am_gradmu_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_gradmu_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_dsi_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_dsi_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_es_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_es_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_gsf_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_gsf_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_j_non_rot_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_j_non_rot_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_j_rot_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_j_rot_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_non_rotation_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.am_nu_non_rotation_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.am_nu_omega_non_rot_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.am_nu_omega_non_rot_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.am_nu_omega_rot_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_omega_rot_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_sh_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_sh_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_ssi_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_ssi_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_st_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_st_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_visc_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_nu_visc_factor),
+    );
+    f(
+        "controls.mix_wind.am_sig_term_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.am_sig_term_limit),
+    );
+    f(
+        "controls.mix_wind.angular_momentum_error_retry",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.angular_momentum_error_retry,
+        ),
+    );
+    f(
+        "controls.mix_wind.angular_momentum_error_warn",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.angular_momentum_error_warn,
+        ),
+    );
+    f(
+        "controls.mix_wind.base_of_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.base_of_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.bjorklund_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.bjorklund_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.brunt_n2_coefficient",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.brunt_n2_coefficient),
+    );
+    f(
+        "controls.mix_wind.burn_h_mix_region_logt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.burn_h_mix_region_logt),
+    );
+    f(
+        "controls.mix_wind.burn_he_mix_region_logt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.burn_he_mix_region_logt),
+    );
+    f(
+        "controls.mix_wind.burn_z_mix_region_logt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.burn_z_mix_region_logt),
+    );
+    f(
+        "controls.mix_wind.clip_d_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.clip_d_limit),
+    );
+    f(
+        "controls.mix_wind.conv_premix_time_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.conv_premix_time_factor),
+    );
+    f(
+        "controls.mix_wind.convective_bdy_dq_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.convective_bdy_dq_limit),
+    );
+    f(
+        "controls.mix_wind.convective_bdy_min_dt_yrs",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.convective_bdy_min_dt_yrs,
+        ),
+    );
+    f(
+        "controls.mix_wind.convective_bdy_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.convective_bdy_weight),
+    );
+    f(
+        "controls.mix_wind.d_dsi_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_dsi_factor),
+    );
+    f(
+        "controls.mix_wind.d_es_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_es_factor),
+    );
+    f(
+        "controls.mix_wind.d_gsf_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_gsf_factor),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_max_logt_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.d_mix_rotation_max_logt_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_min_logt_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.d_mix_rotation_min_logt_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_min_tau_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.d_mix_rotation_min_tau_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_min_tau_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.d_mix_rotation_min_tau_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_zero_region_bottom_q",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.d_mix_zero_region_bottom_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_zero_region_top_q",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_mix_zero_region_top_q),
+    );
+    f(
+        "controls.mix_wind.d_omega_mixing_rate",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_omega_mixing_rate),
+    );
+    f(
+        "controls.mix_wind.d_sh_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_sh_factor),
+    );
+    f(
+        "controls.mix_wind.d_ssi_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_ssi_factor),
+    );
+    f(
+        "controls.mix_wind.d_st_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_st_factor),
+    );
+    f(
+        "controls.mix_wind.d_visc_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.d_visc_factor),
+    );
+    f(
+        "controls.mix_wind.de_jager_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.de_jager_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.delta_m_lower_for_sig_min_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.delta_m_lower_for_sig_min_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.delta_m_upper_for_sig_min_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.delta_m_upper_for_sig_min_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_atol",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.delta_mdot_atol),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.delta_mdot_hard_limit),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.delta_mdot_limit),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_rtol",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.delta_mdot_rtol),
+    );
+    f(
+        "controls.mix_wind.dq_d_mix_zero_at_h_c_crossover",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.dq_d_mix_zero_at_h_c_crossover,
+        ),
+    );
+    f(
+        "controls.mix_wind.dq_d_mix_zero_at_h_he_crossover",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.dq_d_mix_zero_at_h_he_crossover,
+        ),
+    );
+    f(
+        "controls.mix_wind.duration_for_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.duration_for_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.e_function_param",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.e_function_param),
+    );
+    f(
+        "controls.mix_wind.e_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.e_function_weight),
+    );
+    f(
+        "controls.mix_wind.eps_mdot_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.eps_mdot_factor),
+    );
+    f(
+        "controls.mix_wind.eps_mdot_leak_frac_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.eps_mdot_leak_frac_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.eps_wd_sedimentation_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.eps_wd_sedimentation_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.extra_power_source",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.extra_power_source),
+    );
+    f(
+        "controls.mix_wind.gam_function_param1",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gam_function_param1),
+    );
+    f(
+        "controls.mix_wind.gam_function_param2",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gam_function_param2),
+    );
+    f(
+        "controls.mix_wind.gam_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gam_function_weight),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_age_fraction",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.gradt_excess_age_fraction,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_beta1",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_beta1),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_beta2",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_beta2),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_dbeta",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_dbeta),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_dlambda",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_dlambda),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_f1",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_f1),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_f2",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_f2),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_lambda1",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_lambda1),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_lambda2",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_lambda2),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_center_h1",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.gradt_excess_max_center_h1,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_change",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_max_change),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_log_tau_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.gradt_excess_max_log_tau_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_logt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_excess_max_logt),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_min_center_he4",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.gradt_excess_min_center_he4,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_min_log_tau_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.gradt_excess_min_log_tau_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.gradt_function_weight),
+    );
+    f(
+        "controls.mix_wind.implicit_mdot_boost",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.implicit_mdot_boost),
+    );
+    f(
+        "controls.mix_wind.inject_extra_ergs_sec",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.inject_extra_ergs_sec),
+    );
+    f(
+        "controls.mix_wind.inject_uniform_extra_heat",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.inject_uniform_extra_heat,
+        ),
+    );
+    f(
+        "controls.mix_wind.log_kap_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.log_kap_function_weight),
+    );
+    f(
+        "controls.mix_wind.log_tau_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.log_tau_function_weight),
+    );
+    f(
+        "controls.mix_wind.logt_max_for_standard_mesh_delta_coeff",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.logt_max_for_standard_mesh_delta_coeff,
+        ),
+    );
+    f(
+        "controls.mix_wind.logt_min_for_hight_mesh_delta_coeff",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.logt_min_for_hight_mesh_delta_coeff,
+        ),
+    );
+    f(
+        "controls.mix_wind.m_function_param",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.m_function_param),
+    );
+    f(
+        "controls.mix_wind.m_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.m_function_weight),
+    );
+    f(
+        "controls.mix_wind.mass_change_full_off_dt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mass_change_full_off_dt),
+    );
+    f(
+        "controls.mix_wind.mass_change_full_on_dt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mass_change_full_on_dt),
+    );
+    f(
+        "controls.mix_wind.mass_lower_limit_for_min_d_mix",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mass_lower_limit_for_min_d_mix,
+        ),
+    );
+    f(
+        "controls.mix_wind.mass_upper_limit_for_min_d_mix",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mass_upper_limit_for_min_d_mix,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_abs_du_div_cs_for_convection",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_abs_du_div_cs_for_convection,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_center_cell_dq",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_center_cell_dq),
+    );
+    f(
+        "controls.mix_wind.max_delta_m_to_bdy_for_sig_min_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_delta_m_to_bdy_for_sig_min_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_delta_x_for_merge",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_delta_x_for_merge),
+    );
+    f(
+        "controls.mix_wind.max_dq",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_dq),
+    );
+    f(
+        "controls.mix_wind.max_dropout_gradl_sub_grada",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_dropout_gradl_sub_grada,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_logt_for_k_below_const_q",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_logt_for_k_below_const_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_logt_for_k_const_mass",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_logt_for_k_const_mass,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_logt_for_mlt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_logt_for_mlt),
+    );
+    f(
+        "controls.mix_wind.max_mdot_jump_for_rotation",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_mdot_jump_for_rotation,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_convection_with_hydro_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_q_for_convection_with_hydro_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_k_below_const_q",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_q_for_k_below_const_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_k_const_mass",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_q_for_k_const_mass),
+    );
+    f(
+        "controls.mix_wind.max_q_for_uniform_extra_heat",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_q_for_uniform_extra_heat,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_rotational_mdot_boost",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_rotational_mdot_boost,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_star_mass_for_gain",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_star_mass_for_gain),
+    );
+    f(
+        "controls.mix_wind.max_surface_cell_dq",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_surface_cell_dq),
+    );
+    f(
+        "controls.mix_wind.max_t_center_for_any_mass_loss",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_t_center_for_any_mass_loss,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_t_center_for_full_mass_loss",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_t_center_for_full_mass_loss,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_v_div_cs_for_convection",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_v_div_cs_for_convection,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_v_for_convection",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_v_for_convection),
+    );
+    f(
+        "controls.mix_wind.max_wind",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.max_wind),
+    );
+    f(
+        "controls.mix_wind.max_x_for_burn_he_mix_region",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_x_for_burn_he_mix_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_y_for_burn_z_mix_region",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.max_y_for_burn_z_mix_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.mdot_omega_power",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mdot_omega_power),
+    );
+    f(
+        "controls.mix_wind.mdot_revise_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mdot_revise_factor),
+    );
+    f(
+        "controls.mix_wind.merge_amr_logt_for_ignore_core_cells",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.merge_amr_logt_for_ignore_core_cells,
+        ),
+    );
+    f(
+        "controls.mix_wind.merge_amr_max_abs_du_div_cs",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.merge_amr_max_abs_du_div_cs,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_delta_coeff_for_hight",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_delta_coeff_for_hight,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_3alf_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_3alf_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ar_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_ar_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_c_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_c_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ca_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_ca_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_cr_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_cr_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_fe_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_fe_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_mg_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_mg_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_n_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_n_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_na_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_na_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ne_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_ne_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_o_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_o_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_s_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_s_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_si_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_si_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ti_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_burn_ti_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_cc_dlogp_extra",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_dlog_cc_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_cno_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_cno_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_co_dlogp_extra",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_dlog_co_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_eps_dlogp_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_eps_dlogp_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_eps_dlogp_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_eps_dlogp_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_eps_min_for_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_eps_min_for_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_oo_dlogp_extra",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_dlog_oo_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_other_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_other_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_photo_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_photo_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_pnhe4_dlogp_extra",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.mesh_dlog_pnhe4_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_pp_dlogp_extra",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_dlog_pp_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlogx_dlogp_extra",
+        &mut frozen_cfg.mix_wind.mesh_dlogx_dlogp_extra[..],
+    );
+    f(
+        "controls.mix_wind.mesh_dlogx_dlogp_full_off",
+        &mut frozen_cfg.mix_wind.mesh_dlogx_dlogp_full_off[..],
+    );
+    f(
+        "controls.mix_wind.mesh_dlogx_dlogp_full_on",
+        &mut frozen_cfg.mix_wind.mesh_dlogx_dlogp_full_on[..],
+    );
+    f(
+        "controls.mix_wind.mesh_logx_min_for_extra",
+        &mut frozen_cfg.mix_wind.mesh_logx_min_for_extra[..],
+    );
+    f(
+        "controls.mix_wind.mesh_max_allowed_ratio",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_max_allowed_ratio),
+    );
+    f(
+        "controls.mix_wind.mesh_min_dlnr",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_min_dlnr),
+    );
+    f(
+        "controls.mix_wind.mesh_min_dr_div_cs",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_min_dr_div_cs),
+    );
+    f(
+        "controls.mix_wind.mesh_min_dr_div_drstar",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_min_dr_div_drstar),
+    );
+    f(
+        "controls.mix_wind.mesh_pgas_div_p_exponent",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mesh_pgas_div_p_exponent),
+    );
+    f(
+        "controls.mix_wind.min_am_nu_non_rot",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_am_nu_non_rot),
+    );
+    f(
+        "controls.mix_wind.min_center_ye_for_min_am_nu_non_rot",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.min_center_ye_for_min_am_nu_non_rot,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_center_ye_for_min_d_mix",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.min_center_ye_for_min_d_mix,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_convective_gap",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_convective_gap),
+    );
+    f(
+        "controls.mix_wind.min_d_mix_below_tmax",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_d_mix_below_tmax),
+    );
+    f(
+        "controls.mix_wind.min_d_mix_in_h_he",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_d_mix_in_h_he),
+    );
+    f(
+        "controls.mix_wind.min_dq",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_dq),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_logt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_dq_for_logt),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_split",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_dq_for_split),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_xa",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_dq_for_xa),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_xa_convective",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_dq_for_xa_convective),
+    );
+    f(
+        "controls.mix_wind.min_j_div_delta_j",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_j_div_delta_j),
+    );
+    f(
+        "controls.mix_wind.min_magnitude_brunt_b",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_magnitude_brunt_b),
+    );
+    f(
+        "controls.mix_wind.min_overshoot_q",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_overshoot_q),
+    );
+    f(
+        "controls.mix_wind.min_q_for_adjust_j_lost",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_q_for_adjust_j_lost),
+    );
+    f(
+        "controls.mix_wind.min_q_for_k_below_const_q",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.min_q_for_k_below_const_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_q_for_k_const_mass",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_q_for_k_const_mass),
+    );
+    f(
+        "controls.mix_wind.min_q_for_uniform_extra_heat",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.min_q_for_uniform_extra_heat,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_semiconvection_gap",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_semiconvection_gap),
+    );
+    f(
+        "controls.mix_wind.min_star_mass_for_loss",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_star_mass_for_loss),
+    );
+    f(
+        "controls.mix_wind.min_surface_cell_dq",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_surface_cell_dq),
+    );
+    f(
+        "controls.mix_wind.min_thermohaline_dropout",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_thermohaline_dropout),
+    );
+    f(
+        "controls.mix_wind.min_thermohaline_gap",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_thermohaline_gap),
+    );
+    f(
+        "controls.mix_wind.min_wind",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.min_wind),
+    );
+    f(
+        "controls.mix_wind.min_years_dt_for_redo_mdot",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.min_years_dt_for_redo_mdot,
+        ),
+    );
+    f(
+        "controls.mix_wind.mlt_gradt_fraction",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.mlt_gradt_fraction),
+    );
+    f(
+        "controls.mix_wind.nieuwenhuijzen_scaling_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.nieuwenhuijzen_scaling_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.nu_omega_mixing_rate",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.nu_omega_mixing_rate),
+    );
+    f(
+        "controls.mix_wind.omega_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.omega_function_weight),
+    );
+    f(
+        "controls.mix_wind.overshoot_alpha",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.overshoot_alpha),
+    );
+    f(
+        "controls.mix_wind.overshoot_brunt_b_max",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.overshoot_brunt_b_max),
+    );
+    f(
+        "controls.mix_wind.overshoot_d_min",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.overshoot_d_min),
+    );
+    f(
+        "controls.mix_wind.p_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.p_function_weight),
+    );
+    f(
+        "controls.mix_wind.prune_bad_cz_min_hp_height",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.prune_bad_cz_min_hp_height,
+        ),
+    );
+    f(
+        "controls.mix_wind.prune_bad_cz_min_log_eps_nuc",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.prune_bad_cz_min_log_eps_nuc,
+        ),
+    );
+    f(
+        "controls.mix_wind.r_function2_param1",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.r_function2_param1),
+    );
+    f(
+        "controls.mix_wind.r_function2_param2",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.r_function2_param2),
+    );
+    f(
+        "controls.mix_wind.r_function2_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.r_function2_weight),
+    );
+    f(
+        "controls.mix_wind.r_function3_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.r_function3_weight),
+    );
+    f(
+        "controls.mix_wind.r_function_param",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.r_function_param),
+    );
+    f(
+        "controls.mix_wind.r_function_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.r_function_weight),
+    );
+    f(
+        "controls.mix_wind.remesh_dt_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.remesh_dt_limit),
+    );
+    f(
+        "controls.mix_wind.remesh_max_allowed_logt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.remesh_max_allowed_logt),
+    );
+    f(
+        "controls.mix_wind.remove_small_d_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.remove_small_d_limit),
+    );
+    f(
+        "controls.mix_wind.rgb_to_agb_wind_switch",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.rgb_to_agb_wind_switch),
+    );
+    f(
+        "controls.mix_wind.rlo_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.rlo_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_base_mdot",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.rlo_wind_base_mdot),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_max_teff",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.rlo_wind_max_teff),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_min_l",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.rlo_wind_min_l),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_roche_lobe_radius",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.rlo_wind_roche_lobe_radius,
+        ),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_scale_height",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.rlo_wind_scale_height),
+    );
+    f(
+        "controls.mix_wind.roche_lobe_xfer_full_off",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.roche_lobe_xfer_full_off),
+    );
+    f(
+        "controls.mix_wind.roche_lobe_xfer_full_on",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.roche_lobe_xfer_full_on),
+    );
+    f(
+        "controls.mix_wind.rotational_mdot_boost_fac",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.rotational_mdot_boost_fac,
+        ),
+    );
+    f(
+        "controls.mix_wind.rotational_mdot_kh_fac",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.rotational_mdot_kh_fac),
+    );
+    f(
+        "controls.mix_wind.sig_min_factor_for_high_tcenter",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.sig_min_factor_for_high_tcenter,
+        ),
+    );
+    f(
+        "controls.mix_wind.smooth_outer_xa_big",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.smooth_outer_xa_big),
+    );
+    f(
+        "controls.mix_wind.smooth_outer_xa_small",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.smooth_outer_xa_small),
+    );
+    f(
+        "controls.mix_wind.split_amr_logt_for_ignore_core_cells",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.split_amr_logt_for_ignore_core_cells,
+        ),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_dq_max",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.split_merge_amr_dq_max),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_dq_min",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.split_merge_amr_dq_min),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_maxlong",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.split_merge_amr_maxlong),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_maxshort",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.split_merge_amr_maxshort),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_mesh_delta_coeff",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.split_merge_amr_mesh_delta_coeff,
+        ),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_nz_r_core_fraction",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.split_merge_amr_nz_r_core_fraction,
+        ),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_r_core_cm",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.split_merge_amr_r_core_cm,
+        ),
+    );
+    f(
+        "controls.mix_wind.st_angsml",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.st_angsml),
+    );
+    f(
+        "controls.mix_wind.st_angsmt",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.st_angsmt),
+    );
+    f(
+        "controls.mix_wind.start_time_for_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.start_time_for_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.super_eddington_wind_ledd_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.super_eddington_wind_ledd_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.super_eddington_wind_max_boost",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.super_eddington_wind_max_boost,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_diff_grads_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.superad_reduction_diff_grads_limit,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_gamma_inv_scale",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.superad_reduction_gamma_inv_scale,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_gamma_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.superad_reduction_gamma_limit,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_gamma_limit_scale",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.superad_reduction_gamma_limit_scale,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.superad_reduction_limit),
+    );
+    f(
+        "controls.mix_wind.surf_avg_tau",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.surf_avg_tau),
+    );
+    f(
+        "controls.mix_wind.surf_avg_tau_min",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.surf_avg_tau_min),
+    );
+    f(
+        "controls.mix_wind.surf_omega_div_omega_crit_tol",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.surf_omega_div_omega_crit_tol,
+        ),
+    );
+    f(
+        "controls.mix_wind.t_function1_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.t_function1_weight),
+    );
+    f(
+        "controls.mix_wind.t_function2_param",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.t_function2_param),
+    );
+    f(
+        "controls.mix_wind.t_function2_weight",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.t_function2_weight),
+    );
+    f(
+        "controls.mix_wind.t_mix_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.t_mix_limit),
+    );
+    f(
+        "controls.mix_wind.tcenter_max_for_sig_min_factor_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.tcenter_max_for_sig_min_factor_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.tcenter_min_for_sig_min_factor_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.tcenter_min_for_sig_min_factor_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.threshold_for_smooth_brunt_b",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.threshold_for_smooth_brunt_b,
+        ),
+    );
+    f(
+        "controls.mix_wind.total_mass_for_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.total_mass_for_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.uniform_am_nu_non_rot",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.uniform_am_nu_non_rot),
+    );
+    f(
+        "controls.mix_wind.van_loon_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.van_loon_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.w_div_wcrit_max",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.w_div_wcrit_max),
+    );
+    f(
+        "controls.mix_wind.w_div_wcrit_max2",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.w_div_wcrit_max2),
+    );
+    f(
+        "controls.mix_wind.wind_boost_full_off_l_div_ledd",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.wind_boost_full_off_l_div_ledd,
+        ),
+    );
+    f(
+        "controls.mix_wind.wind_boost_full_on_l_div_ledd",
+        std::slice::from_mut(
+            &mut frozen_cfg.mix_wind.wind_boost_full_on_l_div_ledd,
+        ),
+    );
+    f(
+        "controls.mix_wind.wind_h_envelope_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.wind_h_envelope_limit),
+    );
+    f(
+        "controls.mix_wind.wind_h_he_envelope_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.wind_h_he_envelope_limit),
+    );
+    f(
+        "controls.mix_wind.wind_he_layer_limit",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.wind_he_layer_limit),
+    );
+    f(
+        "controls.mix_wind.xa_function_param",
+        &mut frozen_cfg.mix_wind.xa_function_param[..],
+    );
+    f(
+        "controls.mix_wind.xa_function_weight",
+        &mut frozen_cfg.mix_wind.xa_function_weight[..],
+    );
+    f(
+        "controls.mix_wind.xa_mesh_delta_coeff",
+        &mut frozen_cfg.mix_wind.xa_mesh_delta_coeff[..],
+    );
+    f(
+        "controls.mix_wind.z_fraction_al",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_al),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ar",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_ar),
+    );
+    f(
+        "controls.mix_wind.z_fraction_b",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_b),
+    );
+    f(
+        "controls.mix_wind.z_fraction_be",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_be),
+    );
+    f(
+        "controls.mix_wind.z_fraction_c",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_c),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ca",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_ca),
+    );
+    f(
+        "controls.mix_wind.z_fraction_cl",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_cl),
+    );
+    f(
+        "controls.mix_wind.z_fraction_co",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_co),
+    );
+    f(
+        "controls.mix_wind.z_fraction_cr",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_cr),
+    );
+    f(
+        "controls.mix_wind.z_fraction_cu",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_cu),
+    );
+    f(
+        "controls.mix_wind.z_fraction_f",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_f),
+    );
+    f(
+        "controls.mix_wind.z_fraction_fe",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_fe),
+    );
+    f(
+        "controls.mix_wind.z_fraction_k",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_k),
+    );
+    f(
+        "controls.mix_wind.z_fraction_li",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_li),
+    );
+    f(
+        "controls.mix_wind.z_fraction_mg",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_mg),
+    );
+    f(
+        "controls.mix_wind.z_fraction_mn",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_mn),
+    );
+    f(
+        "controls.mix_wind.z_fraction_n",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_n),
+    );
+    f(
+        "controls.mix_wind.z_fraction_na",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_na),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ne",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_ne),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ni",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_ni),
+    );
+    f(
+        "controls.mix_wind.z_fraction_o",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_o),
+    );
+    f(
+        "controls.mix_wind.z_fraction_p",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_p),
+    );
+    f(
+        "controls.mix_wind.z_fraction_s",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_s),
+    );
+    f(
+        "controls.mix_wind.z_fraction_sc",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_sc),
+    );
+    f(
+        "controls.mix_wind.z_fraction_si",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_si),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ti",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_ti),
+    );
+    f(
+        "controls.mix_wind.z_fraction_v",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_v),
+    );
+    f(
+        "controls.mix_wind.z_fraction_zn",
+        std::slice::from_mut(&mut frozen_cfg.mix_wind.z_fraction_zn),
+    );
+    f(
+        "controls.mixing_length_alpha",
+        std::slice::from_mut(&mut frozen_cfg.mixing_length_alpha),
+    );
+    f(
+        "controls.mlt_pturb_factor",
+        std::slice::from_mut(&mut frozen_cfg.mlt_pturb_factor),
+    );
+    f(
+        "controls.net_logtcut_lim",
+        std::slice::from_mut(&mut frozen_cfg.net_logtcut_lim),
+    );
+    f(
+        "controls.net_logtcut_lo",
+        std::slice::from_mut(&mut frozen_cfg.net_logtcut_lo),
+    );
+    f(
+        "controls.non_nuc_neu_factor",
+        std::slice::from_mut(&mut frozen_cfg.non_nuc_neu_factor),
+    );
+    f(
+        "controls.op_mono.high_logt_op_mono_full_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.op_mono.high_logt_op_mono_full_off,
+        ),
+    );
+    f(
+        "controls.op_mono.high_logt_op_mono_full_on",
+        std::slice::from_mut(&mut frozen_cfg.op_mono.high_logt_op_mono_full_on),
+    );
+    f(
+        "controls.op_mono.low_logt_op_mono_full_off",
+        std::slice::from_mut(&mut frozen_cfg.op_mono.low_logt_op_mono_full_off),
+    );
+    f(
+        "controls.op_mono.low_logt_op_mono_full_on",
+        std::slice::from_mut(&mut frozen_cfg.op_mono.low_logt_op_mono_full_on),
+    );
+    f(
+        "controls.op_mono.op_mono_min_x_to_include",
+        std::slice::from_mut(&mut frozen_cfg.op_mono.op_mono_min_x_to_include),
+    );
+    f(
+        "controls.op_split_burn_eps",
+        std::slice::from_mut(&mut frozen_cfg.op_split_burn_eps),
+    );
+    f(
+        "controls.op_split_burn_eps_nuc_infall_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.op_split_burn_eps_nuc_infall_limit,
+        ),
+    );
+    f(
+        "controls.op_split_burn_min_t",
+        std::slice::from_mut(&mut frozen_cfg.op_split_burn_min_t),
+    );
+    f(
+        "controls.op_split_burn_min_t_for_variable_t_solver",
+        std::slice::from_mut(
+            &mut frozen_cfg.op_split_burn_min_t_for_variable_t_solver,
+        ),
+    );
+    f(
+        "controls.op_split_burn_odescal",
+        std::slice::from_mut(&mut frozen_cfg.op_split_burn_odescal),
+    );
+    f(
+        "controls.opacity_factor",
+        std::slice::from_mut(&mut frozen_cfg.opacity_factor),
+    );
+    f(
+        "controls.opacity_max",
+        std::slice::from_mut(&mut frozen_cfg.opacity_max),
+    );
+    f(
+        "controls.opacity_min",
+        std::slice::from_mut(&mut frozen_cfg.opacity_min),
+    );
+    f(
+        "controls.output.astero_teff_sun",
+        std::slice::from_mut(&mut frozen_cfg.output.astero_teff_sun),
+    );
+    f(
+        "controls.output.burn_min1",
+        std::slice::from_mut(&mut frozen_cfg.output.burn_min1),
+    );
+    f(
+        "controls.output.burn_min2",
+        std::slice::from_mut(&mut frozen_cfg.output.burn_min2),
+    );
+    f(
+        "controls.output.center_avg_value_dq",
+        std::slice::from_mut(&mut frozen_cfg.output.center_avg_value_dq),
+    );
+    f(
+        "controls.output.delta_nu_sun",
+        std::slice::from_mut(&mut frozen_cfg.output.delta_nu_sun),
+    );
+    f(
+        "controls.output.delta_pg_mode_freq",
+        std::slice::from_mut(&mut frozen_cfg.output.delta_pg_mode_freq),
+    );
+    f(
+        "controls.output.gamma1_limit_max_q",
+        std::slice::from_mut(&mut frozen_cfg.output.gamma1_limit_max_q),
+    );
+    f(
+        "controls.output.gamma1_limit_max_v_div_vesc",
+        std::slice::from_mut(
+            &mut frozen_cfg.output.gamma1_limit_max_v_div_vesc,
+        ),
+    );
+    f(
+        "controls.output.max_conv_vel_div_csound_maxq",
+        std::slice::from_mut(
+            &mut frozen_cfg.output.max_conv_vel_div_csound_maxq,
+        ),
+    );
+    f(
+        "controls.output.max_q_for_conv_timescale",
+        std::slice::from_mut(&mut frozen_cfg.output.max_q_for_conv_timescale),
+    );
+    f(
+        "controls.output.max_q_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.output.max_q_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.output.max_safe_logt_for_rates",
+        std::slice::from_mut(&mut frozen_cfg.output.max_safe_logt_for_rates),
+    );
+    f(
+        "controls.output.max_x_for_conv_timescale",
+        std::slice::from_mut(&mut frozen_cfg.output.max_x_for_conv_timescale),
+    );
+    f(
+        "controls.output.min_q_for_conv_timescale",
+        std::slice::from_mut(&mut frozen_cfg.output.min_q_for_conv_timescale),
+    );
+    f(
+        "controls.output.min_q_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.output.min_q_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.output.min_x_for_conv_timescale",
+        std::slice::from_mut(&mut frozen_cfg.output.min_x_for_conv_timescale),
+    );
+    f(
+        "controls.output.mixing_d_limit_for_log",
+        std::slice::from_mut(&mut frozen_cfg.output.mixing_d_limit_for_log),
+    );
+    f(
+        "controls.output.nu_max_sun",
+        std::slice::from_mut(&mut frozen_cfg.output.nu_max_sun),
+    );
+    f(
+        "controls.output.surf_avg_tau",
+        std::slice::from_mut(&mut frozen_cfg.output.surf_avg_tau),
+    );
+    f(
+        "controls.output.surf_avg_tau_min",
+        std::slice::from_mut(&mut frozen_cfg.output.surf_avg_tau_min),
+    );
+    f(
+        "controls.output.surface_avg_abundance_dq",
+        std::slice::from_mut(&mut frozen_cfg.output.surface_avg_abundance_dq),
+    );
+    f(
+        "controls.output.warn_when_large_rel_run_e_err",
+        std::slice::from_mut(
+            &mut frozen_cfg.output.warn_when_large_rel_run_e_err,
+        ),
+    );
+    f(
+        "controls.output.warn_when_large_virial_thm_rel_err",
+        std::slice::from_mut(
+            &mut frozen_cfg.output.warn_when_large_virial_thm_rel_err,
+        ),
+    );
+    f(
+        "controls.p_theta_for_velocity_time_centering",
+        std::slice::from_mut(
+            &mut frozen_cfg.p_theta_for_velocity_time_centering,
+        ),
+    );
+    f(
+        "controls.pextra_factor",
+        std::slice::from_mut(&mut frozen_cfg.pextra_factor),
+    );
+    f(
+        "controls.pvsc_cq",
+        std::slice::from_mut(&mut frozen_cfg.pvsc_cq),
+    );
+    f(
+        "controls.pvsc_zshock",
+        std::slice::from_mut(&mut frozen_cfg.pvsc_zshock),
+    );
+    f(
+        "controls.reaction_neuqs_factor",
+        std::slice::from_mut(&mut frozen_cfg.reaction_neuqs_factor),
+    );
+    f(
+        "controls.reimers_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.reimers_scaling_factor),
+    );
+    f(
+        "controls.relax_dlnz",
+        std::slice::from_mut(&mut frozen_cfg.relax_dlnz),
+    );
+    f(
+        "controls.relax_dy",
+        std::slice::from_mut(&mut frozen_cfg.relax_dy),
+    );
+    f(
+        "controls.relax_maxt_for_gold_tolerances",
+        std::slice::from_mut(&mut frozen_cfg.relax_maxt_for_gold_tolerances),
+    );
+    f(
+        "controls.relax_tol_correction_norm",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_correction_norm),
+    );
+    f(
+        "controls.relax_tol_max_correction",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_max_correction),
+    );
+    f(
+        "controls.relax_tol_max_residual1",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_max_residual1),
+    );
+    f(
+        "controls.relax_tol_max_residual2",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_max_residual2),
+    );
+    f(
+        "controls.relax_tol_max_residual3",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_max_residual3),
+    );
+    f(
+        "controls.relax_tol_residual_norm1",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_residual_norm1),
+    );
+    f(
+        "controls.relax_tol_residual_norm2",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_residual_norm2),
+    );
+    f(
+        "controls.relax_tol_residual_norm3",
+        std::slice::from_mut(&mut frozen_cfg.relax_tol_residual_norm3),
+    );
+    f(
+        "controls.remnant_mass_min_limit",
+        std::slice::from_mut(&mut frozen_cfg.remnant_mass_min_limit),
+    );
+    f(
+        "controls.resid_norm_jump_limit",
+        std::slice::from_mut(&mut frozen_cfg.resid_norm_jump_limit),
+    );
+    f(
+        "controls.rsp.alfa",
+        std::slice::from_mut(&mut frozen_cfg.rsp.alfa),
+    );
+    f(
+        "controls.rsp.alfac",
+        std::slice::from_mut(&mut frozen_cfg.rsp.alfac),
+    );
+    f(
+        "controls.rsp.alfad",
+        std::slice::from_mut(&mut frozen_cfg.rsp.alfad),
+    );
+    f(
+        "controls.rsp.alfam",
+        std::slice::from_mut(&mut frozen_cfg.rsp.alfam),
+    );
+    f(
+        "controls.rsp.alfap",
+        std::slice::from_mut(&mut frozen_cfg.rsp.alfap),
+    );
+    f(
+        "controls.rsp.alfas",
+        std::slice::from_mut(&mut frozen_cfg.rsp.alfas),
+    );
+    f(
+        "controls.rsp.alfat",
+        std::slice::from_mut(&mut frozen_cfg.rsp.alfat),
+    );
+    f(
+        "controls.rsp.arnd",
+        std::slice::from_mut(&mut frozen_cfg.rsp.arnd),
+    );
+    f(
+        "controls.rsp.avel",
+        std::slice::from_mut(&mut frozen_cfg.rsp.avel),
+    );
+    f(
+        "controls.rsp.cq",
+        std::slice::from_mut(&mut frozen_cfg.rsp.cq),
+    );
+    f(
+        "controls.rsp.default_periodlin",
+        std::slice::from_mut(&mut frozen_cfg.rsp.default_periodlin),
+    );
+    f(
+        "controls.rsp.dq_1_factor",
+        std::slice::from_mut(&mut frozen_cfg.rsp.dq_1_factor),
+    );
+    f(
+        "controls.rsp.efl0",
+        std::slice::from_mut(&mut frozen_cfg.rsp.efl0),
+    );
+    f(
+        "controls.rsp.force_timestep",
+        std::slice::from_mut(&mut frozen_cfg.rsp.force_timestep),
+    );
+    f(
+        "controls.rsp.force_timestep_min",
+        std::slice::from_mut(&mut frozen_cfg.rsp.force_timestep_min),
+    );
+    f(
+        "controls.rsp.fraction_1st_overtone",
+        std::slice::from_mut(&mut frozen_cfg.rsp.fraction_1st_overtone),
+    );
+    f(
+        "controls.rsp.fraction_2nd_overtone",
+        std::slice::from_mut(&mut frozen_cfg.rsp.fraction_2nd_overtone),
+    );
+    f(
+        "controls.rsp.gam",
+        std::slice::from_mut(&mut frozen_cfg.rsp.gam),
+    );
+    f(
+        "controls.rsp.gammar",
+        std::slice::from_mut(&mut frozen_cfg.rsp.gammar),
+    );
+    f(
+        "controls.rsp.grekm_avg_abs_frac_new",
+        std::slice::from_mut(&mut frozen_cfg.rsp.grekm_avg_abs_frac_new),
+    );
+    f(
+        "controls.rsp.grekm_avg_abs_limit",
+        std::slice::from_mut(&mut frozen_cfg.rsp.grekm_avg_abs_limit),
+    );
+    f(
+        "controls.rsp.initial_dt_factor",
+        std::slice::from_mut(&mut frozen_cfg.rsp.initial_dt_factor),
+    );
+    f(
+        "controls.rsp.kap_density_factor",
+        std::slice::from_mut(&mut frozen_cfg.rsp.kap_density_factor),
+    );
+    f(
+        "controls.rsp.kick_vsurf_km_per_sec",
+        std::slice::from_mut(&mut frozen_cfg.rsp.kick_vsurf_km_per_sec),
+    );
+    f(
+        "controls.rsp.max_dt",
+        std::slice::from_mut(&mut frozen_cfg.rsp.max_dt),
+    );
+    f(
+        "controls.rsp.max_dt_times_min_dr_div_cs",
+        std::slice::from_mut(&mut frozen_cfg.rsp.max_dt_times_min_dr_div_cs),
+    );
+    f(
+        "controls.rsp.max_dt_times_min_rad_diff_time",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.max_dt_times_min_rad_diff_time,
+        ),
+    );
+    f(
+        "controls.rsp.max_logt_for_opacity_factor_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.max_logt_for_opacity_factor_off,
+        ),
+    );
+    f(
+        "controls.rsp.max_logt_for_opacity_factor_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.max_logt_for_opacity_factor_on,
+        ),
+    );
+    f(
+        "controls.rsp.max_timestep",
+        std::slice::from_mut(&mut frozen_cfg.rsp.max_timestep),
+    );
+    f(
+        "controls.rsp.max_timestep_factor",
+        std::slice::from_mut(&mut frozen_cfg.rsp.max_timestep_factor),
+    );
+    f(
+        "controls.rsp.min_deltar_for_periods",
+        std::slice::from_mut(&mut frozen_cfg.rsp.min_deltar_for_periods),
+    );
+    f(
+        "controls.rsp.min_logt_for_opacity_factor_off",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.min_logt_for_opacity_factor_off,
+        ),
+    );
+    f(
+        "controls.rsp.min_logt_for_opacity_factor_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.min_logt_for_opacity_factor_on,
+        ),
+    );
+    f(
+        "controls.rsp.min_max_r_for_periods",
+        std::slice::from_mut(&mut frozen_cfg.rsp.min_max_r_for_periods),
+    );
+    f(
+        "controls.rsp.min_period_div_periodlin",
+        std::slice::from_mut(&mut frozen_cfg.rsp.min_period_div_periodlin),
+    );
+    f(
+        "controls.rsp.min_tau_for_turbulent_flux",
+        std::slice::from_mut(&mut frozen_cfg.rsp.min_tau_for_turbulent_flux),
+    );
+    f(
+        "controls.rsp.nz_div_ibotom",
+        std::slice::from_mut(&mut frozen_cfg.rsp.nz_div_ibotom),
+    );
+    f(
+        "controls.rsp.psurf",
+        std::slice::from_mut(&mut frozen_cfg.rsp.psurf),
+    );
+    f(
+        "controls.rsp.qvisc_linear",
+        std::slice::from_mut(&mut frozen_cfg.rsp.qvisc_linear),
+    );
+    f(
+        "controls.rsp.qvisc_quadratic",
+        std::slice::from_mut(&mut frozen_cfg.rsp.qvisc_quadratic),
+    );
+    f(
+        "controls.rsp.relax_dm_tolerance",
+        std::slice::from_mut(&mut frozen_cfg.rsp.relax_dm_tolerance),
+    );
+    f(
+        "controls.rsp.set_psurf_to_multiple_of_initial_p1",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.set_psurf_to_multiple_of_initial_p1,
+        ),
+    );
+    f(
+        "controls.rsp.surface_tau",
+        std::slice::from_mut(&mut frozen_cfg.rsp.surface_tau),
+    );
+    f(
+        "controls.rsp.t_anchor",
+        std::slice::from_mut(&mut frozen_cfg.rsp.t_anchor),
+    );
+    f(
+        "controls.rsp.t_anchor_tolerance",
+        std::slice::from_mut(&mut frozen_cfg.rsp.t_anchor_tolerance),
+    );
+    f(
+        "controls.rsp.t_inner",
+        std::slice::from_mut(&mut frozen_cfg.rsp.t_inner),
+    );
+    f(
+        "controls.rsp.t_inner_tolerance",
+        std::slice::from_mut(&mut frozen_cfg.rsp.t_inner_tolerance),
+    );
+    f(
+        "controls.rsp.tau_surf_for_atm_grey_with_kap",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.tau_surf_for_atm_grey_with_kap,
+        ),
+    );
+    f(
+        "controls.rsp.theta",
+        std::slice::from_mut(&mut frozen_cfg.rsp.theta),
+    );
+    f(
+        "controls.rsp.thetae",
+        std::slice::from_mut(&mut frozen_cfg.rsp.thetae),
+    );
+    f(
+        "controls.rsp.thetaq",
+        std::slice::from_mut(&mut frozen_cfg.rsp.thetaq),
+    );
+    f(
+        "controls.rsp.thetat",
+        std::slice::from_mut(&mut frozen_cfg.rsp.thetat),
+    );
+    f(
+        "controls.rsp.thetau",
+        std::slice::from_mut(&mut frozen_cfg.rsp.thetau),
+    );
+    f(
+        "controls.rsp.tol_max_corr",
+        std::slice::from_mut(&mut frozen_cfg.rsp.tol_max_corr),
+    );
+    f(
+        "controls.rsp.tol_max_resid",
+        std::slice::from_mut(&mut frozen_cfg.rsp.tol_max_resid),
+    );
+    f(
+        "controls.rsp.v_div_cs_threshold_for_dt_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.rsp.v_div_cs_threshold_for_dt_limit,
+        ),
+    );
+    f(
+        "controls.rsp.wtc",
+        std::slice::from_mut(&mut frozen_cfg.rsp.wtc),
+    );
+    f(
+        "controls.rsp.wtr",
+        std::slice::from_mut(&mut frozen_cfg.rsp.wtr),
+    );
+    f(
+        "controls.rsp.wtt",
+        std::slice::from_mut(&mut frozen_cfg.rsp.wtt),
+    );
+    f(
+        "controls.rsp.zsh",
+        std::slice::from_mut(&mut frozen_cfg.rsp.zsh),
+    );
+    f(
+        "controls.rsp2.alfad",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.alfad),
+    );
+    f(
+        "controls.rsp2.alfam",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.alfam),
+    );
+    f(
+        "controls.rsp2.alfap",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.alfap),
+    );
+    f(
+        "controls.rsp2.alfar",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.alfar),
+    );
+    f(
+        "controls.rsp2.alfat",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.alfat),
+    );
+    f(
+        "controls.rsp2.dq_1_factor",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.dq_1_factor),
+    );
+    f(
+        "controls.rsp2.lsurf_factor",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.lsurf_factor),
+    );
+    f(
+        "controls.rsp2.nz_div_ibotom",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.nz_div_ibotom),
+    );
+    f(
+        "controls.rsp2.source_seed",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.source_seed),
+    );
+    f(
+        "controls.rsp2.t_anchor",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.t_anchor),
+    );
+    f(
+        "controls.rsp2.w_fix_if_neg",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.w_fix_if_neg),
+    );
+    f(
+        "controls.rsp2.w_min_for_damping",
+        std::slice::from_mut(&mut frozen_cfg.rsp2.w_min_for_damping),
+    );
+    f(
+        "controls.rsp_l",
+        std::slice::from_mut(&mut frozen_cfg.rsp_l),
+    );
+    f(
+        "controls.rsp_mass",
+        std::slice::from_mut(&mut frozen_cfg.rsp_mass),
+    );
+    f(
+        "controls.rsp_teff",
+        std::slice::from_mut(&mut frozen_cfg.rsp_teff),
+    );
+    f(
+        "controls.rsp_x",
+        std::slice::from_mut(&mut frozen_cfg.rsp_x),
+    );
+    f(
+        "controls.rsp_z",
+        std::slice::from_mut(&mut frozen_cfg.rsp_z),
+    );
+    f(
+        "controls.rti_a",
+        std::slice::from_mut(&mut frozen_cfg.rti_a),
+    );
+    f(
+        "controls.rti_b",
+        std::slice::from_mut(&mut frozen_cfg.rti_b),
+    );
+    f(
+        "controls.rti_c",
+        std::slice::from_mut(&mut frozen_cfg.rti_c),
+    );
+    f(
+        "controls.rti_c_x0_frac",
+        std::slice::from_mut(&mut frozen_cfg.rti_c_x0_frac),
+    );
+    f(
+        "controls.rti_c_x_factor",
+        std::slice::from_mut(&mut frozen_cfg.rti_c_x_factor),
+    );
+    f(
+        "controls.rti_d",
+        std::slice::from_mut(&mut frozen_cfg.rti_d),
+    );
+    f(
+        "controls.rti_d_mix_floor",
+        std::slice::from_mut(&mut frozen_cfg.rti_d_mix_floor),
+    );
+    f(
+        "controls.rti_dm_for_center_eta_nondecreasing",
+        std::slice::from_mut(
+            &mut frozen_cfg.rti_dm_for_center_eta_nondecreasing,
+        ),
+    );
+    f(
+        "controls.rti_energy_floor",
+        std::slice::from_mut(&mut frozen_cfg.rti_energy_floor),
+    );
+    f(
+        "controls.rti_log_max_boost",
+        std::slice::from_mut(&mut frozen_cfg.rti_log_max_boost),
+    );
+    f(
+        "controls.rti_m_full_boost",
+        std::slice::from_mut(&mut frozen_cfg.rti_m_full_boost),
+    );
+    f(
+        "controls.rti_m_no_boost",
+        std::slice::from_mut(&mut frozen_cfg.rti_m_no_boost),
+    );
+    f(
+        "controls.rti_max_alpha",
+        std::slice::from_mut(&mut frozen_cfg.rti_max_alpha),
+    );
+    f(
+        "controls.rti_min_dm_behind_shock_for_full_on",
+        std::slice::from_mut(
+            &mut frozen_cfg.rti_min_dm_behind_shock_for_full_on,
+        ),
+    );
+    f(
+        "controls.rti_smooth_fraction",
+        std::slice::from_mut(&mut frozen_cfg.rti_smooth_fraction),
+    );
+    f(
+        "controls.rti_smooth_mass",
+        std::slice::from_mut(&mut frozen_cfg.rti_smooth_mass),
+    );
+    f(
+        "controls.scale_correction_norm",
+        std::slice::from_mut(&mut frozen_cfg.scale_correction_norm),
+    );
+    f(
+        "controls.scale_max_correction",
+        std::slice::from_mut(&mut frozen_cfg.scale_max_correction),
+    );
+    f(
+        "controls.sig_term_limit",
+        std::slice::from_mut(&mut frozen_cfg.sig_term_limit),
+    );
+    f(
+        "controls.solver_reduced_min_corr_coeff",
+        std::slice::from_mut(&mut frozen_cfg.solver_reduced_min_corr_coeff),
+    );
+    f(
+        "controls.solver_test_partials_dx_0",
+        std::slice::from_mut(&mut frozen_cfg.solver_test_partials_dx_0),
+    );
+    f(
+        "controls.star_mass_max_limit",
+        std::slice::from_mut(&mut frozen_cfg.star_mass_max_limit),
+    );
+    f(
+        "controls.star_mass_min_limit",
+        std::slice::from_mut(&mut frozen_cfg.star_mass_min_limit),
+    );
+    f(
+        "controls.star_species_mass_max_limit",
+        std::slice::from_mut(&mut frozen_cfg.star_species_mass_max_limit),
+    );
+    f(
+        "controls.star_species_mass_min_limit",
+        std::slice::from_mut(&mut frozen_cfg.star_species_mass_min_limit),
+    );
+    f(
+        "controls.sum_xa_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.sum_xa_hard_limit),
+    );
+    f(
+        "controls.sum_xa_hard_limit_for_hight",
+        std::slice::from_mut(&mut frozen_cfg.sum_xa_hard_limit_for_hight),
+    );
+    f(
+        "controls.super_eddington_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.super_eddington_scaling_factor),
+    );
+    f(
+        "controls.surf_omega_div_omega_crit_limit",
+        std::slice::from_mut(&mut frozen_cfg.surf_omega_div_omega_crit_limit),
+    );
+    f(
+        "controls.tau_factor",
+        std::slice::from_mut(&mut frozen_cfg.tau_factor),
+    );
+    f(
+        "controls.tdc_alpha_c",
+        std::slice::from_mut(&mut frozen_cfg.tdc_alpha_c),
+    );
+    f(
+        "controls.tdc_alpha_d",
+        std::slice::from_mut(&mut frozen_cfg.tdc_alpha_d),
+    );
+    f(
+        "controls.tdc_alpha_m",
+        std::slice::from_mut(&mut frozen_cfg.tdc_alpha_m),
+    );
+    f(
+        "controls.tdc_alpha_pt",
+        std::slice::from_mut(&mut frozen_cfg.tdc_alpha_pt),
+    );
+    f(
+        "controls.tdc_alpha_r",
+        std::slice::from_mut(&mut frozen_cfg.tdc_alpha_r),
+    );
+    f(
+        "controls.tdc_alpha_s",
+        std::slice::from_mut(&mut frozen_cfg.tdc_alpha_s),
+    );
+    f(
+        "controls.thermohaline_coeff",
+        std::slice::from_mut(&mut frozen_cfg.thermohaline_coeff),
+    );
+    f(
+        "controls.threshold_grad_mu_for_double_point",
+        std::slice::from_mut(
+            &mut frozen_cfg.threshold_grad_mu_for_double_point,
+        ),
+    );
+    f(
+        "controls.tiny_corr_factor",
+        std::slice::from_mut(&mut frozen_cfg.tiny_corr_factor),
+    );
+    f(
+        "controls.tol_bad_max_correction",
+        std::slice::from_mut(&mut frozen_cfg.tol_bad_max_correction),
+    );
+    f(
+        "controls.tol_correction_extreme_t_limit",
+        std::slice::from_mut(&mut frozen_cfg.tol_correction_extreme_t_limit),
+    );
+    f(
+        "controls.tol_correction_high_t_limit",
+        std::slice::from_mut(&mut frozen_cfg.tol_correction_high_t_limit),
+    );
+    f(
+        "controls.tol_correction_norm",
+        std::slice::from_mut(&mut frozen_cfg.tol_correction_norm),
+    );
+    f(
+        "controls.tol_correction_norm_extreme_t",
+        std::slice::from_mut(&mut frozen_cfg.tol_correction_norm_extreme_t),
+    );
+    f(
+        "controls.tol_correction_norm_high_t",
+        std::slice::from_mut(&mut frozen_cfg.tol_correction_norm_high_t),
+    );
+    f(
+        "controls.tol_max_correction",
+        std::slice::from_mut(&mut frozen_cfg.tol_max_correction),
+    );
+    f(
+        "controls.tol_max_correction_extreme_t",
+        std::slice::from_mut(&mut frozen_cfg.tol_max_correction_extreme_t),
+    );
+    f(
+        "controls.tol_max_correction_high_t",
+        std::slice::from_mut(&mut frozen_cfg.tol_max_correction_high_t),
+    );
+    f(
+        "controls.tol_max_residual1",
+        std::slice::from_mut(&mut frozen_cfg.tol_max_residual1),
+    );
+    f(
+        "controls.tol_max_residual2",
+        std::slice::from_mut(&mut frozen_cfg.tol_max_residual2),
+    );
+    f(
+        "controls.tol_max_residual3",
+        std::slice::from_mut(&mut frozen_cfg.tol_max_residual3),
+    );
+    f(
+        "controls.tol_residual_norm1",
+        std::slice::from_mut(&mut frozen_cfg.tol_residual_norm1),
+    );
+    f(
+        "controls.tol_residual_norm2",
+        std::slice::from_mut(&mut frozen_cfg.tol_residual_norm2),
+    );
+    f(
+        "controls.tol_residual_norm3",
+        std::slice::from_mut(&mut frozen_cfg.tol_residual_norm3),
+    );
+    f(
+        "controls.ts_stop.abs_diff_lg_lh_lg_ls_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.abs_diff_lg_lh_lg_ls_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.adjust_j_q_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.adjust_j_q_hard_limit),
+    );
+    f(
+        "controls.ts_stop.adjust_j_q_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.adjust_j_q_limit),
+    );
+    f(
+        "controls.ts_stop.center_entropy_lower_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.center_entropy_lower_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.center_entropy_upper_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.center_entropy_upper_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.center_ye_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.center_ye_lower_limit),
+    );
+    f(
+        "controls.ts_stop.co_core_boundary_he4_fraction",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.co_core_boundary_he4_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_dx_div_x_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_dx_div_x_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_max",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_dx_div_x_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_dx_div_x_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_hr_ds_l",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_hr_ds_l),
+    );
+    f(
+        "controls.ts_stop.delta_hr_ds_teff",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_hr_ds_teff),
+    );
+    f(
+        "controls.ts_stop.delta_hr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_hr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_hr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_hr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_star_mass_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lg_star_mass_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_star_mass_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_star_mass_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lg_xc_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xc_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_max",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xc_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xc_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lg_xh_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xh_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_max",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xh_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xh_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lg_xhe_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xhe_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_max",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xhe_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xhe_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lg_xne_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xne_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_max",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xne_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xne_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lg_xo_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xo_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_max",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xo_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xo_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lg_xsi_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xsi_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_max",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xsi_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lg_xsi_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lge_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lge_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lge_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lge_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lge_limit_min_lge",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lge_limit_min_lge),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_h_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_h_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_h_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_h_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_he_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_he_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_he_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_he_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_limit_l_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_limit_l_min),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_at_high_t_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgl_nuc_at_high_t_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_at_high_t_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgl_nuc_at_high_t_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_cat_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgl_nuc_cat_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_cat_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_nuc_cat_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_nuc_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_nuc_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_power_photo_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgl_power_photo_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_power_photo_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgl_power_photo_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_z_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_z_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_z_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgl_z_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgp_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgp_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgp_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgp_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_limit_min_lgp",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgp_limit_min_lgp),
+    );
+    f(
+        "controls.ts_stop.delta_lgr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgr_limit_min_lgr",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgr_limit_min_lgr),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgrho_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgrho_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgrho_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgrho_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_limit_min_lgrho",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgrho_limit_min_lgrho,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgt_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgt_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgt_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgt_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_limit_min_lgt",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgt_limit_min_lgt),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_at_high_t_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgt_max_at_high_t_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_at_high_t_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgt_max_at_high_t_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgt_max_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgt_max_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_limit_lgt_min",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_lgt_max_limit_lgt_min,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgteff_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgteff_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgteff_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_lgteff_limit),
+    );
+    f(
+        "controls.ts_stop.delta_log_eps_nuc_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.delta_log_eps_nuc_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_log_eps_nuc_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_log_eps_nuc_limit),
+    );
+    f(
+        "controls.ts_stop.delta_nu_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_nu_lower_limit),
+    );
+    f(
+        "controls.ts_stop.delta_nu_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_nu_upper_limit),
+    );
+    f(
+        "controls.ts_stop.delta_pg_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_pg_lower_limit),
+    );
+    f(
+        "controls.ts_stop.delta_pg_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_pg_upper_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xc_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xc_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xc_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xc_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xh_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xh_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xh_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xh_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xhe_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xhe_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xhe_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xhe_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xne_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xne_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xne_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xne_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xo_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xo_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xo_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xo_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xsi_cntr_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xsi_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xsi_cntr_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_xsi_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_ye_hight_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_ye_hight_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_ye_hight_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.delta_ye_hight_limit),
+    );
+    f(
+        "controls.ts_stop.dl_div_l_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dl_div_l_hard_limit),
+    );
+    f(
+        "controls.ts_stop.dl_div_l_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dl_div_l_limit),
+    );
+    f(
+        "controls.ts_stop.dl_div_l_limit_min_l",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dl_div_l_limit_min_l),
+    );
+    f(
+        "controls.ts_stop.dt_div_dt_cell_collapse_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.dt_div_dt_cell_collapse_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_div_dt_cell_collapse_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.dt_div_dt_cell_collapse_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_div_min_dr_div_cs_hard_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.dt_div_min_dr_div_cs_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_years_for_steps_before_max_age",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.dt_years_for_steps_before_max_age,
+        ),
+    );
+    f(
+        "controls.ts_stop.dx_div_x_at_high_t_hard_limit",
+        &mut frozen_cfg.ts_stop.dx_div_x_at_high_t_hard_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_at_high_t_limit",
+        &mut frozen_cfg.ts_stop.dx_div_x_at_high_t_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_at_high_t_limit_lgt_min",
+        &mut frozen_cfg.ts_stop.dx_div_x_at_high_t_limit_lgt_min[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_hard_limit",
+        &mut frozen_cfg.ts_stop.dx_div_x_hard_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_limit",
+        &mut frozen_cfg.ts_stop.dx_div_x_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_limit_min_x",
+        &mut frozen_cfg.ts_stop.dx_div_x_limit_min_x[..],
+    );
+    f(
+        "controls.ts_stop.dx_hard_limit",
+        &mut frozen_cfg.ts_stop.dx_hard_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_limit",
+        &mut frozen_cfg.ts_stop.dx_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_limit_min_x",
+        &mut frozen_cfg.ts_stop.dx_limit_min_x[..],
+    );
+    f(
+        "controls.ts_stop.dx_mix_dist_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dx_mix_dist_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_hard_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dx_nuc_drop_hard_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dx_nuc_drop_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_limit_at_high_t",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.dx_nuc_drop_limit_at_high_t,
+        ),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_max_a_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dx_nuc_drop_max_a_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_min_x_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.dx_nuc_drop_min_x_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_min_yrs_for_dt",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.dx_nuc_drop_min_yrs_for_dt,
+        ),
+    );
+    f(
+        "controls.ts_stop.ejecta_mass_max_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.ejecta_mass_max_limit),
+    );
+    f(
+        "controls.ts_stop.envelope_fraction_left_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.envelope_fraction_left_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.fe_core_boundary_si28_fraction",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.fe_core_boundary_si28_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.fe_core_infall_mass",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.fe_core_infall_mass),
+    );
+    f(
+        "controls.ts_stop.fe_core_mass_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.fe_core_mass_limit),
+    );
+    f(
+        "controls.ts_stop.force_timestep",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.force_timestep),
+    );
+    f(
+        "controls.ts_stop.force_timestep_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.force_timestep_min),
+    );
+    f(
+        "controls.ts_stop.force_timestep_min_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.force_timestep_min_factor),
+    );
+    f(
+        "controls.ts_stop.force_timestep_min_years",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.force_timestep_min_years),
+    );
+    f(
+        "controls.ts_stop.force_timestep_years",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.force_timestep_years),
+    );
+    f(
+        "controls.ts_stop.gamma1_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.gamma1_limit),
+    );
+    f(
+        "controls.ts_stop.hb_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.hb_limit),
+    );
+    f(
+        "controls.ts_stop.he_core_boundary_h1_fraction",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.he_core_boundary_h1_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.hi_t_max_years_for_timestep",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.hi_t_max_years_for_timestep,
+        ),
+    );
+    f(
+        "controls.ts_stop.lgl_h_burn_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_h_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_h_burn_relative_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_h_burn_relative_limit),
+    );
+    f(
+        "controls.ts_stop.lgl_h_drop_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_h_drop_factor),
+    );
+    f(
+        "controls.ts_stop.lgl_he_burn_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_he_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_he_burn_relative_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.lgl_he_burn_relative_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.lgl_he_drop_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_he_drop_factor),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_burn_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_nuc_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_cat_burn_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_nuc_cat_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_drop_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_nuc_drop_factor),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_mix_dist_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_nuc_mix_dist_limit),
+    );
+    f(
+        "controls.ts_stop.lgl_power_photo_burn_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_power_photo_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_power_photo_drop_factor",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.lgl_power_photo_drop_factor,
+        ),
+    );
+    f(
+        "controls.ts_stop.lgl_z_burn_min",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_z_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_z_burn_relative_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_z_burn_relative_limit),
+    );
+    f(
+        "controls.ts_stop.lgl_z_drop_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lgl_z_drop_factor),
+    );
+    f(
+        "controls.ts_stop.lnuc_div_l_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lnuc_div_l_lower_limit),
+    );
+    f(
+        "controls.ts_stop.lnuc_div_l_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.lnuc_div_l_upper_limit),
+    );
+    f(
+        "controls.ts_stop.log_dsurf_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.log_dsurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_dsurf_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.log_dsurf_upper_limit),
+    );
+    f(
+        "controls.ts_stop.log_max_temp_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.log_max_temp_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_psurf_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.log_psurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_rsurf_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.log_rsurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_tsurf_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.log_tsurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_tsurf_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.log_tsurf_upper_limit),
+    );
+    f(
+        "controls.ts_stop.max_abs_rel_run_e_err",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_abs_rel_run_e_err),
+    );
+    f(
+        "controls.ts_stop.max_age_in_days",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_age_in_days),
+    );
+    f(
+        "controls.ts_stop.max_entropy_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_entropy_lower_limit),
+    );
+    f(
+        "controls.ts_stop.max_entropy_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_entropy_upper_limit),
+    );
+    f(
+        "controls.ts_stop.max_lgt_for_lgl_nuc_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_lgt_for_lgl_nuc_limit),
+    );
+    f(
+        "controls.ts_stop.max_timestep",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_timestep),
+    );
+    f(
+        "controls.ts_stop.max_timestep_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_timestep_factor),
+    );
+    f(
+        "controls.ts_stop.max_timestep_factor_at_high_t",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.max_timestep_factor_at_high_t,
+        ),
+    );
+    f(
+        "controls.ts_stop.max_timestep_hi_t_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.max_timestep_hi_t_limit),
+    );
+    f(
+        "controls.ts_stop.min_allowed_varcontrol_target",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.min_allowed_varcontrol_target,
+        ),
+    );
+    f(
+        "controls.ts_stop.min_boundary_fraction",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.min_boundary_fraction),
+    );
+    f(
+        "controls.ts_stop.min_lgt_for_lgl_power_photo_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.min_lgt_for_lgl_power_photo_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.min_timestep_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.min_timestep_factor),
+    );
+    f(
+        "controls.ts_stop.mint_for_hight_ye_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.mint_for_hight_ye_limit),
+    );
+    f(
+        "controls.ts_stop.neutron_rich_core_boundary_ye_max",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.neutron_rich_core_boundary_ye_max,
+        ),
+    );
+    f(
+        "controls.ts_stop.neutron_rich_core_mass_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.neutron_rich_core_mass_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.non_fe_core_infall_mass",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.non_fe_core_infall_mass),
+    );
+    f(
+        "controls.ts_stop.non_fe_core_rebound_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.non_fe_core_rebound_limit),
+    );
+    f(
+        "controls.ts_stop.omega_div_omega_crit_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.omega_div_omega_crit_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.one_core_boundary_he4_c12_fraction",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.one_core_boundary_he4_c12_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.peak_burn_vconv_div_cs_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.peak_burn_vconv_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.pgas_div_p_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.pgas_div_p_limit),
+    );
+    f(
+        "controls.ts_stop.pgas_div_p_limit_max_q",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.pgas_div_p_limit_max_q),
+    );
+    f(
+        "controls.ts_stop.photosphere_m_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.photosphere_m_lower_limit),
+    );
+    f(
+        "controls.ts_stop.photosphere_m_sub_m_center_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.photosphere_m_sub_m_center_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.photosphere_m_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.photosphere_m_upper_limit),
+    );
+    f(
+        "controls.ts_stop.photosphere_r_lower_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.photosphere_r_lower_limit),
+    );
+    f(
+        "controls.ts_stop.photosphere_r_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.photosphere_r_upper_limit),
+    );
+    f(
+        "controls.ts_stop.reduction_factor_for_max_timestep",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.reduction_factor_for_max_timestep,
+        ),
+    );
+    f(
+        "controls.ts_stop.shock_mass_upper_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.shock_mass_upper_limit),
+    );
+    f(
+        "controls.ts_stop.time_delta_coeff",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.time_delta_coeff),
+    );
+    f(
+        "controls.ts_stop.timestep_dt_factor",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.timestep_dt_factor),
+    );
+    f(
+        "controls.ts_stop.timestep_factor_for_retries",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.timestep_factor_for_retries,
+        ),
+    );
+    f(
+        "controls.ts_stop.v_div_csound_max_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.v_div_csound_max_limit),
+    );
+    f(
+        "controls.ts_stop.v_div_csound_surf_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.v_div_csound_surf_limit),
+    );
+    f(
+        "controls.ts_stop.v_surf_div_v_kh_lower_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.v_surf_div_v_kh_lower_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.v_surf_kms_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.v_surf_kms_limit),
+    );
+    f(
+        "controls.ts_stop.varcontrol_dt_limit_ratio_hard_max",
+        std::slice::from_mut(
+            &mut frozen_cfg.ts_stop.varcontrol_dt_limit_ratio_hard_max,
+        ),
+    );
+    f(
+        "controls.ts_stop.when_to_stop_atol",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.when_to_stop_atol),
+    );
+    f(
+        "controls.ts_stop.when_to_stop_rtol",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.when_to_stop_rtol),
+    );
+    f(
+        "controls.ts_stop.xa_average_lower_limit",
+        &mut frozen_cfg.ts_stop.xa_average_lower_limit[..],
+    );
+    f(
+        "controls.ts_stop.xa_average_upper_limit",
+        &mut frozen_cfg.ts_stop.xa_average_upper_limit[..],
+    );
+    f(
+        "controls.ts_stop.xa_surface_lower_limit",
+        &mut frozen_cfg.ts_stop.xa_surface_lower_limit[..],
+    );
+    f(
+        "controls.ts_stop.xa_surface_upper_limit",
+        &mut frozen_cfg.ts_stop.xa_surface_upper_limit[..],
+    );
+    f(
+        "controls.ts_stop.xmstar_max_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.xmstar_max_limit),
+    );
+    f(
+        "controls.ts_stop.xmstar_min_limit",
+        std::slice::from_mut(&mut frozen_cfg.ts_stop.xmstar_min_limit),
+    );
+    f(
+        "controls.varcontrol_target",
+        std::slice::from_mut(&mut frozen_cfg.varcontrol_target),
+    );
+    f(
+        "controls.velocity_logt_lower_bound",
+        std::slice::from_mut(&mut frozen_cfg.velocity_logt_lower_bound),
+    );
+    f(
+        "controls.velocity_q_upper_bound",
+        std::slice::from_mut(&mut frozen_cfg.velocity_q_upper_bound),
+    );
+    f(
+        "controls.velocity_tau_lower_bound",
+        std::slice::from_mut(&mut frozen_cfg.velocity_tau_lower_bound),
+    );
+    f(
+        "controls.vink_scaling_factor",
+        std::slice::from_mut(&mut frozen_cfg.vink_scaling_factor),
+    );
+    f(
+        "controls.weak_rate_factor",
+        std::slice::from_mut(&mut frozen_cfg.weak_rate_factor),
+    );
+    f("controls.x_ctrl", &mut frozen_cfg.x_ctrl[..]);
+    f(
+        "controls.xa_central_lower_limit",
+        &mut frozen_cfg.xa_central_lower_limit[..],
+    );
+    f(
+        "controls.xa_central_upper_limit",
+        &mut frozen_cfg.xa_central_upper_limit[..],
+    );
+    f(
+        "controls.xa_clip_limit",
+        std::slice::from_mut(&mut frozen_cfg.xa_clip_limit),
+    );
+    f(
+        "controls.xa_scale",
+        std::slice::from_mut(&mut frozen_cfg.xa_scale),
+    );
+    f(
+        "controls.xspot",
+        std::slice::from_mut(&mut frozen_cfg.xspot),
+    );
+    f(
+        "controls.zbase",
+        std::slice::from_mut(&mut frozen_cfg.zbase),
+    );
+    f(
+        "controls.max_logt_for_include_p_and_l_in_velocity_time_centering",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .max_logt_for_include_p_and_l_in_velocity_time_centering,
+        ),
+    );
+    f(
+        "controls.mix_wind.inject_until_reach_model_with_total_energy",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .inject_until_reach_model_with_total_energy,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_d_omega_zero_in_convection_region",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .max_q_for_d_omega_zero_in_convection_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_nu_omega_zero_in_convection_region",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .max_q_for_nu_omega_zero_in_convection_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_rel_delta_ie_for_mesh_total_energy_balance",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .max_rel_delta_ie_for_mesh_total_energy_balance,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .min_logt_for_make_gradr_sticky_in_solver_iters,
+        ),
+    );
+    f(
+        "controls.mix_wind.threshold_for_smooth_gradl_composition_term",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .threshold_for_smooth_gradl_composition_term,
+        ),
+    );
+    f(
+        "controls.output.min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .output
+                .min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.output.min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .output
+                .min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.hard_limit_for_rel_error_in_energy_conservation",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .ts_stop
+                .hard_limit_for_rel_error_in_energy_conservation,
+        ),
+    );
+    f(
+        "controls.ts_stop.limit_for_rel_error_in_energy_conservation",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .ts_stop
+                .limit_for_rel_error_in_energy_conservation,
+        ),
+    );
+    f(
+        "controls.ts_stop.min_logt_for_max_timestep_factor_at_high_t",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .ts_stop
+                .min_logt_for_max_timestep_factor_at_high_t,
+        ),
+    );
+    f(
+        "controls.ts_stop.stop_when_reach_this_cumulative_extra_heating",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .ts_stop
+                .stop_when_reach_this_cumulative_extra_heating,
+        ),
+    );
+    m.replace_controls_pre_freeze(frozen_cfg);
+    let mut frozen_cfg = (*m.job).clone();
+    f(
+        "job.abs_e01_tolerance_for_create_initial_model",
+        std::slice::from_mut(
+            &mut frozen_cfg.abs_e01_tolerance_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.abs_e02_tolerance_for_create_initial_model",
+        std::slice::from_mut(
+            &mut frozen_cfg.abs_e02_tolerance_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.base_for_adjust_tau_factor_to_surf_density",
+        std::slice::from_mut(
+            &mut frozen_cfg.base_for_adjust_tau_factor_to_surf_density,
+        ),
+    );
+    f(
+        "job.center_log_p_1st_try_for_create_initial_model",
+        std::slice::from_mut(
+            &mut frozen_cfg.center_log_p_1st_try_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.change_mass_years_for_dt",
+        std::slice::from_mut(&mut frozen_cfg.change_mass_years_for_dt),
+    );
+    f(
+        "job.column_depth_for_irradiation",
+        std::slice::from_mut(&mut frozen_cfg.column_depth_for_irradiation),
+    );
+    f(
+        "job.core_avg_eps",
+        std::slice::from_mut(&mut frozen_cfg.core_avg_eps),
+    );
+    f(
+        "job.core_avg_rho",
+        std::slice::from_mut(&mut frozen_cfg.core_avg_rho),
+    );
+    f(
+        "job.dlg_core_mass_per_step",
+        std::slice::from_mut(&mut frozen_cfg.dlg_core_mass_per_step),
+    );
+    f(
+        "job.dlgm_per_step",
+        std::slice::from_mut(&mut frozen_cfg.dlgm_per_step),
+    );
+    f(
+        "job.dlogtau_factor",
+        std::slice::from_mut(&mut frozen_cfg.dlogtau_factor),
+    );
+    f(
+        "job.entropy_1st_try_for_create_initial_model",
+        std::slice::from_mut(
+            &mut frozen_cfg.entropy_1st_try_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.extra_mass_retained_by_remove_h_env",
+        std::slice::from_mut(
+            &mut frozen_cfg.extra_mass_retained_by_remove_h_env,
+        ),
+    );
+    f(
+        "job.initial_age",
+        std::slice::from_mut(&mut frozen_cfg.initial_age),
+    );
+    f(
+        "job.initial_h1",
+        std::slice::from_mut(&mut frozen_cfg.initial_h1),
+    );
+    f(
+        "job.initial_h2",
+        std::slice::from_mut(&mut frozen_cfg.initial_h2),
+    );
+    f(
+        "job.initial_he3",
+        std::slice::from_mut(&mut frozen_cfg.initial_he3),
+    );
+    f(
+        "job.initial_he4",
+        std::slice::from_mut(&mut frozen_cfg.initial_he4),
+    );
+    f(
+        "job.initial_model_eps",
+        std::slice::from_mut(&mut frozen_cfg.initial_model_eps),
+    );
+    f(
+        "job.lg_max_abs_mdot",
+        std::slice::from_mut(&mut frozen_cfg.lg_max_abs_mdot),
+    );
+    f(
+        "job.mass_in_gm_for_create_initial_model",
+        std::slice::from_mut(
+            &mut frozen_cfg.mass_in_gm_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.max_a_for_add",
+        std::slice::from_mut(&mut frozen_cfg.max_a_for_add),
+    );
+    f(
+        "job.max_dt_for_relax_angular_momentum",
+        std::slice::from_mut(&mut frozen_cfg.max_dt_for_relax_angular_momentum),
+    );
+    f(
+        "job.max_dt_for_relax_entropy",
+        std::slice::from_mut(&mut frozen_cfg.max_dt_for_relax_entropy),
+    );
+    f(
+        "job.max_n_for_add",
+        std::slice::from_mut(&mut frozen_cfg.max_n_for_add),
+    );
+    f(
+        "job.max_z_for_add",
+        std::slice::from_mut(&mut frozen_cfg.max_z_for_add),
+    );
+    f(
+        "job.min_x_for_add",
+        std::slice::from_mut(&mut frozen_cfg.min_x_for_add),
+    );
+    f(
+        "job.min_x_for_keep",
+        std::slice::from_mut(&mut frozen_cfg.min_x_for_keep),
+    );
+    f(
+        "job.min_x_for_n",
+        std::slice::from_mut(&mut frozen_cfg.min_x_for_n),
+    );
+    f(
+        "job.new_core_mass",
+        std::slice::from_mut(&mut frozen_cfg.new_core_mass),
+    );
+    f(
+        "job.new_cumulative_energy_error",
+        std::slice::from_mut(&mut frozen_cfg.new_cumulative_energy_error),
+    );
+    f(
+        "job.new_irradiation_flux",
+        std::slice::from_mut(&mut frozen_cfg.new_irradiation_flux),
+    );
+    f(
+        "job.new_l_center",
+        std::slice::from_mut(&mut frozen_cfg.new_l_center),
+    );
+    f(
+        "job.new_mass",
+        std::slice::from_mut(&mut frozen_cfg.new_mass),
+    );
+    f(
+        "job.new_omega",
+        std::slice::from_mut(&mut frozen_cfg.new_omega),
+    );
+    f(
+        "job.new_omega_div_omega_crit",
+        std::slice::from_mut(&mut frozen_cfg.new_omega_div_omega_crit),
+    );
+    f(
+        "job.new_r_center",
+        std::slice::from_mut(&mut frozen_cfg.new_r_center),
+    );
+    f(
+        "job.new_surface_rotation_v",
+        std::slice::from_mut(&mut frozen_cfg.new_surface_rotation_v),
+    );
+    f(
+        "job.new_v_center",
+        std::slice::from_mut(&mut frozen_cfg.new_v_center),
+    );
+    f("job.new_y", std::slice::from_mut(&mut frozen_cfg.new_y));
+    f("job.new_z", std::slice::from_mut(&mut frozen_cfg.new_z));
+    f(
+        "job.num_timescales_for_relax_angular_momentum",
+        std::slice::from_mut(
+            &mut frozen_cfg.num_timescales_for_relax_angular_momentum,
+        ),
+    );
+    f(
+        "job.num_timescales_for_relax_entropy",
+        std::slice::from_mut(&mut frozen_cfg.num_timescales_for_relax_entropy),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_lnuc_div_l_limit",
+        std::slice::from_mut(
+            &mut frozen_cfg.pre_ms_check_radiative_core_lnuc_div_l_limit,
+        ),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_min_mass",
+        std::slice::from_mut(
+            &mut frozen_cfg.pre_ms_check_radiative_core_min_mass,
+        ),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_start",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_check_radiative_core_start),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_stop",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_check_radiative_core_stop),
+    );
+    f(
+        "job.pre_ms_d_log10_p",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_d_log10_p),
+    );
+    f(
+        "job.pre_ms_guess_rho_c",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_guess_rho_c),
+    );
+    f(
+        "job.pre_ms_log_lum_factor",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_log_lum_factor),
+    );
+    f(
+        "job.pre_ms_log_p_surf_limit",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_log_p_surf_limit),
+    );
+    f(
+        "job.pre_ms_log_t_surf_limit",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_log_t_surf_limit),
+    );
+    f(
+        "job.pre_ms_t_c",
+        std::slice::from_mut(&mut frozen_cfg.pre_ms_t_c),
+    );
+    f(
+        "job.radius_in_cm_for_create_initial_model",
+        std::slice::from_mut(
+            &mut frozen_cfg.radius_in_cm_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.relax_core_years_for_dt",
+        std::slice::from_mut(&mut frozen_cfg.relax_core_years_for_dt),
+    );
+    f(
+        "job.relax_irradiation_max_yrs_dt",
+        std::slice::from_mut(&mut frozen_cfg.relax_irradiation_max_yrs_dt),
+    );
+    f(
+        "job.relax_m_center_dt",
+        std::slice::from_mut(&mut frozen_cfg.relax_m_center_dt),
+    );
+    f(
+        "job.relax_omega_max_yrs_dt",
+        std::slice::from_mut(&mut frozen_cfg.relax_omega_max_yrs_dt),
+    );
+    f(
+        "job.relax_tau_factor_after_core_c_burn",
+        std::slice::from_mut(
+            &mut frozen_cfg.relax_tau_factor_after_core_c_burn,
+        ),
+    );
+    f(
+        "job.relax_tau_factor_after_core_he_burn",
+        std::slice::from_mut(
+            &mut frozen_cfg.relax_tau_factor_after_core_he_burn,
+        ),
+    );
+    f(
+        "job.relax_to_this_tau_factor",
+        std::slice::from_mut(&mut frozen_cfg.relax_to_this_tau_factor),
+    );
+    f(
+        "job.relax_y_maxq",
+        std::slice::from_mut(&mut frozen_cfg.relax_y_maxq),
+    );
+    f(
+        "job.relax_y_minq",
+        std::slice::from_mut(&mut frozen_cfg.relax_y_minq),
+    );
+    f(
+        "job.relax_z_maxq",
+        std::slice::from_mut(&mut frozen_cfg.relax_z_maxq),
+    );
+    f(
+        "job.relax_z_minq",
+        std::slice::from_mut(&mut frozen_cfg.relax_z_minq),
+    );
+    f(
+        "job.remove_center_by_entropy",
+        std::slice::from_mut(&mut frozen_cfg.remove_center_by_entropy),
+    );
+    f(
+        "job.remove_fallback_speed_limit",
+        std::slice::from_mut(&mut frozen_cfg.remove_fallback_speed_limit),
+    );
+    f(
+        "job.remove_initial_center_by_entropy",
+        std::slice::from_mut(&mut frozen_cfg.remove_initial_center_by_entropy),
+    );
+    f(
+        "job.remove_initial_center_by_temperature",
+        std::slice::from_mut(
+            &mut frozen_cfg.remove_initial_center_by_temperature,
+        ),
+    );
+    f(
+        "job.seconds_for_initial_dt",
+        std::slice::from_mut(&mut frozen_cfg.seconds_for_initial_dt),
+    );
+    f(
+        "job.set_cumulative_energy_error_each_step_if_age_less_than",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .set_cumulative_energy_error_each_step_if_age_less_than,
+        ),
+    );
+    f(
+        "job.set_tau_factor_after_core_c_burn",
+        std::slice::from_mut(&mut frozen_cfg.set_tau_factor_after_core_c_burn),
+    );
+    f(
+        "job.set_tau_factor_after_core_he_burn",
+        std::slice::from_mut(&mut frozen_cfg.set_tau_factor_after_core_he_burn),
+    );
+    f(
+        "job.set_to_this_irrad_flux",
+        std::slice::from_mut(&mut frozen_cfg.set_to_this_irrad_flux),
+    );
+    f(
+        "job.set_to_this_tau_factor",
+        std::slice::from_mut(&mut frozen_cfg.set_to_this_tau_factor),
+    );
+    f(
+        "job.special_rate_factor",
+        &mut frozen_cfg.special_rate_factor[..],
+    );
+    f(
+        "job.timescale_for_relax_angular_momentum",
+        std::slice::from_mut(
+            &mut frozen_cfg.timescale_for_relax_angular_momentum,
+        ),
+    );
+    f(
+        "job.timescale_for_relax_composition",
+        std::slice::from_mut(&mut frozen_cfg.timescale_for_relax_composition),
+    );
+    f(
+        "job.timescale_for_relax_entropy",
+        std::slice::from_mut(&mut frozen_cfg.timescale_for_relax_entropy),
+    );
+    f(
+        "job.years_for_initial_dt",
+        std::slice::from_mut(&mut frozen_cfg.years_for_initial_dt),
+    );
+    m.replace_job_pre_freeze(frozen_cfg);
 }

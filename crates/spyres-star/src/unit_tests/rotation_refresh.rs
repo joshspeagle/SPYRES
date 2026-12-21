@@ -193,7 +193,9 @@ impl crate::state::aux_hooks::StarModelHook for HalfCgrav {
 #[test]
 fn test_do_step_part1_rotation_runs_other_cgrav_hook_before_rotation_info() {
     let mut m = rotating_model();
-    m.controls.use_other_cgrav = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_cgrav = true;
+    }).unwrap();
     m.aux.other_cgrav =
         Some(crate::state::aux_hooks::StarModelHookHandle::new(HalfCgrav));
     let mut want = m.clone();
@@ -315,7 +317,9 @@ fn test_solver_set_hydro_vars_refreshes_rotation_info_only_with_w_div_wc_flag()
     let (per_sri, _) = unit_counts(&base);
     for (w_div_wc_flag, want) in [(false, 0), (true, per_sri)] {
         let mut m = base.clone();
-        m.controls.w_div_wc_flag = w_div_wc_flag;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.w_div_wc_flag = w_div_wc_flag;
+        }).unwrap();
         let hook = attach(&mut m, 0.5);
         m.aux.doing_struct_burn_mix = true;
         crate::set_hydro_vars(&mut m, false, false).expect("solver set_vars");
@@ -328,7 +332,9 @@ fn test_solver_set_hydro_vars_refreshes_rotation_info_only_with_w_div_wc_flag()
     };
     let mut m = base.clone();
     assert!(!crate::hydro::vars::rotation_info_refreshed(&m, skips));
-    m.controls.w_div_wc_flag = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.w_div_wc_flag = true;
+    }).unwrap();
     assert!(crate::hydro::vars::rotation_info_refreshed(&m, skips));
 }
 
@@ -482,7 +488,9 @@ fn test_other_eval_i_rot_hook_and_missing_hook_error() {
         }
     }
     let mut m = rotating_model();
-    m.controls.use_other_eval_i_rot = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_eval_i_rot = true;
+    }).unwrap();
     assert!(crate::hydro::rotation::require_rotation_hooks(&m).is_err());
     m.aux.other_eval_i_rot =
         Some(crate::state::aux_hooks::OtherEvalIRotHandle::new(Fixed));
@@ -522,7 +530,9 @@ fn test_other_eval_fp_ft_hook_sets_factors_and_radii() {
         }
     }
     let mut m = rotating_model();
-    m.controls.use_other_eval_fp_ft = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_eval_fp_ft = true;
+    }).unwrap();
     assert!(crate::hydro::rotation::require_rotation_hooks(&m).is_err());
     m.aux.other_eval_fp_ft =
         Some(crate::state::aux_hooks::OtherEvalFpFtHandle::new(Half));
@@ -549,7 +559,9 @@ fn test_set_surf_avg_rotation_info_stores_and_zeroes() {
         m.aux.surf_avg_rot.v_div_v_crit.to_bits(),
         want.v_div_v_crit.to_bits()
     );
-    m.controls.rotation_flag = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
     crate::io::report::set_surf_avg_rotation_info(&mut m);
     assert_eq!(m.aux.surf_avg_rot.omega, 0.0);
     assert_eq!(m.aux.surf_avg_rot.lrad_div_ledd, 0.0);

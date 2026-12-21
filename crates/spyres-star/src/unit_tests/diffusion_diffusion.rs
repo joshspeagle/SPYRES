@@ -49,7 +49,9 @@ fn use_other_diffusion_flags_reproduce_upstream_defaults() {
     let mut m_null = base_model();
     let nz = m_null.nz;
     let sp = m_null.species;
-    m_null.controls.diffusion.use_other_diffusion = true;
+    m_null.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.diffusion.use_other_diffusion = true;
+    }).unwrap();
     m_null.aux.edv.resize(nz * sp, 42.0);
     do_element_diffusion_step(&mut m_null, 1.0e11)
         .expect("null_other_diffusion succeeds");
@@ -62,7 +64,9 @@ fn use_other_diffusion_flags_reproduce_upstream_defaults() {
     do_element_diffusion_step(&mut m_std, 1.0e11)
         .expect("baseline diffusion step");
     let mut m_fac = base_model();
-    m_fac.controls.diffusion.use_other_diffusion_factor = true;
+    m_fac.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.diffusion.use_other_diffusion_factor = true;
+    }).unwrap();
     do_element_diffusion_step(&mut m_fac, 1.0e11)
         .expect("default_other_diffusion_factor succeeds");
     assert_eq!(m_fac.aux.extra_diffusion_factor.len(), nz * sp);
@@ -86,15 +90,18 @@ fn use_other_diffusion_flags_reproduce_upstream_defaults() {
     // coefficients (`diffusion_support.f90:404-432`) and calls the empty no-op
     // `null_other_diffusion_coefficients`, matching `diffusion_use_paquette`.
     let mut m_paq = base_model();
-    m_paq.controls.diffusion.diffusion_use_paquette = true;
+    m_paq.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.diffusion.diffusion_use_paquette = true;
+    }).unwrap();
     do_element_diffusion_step(&mut m_paq, 1.0e11)
         .expect("paquette diffusion step");
     let mut m_other_coef = base_model();
-    m_other_coef.controls.diffusion.diffusion_use_paquette = false;
     m_other_coef
-        .controls
-        .diffusion
-        .use_other_diffusion_coefficients = true;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.diffusion.diffusion_use_paquette = false;
+            ctl_mut.diffusion.use_other_diffusion_coefficients = true;
+        })
+        .unwrap();
     do_element_diffusion_step(&mut m_other_coef, 1.0e11)
         .expect("null_other_diffusion_coefficients matches Paquette");
     assert_ne!(

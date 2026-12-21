@@ -5,6 +5,8 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use spyres_star::controls::star_job::StarJobControls;
+use spyres_star::controls::StarControls;
 use spyres_star::StarModel;
 
 use super::extras_snapshot_scalars_py::{
@@ -19,25 +21,31 @@ fn copy_prefix_slice<T: Clone>(dst: &mut [T], src: &[T]) {
 
 fn apply_user_ctrl_update(
     model: &mut StarModel,
+    controls: &mut StarControls,
+    controls_dirty: &mut bool,
     key: &str,
     val: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
     match key {
         "x_ctrl" => {
             let xs: Vec<f64> = val.extract()?;
-            copy_prefix_slice(&mut model.controls.x_ctrl, &xs);
+            copy_prefix_slice(&mut controls.x_ctrl, &xs);
+            *controls_dirty = true;
         }
         "x_integer_ctrl" => {
             let xs: Vec<i64> = val.extract()?;
-            copy_prefix_slice(&mut model.controls.x_integer_ctrl, &xs);
+            copy_prefix_slice(&mut controls.x_integer_ctrl, &xs);
+            *controls_dirty = true;
         }
         "x_logical_ctrl" => {
             let xs: Vec<bool> = val.extract()?;
-            copy_prefix_slice(&mut model.controls.x_logical_ctrl, &xs);
+            copy_prefix_slice(&mut controls.x_logical_ctrl, &xs);
+            *controls_dirty = true;
         }
         "x_character_ctrl" => {
             let xs: Vec<String> = val.extract()?;
-            copy_prefix_slice(&mut model.controls.x_character_ctrl, &xs);
+            copy_prefix_slice(&mut controls.x_character_ctrl, &xs);
+            *controls_dirty = true;
         }
         "ixtra" => {
             let xs: Vec<i32> = val.extract()?;
@@ -57,13 +65,13 @@ fn apply_user_ctrl_update(
 }
 
 fn apply_overshoot_slot_0_update(
-    model: &mut StarModel,
+    controls: &mut StarControls,
     val: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
     let sub = val.cast::<PyDict>().map_err(|_| {
         PyValueError::new_err("overshoot_slot_0 update must be a dict")
     })?;
-    let slot = &mut model.controls.mix_wind.overshoot_sets[0];
+    let slot = &mut controls.mix_wind.overshoot_sets[0];
     for (sub_k, sub_v) in sub.iter() {
         let field_name: String = sub_k.extract()?;
         match field_name.as_str() {
@@ -87,6 +95,10 @@ fn apply_overshoot_slot_0_update(
 
 fn apply_star_job_or_overshoot_update(
     model: &mut StarModel,
+    controls: &mut StarControls,
+    controls_dirty: &mut bool,
+    job: &mut StarJobControls,
+    job_dirty: &mut bool,
     key: &str,
     val: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
@@ -96,21 +108,41 @@ fn apply_star_job_or_overshoot_update(
             model.aux.step_hist.timestep_hold = val.extract::<i64>()?;
         }
         "max_years_for_timestep" => {
-            model.controls.max_years_for_timestep = val.extract::<f64>()?;
+            controls.max_years_for_timestep = val.extract::<f64>()?;
+            *controls_dirty = true;
         }
-        "job_new_mass" => model.job.new_mass = val.extract::<f64>()?,
+        "job_new_mass" => {
+            job.new_mass = val.extract::<f64>()?;
+            *job_dirty = true;
+        }
         "job_relax_initial_mass" => {
-            model.job.relax_initial_mass = val.extract::<bool>()?;
+            job.relax_initial_mass = val.extract::<bool>()?;
+            *job_dirty = true;
         }
         "job_set_uniform_initial_composition" => {
-            model.job.set_uniform_initial_composition =
-                val.extract::<bool>()?;
+            job.set_uniform_initial_composition = val.extract::<bool>()?;
+            *job_dirty = true;
         }
-        "job_initial_h1" => model.job.initial_h1 = val.extract::<f64>()?,
-        "job_initial_h2" => model.job.initial_h2 = val.extract::<f64>()?,
-        "job_initial_he3" => model.job.initial_he3 = val.extract::<f64>()?,
-        "job_initial_he4" => model.job.initial_he4 = val.extract::<f64>()?,
-        "overshoot_slot_0" => apply_overshoot_slot_0_update(model, val)?,
+        "job_initial_h1" => {
+            job.initial_h1 = val.extract::<f64>()?;
+            *job_dirty = true;
+        }
+        "job_initial_h2" => {
+            job.initial_h2 = val.extract::<f64>()?;
+            *job_dirty = true;
+        }
+        "job_initial_he3" => {
+            job.initial_he3 = val.extract::<f64>()?;
+            *job_dirty = true;
+        }
+        "job_initial_he4" => {
+            job.initial_he4 = val.extract::<f64>()?;
+            *job_dirty = true;
+        }
+        "overshoot_slot_0" => {
+            apply_overshoot_slot_0_update(controls, val)?;
+            *controls_dirty = true;
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -134,109 +166,151 @@ pub(crate) fn apply_star_updates(
             v_flag_changed = true;
         }
     }
+    let mut controls_next = (*model.controls).clone();
+    let mut job_next = (*model.job).clone();
+    let mut controls_dirty = false;
+    let mut job_dirty = false;
     for (key_obj, val) in updates.iter() {
         let key: String = key_obj.extract()?;
-        if apply_user_ctrl_update(model, &key, &val)?
-            || apply_star_job_or_overshoot_update(model, &key, &val)?
-        {
+        if apply_user_ctrl_update(
+            model,
+            &mut controls_next,
+            &mut controls_dirty,
+            &key,
+            &val,
+        )? || apply_star_job_or_overshoot_update(
+            model,
+            &mut controls_next,
+            &mut controls_dirty,
+            &mut job_next,
+            &mut job_dirty,
+            &key,
+            &val,
+        )? {
             continue;
         }
         match key.as_str() {
             "dt_next" => model.dt_next = val.extract::<f64>()?,
             "atm_t_tau_relation" => {
                 let raw: String = val.extract()?;
-                model.controls.atm_t_tau_relation =
+                controls_next.atm_t_tau_relation =
                     parse_atm_t_tau_relation(&raw)?;
+                controls_dirty = true;
             }
             "atm_t_tau_opacity" => {
                 let raw: String = val.extract()?;
-                model.controls.atm_t_tau_opacity =
+                controls_next.atm_t_tau_opacity =
                     parse_atm_t_tau_opacity(&raw)?;
+                controls_dirty = true;
             }
             "use_other_timestep_limit" => {
-                model.controls.ts_stop.use_other_timestep_limit =
+                controls_next.ts_stop.use_other_timestep_limit =
                     val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_mesh_delta_coeff_factor" => {
-                model.controls.mix_wind.use_other_mesh_delta_coeff_factor =
+                controls_next.mix_wind.use_other_mesh_delta_coeff_factor =
                     val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_mesh_functions" => {
-                model.controls.mix_wind.use_other_mesh_functions =
+                controls_next.mix_wind.use_other_mesh_functions =
                     val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_overshooting_scheme" => {
-                model.controls.use_other_overshooting_scheme =
+                controls_next.use_other_overshooting_scheme =
                     val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_kap" => {
-                model.controls.use_other_kap = val.extract::<bool>()?;
+                controls_next.use_other_kap = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_screening" => {
-                model.controls.use_other_screening = val.extract::<bool>()?;
+                controls_next.use_other_screening = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_rate_get" => {
-                model.controls.use_other_rate_get = val.extract::<bool>()?;
+                controls_next.use_other_rate_get = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_pressure" => {
-                model.controls.use_other_pressure = val.extract::<bool>()?;
+                controls_next.use_other_pressure = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_surface_pt" => {
-                model.controls.use_other_surface_pt = val.extract::<bool>()?;
+                controls_next.use_other_surface_pt = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_alpha_mlt" => {
-                model.controls.use_other_alpha_mlt = val.extract::<bool>()?;
+                controls_next.use_other_alpha_mlt = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_opacity_factor" => {
-                model.controls.use_other_opacity_factor =
+                controls_next.use_other_opacity_factor =
                     val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_before_struct_burn_mix" => {
-                model.controls.use_other_before_struct_burn_mix =
+                controls_next.use_other_before_struct_burn_mix =
                     val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_other_wind" => {
-                model.controls.use_other_wind = val.extract::<bool>()?;
+                controls_next.use_other_wind = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_fixed_vsurf_outer_bc" => {
-                model.controls.use_fixed_vsurf_outer_bc =
+                controls_next.use_fixed_vsurf_outer_bc =
                     val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "use_momentum_outer_bc" => {
-                model.controls.use_momentum_outer_bc = val.extract::<bool>()?;
+                controls_next.use_momentum_outer_bc = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "fixed_vsurf" => {
-                model.controls.fixed_vsurf = val.extract::<f64>()?;
+                controls_next.fixed_vsurf = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "profile_interval" => {
-                model.controls.output.profile_interval = val.extract()?;
+                controls_next.output.profile_interval = val.extract()?;
+                controls_dirty = true;
             }
             "photo_interval" => {
-                model.controls.output.photo_interval = val.extract()?;
+                controls_next.output.photo_interval = val.extract()?;
+                controls_dirty = true;
             }
             "max_center_cell_dq" => {
-                model.controls.mix_wind.max_center_cell_dq =
+                controls_next.mix_wind.max_center_cell_dq =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "delta_lgl_nuc_limit" => {
-                model.controls.ts_stop.delta_lgl_nuc_limit =
+                controls_next.ts_stop.delta_lgl_nuc_limit =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "delta_lgl_nuc_hard_limit" => {
-                model.controls.ts_stop.delta_lgl_nuc_hard_limit =
+                controls_next.ts_stop.delta_lgl_nuc_hard_limit =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "delta_lgl_power_photo_limit" => {
-                model.controls.ts_stop.delta_lgl_power_photo_limit =
+                controls_next.ts_stop.delta_lgl_power_photo_limit =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "delta_lgl_power_photo_hard_limit" => {
-                model.controls.ts_stop.delta_lgl_power_photo_hard_limit =
+                controls_next.ts_stop.delta_lgl_power_photo_hard_limit =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "delta_lgrho_cntr_hard_limit" => {
-                model.controls.ts_stop.delta_lgrho_cntr_hard_limit =
+                controls_next.ts_stop.delta_lgrho_cntr_hard_limit =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "cumulative_energy_error" => {
                 model.aux.cumulative_energy_error = val.extract::<f64>()?;
@@ -252,36 +326,44 @@ pub(crate) fn apply_star_updates(
             "generations" => model.generations = val.extract()?,
             "xh_u" => apply_xh_u_update(model, &val)?,
             "reimers_scaling_factor" => {
-                model.controls.reimers_scaling_factor = val.extract::<f64>()?;
+                controls_next.reimers_scaling_factor = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "blocker_scaling_factor" => {
-                model.controls.blocker_scaling_factor = val.extract::<f64>()?;
+                controls_next.blocker_scaling_factor = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "do_element_diffusion" => {
-                model.controls.do_element_diffusion = val.extract::<bool>()?;
+                controls_next.do_element_diffusion = val.extract::<bool>()?;
+                controls_dirty = true;
             }
             "mass_change" => {
-                model.controls.mass_change = val.extract::<f64>()?;
+                controls_next.mass_change = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "mixing_length_alpha" => {
-                model.controls.mixing_length_alpha = val.extract::<f64>()?;
+                controls_next.mixing_length_alpha = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "alpha_mlt" => {
                 apply_alpha_mlt_py_value(model, &val, "alpha_mlt", false)?;
             }
             "tau_factor" => {
-                model.controls.tau_factor = val.extract::<f64>()?;
+                controls_next.tau_factor = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "max_timestep" => {
-                model.controls.ts_stop.max_timestep = val.extract::<f64>()?;
+                controls_next.ts_stop.max_timestep = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "delta_lgl_limit" => {
-                model.controls.ts_stop.delta_lgl_limit =
-                    val.extract::<f64>()?;
+                controls_next.ts_stop.delta_lgl_limit = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "delta_lgl_hard_limit" => {
-                model.controls.ts_stop.delta_lgl_hard_limit =
+                controls_next.ts_stop.delta_lgl_hard_limit =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "v_center" => model.v_center = val.extract::<f64>()?,
             // `s% xa(1:species,1:nz)` rewritten by a `run_star_extras`
@@ -304,38 +386,50 @@ pub(crate) fn apply_star_updates(
                 }
                 model.aux.need_to_setvars = true;
             }
-            "rti_c" => model.controls.rti_c = val.extract::<f64>()?,
+            "rti_c" => {
+                controls_next.rti_c = val.extract::<f64>()?;
+                controls_dirty = true;
+            }
             "rti_log_max_boost" => {
-                model.controls.rti_log_max_boost = val.extract::<f64>()?;
+                controls_next.rti_log_max_boost = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "rti_m_full_boost" => {
-                model.controls.rti_m_full_boost = val.extract::<f64>()?;
+                controls_next.rti_m_full_boost = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "rti_m_no_boost" => {
-                model.controls.rti_m_no_boost = val.extract::<f64>()?;
+                controls_next.rti_m_no_boost = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "dedt_rti_diffusion_factor" => {
-                model.controls.dedt_rti_diffusion_factor =
+                controls_next.dedt_rti_diffusion_factor =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "composition_rti_diffusion_factor" => {
-                model.controls.composition_rti_diffusion_factor =
+                controls_next.composition_rti_diffusion_factor =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "initial_mass" => {
-                model.controls.initial_mass = val.extract::<f64>()?;
+                controls_next.initial_mass = val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "log_l_upper_limit" => {
-                model.controls.log_l_upper_limit =
+                controls_next.log_l_upper_limit =
                     val.extract::<Option<f64>>()?;
+                controls_dirty = true;
             }
             "teff_lower_limit" => {
-                model.controls.teff_lower_limit =
+                controls_next.teff_lower_limit =
                     val.extract::<Option<f64>>()?;
+                controls_dirty = true;
             }
             "accreted_material_j" => {
-                model.controls.mix_wind.accreted_material_j =
+                controls_next.mix_wind.accreted_material_j =
                     val.extract::<f64>()?;
+                controls_dirty = true;
             }
             "mstar_dot" => model.mstar_dot = val.extract::<f64>()?,
             "v_flag" => {}
@@ -357,6 +451,16 @@ pub(crate) fn apply_star_updates(
                 )));
             }
         }
+    }
+    if controls_dirty {
+        model.apply_extras_controls_diff("extras:star_extras", |c| {
+            *c = controls_next;
+        });
+    }
+    if job_dirty {
+        model.apply_extras_job_diff("extras:star_extras", |j| {
+            *j = job_next;
+        });
     }
     if center_changed || v_flag_changed {
         model.aux.need_to_setvars = true;
@@ -409,7 +513,9 @@ pub(super) fn apply_alpha_mlt_py_value(
             )));
         }
         if update_scalar_control {
-            model.controls.mixing_length_alpha = alpha;
+            model.apply_extras_controls_diff("extras:other_alpha_mlt", |c| {
+                c.mixing_length_alpha = alpha;
+            });
         }
         model.aux.mixing.alpha_mlt.resize(model.nz, alpha);
         model.aux.mixing.alpha_mlt.fill(alpha);

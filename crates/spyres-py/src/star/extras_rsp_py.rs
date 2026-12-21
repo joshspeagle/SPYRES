@@ -204,9 +204,11 @@ impl PyRspBuildContext {
                  other_rsp_build_model; there is none here",
             )
         })?;
-        star.controls.rsp_teff = teff_k;
-        star.controls.rsp_l = l_lsun;
-        star.controls.rsp.nmodes = n_modes;
+        star.apply_extras_controls_diff("extras:other_rsp_build_model", |c| {
+            c.rsp_teff = teff_k;
+            c.rsp_l = l_lsun;
+            c.rsp.nmodes = n_modes;
+        });
         py.detach(|| do1_rsp_build(star, Some(&log_dir)))
             .map_err(to_py_err)?;
         let lina = star
@@ -364,8 +366,8 @@ impl PyRspBuildContext {
         job.net_name.clone_from(&net.net_filename);
 
         let mut model = StarModel::new(nz, net.chem_id.clone(), job, controls);
-        model.eos_config = self.bundle.eos_config;
-        model.kap_config = self.bundle.kap_config.clone();
+        model.replace_eos_config_pre_freeze(self.bundle.eos_config);
+        model.replace_kap_config_pre_freeze(self.bundle.kap_config.clone());
         model.m_center = m_center;
         model.r_center = r_center;
         model.l_center = l_center;

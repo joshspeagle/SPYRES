@@ -53,7 +53,9 @@ acoustic_r_div_R_phot
         crate::StarJobControls::default(),
         crate::StarControls::default(),
     );
-    model.controls.calculate_brunt_n2 = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = true;
+    }).unwrap();
     model.mstar = M_SUN;
     model.dt = 1.0e5;
     model.m = vec![M_SUN, 0.5 * M_SUN];
@@ -202,7 +204,9 @@ acoustic_r_div_R_phot
     assert!(rendered.contains("ergs_eps_grav_plus_eps_mdot"));
 
     // Gated on calculate_Brunt_N2 = false.
-    model.controls.calculate_brunt_n2 = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = false;
+    }).unwrap();
     for col in [
         "brunt_A",
         "brunt_N2_dimensionless",
@@ -322,7 +326,9 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     model.aux.mixing.dominant_iso_for_thermohaline = vec![c12; 3];
 
     // `#690`: `log_j_rot` uses signed `if_rot(j_rot, k)` rather than `j_rot.abs()`.
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     model.j_rot = vec![1.0e15, -1.0e15, 0.0];
     let rot_specs =
         parse_star_profile_columns("zone\nlog_j_rot\nlogT_bb\n", None)
@@ -345,7 +351,9 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
         floor_log10.to_bits()
     );
 
-    model.controls.rotation_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = false;
+    }).unwrap();
     assert_eq!(
         eval_float("log_j_rot", &model, &ctx, &pfx, 0).to_bits(),
         floor_log10.to_bits()
@@ -402,7 +410,9 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
 
     // Negative `N^2`, zero `N^2` with negative zero, and direct division fields
     // preserve exact `maxsd` / IEEE semantics without synthetic `1e-99` masking.
-    model.controls.calculate_brunt_n2 = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.calculate_brunt_n2 = true;
+    }).unwrap();
     model.brunt_n2[0] = -1.0e-6;
     assert_eq!(
         eval_float("brunt_N", &model, &ctx, &pfx, 0).to_bits(),
@@ -479,7 +489,9 @@ fn test_flux_limit_profile_columns_read_stored_aux_values() {
         1.0_f64.to_bits()
     );
 
-    model.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_dprad_dm_form_of_t_gradient_eqn = true;
+    }).unwrap();
     assert_eq!(
         eval_float("flux_limit_R", &model, &ctx, &pfx, 0).to_bits(),
         0.0_f64.to_bits()
@@ -633,7 +645,9 @@ fn test_extra_diffusion_factor_returns_zero_when_isotope_absent() {
     let catalog = spyres_chem::NuclideCatalog::builtin_ref();
     let he4 = catalog.get_nuclide_index("he4").expect("he4");
     let mut model = s3_profile_eval_test_model();
-    model.controls.do_element_diffusion = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_element_diffusion = true;
+    }).unwrap();
     assert_eq!(
         eval_nuclide_prop(
             &model,
@@ -655,7 +669,9 @@ fn test_extra_diffusion_factor_returns_stored_aux_value_when_diffusion_enabled()
     let catalog = spyres_chem::NuclideCatalog::builtin_ref();
     let he4 = catalog.get_nuclide_index("he4").expect("he4");
     let mut model = s3_profile_eval_test_model();
-    model.controls.do_element_diffusion = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_element_diffusion = true;
+    }).unwrap();
     model.aux.extra_diffusion_factor = vec![1.25, 2.5, 3.75, 4.5];
     assert_eq!(
         eval_nuclide_prop(
@@ -679,7 +695,9 @@ fn test_extra_diffusion_factor_errors_when_aux_array_unset() {
     let catalog = spyres_chem::NuclideCatalog::builtin_ref();
     let h1 = catalog.get_nuclide_index("h1").expect("h1");
     let mut model = s3_profile_eval_test_model();
-    model.controls.do_element_diffusion = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_element_diffusion = true;
+    }).unwrap();
     model.aux.extra_diffusion_factor.clear();
     assert!(eval_nuclide_prop(
         &model,

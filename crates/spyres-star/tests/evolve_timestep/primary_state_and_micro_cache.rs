@@ -247,6 +247,7 @@ fn test_primary_state_buffer_preserves_omega_when_solver_iter_nonzero() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_evolve_step_rolls_back_remesh_on_terminate_and_attempt0_exhaustion() {
     // 1. Remesh + `TimestepAction::Terminate` must restore original pre-remesh mesh.
     let mut term_model = load_zams_model(
@@ -261,7 +262,9 @@ fn test_evolve_step_rolls_back_remesh_on_terminate_and_attempt0_exhaustion() {
     )
     .expect("1 Msun ZAMS");
     term_model.doing_first_model_of_run = false;
-    term_model.controls.ts_stop.min_allowed_varcontrol_target = 1.0;
+    term_model.override_controls_with("test:primary_state_and_micro_cache", "test setup", |__cfg| {
+        __cfg.ts_stop.min_allowed_varcontrol_target = 1.0;
+    }).unwrap();
     let term_nz = term_model.nz;
     let term_dq: Vec<u64> = term_model.dq.iter().map(|v| v.to_bits()).collect();
     let dt0 = term_model.dt;
@@ -295,8 +298,11 @@ fn test_evolve_step_rolls_back_remesh_on_terminate_and_attempt0_exhaustion() {
     .expect("1 Msun ZAMS");
     min_dt_model.doing_first_model_of_run = false;
     // The first try takes `dt = dt_next` (`star/private/evolve.f90:1915`).
-    min_dt_model.controls.min_timestep_limit = 0.6 * min_dt_model.dt_next;
-    min_dt_model.controls.ts_stop.timestep_factor_for_retries = 0.5;
+    let min_dt = 0.6 * min_dt_model.dt_next;
+    min_dt_model.override_controls_with("test:primary_state_and_micro_cache", "test setup", |__cfg| {
+        __cfg.min_timestep_limit = min_dt;
+        __cfg.ts_stop.timestep_factor_for_retries = 0.5;
+    }).unwrap();
     let min_dt_nz = min_dt_model.nz;
     let min_dt_dq: Vec<u64> =
         min_dt_model.dq.iter().map(|v| v.to_bits()).collect();
@@ -331,8 +337,10 @@ fn test_evolve_step_rolls_back_remesh_on_terminate_and_attempt0_exhaustion() {
     )
     .expect("1 Msun ZAMS");
     exh_model.doing_first_model_of_run = false;
-    exh_model.controls.ts_stop.retry_limit = 1;
-    exh_model.controls.ts_stop.timestep_factor_for_retries = 0.5;
+    exh_model.override_controls_with("test:primary_state_and_micro_cache", "test setup", |__cfg| {
+        __cfg.ts_stop.retry_limit = 1;
+        __cfg.ts_stop.timestep_factor_for_retries = 0.5;
+    }).unwrap();
     let exh_nz = exh_model.nz;
     let exh_dq: Vec<u64> = exh_model.dq.iter().map(|v| v.to_bits()).collect();
 
@@ -505,7 +513,9 @@ fn test_microphysics_cache_invalidates_on_fe56ec_fake_factor_change() {
     );
 
     // Mutating fe56ec_fake_factor must miss cache and update nuclear rates.
-    model.controls.fe56ec_fake_factor = 1.0e-2;
+    model.override_controls_with("test:primary_state_and_micro_cache", "test setup", |__cfg| {
+        __cfg.fe56ec_fake_factor = 1.0e-2;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false)
         .expect("fe56ec_fake_factor changed");
     assert_eq!(model.micro_cache_misses, 2);
@@ -517,7 +527,9 @@ fn test_microphysics_cache_invalidates_on_fe56ec_fake_factor_change() {
     );
 
     // Mutating min_t_for_fe56ec_fake_factor above 4e9 K must also miss cache.
-    model.controls.min_t_for_fe56ec_fake_factor = 5.0e9;
+    model.override_controls_with("test:primary_state_and_micro_cache", "test setup", |__cfg| {
+        __cfg.min_t_for_fe56ec_fake_factor = 5.0e9;
+    }).unwrap();
     set_hydro_vars(&mut model, false, false)
         .expect("min_t_for_fe56ec_fake_factor changed");
     assert_eq!(model.micro_cache_misses, 3);

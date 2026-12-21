@@ -237,7 +237,9 @@ fn test_profile_rotation_gating_fp_ft_and_r_e_div_r_p_match_profile_getval() {
     let k = nz / 2;
 
     // Non-rotating with zeroed fp_rot/ft_rot (`relax.rs`): emits 1, 1, 0.
-    model.controls.rotation_flag = false;
+    model.override_controls_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+    }).unwrap();
     model.aux.fp_rot.fill(0.0);
     model.aux.ft_rot.fill(0.0);
 
@@ -257,7 +259,9 @@ fn test_profile_rotation_gating_fp_ft_and_r_e_div_r_p_match_profile_getval() {
     );
 
     // Enable rotation with subcritical omega across all zones.
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
     // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
     for k in 0..model.nz {
@@ -374,7 +378,9 @@ fn test_history_rotation_solver_steps_and_photosphere_roundtrip() {
 #[test]
 fn test_report_utils_surf_avg_tau_reads_canonical_output_controls() {
     let mut model = load_zams_hydro(1.0);
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
     // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
     for k in 0..model.nz {
@@ -384,10 +390,12 @@ fn test_report_utils_surf_avg_tau_reads_canonical_output_controls() {
         )
         .3;
     }
-    model.controls.output.surf_avg_tau_min = 0.0;
-    model.controls.output.surf_avg_tau = 500.0;
-    model.controls.mix_wind.surf_avg_tau_min = 0.0;
-    model.controls.mix_wind.surf_avg_tau = 500.0;
+    model.override_controls_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.output.surf_avg_tau_min = 0.0;
+        __cfg.output.surf_avg_tau = 500.0;
+        __cfg.mix_wind.surf_avg_tau_min = 0.0;
+        __cfg.mix_wind.surf_avg_tau = 500.0;
+    }).unwrap();
 
     let nz = model.nz;
     assert!(model.tau[0] < 5.0);
@@ -413,7 +421,9 @@ fn test_report_utils_surf_avg_tau_reads_canonical_output_controls() {
 
     // Changing only duplicate `controls.mix_wind.surf_avg_tau` leaves
     // `report_utils` unchanged.
-    model.controls.mix_wind.surf_avg_tau = 5.0;
+    model.override_controls_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.mix_wind.surf_avg_tau = 5.0;
+    }).unwrap();
     assert_eq!(eval_ledd_erg_s(&model).to_bits(), ledd_wide.to_bits());
     assert_eq!(
         eval_surf_avg_rotation_info(&model).v_div_v_crit.to_bits(),
@@ -421,7 +431,9 @@ fn test_report_utils_surf_avg_tau_reads_canonical_output_controls() {
     );
 
     // Changing canonical `controls.output.surf_avg_tau` shifts both averages.
-    model.controls.output.surf_avg_tau = 5.0;
+    model.override_controls_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.output.surf_avg_tau = 5.0;
+    }).unwrap();
     let ledd_thin = eval_ledd_erg_s(&model);
     let rot_thin = eval_surf_avg_rotation_info(&model);
     assert!(ledd_thin > ledd_wide);
@@ -433,7 +445,9 @@ fn test_profile_ledd_frad_j_inside_and_am_nu_columns_follow_profile_getval() {
     let mut model = load_zams_hydro(1.0);
     let nz = model.nz;
     let k = nz / 2;
-    model.controls.rotation_flag = false;
+    model.override_controls_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+    }).unwrap();
     let specs = parse_star_profile_columns(
         "zone\nlog_Ledd\nFrad_div_cUrad\nlog_J_inside\nlog_am_nu\n",
         None,
@@ -563,8 +577,9 @@ fn columns_list_includes_resolve_against_the_run_directory() {
 
     // A level-1 file that does not exist reads the MESA default list.
     let mut model = load_zams_hydro(1.0);
-    model.job.profile_columns_file =
-        String::from("missing_profile_columns.list");
+    model.override_job_with("test:hist_prof_152", "test setup", |__cfg| {
+        __cfg.profile_columns_file = String::from("missing_profile_columns.list");
+    }).unwrap();
     let specs = spyres_star::resolve_star_profile_columns(&model, Some(&run))
         .expect("defaults");
     assert_eq!(specs, spyres_star::default_star_profile_specs());

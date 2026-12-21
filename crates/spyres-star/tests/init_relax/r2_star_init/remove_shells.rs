@@ -52,7 +52,9 @@ fn load_zams_1msun_with_vars() -> StarModel {
         StarJobControls::default(),
     )
     .expect("load 1 Msun ZAMS");
-    model.controls.okay_to_remesh = false;
+    model.override_controls_with("test:remove_shells", "test setup", |__cfg| {
+        __cfg.okay_to_remesh = false;
+    }).unwrap();
     model.dt = 1.0e7;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     model
@@ -181,8 +183,10 @@ fn remove_center_cases_0ulp() {
         "RC_ZEROV v(nz)"
     );
 
-    m2.job.fallback_check_total_energy = false;
-    m2.job.remove_fallback_speed_limit = 0.5;
+    m2.override_job_with("test:remove_shells", "test setup", |__cfg| {
+        __cfg.fallback_check_total_energy = false;
+        __cfg.remove_fallback_speed_limit = 0.5;
+    }).unwrap();
     let nz2b = m2.nz;
     for k in (nz2b - 3)..nz2b {
         m2.v[k] = -2.0 * m2.csound[k];
@@ -190,7 +194,9 @@ fn remove_center_cases_0ulp() {
     do_remove_fallback(&mut m2, &mut extras).expect("RC_FB_SPD");
     check_rc_nz_m("RC_FB_SPD", &m2);
 
-    m2.job.fallback_check_total_energy = true;
+    m2.override_job_with("test:remove_shells", "test setup", |__cfg| {
+        __cfg.fallback_check_total_energy = true;
+    }).unwrap();
     let nz2c = m2.nz;
     for k in (nz2c - 2)..nz2c {
         m2.energy[k] = 1.0e10;
@@ -345,7 +351,9 @@ fn remove_surface_cases_0ulp() {
     let rs_ve = rows_with_prefix("RS_VESC");
     assert_eq!(m.nz, rs_ve[0][2].parse::<usize>().unwrap(), "RS_VESC nz");
 
-    m.job.num_steps_to_relax_composition = 2;
+    m.override_job_with("test:remove_shells", "test setup", |__cfg| {
+        __cfg.num_steps_to_relax_composition = 2;
+    }).unwrap();
     do_relax_to_star_cut(&mut m, 10, false, false, true, None, &mut extras)
         .expect("RS_CUT");
     check_rs_nz_mstar("RS_CUT", &m);

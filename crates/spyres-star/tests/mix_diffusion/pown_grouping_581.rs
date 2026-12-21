@@ -51,7 +51,9 @@ fn test_calc_ptot_and_simple_pdv_mlt_pturb_grouping_regression_snapshot() {
     let k = 1;
     let vc_old_neg = -1.27e5_f64;
     let factor = 0.7_f64;
-    model.controls.mlt_pturb_factor = factor;
+    model.override_controls_with("test:pown_grouping_581", "test setup", |__cfg| {
+        __cfg.mlt_pturb_factor = factor;
+    }).unwrap();
     model.aux.mlt_vc_old = vec![vc_old_neg; model.nz];
     model.rho = vec![0.0; model.nz];
     // `get_rho_face` reads `rho` through `wrap_d_00`/`wrap_d_m1`
@@ -215,7 +217,9 @@ fn test_riemann_u_flag_center_work_uses_pow2_rcenter_grouping() {
     let p_in = 1.2e15_f64;
     let v_w = 1.3e5_f64;
 
-    model.controls.u_flag = true;
+    model.override_controls_with("test:pown_grouping_581", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     model.u.fill(0.0);
     model.u_start.fill(0.0);
     model.cgrav.fill(0.0);

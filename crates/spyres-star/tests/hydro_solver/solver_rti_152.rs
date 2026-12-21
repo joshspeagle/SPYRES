@@ -67,15 +67,19 @@ fn setup_zams_for_timestep_test() -> StarModel {
     model.aux.step_hist.total_energy_end = -1.0e48;
 
     // Disable unrelated defaults so each test isolates one MESA limiter path.
-    let ts = &mut model.controls.ts_stop;
-    ts.never_skip_hard_limits = true;
-    ts.dx_nuc_drop_limit = -1.0;
-    ts.dx_nuc_drop_hard_limit = -1.0;
-    ts.delta_lgl_he_limit = -1.0;
-    ts.delta_lgteff_limit = -1.0;
-    ts.delta_lgl_limit = -1.0;
-    ts.delta_lgt_cntr_limit = -1.0;
-    model.controls.varcontrol_target = 1.0;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        let ts = &mut __cfg.ts_stop;
+        ts.never_skip_hard_limits = true;
+        ts.dx_nuc_drop_limit = -1.0;
+        ts.dx_nuc_drop_hard_limit = -1.0;
+        ts.delta_lgl_he_limit = -1.0;
+        ts.delta_lgteff_limit = -1.0;
+        ts.delta_lgl_limit = -1.0;
+        ts.delta_lgt_cntr_limit = -1.0;
+    }).unwrap();
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0;
+    }).unwrap();
     model
 }
 
@@ -197,7 +201,9 @@ fn test_solver_norms_gate_chem_on_burn_or_mix_and_exclude_rsp2_w() {
     assert!((cn0 - 0.06 / 10.0).abs() <= 1.0e-14, "cn0={cn0}");
 
     // Enabling `do_burn` includes species perturbations.
-    model.controls.do_burn = true;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.do_burn = true;
+    }).unwrap();
     let (cn_burn, mc_burn) =
         compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale)
             .expect("norms");
@@ -205,16 +211,20 @@ fn test_solver_norms_gate_chem_on_burn_or_mix_and_exclude_rsp2_w() {
     assert!(cn_burn > 10.0, "cn_burn={cn_burn}");
 
     // Enabling `do_mix` alone also includes species perturbations.
-    model.controls.do_burn = false;
-    model.controls.do_mix = true;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.do_burn = false;
+        __cfg.do_mix = true;
+    }).unwrap();
     let (_, mc_mix) =
         compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale)
             .expect("norms");
     assert!((mc_mix - 100.0).abs() <= 1.0e-12, "mc_mix={mc_mix}");
 
     // Enabling `include_w_in_correction_limits` includes w = 5.5e4 / 1100 = 50.
-    model.controls.do_mix = false;
-    model.controls.include_w_in_correction_limits = true;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.do_mix = false;
+        __cfg.include_w_in_correction_limits = true;
+    }).unwrap();
     let (cn_w, mc_w) =
         compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale)
             .expect("norms");
@@ -237,9 +247,11 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
     )
     .expect("1.0 Msun ZAMS should load");
     model.dt = 1.0e5;
-    model.controls.scale_correction_norm = 0.5;
-    model.controls.scale_max_correction = 2.0;
-    model.controls.corr_coeff_limit = 0.25;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.scale_correction_norm = 0.5;
+        __cfg.scale_max_correction = 2.0;
+        __cfg.corr_coeff_limit = 0.25;
+    }).unwrap();
 
     let nvar = model.layout.nvar_hydro;
     let x_scale = vec![1.0_f64; model.nz * nvar];
@@ -263,11 +275,11 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
         "floor_factor={floor_factor}"
     );
 
-    model.controls = StarControls {
+    model.replace_controls_pre_freeze(StarControls {
         initial_mass: 1.0,
         zbase: 0.02,
         ..StarControls::default()
-    };
+    });
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     model.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut model);
@@ -290,8 +302,10 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
 fn test_timestep_mixing_boundary_subcell_dq_excludes_nearby_dlog_x_zone() {
     let mut model = setup_zams_for_timestep_test();
     let nz = model.nz;
-    model.controls.do_mix = true;
-    model.controls.mix_factor = 1.0;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.do_mix = true;
+        __cfg.mix_factor = 1.0;
+    }).unwrap();
 
     // Construct uniform q grid with an inner convective core (k >= k_bdy + 1)
     // and outer convective envelope (k <= 4) so mix_bdy_q has 3 entries.
@@ -337,13 +351,15 @@ fn test_timestep_mixing_boundary_subcell_dq_excludes_nearby_dlog_x_zone() {
     // |q[k_test] - (q[k_bdy] - cz_bdy_dq[k_bdy])|.
     let raw_dist = (model.q[k_test] - model.q[k_bdy]).abs();
     let shift = 2.0 * raw_dist;
-    let ts = &mut model.controls.ts_stop;
-    ts.dx_mix_dist_limit = raw_dist + 0.5 * shift;
-    ts.dx_limit_species[0] = "h1".to_string();
-    ts.dx_limit[0] = 0.01;
-    ts.dx_hard_limit[0] = 0.02;
-    ts.dx_limit_min_x[0] = 0.0;
-    ts.dx_decreases_only[0] = false;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        let ts = &mut __cfg.ts_stop;
+        ts.dx_mix_dist_limit = raw_dist + 0.5 * shift;
+        ts.dx_limit_species[0] = "h1".to_string();
+        ts.dx_limit[0] = 0.01;
+        ts.dx_hard_limit[0] = 0.02;
+        ts.dx_limit_min_x[0] = 0.0;
+        ts.dx_decreases_only[0] = false;
+    }).unwrap();
 
     let ih1 = model.net_iso[test_chem_ids()[0]].expect("h1 slot");
     let sp = model.species;
@@ -376,7 +392,9 @@ fn test_timestep_before_near_zams_and_delta_hr_use_photosphere_luminosity() {
     // Force `eval_photosphere_info` onto its `tau_factor < 1` center fallback
     // (`star_utils.f90:1155-1206`) so `L_phot` (`l_center / L_SUN`) differs
     // from `surface_l_lsun()` (`lum[0] / L_SUN`).
-    model.controls.tau_factor = 0.5;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.tau_factor = 0.5;
+    }).unwrap();
     model.tau_base = 1.0e99;
     model.r_center = model.r[nz - 1];
     model.lum[0] = 1.0e-4 * L_SUN;
@@ -391,8 +409,10 @@ fn test_timestep_before_near_zams_and_delta_hr_use_photosphere_luminosity() {
     model.aux.doing_relax = true;
     model.aux.step_hist.l_phot_old = model.surface_l_lsun();
     model.aux.step_hist.teff_old = model.teff;
-    model.controls.ts_stop.delta_hr_limit = 0.05;
-    model.controls.ts_stop.delta_hr_hard_limit = 0.1;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_hr_limit = 0.05;
+        __cfg.ts_stop.delta_hr_hard_limit = 0.1;
+    }).unwrap();
     let (act_hr, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_hr, TimestepAction::Retry(_)),
@@ -404,14 +424,17 @@ fn test_timestep_before_near_zams_and_delta_hr_use_photosphere_luminosity() {
     // stays below `lnuc_div_l_zams_limit` so `before_near_zams` skips
     // `delta_lgT_cntr`; dropping `L_phot` activates it.
     model.aux.doing_relax = false;
-    model.controls.ts_stop.delta_hr_limit = -1.0;
-    model.controls.ts_stop.delta_hr_hard_limit = -1.0;
-    model
-        .controls
-        .ts_stop
-        .delta_lgt_cntr_limit_only_after_near_zams = true;
-    model.controls.ts_stop.delta_lgt_cntr_hard_limit = 0.05;
-    model.controls.lnuc_div_l_zams_limit = 0.8;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_hr_limit = -1.0;
+        __cfg.ts_stop.delta_hr_hard_limit = -1.0;
+    }).unwrap();
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_limit_only_after_near_zams = true;
+    }).unwrap();
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_hard_limit = 0.05;
+        __cfg.lnuc_div_l_zams_limit = 0.8;
+    }).unwrap();
     model.ln_t[nz - 1] = model.ln_t_start[nz - 1] + 0.5 * LN10;
 
     model.l_center = 1.0e6 * L_SUN;
@@ -443,8 +466,10 @@ fn test_timestep_dlog_eps_nuc_and_burn_lgl_safe_log10_limits() {
     model.eps_nuc[k_test] = 40.0;
 
     // Only hard limit active (`delta_log_eps_nuc_limit = -1.0`), `log10(4) > 0.25`.
-    model.controls.ts_stop.delta_log_eps_nuc_limit = -1.0;
-    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = 0.25;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_log_eps_nuc_limit = -1.0;
+        __cfg.ts_stop.delta_log_eps_nuc_hard_limit = 0.25;
+    }).unwrap();
     let (act_retry, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_retry, TimestepAction::Retry(_)),
@@ -461,10 +486,12 @@ fn test_timestep_dlog_eps_nuc_and_burn_lgl_safe_log10_limits() {
 
     // Tiny positive power & Teff must stay finite via `safe_log10`, and H211/varcontrol
     // smoke cleanly without `$MESA_DIR`.
-    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = -1.0;
-    model.controls.ts_stop.delta_lgl_h_limit = 0.1;
-    model.controls.ts_stop.lgl_h_burn_min = -5.0;
-    model.controls.ts_stop.delta_lgteff_limit = 0.1;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_log_eps_nuc_hard_limit = -1.0;
+        __cfg.ts_stop.delta_lgl_h_limit = 0.1;
+        __cfg.ts_stop.lgl_h_burn_min = -5.0;
+        __cfg.ts_stop.delta_lgteff_limit = 0.1;
+    }).unwrap();
     model
         .aux
         .eps_nuc_categories
@@ -586,12 +613,16 @@ fn test_rti_mixing_info_mass_boost_center_floor_shock_and_v_flag() {
     shock_m.v = vec![0.5e6, 0.5e6, 2.0e6, 2.0e6, 2.0e6, 2.0e6];
     shock_m.rho = vec![10.0; 6];
     shock_m.lnd = shock_m.rho.iter().map(|&r| spyres_math::log(r)).collect();
-    shock_m.controls.sig_term_limit = 1.0e-2;
+    shock_m.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.sig_term_limit = 1.0e-2;
+    }).unwrap();
     // `RTI_min_dm_behind_shock_for_full_on = 0` (the default) makes the taper
     // `C * (shock_mass_start - m) / 0` ahead of the shock, which upstream
     // reports as a bad `eta_RTI`; a positive window keeps it finite
     // (`mix_info.f90:2022-2023`). The shock cell itself has factor 0.
-    shock_m.controls.rti_min_dm_behind_shock_for_full_on = 1.0e-3;
+    shock_m.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_min_dm_behind_shock_for_full_on = 1.0e-3;
+    }).unwrap();
     let s_info = eval_shock_info(&shock_m);
     assert!(s_info.q > shock_m.q[2] && shock_m.q[1] > s_info.q);
     set_rti_mixing_info(&mut shock_m).expect("set_rti_mixing_info");
@@ -611,7 +642,9 @@ fn test_rti_mixing_info_mass_boost_center_floor_shock_and_v_flag() {
 #[test]
 fn test_rti_eqn_active_without_do_mix_uses_i_equ_scale_and_matches_fd() {
     let mut model = make_rti_test_model(6, true, false);
-    model.controls.do_mix = false;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.do_mix = false;
+    }).unwrap();
     model.peos = vec![1.0e10, 2.0e10, 3.0e10, 4.0e10, 5.0e10, 6.0e10];
     model.rho = vec![1.0, 2.0, 2.5, 1.5, 1.0, 1.0];
     model.lnd = model.rho.iter().map(|&r| spyres_math::log(r)).collect();
@@ -730,7 +763,9 @@ fn rti_eta_model() -> StarModel {
 #[test]
 fn test_rti_log_max_boost_zero_removes_the_mass_boost() {
     let mut model = rti_eta_model();
-    model.controls.rti_log_max_boost = 0.0;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_log_max_boost = 0.0;
+    }).unwrap();
     set_rti_mixing_info(&mut model).expect("set_rti_mixing_info");
     for k in 1..6 {
         let expected = 0.2 * 0.4 * csound_face_at(&model, k) * model.r[k];
@@ -745,9 +780,11 @@ fn test_rti_boost_masses_read_from_controls() {
     // face 1 (m = 1.667) is half-way in log, faces 2.. (m <= 1.333) get 1e2,
     // face 0 (m = 2) none.
     let mut model = rti_eta_model();
-    model.controls.rti_log_max_boost = 2.0;
-    model.controls.rti_m_full_boost = 1.2;
-    model.controls.rti_m_no_boost = 1.8;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_log_max_boost = 2.0;
+        __cfg.rti_m_full_boost = 1.2;
+        __cfg.rti_m_no_boost = 1.8;
+    }).unwrap();
     set_rti_mixing_info(&mut model).expect("set_rti_mixing_info");
     let m_full = 1.2 * M_SUN;
     let m_no = 1.8 * M_SUN;
@@ -770,8 +807,10 @@ fn test_rti_c_x_factor_nonzero_errors_until_surface_h1_is_report_state() {
     // (`mix_info.f90:2010-2011`, `report.f90:260`); before the first report
     // it is unset (undefined upstream, #169).
     let mut model = rti_eta_model();
-    model.controls.rti_c_x_factor = 2.0;
-    model.controls.rti_c_x0_frac = 0.5;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_c_x_factor = 2.0;
+        __cfg.rti_c_x0_frac = 0.5;
+    }).unwrap();
     model.aux.report_surface_h1 = None;
     let err = set_rti_mixing_info(&mut model).expect_err("must error");
     assert!(format!("{err}").contains("surface_h1"), "{err}");
@@ -779,9 +818,11 @@ fn test_rti_c_x_factor_nonzero_errors_until_surface_h1_is_report_state() {
     // With a reported `surface_h1`, `f = max(X - RTI_C_X0_frac*surface_h1, 0)`
     // and `C = RTI_C*(1 + f*f*RTI_C_X_factor)` (`mix_info.f90:2010-2011`).
     let mut rep = rti_eta_model();
-    rep.controls.rti_log_max_boost = 0.0;
-    rep.controls.rti_c_x_factor = 2.0;
-    rep.controls.rti_c_x0_frac = 0.5;
+    rep.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_log_max_boost = 0.0;
+        __cfg.rti_c_x_factor = 2.0;
+        __cfg.rti_c_x0_frac = 0.5;
+    }).unwrap();
     rep.xh_mass = vec![0.9; 6];
     rep.aux.report_surface_h1 = Some(0.7);
     set_rti_mixing_info(&mut rep).expect("reported surface_h1");
@@ -796,8 +837,10 @@ fn test_rti_c_x_factor_nonzero_errors_until_surface_h1_is_report_state() {
     // With the factor 0 (the default and ccsn_IIp's value) the hydrogen term
     // is exactly `RTI_C`, whatever `RTI_C_X0_frac` and `X` are.
     let mut zero = rti_eta_model();
-    zero.controls.rti_log_max_boost = 0.0;
-    zero.controls.rti_c_x0_frac = 0.5;
+    zero.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_log_max_boost = 0.0;
+        __cfg.rti_c_x0_frac = 0.5;
+    }).unwrap();
     zero.xh_mass = vec![0.9; 6];
     set_rti_mixing_info(&mut zero).expect("factor 0");
     for k in 1..6 {
@@ -810,8 +853,10 @@ fn test_rti_c_x_factor_nonzero_errors_until_surface_h1_is_report_state() {
 #[test]
 fn test_rti_min_dm_behind_shock_tapers_c_linearly() {
     let mut model = rti_eta_model();
-    model.controls.rti_log_max_boost = 0.0;
-    model.controls.rti_min_dm_behind_shock_for_full_on = 1.0;
+    model.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_log_max_boost = 0.0;
+        __cfg.rti_min_dm_behind_shock_for_full_on = 1.0;
+    }).unwrap();
     // Supersonic from cell 2 inward (cell 0 subsonic, so the shock is found
     // at k = 2 and `shock_mass_start = m[2]`).
     model.v = vec![0.5e6, 0.5e6, 2.0e6, 2.0e6, 2.0e6, 2.0e6];
@@ -838,7 +883,9 @@ fn test_rti_smooth_fraction_applies_three_point_stencil() {
         raw.u[k] = 0.5 * raw.csound[k];
     }
     let mut smooth = raw.clone();
-    smooth.controls.rti_smooth_fraction = 0.5;
+    smooth.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_smooth_fraction = 0.5;
+    }).unwrap();
     reset_dpdr_drhodr_info(&mut raw);
     set_dpdr_drhodr_info(&mut raw).expect("set_dpdr_drhodr_info");
     reset_dpdr_drhodr_info(&mut smooth);
@@ -892,10 +939,14 @@ fn test_rti_mass_smoothing_is_inactive_for_zero_iterations() {
     }
     let mut b = a.clone();
     let mut c = a.clone();
-    b.controls.rti_smooth_mass = 0.5;
-    b.controls.rti_smooth_iterations = 0;
-    c.controls.rti_smooth_mass = 0.5;
-    c.controls.rti_smooth_iterations = 2;
+    b.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_smooth_mass = 0.5;
+        __cfg.rti_smooth_iterations = 0;
+    }).unwrap();
+    c.override_controls_with("test:solver_rti_152", "test setup", |__cfg| {
+        __cfg.rti_smooth_mass = 0.5;
+        __cfg.rti_smooth_iterations = 2;
+    }).unwrap();
     reset_dpdr_drhodr_info(&mut a);
     set_dpdr_drhodr_info(&mut a).expect("set_dpdr_drhodr_info");
     reset_dpdr_drhodr_info(&mut b);
