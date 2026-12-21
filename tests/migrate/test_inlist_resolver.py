@@ -1094,3 +1094,137 @@ def test_mesa_test_suite_106_cases_rust_reader_agreement() -> None:
                     allow_unsupported_controls=True,
                 )
                 _assert_exact_star_bundle(f"{suite}/{case}:{slot}", comp, rb)
+
+
+def test_unsubscripted_array_assignment_targets_lower_bound_slot(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unsubscripted array writes update the lower-bound element slot."""
+    monkeypatch.delenv("MESA_DIR", raising=False)
+    star_inlist = _write(
+        tmp_path / "inlist_star",
+        """
+        &star_job
+            required_termination_code_string = 'xa_central_lower_limit'
+        /
+        """,
+    )
+    star_res = resolve_inlist(
+        star_inlist,
+        defaults_overrides={
+            "star_job": "required_termination_code_string(1:2) = ''\n"
+        },
+        validate_registry=False,
+    )
+    term = star_res.resolved[("star_job", "required_termination_code_string")]
+    assert term.element_values == {"1": "xa_central_lower_limit", "2": ""}
+    assert term.effective_value == {"1": "xa_central_lower_limit", "2": ""}
+    non_def_term = [
+        ev for ev in term.history if ev.kind != WriteKind.MESA_DEFAULT
+    ]
+    assert len(non_def_term) == 1
+    assert non_def_term[0].subscript == "1"
+    assert [ev.value for ev in term.slot_history("1")] == [
+        "",
+        "xa_central_lower_limit",
+    ]
+    assert [ev.value for ev in term.slot_history("2")] == [""]
+
+    astero_inlist = _write(
+        tmp_path / "inlist_astero",
+        """
+        &astero_search_controls
+            nl = 5
+        /
+        """,
+    )
+    ast_res = resolve_inlist(
+        astero_inlist,
+        defaults_overrides={"astero_search_controls": "nl(0:3) = 0\n"},
+        validate_registry=False,
+    )
+    nl = ast_res.resolved[("astero_search_controls", "nl")]
+    assert nl.element_values == {"0": 5, "1": 0, "2": 0, "3": 0}
+    assert nl.effective_value == {"0": 5, "1": 0, "2": 0, "3": 0}
+    non_def_nl = [ev for ev in nl.history if ev.kind != WriteKind.MESA_DEFAULT]
+    assert len(non_def_nl) == 1
+    assert non_def_nl[0].subscript == "0"
+    assert [ev.value for ev in nl.slot_history("0")] == [0, 5]
+    assert [ev.value for ev in nl.slot_history("1")] == [0]
+
+
+def test_inherited_shared_slot_terminates_without_false_cycle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Inherited shared slots terminate finitely instead of false cycles."""
+    monkeypatch.delenv("MESA_DIR", raising=False)
+    # Mirror star/test_suite/20M_pre_ms_to_core_collapse pgstar slots 1..3:
+    # header arms slot 1 -> inlist_pgstar, slot 2 -> leaf, slot 3 -> leaf.
+    _write(
+        tmp_path / "inlist_pgstar",
+        """
+        &pgstar
+            pgstar_interval = 5
+        /
+        """,
+    )
+    _write(
+        tmp_path / "inlist_leaf",
+        """
+        &pgstar
+            pgstar_sleep = 0.0
+        /
+        """,
+    )
+    header = _write(
+        tmp_path / "inlist_header",
+        """
+        &pgstar
+            read_extra_pgstar_inlist(1) = .true.
+            extra_pgstar_inlist_name(1) = 'inlist_pgstar'
+            read_extra_pgstar_inlist(2) = .true.
+            extra_pgstar_inlist_name(2) = 'inlist_leaf'
+            read_extra_pgstar_inlist(3) = .true.
+            extra_pgstar_inlist_name(3) = 'inlist_leaf'
+        /
+        """,
+    )
+    res = resolve_inlist(
+        header,
+        defaults_overrides={
+            "pgstar": (
+                "read_extra_pgstar_inlist(1:5) = .false.\n"
+                "extra_pgstar_inlist_name(1:5) = 'undefined'\n"
+                "pgstar_interval = 1\n"
+                "pgstar_sleep = 1.0\n"
+            )
+        },
+        validate_registry=False,
+    )
+    assert res.get("pgstar", "pgstar_interval") == 5
+    assert res.get("pgstar", "pgstar_sleep") == 0.0
+    assert not res.errors
+
+    # A file arming a slot pointing back to itself is still a true cycle.
+    self_cyc = _write(
+        tmp_path / "inlist_self",
+        """
+        &controls
+            read_extra_controls_inlist(1) = .true.
+            extra_controls_inlist_name(1) = 'inlist_self'
+        /
+        """,
+    )
+    with pytest.raises(CyclicIncludeError):
+        resolve_inlist(
+            self_cyc,
+            defaults_overrides={
+                "controls": (
+                    "read_extra_controls_inlist(1:5) = .false.\n"
+                    "extra_controls_inlist_name(1:5) = 'undefined'\n"
+                )
+            },
+            validate_registry=False,
+        )

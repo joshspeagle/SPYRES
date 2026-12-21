@@ -32,11 +32,12 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import Any, NoReturn
 
-from spyres.migrate import resolver
+from spyres.migrate import extras_analyzer, resolver
 
 CONFIG_SCHEMA_TAG = "spyres-config/1"
 PROVENANCE_SCHEMA_TAG = "spyres-provenance/1"
 MESA_RELEASE = "26.4.1"
+TYPE_COLUMN_FOLLOWUP_ISSUE = "#2024"
 
 ALLOWED_SUITES: frozenset[str] = frozenset({"star", "binary", "astero", "rsp"})
 ALLOWED_PHYSICS: frozenset[str] = frozenset({"mesa-26.4.1"})
@@ -354,6 +355,155 @@ def load_control_status_map(
     return _load_control_status_map_cached(str(root / CONTROLS_MAP_DIR_REL))
 
 
+@lru_cache(maxsize=4)
+def _load_control_declared_type_map_cached(
+    map_dir_str: str,
+) -> dict[tuple[str, str], str]:
+    map_dir = pathlib.Path(map_dir_str)
+    if not map_dir.is_dir():
+        return {}
+    out: dict[tuple[str, str], str] = {}
+    for frag_path in sorted(map_dir.glob("controls*.toml")):
+        data = tomllib.loads(frag_path.read_text(encoding="utf-8"))
+        for row in data.get("rows", ()):
+            namelist = str(row.get("namelist", "")).strip().lower()
+            mesa_name = str(row.get("mesa_name", "")).strip().lower()
+            raw_type = row.get("type") or row.get("fortran_type")
+            dtype = str(raw_type).strip() if raw_type is not None else ""
+            if namelist and mesa_name and dtype:
+                out[(namelist, mesa_name)] = dtype
+    return out
+
+
+def load_control_declared_type_map(
+    repo_root: pathlib.Path | None = None,
+) -> dict[tuple[str, str], str]:
+    """Load ``(namelist, key) -> declared type`` from migration-map TOML."""
+    root = _default_repo_root() if repo_root is None else repo_root.resolve()
+    return _load_control_declared_type_map_cached(
+        str(root / CONTROLS_MAP_DIR_REL)
+    )
+
+
+def _coerce_value_for_declared_type(
+    value: resolver.ControlScalar,
+    declared_type: str | None,
+) -> tuple[resolver.ControlScalar, bool]:
+    """Coerce a control scalar only when the migration map declares a type."""
+    if not declared_type:
+        return value, False
+    dt = declared_type.strip().lower()
+    if dt in {
+        "real",
+        "double precision",
+        "double",
+        "float",
+        "f64",
+        "f32",
+    } or dt.startswith("real("):
+        if not isinstance(value, bool) and isinstance(value, int):
+            return float(value), True
+        return value, True
+    if dt in {
+        "integer",
+        "int",
+        "i32",
+        "i64",
+        "usize",
+        "isize",
+    } or dt.startswith("integer("):
+        if isinstance(value, float) and value.is_integer():
+            return int(value), True
+        return value, True
+    return value, True
+
+
+def _find_extras_write_open_line(
+    case_dir: pathlib.Path,
+    extras_suite: str,
+    target_filename: str,
+) -> tuple[str, int] | None:
+    """Locate a Fortran ``open(..., file='<target>')`` write in extras src."""
+    pat = re.compile(
+        r"\bopen\s*\(([^)]*\bfile\s*=\s*(['\"])"
+        + re.escape(target_filename)
+        + r"\2[^)]*)\)",
+        re.IGNORECASE,
+    )
+    read_only_re = re.compile(
+        r"\baction\s*=\s*['\"]read['\"]|\bstatus\s*=\s*['\"]old['\"]",
+        re.IGNORECASE,
+    )
+    for fname in extras_analyzer.EXTRAS_FILES.get(extras_suite, ()):
+        fpath = case_dir / "src" / fname
+        if not fpath.is_file():
+            continue
+        raw_lines = fpath.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+        # Join Fortran '&' continuation lines while tracking starting line.
+        idx = 0
+        while idx < len(raw_lines):
+            start_line = idx + 1
+            stmt = raw_lines[idx].split("!", 1)[0]
+            while stmt.rstrip().endswith("&") and idx + 1 < len(raw_lines):
+                idx += 1
+                cont = raw_lines[idx].split("!", 1)[0].lstrip()
+                if cont.startswith("&"):
+                    cont = cont[1:]
+                stmt = stmt.rstrip()[:-1] + " " + cont
+            m = pat.search(stmt)
+            if m and not read_only_re.search(m.group(1)):
+                return fname, start_line
+            idx += 1
+    return None
+
+
+def _partition_runtime_generated_includes(
+    case_dir: pathlib.Path,
+    extras_suite: str,
+    stages: Sequence[resolver.StageResolution],
+    errors: Sequence[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[ConversionItem]]:
+    """Split runtime-generated missing includes from fatal resolver errors."""
+    stage_pos = {st.stage_id: (idx, st) for idx, st in enumerate(stages)}
+    fatal: list[dict[str, Any]] = []
+    runtime_items: list[ConversionItem] = []
+    for err in errors:
+        err_id = str(err.get("id", ""))
+        err_stage = str(err.get("stage", ""))
+        if err_id.startswith("CFG-INC-001:") and err_stage in stage_pos:
+            idx, st = stage_pos[err_stage]
+            if st.spec.optional or idx > 0:
+                payload = err_id.split(":", 1)[1]
+                inc_nl, sep, inc_name = payload.partition(".")
+                if sep and inc_name:
+                    writer = _find_extras_write_open_line(
+                        case_dir, extras_suite, inc_name
+                    )
+                    if writer is not None:
+                        fname, open_line = writer
+                        prev_id = stages[idx - 1].stage_id if idx > 0 else ""
+                        runtime_items.append(
+                            ConversionItem(
+                                category="runtime_generated_include",
+                                stage=err_stage,
+                                namelist=inc_nl,
+                                key=inc_name,
+                                source_file=f"src/{fname}",
+                                source_line=open_line,
+                                detail=(
+                                    f"include '{inc_name}' produced at runtime "
+                                    f"by {fname}:{open_line} (preceding stage: "
+                                    f"{prev_id or 'none'})"
+                                ),
+                            )
+                        )
+                        continue
+        fatal.append(err)
+    return fatal, runtime_items
+
+
 def format_toml_key(key: str) -> str:
     """Format a TOML key bare when safe, otherwise as a quoted basic string."""
     if _BARE_TOML_KEY_RE.match(key):
@@ -562,7 +712,9 @@ def _extract_inputs_block(
     return inputs, consumed
 
 
-def _parse_multi_stars_job(case_dir: pathlib.Path) -> dict[str, Any]:
+def _parse_multi_stars_job(
+    case_dir: pathlib.Path,
+) -> dict[str, list[resolver.ParsedAssignment]]:
     path = case_dir / "inlist_multi_stars_job"
     if not path.is_file():
         return {}
@@ -570,7 +722,7 @@ def _parse_multi_stars_job(case_dir: pathlib.Path) -> dict[str, Any]:
     blocks = resolver.parse_fortran_namelist(
         text, file_label="inlist_multi_stars_job"
     )
-    out: dict[str, Any] = {}
+    out: dict[str, list[resolver.ParsedAssignment]] = {}
     for blk in blocks:
         if blk.namelist != "multi_stars_job":
             continue
@@ -582,7 +734,7 @@ def _parse_multi_stars_job(case_dir: pathlib.Path) -> dict[str, Any]:
                 if asn.subscript is not None
                 else asn.key
             )
-            out[key] = asn.value
+            out.setdefault(key, []).append(asn)
     return out
 
 
@@ -631,6 +783,7 @@ def _collect_section_entries(
     keep_pgstar: bool,
     flatten_inlist_names: bool,
     status_map: Mapping[tuple[str, str], str],
+    declared_type_map: Mapping[tuple[str, str], str],
     items: list[ConversionItem],
     omitted_pgstar_counts: Counter[str],
     prov_entries: list[dict[str, Any]],
@@ -653,10 +806,28 @@ def _collect_section_entries(
 
         # Always record non-default entries in sidecar provenance.
         history_dicts = [ev.to_dict() for ev in non_default_events]
+        declared_type = declared_type_map.get((sec, key))
+        written_slots: list[str] = []
         if cp.element_values:
-            for slot in sorted(cp.element_values, key=_slot_sort_key):
-                slot_val = _coerce_value_for_default(
-                    cp.element_values[slot], cp
+            if any(
+                ev.subscript == ":" and ev.value is not None
+                for ev in non_default_events
+            ):
+                written_slots = sorted(cp.element_values, key=_slot_sort_key)
+            else:
+                written_set = {
+                    ev.subscript
+                    for ev in non_default_events
+                    if ev.subscript is not None
+                    and ev.value is not None
+                    and ev.subscript in cp.element_values
+                }
+                written_slots = sorted(written_set, key=_slot_sort_key)
+            if not written_slots:
+                continue
+            for slot in written_slots:
+                slot_val, _ = _coerce_value_for_declared_type(
+                    cp.element_values[slot], declared_type
                 )
                 slot_hist = [
                     ev.to_dict()
@@ -670,11 +841,14 @@ def _collect_section_entries(
                         "key": f"{key}({slot})",
                         "display_key": cp.display_key or key,
                         "effective_value": slot_val,
-                        "history": slot_hist or history_dicts,
+                        "history": slot_hist,
                     }
                 )
         else:
-            scalar_val = _coerce_value_for_default(cp.effective_value, cp)  # type: ignore[arg-type]
+            scalar_val, _ = _coerce_value_for_declared_type(
+                cp.effective_value,  # type: ignore[arg-type]
+                declared_type,
+            )
             prov_entries.append(
                 {
                     "stage": stage_id,
@@ -757,25 +931,52 @@ def _collect_section_entries(
         else:
             cat = "converted"
 
-        if len(non_default_events) > 1:
-            items.append(
-                ConversionItem(
-                    category="flattened_override",
-                    stage=stage_id,
-                    namelist=sec,
-                    key=key,
-                    source_file=src_file,
-                    source_line=src_line,
-                    detail=f"{len(non_default_events) - 1} superseded write(s)",
-                )
-            )
-
         if cp.element_values:
-            for slot in sorted(cp.element_values, key=_slot_sort_key):
-                slot_val = _coerce_value_for_default(
-                    cp.element_values[slot], cp
+            for slot in written_slots:
+                slot_events = [
+                    ev
+                    for ev in non_default_events
+                    if ev.subscript == slot or ev.subscript == ":"
+                ]
+                slot_last = slot_events[-1] if slot_events else last_ev
+                slot_file = (
+                    slot_last.source.file if slot_last is not None else src_file
+                )
+                slot_line = (
+                    slot_last.source.line if slot_last is not None else src_line
+                )
+                slot_val, type_known = _coerce_value_for_declared_type(
+                    cp.element_values[slot], declared_type
                 )
                 rendered_key = f"{key}({slot})"
+                if not type_known:
+                    items.append(
+                        ConversionItem(
+                            category="type_unknown",
+                            stage=stage_id,
+                            namelist=sec,
+                            key=rendered_key,
+                            source_file=slot_file,
+                            source_line=slot_line,
+                            detail=(
+                                f"type unknown ({TYPE_COLUMN_FOLLOWUP_ISSUE})"
+                            ),
+                        )
+                    )
+                if len(slot_events) > 1:
+                    items.append(
+                        ConversionItem(
+                            category="flattened_override",
+                            stage=stage_id,
+                            namelist=sec,
+                            key=rendered_key,
+                            source_file=slot_file,
+                            source_line=slot_line,
+                            detail=(
+                                f"{len(slot_events) - 1} superseded write(s)"
+                            ),
+                        )
+                    )
                 sections.setdefault(sec, []).append(
                     (rendered_key, cp, slot, slot_val)
                 )
@@ -785,12 +986,41 @@ def _collect_section_entries(
                         stage=stage_id,
                         namelist=sec,
                         key=rendered_key,
-                        source_file=src_file,
-                        source_line=src_line,
+                        source_file=slot_file,
+                        source_line=slot_line,
                     )
                 )
         else:
-            scalar_val = _coerce_value_for_default(cp.effective_value, cp)  # type: ignore[arg-type]
+            scalar_val, type_known = _coerce_value_for_declared_type(
+                cp.effective_value,  # type: ignore[arg-type]
+                declared_type,
+            )
+            if not type_known:
+                items.append(
+                    ConversionItem(
+                        category="type_unknown",
+                        stage=stage_id,
+                        namelist=sec,
+                        key=key,
+                        source_file=src_file,
+                        source_line=src_line,
+                        detail=f"type unknown ({TYPE_COLUMN_FOLLOWUP_ISSUE})",
+                    )
+                )
+            if len(non_default_events) > 1:
+                items.append(
+                    ConversionItem(
+                        category="flattened_override",
+                        stage=stage_id,
+                        namelist=sec,
+                        key=key,
+                        source_file=src_file,
+                        source_line=src_line,
+                        detail=(
+                            f"{len(non_default_events) - 1} superseded write(s)"
+                        ),
+                    )
+                )
             sections.setdefault(sec, []).append((key, cp, None, scalar_val))
             items.append(
                 ConversionItem(
@@ -1288,6 +1518,10 @@ def _stage_handoff_and_paths(
     meta: dict[str, Any] = {"name": stage.stage_id}
     if stage.spec.optional:
         meta["optional"] = True
+        if stage.spec.fallback_model:
+            meta["fallback_model"] = stage.spec.fallback_model
+        if stage.spec.fallback_checkpoint:
+            meta["fallback_checkpoint"] = stage.spec.fallback_checkpoint
     loads_photo = stage.get("star_job", "load_saved_photo", False) is True
     loads_model = stage.get("star_job", "load_saved_model", False) is True
     if idx == 0:
@@ -1320,7 +1554,7 @@ def convert_case(
     mesa_dir: pathlib.Path | str | None = None,
     keep_pgstar: bool = False,
     suite: str | None = None,
-    skip_optional: bool = True,
+    skip_optional: bool = False,
     config_file: str = "spyres.toml",
     repo_root: pathlib.Path | None = None,
     validate: bool = True,
@@ -1350,7 +1584,18 @@ def convert_case(
         run_conflict_rules=False,
     )
     resolved_suite = _detect_suite(cdir, res.stages, suite_hint=suite)
+    extras_suite = "star" if resolved_suite == "rsp" else resolved_suite
+    fatal_errors, runtime_inc_items = _partition_runtime_generated_includes(
+        cdir, extras_suite, res.stages, res.errors
+    )
+    if fatal_errors:
+        err_msgs = [
+            f"{err.get('id', 'CFG-ERR')}: {err.get('message', err)}"
+            for err in fatal_errors
+        ]
+        raise ConversionConfigError(err_msgs)
     status_map = load_control_status_map(repo_root)
+    declared_type_map = load_control_declared_type_map(repo_root)
     key_inventory = load_namelist_key_inventory(repo_root)
     env_vars = _detect_env_vars(cdir)
     column_lists: dict[str, str] = {}
@@ -1358,9 +1603,60 @@ def convert_case(
         if (cdir / fname).is_file():
             column_lists[dst] = fname
 
-    items: list[ConversionItem] = []
+    items: list[ConversionItem] = list(runtime_inc_items)
     omitted_pgstar: Counter[str] = Counter()
     prov_entries: list[dict[str, Any]] = []
+
+    if resolved_suite in {"star", "binary", "astero", "rsp"}:
+        extras_suite = "star" if resolved_suite == "rsp" else resolved_suite
+        has_extras_src = any(
+            (cdir / "src" / fname).is_file()
+            for fname in extras_analyzer.EXTRAS_FILES[extras_suite]
+        )
+        extras_rep = (
+            extras_analyzer.analyze_case(
+                extras_suite,
+                cdir,
+                mesa_dir=mesa_dir,
+                repo_root=repo_root,
+                require_template=False,
+            )
+            if has_extras_src
+            else None
+        )
+        for f_rep in extras_rep.files if extras_rep is not None else ():
+            if not (
+                f_rep.custom_routines
+                or f_rep.other_hooks
+                or f_rep.lifecycle_overrides
+            ):
+                continue
+            detail_parts: list[str] = []
+            if f_rep.custom_routines:
+                detail_parts.append(
+                    f"custom_routines={','.join(f_rep.custom_routines)}"
+                )
+            if f_rep.other_hooks:
+                hook_names = sorted({h.hook_name for h in f_rep.other_hooks})
+                detail_parts.append(f"other_hooks={','.join(hook_names)}")
+            if f_rep.lifecycle_overrides:
+                ovr_names = sorted(
+                    {o.hook_name for o in f_rep.lifecycle_overrides}
+                )
+                detail_parts.append(
+                    f"lifecycle_overrides={','.join(ovr_names)}"
+                )
+            items.append(
+                ConversionItem(
+                    category="unported_extras_stub",
+                    stage="run",
+                    namelist="extras",
+                    key=f_rep.file_name,
+                    source_file=f"src/{f_rep.file_name}",
+                    source_line=None,
+                    detail="; ".join(detail_parts),
+                )
+            )
 
     lines: list[str] = [
         f"# Converted from MESA {MESA_RELEASE} work directory: {cdir.name}",
@@ -1385,39 +1681,81 @@ def convert_case(
 
     if not is_multi_stage and res.stages:
         st0 = res.stages[0]
+        is_multi_stars = (
+            bool(st0.components)
+            and (cdir / "inlist_multi_stars_job").is_file()
+            and resolved_suite == "star"
+        )
         top_inputs, consumed_top = _extract_inputs_block(
-            st0.resolved,
+            {} if is_multi_stars else st0.resolved,
             cdir,
             include_conventional_columns=True,
             include_restart_info=res.restart_info,
         )
         if top_inputs:
             lines.extend(_render_inputs_toml("inputs", top_inputs))
-        sections = _collect_section_entries(
-            st0.stage_id,
-            st0.resolved,
-            consumed_inputs=consumed_top,
-            keep_pgstar=keep_pgstar,
-            flatten_inlist_names=(resolved_suite == "binary"),
-            status_map=status_map,
-            items=items,
-            omitted_pgstar_counts=omitted_pgstar,
-            prov_entries=prov_entries,
-        )
-        for sec in ordered_secs:
-            if sec in sections:
-                lines.extend(_render_control_section(sec, sections[sec]))
+        if not is_multi_stars:
+            sections = _collect_section_entries(
+                st0.stage_id,
+                st0.resolved,
+                consumed_inputs=consumed_top,
+                keep_pgstar=keep_pgstar,
+                flatten_inlist_names=(resolved_suite == "binary"),
+                status_map=status_map,
+                declared_type_map=declared_type_map,
+                items=items,
+                omitted_pgstar_counts=omitted_pgstar,
+                prov_entries=prov_entries,
+            )
+            for sec in ordered_secs:
+                if sec in sections:
+                    lines.extend(_render_control_section(sec, sections[sec]))
 
         if st0.components:
-            is_multi_stars = (cdir / "inlist_multi_stars_job").is_file()
-            if is_multi_stars and resolved_suite == "star":
+            if is_multi_stars:
                 ms_job = _parse_multi_stars_job(cdir)
                 if ms_job:
                     lines.append("[multi_stars.multi_stars_job]")
                     for mk in sorted(ms_job):
+                        asns = ms_job[mk]
+                        last_asn = asns[-1]
+                        orig = (
+                            f" (orig: {last_asn.display_key})"
+                            if last_asn.display_key
+                            and last_asn.display_key != last_asn.key
+                            else ""
+                        )
                         lines.append(
                             f"{format_toml_key(mk)} = "
-                            f"{format_toml_value(ms_job[mk])}"
+                            f"{format_toml_value(last_asn.value)}"
+                            f"  # inlist_multi_stars_job:{last_asn.line}{orig}"
+                        )
+                        prov_entries.append(
+                            {
+                                "stage": st0.stage_id,
+                                "namelist": "multi_stars_job",
+                                "key": mk,
+                                "display_key": (
+                                    last_asn.display_key or last_asn.key
+                                ),
+                                "effective_value": last_asn.value,
+                                "history": [
+                                    {
+                                        "seq": seq,
+                                        "stage_id": st0.stage_id,
+                                        "kind": str(
+                                            resolver.WriteKind.INLIST_ASSIGNMENT
+                                        ),
+                                        "value": asn.value,
+                                        "raw_token": asn.raw_token,
+                                        "file": "inlist_multi_stars_job",
+                                        "line": asn.line,
+                                        "namelist": "multi_stars_job",
+                                        "subscript": asn.subscript,
+                                    }
+                                    for seq, asn in enumerate(asns, 1)
+                                ],
+                            }
                         )
                     lines.append("")
             for comp_name in sorted(st0.components):
@@ -1441,6 +1779,7 @@ def convert_case(
                     keep_pgstar=keep_pgstar,
                     flatten_inlist_names=False,
                     status_map=status_map,
+                    declared_type_map=declared_type_map,
                     items=items,
                     omitted_pgstar_counts=omitted_pgstar,
                     prov_entries=prov_entries,
@@ -1482,6 +1821,7 @@ def convert_case(
                 keep_pgstar=keep_pgstar,
                 flatten_inlist_names=(resolved_suite == "binary"),
                 status_map=status_map,
+                declared_type_map=declared_type_map,
                 items=items,
                 omitted_pgstar_counts=omitted_pgstar,
                 prov_entries=prov_entries,
@@ -1515,6 +1855,7 @@ def convert_case(
                     keep_pgstar=keep_pgstar,
                     flatten_inlist_names=False,
                     status_map=status_map,
+                    declared_type_map=declared_type_map,
                     items=items,
                     omitted_pgstar_counts=omitted_pgstar,
                     prov_entries=prov_entries,
@@ -1566,7 +1907,7 @@ def convert_case(
         items=tuple(items),
         category_counts=dict(sorted(cat_counts.items())),
         resolver_warnings=tuple(w.to_dict() for w in res.warnings),
-        resolver_errors=tuple(res.errors),
+        resolver_errors=tuple(fatal_errors),
         validation_errors=tuple(val_errors),
     )
 
@@ -1641,9 +1982,17 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
         help="Override detected run.suite value.",
     )
     parser.add_argument(
+        "--skip-optional",
+        action="store_true",
+        help="Skip optional rn stages guarded by MESA_SKIP_OPTIONAL.",
+    )
+    parser.add_argument(
         "--no-skip-optional",
         action="store_true",
-        help="Include optional rn stages guarded by MESA_SKIP_OPTIONAL.",
+        help=(
+            "Include optional rn stages guarded by MESA_SKIP_OPTIONAL "
+            "(default)."
+        ),
     )
     parser.add_argument(
         "--json",
@@ -1664,7 +2013,8 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
             mesa_dir=ns.mesa_dir,
             keep_pgstar=bool(ns.keep_pgstar),
             suite=ns.suite,
-            skip_optional=not bool(ns.no_skip_optional),
+            skip_optional=bool(ns.skip_optional)
+            and not bool(ns.no_skip_optional),
             config_file=cfg_name,
         )
     except (
