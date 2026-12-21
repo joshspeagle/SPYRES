@@ -16,9 +16,10 @@ pub use run::{
     run_star_astero_with_logs, run_star_astero_with_options,
 };
 #[cfg(test)]
-pub(crate) use track::failed_sample_result;
-pub(crate) use track::init_obs_controls_for_bundle;
-pub use track::run_single_astero_track_with_case_hooks;
+pub(crate) use track::{failed_sample_result, init_obs_controls_for_bundle};
+pub use track::{
+    run_single_astero_track_with_case_hooks, validate_astero_case_controls,
+};
 
 use spyres_star::inlist::runner::StageRunReport;
 use spyres_star::state::model::StarModel;

@@ -195,6 +195,7 @@ fn test_colors_namelist_recursive_includes_and_loud_validation() {
         &bad_dir.path().join("inlist_typo"),
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect_err("unknown &colors key must always fail");
@@ -405,6 +406,7 @@ fn assert_upstream_colors_case(
 ) {
     let opts = InlistLoadOptions {
         allow_unsupported_controls: !strict_controls,
+        resolution_factor: None,
     };
     let bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir,

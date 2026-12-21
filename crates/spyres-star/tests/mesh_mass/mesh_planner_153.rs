@@ -981,6 +981,7 @@ fn test_diagnostic_remesh_num_zones_hb_2m_and_1p3m_high_z() {
             &hb_dir.join("inlist_hb_2M_header"),
             InlistLoadOptions {
                 allow_unsupported_controls: true,
+                resolution_factor: None,
             },
         )
         .expect("parse hb_2M inlist (diagnostic)");
@@ -1035,6 +1036,7 @@ fn test_diagnostic_remesh_num_zones_hb_2m_and_1p3m_high_z() {
             &highz_dir.join("inlist_1.3M_ms_high_Z_header"),
             InlistLoadOptions {
                 allow_unsupported_controls: true,
+                resolution_factor: None,
             },
         )
         .expect("parse 1.3M_ms_high_Z inlist (diagnostic)");

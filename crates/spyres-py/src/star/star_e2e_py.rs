@@ -7,17 +7,14 @@ use std::path::Path;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use spyres_astero::{
+use spyres_astero::AsteroCaseHooks;
+use spyres_binary::{BinaryCaseRunReport, BinaryLogsOptions};
+use spyres_runner::{
     run_astero_test_suite_case_with_case_hooks,
-    run_astero_test_suite_case_with_hooks, AsteroCaseHooks,
+    run_astero_test_suite_case_with_hooks, run_binary_test_suite_case_with_extras,
+    run_test_suite_case_with_extras,
 };
-use spyres_binary::{
-    run_binary_test_suite_case_with_extras, BinaryCaseRunReport,
-    BinaryLogsOptions,
-};
-use spyres_star::inlist::runner::{
-    run_test_suite_case_with_extras, StarLogsOptions,
-};
+use spyres_star::inlist::runner::StarLogsOptions;
 use spyres_star::{
     build_rsp_envelope_model, eval_rsp_lina_modes, parse_rn_stages,
     verify_photo_restart_parity, CaseRunReport, InlistBundle,
@@ -90,6 +87,7 @@ pub fn star_parse_inlist_bundle<'py>(
         Path::new(inlist_path),
         InlistLoadOptions {
             allow_unsupported_controls,
+            resolution_factor: None,
         },
     )
     .map_err(to_py_err)?;
@@ -296,6 +294,7 @@ pub fn star_run_test_suite_case<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let rep = run_with_star_extras(py, extras, |ex| {
         run_test_suite_case_with_extras(
@@ -333,6 +332,7 @@ pub fn star_run_astero_test_suite_case<'py>(
     let dir = Path::new(case_dir).to_path_buf();
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let is_case_hooks = match &extras {
         Some(obj) => obj.bind(py).hasattr("set_param")?,
@@ -391,6 +391,7 @@ pub fn binary_run_test_suite_case<'py>(
     let dir = Path::new(case_dir).to_path_buf();
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let logs_opts = BinaryLogsOptions {
         output_root: None,

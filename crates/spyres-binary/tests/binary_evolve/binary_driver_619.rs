@@ -420,6 +420,7 @@ fn test_ce_and_use_other_controls_are_read_and_stored() {
             &on_dir,
             InlistLoadOptions {
                 allow_unsupported_controls: false,
+                resolution_factor: None,
             },
         )
         .expect("control is read");

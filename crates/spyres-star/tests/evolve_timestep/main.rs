@@ -10,7 +10,5 @@ mod evolve_fidelity2;
 mod newton_retry_semantics_152;
 mod primary_state_and_micro_cache;
 mod r2_star_step;
-mod stage_handoff_reload;
-mod stage_stepper_counters;
 mod timestep_slots_616;
 mod timestep_term_152;

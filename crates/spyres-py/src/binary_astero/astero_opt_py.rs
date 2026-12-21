@@ -101,6 +101,7 @@ pub fn astero_parse_search_controls<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let ctrl = parse_astero_search_controls_with_options(
         Path::new(case_dir),

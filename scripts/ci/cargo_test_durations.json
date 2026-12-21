@@ -1,20 +1,14 @@
 {
  "spyres-astero": {
   "astero_core": 0.0,
-  "astero_suite": 60.0,
-  "astero_suite::test_all_eight_astero_cases_bounded_eight_steps_pass": 40.0,
-  "astero_suite::test_just_call_my_extras_astero_adipls_runs_as_plain_star_run": 190.0,
-  "astero_suite::test_just_call_my_extras_astero_gyre_runs_as_plain_star_run": 190.0,
-  "astero_suite::test_just_call_my_extras_surface_effects_runs_as_plain_star_run": 10.0,
   "lib": 0.0
  },
  "spyres-binary": {
-  "binary_evolve": 558.3,
+  "binary_evolve": 350.0,
   "binary_history_numerics_mode_test": 10.0,
   "binary_rlof_stepdump_test": 40.3,
   "binary_star2_stepdump_id_test": 37.1,
-  "lib": 54.5,
-  "tier5_coupled_suite": 151.7
+  "lib": 54.5
  },
  "spyres-gyre": {
   "g3_astero_gyre_test": 56.0,
@@ -36,6 +30,21 @@
   "gyre::lapack_zsvd_oracles::zgesvd_blocked_wide_130x300_matches_mesa_sdk_bit_for_bit": 3675.0,
   "lib": 2.0,
   "r2_gyre": 233.0
+ },
+ "spyres-runner": {
+  "astero_suite": 60.0,
+  "astero_suite::test_all_eight_astero_cases_bounded_eight_steps_pass": 40.0,
+  "astero_suite::test_just_call_my_extras_astero_adipls_runs_as_plain_star_run": 190.0,
+  "astero_suite::test_just_call_my_extras_astero_gyre_runs_as_plain_star_run": 190.0,
+  "astero_suite::test_just_call_my_extras_surface_effects_runs_as_plain_star_run": 10.0,
+  "lib": 5.0,
+  "multi_stars_stepdump_id": 15.0,
+  "runner_binary_evolve": 208.3,
+  "runner_rsp": 150.0,
+  "runner_star_suite": 200.0,
+  "runner_unit_tests": 5.0,
+  "stepdump_env": 5.9,
+  "tier5_coupled_suite": 151.7
  },
  "spyres-star": {
   "controls_io": 26.5,

@@ -9,18 +9,15 @@ use numpy::PyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use spyres_astero::{
+use spyres_astero::AsteroCaseHooks;
+use spyres_binary::BinaryLogsOptions;
+use spyres_runner::{
     run_astero_test_suite_case_with_case_hooks,
-    run_astero_test_suite_case_with_hooks, AsteroCaseHooks,
-};
-use spyres_binary::{
-    run_binary_test_suite_case_with_extras,
-    run_binary_test_suite_photo_restart_with_extras, BinaryLogsOptions,
-};
-use spyres_star::inlist::runner::{
+    run_astero_test_suite_case_with_hooks, run_binary_test_suite_case_with_extras,
+    run_binary_test_suite_photo_restart_with_extras,
     run_test_suite_case_with_extras, run_test_suite_photo_restart_with_extras,
-    StarLogsOptions,
 };
+use spyres_star::inlist::runner::StarLogsOptions;
 use spyres_star::io::log_reader::{read_mesa_log_file, MesaHeaderValue};
 use spyres_star::InlistLoadOptions;
 
@@ -89,6 +86,7 @@ pub fn trace_star_photo_restart<'py>(
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let opts = StarLogsOptions::from_target(
         Path::new(out_target),
@@ -157,6 +155,7 @@ pub fn trace_binary_photo_restart<'py>(
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let opts = BinaryLogsOptions {
         output_root: Some(Path::new(out_target)),
@@ -233,6 +232,7 @@ pub fn trace_star_case<'py>(
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let opts = StarLogsOptions::from_target(
         Path::new(out_target),
@@ -284,6 +284,7 @@ pub fn trace_binary_case<'py>(
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let out_p = Path::new(out_target);
     let hist_override = (!respect_intervals).then_some(1);
@@ -348,6 +349,7 @@ pub fn trace_astero_case<'py>(
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     // An astero search case's extras implement `set_param` (case hooks);
     // a case with `astero_just_call_my_extras_check_model` supplies star

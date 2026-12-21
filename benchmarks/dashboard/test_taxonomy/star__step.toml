@@ -32,13 +32,13 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/evolve_timestep/stage_handoff_reload.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/stage_handoff_reload.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/evolve_timestep/stage_stepper_counters.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/stage_stepper_counters.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
@@ -197,7 +197,7 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/rotation_winds_extras/extras_profile_header.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/extras_profile_header.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
@@ -228,7 +228,7 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/rotation_winds_extras/other_overshoot_hook.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/other_overshoot_hook.rs"
 language = "rust"
 module = "star"
 kind = "invariant"

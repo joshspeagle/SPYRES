@@ -35,13 +35,13 @@ kind = "oracle"
 provenance = "MESA 26.4.1 star/private/adjust_xyz.f90:659-680 & star/private/relax.f90:500 IEEE-754 hex zone oracles (#154)"
 
 [[tests]]
-path = "crates/spyres-star/tests/init_relax/relax_inlist_integration.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/relax_inlist_integration.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/init_relax/relax_quick_passes.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/relax_quick_passes.rs"
 language = "rust"
 module = "star"
 kind = "invariant"

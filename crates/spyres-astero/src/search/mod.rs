@@ -4,7 +4,6 @@
 #[doc(hidden)]
 pub mod best_report;
 pub mod driver;
-pub mod e2e;
 pub mod extras_support_unwired;
 pub(crate) mod methods;
 pub mod powell_grid;

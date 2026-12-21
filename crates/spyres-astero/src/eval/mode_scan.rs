@@ -185,7 +185,7 @@ impl DegreeScanner {
                      gyre_input_file",
                 )));
             }
-            let mesa_dir = mesa_dir_or_dot(ctrl.mesa_dir.as_deref());
+            let mesa_dir = resolve_mesa_dir(ctrl.mesa_dir.as_deref())?;
             let mut drv = AsteroGyre::init(case_dir, ctrl, &mesa_dir)?;
             drv.set_output_root(output_root, &ctrl.astero_results_directory);
             drv.store_model(model)?;
@@ -289,8 +289,6 @@ pub fn astero_get_one_el_info(
     store_model: bool,
     code: &str,
 ) -> Result<Option<MatchedDegreeWithAlt>, StarError> {
-    let env_mesa_dir = resolve_mesa_dir_from_env();
-    let mesa_dir = ctrl.mesa_dir.as_deref().or(env_mesa_dir.as_deref());
     astero_get_one_el_info_with_mesa_dir(
         model,
         ctrl,
@@ -304,7 +302,7 @@ pub fn astero_get_one_el_info(
         i2,
         store_model,
         code,
-        mesa_dir,
+        ctrl.mesa_dir.as_deref(),
     )
 }
 
@@ -317,12 +315,39 @@ pub(crate) fn resolve_mesa_dir_from_env() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
 }
 
-/// Converts an optional `mesa_dir` path to a non-empty string, falling back to
-/// `"."` when unset or empty (`#1841`).
-fn mesa_dir_or_dot(mesa_dir: Option<&Path>) -> String {
-    mesa_dir
-        .filter(|p| !p.as_os_str().is_empty())
-        .map_or_else(|| String::from("."), |p| p.to_string_lossy().into_owned())
+/// Resolves the effective `MESA_DIR` following upstream `do_const_init`
+/// (`const/public/const_def.f90:185-197`): explicit `mesa_dir`, else
+/// `env_mesa_dir`, else an explicit error (no `"."` fallback).
+fn resolve_mesa_dir_with_env(
+    explicit: Option<&Path>,
+    env_mesa_dir: Option<&Path>,
+) -> Result<String, StarError> {
+    if let Some(p) = explicit {
+        let s = p.to_string_lossy();
+        if !s.trim().is_empty() {
+            return Ok(s.into_owned());
+        }
+    }
+    if let Some(p) = env_mesa_dir {
+        let s = p.to_string_lossy();
+        if !s.trim().is_empty() {
+            return Ok(s.into_owned());
+        }
+    }
+    Err(StarError::InvalidInput(String::from(
+        "you must provide the path to your mesa directory, either in your \
+         inlist or by setting the MESA_DIR environment variable \
+         (const/public/const_def.f90:186-197)",
+    )))
+}
+
+/// Resolves the effective `MESA_DIR` from an explicit path or the `MESA_DIR`
+/// environment variable, matching `const/public/const_def.f90:185-197`.
+pub(crate) fn resolve_mesa_dir(
+    explicit: Option<&Path>,
+) -> Result<String, StarError> {
+    let env_mesa_dir = resolve_mesa_dir_from_env();
+    resolve_mesa_dir_with_env(explicit, env_mesa_dir.as_deref())
 }
 
 /// Variant of [`astero_get_one_el_info`] accepting an explicit `mesa_dir`
@@ -355,7 +380,7 @@ pub fn astero_get_one_el_info_with_mesa_dir(
     let (_, delta_nu_model) = eval_model_delta_nu_and_nu_max(model)?;
     let raw_modes = match code_low.as_str() {
         "gyre" => {
-            let mesa_dir_str = mesa_dir_or_dot(mesa_dir);
+            let mesa_dir_str = resolve_mesa_dir(mesa_dir)?;
             let mut drv =
                 AsteroGyre::init(case_dir, &local_ctrl, &mesa_dir_str)?;
             drv.set_output_root(output_root, &ctrl.astero_results_directory);
@@ -630,5 +655,37 @@ pub fn apply_surface_corr(
         other => Err(StarError::InvalidInput(format!(
             "unrecognized astero correction_scheme '{other}'"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_mesa_dir_with_env;
+    use std::path::Path;
+
+    #[test]
+    fn resolve_mesa_dir_prefers_explicit_then_env_else_errors() {
+        let exp = Path::new("/custom/mesa");
+        let env_p = Path::new("/env/mesa");
+        assert_eq!(
+            resolve_mesa_dir_with_env(Some(exp), Some(env_p)).unwrap(),
+            "/custom/mesa"
+        );
+        assert_eq!(
+            resolve_mesa_dir_with_env(Some(Path::new("   ")), Some(env_p))
+                .unwrap(),
+            "/env/mesa"
+        );
+        assert_eq!(
+            resolve_mesa_dir_with_env(None, Some(env_p)).unwrap(),
+            "/env/mesa"
+        );
+        let err = resolve_mesa_dir_with_env(None, None)
+            .expect_err("missing mesa_dir and MESA_DIR must error");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("MESA_DIR") && msg.contains("const_def.f90:186-197"),
+            "{msg}"
+        );
     }
 }
