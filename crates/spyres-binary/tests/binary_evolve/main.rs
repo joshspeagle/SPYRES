@@ -17,6 +17,7 @@ mod binary_logs_roundtrip;
 mod binary_retry_mesh_restore;
 mod binary_rlof_mesa_state;
 mod checkpoint_child_process_restart;
+mod field_accessor_xt4;
 mod lifecycle_extras;
 mod pown_grouping_581;
 mod star_plus_point_mass;

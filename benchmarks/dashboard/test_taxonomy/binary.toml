@@ -309,3 +309,10 @@ path = "crates/spyres-runner/tests/runner_binary_evolve/cov3c_binary_coverage.rs
 language = "rust"
 module = "binary"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-binary/tests/binary_evolve/field_accessor_xt4.rs"
+language = "rust"
+module = "binary"
+kind = "invariant"
+provenance = "Read-only b% field accessor checks over all 169 fields.toml rows, bit-exact scalar/array/substruct lookups, and explicit Unavailable/Unmapped errors (#1832)."

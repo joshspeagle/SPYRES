@@ -3,6 +3,7 @@
 
 pub mod aux_hooks;
 pub mod core_boundaries;
+pub mod field_accessor;
 pub mod hydro_state;
 pub mod model;
 pub(crate) mod multi_stars;

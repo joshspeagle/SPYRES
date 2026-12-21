@@ -4,6 +4,7 @@
 
 pub mod checkpoint;
 pub mod edot;
+pub mod field_accessor;
 pub mod init;
 pub mod jdot;
 pub mod mutators;

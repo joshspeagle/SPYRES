@@ -267,3 +267,10 @@ path = "crates/spyres-star/tests/controls_io/cov4a1_star_lib_and_utils.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/controls_io/field_accessor_xt4.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+provenance = "Read-only s% field accessor checks over all 1079 fields_star.toml rows, bit-exact scalar/array/matrix/unit-scaled/column lookups, and explicit Unavailable/Unmapped errors (#1832)."
