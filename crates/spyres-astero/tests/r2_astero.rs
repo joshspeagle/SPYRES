@@ -36,7 +36,7 @@ use spyres_star::io::report::set_phot_info;
 use spyres_star::state::model::StarModel;
 use spyres_star::{
     load_zams_model, set_hydro_vars, InlistLoadOptions, StarControls,
-    StarJobControls,
+    StarError, StarJobControls,
 };
 
 use spyres_astero::eval::check_controls::check_search_controls;
@@ -92,8 +92,9 @@ use spyres_astero::search::run_support_unwired::{
     simplex_inverse, simplex_param,
 };
 use spyres_astero::search::sample_io::{
-    save_sample_results_to_file, set_sample_index_by_chi2,
-    show1_sample_results, show_all_sample_results, show_sample_header,
+    read_samples_from_file, save_sample_results_to_file,
+    set_sample_index_by_chi2, show1_sample_results, show_all_sample_results,
+    show_sample_header,
 };
 use spyres_astero::search::track_extras::AsteroTrackExtras;
 use spyres_astero::search::track_extras::SampleAverages;
@@ -3092,14 +3093,29 @@ fn check_search_def_inlist_and_extras(
         "0",
         0,
     );
-    // upstream #1389: Fortran read_samples_from_file fails with iostat=5010
+    // Upstream #1389 (`astero/public/astero_def.f90:1596-1606`):
+    // `read_samples_from_file` omits `sample_chi2(i)`, so reading back the
+    // self-written table fails integer parsing at `model_number`, matching
+    // gfortran `iostat=5010`.
+    let read_res = read_samples_from_file(&sfile, &ctrl);
+    assert!(
+        matches!(
+            &read_res,
+            Err(StarError::InvalidInput(msg)) if msg.contains("model_number")
+        ),
+        "expected model_number parse error (iostat=5010), got {read_res:?}"
+    );
+    let read_ierr = match read_res {
+        Ok(_) => 0,
+        Err(_) => 5010,
+    };
     ledger.assert_i32(
         consumed,
         "sample_file_io",
         "output",
         "read_ierr",
         "0",
-        5010,
+        read_ierr,
     );
 
     let mut hdr = String::new();

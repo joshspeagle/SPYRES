@@ -1793,11 +1793,44 @@ fn sample_io_round_trip_sorts_samples_by_ascending_chi2() {
     let table_path = dir.path.join("out/simplex_samples.data");
     save_sample_results_to_file(&table_path, &ctrl, &[s1, s2.clone()], 4)
         .expect("save sample table");
-    let read_back =
-        read_samples_from_file(&table_path, &ctrl).expect("read sample table");
+    let saved_txt = fs::read_to_string(&table_path).expect("read saved table");
+    let first_row_num: usize = saved_txt
+        .lines()
+        .nth(6)
+        .expect("first sample row")
+        .split_whitespace()
+        .next()
+        .expect("sample number")
+        .parse()
+        .expect("parse sample number");
+    assert_eq!(first_row_num, 2);
+
+    // Upstream #1389 (`astero/public/astero_def.f90:1596-1606`):
+    // `read1_sample_from_file` omits `sample_chi2(i)`, so self-written tables
+    // fail integer parsing at `model_number`.
+    assert!(read_samples_from_file(&table_path, &ctrl).is_err());
+
+    // A `chi2`-omitted table matching upstream's read layout parses cleanly
+    // with `chi2 == None`.
+    let no_chi2_path = dir.path.join("out/simplex_samples_no_chi2.data");
+    let stripped: String = saved_txt
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| {
+            if idx >= 6 && line.len() >= 52 {
+                format!("{}{}\n", &line[..26], &line[52..])
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    fs::write(&no_chi2_path, stripped).expect("write chi2-omitted table");
+    let read_back = read_samples_from_file(&no_chi2_path, &ctrl)
+        .expect("read chi2-omitted table");
     assert_eq!(read_back.len(), 2);
     assert_eq!(read_back[0].sample_number, 2);
-    assert_rel(read_back[0].chi2, 1.1, 1e-12, "sorted best chi2");
+    assert_eq!(read_back[0].chi2, None);
+    assert_eq!(read_back[1].chi2, None);
     assert_eq!(read_back[0].model_orders[0], s2.model_orders[0]);
 }
 

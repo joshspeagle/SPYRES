@@ -223,13 +223,10 @@ pub fn run_star_astero_with_case_hooks(
                 &out_dir.join(&active_ctrl.scan_grid_output_filename),
                 active_ctrl,
             )?;
-            for s in &prior {
-                if s.chi2.is_finite() && s.chi2 < best_chi2_seen {
-                    best_chi2_seen = s.chi2;
-                }
-            }
+            // `astero/private/astero_run_support.f90:399-405` (#1389):
+            // save `scan_grid_skip_number = sample_number`, then reset
+            // `sample_number = 0` without reading uninitialized `sample_chi2`.
             scan_grid_skip = prior.len();
-            samples = prior;
         }
     } else if st == "simplex"
         && active_ctrl.restart_simplex_from_file

@@ -760,7 +760,8 @@ fn test_search_driver_formats_artifacts_and_scan_grid_and_simplex_restarts() {
     assert!(table.contains("sc_one"));
     assert!(table.contains("sc_two"));
 
-    // Extend grid to 4 points (`2.05` added) and verify restart skips first 3 samples.
+    // Extend grid to 4 points (`2.05` added): self-written `grid.results`
+    // includes `chi2`, so upstream `read1_sample_from_file` fails (`#1389`).
     let grid_res_cfg = TempDirGuard::new("grid_res_cfg");
     grid_res_cfg.write(
         "inlist_astero_search_controls",
@@ -792,6 +793,36 @@ fn test_search_driver_formats_artifacts_and_scan_grid_and_simplex_restarts() {
     );
     let ctrl_restart = parse_astero_search_controls(&grid_res_cfg.path)
         .expect("parse grid restart ctrl");
+    assert!(
+        run_star_astero_with_case_hooks(
+            &tmp.path,
+            "inlist",
+            None,
+            &ctrl_restart,
+            logs1,
+            InlistLoadOptions::default(),
+            Some(&mut hook),
+        )
+        .is_err(),
+        "self-written grid.results must fail read_samples_from_file (#1389)"
+    );
+
+    // Strip `chi2` (24-char field after 12-char `sample_number`) to match
+    // upstream's read layout; `scan_grid` skips the first 3 points and resets
+    // `sample_number = 0` (`astero_run_support.f90:403-404`, `#1389`).
+    let grid_no_chi2: String = table
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| {
+            if idx >= 6 && line.len() >= 36 {
+                format!("{}{}\n", &line[..12], &line[36..])
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    fs::write(out1.join("outputs/grid.results"), grid_no_chi2)
+        .expect("write chi2-omitted grid.results");
     let report2 = run_star_astero_with_case_hooks(
         &tmp.path,
         "inlist",
@@ -801,10 +832,11 @@ fn test_search_driver_formats_artifacts_and_scan_grid_and_simplex_restarts() {
         InlistLoadOptions::default(),
         Some(&mut hook),
     )
-    .expect("restart scan_grid from file");
-    assert_eq!(report2.samples.len(), 4);
+    .expect("restart scan_grid from chi2-omitted file");
+    assert_eq!(report2.samples.len(), 1);
+    assert_eq!(report2.samples[0].sample_number, 1);
     assert_eq!(report2.total_steps, 2); // Only the 4th grid point ran (2 steps).
-    assert!((report2.samples[3].params.alpha - 2.05).abs() <= 1.0e-12);
+    assert!((report2.samples[0].params.alpha - 2.05).abs() <= 1.0e-12);
 
     // Seed a 1D simplex run and verify restart from `simplex_results.data`.
     let simp_cfg = TempDirGuard::new("simp_cfg");
@@ -861,7 +893,41 @@ fn test_search_driver_formats_artifacts_and_scan_grid_and_simplex_restarts() {
     s_restart.restart_simplex_from_file = true;
     s_restart.simplex_itermax = 2;
     s_restart.simplex_fcn_calls_max = 4;
-    let s2 = run_star_astero_with_case_hooks(
+    // Self-written `simplex_results.data` includes `chi2`, so upstream
+    // `read1_sample_from_file` fails integer parsing (`#1389`).
+    assert!(
+        run_star_astero_with_case_hooks(
+            &tmp.path,
+            "inlist",
+            None,
+            &s_restart,
+            simp_logs,
+            InlistLoadOptions::default(),
+            Some(&mut hook),
+        )
+        .is_err(),
+        "self-written simplex_results.data must fail read_samples_from_file (#1389)"
+    );
+
+    // Strip `chi2` (26-char field after 26-char `sample_number`): parsing
+    // succeeds, then `extract_simplex_restart` fails explicitly because
+    // `sample_chi2` is uninitialized (`#1389`, `#169`).
+    let simp_txt = fs::read_to_string(simp_out.join("simplex_results.data"))
+        .expect("read simplex_results.data");
+    let simp_no_chi2: String = simp_txt
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| {
+            if idx >= 6 && line.len() >= 52 {
+                format!("{}{}\n", &line[..26], &line[52..])
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    fs::write(simp_out.join("simplex_results.data"), simp_no_chi2)
+        .expect("write chi2-omitted simplex_results.data");
+    let s2_err = run_star_astero_with_case_hooks(
         &tmp.path,
         "inlist",
         None,
@@ -870,9 +936,11 @@ fn test_search_driver_formats_artifacts_and_scan_grid_and_simplex_restarts() {
         InlistLoadOptions::default(),
         Some(&mut hook),
     )
-    .expect("restart simplex from file");
-    assert!(s2.samples.len() >= 2);
-    assert!(s2.best_chi2 <= 0.15);
+    .expect_err("chi2-omitted simplex restart must fail on uninitialized chi2");
+    assert!(
+        s2_err.to_string().contains("#1389"),
+        "expected #1389 in simplex restart error, got: {s2_err}"
+    );
 
     // Direct `run_single_astero_track_with_case_hooks` + `newuoa` 1st-try failure enforcement.
     let (_s, _st, _m) = run_single_astero_track_with_case_hooks(
