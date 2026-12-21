@@ -95,7 +95,7 @@ REQUIRED_ROW_KEYS: frozenset[str] = frozenset(
 )
 
 OPTIONAL_ROW_KEYS: frozenset[str] = frozenset(
-    {"namelist", "read_when", "notes"}
+    {"namelist", "fortran_type", "read_when", "notes"}
 )
 
 ALLOWED_ROW_KEYS: frozenset[str] = REQUIRED_ROW_KEYS | OPTIONAL_ROW_KEYS
@@ -129,6 +129,11 @@ STANDARD_STEM_TO_KIND: dict[str, EntryKind] = {
 }
 
 _NAMELIST_RE: re.Pattern[str] = re.compile(r"^[a-z_][a-z0-9_]*$")
+_FORTRAN_TYPE_RE: re.Pattern[str] = re.compile(
+    r"^(?:real(?:\([a-z0-9_]+\))?|integer(?:\([a-z0-9_]+\))?"
+    r"|logical(?:\([a-z0-9_]+\))?|character(?:\(len=[a-z0-9_*]+\))?)"
+    r"(?:, dimension\([a-z0-9_:,]+\))?$"
+)
 _CITATION_RE: re.Pattern[str] = re.compile(
     r"^(?P<path>[^:\s]+):(?P<start>[1-9][0-9]*)(?:-(?P<end>[1-9][0-9]*))?$"
 )
@@ -247,6 +252,12 @@ class MigrationEntry:
         issues: Sequence of GitHub tracker references (``#NNN`` or
             ``owner/repo#NNN``).
         namelist: Lowercase Fortran namelist group for ``control`` rows.
+        fortran_type: Normalized Fortran declaration type for ``control`` rows
+            (``<base>`` or ``<base>, dimension(<dims>)``, e.g. ``real(dp)``,
+            ``integer``, ``logical``, ``character(len=strlen)``, or
+            ``real(dp), dimension(0:3,max_nl)``), derived strictly from MESA
+            ``26.4.1`` declaring ``.inc`` / ``*_def.f90`` / ``*_ctrls_io.f90``
+            sources (``#2024``).
         read_when: Optional predicate expression describing when the item is
             consulted at runtime.
         notes: Optional human-readable notes.
@@ -262,6 +273,7 @@ class MigrationEntry:
     evidence: str
     issues: tuple[str, ...]
     namelist: str = ""
+    fortran_type: str = ""
     read_when: str = ""
     notes: str = ""
 
@@ -785,6 +797,28 @@ def _validate_row_kind_and_namelist(
     return kind
 
 
+def _validate_fortran_type(
+    fortran_type: str | None,
+    kind: EntryKind | None,
+    *,
+    origin: str,
+    errors: list[str],
+) -> None:
+    if not fortran_type or kind is None:
+        return
+    if kind != EntryKind.CONTROL:
+        errors.append(
+            f"{origin}: non-empty 'fortran_type' ({fortran_type!r}) is only "
+            f"valid for kind 'control', not {kind.value!r}"
+        )
+        return
+    if _FORTRAN_TYPE_RE.fullmatch(fortran_type) is None:
+        errors.append(
+            f"{origin}: malformed fortran_type {fortran_type!r}: expected "
+            "normalized '<base>' or '<base>, dimension(<dims>)'"
+        )
+
+
 def parse_row_mapping(
     raw: Mapping[str, Any],
     *,
@@ -822,6 +856,9 @@ def parse_row_mapping(
     transform = _check_str_field(raw, "transform", origin=origin, errors=errors)
     evidence = _check_str_field(raw, "evidence", origin=origin, errors=errors)
     namelist = _check_str_field(raw, "namelist", origin=origin, errors=errors)
+    fortran_type = _check_str_field(
+        raw, "fortran_type", origin=origin, errors=errors
+    )
     read_when = _check_str_field(raw, "read_when", origin=origin, errors=errors)
     notes = _check_str_field(raw, "notes", origin=origin, errors=errors)
 
@@ -833,6 +870,7 @@ def parse_row_mapping(
         origin=origin,
         errors=errors,
     )
+    _validate_fortran_type(fortran_type, kind, origin=origin, errors=errors)
     _validate_identifier(
         raw, "mesa_name", mesa_name, origin=origin, errors=errors
     )
@@ -884,6 +922,7 @@ def parse_row_mapping(
         or transform is None
         or evidence is None
         or namelist is None
+        or fortran_type is None
         or read_when is None
         or notes is None
     ):
@@ -901,6 +940,7 @@ def parse_row_mapping(
             evidence=evidence,
             issues=issues,
             namelist=namelist,
+            fortran_type=fortran_type,
             read_when=read_when,
             notes=notes,
         ),

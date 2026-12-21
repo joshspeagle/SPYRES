@@ -3,7 +3,9 @@
 
 Regenerates repo-derived columns (currently ``rust_target`` symbol locations)
 and, when ``--mesa-dir`` is supplied, checks/refreshes MESA ``26.4.1``
-``mesa_source`` references and ``internal_writes.toml`` site coverage (reusing
+``mesa_source`` references, declared control ``fortran_type`` annotations
+(from declaring ``.inc`` / ``*_def.f90`` / ``*_ctrls_io.f90`` sources,
+``#2024``), and ``internal_writes.toml`` site coverage (reusing
 ``scripts/audit/extract_internal_writes.py``). Hand-edited fields (``status``,
 ``transform``, ``issues``, ``notes``, ``read_when``, ``evidence``, and, until
 ``M7b`` ``#2004`` / ``#1832`` / ``#2003``, ``python_name``) as well as fragment
@@ -118,6 +120,56 @@ _STAR_FIELD_INC_FILES: tuple[str, ...] = (
 _STAR_FIELD_DEF_FILE: str = "star_data/public/star_data_def.f90"
 _BINARY_FIELD_INC_FILE: str = "binary/public/binary_data.inc"
 _BINARY_FIELD_DEF_FILE: str = "binary/public/binary_def.f90"
+_FORTRAN_DECL_TYPE_RE: re.Pattern[str] = re.compile(
+    r"^(real|integer|logical|character|complex|type)\b",
+    re.IGNORECASE,
+)
+_FORTRAN_DIM_ATTR_RE: re.Pattern[str] = re.compile(
+    r"^dimension\s*(\(.*\))$",
+    re.IGNORECASE,
+)
+_FORTRAN_VAR_DECL_RE: re.Pattern[str] = re.compile(
+    r"^([A-Za-z_][A-Za-z0-9_]*)\s*(\([^)]*\))?$"
+)
+_FORTRAN_CHAR_LEN_RE: re.Pattern[str] = re.compile(
+    r"^character\((?!len=|kind=)(.+)\)$"
+)
+NAMELIST_TYPE_SOURCE_FILES: Mapping[str, tuple[str, ...]] = {
+    "controls": (
+        "star_data/private/star_controls.inc",
+        "star_data/private/star_controls_dev.inc",
+        "star/private/ctrls_io.f90",
+    ),
+    "star_job": (
+        "star_data/private/star_job_controls.inc",
+        "star_data/private/star_job_controls_dev.inc",
+        "star/private/star_job_ctrls_io.f90",
+    ),
+    "pgstar": (
+        "star_data/private/pgstar_controls.inc",
+        "star/private/pgstar_ctrls_io.f90",
+    ),
+    "eos": ("eos/private/eos_ctrls_io.f90", "eos/public/eos_def.f90"),
+    "kap": ("kap/private/kap_ctrls_io.f90", "kap/public/kap_def.f90"),
+    "colors": (
+        "colors/private/colors_ctrls_io.f90",
+        "colors/public/colors_def.f90",
+    ),
+    "binary_controls": (
+        "binary/public/binary_controls.inc",
+        "binary/private/binary_ctrls_io.f90",
+    ),
+    "binary_job": (
+        "binary/private/binary_job_controls.inc",
+        "binary/private/binary_job_ctrls_io.f90",
+    ),
+    "pgbinary": (
+        "binary/public/pgbinary_controls.inc",
+        "binary/private/pgbinary_ctrls_io.f90",
+    ),
+    "astero_search_controls": ("astero/public/astero_def.f90",),
+    "astero_pgstar_controls": ("astero/public/astero_def.f90",),
+}
 _CHEM_ELEMENTS_REL: pathlib.Path = (
     pathlib.Path("crates") / "spyres-chem" / "src" / "elements.rs"
 )
@@ -1012,24 +1064,41 @@ def _patch_fragment_lines(
     original_text: str,
     table_name: str,
     updates_by_index: Mapping[int, Mapping[str, str]],
+    inserts_by_index: Mapping[int, Mapping[str, str]] | None = None,
 ) -> str:
-    """Replace only changed basic-string lines inside targeted TOML blocks."""
-    if not updates_by_index:
+    """Replace or insert generated basic-string lines in targeted blocks."""
+    has_inserts = bool(inserts_by_index)
+    if not updates_by_index and not has_inserts:
         return original_text
 
     lines = original_text.splitlines(keepends=True)
     current_idx = -1
     current_table = ""
+    pending_inserts: dict[str, str] = {}
     out: list[str] = []
+
+    def _flush_pending(newline: str) -> None:
+        if not pending_inserts:
+            return
+        for key, val in pending_inserts.items():
+            out.append(
+                f"{key} = {json.dumps(val, ensure_ascii=False)}{newline}"
+            )
+        pending_inserts.clear()
 
     for line in lines:
         stripped_nl = line.rstrip("\r\n")
-        newline = line[len(stripped_nl) :]
+        newline = line[len(stripped_nl) :] or "\n"
         header_match = _BLOCK_HEADER_RE.match(stripped_nl)
         if header_match is not None:
+            _flush_pending(newline)
             current_table = header_match.group(1)
             if current_table == table_name:
                 current_idx += 1
+                if inserts_by_index and current_idx in inserts_by_index:
+                    pending_inserts = dict(inserts_by_index[current_idx])
+                else:
+                    pending_inserts = {}
             out.append(line)
             continue
 
@@ -1043,17 +1112,162 @@ def _patch_fragment_lines(
                 if str_match is not None:
                     out.append(
                         f"{str_match.group('prefix')}{new_val}"
-                        f"{str_match.group('suffix')}{newline}"
+                        f"{str_match.group('suffix')}{line[len(stripped_nl) :]}"
                     )
                 else:
-                    out.append(f"{key} = {new_val}{newline}")
+                    out.append(f"{key} = {new_val}{line[len(stripped_nl) :]}")
+                if key == "mesa_source" and "fortran_type" in pending_inserts:
+                    ft_val = pending_inserts.pop("fortran_type")
+                    ft_json = json.dumps(ft_val, ensure_ascii=False)
+                    out.append(f"fortran_type = {ft_json}{newline}")
                 continue
         out.append(line)
+        if current_table == table_name and pending_inserts:
+            key_match = _KEY_ASSIGN_RE.match(stripped_nl)
+            if key_match is not None and key_match.group(1) == "mesa_source":
+                ft_val = pending_inserts.pop("fortran_type", "")
+                if ft_val:
+                    ft_json = json.dumps(ft_val, ensure_ascii=False)
+                    out.append(f"fortran_type = {ft_json}{newline}")
 
+    _flush_pending("\n")
     updated = "".join(out)
     # Fail closed if the surgical patch ever produced invalid TOML.
     tomllib.loads(updated)
     return updated
+
+
+def _split_fortran_top_level(text: str, sep: str) -> list[str]:
+    out: list[str] = []
+    cur: list[str] = []
+    depth = 0
+    in_sq = False
+    in_dq = False
+    for ch in text:
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+        elif ch == '"' and not in_sq:
+            in_dq = not in_dq
+        elif not in_sq and not in_dq:
+            if ch in "([":
+                depth += 1
+            elif ch in ")]" and depth > 0:
+                depth -= 1
+            elif ch == sep and depth == 0:
+                out.append("".join(cur).strip())
+                cur = []
+                continue
+        cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        out.append(tail)
+    return out
+
+
+def _iter_fortran_statements(path: pathlib.Path) -> list[str]:
+    statements: list[str] = []
+    buf: list[str] = []
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        code = _strip_fortran_comment(raw).strip()
+        if not code:
+            continue
+        if buf and code.startswith("&"):
+            code = code[1:].lstrip()
+        has_cont = code.endswith("&")
+        if has_cont:
+            code = code[:-1].rstrip()
+        buf.append(code)
+        if not has_cont:
+            joined = " ".join(part for part in buf if part).strip()
+            for sub in _split_fortran_top_level(joined, ";"):
+                if sub:
+                    statements.append(sub)
+            buf = []
+    if buf:
+        joined = " ".join(part for part in buf if part).strip()
+        if joined:
+            statements.append(joined)
+    return statements
+
+
+def _normalize_fortran_type(raw_base: str, dim: str | None) -> str:
+    base = re.sub(r"\s+", "", raw_base).lower()
+    char_match = _FORTRAN_CHAR_LEN_RE.fullmatch(base)
+    if char_match is not None:
+        base = f"character(len={char_match.group(1)})"
+    if dim:
+        dim_norm = re.sub(r"\s+", "", dim).lower()
+        return f"{base}, dimension{dim_norm}"
+    return base
+
+
+def _parse_declared_types_from_file(
+    path: pathlib.Path,
+) -> dict[str, set[str]]:
+    decls: dict[str, set[str]] = collections.defaultdict(set)
+    for stmt in _iter_fortran_statements(path):
+        if "::" not in stmt:
+            continue
+        lhs, rhs = stmt.split("::", 1)
+        lhs_s = lhs.strip()
+        if _FORTRAN_DECL_TYPE_RE.match(lhs_s) is None:
+            continue
+        if re.search(r"\bintent\s*\(", lhs_s, re.IGNORECASE):
+            continue
+        if re.search(r"\bparameter\b", lhs_s, re.IGNORECASE):
+            continue
+        attrs = _split_fortran_top_level(lhs_s, ",")
+        raw_base = attrs[0]
+        dim_attr: str | None = None
+        for attr in attrs[1:]:
+            dim_match = _FORTRAN_DIM_ATTR_RE.match(attr.strip())
+            if dim_match is not None:
+                dim_attr = dim_match.group(1)
+        for decl in _split_fortran_top_level(rhs, ","):
+            lhs_var = _split_fortran_top_level(decl, "=")[0].strip()
+            var_match = _FORTRAN_VAR_DECL_RE.match(lhs_var)
+            if var_match is None:
+                continue
+            name = var_match.group(1).lower()
+            dim = var_match.group(2) or dim_attr
+            decls[name].add(_normalize_fortran_type(raw_base, dim))
+    return decls
+
+
+def _load_namelist_fortran_types(
+    mesa_dir: pathlib.Path,
+    namelist: str,
+    cache: dict[str, dict[str, tuple[str, ...]] | None],
+    errors: list[str],
+) -> dict[str, tuple[str, ...]] | None:
+    if namelist in cache:
+        return cache[namelist]
+    rel_paths = NAMELIST_TYPE_SOURCE_FILES.get(namelist)
+    if rel_paths is None:
+        errors.append(
+            f"fortran_type: no declaring source files registered for namelist "
+            f"{namelist!r}"
+        )
+        cache[namelist] = None
+        return None
+    missing = [rel for rel in rel_paths if not (mesa_dir / rel).is_file()]
+    if missing:
+        for rel in missing:
+            errors.append(
+                f"fortran_type: missing declaring MESA file {mesa_dir / rel} "
+                f"for namelist {namelist!r}"
+            )
+        cache[namelist] = None
+        return None
+    merged: dict[str, set[str]] = collections.defaultdict(set)
+    for rel in rel_paths:
+        for name, types in _parse_declared_types_from_file(
+            mesa_dir / rel
+        ).items():
+            merged[name] |= types
+    frozen = {name: tuple(sorted(types)) for name, types in merged.items()}
+    cache[namelist] = frozen
+    return frozen
 
 
 def regenerate_fragment(
@@ -1069,6 +1283,9 @@ def regenerate_fragment(
     check_only: bool,
     errors: list[str],
     chem_categories: frozenset[str] = frozenset(),
+    namelist_types_cache: (
+        dict[str, dict[str, tuple[str, ...]] | None] | None
+    ) = None,
 ) -> FragmentDiff:
     """Regenerate generated columns of one fragment, preserving hand edits.
 
@@ -1103,6 +1320,10 @@ def regenerate_fragment(
 
     changes: list[FieldChange] = []
     updates_by_index: dict[int, dict[str, str]] = {}
+    inserts_by_index: dict[int, dict[str, str]] = {}
+    types_cache = (
+        namelist_types_cache if namelist_types_cache is not None else {}
+    )
 
     for idx, entry in enumerate(raw_entries):
         if not isinstance(entry, dict):
@@ -1169,6 +1390,46 @@ def regenerate_fragment(
                         )
                     )
 
+            if spec.category == "control":
+                nl = str(entry.get("namelist", "")).strip().lower()
+                nl_types = _load_namelist_fortran_types(
+                    resolved_mesa, nl, types_cache, errors
+                )
+                if nl_types is not None:
+                    candidates = nl_types.get(mesa_name.lower(), ())
+                    if len(candidates) != 1:
+                        reason = (
+                            "missing Fortran declaration"
+                            if not candidates
+                            else f"ambiguous Fortran types {list(candidates)}"
+                        )
+                        errors.append(
+                            f"{origin}: {reason} for control {nl}::{mesa_name}"
+                        )
+                    else:
+                        derived_ft = candidates[0]
+                        raw_ft = (
+                            str(entry.get("fortran_type", ""))
+                            if "fortran_type" in entry
+                            else ""
+                        )
+                        if raw_ft != derived_ft:
+                            if "fortran_type" in entry:
+                                row_updates["fortran_type"] = derived_ft
+                            else:
+                                inserts_by_index[idx] = {
+                                    "fortran_type": derived_ft
+                                }
+                            changes.append(
+                                FieldChange(
+                                    fragment=spec.filename,
+                                    entry_id=entry_id,
+                                    field="fortran_type",
+                                    old_value=raw_ft,
+                                    new_value=derived_ft,
+                                )
+                            )
+
         if row_updates:
             updates_by_index[idx] = row_updates
 
@@ -1176,6 +1437,7 @@ def regenerate_fragment(
         original_text,
         spec.table_name,
         updates_by_index,
+        inserts_by_index,
     )
     if not check_only and updated_text != original_text:
         frag_path.write_text(updated_text, encoding="utf-8")
@@ -1545,6 +1807,7 @@ def regenerate_migration_map(
     chem_categories = _load_chem_category_names(resolved_root)
     mesa_lines_cache: dict[str, list[str] | None] = {}
     bundled_counts_cache: list[dict[str, int] | None] = [None]
+    namelist_types_cache: dict[str, dict[str, tuple[str, ...]] | None] = {}
 
     fragments_checked: list[str] = []
     fragments_changed: list[str] = []
@@ -1576,6 +1839,7 @@ def regenerate_migration_map(
             check_only=check_only,
             errors=errors,
             chem_categories=chem_categories,
+            namelist_types_cache=namelist_types_cache,
         )
         fragments_checked.append(diff.filename)
         if not diff.unchanged:
