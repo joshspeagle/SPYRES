@@ -206,7 +206,26 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
     p_resolve.add_argument(
         "--strict-config",
         action="store_true",
-        help="Exit non-zero if any unacknowledged warning or error occurs.",
+        help="Exit non-zero if any unacknowledged warn or error occurs.",
+    )
+    p_resolve.add_argument(
+        "--strict-internal-writes",
+        action="store_true",
+        help="Exit non-zero if any unacknowledged note-severity item occurs.",
+    )
+    p_resolve.add_argument(
+        "--config",
+        type=pathlib.Path,
+        default=None,
+        metavar="SPYRES_TOML",
+        help="Explicit spyres-config/1 TOML file supplying [policy] settings.",
+    )
+    p_resolve.add_argument(
+        "--run-record",
+        type=pathlib.Path,
+        default=None,
+        metavar="PATH",
+        help="Write spyres-run-record/1 JSON to PATH.",
     )
     p_resolve.add_argument(
         "--strict-unknown",
@@ -423,12 +442,18 @@ def _run_lookup(
 
 
 def _run_resolve(args: argparse.Namespace) -> int:
-    from spyres.migrate import conflict_rules
+    from spyres.migrate import conflict_rules, policy
 
     target = args.target.resolve()
     mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
+    config_path = args.config.resolve() if args.config is not None else None
+    run_record_path = (
+        args.run_record.resolve() if args.run_record is not None else None
+    )
     try:
         cli_acks = conflict_rules.validate_acknowledgements(args.acknowledge)
+        if config_path is not None:
+            policy.load_policy_config(config_path)
         result = resolver.resolve_target(
             target,
             mesa_dir=mesa_dir,
@@ -437,15 +462,25 @@ def _run_resolve(args: argparse.Namespace) -> int:
             strict_unknown_controls=args.strict_unknown,
             strict_missing_includes=args.strict_missing,
         )
-        effective_acks = list(dict.fromkeys([*result.acknowledged, *cli_acks]))
-        effective_strict = args.strict_config or result.policy_mode == "strict"
-        policy_mode = "strict" if effective_strict else "warn"
-        record = result.to_run_record_dict(
-            include_defaults=args.full_provenance,
-            acknowledged=effective_acks,
-            policy_mode=policy_mode,
+        cfg, evaluation = policy.resolve_effective_policy(
+            result,
+            config_path=config_path,
+            cli_strict_config=args.strict_config,
+            cli_strict_internal_writes=args.strict_internal_writes,
+            cli_acknowledge=cli_acks,
         )
-    except conflict_rules.AcknowledgementValidationError as exc:
+        include_defaults = (
+            args.full_provenance or cfg.provenance_include_defaults
+        )
+        record = policy.build_run_record(
+            result,
+            evaluation,
+            include_defaults=include_defaults,
+        )
+    except (
+        conflict_rules.AcknowledgementValidationError,
+        policy.PolicyConfigError,
+    ) as exc:
         if args.json:
             payload = {
                 "errors": [
@@ -476,28 +511,31 @@ def _run_resolve(args: argparse.Namespace) -> int:
         print(f"ERROR [{exc.code}]: {exc}", file=sys.stderr)
         return 1
 
+    if run_record_path is not None:
+        policy.write_run_record(record, run_record_path)
+
     if args.json:
-        out_payload = result.to_dict(include_defaults=args.full_provenance)
+        out_payload = result.to_dict(include_defaults=include_defaults)
         out_payload["run_record"] = record
         print(json.dumps(out_payload, indent=2, sort_keys=True))
 
-    unacked = record["warnings_emitted"]
-    stale = record["stale_acknowledgements"]
-    blocking = [w for w in unacked if w.get("severity", "warn") != "note"]
-    err_warns = [w for w in result.warnings if w.severity == "error"]
-    has_err = bool(result.errors) or bool(err_warns)
+    unacked = evaluation.warnings_emitted
+    has_err = bool(result.errors) or bool(evaluation.error_warnings)
     if has_err:
         for err in result.errors:
             print(f"ERROR [{err['id']}]: {err['message']}", file=sys.stderr)
-        for ew in err_warns:
-            print(f"ERROR [{ew.warning_id}]: {ew.message}", file=sys.stderr)
+        for ew in evaluation.error_warnings:
+            print(f"ERROR [{ew['id']}]: {ew['message']}", file=sys.stderr)
 
-    if not args.json and not args.quiet:
+    suppress_non_err = args.json or args.quiet or cfg.quiet_warnings
+    if not suppress_non_err:
         for warn in unacked:
-            if warn.get("severity") == "error":
+            sev = warn.get("severity", "warn")
+            if sev == "error":
                 continue
+            label = "NOTE" if sev == "note" else "WARN"
             print(
-                f"WARN [{warn['id']}]: {warn['message']}",
+                f"{label} [{warn['id']}]: {warn['message']}",
                 file=sys.stderr,
             )
         if not unacked and not has_err:
@@ -507,11 +545,7 @@ def _run_resolve(args: argparse.Namespace) -> int:
                 f"{result.config_digest_sha256[:12]}."
             )
 
-    if has_err:
-        return 1
-    if effective_strict and (blocking or stale):
-        return 1
-    return 0
+    return evaluation.exit_code
 
 
 def _infer_suite_for_dir(case_dir: pathlib.Path) -> str:
