@@ -375,7 +375,7 @@ routines = [
 ]
 
 [[tests]]
-path = "crates/spyres-star/tests/core/star_module_hex.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/star_module_hex.rs"
 language = "rust"
 module = "star"
 kind = "oracle"

@@ -870,6 +870,7 @@ dependencies = [
  "spyres-neu",
  "spyres-num",
  "spyres-rates",
+ "spyres-runner",
  "spyres-schema",
  "spyres-star",
  "spyres-turb",
@@ -912,6 +913,29 @@ dependencies = [
  "spyres-replay",
  "spyres-star",
  "spyres-turb",
+]
+
+[[package]]
+name = "spyres-runner"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "spyres-adipls",
+ "spyres-astero",
+ "spyres-autodiff",
+ "spyres-binary",
+ "spyres-chem",
+ "spyres-const",
+ "spyres-eos",
+ "spyres-gyre",
+ "spyres-kap",
+ "spyres-math",
+ "spyres-net",
+ "spyres-rates",
+ "spyres-schema",
+ "spyres-star",
+ "spyres-testing",
+ "spyres-utils",
 ]
 
 [[package]]

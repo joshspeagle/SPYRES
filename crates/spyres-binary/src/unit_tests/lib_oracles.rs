@@ -94,34 +94,7 @@ fn test_eval_rlobe_ad_and_implicit_rlof_solver_match_analytical_oracles() {
 }
 
 #[test]
-fn test_e2e_5_binary_case_runner_rejects_raw_unsupported_controls() {
-    let tmp_dir = std::env::temp_dir()
-        .join(format!("spyres_bin_unsup_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    std::fs::create_dir_all(&tmp_dir).expect("create synthetic bin dir");
-    std::fs::write(
-        tmp_dir.join("inlist"),
-        "&binary_job\n  evolve_both_stars = .false.\n/\n\
-         &binary_controls\n  m1 = 10.0\n  m2 = 8.0\n  initial_period_in_days = 5.0\n/\n",
-    )
-    .expect("write synthetic binary inlist");
-    std::fs::write(
-        tmp_dir.join("inlist1"),
-        "&star_job\n  zero_inner_v_by_mass_msun = 1.0\n/\n\
-         &controls\n  initial_mass = 10.0\n/\n",
-    )
-    .expect("write synthetic component inlist1");
-    let err = run_binary_test_suite_case(&tmp_dir, Some(4))
-        .expect_err("unsupported star control must fail strict binary run");
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    let msg = err.to_string();
-    assert!(
-        matches!(err, spyres_star::StarError::InvalidInput(_))
-            && msg.contains("unsupported control")
-            && msg.contains("zero_inner_v_by_mass_msun"),
-        "unexpected binary case error: {msg}"
-    );
-
+fn test_e2e_5_binary_case_inlist_check_on_mesa_cases() {
     if let Some(bin_suite) =
         spyres_utils::require_mesa_test_input_path("binary/test_suite")
     {

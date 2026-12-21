@@ -7,7 +7,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::driver::run_adipls_program;
 use crate::error::AdiplsError;
 use crate::model::{fgong_amdl_standalone, FgongModel};
 use crate::parser::prune_adipls_c_in;
@@ -200,33 +199,6 @@ pub fn read_adipls_test_dir_set_obs(
         flat.push(m.ekin);
     }
     Ok(flat)
-}
-
-/// Run the full standalone MESA `adipls/test` recipe (`fgong-amdl.d` ->
-/// `get-input` -> `adipls.c.d` -> `set-obs.d 16`) in a temporary directory
-/// under `std::env::temp_dir()` (cleaned on drop) and return interleaved
-/// `(frq_uhz, ekin)` pairs matching `adipls/exact_tested_values.tsv`.
-///
-/// # Errors
-/// Propagates FGONG parsing, AMDL conversion, solver, or I/O errors.
-pub fn run_adipls_test_suite_from_fgong(
-    fgong_raw: &str,
-    adipls_in_raw: &str,
-) -> Result<Vec<f64>, AdiplsError> {
-    let (tmp, pruned_in) =
-        prepare_adipls_test_dir_from_fgong(fgong_raw, adipls_in_raw)?;
-    let ierr = run_adipls_program(
-        &pruned_in,
-        tmp.path().to_path_buf(),
-        Some("stdout.txt"),
-    )?;
-    if ierr != 0 && ierr != -1 {
-        return Err(AdiplsError::Solver {
-            routine: "run_adipls_program",
-            message: format!("adipls exited with unexpected ierr={ierr}"),
-        });
-    }
-    read_adipls_test_dir_set_obs(tmp.path())
 }
 
 #[cfg(test)]

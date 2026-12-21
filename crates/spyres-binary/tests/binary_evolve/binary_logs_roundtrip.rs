@@ -469,6 +469,7 @@ fn test_binary_point_mass_model_twins_flag_is_applied() {
         &on_dir,
         InlistLoadOptions {
             allow_unsupported_controls: false,
+            resolution_factor: None,
         },
     )
     .expect("model_twins_flag controls are read");
@@ -485,6 +486,7 @@ fn test_binary_point_mass_model_twins_flag_is_applied() {
         &off_dir,
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .is_ok());

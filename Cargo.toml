@@ -30,6 +30,7 @@ members = [
   "crates/spyres-astero",
   "crates/spyres-gyre",
   "crates/spyres-adipls",
+  "crates/spyres-runner",
   "crates/spyres-replay",
   "crates/spyres-replay-state",
   "crates/spyres-bench",

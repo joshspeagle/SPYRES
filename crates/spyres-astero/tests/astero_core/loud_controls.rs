@@ -53,6 +53,7 @@ fn test_astero_unsupported_unused_aliases_and_pgstar_validation() {
             &unimpl,
             InlistLoadOptions {
                 allow_unsupported_controls: true,
+                resolution_factor: None,
             },
         )
         .is_err(),
@@ -97,6 +98,7 @@ fn test_astero_unsupported_unused_aliases_and_pgstar_validation() {
                 &d,
                 InlistLoadOptions {
                     allow_unsupported_controls: true,
+                    resolution_factor: None,
                 },
             )
             .is_err(),

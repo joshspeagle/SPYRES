@@ -711,6 +711,7 @@ fn test_rotating_star_smoke_conserve_angular_momentum() {
         &cons_dir.join("inlist_conserve_J_header"),
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect("parse conserve_angular_momentum inlist (diagnostic)");
@@ -757,6 +758,7 @@ fn test_rotating_star_smoke_accreted_material_j() {
         &acc_dir.join("inlist_accreted_material_j_header"),
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect("parse accreted_material_j inlist (diagnostic)");
@@ -858,6 +860,7 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
         &acc_dir.join("inlist_accreted_material_j_header"),
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect("parse accreted_material_j inlist");

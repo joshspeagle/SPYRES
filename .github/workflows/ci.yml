@@ -86,15 +86,16 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           cargo check -p spyres-star --features replay-tap --all-targets
+          cargo check -p spyres-runner --features replay-tap --all-targets
           RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --exclude spyres-py
 
-  # The Rust tests run as seven shards. `star`, `astero` and `binary` are
-  # each split in two by `scripts/ci/cargo_test_shard.py`, which assigns
-  # every test target of the package to exactly one shard
-  # (`tests/unit/test_ci_shards.py` checks this); `rest` is every other package.
-  # Together the shards cover exactly `--workspace --exclude spyres-py`.
-  # They build with `--profile ci` (`Cargo.toml`): the release profile
-  # without link-time optimisation.
+  # The Rust tests run as ten shards. `star`, `astero`, and `binary` are each
+  # split in two, and `runner` is split in three, by
+  # `scripts/ci/cargo_test_shard.py`, which assigns every test target of the
+  # package to exactly one shard (`tests/unit/test_ci_shards.py` checks this);
+  # `rest` is every other package. Together the shards cover exactly
+  # `--workspace --exclude spyres-py`. They build with `--profile ci`
+  # (`Cargo.toml`): the release profile without link-time optimisation.
   rust-tests:
     name: Safe Rust Tests (${{ matrix.shard }})
     needs: changes
@@ -123,10 +124,23 @@ jobs:
           - shard: binary 2/2
             package: spyres-binary
             index: 2
+          - shard: runner 1/3
+            package: spyres-runner
+            index: 1
+            total: 3
+          - shard: runner 2/3
+            package: spyres-runner
+            index: 2
+            total: 3
+          - shard: runner 3/3
+            package: spyres-runner
+            index: 3
+            total: 3
           - shard: rest
             packages: >-
               --workspace --exclude spyres-py --exclude spyres-star
               --exclude spyres-astero --exclude spyres-binary
+              --exclude spyres-runner
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -144,7 +158,7 @@ jobs:
         run: |
           mkdir -p "$SPYRES_RATES_CACHE"
           if [ -n "${{ matrix.package }}" ]; then
-            python3 scripts/ci/cargo_test_shard.py --package "${{ matrix.package }}" --index "${{ matrix.index }}" --total 2
+            python3 scripts/ci/cargo_test_shard.py --package "${{ matrix.package }}" --index "${{ matrix.index }}" --total "${{ matrix.total || 2 }}"
           else
             cargo test ${{ matrix.packages }} --profile ci
           fi

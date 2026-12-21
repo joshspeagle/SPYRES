@@ -95,8 +95,8 @@ jobs:
   coverage-rust-shard:
     name: Rust Line Coverage (${{ matrix.shard }})
     # Rebalanced by measured instrumented durations across star (6), binary (4),
-    # gyre (6), astero (1), and rest (1) so every shard finishes inside the
-    # 150-minute job timeout (#345, S6-1).
+    # gyre (6), astero (1), runner (3), and rest (1) so every shard finishes
+    # inside the 150-minute job timeout (#345, S6-1, #1841).
     needs: coverage-gate
     if: needs.coverage-gate.outputs.run == 'true'
     concurrency:
@@ -193,6 +193,21 @@ jobs:
             package: spyres-astero
             index: 1
             total: 1
+          - shard: runner 1/3
+            id: runner-1
+            package: spyres-runner
+            index: 1
+            total: 3
+          - shard: runner 2/3
+            id: runner-2
+            package: spyres-runner
+            index: 2
+            total: 3
+          - shard: runner 3/3
+            id: runner-3
+            package: spyres-runner
+            index: 3
+            total: 3
           - shard: rest
             id: rest
             package: rest

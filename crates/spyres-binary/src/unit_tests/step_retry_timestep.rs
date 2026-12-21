@@ -286,7 +286,7 @@ fn test_850_1048_eval_star_stopping_limits_checks_star1_first_and_latches_logs()
 
 #[test]
 fn test_twins_accretor_overflow_termination_and_apply_binary_photo_controls() {
-    use crate::step::e2e::apply_binary_controls_to_star;
+    use crate::system::init::apply_binary_controls_to_star;
     use crate::{BinaryInlistControls, BinarySystem};
     use spyres_star::{load_zams_model, StarControls, StarJobControls};
 

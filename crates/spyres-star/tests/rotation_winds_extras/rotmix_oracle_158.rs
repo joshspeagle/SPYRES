@@ -97,6 +97,7 @@ fn build_model(fx: &Fixture) -> StarModel {
         "inlist_to_end_core_he_burn_header",
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect("load 20M_z2m2_high_rotation inlist");

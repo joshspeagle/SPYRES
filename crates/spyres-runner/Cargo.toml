@@ -1,0 +1,36 @@
+[package]
+name = "spyres-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Layer-4 test-suite staging, environment resolution, and multi-stage case runners for SPYRES."
+
+[features]
+default = []
+replay-tap = ["spyres-star/replay-tap"]
+
+[dependencies]
+spyres-adipls = { path = "../spyres-adipls" }
+spyres-astero = { path = "../spyres-astero" }
+spyres-binary = { path = "../spyres-binary" }
+spyres-const = { path = "../spyres-const" }
+spyres-gyre = { path = "../spyres-gyre" }
+spyres-math = { path = "../spyres-math" }
+spyres-star = { path = "../spyres-star" }
+spyres-utils = { path = "../spyres-utils" }
+
+[dev-dependencies]
+rayon.workspace = true
+spyres-autodiff = { path = "../spyres-autodiff" }
+spyres-chem = { path = "../spyres-chem" }
+spyres-eos = { path = "../spyres-eos" }
+spyres-kap = { path = "../spyres-kap" }
+spyres-net = { path = "../spyres-net" }
+spyres-rates = { path = "../spyres-rates" }
+spyres-schema = { path = "../spyres-schema" }
+spyres-testing = { path = "../spyres-testing" }
+
+[lints]
+workspace = true

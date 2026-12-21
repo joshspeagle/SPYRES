@@ -106,7 +106,7 @@ rust_target = "crates/spyres-binary/src/history/writer.rs::BinaryLogsWriter::rec
 python_name = "extra_binary_history_columns"
 status = "ported"
 transform = "binary_coordinator:BinaryLogsWriter::record_step_with_extra"
-evidence = "crates/spyres-binary/src/history/writer.rs; crates/spyres-binary/src/step/e2e.rs"
+evidence = "crates/spyres-binary/src/history/writer.rs; crates/spyres-binary/src/step/session.rs"
 issues = []
 notes = "Equivalent (#1915): in MESA 26.4.1 reachable only via binary append_to_star_history (binary/private/run_binary_support.f90:252-258); BinaryLogsWriter and BinaryExtras::extra_binary_history_columns forward it identically."
 [[rows]]
@@ -269,7 +269,7 @@ rust_target = "crates/spyres-binary/src/history/writer.rs::BinaryLogsWriter::rec
 python_name = "extra_binary_history_columns"
 status = "ported"
 transform = "binary_coordinator:BinaryLogsWriter::record_step_with_extra"
-evidence = "crates/spyres-binary/src/history/writer.rs; crates/spyres-binary/src/step/e2e.rs"
+evidence = "crates/spyres-binary/src/history/writer.rs; crates/spyres-binary/src/step/session.rs"
 issues = []
 notes = "Equivalent (#1915): in MESA 26.4.1 reachable only via binary append_to_star_history (binary/private/run_binary_support.f90:252-258); BinaryLogsWriter and BinaryExtras::extra_binary_history_columns forward it identically."
 [[rows]]
@@ -1152,9 +1152,9 @@ rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::extra_bina
 python_name = ""
 status = "ported"
 transform = "combined_pair:BinaryExtras::extra_binary_history_header_items"
-evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/e2e.rs"
+evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/session.rs"
 issues = []
-notes = "Wired on Rust BinaryExtras and called in step/e2e.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
+notes = "Wired on Rust BinaryExtras and called in step/session.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1245,9 +1245,9 @@ rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::extra_bina
 python_name = ""
 status = "ported"
 transform = "combined_pair:BinaryExtras::extra_binary_history_header_items"
-evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/e2e.rs"
+evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/session.rs"
 issues = []
-notes = "Wired on Rust BinaryExtras and called in step/e2e.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
+notes = "Wired on Rust BinaryExtras and called in step/session.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"

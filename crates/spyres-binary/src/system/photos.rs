@@ -725,13 +725,13 @@ mod tests {
         sys.donor.dt_next = 5.0e6;
         sys.max_timestep_sec = 2.5e5;
         assert_eq!(
-            crate::step::e2e::cap_binary_dt_next_with_max_timestep(&sys)
+            crate::step::session::cap_binary_dt_next_with_max_timestep(&sys)
                 .to_bits(),
             2.5e5_f64.to_bits()
         );
         sys.max_timestep_sec = 1.0e99;
         assert_eq!(
-            crate::step::e2e::cap_binary_dt_next_with_max_timestep(&sys)
+            crate::step::session::cap_binary_dt_next_with_max_timestep(&sys)
                 .to_bits(),
             5.0e6_f64.to_bits()
         );
@@ -739,13 +739,13 @@ mod tests {
         // directly without a `> 0` guard.
         sys.max_timestep_sec = -1.0;
         assert_eq!(
-            crate::step::e2e::cap_binary_dt_next_with_max_timestep(&sys)
+            crate::step::session::cap_binary_dt_next_with_max_timestep(&sys)
                 .to_bits(),
             (-1.0_f64).to_bits()
         );
         sys.max_timestep_sec = 0.0;
         assert_eq!(
-            crate::step::e2e::cap_binary_dt_next_with_max_timestep(&sys)
+            crate::step::session::cap_binary_dt_next_with_max_timestep(&sys)
                 .to_bits(),
             0.0_f64.to_bits()
         );

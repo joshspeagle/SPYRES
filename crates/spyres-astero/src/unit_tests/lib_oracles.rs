@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Extracted unit tests from `lib.rs`.
 
-use crate::search::{driver as search_driver, e2e, simplex, track_extras};
+use crate::search::{driver as search_driver, simplex, track_extras};
 use crate::*;
 use spyres_math::pow;
 
@@ -266,45 +266,7 @@ fn test_simplex_budget_preserves_unclamped_first_param_and_itermax() {
 }
 
 #[test]
-fn test_astero_pass_logic_accepts_limit_num_and_failed_track_scores_1e99() {
-    assert!(e2e::is_astero_search_passed(
-        true,
-        "limit_num_chi2_too_big",
-        true,
-        true
-    ));
-    assert!(e2e::is_astero_search_passed(
-        true,
-        "chi2_search_limit2",
-        true,
-        true
-    ));
-    assert!(e2e::is_astero_search_passed(true, "max_age", true, true));
-    assert!(!e2e::is_astero_search_passed(
-        true,
-        "max_steps_cap",
-        true,
-        true
-    ));
-    assert!(!e2e::is_astero_search_passed(
-        true,
-        "min_timestep_limit",
-        true,
-        true
-    ));
-    assert!(!e2e::is_astero_search_passed(
-        true,
-        "limit_num_chi2_too_big",
-        false,
-        true
-    ));
-    assert!(!e2e::is_astero_search_passed(
-        false,
-        "limit_num_chi2_too_big",
-        true,
-        true
-    ));
-
+fn test_failed_track_scores_1e99() {
     let ctrl = spyres_star::StarControls::default();
     let job = spyres_star::StarJobControls::default();
     let model = spyres_star::load_zams_model(ctrl, job)

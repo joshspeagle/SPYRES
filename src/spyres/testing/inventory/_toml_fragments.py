@@ -171,6 +171,21 @@ STAR_TEST_DIR_TO_SUBAREA: dict[str, str] = {
     "pulse": "star__rsp",
 }
 
+RUNNER_STAR_TEST_TO_SUBAREA: dict[str, str] = {
+    "multi_stars_stepdump_id/main.rs": "star__io",
+    "stepdump_env/main.rs": "star__io",
+    "runner_rsp/rsp_parity.rs": "star__rsp",
+    "runner_star_suite/star_module_hex.rs": "star",
+    "runner_star_suite/relax_inlist_integration.rs": "star__init",
+    "runner_star_suite/relax_quick_passes.rs": "star__init",
+    "runner_star_suite/io_controls_299.rs": "star__io",
+    "runner_star_suite/mesa_logs_roundtrip.rs": "star__io",
+    "runner_star_suite/stage_handoff_reload.rs": "star__step",
+    "runner_star_suite/stage_stepper_counters.rs": "star__step",
+    "runner_star_suite/extras_profile_header.rs": "star__step",
+    "runner_star_suite/other_overshoot_hook.rs": "star__step",
+}
+
 STAR_SRC_DIR_TO_SUBAREA: dict[str, str] = {
     "solver": "star__solver",
     "hydro": "star__solver",
@@ -245,6 +260,7 @@ CRATE_TO_MODULE: dict[str, str] = {
     "spyres-rates": "rates",
     "spyres-replay": "tooling",
     "spyres-replay-state": "tooling",
+    "spyres-runner": "tooling",
     "spyres-schema": "tooling",
     "spyres-star": "star",
     "spyres-stella": "stella",
@@ -322,6 +338,12 @@ def star_path_subarea(relpath: str) -> str:
     tests_prefix = "crates/spyres-star/tests/"
     unit_prefix = "crates/spyres-star/src/unit_tests/"
     src_prefix = "crates/spyres-star/src/"
+
+    runner_tests_prefix = "crates/spyres-runner/tests/"
+    if norm.startswith(runner_tests_prefix):
+        rest = norm[len(runner_tests_prefix) :]
+        if rest in RUNNER_STAR_TEST_TO_SUBAREA:
+            return RUNNER_STAR_TEST_TO_SUBAREA[rest]
 
     if norm.startswith(tests_prefix):
         rest = norm[len(tests_prefix) :]

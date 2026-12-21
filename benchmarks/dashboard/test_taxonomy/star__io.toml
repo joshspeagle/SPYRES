@@ -32,7 +32,7 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/controls_io/io_controls_299.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/io_controls_299.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
@@ -50,7 +50,7 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/controls_io/mesa_logs_roundtrip.rs"
+path = "crates/spyres-runner/tests/runner_star_suite/mesa_logs_roundtrip.rs"
 language = "rust"
 module = "star"
 kind = "oracle"
@@ -239,7 +239,7 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/multi_stars_stepdump_id/main.rs"
+path = "crates/spyres-runner/tests/multi_stars_stepdump_id/main.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
@@ -251,7 +251,7 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/stepdump_env/main.rs"
+path = "crates/spyres-runner/tests/stepdump_env/main.rs"
 language = "rust"
 module = "star"
 kind = "regression"

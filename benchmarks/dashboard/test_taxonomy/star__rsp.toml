@@ -75,7 +75,7 @@ kind = "oracle"
 provenance = "tests/fixtures/golden/rsp/rsp_*_{cycle0,init_26_4_1,step1_26_4_1}.mod lossless serialization & oracle"
 
 [[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_parity.rs"
+path = "crates/spyres-runner/tests/runner_rsp/rsp_parity.rs"
 language = "rust"
 module = "star"
 kind = "oracle"

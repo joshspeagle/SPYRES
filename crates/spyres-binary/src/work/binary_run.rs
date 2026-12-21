@@ -6,9 +6,8 @@ use std::path::Path;
 
 use spyres_star::{InlistLoadOptions, StarError};
 
-use crate::step::e2e::{
-    run_binary_test_suite_case_with_extras, BinaryCaseRunReport,
-    BinaryLogsOptions,
+use crate::step::session::{
+    run_binary_case, BinaryCaseRunReport, BinaryLogsOptions,
 };
 use crate::work::run_binary_extras::WorkBinaryExtras;
 
@@ -16,10 +15,10 @@ use crate::work::run_binary_extras::WorkBinaryExtras;
 /// `binary/work/src/binary_run.f90:1-9`).
 ///
 /// # Errors
-/// Propagates [`StarError`] from [`run_binary_test_suite_case_with_extras`].
+/// Propagates [`StarError`] from [`run_binary_case`].
 pub fn binary_run(case_dir: &Path) -> Result<BinaryCaseRunReport, StarError> {
     let mut extras = WorkBinaryExtras;
-    run_binary_test_suite_case_with_extras(
+    run_binary_case(
         case_dir,
         None,
         BinaryLogsOptions::default(),

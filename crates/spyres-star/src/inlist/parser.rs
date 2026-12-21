@@ -482,12 +482,15 @@ impl SectionControls {
 
 /// Configuration controlling how unsupported upstream controls and sections
 /// are handled when loading an inlist bundle (`#147`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct InlistLoadOptions {
     /// When `true`, allow known upstream MESA controls and sections that
     /// SPYRES has not yet implemented. Unknown/misspelled keys, unknown
     /// sections, wrong value types, and unrecognized option strings always fail.
     pub allow_unsupported_controls: bool,
+    /// Optional explicit `MESA_TEST_SUITE_RESOLUTION_FACTOR` override parsed
+    /// by the caller/runner (`#1841`, `star/job/run_star_support.f90:3647-3655`).
+    pub resolution_factor: Option<f64>,
 }
 
 /// Complete recursively resolved MESA `inlist` bundle for a single run stage.
@@ -662,12 +665,7 @@ impl InlistBundle {
                 Self::load_sections_in_case_dir(case_dir, inlist_name)?
             };
 
-        let resolution_factor =
-            crate::init::run_star_support_extra::parse_resolution_factor(
-                std::env::var("MESA_TEST_SUITE_RESOLUTION_FACTOR")
-                    .ok()
-                    .as_deref(),
-            )?;
+        let resolution_factor = options.resolution_factor;
         let mut bundle = Self {
             case_dir: case_dir.to_path_buf(),
             entry_inlist: inlist_name.to_string(),
