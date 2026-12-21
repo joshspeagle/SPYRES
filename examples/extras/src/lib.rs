@@ -4,7 +4,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod rsp_check_2nd_crossing;
+pub mod rsp_format;
+pub mod rsp_gyre;
+pub mod rsp_period_limit;
+pub mod star;
 pub mod t_tau_gradr;
+pub mod twin_studies;
 
 use std::fmt;
 
@@ -17,7 +23,19 @@ use spyres_star::{
 pub use t_tau_gradr::TTauGradrExtras;
 
 /// Static registry of `StarExtras` handlers linked into this binary.
-pub const LINKED_STAR_HANDLERS: &[&str] = &["examples_extras::TTauGradrExtras"];
+pub const LINKED_STAR_HANDLERS: &[&str] = &[
+    "examples_extras::TTauGradrExtras",
+    "examples_extras::star::rsp_BEP",
+    "examples_extras::star::rsp_BLAP",
+    "examples_extras::star::rsp_Cepheid",
+    "examples_extras::star::rsp_Delta_Scuti",
+    "examples_extras::star::rsp_RR_Lyrae",
+    "examples_extras::star::rsp_Type_II_Cepheid",
+    "examples_extras::star::rsp_check_2nd_crossing",
+    "examples_extras::star::rsp_gyre",
+    "examples_extras::star::rsp_save_and_load_file",
+    "examples_extras::star::twin_studies",
+];
 
 /// Static registry of `BinaryExtras` handlers linked into this binary.
 pub const LINKED_BINARY_HANDLERS: &[&str] = &[];
@@ -254,6 +272,36 @@ pub fn dispatch_star_handler(
         "examples_extras::TTauGradrExtras" => {
             Ok(Box::new(TTauGradrExtras::default()))
         }
+        "examples_extras::star::rsp_BEP" => {
+            Ok(Box::new(star::rsp_bep::extras()))
+        }
+        "examples_extras::star::rsp_BLAP" => {
+            Ok(Box::new(star::rsp_blap::extras()))
+        }
+        "examples_extras::star::rsp_Cepheid" => {
+            Ok(Box::new(star::rsp_cepheid::extras()))
+        }
+        "examples_extras::star::rsp_Delta_Scuti" => {
+            Ok(Box::new(star::rsp_delta_scuti::extras()))
+        }
+        "examples_extras::star::rsp_RR_Lyrae" => {
+            Ok(Box::new(star::rsp_rr_lyrae::extras()))
+        }
+        "examples_extras::star::rsp_Type_II_Cepheid" => {
+            Ok(Box::new(star::rsp_type_ii_cepheid::extras()))
+        }
+        "examples_extras::star::rsp_check_2nd_crossing" => {
+            Ok(Box::new(star::rsp_check_2nd_crossing::extras()))
+        }
+        "examples_extras::star::rsp_gyre" => {
+            Ok(Box::new(star::rsp_gyre::extras()))
+        }
+        "examples_extras::star::rsp_save_and_load_file" => {
+            Ok(Box::new(star::rsp_save_and_load_file::extras()))
+        }
+        "examples_extras::star::twin_studies" => {
+            Ok(Box::new(star::twin_studies::extras()))
+        }
         other => Err(DispatchError::UnknownHandler {
             config_path: req.config_path.to_owned(),
             table_name: req.table_name.to_owned(),
@@ -341,12 +389,17 @@ mod tests {
     #[test]
     fn star_dispatch_accepts_none_and_linked_handler() {
         assert!(dispatch_star_handler(&req("none", None, None)).is_ok());
-        assert!(dispatch_star_handler(&req(
-            "rust",
-            Some("examples_extras::TTauGradrExtras"),
-            Some("active"),
-        ))
-        .is_ok());
+        for &handler in LINKED_STAR_HANDLERS {
+            assert!(
+                dispatch_star_handler(&req(
+                    "rust",
+                    Some(handler),
+                    Some("active")
+                ))
+                .is_ok(),
+                "expected linked handler '{handler}' to dispatch"
+            );
+        }
     }
 
     #[test]

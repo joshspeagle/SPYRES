@@ -240,6 +240,8 @@ dependencies = [
  "spyres-astero",
  "spyres-binary",
  "spyres-const",
+ "spyres-gyre",
+ "spyres-interp1d",
  "spyres-math",
  "spyres-runner",
  "spyres-star",
