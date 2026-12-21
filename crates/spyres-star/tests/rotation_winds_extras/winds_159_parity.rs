@@ -853,6 +853,7 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             __cfg.mix_wind.max_t_center_for_full_mass_loss = 1.0e9;
             __cfg.mix_wind.max_t_center_for_any_mass_loss = 2.0e9;
         }).unwrap();
+        mtc.aux.step_hist.starting_t_center = Some(1.5e9);
         let mdot_tc = do_set_mdot(&mut mtc).expect("tcenter_taper_zneg");
         assert_mesa("tcenter_taper_zneg", mdot_tc);
 
