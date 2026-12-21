@@ -260,7 +260,6 @@ def test_bundles_manifest_and_directory_resolution(
         "mesa_artifacts",
         "mesa_module_hex",
         "mesa_stepdumps",
-        "mesa_astero_tracks",
         "mesa_pulse_export",
         "mesa_replay",
         "mesa_stepdump_windows",

@@ -187,13 +187,12 @@ ROUTINE_COUNTERPART_HINTS: dict[str, dict[str, str]] = {
     },
     "star/job/run_star.f90": {
         "do_run_star": (
-            "crates/spyres-star/src/inlist/runner/suite_driver.rs"
-            "::run_test_suite_case"
+            "crates/spyres-runner/src/star.rs::run_test_suite_case"
         ),
     },
     "binary/job/run_binary.f90": {
         "do_run_binary": (
-            "crates/spyres-binary/src/step/e2e.rs::run_binary_test_suite_case"
+            "crates/spyres-runner/src/binary.rs::run_binary_test_suite_case"
         ),
     },
     "binary/private/binary_disk.f90": {

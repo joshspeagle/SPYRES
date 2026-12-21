@@ -62,7 +62,7 @@ _MESA_TEST_INPUTS_ANCHOR_RE = re.compile(
 
 _BUNDLE_ORACLE_ID_RE = re.compile(
     r"\b(?:mesa-module-hex-v1(?:\.tar\.zst)?|mesa-replay-v1(?:\.tar\.zst)?|"
-    r"SPYRES_ADIPLS_CAPTURES|SPYRES_PULSE_TAP_DIR|mesa-astero-tracks)\b"
+    r"SPYRES_ADIPLS_CAPTURES|SPYRES_PULSE_TAP_DIR)\b"
 )
 
 
@@ -94,7 +94,6 @@ _ORACLE_CODE_SIGNALS_RE = re.compile(
     r"module_hex|"
     r"reference_histories|"
     r"\bmesa_histories\b|"
-    r"mesa-astero-tracks|"
     r"SPYRES_ADIPLS_CAPTURES|"
     r"SPYRES_PULSE_TAP_DIR|"
     r"resolve_mesa_test_inputs_dir|"
@@ -773,11 +772,6 @@ def validate_oracle_provenance(
             errors.append(
                 f"{rec.path}: cites {bid!r} in provenance without referencing "
                 "`replay` in test code"
-            )
-        elif bid == "mesa-astero-tracks" and "mesa-astero-tracks" not in code:
-            errors.append(
-                f"{rec.path}: cites {bid!r} in provenance without referencing "
-                "`mesa-astero-tracks` in test code"
             )
     elif _MESA_TEST_INPUTS_ANCHOR_RE.search(prov):
         if not any(

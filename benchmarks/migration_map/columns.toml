@@ -3795,7 +3795,7 @@ notes = "Auto-appended to history.data when &colors use_colors = true."
 [[rows]]
 kind = "column"
 mesa_name = "history:Mass"
-mesa_source = "star/defaults/history_columns.list:193"
+mesa_source = "star/private/star_history_def.f90:1323"
 rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
@@ -4127,7 +4127,7 @@ issues = []
 [[rows]]
 kind = "column"
 mesa_name = "history:mu4"
-mesa_source = "star/defaults/history_columns.list:619"
+mesa_source = "star/defaults/history_columns.list:620"
 rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
@@ -5142,7 +5142,7 @@ issues = []
 [[rows]]
 kind = "column"
 mesa_name = "history:radius"
-mesa_source = "star/defaults/history_columns.list:130"
+mesa_source = "star/defaults/history_columns.list:506"
 rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
