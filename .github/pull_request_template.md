@@ -1,5 +1,7 @@
 Closes #
 
+Map-Impact: <!-- none | <fragment>: <added/updated/removed rows> -->
+
 ## Scope
 
 <!-- Summarize the modules, files, and decisions (cite the GitHub issue) implemented in this PR. -->
@@ -7,6 +9,9 @@ Closes #
 ## Checks
 
 <!-- Unit tests, doctests, hypothesis/proptest fuzzing, ruff, mypy, cargo test, cargo clippy, and golden parity verification. -->
+- [ ] `spyres map check` and `spyres map regenerate --check --mesa-dir <MESA_DIR>` pass when controls, columns, hooks, fields, routines, or `benchmarks/migration_map/` change.
+- [ ] `crates/spyres-*` contains zero test-case names (`#148`); custom extras live in user Cargo crates or test-side code (`#2002`).
+- [ ] State plainly what was **not** checked against MESA `26.4.1`.
 
 ## Decisions
 
