@@ -401,7 +401,7 @@ impl BinaryExtras for DoubleBhRestartExtras {
 
 fn stage_x700_photos(dst_dir: &Path) -> PathBuf {
     let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/mesa_26_4_1_photos");
+        .join("../spyres-binary/tests/data/mesa_26_4_1_photos");
     fs::create_dir_all(dst_dir).expect("create x700 photo staging dir");
     let files = [
         ("b_x700", "double_bh_b_x700"),
