@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Process-boundary environment resolution for `spyres-runner` (`#1841`).
 //!
-//! Resolves `MESA_INLIST`, `MESA_TEST_SUITE_RESOLUTION_FACTOR`, `MESA_DIR`,
-//! and `SPYRES_BENCH_LOG` once at the runner boundary so Layer 0-3 simulation
-//! crates receive explicit options instead of reading runner env vars.
+//! Resolves `MESA_INLIST`, `MESA_TEST_SUITE_RESOLUTION_FACTOR`, and `MESA_DIR`
+//! once at the runner boundary so Layer 0-3 simulation crates receive explicit
+//! options instead of reading runner env vars.
 
 use std::path::PathBuf;
 
@@ -61,10 +61,4 @@ pub fn apply_runner_inlist_env(
         load_opts.resolution_factor = resolve_resolution_factor_env()?;
     }
     Ok(load_opts)
-}
-
-/// Returns whether `SPYRES_BENCH_LOG` is set in the process environment.
-#[must_use]
-pub fn resolve_bench_log_enabled() -> bool {
-    std::env::var_os("SPYRES_BENCH_LOG").is_some()
 }

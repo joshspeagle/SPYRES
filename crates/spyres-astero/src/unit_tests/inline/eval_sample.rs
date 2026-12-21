@@ -93,6 +93,7 @@ fn base_gyre_ctrl(gyre_file: &str, gyre_non_ad: bool) -> AsteroSearchControls {
         oscillation_code: String::from("gyre"),
         gyre_input_file: String::from(gyre_file),
         gyre_non_ad,
+        mesa_dir: Some(PathBuf::from(".")),
         nl: [1, 0, 0, 0],
         ..AsteroSearchControls::default()
     };
@@ -272,6 +273,7 @@ fn gyre_undefined_upstream_get_modes_returns_explicit_error_without_bvp_fallback
         oscillation_code: String::from("gyre"),
         gyre_input_file: String::from("gyre_l1_dziem.in"),
         gyre_non_ad: false,
+        mesa_dir: Some(PathBuf::from(".")),
         nl: [0, 1, 0, 0],
         ..AsteroSearchControls::default()
     };

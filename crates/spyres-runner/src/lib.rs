@@ -26,8 +26,8 @@ pub use crate::binary::{
     run_binary_test_suite_photo_restart_with_extras,
 };
 pub use crate::inlist_env::{
-    apply_runner_inlist_env, resolve_bench_log_enabled, resolve_inlist_fname,
-    resolve_mesa_dir_env, resolve_resolution_factor_env,
+    apply_runner_inlist_env, resolve_inlist_fname, resolve_mesa_dir_env,
+    resolve_resolution_factor_env,
 };
 pub use crate::pulse_test::{
     run_adipls_test_suite_from_fgong, run_gyre_test_suite_values,
