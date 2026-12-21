@@ -115,6 +115,7 @@ def test_classify_artifact_kind_covers_all_declared_categories() -> None:
         "pgstar_out/grid1000219.ps",
         "out.txt",
         "case_result.json",
+        "run_record.json",
     ):
         assert declared_artifacts.classify_artifact_kind(ignored) is None
 

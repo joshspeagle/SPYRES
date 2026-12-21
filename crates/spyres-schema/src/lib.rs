@@ -9,6 +9,7 @@
 
 pub mod namelist;
 pub mod provenance;
+pub mod run_record;
 pub mod validation;
 
 mod defaults;
@@ -27,6 +28,11 @@ pub use provenance::{
     ControlWriteLog, FrozenControls, InternalWriteNote, LogCheckpoint,
     OverrideError, ProvenanceValue, SourceLocation, WriteEvent, WriteKind,
     WriteRecord,
+};
+pub use run_record::{
+    build_run_record_from_logs, write_run_record_json, JsonValue, RunRecord,
+    RunRecordFinding, RunRecordHistoryEvent, RunRecordInput, RunRecordPolicy,
+    RunRecordProvenanceEntry, MESA_RELEASE, RUN_RECORD_SCHEMA, SPYRES_VERSION,
 };
 pub use types::{
     ColumnEntry, ControlDefault, ControlType, ControlValue, SchemaError,

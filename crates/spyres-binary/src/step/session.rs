@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_schema::provenance::ControlWriteLog;
 use spyres_star::inlist::runner::termination_code_string_okay_opt;
 use spyres_star::io::terminal::HistoryValueSources;
 use spyres_star::state::aux_hooks::{ResultReason, TerminalOutputTarget};
@@ -205,6 +206,38 @@ fn after_step_loop_for_stars(bin: &mut BinarySystem) {
     }
 }
 
+/// Collect cloned provenance write logs across `bin.controls`, `bin.donor`,
+/// and (when present) the accretor [`StarModel`].
+#[must_use]
+pub fn collect_binary_provenance_logs(
+    bin: &BinarySystem,
+) -> Vec<(String, ControlWriteLog)> {
+    let mut out = Vec::with_capacity(9);
+    out.push((
+        String::from("binary:controls"),
+        bin.controls.write_log().clone(),
+    ));
+    for (suffix, log) in [
+        ("controls", bin.donor.controls.write_log()),
+        ("job", bin.donor.job.write_log()),
+        ("eos", bin.donor.eos_config.write_log()),
+        ("kap", bin.donor.kap_config.write_log()),
+    ] {
+        out.push((format!("donor:{suffix}"), log.clone()));
+    }
+    if let BinaryCompanion::Star(s2) = &bin.companion {
+        for (suffix, log) in [
+            ("controls", s2.controls.write_log()),
+            ("job", s2.job.write_log()),
+            ("eos", s2.eos_config.write_log()),
+            ("kap", s2.kap_config.write_log()),
+        ] {
+            out.push((format!("accretor:{suffix}"), log.clone()));
+        }
+    }
+    out
+}
+
 /// Canonical coupled binary evolution entry point operating directly on
 /// `case_dir` without test-suite staging or cold-run net guards (`#1841`).
 ///
@@ -218,6 +251,29 @@ pub fn run_binary_case(
     inlist_opts: InlistLoadOptions,
     extras: &mut dyn BinaryExtras,
 ) -> Result<BinaryCaseRunReport, StarError> {
+    let (report, _logs) = run_binary_case_with_logs_and_record(
+        case_dir,
+        max_steps_cap,
+        logs_opts,
+        inlist_opts,
+        extras,
+    )?;
+    Ok(report)
+}
+
+/// Execute [`run_binary_case`] and return the collected provenance write logs
+/// across binary, donor, and optional accretor frozen controls (`#1815`).
+///
+/// # Errors
+/// Propagates inlist loading, component initialization, or coupled evolution
+/// errors.
+pub fn run_binary_case_with_logs_and_record(
+    case_dir: &Path,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    extras: &mut dyn BinaryExtras,
+) -> Result<(BinaryCaseRunReport, Vec<(String, ControlWriteLog)>), StarError> {
     extras.set_staged_case_dir(case_dir);
     // One `./binary` process: one rates state for both stars (#1656).
     let rates_run =
@@ -282,7 +338,8 @@ pub fn run_binary_case(
         extras,
         t0,
     )?;
-    Ok(report)
+    let logs = collect_binary_provenance_logs(&bin);
+    Ok((report, logs))
 }
 
 fn check_colliding_save_models(

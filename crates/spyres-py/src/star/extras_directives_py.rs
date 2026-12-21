@@ -253,7 +253,8 @@ pub(super) fn parse_star_directive(
         }
         let second = tup.get_item(1)?;
         if let Ok(updates) = second.cast::<PyDict>() {
-            apply_star_updates(model, updates)?;
+            let actor = format!("extras:{hook_name}");
+            apply_star_updates(model, updates, &actor)?;
             tup.get_item(0)?.extract::<String>()?
         } else {
             let first: String = tup.get_item(0)?.extract()?;
@@ -285,7 +286,8 @@ pub(super) fn parse_star_directive(
         }
         if let Some(updates) = d.get_item("updates")? {
             if let Ok(udict) = updates.cast::<PyDict>() {
-                apply_star_updates(model, udict)?;
+                let actor = format!("extras:{hook_name}");
+                apply_star_updates(model, udict, &actor)?;
             } else if !updates.is_none() {
                 return Err(PyValueError::new_err(format!(
                     "hook returned 'updates' of type {}; expected a dict",
@@ -398,7 +400,11 @@ pub(super) fn parse_adjust_mdot_result(
                 }
                 "updates" => {
                     if let Ok(udict) = v_obj.cast::<PyDict>() {
-                        apply_star_updates(model, udict)?;
+                        apply_star_updates(
+                            model,
+                            udict,
+                            "extras:other_adjust_mdot",
+                        )?;
                         saw_updates = true;
                     } else if !v_obj.is_none() {
                         return Err(PyValueError::new_err(format!(

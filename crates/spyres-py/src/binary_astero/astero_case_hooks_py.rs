@@ -508,7 +508,8 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
                 .call_method1("extras_startup", (snap, restart))
                 .map_err(|e| to_err(&e))?;
             if let Ok(d) = res.cast::<PyDict>() {
-                apply_star_updates(model, d).map_err(|e| to_err(&e))?;
+                apply_star_updates(model, d, "extras:astero_extras_startup")
+                    .map_err(|e| to_err(&e))?;
             } else if !res.is_none() {
                 return Err(StarError::InvalidInput(String::from(
                     "extras_startup: hook must return None or a dict of updates",
