@@ -317,18 +317,17 @@ def test_convert_astero_zero_based_arrays_and_untyped_emission(
     assert res.suite == "astero"
     ast_tbl = res.parsed_config["astero_search_controls"]
     assert ast_tbl["nl(0)"] == 4
-    # Migration map currently lacks a declared type column (#2024), so values
-    # are emitted as resolved without guessing float/int from .defaults.
-    assert type(ast_tbl["freq_target(0,1)"]) is int
-    assert ast_tbl["freq_target(0,1)"] == 0
+    # freq_target is declared real(dp) :: freq_target(0:3,max_nl) in
+    # astero/public/astero_def.f90:123 (#2024), so 0 coerces to float 0.0.
+    assert type(ast_tbl["freq_target(0,1)"]) is float
+    assert ast_tbl["freq_target(0,1)"] == 0.0
     assert ast_tbl["freq_sigma(0,1)"] == 0.35
     untyped = [
         i
         for i in res.items
         if i.category == "type_unknown" and i.key == "freq_target(0,1)"
     ]
-    assert len(untyped) == 1
-    assert untyped[0].detail == "type unknown (#2024)"
+    assert untyped == []
     assert "astero_pgstar_controls" not in res.parsed_config
     assert res.omitted_pgstar_counts == {"astero_pgstar_controls": 1}
 
@@ -339,6 +338,35 @@ def test_convert_astero_zero_based_arrays_and_untyped_emission(
         res_keep.parsed_config["astero_pgstar_controls"]["echelle_win_flag"]
         is True
     )
+
+
+def test_convert_coerces_array_declared_types_and_preserves_untyped() -> None:
+    """Array attrs after a top-level comma strip cleanly; untyped stays raw."""
+    real_val, real_known = convert._coerce_value_for_declared_type(
+        1, "real, dimension(max_num_history_panels)"
+    )
+    assert type(real_val) is float
+    assert real_val == 1.0
+    assert real_known is True
+
+    real_dp_val, real_dp_known = convert._coerce_value_for_declared_type(
+        -1, "real(dp), dimension(0:3,max_nl), parameter"
+    )
+    assert type(real_dp_val) is float
+    assert real_dp_val == -1.0
+    assert real_dp_known is True
+
+    int_val, int_known = convert._coerce_value_for_declared_type(
+        2.0, "integer, dimension(0:3)"
+    )
+    assert type(int_val) is int
+    assert int_val == 2
+    assert int_known is True
+
+    raw_val, raw_known = convert._coerce_value_for_declared_type(0, None)
+    assert type(raw_val) is int
+    assert raw_val == 0
+    assert raw_known is False
 
 
 def test_convert_multi_stage_rn_re_and_env_vars(
@@ -976,6 +1004,7 @@ def test_convert_manifest_106_cases_round_trip() -> None:
     cases = list(resolver.iter_case_manifest_dirs(REPO_ROOT, mesa_dir))
     assert len(cases) == 106
     omitted_total = 0
+    type_unknown_total = 0
     for suite, case, cdir in cases:
         r1 = convert.convert_case(
             cdir, mesa_dir=mesa_dir, repo_root=REPO_ROOT, validate=True
@@ -989,6 +1018,9 @@ def test_convert_manifest_106_cases_round_trip() -> None:
         assert not r1.validation_errors, (
             f"{suite}/{case}: {r1.validation_errors}"
         )
+        untyped_items = [i for i in r1.items if i.category == "type_unknown"]
+        assert untyped_items == [], f"{suite}/{case}: {untyped_items}"
+        type_unknown_total += len(untyped_items)
         prov = tomllib.loads(r1.provenance_toml)
         assert prov["schema"] == convert.PROVENANCE_SCHEMA_TAG
         assert prov["config_sha256"] == r1.config_sha256
@@ -1083,3 +1115,4 @@ def test_convert_manifest_106_cases_round_trip() -> None:
                     )
 
     assert omitted_total > 0
+    assert type_unknown_total == 0

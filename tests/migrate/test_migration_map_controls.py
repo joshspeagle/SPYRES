@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import json
 import tomllib
 from pathlib import Path
@@ -185,3 +186,48 @@ def test_unsupported_controls_and_gating_invariants() -> None:
             "astero_pgstar_controls",
         }:
             assert row.status is MigrationStatus.HEADLESS_PLOTTING
+
+
+def test_controls_carry_declared_fortran_types() -> None:
+    """All 6,797 control rows carry declared MESA 26.4.1 Fortran types."""
+    loaded = load_migration_map(REAL_MAP_DIR)
+    control_rows = loaded.by_kind(EntryKind.CONTROL)
+    assert len(control_rows) == 6797
+
+    base_counts: collections.Counter[str] = collections.Counter()
+    scalar_count = 0
+    array_count = 0
+    for row in control_rows:
+        assert row.fortran_type, (
+            f"missing fortran_type: {row.namelist}::{row.mesa_name}"
+        )
+        if ", dimension(" in row.fortran_type:
+            array_count += 1
+        else:
+            scalar_count += 1
+        base = row.fortran_type.split(", dimension(", 1)[0]
+        base_counts["character" if base.startswith("character") else base] += 1
+
+    assert dict(sorted(base_counts.items())) == {
+        "character": 903,
+        "integer": 746,
+        "logical": 1546,
+        "real": 2235,
+        "real(dp)": 1367,
+    }
+    assert scalar_count == 5872
+    assert array_count == 925
+
+    expected_samples = {
+        ("kap", "Zbase"): "real(dp)",
+        ("controls", "abs_diff_lg_LH_lg_Ls_limit"): "real(dp)",
+        ("binary_controls", "initial_bh_spin"): "real(dp)",
+        ("star_job", "change_mass_years_for_dt"): "real(dp)",
+        ("astero_search_controls", "chi2_delta_nu_limit"): "real(dp)",
+        ("pgstar", "Abundance_file_width"): "real",
+        ("pgbinary", "annotation1_side"): "character",
+    }
+    for (nl, name), expected in expected_samples.items():
+        entry = loaded.get_control(nl, name)
+        assert entry is not None
+        assert entry.fortran_type == expected

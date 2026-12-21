@@ -534,6 +534,12 @@ def _append_row_lines(lines: list[str], entry: schema.MigrationEntry) -> None:
         [
             f"mesa_name = {_toml_str(entry.mesa_name)}",
             f"mesa_source = {_toml_str(entry.mesa_source)}",
+        ]
+    )
+    if entry.fortran_type:
+        lines.append(f"fortran_type = {_toml_str(entry.fortran_type)}")
+    lines.extend(
+        [
             f"rust_target = {_toml_str(entry.rust_target)}",
             f"python_name = {_toml_str(entry.python_name)}",
             f"status = {_toml_str(entry.status.value)}",
