@@ -655,7 +655,7 @@ path = "tests/migrate/test_settings_policy.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
-provenance = "Settings-contract policy modes, --strict-config, --strict-internal-writes, --config, acknowledge validation, stale acknowledgements, and spyres-run-record/1 disclosure tests (#1816)."
+provenance = "Settings-contract policy modes, --strict-config, --strict-notes, --config, acknowledge validation, stale acknowledgements, 21-case corpus checks, and spyres-run-record/1 disclosure tests (#1816)."
 
 [[tests]]
 path = "tests/migrate/test_extras_analyzer.py"

@@ -9,11 +9,10 @@ acknowledgement parsing or matching rules:
 - ``--strict-config`` (or ``[policy] mode = "strict"``) exits ``1`` on any
   unacknowledged ``warn`` finding (including stale-acknowledgement
   ``CFG-POLICY-001`` entries); ``note`` findings remain non-blocking unless
-  ``--strict-internal-writes`` (or ``strict_notes = true``) is enabled.
+  ``--strict-notes`` (or ``strict_notes = true``) is enabled.
 - ``error``-severity findings are never silenced by ``acknowledge``.
 - Acknowledged findings remain disclosed in the ``spyres-run-record/1`` JSON
-  under ``warnings_acknowledged``, ``acknowledged_warnings``, and
-  ``triggered_warnings``.
+  under ``warnings_acknowledged`` and ``triggered_warnings``.
 """
 
 from __future__ import annotations
@@ -44,7 +43,6 @@ _ALLOWED_POLICY_KEYS: frozenset[str] = frozenset(
         "quiet_warnings",
         "verbose_notes",
         "strict_notes",
-        "strict_internal_writes",
         "provenance_include_defaults",
     }
 )
@@ -60,7 +58,7 @@ class PolicyConfig:
 
     mode: str = "warn"
     acknowledge: tuple[str, ...] = ()
-    strict_internal_writes: bool = False
+    strict_notes: bool = False
     quiet_warnings: bool = False
     provenance_include_defaults: bool = False
     config_path: str | None = None
@@ -73,7 +71,7 @@ class PolicyEvaluation:
 
     mode: str
     strict_config: bool
-    strict_internal_writes: bool
+    strict_notes: bool
     acknowledged_ids: tuple[str, ...]
     triggered_warnings: tuple[dict[str, Any], ...]
     warnings_emitted: tuple[dict[str, Any], ...]
@@ -122,7 +120,7 @@ def load_policy_config(
         PolicyConfigError: If the file is missing, unreadable, invalid TOML,
             contains an unknown policy mode/key, or uses invalid field types.
         AcknowledgementValidationError: If an ``acknowledge`` pattern is
-            wildcarded or missing ``<rule_id>:<subject>``.
+            wildcarded or malformed.
     """
     from spyres.migrate.resolver import SourceLocation
 
@@ -170,9 +168,7 @@ def load_policy_config(
             f"{target}: [policy].acknowledge must be a list of strings."
         )
 
-    strict_notes = _parse_bool_option(
-        policy_raw, "strict_notes", target
-    ) or _parse_bool_option(policy_raw, "strict_internal_writes", target)
+    strict_notes = _parse_bool_option(policy_raw, "strict_notes", target)
     quiet_warnings = _parse_bool_option(policy_raw, "quiet_warnings", target)
     include_defaults = _parse_bool_option(
         policy_raw, "provenance_include_defaults", target
@@ -190,7 +186,7 @@ def load_policy_config(
     return PolicyConfig(
         mode=mode,
         acknowledge=spec.acknowledge,
-        strict_internal_writes=strict_notes,
+        strict_notes=strict_notes,
         quiet_warnings=quiet_warnings,
         provenance_include_defaults=include_defaults,
         config_path=spec.rel_path,
@@ -202,7 +198,7 @@ def evaluate_resolution_policy(
     warnings: Sequence[ConflictWarning],
     *,
     strict_config: bool = False,
-    strict_internal_writes: bool = False,
+    strict_notes: bool = False,
     acknowledged: Sequence[str] = (),
     policy_source: SourceLocation | None = None,
     config_path: str | None = None,
@@ -218,9 +214,9 @@ def evaluate_resolution_policy(
     Args:
         warnings: All resolved warnings (any severity).
         strict_config: Fail with exit code ``1`` on unacknowledged ``warn``.
-        strict_internal_writes: Fail with exit code ``1`` on unacknowledged
-            ``note`` findings (e.g., ``CFG-RTW-003``).
-        acknowledged: Exact ``<rule_id>:<subject>`` acknowledgement entries.
+        strict_notes: Fail with exit code ``1`` on unacknowledged ``note``
+            findings (e.g., ``CFG-RTW-003``).
+        acknowledged: Exact rule code or ``<rule_code>:<subject>`` entries.
         policy_source: Optional source location attached to stale-ack warnings.
         config_path: Optional label for the active policy TOML file.
         errors: Fatal resolution errors emitted prior to policy evaluation.
@@ -269,11 +265,9 @@ def evaluate_resolution_policy(
         if not is_acked:
             emitted_all.append(d)
 
-    policy_warn_dicts: list[dict[str, Any]] = []
     for pw in policy_warns:
         pd = pw.to_dict()
         pd["acknowledged"] = False
-        policy_warn_dicts.append(pd)
         triggered_all.append(pd)
         emitted_all.append(pd)
 
@@ -285,7 +279,7 @@ def evaluate_resolution_policy(
         if sev == "error":
             continue
         if sev == "note":
-            if strict_internal_writes:
+            if strict_notes:
                 blocking.append(d)
         elif strict_config:
             blocking.append(d)
@@ -295,7 +289,7 @@ def evaluate_resolution_policy(
     return PolicyEvaluation(
         mode=mode,
         strict_config=strict_config,
-        strict_internal_writes=strict_internal_writes,
+        strict_notes=strict_notes,
         acknowledged_ids=tuple(ack_list),
         triggered_warnings=tuple(triggered_all),
         warnings_emitted=tuple(emitted_all),
@@ -313,9 +307,10 @@ def evaluate_resolution_policy(
 def resolve_effective_policy(
     result: ResolutionResult,
     *,
+    workspace_dir: Path | None = None,
     config_path: Path | None = None,
     cli_strict_config: bool = False,
-    cli_strict_internal_writes: bool = False,
+    cli_strict_notes: bool = False,
     cli_acknowledge: Sequence[str] = (),
 ) -> tuple[PolicyConfig, PolicyEvaluation]:
     """Merge workspace or explicit ``spyres.toml`` with CLI policy flags.
@@ -323,11 +318,13 @@ def resolve_effective_policy(
     When ``config_path`` is supplied, its ``[policy]`` table replaces the
     workspace ``spyres.toml`` policy (while CLI flags still override upward).
     Otherwise, ``result.policy_mode`` / ``result.acknowledged`` are used
-    together with any boolean policy flags in ``<result-root>/spyres.toml``.
+    together with any boolean policy flags in ``<workspace_dir>/spyres.toml``.
     """
     cli_acks = conflict_rules.validate_acknowledgements(cli_acknowledge)
 
-    base_dir = Path(result.root)
+    base_dir = (
+        Path(workspace_dir) if workspace_dir is not None else Path(result.root)
+    )
     if base_dir.is_file():
         base_dir = base_dir.parent
 
@@ -338,22 +335,26 @@ def resolve_effective_policy(
         if workspace_cfg_path.is_file():
             cfg = load_policy_config(workspace_cfg_path, base_dir=base_dir)
         else:
+            fallback_cfg_path = (
+                result.policy_source.file
+                if result.policy_source is not None
+                else None
+            )
             cfg = PolicyConfig(
                 mode=result.policy_mode,
                 acknowledge=result.acknowledged,
+                config_path=fallback_cfg_path,
                 policy_source=result.policy_source,
             )
 
     effective_strict = cli_strict_config or (cfg.mode == "strict")
-    effective_strict_notes = (
-        cli_strict_internal_writes or cfg.strict_internal_writes
-    )
+    effective_strict_notes = cli_strict_notes or cfg.strict_notes
     merged_acks = list(dict.fromkeys([*cfg.acknowledge, *cli_acks]))
 
     evaluation = evaluate_resolution_policy(
         result.warnings,
         strict_config=effective_strict,
-        strict_internal_writes=effective_strict_notes,
+        strict_notes=effective_strict_notes,
         acknowledged=merged_acks,
         policy_source=cfg.policy_source,
         config_path=cfg.config_path,
@@ -370,23 +371,22 @@ def build_run_record(
 ) -> dict[str, Any]:
     """Build a ``spyres-run-record/1`` dict with full warning disclosure.
 
-    Preserves ``warnings_emitted`` and ``warnings_acknowledged`` from
-    ``docs/design/settings-contract.md`` and also records
-    ``triggered_warnings`` (every fired warning before acknowledgement
-    filtering), ``acknowledged_warnings`` (mirroring
-    ``warnings_acknowledged``), and ``internal_write_notes``.
+    Matches ``docs/design/settings-contract.md`` Section 6: emits
+    ``triggered_warnings`` (every fired warning prior to acknowledgement
+    filtering), ``warnings_emitted``, ``warnings_acknowledged``,
+    ``stale_acknowledgements``, ``internal_write_notes``, ``errors``,
+    ``policy``, and ``provenance``.
     """
     record = result.to_run_record_dict(
         include_defaults=include_defaults,
         acknowledged=evaluation.acknowledged_ids,
         policy_mode=evaluation.mode,
     )
-    acked_copy = [dict(item) for item in evaluation.warnings_acknowledged]
     record["schema"] = RUN_RECORD_SCHEMA
     record["policy"] = {
         "mode": evaluation.mode,
         "strict_config": evaluation.strict_config,
-        "strict_internal_writes": evaluation.strict_internal_writes,
+        "strict_notes": evaluation.strict_notes,
         "acknowledged_ids": list(evaluation.acknowledged_ids),
         "config_path": evaluation.config_path,
     }
@@ -396,8 +396,9 @@ def build_run_record(
     record["warnings_emitted"] = [
         dict(item) for item in evaluation.warnings_emitted
     ]
-    record["warnings_acknowledged"] = acked_copy
-    record["acknowledged_warnings"] = [dict(item) for item in acked_copy]
+    record["warnings_acknowledged"] = [
+        dict(item) for item in evaluation.warnings_acknowledged
+    ]
     record["stale_acknowledgements"] = list(evaluation.stale_acknowledgements)
     record["internal_write_notes"] = [
         dict(item) for item in evaluation.internal_write_notes

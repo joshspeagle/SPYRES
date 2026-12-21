@@ -209,7 +209,7 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         help="Exit non-zero if any unacknowledged warn or error occurs.",
     )
     p_resolve.add_argument(
-        "--strict-internal-writes",
+        "--strict-notes",
         action="store_true",
         help="Exit non-zero if any unacknowledged note-severity item occurs.",
     )
@@ -462,11 +462,13 @@ def _run_resolve(args: argparse.Namespace) -> int:
             strict_unknown_controls=args.strict_unknown,
             strict_missing_includes=args.strict_missing,
         )
+        workspace_dir = target if target.is_dir() else target.parent
         cfg, evaluation = policy.resolve_effective_policy(
             result,
+            workspace_dir=workspace_dir,
             config_path=config_path,
             cli_strict_config=args.strict_config,
-            cli_strict_internal_writes=args.strict_internal_writes,
+            cli_strict_notes=args.strict_notes,
             cli_acknowledge=cli_acks,
         )
         include_defaults = (
