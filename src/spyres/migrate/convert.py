@@ -32,12 +32,28 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import Any, NoReturn
 
-from spyres.migrate import extras_analyzer, resolver
+from spyres.migrate import extras_analyzer, extras_skeleton, resolver
 
 CONFIG_SCHEMA_TAG = "spyres-config/1"
 PROVENANCE_SCHEMA_TAG = "spyres-provenance/1"
+REPORT_SCHEMA_TAG = "spyres-convert-report/1"
 MESA_RELEASE = "26.4.1"
 TYPE_COLUMN_FOLLOWUP_ISSUE = "#2024"
+
+REPORT_STATUSES: tuple[str, ...] = (
+    "exact",
+    "mapped_with_note",
+    "na_headless",
+    "unsupported",
+    "conflict",
+)
+REPORT_STATUS_LABELS: dict[str, str] = {
+    "exact": "exact",
+    "mapped_with_note": "mapped with note",
+    "na_headless": "n/a headless",
+    "unsupported": "unsupported",
+    "conflict": "conflict",
+}
 
 ALLOWED_SUITES: frozenset[str] = frozenset({"star", "binary", "astero", "rsp"})
 ALLOWED_PHYSICS: frozenset[str] = frozenset({"mesa-26.4.1"})
@@ -59,6 +75,9 @@ ALLOWED_HANDOFFS: frozenset[str] = frozenset(
     {"fresh", "saved_model", "saved_photo"}
 )
 ALLOWED_EXTRAS_LANGUAGES: frozenset[str] = frozenset({"rust", "python", "none"})
+ALLOWED_EXTRAS_STATUSES: frozenset[str] = frozenset(
+    {"active", "unported_fortran_stub"}
+)
 ALLOWED_POLICY_MODES: frozenset[str] = frozenset({"warn", "strict"})
 
 STAR_SECTIONS: tuple[str, ...] = (
@@ -225,9 +244,22 @@ class ConversionConfigError(ValueError):
         super().__init__("; ".join(self.errors))
 
 
+class UnportedFortranExtrasError(ConversionConfigError):
+    """Raised before execution when custom Fortran extras remain unported."""
+
+    def __init__(
+        self,
+        refusals: Sequence[Mapping[str, Any]],
+    ) -> None:
+        self.refusals: tuple[dict[str, Any], ...] = tuple(
+            dict(r) for r in refusals
+        )
+        super().__init__([str(r["message"]) for r in self.refusals])
+
+
 @dataclasses.dataclass(frozen=True)
 class ConversionItem:
-    """One accounted control, include, plotting, or input item."""
+    """One accounted control, include, plotting, input, or conflict item."""
 
     category: str
     stage: str
@@ -236,18 +268,60 @@ class ConversionItem:
     source_file: str
     source_line: int | None
     detail: str = ""
+    report_status: str = ""
+    issues: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this item to a JSON-compatible dictionary."""
         return {
             "category": self.category,
+            "report_status": self.report_status,
             "stage": self.stage,
             "namelist": self.namelist,
             "key": self.key,
             "source_file": self.source_file,
             "source_line": self.source_line,
             "detail": self.detail,
+            "issues": list(self.issues),
         }
+
+
+def classify_conversion_item(
+    category: str,
+    *,
+    control_status: str = "",
+    detail: str = "",
+) -> str:
+    """Map an internal conversion item category into the 5 report statuses.
+
+    Returns one of ``REPORT_STATUSES``, or ``""`` when unrecognized.
+    """
+    if category == "conflict":
+        return "conflict"
+    if category in {"unimplemented", "unported_extras_stub"}:
+        return "unsupported"
+    if category == "headless_plotting":
+        return "na_headless"
+    if category in {
+        "flattened_override",
+        "unused",
+        "type_unknown",
+        "runtime_generated_include",
+    }:
+        return "mapped_with_note"
+    if category == "converted":
+        if control_status == "not_applicable":
+            return "na_headless"
+        if control_status == "headless_plotting":
+            return "na_headless"
+        if control_status in {"unimplemented", "deferred"}:
+            return "unsupported"
+        if control_status in {"partial", "inert_unless_enabled"}:
+            return "mapped_with_note"
+        if detail == "translated into [inputs]":
+            return "mapped_with_note"
+        return "exact"
+    return ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -271,11 +345,17 @@ class ConversionResult:
     resolver_warnings: tuple[dict[str, Any], ...]
     resolver_errors: tuple[dict[str, Any], ...]
     validation_errors: tuple[str, ...]
+    report_status_counts: dict[str, int] = dataclasses.field(
+        default_factory=lambda: dict.fromkeys(REPORT_STATUSES, 0)
+    )
+    unclassified_count: int = 0
+    extras_refusals: tuple[dict[str, Any], ...] = ()
 
     def to_report_dict(self) -> dict[str, Any]:
         """Serialize conversion metadata and item accounting as JSON data."""
         return {
             "schema": CONFIG_SCHEMA_TAG,
+            "report_schema": REPORT_SCHEMA_TAG,
             "provenance_schema": PROVENANCE_SCHEMA_TAG,
             "case_dir": self.case_dir,
             "suite": self.suite,
@@ -289,10 +369,228 @@ class ConversionResult:
             "column_lists": dict(sorted(self.column_lists.items())),
             "env_vars": list(self.env_vars),
             "category_counts": dict(sorted(self.category_counts.items())),
+            "report_status_counts": {
+                k: self.report_status_counts.get(k, 0) for k in REPORT_STATUSES
+            },
+            "unclassified_count": self.unclassified_count,
+            "extras_refusals": [dict(r) for r in self.extras_refusals],
+            "items": [it.to_dict() for it in self.items],
+            "conflicts": [dict(w) for w in self.resolver_warnings],
             "resolver_warning_count": len(self.resolver_warnings),
             "resolver_error_count": len(self.resolver_errors),
             "validation_errors": list(self.validation_errors),
         }
+
+
+def _md_cell(value: object) -> str:
+    return str(value).replace("|", "\\|").replace("\n", " ").strip()
+
+
+def format_conversion_report_markdown(result: ConversionResult) -> str:
+    """Render a deterministic Markdown conversion status report."""
+    case_label = pathlib.Path(result.case_dir).name or result.case_dir
+    lines: list[str] = [
+        f"# Conversion Report: `{_md_cell(case_label)}`",
+        "",
+        f"- **Config schema:** `{CONFIG_SCHEMA_TAG}`",
+        f"- **Report schema:** `{REPORT_SCHEMA_TAG}`",
+        f"- **Provenance schema:** `{PROVENANCE_SCHEMA_TAG}`",
+        f"- **Suite:** `{result.suite}`",
+        f"- **Config SHA-256:** `{result.config_sha256}`",
+        f"- **Stages:** `{result.stage_count}`",
+        f"- **Controls accounted:** `{result.control_count}`",
+        f"- **Unclassified items:** `{result.unclassified_count}`",
+        "",
+        "## Status Summary",
+        "",
+        "| Status | Count |",
+        "|---|---|",
+    ]
+    for status in REPORT_STATUSES:
+        label = REPORT_STATUS_LABELS[status]
+        lines.append(
+            f"| `{label}` | {result.report_status_counts.get(status, 0)} |"
+        )
+    lines.append("")
+
+    if result.extras_refusals:
+        lines.extend(
+            [
+                "## Custom Fortran Extras Refusal",
+                "",
+                (
+                    "No Fortran extras bridge is supported. Port custom logic "
+                    "to Rust (recommended) or Python stubs before execution:"
+                ),
+                "",
+            ]
+        )
+        for ref in result.extras_refusals:
+            hooks = ", ".join(str(h) for h in ref.get("detected_hooks", ()))
+            lines.extend(
+                [
+                    f"- **`{_md_cell(ref.get('fortran_source', ''))}`** "
+                    f"(SHA-256 `{ref.get('fortran_sha256', '')}`)",
+                    f"  - Detected hooks/routines: `{_md_cell(hooks)}`",
+                    f"  - Rust stub (recommended): "
+                    f"`{_md_cell(ref.get('stub_path', ''))}` "
+                    f"(`{_md_cell(ref.get('recommended_command', ''))}`)",
+                    f"  - Python stub: "
+                    f"`{_md_cell(ref.get('python_stub_path', ''))}` "
+                    f"(`{_md_cell(ref.get('python_command', ''))}`)",
+                    f"  - Refusal: {_md_cell(ref.get('message', ''))}",
+                ]
+            )
+        lines.append("")
+
+    grouped: dict[str, list[ConversionItem]] = {
+        status: [] for status in REPORT_STATUSES
+    }
+    unclassified: list[ConversionItem] = []
+    for item in result.items:
+        if item.report_status in grouped:
+            grouped[item.report_status].append(item)
+        else:
+            unclassified.append(item)
+
+    section_order = (
+        "unsupported",
+        "conflict",
+        "mapped_with_note",
+        "na_headless",
+        "exact",
+    )
+    for status in section_order:
+        bucket = grouped[status]
+        if not bucket:
+            continue
+        lines.extend(
+            [
+                f"## {REPORT_STATUS_LABELS[status]} ({len(bucket)})",
+                "",
+                "| Stage | Item | Source | Issues | Detail |",
+                "|---|---|---|---|---|",
+            ]
+        )
+        for item in sorted(
+            bucket,
+            key=lambda i: (
+                i.stage,
+                i.namelist,
+                i.key,
+                i.category,
+                i.source_file,
+                i.source_line or 0,
+                i.detail,
+            ),
+        ):
+            src = (
+                f"{item.source_file}:{item.source_line}"
+                if item.source_line is not None
+                else item.source_file
+            )
+            iss = ", ".join(item.issues) if item.issues else "-"
+            det = _md_cell(item.detail) if item.detail else "-"
+            lines.append(
+                f"| `{_md_cell(item.stage)}` "
+                f"| `{_md_cell(item.namelist)}.{_md_cell(item.key)}` "
+                f"| `{_md_cell(src)}` | {_md_cell(iss)} | {det} |"
+            )
+        lines.append("")
+
+    if unclassified:
+        lines.extend(
+            [
+                f"## unclassified ({len(unclassified)})",
+                "",
+                "| Stage | Item | Category |",
+                "|---|---|---|",
+            ]
+        )
+        for item in unclassified:
+            lines.append(
+                f"| `{_md_cell(item.stage)}` "
+                f"| `{_md_cell(item.namelist)}.{_md_cell(item.key)}` "
+                f"| `{_md_cell(item.category)}` |"
+            )
+        lines.append("")
+
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _build_extras_refusal_record(
+    case_label: str,
+    fortran_source: str,
+    fortran_sha256: str,
+    detected_hooks: Sequence[str],
+    stub_path: str,
+    python_stub_path: str = "extras/extras_skeleton.py",
+) -> dict[str, Any]:
+    hooks = [str(h) for h in detected_hooks]
+    rust_cmd = f"spyres extras skeleton {case_label} --lang rust"
+    py_cmd = f"spyres extras skeleton {case_label} --lang python"
+    return {
+        "fortran_source": fortran_source,
+        "fortran_sha256": fortran_sha256,
+        "detected_hooks": hooks,
+        "stub_path": stub_path,
+        "python_stub_path": python_stub_path,
+        "recommended_command": rust_cmd,
+        "python_command": py_cmd,
+        "message": (
+            f"Refusing to execute unported custom Fortran extras in "
+            f"{fortran_source} (sha256={fortran_sha256}, "
+            f"detected_hooks={hooks}). No Fortran bridge is supported; port "
+            f"custom logic using the Rust stub at {stub_path} (recommended: "
+            f"'{rust_cmd}') or the Python stub at {python_stub_path} "
+            f"('{py_cmd}'), then remove extras.status or set "
+            f"extras.status = 'active'."
+        ),
+    }
+
+
+def refuse_unported_fortran_extras(
+    config: Mapping[str, Any],
+    *,
+    case_label: str = "<work_dir>",
+) -> None:
+    """Fail closed if ``[extras]`` or ``[[stages]].extras`` is unported.
+
+    Args:
+        config: Parsed ``spyres-config/1`` mapping.
+        case_label: Short directory name inserted into stub-generation hints.
+
+    Raises:
+        UnportedFortranExtrasError: When any extras block declares
+            ``status = "unported_fortran_stub"``.
+    """
+    blocks: list[Mapping[str, Any]] = []
+    root_extras = config.get("extras")
+    if isinstance(root_extras, Mapping):
+        blocks.append(root_extras)
+    stages = config.get("stages")
+    if isinstance(stages, list):
+        for st in stages:
+            if isinstance(st, Mapping) and isinstance(
+                st.get("extras"), Mapping
+            ):
+                blocks.append(st["extras"])
+    refusals: list[dict[str, Any]] = []
+    for blk in blocks:
+        if blk.get("status") != "unported_fortran_stub":
+            continue
+        fsrc = str(blk.get("fortran_source", "src/run_star_extras.f90"))
+        fsha = str(blk.get("fortran_sha256", ""))
+        hooks = blk.get("detected_hooks", ())
+        hooks_list = [str(h) for h in hooks] if isinstance(hooks, list) else []
+        stub = str(blk.get("stub_path", "extras/extras_skeleton.rs"))
+        refusals.append(
+            _build_extras_refusal_record(
+                case_label, fsrc, fsha, hooks_list, stub
+            )
+        )
+    if refusals:
+        raise UnportedFortranExtrasError(refusals)
 
 
 def _default_repo_root() -> pathlib.Path:
@@ -353,6 +651,40 @@ def load_control_status_map(
     """Load ``(namelist, key) -> status`` from ``benchmarks/migration_map``."""
     root = _default_repo_root() if repo_root is None else repo_root.resolve()
     return _load_control_status_map_cached(str(root / CONTROLS_MAP_DIR_REL))
+
+
+@lru_cache(maxsize=4)
+def _load_control_meta_map_cached(
+    map_dir_str: str,
+) -> dict[tuple[str, str], tuple[str, tuple[str, ...], str]]:
+    map_dir = pathlib.Path(map_dir_str)
+    if not map_dir.is_dir():
+        return {}
+    out: dict[tuple[str, str], tuple[str, tuple[str, ...], str]] = {}
+    for frag_path in sorted(map_dir.glob("controls*.toml")):
+        data = tomllib.loads(frag_path.read_text(encoding="utf-8"))
+        for row in data.get("rows", ()):
+            namelist = str(row.get("namelist", "")).strip().lower()
+            mesa_name = str(row.get("mesa_name", "")).strip().lower()
+            status = str(row.get("status", "")).strip()
+            raw_issues = row.get("issues", ())
+            issues = (
+                tuple(str(i).strip() for i in raw_issues if str(i).strip())
+                if isinstance(raw_issues, list)
+                else ()
+            )
+            notes = str(row.get("notes", "")).strip()
+            if namelist and mesa_name:
+                out[(namelist, mesa_name)] = (status, issues, notes)
+    return out
+
+
+def load_control_meta_map(
+    repo_root: pathlib.Path | None = None,
+) -> dict[tuple[str, str], tuple[str, tuple[str, ...], str]]:
+    """Load ``(namelist, key) -> (status, issues, notes)`` from map TOML."""
+    root = _default_repo_root() if repo_root is None else repo_root.resolve()
+    return _load_control_meta_map_cached(str(root / CONTROLS_MAP_DIR_REL))
 
 
 @lru_cache(maxsize=4)
@@ -511,6 +843,7 @@ def _partition_runtime_generated_includes(
                                     f"by {fname}:{open_line} (preceding stage: "
                                     f"{prev_id or 'none'})"
                                 ),
+                                report_status="mapped_with_note",
                             )
                         )
                         continue
@@ -797,8 +1130,10 @@ def _collect_section_entries(
     keep_pgstar: bool,
     flatten_inlist_names: bool,
     status_map: Mapping[tuple[str, str], str],
+    meta_map: Mapping[tuple[str, str], tuple[str, tuple[str, ...], str]],
     declared_type_map: Mapping[tuple[str, str], str],
     items: list[ConversionItem],
+    unimplemented_errors: list[str],
     omitted_pgstar_counts: Counter[str],
     prov_entries: list[dict[str, Any]],
 ) -> dict[str, list[tuple[str, resolver.ControlProvenance, str | None, Any]]]:
@@ -884,6 +1219,7 @@ def _collect_section_entries(
                     source_file=src_file,
                     source_line=src_line,
                     detail="include directive expanded during conversion",
+                    report_status="mapped_with_note",
                 )
             )
             continue
@@ -902,6 +1238,7 @@ def _collect_section_entries(
                     source_file=src_file,
                     source_line=src_line,
                     detail="flattened into [binary.star1/star2.*]",
+                    report_status="mapped_with_note",
                 )
             )
             continue
@@ -917,6 +1254,7 @@ def _collect_section_entries(
                     source_file=src_file,
                     source_line=src_line,
                     detail="omitted by default (use --keep-pgstar to keep)",
+                    report_status="na_headless",
                 )
             )
             continue
@@ -931,19 +1269,52 @@ def _collect_section_entries(
                     source_file=src_file,
                     source_line=src_line,
                     detail="translated into [inputs]",
+                    report_status="mapped_with_note",
                 )
             )
             continue
 
         mapped_status = status_map.get((sec, key), "")
+        _meta_status, mapped_issues, mapped_notes = meta_map.get(
+            (sec, key), (mapped_status, (), "")
+        )
         if mapped_status == "headless_plotting":
             cat = "headless_plotting"
         elif mapped_status == "unused":
             cat = "unused"
-        elif mapped_status == "unimplemented":
+        elif mapped_status in {"unimplemented", "deferred"}:
             cat = "unimplemented"
         else:
             cat = "converted"
+
+        item_status = classify_conversion_item(
+            cat, control_status=mapped_status
+        )
+        item_detail = ""
+        if mapped_status == "partial":
+            item_detail = mapped_notes or "partially mapped in SPYRES"
+        elif mapped_status == "inert_unless_enabled":
+            item_detail = (
+                mapped_notes
+                or "inert unless its enabling control is set to true"
+            )
+        elif mapped_status == "not_applicable":
+            item_detail = (
+                mapped_notes or "terminal logging or diagnostic trace flag"
+            )
+        elif mapped_status == "unused":
+            item_detail = (
+                mapped_notes
+                or "accepted at load; unread in upstream MESA 26.4.1"
+            )
+        elif mapped_status in {"unimplemented", "deferred"}:
+            cite = ", ".join(mapped_issues) if mapped_issues else "unlinked"
+            item_detail = f"{mapped_status} control ({cite})" + (
+                f": {mapped_notes}" if mapped_notes else ""
+            )
+            unimplemented_errors.append(
+                f"{sec}.{key} is {mapped_status} ({cite})"
+            )
 
         if cp.element_values:
             for slot in written_slots:
@@ -975,6 +1346,8 @@ def _collect_section_entries(
                             detail=(
                                 f"type unknown ({TYPE_COLUMN_FOLLOWUP_ISSUE})"
                             ),
+                            report_status="mapped_with_note",
+                            issues=(TYPE_COLUMN_FOLLOWUP_ISSUE,),
                         )
                     )
                 if len(slot_events) > 1:
@@ -989,6 +1362,7 @@ def _collect_section_entries(
                             detail=(
                                 f"{len(slot_events) - 1} superseded write(s)"
                             ),
+                            report_status="mapped_with_note",
                         )
                     )
                 sections.setdefault(sec, []).append(
@@ -1002,6 +1376,9 @@ def _collect_section_entries(
                         key=rendered_key,
                         source_file=slot_file,
                         source_line=slot_line,
+                        detail=item_detail,
+                        report_status=item_status,
+                        issues=mapped_issues,
                     )
                 )
         else:
@@ -1019,6 +1396,8 @@ def _collect_section_entries(
                         source_file=src_file,
                         source_line=src_line,
                         detail=f"type unknown ({TYPE_COLUMN_FOLLOWUP_ISSUE})",
+                        report_status="mapped_with_note",
+                        issues=(TYPE_COLUMN_FOLLOWUP_ISSUE,),
                     )
                 )
             if len(non_default_events) > 1:
@@ -1033,6 +1412,7 @@ def _collect_section_entries(
                         detail=(
                             f"{len(non_default_events) - 1} superseded write(s)"
                         ),
+                        report_status="mapped_with_note",
                     )
                 )
             sections.setdefault(sec, []).append((key, cp, None, scalar_val))
@@ -1044,6 +1424,9 @@ def _collect_section_entries(
                     key=key,
                     source_file=src_file,
                     source_line=src_line,
+                    detail=item_detail,
+                    report_status=item_status,
+                    issues=mapped_issues,
                 )
             )
 
@@ -1253,6 +1636,9 @@ def _validate_extras_table(label: str, table: Any, errors: list[str]) -> None:
     lang = table.get("language")
     if lang is not None and lang not in ALLOWED_EXTRAS_LANGUAGES:
         errors.append(f"{label}.language: invalid value {lang!r}")
+    status = table.get("status")
+    if status is not None and status not in ALLOWED_EXTRAS_STATUSES:
+        errors.append(f"{label}.status: invalid value {status!r}")
 
 
 def _validate_policy_table(label: str, table: Any, errors: list[str]) -> None:
@@ -1595,7 +1981,7 @@ def convert_case(
         cdir,
         mesa_dir=mesa_dir,
         skip_optional=skip_optional,
-        run_conflict_rules=False,
+        run_conflict_rules=True,
     )
     resolved_suite = _detect_suite(cdir, res.stages, suite_hint=suite)
     extras_suite = "star" if resolved_suite == "rsp" else resolved_suite
@@ -1609,6 +1995,7 @@ def convert_case(
         ]
         raise ConversionConfigError(err_msgs)
     status_map = load_control_status_map(repo_root)
+    meta_map = load_control_meta_map(repo_root)
     declared_type_map = load_control_declared_type_map(repo_root)
     key_inventory = load_namelist_key_inventory(repo_root)
     env_vars = _detect_env_vars(cdir)
@@ -1618,8 +2005,38 @@ def convert_case(
             column_lists[dst] = fname
 
     items: list[ConversionItem] = list(runtime_inc_items)
+    unimplemented_errors: list[str] = []
     omitted_pgstar: Counter[str] = Counter()
     prov_entries: list[dict[str, Any]] = []
+    extras_refusals: list[dict[str, Any]] = []
+    extras_block: dict[str, Any] | None = None
+
+    for dst, fname in sorted(column_lists.items()):
+        items.append(
+            ConversionItem(
+                category="converted",
+                stage="run",
+                namelist="inputs",
+                key=dst,
+                source_file=fname,
+                source_line=None,
+                detail="column list referenced in [inputs]",
+                report_status="exact",
+            )
+        )
+    for var in env_vars:
+        items.append(
+            ConversionItem(
+                category="flattened_override",
+                stage="run",
+                namelist="env",
+                key=var,
+                source_file="rn",
+                source_line=None,
+                detail="shell environment variable captured in report",
+                report_status="mapped_with_note",
+            )
+        )
 
     if resolved_suite in {"star", "binary", "astero", "rsp"}:
         extras_suite = "star" if resolved_suite == "rsp" else resolved_suite
@@ -1638,39 +2055,77 @@ def convert_case(
             if has_extras_src
             else None
         )
-        for f_rep in extras_rep.files if extras_rep is not None else ():
-            if not (
-                f_rep.custom_routines
-                or f_rep.other_hooks
-                or f_rep.lifecycle_overrides
-            ):
-                continue
-            detail_parts: list[str] = []
-            if f_rep.custom_routines:
-                detail_parts.append(
-                    f"custom_routines={','.join(f_rep.custom_routines)}"
-                )
-            if f_rep.other_hooks:
+        if extras_rep is not None and extras_rep.files:
+            primary_refusal: dict[str, Any] | None = None
+            merged_hooks: set[str] = set()
+            for f_rep in extras_rep.files:
+                if not (
+                    f_rep.custom_routines
+                    or f_rep.other_hooks
+                    or f_rep.lifecycle_overrides
+                ):
+                    continue
                 hook_names = sorted({h.hook_name for h in f_rep.other_hooks})
-                detail_parts.append(f"other_hooks={','.join(hook_names)}")
-            if f_rep.lifecycle_overrides:
                 ovr_names = sorted(
                     {o.hook_name for o in f_rep.lifecycle_overrides}
                 )
+                detected = sorted(
+                    set(hook_names)
+                    | set(ovr_names)
+                    | set(f_rep.custom_routines)
+                )
+                merged_hooks.update(detected)
+                f_path = cdir / "src" / f_rep.file_name
+                f_sha = _sha256_file(f_path) if f_path.is_file() else ""
+                refusal = _build_extras_refusal_record(
+                    cdir.name,
+                    f"src/{f_rep.file_name}",
+                    f_sha,
+                    detected,
+                    "extras/extras_skeleton.rs",
+                )
+                extras_refusals.append(refusal)
+                if primary_refusal is None:
+                    primary_refusal = refusal
+                detail_parts: list[str] = []
+                if f_rep.custom_routines:
+                    detail_parts.append(
+                        f"custom_routines={','.join(f_rep.custom_routines)}"
+                    )
+                if hook_names:
+                    detail_parts.append(f"other_hooks={','.join(hook_names)}")
+                if ovr_names:
+                    detail_parts.append(
+                        f"lifecycle_overrides={','.join(ovr_names)}"
+                    )
                 detail_parts.append(
-                    f"lifecycle_overrides={','.join(ovr_names)}"
+                    "port via Rust stub (recommended: "
+                    f"{refusal['recommended_command']}) or Python stub "
+                    f"({refusal['python_command']})"
                 )
-            items.append(
-                ConversionItem(
-                    category="unported_extras_stub",
-                    stage="run",
-                    namelist="extras",
-                    key=f_rep.file_name,
-                    source_file=f"src/{f_rep.file_name}",
-                    source_line=None,
-                    detail="; ".join(detail_parts),
+                items.append(
+                    ConversionItem(
+                        category="unported_extras_stub",
+                        stage="run",
+                        namelist="extras",
+                        key=f_rep.file_name,
+                        source_file=f"src/{f_rep.file_name}",
+                        source_line=None,
+                        detail="; ".join(detail_parts),
+                        report_status="unsupported",
+                    )
                 )
-            )
+            if primary_refusal is not None:
+                extras_block = {
+                    "language": "rust",
+                    "status": "unported_fortran_stub",
+                    "fortran_source": primary_refusal["fortran_source"],
+                    "fortran_sha256": primary_refusal["fortran_sha256"],
+                    "detected_hooks": sorted(merged_hooks),
+                    "stub_path": primary_refusal["stub_path"],
+                }
+            else:
+                extras_block = {"language": "none"}
 
     lines: list[str] = [
         f"# Converted from MESA {MESA_RELEASE} work directory: {cdir.name}",
@@ -1684,6 +2139,15 @@ def convert_case(
         f"backend = {format_toml_value('rust')}",
         "",
     ]
+    if extras_block is not None:
+        lines.append("[extras]")
+        for ek, ev in extras_block.items():
+            if isinstance(ev, list):
+                arr = ", ".join(format_toml_value(x) for x in ev)
+                lines.append(f"{format_toml_key(ek)} = [{arr}]")
+            else:
+                lines.append(f"{format_toml_key(ek)} = {format_toml_value(ev)}")
+        lines.append("")
 
     is_multi_stage = len(res.stages) > 1
     ordered_secs = (
@@ -1716,8 +2180,10 @@ def convert_case(
                 keep_pgstar=keep_pgstar,
                 flatten_inlist_names=(resolved_suite == "binary"),
                 status_map=status_map,
+                meta_map=meta_map,
                 declared_type_map=declared_type_map,
                 items=items,
+                unimplemented_errors=unimplemented_errors,
                 omitted_pgstar_counts=omitted_pgstar,
                 prov_entries=prov_entries,
             )
@@ -1771,6 +2237,21 @@ def convert_case(
                                 ],
                             }
                         )
+                        items.append(
+                            ConversionItem(
+                                category="converted",
+                                stage=st0.stage_id,
+                                namelist="multi_stars_job",
+                                key=mk,
+                                source_file="inlist_multi_stars_job",
+                                source_line=last_asn.line,
+                                detail=(
+                                    "emitted under "
+                                    "[multi_stars.multi_stars_job]"
+                                ),
+                                report_status="exact",
+                            )
+                        )
                     lines.append("")
             for comp_name in sorted(st0.components):
                 comp_st = st0.components[comp_name]
@@ -1793,8 +2274,10 @@ def convert_case(
                     keep_pgstar=keep_pgstar,
                     flatten_inlist_names=False,
                     status_map=status_map,
+                    meta_map=meta_map,
                     declared_type_map=declared_type_map,
                     items=items,
+                    unimplemented_errors=unimplemented_errors,
                     omitted_pgstar_counts=omitted_pgstar,
                     prov_entries=prov_entries,
                 )
@@ -1835,8 +2318,10 @@ def convert_case(
                 keep_pgstar=keep_pgstar,
                 flatten_inlist_names=(resolved_suite == "binary"),
                 status_map=status_map,
+                meta_map=meta_map,
                 declared_type_map=declared_type_map,
                 items=items,
+                unimplemented_errors=unimplemented_errors,
                 omitted_pgstar_counts=omitted_pgstar,
                 prov_entries=prov_entries,
             )
@@ -1869,8 +2354,10 @@ def convert_case(
                     keep_pgstar=keep_pgstar,
                     flatten_inlist_names=False,
                     status_map=status_map,
+                    meta_map=meta_map,
                     declared_type_map=declared_type_map,
                     items=items,
+                    unimplemented_errors=unimplemented_errors,
                     omitted_pgstar_counts=omitted_pgstar,
                     prov_entries=prov_entries,
                 )
@@ -1882,6 +2369,23 @@ def convert_case(
                             )
                         )
             prev_st = st
+
+    for warn in res.warnings:
+        if warn.rule == "CFG-INERT-004":
+            continue
+        first_src = warn.sources[0] if warn.sources else None
+        items.append(
+            ConversionItem(
+                category="conflict",
+                stage=warn.stage_id,
+                namelist=warn.rule,
+                key=warn.subject,
+                source_file=first_src.file if first_src is not None else "",
+                source_line=first_src.line if first_src is not None else None,
+                detail=warn.message,
+                report_status="conflict",
+            )
+        )
 
     config_toml = "\n".join(lines).rstrip("\n") + "\n"
     config_sha256 = hashlib.sha256(config_toml.encode("utf-8")).hexdigest()
@@ -1896,10 +2400,17 @@ def convert_case(
     val_errors = validate_config_dict(
         parsed_config, repo_root=repo_root, key_inventory=key_inventory
     )
-    if validate and val_errors:
-        raise ConversionConfigError(val_errors)
+    if validate and (val_errors or unimplemented_errors):
+        raise ConversionConfigError([*val_errors, *unimplemented_errors])
 
     cat_counts = Counter(item.category for item in items)
+    status_counts: dict[str, int] = dict.fromkeys(REPORT_STATUSES, 0)
+    unclassified_count = 0
+    for item in items:
+        if item.report_status in status_counts:
+            status_counts[item.report_status] += 1
+        else:
+            unclassified_count += 1
     control_count = sum(
         cat_counts.get(c, 0)
         for c in ("converted", "unused", "unimplemented", "headless_plotting")
@@ -1923,6 +2434,9 @@ def convert_case(
         resolver_warnings=tuple(w.to_dict() for w in res.warnings),
         resolver_errors=tuple(fatal_errors),
         validation_errors=tuple(val_errors),
+        report_status_counts=status_counts,
+        unclassified_count=unclassified_count,
+        extras_refusals=tuple(extras_refusals),
     )
 
 
@@ -2013,6 +2527,49 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
         action="store_true",
         help="Emit conversion report JSON on stdout.",
     )
+    parser.add_argument(
+        "--markdown",
+        action="store_true",
+        help="Emit conversion report Markdown on stdout.",
+    )
+    parser.add_argument(
+        "--report-json",
+        type=pathlib.Path,
+        default=None,
+        help="Write the structured JSON conversion report to this path.",
+    )
+    parser.add_argument(
+        "--report-md",
+        type=pathlib.Path,
+        default=None,
+        help="Write the Markdown conversion status report to this path.",
+    )
+    parser.add_argument(
+        "--allow-unported-extras",
+        action="store_true",
+        help=(
+            "Write spyres.toml marked status='unported_fortran_stub' and exit "
+            "0 when custom Fortran extras are detected (still emits guidance "
+            "on stderr as a warning)."
+        ),
+    )
+    parser.add_argument(
+        "--strict-extras",
+        action="store_true",
+        help=(
+            "Refuse custom Fortran extras with exit 1 (default; retained as "
+            "a no-op alias and overrides --allow-unported-extras)."
+        ),
+    )
+    parser.add_argument(
+        "--emit-stubs",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Generate Rust and Python extras stubs into this directory when "
+            "custom Fortran extras are detected."
+        ),
+    )
     ns = parser.parse_args(raw)
 
     cfg_name = "spyres.toml"
@@ -2021,6 +2578,9 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
         out_paths = _resolve_output_paths(ns.out.resolve())
         cfg_name = out_paths[0].name
 
+    allow_unported = bool(ns.allow_unported_extras) and not bool(
+        ns.strict_extras
+    )
     try:
         result = convert_case(
             ns.mesa_work_dir,
@@ -2039,6 +2599,26 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
+    if ns.emit_stubs is not None and result.extras_refusals:
+        extras_suite = "star" if result.suite == "rsp" else result.suite
+        extras_skeleton.generate_extras_skeleton(
+            result.case_dir,
+            suite=extras_suite,
+            lang="both",
+            out_dir=ns.emit_stubs.resolve(),
+            mesa_dir=ns.mesa_dir,
+            require_template=False,
+            write_files=True,
+        )
+
+    if result.extras_refusals:
+        if not allow_unported:
+            exc_extras = UnportedFortranExtrasError(result.extras_refusals)
+            print(f"error: {exc_extras}", file=sys.stderr)
+            return 1
+        for refusal in result.extras_refusals:
+            print(f"warning: {refusal['message']}", file=sys.stderr)
+
     if out_paths is not None:
         cfg_path, prov_path = out_paths
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2046,6 +2626,22 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
             fh.write(result.config_toml)
         with prov_path.open("w", encoding="utf-8", newline="\n") as fh:
             fh.write(result.provenance_toml)
+
+    if ns.report_json is not None:
+        rep_json_path = ns.report_json.resolve()
+        rep_json_path.parent.mkdir(parents=True, exist_ok=True)
+        rep_json_path.write_text(
+            json.dumps(result.to_report_dict(), indent=2, sort_keys=True)
+            + "\n",
+            encoding="utf-8",
+        )
+    if ns.report_md is not None:
+        rep_md_path = ns.report_md.resolve()
+        rep_md_path.parent.mkdir(parents=True, exist_ok=True)
+        rep_md_path.write_text(
+            format_conversion_report_markdown(result),
+            encoding="utf-8",
+        )
 
     if ns.json:
         payload = result.to_report_dict()
@@ -2056,6 +2652,8 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
             payload["config_path"] = str(out_paths[0])
             payload["provenance_path"] = str(out_paths[1])
         print(json.dumps(payload, indent=2, sort_keys=True))
+    elif ns.markdown:
+        sys.stdout.write(format_conversion_report_markdown(result))
     elif out_paths is None:
         sys.stdout.write(result.config_toml)
     else:
