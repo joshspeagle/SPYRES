@@ -152,6 +152,7 @@ fn apply_star_job_or_overshoot_update(
 pub(crate) fn apply_star_updates(
     model: &mut StarModel,
     updates: &Bound<'_, PyDict>,
+    actor: &str,
 ) -> PyResult<()> {
     let mut center_changed = false;
     let mut v_flag_changed = false;
@@ -453,12 +454,12 @@ pub(crate) fn apply_star_updates(
         }
     }
     if controls_dirty {
-        model.apply_extras_controls_diff("extras:star_extras", |c| {
+        model.apply_extras_controls_diff(actor, |c| {
             *c = controls_next;
         });
     }
     if job_dirty {
-        model.apply_extras_job_diff("extras:star_extras", |j| {
+        model.apply_extras_job_diff(actor, |j| {
             *j = job_next;
         });
     }
@@ -603,11 +604,13 @@ pub(super) fn apply_rsp_linear_analysis_result(
 /// Returns [`PyValueError`] when `updates` contains an unrecognized key or an
 /// invalid control value (such as an unknown `atm_t_tau_relation` string).
 #[pyfunction]
+#[pyo3(signature = (model, updates, actor = "extras:star_apply_extras_updates"))]
 pub fn star_apply_extras_updates(
     mut model: PyRefMut<'_, PyStarModel>,
     updates: &Bound<'_, PyDict>,
+    actor: &str,
 ) -> PyResult<()> {
-    apply_star_updates(&mut model.inner, updates)
+    apply_star_updates(&mut model.inner, updates, actor)
 }
 
 /// Registers `star_apply_extras_updates` on `spyres._rust`.

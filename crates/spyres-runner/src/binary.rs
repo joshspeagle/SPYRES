@@ -8,14 +8,16 @@ use std::time::Instant;
 use spyres_binary::inlist::controls::BinaryInlistControls;
 use spyres_binary::step::extras::{BinaryExtras, DefaultBinaryExtras};
 use spyres_binary::step::session::{
-    run_binary_case, run_binary_photo_restart_case, BinaryCaseRunReport,
-    BinaryLogsOptions, BinaryPhotoRestartReport,
+    run_binary_case_with_logs_and_record, run_binary_photo_restart_case,
+    BinaryCaseRunReport, BinaryLogsOptions, BinaryPhotoRestartReport,
 };
 use spyres_binary::system::photos::load_mesa_binary_photo;
+use spyres_schema::run_record::RunRecord;
 use spyres_star::controls::StarError;
 use spyres_star::inlist::parser::InlistLoadOptions;
 
 use crate::inlist_env::apply_runner_inlist_env;
+use crate::provenance::{build_suite_run_record, maybe_write_run_record};
 use crate::staging::TempCaseStaging;
 use crate::star::{stage_cold_run_nets, ColdNetsOutputGuard};
 
@@ -76,7 +78,8 @@ pub fn run_binary_test_suite_case_with_options(
 
 /// Executes a single coupled binary directory with explicit
 /// [`InlistLoadOptions`], [`ColdNetsOutputGuard`], runner env resolution, and
-/// caller-supplied [`BinaryExtras`] hooks (`#148`, `#1841`).
+/// caller-supplied [`BinaryExtras`] hooks (`#148`, `#1841`), writing
+/// `<output_root>/run_record.json` when `logs_opts.output_root` is set.
 ///
 /// # Errors
 /// Propagates inlist, cold-net guard, setup, or coupled evolution errors.
@@ -87,13 +90,46 @@ pub fn run_binary_test_suite_case_with_extras(
     inlist_opts: InlistLoadOptions,
     extras: &mut dyn BinaryExtras,
 ) -> Result<BinaryCaseRunReport, StarError> {
+    let (report, _record) = run_binary_test_suite_case_with_run_record(
+        case_dir,
+        max_steps_cap,
+        logs_opts,
+        inlist_opts,
+        extras,
+    )?;
+    Ok(report)
+}
+
+/// Executes [`run_binary_test_suite_case_with_extras`] and returns the
+/// assembled `spyres-run-record/1` provenance record alongside the report.
+///
+/// # Errors
+/// Propagates inlist, cold-net guard, setup, or coupled evolution errors.
+pub fn run_binary_test_suite_case_with_run_record(
+    case_dir: &Path,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    extras: &mut dyn BinaryExtras,
+) -> Result<(BinaryCaseRunReport, RunRecord), StarError> {
     let inlist_opts = apply_runner_inlist_env(inlist_opts)?;
+    let case_name = case_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown");
     let mut cold_nets_guard =
         ColdNetsOutputGuard::new(case_dir, logs_opts.output_root)?;
-    let report =
-        run_binary_case(case_dir, max_steps_cap, logs_opts, inlist_opts, extras)?;
+    let (report, logs) = run_binary_case_with_logs_and_record(
+        case_dir,
+        max_steps_cap,
+        logs_opts,
+        inlist_opts,
+        extras,
+    )?;
     cold_nets_guard.flush()?;
-    Ok(report)
+    let run_record = build_suite_run_record("binary", case_name, &logs);
+    maybe_write_run_record(logs_opts.output_root, &run_record)?;
+    Ok((report, run_record))
 }
 
 /// Restarts a coupled `binary/test_suite` case from a MESA `b_<photo>`

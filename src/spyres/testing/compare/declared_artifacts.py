@@ -56,6 +56,7 @@ VALID_ARTIFACT_KINDS: tuple[str, ...] = (
 _EXCLUDED_EXACT_NAMES: frozenset[str] = frozenset(
     {
         "case_result.json",
+        "run_record.json",
         "command.txt",
         "out.txt",
         "mk.log",

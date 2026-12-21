@@ -195,6 +195,51 @@ impl PyBinarySystem {
     pub fn num_hard_limit_retries(&self) -> usize {
         self.inner.counters.num_hard_limit_retries
     }
+    /// Apply an audited `CFG-RTW-002` explicit override to a binary control.
+    #[pyo3(signature = (namelist, key, value, *, actor, reason, subscript=None))]
+    pub fn override_control(
+        &mut self,
+        namelist: &str,
+        key: &str,
+        value: &Bound<'_, PyAny>,
+        actor: &str,
+        reason: &str,
+        subscript: Option<&str>,
+    ) -> PyResult<()> {
+        let pv = crate::star::provenance_py::extract_provenance_value(value)?;
+        self.inner
+            .override_control(namelist, key, subscript, &pv, actor, reason)
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+    }
+    /// Return a read-only list of recorded provenance write events across the
+    /// binary controls, donor, and optional accretor.
+    pub fn provenance_write_log<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Vec<Bound<'py, pyo3::types::PyDict>>> {
+        let logs = spyres_binary::step::session::collect_binary_provenance_logs(
+            &self.inner,
+        );
+        let borrowed: Vec<(&str, &spyres_schema::provenance::ControlWriteLog)> =
+            logs.iter()
+                .map(|(label, log)| (label.as_str(), log))
+                .collect();
+        crate::star::provenance_py::logs_to_py_list(py, &borrowed)
+    }
+    /// Export a deterministic `spyres-run-record/1` JSON string.
+    #[pyo3(signature = (stage_id="stage_1"))]
+    pub fn run_record_json(&self, stage_id: &str) -> String {
+        let logs = spyres_binary::step::session::collect_binary_provenance_logs(
+            &self.inner,
+        );
+        let borrowed: Vec<(&str, &spyres_schema::provenance::ControlWriteLog)> =
+            logs.iter()
+                .map(|(label, log)| (label.as_str(), log))
+                .collect();
+        crate::star::provenance_py::build_run_record_json(
+            "binary", stage_id, &borrowed,
+        )
+    }
 }
 
 /// Registers `RustBinarySystem` on `spyres._rust`.

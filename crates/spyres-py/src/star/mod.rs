@@ -34,6 +34,8 @@ mod extras_tests;
 /// Python dictionary -> `StarModel` mutation bridge and
 /// `star_apply_extras_updates`.
 pub mod extras_updates_py;
+/// Shared `PyO3` helpers for `override_control` and provenance export.
+pub(crate) mod provenance_py;
 /// Domain bindings for `star` diffusion, rotation, premix, predictive mixing,
 /// and phase separation.
 pub mod star_diffusion_rot_py;

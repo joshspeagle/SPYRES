@@ -27,10 +27,12 @@ use spyres_star::io::history_cols_legacy::{extract_history_row, HistoryRow};
 use spyres_star::state::model::StarModel;
 
 use crate::inlist_env::{apply_runner_inlist_env, resolve_mesa_dir_env};
-use crate::staging::TempCaseStaging;
-use crate::star::{
-    run_test_suite_case_with_extras, run_test_suite_case_with_options,
+use crate::provenance::{
+    build_suite_run_record, collect_star_model_logs, maybe_write_run_record,
 };
+use crate::staging::TempCaseStaging;
+use crate::star::run_test_suite_case_with_run_record;
+use spyres_schema::run_record::RunRecord;
 
 fn ensure_entry_inlist_copied(staged_dir: &Path) -> Result<(), StarError> {
     let inlist_dst = staged_dir.join("inlist");
@@ -264,7 +266,8 @@ pub fn run_astero_test_suite_case_with_case_hooks(
 }
 
 /// [`run_astero_test_suite_case_with_case_hooks`] with the case's own star
-/// extras as well.
+/// extras as well, writing `<output_root>/run_record.json` when
+/// `logs_opts.output_root` is set.
 ///
 /// # Errors
 /// As [`run_astero_test_suite_case_with_case_hooks`].
@@ -279,6 +282,35 @@ pub fn run_astero_test_suite_case_with_hooks(
     set_param: Option<&mut dyn AsteroCaseHooks>,
     star_extras: Option<&mut dyn StarExtras>,
 ) -> Result<CaseRunReport, StarError> {
+    let (report, _record) = run_astero_test_suite_case_with_run_record(
+        orig_case_dir,
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts,
+        inlist_opts,
+        set_param,
+        star_extras,
+    )?;
+    Ok(report)
+}
+
+/// Executes [`run_astero_test_suite_case_with_hooks`] and returns the
+/// assembled `spyres-run-record/1` provenance record alongside the report.
+///
+/// # Errors
+/// As [`run_astero_test_suite_case_with_case_hooks`].
+#[allow(clippy::too_many_arguments)]
+pub fn run_astero_test_suite_case_with_run_record(
+    orig_case_dir: &Path,
+    skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    logs_opts: StarLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+    star_extras: Option<&mut dyn StarExtras>,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
     let inlist_opts = apply_runner_inlist_env(inlist_opts)?;
     let case_name = orig_case_dir
         .file_name()
@@ -298,27 +330,20 @@ pub fn run_astero_test_suite_case_with_hooks(
     )?;
     if first_bundle.job.astero_just_call_my_extras_check_model {
         drop(staging);
-        if let Some(ex) = star_extras {
-            return run_test_suite_case_with_extras(
-                orig_case_dir,
-                skip_optional,
-                max_steps_per_stage,
-                verify_restart,
-                logs_opts,
-                inlist_opts,
-                ex,
-            );
-        }
-        return run_test_suite_case_with_options(
+        let mut default_extras = spyres_star::DefaultStarExtras;
+        let ex: &mut dyn StarExtras =
+            star_extras.unwrap_or(&mut default_extras);
+        return run_test_suite_case_with_run_record(
             orig_case_dir,
             skip_optional,
             max_steps_per_stage,
             verify_restart,
             logs_opts,
             inlist_opts,
+            ex,
         );
     }
-    run_astero_search_case(
+    run_astero_search_case_with_run_record(
         &staging,
         case_name,
         max_steps_per_stage,
@@ -329,7 +354,7 @@ pub fn run_astero_test_suite_case_with_hooks(
     )
 }
 
-pub(crate) fn run_astero_search_case(
+pub(crate) fn run_astero_search_case_with_run_record(
     staging: &TempCaseStaging,
     case_name: &str,
     max_steps_per_stage: Option<usize>,
@@ -337,7 +362,7 @@ pub(crate) fn run_astero_search_case(
     logs_opts: StarLogsOptions<'_>,
     inlist_opts: InlistLoadOptions,
     set_param: Option<&mut dyn AsteroCaseHooks>,
-) -> Result<CaseRunReport, StarError> {
+) -> Result<(CaseRunReport, RunRecord), StarError> {
     let t0 = Instant::now();
     let case_dir = staging.staged_dir.as_path();
     let _rates_run =
@@ -352,7 +377,9 @@ pub(crate) fn run_astero_search_case(
                 "astero_search_controls",
                 "mesa_dir",
                 None,
-                &ProvenanceValue::String(mesa_dir.to_string_lossy().into_owned()),
+                &ProvenanceValue::String(
+                    mesa_dir.to_string_lossy().into_owned(),
+                ),
                 "runner:mesa_dir_env",
                 "MESA_DIR environment fallback",
             )
@@ -401,8 +428,15 @@ pub(crate) fn run_astero_search_case(
         )?;
         photo_restart_verified = c1 == c2;
     }
+    let mut logs = vec![(
+        String::from("astero:search_controls"),
+        frozen_ctrl.write_log().clone(),
+    )];
+    logs.extend(collect_star_model_logs("stage_1", last_mod));
+    let run_record = build_suite_run_record("astero", case_name, &logs);
+    maybe_write_run_record(logs_opts.output_root, &run_record)?;
     let runtime_sec = t0.elapsed().as_secs_f64();
-    finalize_astero_case_report(
+    let report = finalize_astero_case_report(
         case_name,
         &search_rep,
         last_mod,
@@ -410,7 +444,8 @@ pub(crate) fn run_astero_search_case(
         max_steps_per_stage,
         verify_restart,
         photo_restart_verified,
-    )
+    )?;
+    Ok((report, run_record))
 }
 
 /// Evaluates whether an asteroseismic search run ended cleanly.

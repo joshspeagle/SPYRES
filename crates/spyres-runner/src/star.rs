@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use spyres_schema::run_record::RunRecord;
 use spyres_star::controls::StarError;
 use spyres_star::init::rn_parser::{parse_rn_stages_with_multi_stars, RnStage};
 use spyres_star::inlist::parser::InlistLoadOptions;
@@ -21,6 +22,9 @@ use spyres_star::state::aux_hooks::ResultReason;
 use spyres_star::state::model::StarModel;
 
 use crate::inlist_env::apply_runner_inlist_env;
+use crate::provenance::{
+    build_suite_run_record, collect_star_model_logs, maybe_write_run_record,
+};
 use crate::staging::TempCaseStaging;
 
 /// Executes all stages of an upstream MESA `test_suite` case directory
@@ -402,7 +406,8 @@ impl ColdNetsOutputGuard {
         if is_same_dir(&self.case_dir, out_root) {
             return Ok(());
         }
-        let current = read_regular_nets_map(&self.case_dir.join("nets"), false)?;
+        let current =
+            read_regular_nets_map(&self.case_dir.join("nets"), false)?;
         let dst_nets = out_root.join("nets");
         for (name, bytes) in current {
             if self.preexisting.get(&name) == Some(&bytes) {
@@ -577,11 +582,11 @@ pub fn run_test_suite_photo_restart_with_extras(
 }
 
 /// Executes all stages of an upstream MESA `test_suite` case directory with
-/// explicit `logs_opts`, `load_opts`, and caller-supplied [`StarExtras`] hooks.
+/// explicit `logs_opts`, `load_opts`, and caller-supplied [`StarExtras`] hooks,
+/// writing `<output_root>/run_record.json` when `logs_opts.output_root` is set.
 ///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
-#[allow(clippy::too_many_lines)]
 pub fn run_test_suite_case_with_extras(
     orig_case_dir: &Path,
     skip_optional: bool,
@@ -591,6 +596,33 @@ pub fn run_test_suite_case_with_extras(
     load_opts: InlistLoadOptions,
     extras: &mut dyn StarExtras,
 ) -> Result<CaseRunReport, StarError> {
+    let (report, _record) = run_test_suite_case_with_run_record(
+        orig_case_dir,
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts,
+        load_opts,
+        extras,
+    )?;
+    Ok(report)
+}
+
+/// Executes [`run_test_suite_case_with_extras`] and returns the assembled
+/// `spyres-run-record/1` provenance record alongside the [`CaseRunReport`].
+///
+/// # Errors
+/// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
+#[allow(clippy::too_many_lines)]
+pub fn run_test_suite_case_with_run_record(
+    orig_case_dir: &Path,
+    skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    logs_opts: StarLogsOptions<'_>,
+    load_opts: InlistLoadOptions,
+    extras: &mut dyn StarExtras,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
     let load_opts = apply_runner_inlist_env(load_opts)?;
     let t0 = Instant::now();
     let staging = TempCaseStaging::new(orig_case_dir)?;
@@ -611,6 +643,8 @@ pub fn run_test_suite_case_with_extras(
 
     let mut last_stage_model: Option<StarModel> = None;
     let mut stage_reports = Vec::with_capacity(rn_stages.len());
+    let mut provenance_logs = Vec::new();
+    let mut stage_counter = 0_usize;
     let (mut total_steps, mut total_newton, mut total_retries) = (0, 0, 0);
     let mut photo_restart_verified = false;
     let mut terminated_in_init = false;
@@ -637,9 +671,15 @@ pub fn run_test_suite_case_with_extras(
             abnormal_termination = false;
             for o in outcomes {
                 let (rep, model) = (o.report, o.model);
+                stage_counter += 1;
+                provenance_logs.extend(collect_star_model_logs(
+                    &format!("stage_{stage_counter}"),
+                    &model,
+                ));
                 last_stage_terminated_by_extras = o.terminated_by_extras;
                 let stage_abnormal = !o.forced_stop
-                    && model.aux.step_hist.result_reason != ResultReason::Normal;
+                    && model.aux.step_hist.result_reason
+                        != ResultReason::Normal;
                 abnormal_termination |= stage_abnormal;
                 let stage_term_ok = o.forced_stop
                     || termination_code_string_okay_opt(
@@ -739,6 +779,11 @@ pub fn run_test_suite_case_with_extras(
                         && output_mod.as_ref().is_some_and(|out_name| {
                             !case_dir.join(out_name).is_file()
                         });
+                    stage_counter += 1;
+                    provenance_logs.extend(collect_star_model_logs(
+                        &format!("stage_{stage_counter}"),
+                        &model,
+                    ));
                     last_stage_model = Some(model);
                     if abnormal_termination
                         || stage.stage_term_mismatch
@@ -757,7 +802,10 @@ pub fn run_test_suite_case_with_extras(
 
     cold_nets_guard.flush()?;
 
-    finalize_case_run_report(
+    let run_record =
+        build_suite_run_record("star", &case_name, &provenance_logs);
+    maybe_write_run_record(logs_opts.output_root, &run_record)?;
+    let report = finalize_case_run_report(
         case_name,
         t0,
         terminated_in_init,
@@ -771,7 +819,8 @@ pub fn run_test_suite_case_with_extras(
         abnormal_termination,
         verify_restart,
         photo_restart_verified,
-    )
+    )?;
+    Ok((report, run_record))
 }
 
 #[cfg(test)]
@@ -961,7 +1010,8 @@ mod tests {
         .expect_err("multi_stars single-photo restart must error");
         let msg = err.to_string();
         assert!(
-            msg.contains("restart_names") && msg.contains("run_multi_stars_stage"),
+            msg.contains("restart_names")
+                && msg.contains("run_multi_stars_stage"),
             "{msg}"
         );
         let _ = fs::remove_dir_all(&root);
