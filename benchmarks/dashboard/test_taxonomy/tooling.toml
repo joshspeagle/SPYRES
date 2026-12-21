@@ -664,3 +664,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Unit and real-repo tests for spyres map regenerate [--check], Rust symbol relocation, shifted MESA defaults lines, and hand-edited field preservation (#2004)."
 
+[[tests]]
+path = "tests/migrate/test_extras_skeleton.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit, CLI, trait-signature sync, and 106-case Python stub import checks for dual-language extras skeleton generation (#1830)."
+
