@@ -712,3 +712,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Unit and CLI tests for the fail-closed Map-Impact pull-request trailer check across triggering paths, placeholders, fenced blocks, fragment coverage, and converter/extras targets (#1837)."
 
+[[tests]]
+path = "tests/migrate/test_v2_e1_ci_gate.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Fixture fail-closed checks for spyres map check and spyres convert --check-cases plus live 106-case conversion sweep expecting 80 default refusals and 0 with --allow-unported-extras (#1836)."
+

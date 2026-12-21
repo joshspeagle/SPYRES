@@ -416,6 +416,8 @@ jobs:
           python scripts/dashboard/build_python_inventory.py --check
           spyres map check --warning-counts
           spyres map regenerate --check --mesa-dir "$MESA_DIR"
+          spyres convert --check-cases all --mesa-dir "$MESA_DIR"
+          spyres convert --check-cases all --allow-unported-extras --mesa-dir "$MESA_DIR"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             spyres dashboard check --base-ref "origin/${{ github.base_ref }}"
           else
