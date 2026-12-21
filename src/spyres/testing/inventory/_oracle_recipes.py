@@ -69,7 +69,6 @@ MESA_ORIGIN_BUNDLES: dict[str, tuple[str, ...]] = {
     "mesa_stepdumps": ("stepdump",),
     "mesa_stepdump_windows": ("stepdump_window",),
     "mesa_replay": ("replay",),
-    "mesa_astero_tracks": ("astero_tracks", "astero-tracks"),
     "mesa_pulse_export": ("pulse_export",),
     "mesa_adipls_captures": ("adipls_captures", "ADIPLS_CAPTURES"),
 }
