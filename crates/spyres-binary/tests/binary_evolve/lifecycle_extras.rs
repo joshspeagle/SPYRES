@@ -162,8 +162,12 @@ fn test_premix_omega_symmetric_strang_split_pre_and_post_henyey() {
     star_premix.save_old_values();
 
     let mut star_full = star_premix.clone();
-    star_premix.controls.mix_wind.premix_omega = true;
-    star_full.controls.mix_wind.premix_omega = false;
+    star_premix.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.premix_omega = true;
+    }).unwrap();
+    star_full.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.premix_omega = false;
+    }).unwrap();
 
     let dt = 1.0e2 * SECYER;
     let mut pre_only = star_premix.clone();

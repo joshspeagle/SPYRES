@@ -1545,7 +1545,12 @@ pub fn eval_irradiated_surf(
         dlnp_dlnkap: 0.0,
     };
     model.tau_base = 2.0 / 3.0;
-    model.controls.tau_factor = irr_out.tau / model.tau_base;
+    let tau_factor = irr_out.tau / model.tau_base;
+    model.with_internal_controls_diff(
+        "atm_support:tau_factor",
+        "star/private/atm_support.f90",
+        |c| c.tau_factor = tau_factor,
+    );
     Ok(surf)
 }
 
@@ -1704,8 +1709,10 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.controls.fspot = 0.34;
-        model.controls.xspot = 0.85;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.fspot = 0.34;
+            ctl_mut.xspot = 0.85;
+        }).unwrap();
         model.lum = vec![3.828e33, 3.0e33];
         model.r = vec![6.957e10, 6.0e10];
         model.teff = 1.0;

@@ -1042,21 +1042,24 @@ fn solve_henyey_step_body(
 
     // `set_param_defaults` writes the defaults into the controls
     // (`star/private/star_solver.f90:693-698`).
-    {
-        let c = &mut model.controls;
-        if c.corr_param_factor == 0.0 {
-            c.corr_param_factor = 10.0;
-        }
-        if c.scale_max_correction == 0.0 {
-            c.scale_max_correction = 1.0e99;
-        }
-        if c.corr_norm_jump_limit == 0.0 {
-            c.corr_norm_jump_limit = 1.0e99;
-        }
-        if c.max_corr_jump_limit == 0.0 {
-            c.max_corr_jump_limit = 1.0e99;
-        }
-    }
+    model.with_internal_controls_diff(
+        "star_solver:set_param_defaults:l693",
+        "star/private/star_solver.f90:693-698",
+        |c| {
+            if c.corr_param_factor == 0.0 {
+                c.corr_param_factor = 10.0;
+            }
+            if c.scale_max_correction == 0.0 {
+                c.scale_max_correction = 1.0e99;
+            }
+            if c.corr_norm_jump_limit == 0.0 {
+                c.corr_norm_jump_limit = 1.0e99;
+            }
+            if c.max_corr_jump_limit == 0.0 {
+                c.max_corr_jump_limit = 1.0e99;
+            }
+        },
+    );
     let corr_param_factor = model.controls.corr_param_factor;
     let scale_max_correction = model.controls.scale_max_correction;
     let corr_norm_jump_limit = model.controls.corr_norm_jump_limit;

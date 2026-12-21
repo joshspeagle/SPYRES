@@ -41,14 +41,26 @@ pub fn eval_surf_avg_w_div_w_crit(model: &mut StarModel) -> f64 {
     );
     let forward_mw_override = mw_taus != out_taus && out_taus == (1.0, 100.0);
     if forward_mw_override {
-        model.controls.output.surf_avg_tau_min = mw_taus.0;
-        model.controls.output.surf_avg_tau = mw_taus.1;
+        model.with_internal_controls_diff(
+            "mdot_redo:surf_avg_tau_forward",
+            "star/private/winds.f90",
+            |c| {
+                c.output.surf_avg_tau_min = mw_taus.0;
+                c.output.surf_avg_tau = mw_taus.1;
+            },
+        );
     }
     crate::io::report::set_surf_avg_rotation_info(model);
     let w_div_w_crit = model.aux.surf_avg_rot.w_div_w_crit;
     if forward_mw_override {
-        model.controls.output.surf_avg_tau_min = out_taus.0;
-        model.controls.output.surf_avg_tau = out_taus.1;
+        model.with_internal_controls_diff(
+            "mdot_redo:surf_avg_tau_restore",
+            "star/private/winds.f90",
+            |c| {
+                c.output.surf_avg_tau_min = out_taus.0;
+                c.output.surf_avg_tau = out_taus.1;
+            },
+        );
     }
     w_div_w_crit
 }

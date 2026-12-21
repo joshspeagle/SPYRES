@@ -47,10 +47,12 @@ fn test_update_rotation_mixing_info_clears_face0_and_handles_flags() {
     let mut m = rotating_zams_1m();
     let nz = m.nz;
     m.aux.rotmix.d_mix_rotation.resize(nz, 1234.0);
-    m.controls.d_omega_flag = false;
-    m.controls.am_nu_rot_flag = true;
-    m.controls.mix_wind.smooth_am_nu_rot = 2;
-    m.controls.mix_wind.nu_omega_mixing_rate = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.d_omega_flag = false;
+        ctl_mut.am_nu_rot_flag = true;
+        ctl_mut.mix_wind.smooth_am_nu_rot = 2;
+        ctl_mut.mix_wind.nu_omega_mixing_rate = 1.0;
+    }).unwrap();
     m.dt = 1.0e10;
     m.aux.mixing.d_mix_non_rotation = m.d_mix[..nz].to_vec();
 
@@ -132,21 +134,27 @@ fn test_set_rotation_mixing_info_stop_for_bad_nums_on_bad_ve() {
     // `1e-50` (`rotation_mix_info.f90:669-675`): clamps to `1e99` by default,
     // aborts fatally with `StarError::InvalidInput` under `stop_for_bad_nums`.
     let mut base = rotating_zams_1m();
-    base.controls.mix_wind.d_es_factor = 1.0;
-    base.controls.mix_wind.d_gsf_factor = 0.0;
-    base.controls.mix_wind.d_st_factor = 0.0;
-    base.controls.mix_wind.am_nu_factor = 0.0;
+    base.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.d_es_factor = 1.0;
+        ctl_mut.mix_wind.d_gsf_factor = 0.0;
+        ctl_mut.mix_wind.d_st_factor = 0.0;
+        ctl_mut.mix_wind.am_nu_factor = 0.0;
+    }).unwrap();
     let k = base.nz / 2;
     base.gradt[k] = base.aux.mixing.grada_face[k] + 1.0e-10;
     base.m[k] = 1.0e-20;
 
     let mut m_clamp = base.clone();
-    m_clamp.controls.stop_for_bad_nums = false;
+    m_clamp.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = false;
+    }).unwrap();
     set_rotation_mixing_info(&mut m_clamp)
         .expect("default !stop_for_bad_nums clamps tiny denom to 1e99");
 
     let mut m_abort = base.clone();
-    m_abort.controls.stop_for_bad_nums = true;
+    m_abort.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     let err_denom = set_rotation_mixing_info(&mut m_abort)
         .expect_err("stop_for_bad_nums must abort on tiny/bad ve0 denom");
     assert!(matches!(err_denom, StarError::InvalidInput(_)));
@@ -155,11 +163,15 @@ fn test_set_rotation_mixing_info_stop_for_bad_nums_on_bad_ve() {
     // Non-finite `ve_mu` from NaN `smoothed_brunt_b` also aborts cleanly when
     // `stop_for_bad_nums = true` (`rotation_mix_info.f90:688-694`).
     let mut m_nan = rotating_zams_1m();
-    m_nan.controls.mix_wind.d_es_factor = 1.0;
-    m_nan.controls.mix_wind.d_st_factor = 0.0;
-    m_nan.controls.mix_wind.am_nu_factor = 0.0;
+    m_nan.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.d_es_factor = 1.0;
+        ctl_mut.mix_wind.d_st_factor = 0.0;
+        ctl_mut.mix_wind.am_nu_factor = 0.0;
+    }).unwrap();
     m_nan.aux.smoothed_brunt_b[k] = f64::NAN;
-    m_nan.controls.stop_for_bad_nums = true;
+    m_nan.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     let err_vemu = set_rotation_mixing_info(&mut m_nan)
         .expect_err("stop_for_bad_nums must abort on NaN ve_mu");
     assert!(matches!(err_vemu, StarError::InvalidInput(_)));
@@ -206,26 +218,30 @@ fn test_mix_rotational_coefficient_and_min_am_nu_non_rot_nan_order() {
 
     let mut m = rotating_zams_1m();
     let nz = m.nz;
-    m.controls.d_omega_flag = false;
-    m.controls.am_nu_rot_flag = false;
-    m.controls.mix_wind.d_dsi_factor = 0.0;
-    m.controls.mix_wind.d_sh_factor = 0.0;
-    m.controls.mix_wind.d_ssi_factor = 0.0;
-    m.controls.mix_wind.d_es_factor = 0.0;
-    m.controls.mix_wind.d_gsf_factor = 0.0;
-    m.controls.mix_wind.d_st_factor = 0.0;
-    m.controls.mix_wind.d_visc_factor = 0.0;
-    m.controls.mix_wind.am_nu_factor = 1.0;
-    m.controls.mix_wind.am_nu_non_rotation_factor = 1.0;
-    m.controls.mix_wind.set_min_am_nu_non_rot = true;
-    m.controls.mix_wind.min_center_ye_for_min_am_nu_non_rot = 0.0;
-    m.controls.mix_wind.set_uniform_am_nu_non_rot = false;
-    m.controls.mix_wind.am_nu_omega_non_rot_factor = 1.0;
-    m.controls.mix_wind.am_nu_j_non_rot_factor = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.d_omega_flag = false;
+        ctl_mut.am_nu_rot_flag = false;
+        ctl_mut.mix_wind.d_dsi_factor = 0.0;
+        ctl_mut.mix_wind.d_sh_factor = 0.0;
+        ctl_mut.mix_wind.d_ssi_factor = 0.0;
+        ctl_mut.mix_wind.d_es_factor = 0.0;
+        ctl_mut.mix_wind.d_gsf_factor = 0.0;
+        ctl_mut.mix_wind.d_st_factor = 0.0;
+        ctl_mut.mix_wind.d_visc_factor = 0.0;
+        ctl_mut.mix_wind.am_nu_factor = 1.0;
+        ctl_mut.mix_wind.am_nu_non_rotation_factor = 1.0;
+        ctl_mut.mix_wind.set_min_am_nu_non_rot = true;
+        ctl_mut.mix_wind.min_center_ye_for_min_am_nu_non_rot = 0.0;
+        ctl_mut.mix_wind.set_uniform_am_nu_non_rot = false;
+        ctl_mut.mix_wind.am_nu_omega_non_rot_factor = 1.0;
+        ctl_mut.mix_wind.am_nu_j_non_rot_factor = 1.0;
+    }).unwrap();
     m.aux.mixing.have_mixing_info = true;
 
     m.aux.mixing.d_mix_non_rotation = vec![f64::NAN; nz];
-    m.controls.mix_wind.min_am_nu_non_rot = 42.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.min_am_nu_non_rot = 42.0;
+    }).unwrap();
     // The NaN `D_mix` also makes `check` set `ierr = -1`
     // (`star/private/mix_info.f90:1638, 1747-1749`), returned after the
     // `am_nu` loop.
@@ -233,8 +249,10 @@ fn test_mix_rotational_coefficient_and_min_am_nu_non_rot_nan_order() {
     assert_eq!(m.aux.am_nu_non_rot[1].to_bits(), 42.0_f64.to_bits());
 
     m.aux.mixing.d_mix_non_rotation = vec![10.0; nz];
-    m.controls.mix_wind.min_am_nu_non_rot =
-        f64::from_bits(0x7FF8_0000_0000_0000);
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.min_am_nu_non_rot =
+            f64::from_bits(0x7FF8_0000_0000_0000);
+    }).unwrap();
     // `am_nu_non_rot` is set before the `ierr` from the earlier `check`
     // calls is returned (`star/private/mix_info.f90:1690-1704`).
     let _ = update_rotation_mixing_info(&mut m);
@@ -265,14 +283,18 @@ fn test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing() {
     }
     let mut m = rotating_zams_1m();
     let nz = m.nz;
-    m.controls.stop_for_bad_nums = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = false;
+    }).unwrap();
     m.aux.mixing.d_mix_non_rotation = m.d_mix[..nz].to_vec();
     m.aux.mixing.d_mix_non_rotation[nz / 2] = f64::NAN;
     let err = update_rotation_mixing_info(&mut m).expect_err("bad D_mix");
     assert!(err.to_string().contains("bad D_mix"), "{err}");
 
     let calls = Arc::new(AtomicUsize::new(0));
-    m.controls.use_other_am_mixing = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_am_mixing = true;
+    }).unwrap();
     m.aux.other_am_mixing = None;
     // Upstream `null_other_am_mixing` (`init.f90:604`, `other_am_mixing.f90`)
     // sets `ierr = 0`, so `None` succeeds as a no-op and clears `ierr_bad`.
@@ -292,13 +314,15 @@ fn set_st_bad_d_st_returns_non_retriable_invalid_input() {
     use crate::rotation::mix_info::set_rotation_mixing_info;
 
     let mut m = rotating_zams_1m();
-    m.controls.stop_for_bad_nums = false;
-    m.controls.mix_wind.d_dsi_factor = 0.0;
-    m.controls.mix_wind.d_sh_factor = 0.0;
-    m.controls.mix_wind.d_ssi_factor = 0.0;
-    m.controls.mix_wind.d_es_factor = 1.0;
-    m.controls.mix_wind.d_gsf_factor = 0.0;
-    m.controls.mix_wind.d_st_factor = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = false;
+        ctl_mut.mix_wind.d_dsi_factor = 0.0;
+        ctl_mut.mix_wind.d_sh_factor = 0.0;
+        ctl_mut.mix_wind.d_ssi_factor = 0.0;
+        ctl_mut.mix_wind.d_es_factor = 1.0;
+        ctl_mut.mix_wind.d_gsf_factor = 0.0;
+        ctl_mut.mix_wind.d_st_factor = 1.0;
+    }).unwrap();
     let k = m.nz / 2;
     m.mixing_type[k] = MixingType::NoMixing;
     m.omega[k] = 0.0;
@@ -320,13 +344,15 @@ fn set_st_bad_xmags0_returns_non_retriable_invalid_input() {
     use crate::rotation::mix_info::set_rotation_mixing_info;
 
     let mut m = rotating_zams_1m();
-    m.controls.stop_for_bad_nums = false;
-    m.controls.mix_wind.d_dsi_factor = 0.0;
-    m.controls.mix_wind.d_sh_factor = 0.0;
-    m.controls.mix_wind.d_ssi_factor = 0.0;
-    m.controls.mix_wind.d_es_factor = 1.0;
-    m.controls.mix_wind.d_gsf_factor = 0.0;
-    m.controls.mix_wind.d_st_factor = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = false;
+        ctl_mut.mix_wind.d_dsi_factor = 0.0;
+        ctl_mut.mix_wind.d_sh_factor = 0.0;
+        ctl_mut.mix_wind.d_ssi_factor = 0.0;
+        ctl_mut.mix_wind.d_es_factor = 1.0;
+        ctl_mut.mix_wind.d_gsf_factor = 0.0;
+        ctl_mut.mix_wind.d_st_factor = 1.0;
+    }).unwrap();
     let k = m.nz / 2;
     m.omega[k] = 1.0e200;
     m.aux.rotmix.grad_density[k] = 10.0;
@@ -357,14 +383,16 @@ fn assert_non_retriable_invalid_input(
 }
 
 fn clear_rotmix_factors(m: &mut crate::state::model::StarModel) {
-    m.controls.stop_for_bad_nums = false;
-    m.controls.mix_wind.am_nu_factor = 0.0;
-    m.controls.mix_wind.d_dsi_factor = 0.0;
-    m.controls.mix_wind.d_sh_factor = 0.0;
-    m.controls.mix_wind.d_ssi_factor = 0.0;
-    m.controls.mix_wind.d_es_factor = 0.0;
-    m.controls.mix_wind.d_gsf_factor = 0.0;
-    m.controls.mix_wind.d_st_factor = 0.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = false;
+        ctl_mut.mix_wind.am_nu_factor = 0.0;
+        ctl_mut.mix_wind.d_dsi_factor = 0.0;
+        ctl_mut.mix_wind.d_sh_factor = 0.0;
+        ctl_mut.mix_wind.d_ssi_factor = 0.0;
+        ctl_mut.mix_wind.d_es_factor = 0.0;
+        ctl_mut.mix_wind.d_gsf_factor = 0.0;
+        ctl_mut.mix_wind.d_st_factor = 0.0;
+    }).unwrap();
 }
 
 #[test]
@@ -415,8 +443,10 @@ fn set_d_omega_bad_source_returns_non_retriable_invalid_input() {
 
     let mut m = rotating_zams_1m();
     clear_rotmix_factors(&mut m);
-    m.controls.d_omega_flag = true;
-    m.controls.mix_wind.d_dsi_factor = f64::NAN;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.d_omega_flag = true;
+        ctl_mut.mix_wind.d_dsi_factor = f64::NAN;
+    }).unwrap();
     let err = set_rotation_mixing_info(&mut m)
         .expect_err("non-finite D_omega_source must fail fatally");
     assert_non_retriable_invalid_input(
@@ -429,9 +459,11 @@ fn set_d_omega_bad_source_returns_non_retriable_invalid_input() {
 fn set_am_nu_rot_bad_source_returns_non_retriable_invalid_input() {
     let mut m = rotating_zams_1m();
     clear_rotmix_factors(&mut m);
-    m.controls.d_omega_flag = false;
-    m.controls.am_nu_rot_flag = true;
-    m.controls.mix_wind.am_nu_factor = f64::NAN;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.d_omega_flag = false;
+        ctl_mut.am_nu_rot_flag = true;
+        ctl_mut.mix_wind.am_nu_factor = f64::NAN;
+    }).unwrap();
     m.aux.mixing.d_mix_non_rotation = m.d_mix[..m.nz].to_vec();
     let err = update_rotation_mixing_info(&mut m)
         .expect_err("non-finite am_nu_rot_source must fail fatally");
@@ -447,7 +479,9 @@ fn set_d_ssi_overflow_returns_non_retriable_invalid_input() {
 
     let mut m = rotating_zams_1m();
     clear_rotmix_factors(&mut m);
-    m.controls.mix_wind.d_ssi_factor = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.d_ssi_factor = 1.0;
+    }).unwrap();
     let k = m.nz / 2;
     for j in (k - 2)..=(k + 2) {
         m.gradt[j] = m.aux.mixing.grada_face[j] + 0.1;
@@ -471,7 +505,9 @@ fn set_d_gsf_bad_velocity_returns_non_retriable_invalid_input() {
 
     let mut m = rotating_zams_1m();
     clear_rotmix_factors(&mut m);
-    m.controls.mix_wind.d_gsf_factor = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.d_gsf_factor = 1.0;
+    }).unwrap();
     let k = m.nz / 2;
     m.gradt[k] = m.aux.mixing.grada_face[k];
     m.gradt[k + 1] = m.aux.mixing.grada_face[k + 1];

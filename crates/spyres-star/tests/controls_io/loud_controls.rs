@@ -428,7 +428,9 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
         spyres_star::micro::net::unknown_screening_mode(&bad_screen),
         None
     );
-    bad_screen.controls.screening_mode_name = String::from("bogus_screen  ");
+    bad_screen.override_controls_with("test:loud_controls", "test setup", |__cfg| {
+        __cfg.screening_mode_name = String::from("bogus_screen  ");
+    }).unwrap();
     assert_eq!(
         spyres_star::micro::net::unknown_screening_mode(&bad_screen),
         Some("bogus_screen")

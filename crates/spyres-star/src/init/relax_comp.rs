@@ -426,7 +426,11 @@ pub fn set_z(
         );
     }
     if model.doing_first_model_of_run {
-        model.controls.initial_z = new_z;
+        model.with_internal_controls_diff(
+            "adjust_xyz:initial_z:l1290",
+            "star/private/adjust_xyz.f90",
+            |c| c.initial_z = new_z,
+        );
     }
     model.aux.need_to_setvars = true;
     if failed {

@@ -110,9 +110,12 @@ fn model_file_load_sets_time_from_stored_age_and_finish_load_derives_age_back()
     model.star_age = 1.234_567_890_123e9;
     let text = write_mod_string(&model).expect("write .mod");
 
-    let mut loaded =
-        read_mod_str(&text, model.controls.clone(), StarJobControls::default())
-            .expect("read .mod");
+    let mut loaded = read_mod_str(
+        &text,
+        model.controls.get().clone(),
+        StarJobControls::default(),
+    )
+    .expect("read .mod");
     let stored_age = loaded.star_age;
     assert_eq!(loaded.model_number, 12);
     assert_eq!(loaded.time_sec.to_bits(), (stored_age * SECYER).to_bits());
@@ -136,12 +139,16 @@ fn relax_entropy_with_time_zeroed_advances_star_age_from_zero_and_restores_the_c
     model.star_age = t0 / SECYER;
     model.model_number = 10;
     model.doing_first_model_of_run = false;
-    model.controls.okay_to_remesh = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.okay_to_remesh = false;
+    }).unwrap();
     let timescale = 1.0e-9;
     let num_timescales = 3.0;
-    model.job.timescale_for_relax_entropy = timescale;
-    model.job.num_timescales_for_relax_entropy = num_timescales;
-    model.job.max_dt_for_relax_entropy = timescale;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.timescale_for_relax_entropy = timescale;
+        ctl_mut.num_timescales_for_relax_entropy = num_timescales;
+        ctl_mut.max_dt_for_relax_entropy = timescale;
+    }).unwrap();
     model.dt_next = timescale * SECYER;
 
     // The model's own entropy at cell centers (`remove_shells.f90:1218-1222`
@@ -156,7 +163,9 @@ fn relax_entropy_with_time_zeroed_advances_star_age_from_zero_and_restores_the_c
         model.ln_s.iter().map(|&v| spyres_math::exp(v)).collect();
     let target = RelaxEntropyTarget::new(&xq, &entropy).expect("target");
 
-    model.controls.ts_stop.use_other_timestep_limit = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.use_other_timestep_limit = true;
+    }).unwrap();
     let mut recorder = AgeRecorder::default();
     do_relax_entropy(&mut model, 50, target, &mut recorder)
         .expect("relax entropy");

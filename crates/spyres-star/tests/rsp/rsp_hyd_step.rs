@@ -306,8 +306,8 @@ fn test_rsp_hyd_multicycle_period_save_load_and_photo_restart_parity() {
     let mut loaded =
         read_mod_str(&mod_txt, loaded_ctrl, StarJobControls::default())
             .expect("read .mod");
-    loaded.eos_config = EosConfig::default();
-    loaded.kap_config = kap;
+    loaded.replace_eos_config_pre_freeze(EosConfig::default());
+    loaded.replace_kap_config_pre_freeze(kap);
     rsp_setup_model(&mut loaded, false, false).expect("rsp_setup_model loaded");
     let rep_loaded = star_evolve_step(&mut loaded, false, true, true)
         .expect("step after .mod load");
@@ -342,7 +342,9 @@ impl StarExtras for TestGyreRspExtras {
         if nzn >= 2 {
             model.gradt[0] = model.gradt[1];
         }
-        model.controls.calculate_brunt_n2 = true;
+        model.override_controls_with("test:rsp_hyd_step", "test setup", |__cfg| {
+            __cfg.calculate_brunt_n2 = true;
+        }).unwrap();
         do_brunt_b(model)?;
         do_brunt_n2(model)?;
 

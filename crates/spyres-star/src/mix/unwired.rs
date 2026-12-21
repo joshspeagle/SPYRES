@@ -204,7 +204,9 @@ mod tests {
             StarJobControls::default(),
             StarControls::default(),
         );
-        model.controls.rotation_flag = true;
+        model.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rotation_flag = true;
+        }).unwrap();
         model.mixing_type = vec![MixingType::ConvectiveMixing; 3];
         model.d_mix = vec![1.0e10, 1.0e10, 1.0e10];
         model.aux.rotmix.d_omega = vec![0.0, 1.0e9, 2.0e9];

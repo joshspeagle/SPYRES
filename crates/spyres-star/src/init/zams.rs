@@ -688,7 +688,11 @@ pub(crate) fn load_zams_model_from_catalog_in_range(
     // (`star/private/init_model.f90:185-193`); a `&star_job` net change
     // applies later, in `do_star_job_controls_after`
     // (`star/job/run_star_support.f90:1912-1916`).
-    model.job.net_name.clone_from(&catalog.net_name);
+    model.with_internal_job_diff(
+        "init_model:net_name:l185",
+        "star/private/init_model.f90:185-193",
+        |j| j.net_name.clone_from(&catalog.net_name),
+    );
     model.dq.clone_from(&e1.dq);
 
     if idx1 == idx2 || e1.index_m_msun == e2.index_m_msun {
@@ -788,7 +792,11 @@ pub(crate) fn relax_out_of_range_zams_mass(
     crate::init::relax_mass_comp::do_relax_mass(
         model, init_mass, -3.5, extras,
     )?;
-    model.controls.initial_mass = init_mass;
+    model.with_internal_controls_diff(
+        "init_model:initial_mass",
+        "star/private/init_model.f90",
+        |c| c.initial_mass = init_mass,
+    );
     // `init_model.o` `get_zams_model+0x3079`:
     // `minsd 0x10(%rax)[dt_next], %xmm0[1d2*secyer]`.
     model.dt_next = spyres_math::f_min_mesa(1.0e2 * SECYER, model.dt_next);

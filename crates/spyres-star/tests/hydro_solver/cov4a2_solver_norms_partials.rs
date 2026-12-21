@@ -188,10 +188,12 @@ fn run_partials_pair(
     equ_name: &str,
     var_name: &str,
 ) -> Result<String, StarError> {
-    m.controls.solver_test_partials_k = 3;
-    m.controls.solver_test_partials_dx_0 = 1.0e-5;
-    m.controls.solver_test_partials_equ_name = String::from(equ_name);
-    m.controls.solver_test_partials_var_name = String::from(var_name);
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_k = 3;
+        __cfg.solver_test_partials_dx_0 = 1.0e-5;
+        __cfg.solver_test_partials_equ_name = String::from(equ_name);
+        __cfg.solver_test_partials_var_name = String::from(var_name);
+    }).unwrap();
     let nvar = m.layout.nvar(include_chem);
     let x_scale = compute_x_scale(m, include_chem);
     let xh_start = m.xh_start.clone();
@@ -213,10 +215,12 @@ fn run_partials_pair(
 #[test]
 fn current_min_xa_hard_limit_interpolation_band_returns_midpoint() {
     let mut m = cached_compact_6().clone();
-    m.controls.min_xa_hard_limit = -1.0e-4;
-    m.controls.min_xa_hard_limit_for_hight = -1.0e-2;
-    m.controls.logt_max_for_min_xa_hard_limit = 7.0;
-    m.controls.logt_min_for_min_xa_hard_limit_for_hight = 9.0;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.min_xa_hard_limit = -1.0e-4;
+        __cfg.min_xa_hard_limit_for_hight = -1.0e-2;
+        __cfg.logt_max_for_min_xa_hard_limit = 7.0;
+        __cfg.logt_min_for_min_xa_hard_limit_for_hight = 9.0;
+    }).unwrap();
     let last = m.nz - 1;
     m.ln_t[last] = 8.0 * LN10;
     let got = current_min_xa_hard_limit(&m);
@@ -227,10 +231,12 @@ fn current_min_xa_hard_limit_interpolation_band_returns_midpoint() {
 #[test]
 fn current_sum_xa_hard_limit_interpolation_band_returns_midpoint() {
     let mut m = cached_compact_6().clone();
-    m.controls.sum_xa_hard_limit = 1.0e-4;
-    m.controls.sum_xa_hard_limit_for_hight = 1.0e-2;
-    m.controls.logt_max_for_sum_xa_hard_limit = 7.0;
-    m.controls.logt_min_for_sum_xa_hard_limit_for_hight = 9.0;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.sum_xa_hard_limit = 1.0e-4;
+        __cfg.sum_xa_hard_limit_for_hight = 1.0e-2;
+        __cfg.logt_max_for_sum_xa_hard_limit = 7.0;
+        __cfg.logt_min_for_sum_xa_hard_limit_for_hight = 9.0;
+    }).unwrap();
     let last = m.nz - 1;
     m.ln_t[last] = 8.0 * LN10;
     let got = current_sum_xa_hard_limit(&m);
@@ -362,7 +368,9 @@ fn apply_bdomain_trace_solver_damping_preserves_factor_behavior() {
         &mut soln_plain,
         &mut factor_plain,
     );
-    m.controls.trace_solver_damping = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.trace_solver_damping = true;
+    }).unwrap();
     apply_bdomain(
         &m,
         nvar,
@@ -427,8 +435,10 @@ fn set_vars_for_solver_unset_ln_t_start_returns_invalid_input() {
 #[test]
 fn set_vars_for_solver_nonfinite_t_with_report_ierr_fails() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.output.report_ierr = true;
-    m.controls.stop_for_bad_nums = false;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+        __cfg.stop_for_bad_nums = false;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let xh_start = m.xh_start.clone();
     let mut dx = vec![0.0; m.nz * nvar];
@@ -441,7 +451,9 @@ fn set_vars_for_solver_nonfinite_t_with_report_ierr_fails() {
 #[test]
 fn set_vars_for_solver_nonfinite_t_stop_bad_nums_returns_invalid_input() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let xh_start = m.xh_start.clone();
     let mut dx = vec![0.0; m.nz * nvar];
@@ -454,8 +466,10 @@ fn set_vars_for_solver_nonfinite_t_stop_bad_nums_returns_invalid_input() {
 #[test]
 fn set_vars_for_solver_nonfinite_lum_with_chem_returns_error() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.output.report_ierr = true;
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let nvar = m.layout.nvar(true);
     let xh_start = m.xh_start.clone();
     let mut dx = vec![0.0; m.nz * nvar];
@@ -645,8 +659,10 @@ fn set_vars_for_solver_nonfinite_ln_r_during_partials_check_fails() {
 #[test]
 fn set_vars_for_solver_excess_dlogrho_fails_convergence() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.output.report_ierr = true;
-    m.controls.hydro_mtx_max_allowed_abs_dlogrho = 0.05;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+        __cfg.hydro_mtx_max_allowed_abs_dlogrho = 0.05;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let xh_start = m.xh_start.clone();
     let mut dx = vec![0.0; m.nz * nvar];
@@ -659,10 +675,12 @@ fn set_vars_for_solver_excess_dlogrho_fails_convergence() {
 #[test]
 fn set_vars_for_solver_nonfinite_rho_stop_bad_nums_errors() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.stop_for_bad_nums = true;
-    m.controls.hydro_mtx_max_allowed_abs_dlogrho = 1.0e99;
-    m.controls.hydro_mtx_min_allowed_logrho = -1.0e99;
-    m.controls.hydro_mtx_max_allowed_logrho = 1.0e99;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+        __cfg.hydro_mtx_max_allowed_abs_dlogrho = 1.0e99;
+        __cfg.hydro_mtx_min_allowed_logrho = -1.0e99;
+        __cfg.hydro_mtx_max_allowed_logrho = 1.0e99;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let xh_start = m.xh_start.clone();
     let mut dx = vec![0.0; m.nz * nvar];
@@ -675,8 +693,10 @@ fn set_vars_for_solver_nonfinite_rho_stop_bad_nums_errors() {
 #[test]
 fn set_vars_for_solver_min_xa_violation_sets_why_tlim_neg_x() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.output.report_ierr = true;
-    m.controls.min_xa_hard_limit = -1.0e-5;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+        __cfg.min_xa_hard_limit = -1.0e-5;
+    }).unwrap();
     let nvar = m.layout.nvar(true);
     let nvar_h = m.layout.nvar_hydro;
     let xh_start = m.xh_start.clone();
@@ -691,8 +711,10 @@ fn set_vars_for_solver_min_xa_violation_sets_why_tlim_neg_x() {
 #[test]
 fn set_vars_for_solver_sum_xa_violation_fails_without_neg_x_flag() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.output.report_ierr = true;
-    m.controls.sum_xa_hard_limit = 1.0e-4;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.output.report_ierr = true;
+        __cfg.sum_xa_hard_limit = 1.0e-4;
+    }).unwrap();
     let nvar = m.layout.nvar(true);
     let nvar_h = m.layout.nvar_hydro;
     let xh_start = m.xh_start.clone();
@@ -775,7 +797,10 @@ fn rti_check_after_converge_low_energy_damps_negative_u_velocity() {
     };
     let mut m = compact_zams(6, c);
     m.aux.alpha_rti[1] = 0.5;
-    m.controls.rti_energy_floor = 1.01 * m.energy[1];
+    let rti_floor = 1.01 * m.energy[1];
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.rti_energy_floor = rti_floor;
+    }).unwrap();
     let vel_init = 10.0 * spyres_math::safe_sqrt(m.energy[1]);
     m.u[1] = -vel_init;
     let iu = m.layout.i_u.expect("u slot");
@@ -796,7 +821,10 @@ fn rti_check_after_converge_low_energy_damps_positive_v_velocity() {
     };
     let mut m = compact_zams(6, c);
     m.aux.alpha_rti[1] = 0.5;
-    m.controls.rti_energy_floor = 1.01 * m.energy[1];
+    let rti_floor = 1.01 * m.energy[1];
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.rti_energy_floor = rti_floor;
+    }).unwrap();
     let vel_init = 10.0 * spyres_math::safe_sqrt(m.energy[1]);
     m.v[1] = vel_init;
     let iv = m.layout.i_v.expect("v slot");
@@ -903,7 +931,9 @@ fn sizequ_chem_residual_dominates_argmax_when_burn_active() {
 #[test]
 fn sizequ_check_everything_zero_equ_returns_invalid_input() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.solver_check_everything = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_check_everything = true;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let equ = vec![0.0; m.nz * nvar];
     let err = sizequ(&m, nvar, &equ)
@@ -914,7 +944,9 @@ fn sizequ_check_everything_zero_equ_returns_invalid_input() {
 #[test]
 fn sizequ_check_everything_nonzero_equ_returns_exact_norm() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.solver_check_everything = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_check_everything = true;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let equ = vec![0.25; m.nz * nvar];
     let out = sizequ(&m, nvar, &equ).expect("nonzero equ succeeds");
@@ -980,7 +1012,9 @@ fn size_b_excluded_velocities_ignored_in_max_correction() {
 #[test]
 fn size_b_nonfinite_hydro_stop_bad_nums_returns_invalid_input() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.stop_for_bad_nums = true;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let mut b = vec![0.0; m.nz * nvar];
     b[0] = f64::NAN;
@@ -1035,7 +1069,9 @@ fn size_b_chem_var_included_updates_max_var_index() {
 #[test]
 fn size_b_show_correction_info_nonzero_succeeds() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.solver_show_correction_info = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_show_correction_info = true;
+    }).unwrap();
     m.aux.solver_iter = 1;
     let nvar = m.layout.nvar_hydro;
     let b = vec![1.0e-2; m.nz * nvar];
@@ -1049,7 +1085,9 @@ fn size_b_show_correction_info_nonzero_succeeds() {
 #[test]
 fn size_b_show_correction_info_zero_b_returns_invalid_input() {
     let mut m = synthetic_flag_model(4, StarControls::default());
-    m.controls.solver_show_correction_info = true;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_show_correction_info = true;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let b = vec![0.0; m.nz * nvar];
     let xs = vec![1.0; m.nz * nvar];
@@ -1078,14 +1116,20 @@ fn compute_model_correction_norms_in_solver_propagates_size_b_error() {
 fn active_gold_level_relax_mode_gates_on_flag_only_temperature_bound() {
     let mut m = synthetic_flag_model(4, StarControls::default());
     m.aux.doing_relax = true;
-    m.controls.relax_use_gold_tolerances = false;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.relax_use_gold_tolerances = false;
+    }).unwrap();
     assert_eq!(active_gold_level(&m), 0);
 
-    m.controls.relax_use_gold_tolerances = true;
-    m.controls.relax_maxt_for_gold_tolerances = 1.0e8;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.relax_use_gold_tolerances = true;
+        __cfg.relax_maxt_for_gold_tolerances = 1.0e8;
+    }).unwrap();
     assert_eq!(active_gold_level(&m), 1);
 
-    m.controls.relax_maxt_for_gold_tolerances = 1.0;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.relax_maxt_for_gold_tolerances = 1.0;
+    }).unwrap();
     assert_eq!(active_gold_level(&m), 0);
 }
 
@@ -1093,14 +1137,20 @@ fn active_gold_level_relax_mode_gates_on_flag_only_temperature_bound() {
 fn active_gold_level_evolution_mode_gates_on_max_t_for_gold() {
     let mut m = synthetic_flag_model(4, StarControls::default());
     m.aux.doing_relax = false;
-    m.controls.use_gold_tolerances = true;
-    m.controls.steps_before_use_gold_tolerances = 0;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.use_gold_tolerances = true;
+        __cfg.steps_before_use_gold_tolerances = 0;
+    }).unwrap();
     m.model_number = 5;
     m.init_model_number = 0;
-    m.controls.max_t_for_gold_tolerances = 1.0e8;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.max_t_for_gold_tolerances = 1.0e8;
+    }).unwrap();
     assert_eq!(active_gold_level(&m), 1);
 
-    m.controls.max_t_for_gold_tolerances = 1.0;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.max_t_for_gold_tolerances = 1.0;
+    }).unwrap();
     assert_eq!(active_gold_level(&m), 0);
 }
 
@@ -1130,10 +1180,12 @@ fn residual_tolerance_schedule_relax_overrides_nonzero_norms() {
 #[test]
 fn run_solver_test_partials_k_beyond_nz_returns_invalid_input() {
     let mut m = cached_compact_6().clone();
-    m.controls.solver_test_partials_k = 100;
-    m.controls.solver_test_partials_dx_0 = 1.0e-5;
-    m.controls.solver_test_partials_equ_name = String::from("lnP");
-    m.controls.solver_test_partials_var_name = String::from("lnd");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_k = 100;
+        __cfg.solver_test_partials_dx_0 = 1.0e-5;
+        __cfg.solver_test_partials_equ_name = String::from("lnP");
+        __cfg.solver_test_partials_var_name = String::from("lnd");
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let x_scale = compute_x_scale(&m, false);
     let xh_start = m.xh_start.clone();
@@ -1153,12 +1205,14 @@ fn run_solver_test_partials_k_beyond_nz_returns_invalid_input() {
 #[test]
 fn run_solver_test_partials_k_low_range_evaluates_subset() {
     let mut m = cached_compact_6().clone();
-    m.controls.solver_test_partials_k = -1;
-    m.controls.solver_test_partials_k_low = 2;
-    m.controls.solver_test_partials_k_high = 3;
-    m.controls.solver_test_partials_dx_0 = 1.0e-5;
-    m.controls.solver_test_partials_equ_name = String::from("lnP");
-    m.controls.solver_test_partials_var_name = String::from("lnd");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_k = -1;
+        __cfg.solver_test_partials_k_low = 2;
+        __cfg.solver_test_partials_k_high = 3;
+        __cfg.solver_test_partials_dx_0 = 1.0e-5;
+        __cfg.solver_test_partials_equ_name = String::from("lnP");
+        __cfg.solver_test_partials_var_name = String::from("lnd");
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let x_scale = compute_x_scale(&m, false);
     let xh_start = m.xh_start.clone();
@@ -1178,9 +1232,11 @@ fn run_solver_test_partials_show_dx_chem_line_formats_with_start() {
     let mut m = cached_compact_6().clone();
     m.solver_call_number = 1;
     m.aux.solver_iter = 1;
-    m.controls.solver_test_partials_call_number = 1;
-    m.controls.solver_test_partials_iter_number = 1;
-    m.controls.solver_test_partials_show_dx_var_name = String::from("h1");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_call_number = 1;
+        __cfg.solver_test_partials_iter_number = 1;
+        __cfg.solver_test_partials_show_dx_var_name = String::from("h1");
+    }).unwrap();
     let res = run_partials_pair(&mut m, true, "lnP", "lnd");
     assert_done_test_partials(res);
 }
@@ -1190,9 +1246,11 @@ fn run_solver_test_partials_show_dx_hydro_line_formats_with_start() {
     let mut m = cached_compact_6().clone();
     m.solver_call_number = 1;
     m.aux.solver_iter = 1;
-    m.controls.solver_test_partials_call_number = 1;
-    m.controls.solver_test_partials_iter_number = 1;
-    m.controls.solver_test_partials_show_dx_var_name = String::from("lnd");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_call_number = 1;
+        __cfg.solver_test_partials_iter_number = 1;
+        __cfg.solver_test_partials_show_dx_var_name = String::from("lnd");
+    }).unwrap();
     assert_done_test_partials(run_partials_pair(&mut m, false, "lnP", "lnd"));
 }
 
@@ -1261,7 +1319,9 @@ fn run_solver_test_partials_named_grad_ad_versus_lnt_completes() {
 #[test]
 fn run_solver_test_partials_named_lnp_chem_partial_completes() {
     let mut m = cached_compact_6().clone();
-    m.controls.solver_test_partials_sink_name = String::from("he4");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_sink_name = String::from("he4");
+    }).unwrap();
     assert_done_test_partials(run_partials_pair(&mut m, true, "lnP", "h1"));
 }
 
@@ -1274,7 +1334,9 @@ fn run_solver_test_partials_real_equ_l_versus_l_completes() {
 #[test]
 fn run_solver_test_partials_real_equ_chem_subtracts_sink_blk() {
     let mut m = cached_compact_6().clone();
-    m.controls.solver_test_partials_sink_name = String::from("he4");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_sink_name = String::from("he4");
+    }).unwrap();
     assert_done_test_partials(run_partials_pair(&mut m, true, "equ_h1", "h1"));
 }
 
@@ -1292,7 +1354,9 @@ fn run_solver_test_partials_unknown_var_name_still_completes() {
 #[test]
 fn run_solver_test_partials_chem_var_bad_sink_fails_early() {
     let mut m = cached_compact_6().clone();
-    m.controls.solver_test_partials_sink_name = String::from("lnd");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_sink_name = String::from("lnd");
+    }).unwrap();
     let err = run_partials_pair(&mut m, true, "lnP", "h1")
         .expect_err("hydro sink for chem var must fail");
     assert!(!format!("{err}").contains("done solver_test_partials"));
@@ -1301,7 +1365,9 @@ fn run_solver_test_partials_chem_var_bad_sink_fails_early() {
 #[test]
 fn run_solver_test_partials_chem_var_empty_sink_fails_in_dfridr() {
     let mut m = cached_compact_6().clone();
-    m.controls.solver_test_partials_sink_name = String::new();
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_sink_name = String::new();
+    }).unwrap();
     let err = run_partials_pair(&mut m, true, "lnP", "h1")
         .expect_err("empty sink for chem var must fail inside dfridr_func");
     assert!(!format!("{err}").contains("done solver_test_partials"));
@@ -1341,10 +1407,12 @@ fn run_solver_test_partials_hook_mode_chem_bad_sink_fails_early() {
 fn run_solver_test_partials_dfridr_huge_dx_fails_setmatrix() {
     let mut m = cached_compact_6().clone();
     m.aux.solver_iter = 1;
-    m.controls.solver_test_partials_k = 3;
-    m.controls.solver_test_partials_dx_0 = 100.0;
-    m.controls.solver_test_partials_equ_name = String::from("equL");
-    m.controls.solver_test_partials_var_name = String::from("lnT");
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.solver_test_partials_k = 3;
+        __cfg.solver_test_partials_dx_0 = 100.0;
+        __cfg.solver_test_partials_equ_name = String::from("equL");
+        __cfg.solver_test_partials_var_name = String::from("lnT");
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let x_scale = compute_x_scale(&m, false);
     let xh_start = m.xh_start.clone();
@@ -1365,7 +1433,9 @@ fn run_solver_test_partials_dfridr_huge_dx_fails_setmatrix() {
 fn run_solver_test_partials_retriable_first_eval_returns_ok_message() {
     let mut m = cached_compact_6().clone();
     m.aux.solver_iter = 1;
-    m.controls.hydro_mtx_min_allowed_logrho = 10.0;
+    m.override_controls_with("test:cov4a2_solver_norms_partials", "test setup", |__cfg| {
+        __cfg.hydro_mtx_min_allowed_logrho = 10.0;
+    }).unwrap();
     let out = run_partials_pair(&mut m, false, "equL", "lnT")
         .expect("retriable first do_equations returns Ok message");
     assert_eq!(out, "solver_test_partials returned ierr /= 0");

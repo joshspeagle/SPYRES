@@ -181,7 +181,9 @@ fn test_get_info_at_q_extended_fields_and_bad_power_stop() {
     assert!(bdy.scale_height > 2.0e8 && bdy.scale_height < 4.0e8);
     assert!(bdy.dlnrho_dr < 0.0);
 
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     m.aux.eps_nuc_categories[0][0] = f64::NAN;
     assert!(matches!(
         compute_power_categories(&m),

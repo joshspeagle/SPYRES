@@ -179,8 +179,10 @@ fn max_log_temp(model: &StarModel) -> f64 {
 }
 
 fn trigger_retry(m: &mut StarModel, substr: &str) {
-    m.controls.output.report_dt_hard_limit_retries = true;
-    m.controls.ts_stop.never_skip_hard_limits = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.output.report_dt_hard_limit_retries = true;
+        __cfg.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
     m.aux.step_hist.timestep_hold = -111;
     let (act, _) = timestep_controller(m);
     assert!(
@@ -196,14 +198,16 @@ fn check_lg_x_cntr_retry(iso: &str, msg: &str) {
     let slot = iso_slot(&m, iso).expect(iso);
     m.xa[kc * sp + slot] = 0.50;
     m.xa_old[kc * sp + slot] = 0.01;
-    m.controls.ts_stop.delta_lg_xc_cntr_hard_limit = 0.05;
-    m.controls.ts_stop.delta_lg_xne_cntr_hard_limit = 0.05;
-    m.controls.ts_stop.delta_lg_xo_cntr_hard_limit = 0.05;
-    m.controls.ts_stop.delta_lg_xsi_cntr_hard_limit = 0.05;
-    m.controls.ts_stop.delta_lg_xc_drop_only = false;
-    m.controls.ts_stop.delta_lg_xne_drop_only = false;
-    m.controls.ts_stop.delta_lg_xo_drop_only = false;
-    m.controls.ts_stop.delta_lg_xsi_drop_only = false;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lg_xc_cntr_hard_limit = 0.05;
+        __cfg.ts_stop.delta_lg_xne_cntr_hard_limit = 0.05;
+        __cfg.ts_stop.delta_lg_xo_cntr_hard_limit = 0.05;
+        __cfg.ts_stop.delta_lg_xsi_cntr_hard_limit = 0.05;
+        __cfg.ts_stop.delta_lg_xc_drop_only = false;
+        __cfg.ts_stop.delta_lg_xne_drop_only = false;
+        __cfg.ts_stop.delta_lg_xo_drop_only = false;
+        __cfg.ts_stop.delta_lg_xsi_drop_only = false;
+    }).unwrap();
     trigger_retry(&mut m, msg);
 }
 
@@ -213,9 +217,11 @@ fn run_delta_lge_hard_limit(report_retries: bool) -> TimestepAction {
     m.energy[kc] = 1.0e15;
     m.energy_start[kc] = 1.0e12;
     m.ln_e[kc] = 15.0 * LN10;
-    m.controls.ts_stop.delta_lge_limit_min_lge = 10.0;
-    m.controls.ts_stop.delta_lge_hard_limit = 0.05;
-    m.controls.output.report_dt_hard_limit_retries = report_retries;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lge_limit_min_lge = 10.0;
+        __cfg.ts_stop.delta_lge_hard_limit = 0.05;
+        __cfg.output.report_dt_hard_limit_retries = report_retries;
+    }).unwrap();
     timestep_controller(&mut m).0
 }
 
@@ -226,7 +232,9 @@ fn termination_rel_run_e_err_above_limit_terminates_with_exceeded_code() {
             m.aux.doing_relax = false;
             m.aux.total_energy = -1.0e48;
             m.aux.cumulative_energy_error = 2.0e46;
-            m.controls.ts_stop.max_abs_rel_run_e_err = 0.01;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.max_abs_rel_run_e_err = 0.01;
+            }).unwrap();
         },
         "exceeded max abs rel_run_E_err",
     );
@@ -235,9 +243,13 @@ fn termination_rel_run_e_err_above_limit_terminates_with_exceeded_code() {
 #[test]
 fn termination_u_above_clight_with_retry_enabled_returns_retry() {
     let mut m = base_zams_1m();
-    m.controls.u_flag = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.u_flag = true;
+    }).unwrap();
     m.u[0] = 1.5 * CLIGHT;
-    m.controls.ts_stop.retry_for_v_above_clight = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.retry_for_v_above_clight = true;
+    }).unwrap();
     let out = check_termination_limits(&m).expect("v_above_c retry");
     assert!(matches!(out, LimitCheckOutcome::Retry { .. }));
 }
@@ -246,17 +258,23 @@ fn termination_u_above_clight_with_retry_enabled_returns_retry() {
 fn termination_peak_burn_vconv_div_cs_above_limit_returns_error() {
     let mut m = base_zams_1m();
     let kc = m.nz - 1;
-    m.controls.dxdt_nuc_factor = 1.0;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.dxdt_nuc_factor = 1.0;
+    }).unwrap();
     m.eps_nuc[kc] = 1.0e12;
     m.conv_vel[kc] = 0.9 * m.csound[kc];
-    m.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    }).unwrap();
     assert!(check_termination_limits(&m).is_err());
 }
 
 #[test]
 fn termination_max_model_number_reached_terminates_with_max_model_number() {
     check_zams_limit(
-        |m| m.controls.max_model_number = Some(5),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.max_model_number = Some(5);
+        }).unwrap(); },
         "max_model_number",
     );
 }
@@ -266,7 +284,9 @@ fn termination_eta_center_above_limit_terminates_with_eta_center_limit() {
     check_zams_limit(
         |m| {
             m.aux.center_degeneracy = Some(10.0);
-            m.controls.ts_stop.eta_center_limit = Some(5.0);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.eta_center_limit = Some(5.0);
+            }).unwrap();
         },
         "eta_center_limit",
     );
@@ -277,7 +297,9 @@ fn termination_log_center_temp_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
             let t_cntr = m.ln_t[m.nz - 1] / LN10;
-            m.controls.log_center_temp_upper_limit = t_cntr - 0.1;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_center_temp_upper_limit = t_cntr - 0.1;
+            }).unwrap();
         },
         "log_center_temp_upper_limit",
     );
@@ -288,7 +310,9 @@ fn termination_log_center_temp_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
             let t_cntr = m.ln_t[m.nz - 1] / LN10;
-            m.controls.log_center_temp_lower_limit = Some(t_cntr + 0.1);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_center_temp_lower_limit = Some(t_cntr + 0.1);
+            }).unwrap();
         },
         "log_center_temp_lower_limit",
     );
@@ -299,7 +323,9 @@ fn termination_max_entropy_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
             let s_max = max_entropy_per_baryon(m);
-            m.controls.ts_stop.max_entropy_upper_limit = s_max * 0.5;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.max_entropy_upper_limit = s_max * 0.5;
+            }).unwrap();
         },
         "max_entropy_upper_limit",
     );
@@ -310,7 +336,9 @@ fn termination_max_entropy_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
             let s_max = max_entropy_per_baryon(m);
-            m.controls.ts_stop.max_entropy_lower_limit = s_max * 2.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.max_entropy_lower_limit = s_max * 2.0;
+            }).unwrap();
         },
         "max_entropy_lower_limit",
     );
@@ -319,7 +347,9 @@ fn termination_max_entropy_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_center_entropy_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.center_entropy_upper_limit = 1.0e-5,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.center_entropy_upper_limit = 1.0e-5;
+        }).unwrap(); },
         "center_entropy_upper_limit",
     );
 }
@@ -327,7 +357,9 @@ fn termination_center_entropy_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_center_entropy_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.center_entropy_lower_limit = 1.0e10,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.center_entropy_lower_limit = 1.0e10;
+        }).unwrap(); },
         "center_entropy_lower_limit",
     );
 }
@@ -338,7 +370,9 @@ fn termination_log_center_density_below_lower_limit_terminates_with_lower_limit(
     check_zams_limit(
         |m| {
             let rho_cntr = m.lnd[m.nz - 1] / LN10;
-            m.controls.log_center_density_lower_limit = Some(rho_cntr + 0.2);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_center_density_lower_limit = Some(rho_cntr + 0.2);
+            }).unwrap();
         },
         "log_center_density_lower_limit",
     );
@@ -350,7 +384,9 @@ fn termination_log_center_density_above_upper_limit_terminates_with_upper_limit(
     check_zams_limit(
         |m| {
             let rho_cntr = m.lnd[m.nz - 1] / LN10;
-            m.controls.log_center_density_upper_limit = rho_cntr - 0.2;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_center_density_upper_limit = rho_cntr - 0.2;
+            }).unwrap();
         },
         "log_center_density_upper_limit",
     );
@@ -362,7 +398,9 @@ fn termination_gamma_center_above_limit_terminates_with_gamma_center_limit() {
         |m| {
             let kc = m.nz - 1;
             m.gam[kc] = 10.0;
-            m.controls.gamma_center_limit = Some(5.0);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.gamma_center_limit = Some(5.0);
+            }).unwrap();
         },
         "gamma_center_limit",
     );
@@ -373,7 +411,9 @@ fn termination_log_max_temp_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
             let t_max = max_log_temp(m);
-            m.controls.log_max_temp_upper_limit = t_max - 0.1;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_max_temp_upper_limit = t_max - 0.1;
+            }).unwrap();
         },
         "log_max_temp_upper_limit",
     );
@@ -384,7 +424,9 @@ fn termination_log_max_temp_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
             let t_max = max_log_temp(m);
-            m.controls.ts_stop.log_max_temp_lower_limit = t_max + 0.1;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.log_max_temp_lower_limit = t_max + 0.1;
+            }).unwrap();
         },
         "log_max_temp_lower_limit",
     );
@@ -396,7 +438,9 @@ fn termination_hb_limit_exceeded_terminates_with_hb_limit() {
         |m| {
             set_species_everywhere(m, "h1", 0.0);
             set_species_everywhere(m, "he4", 0.01);
-            m.controls.ts_stop.hb_limit = 0.05;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.hb_limit = 0.05;
+            }).unwrap();
         },
         "HB_limit",
     );
@@ -405,7 +449,9 @@ fn termination_hb_limit_exceeded_terminates_with_hb_limit() {
 #[test]
 fn termination_star_mass_min_limit_terminates_with_star_mass_min_limit() {
     check_layered_core_limit(
-        |m| m.controls.star_mass_min_limit = 10.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.star_mass_min_limit = 10.0;
+        }).unwrap(); },
         "star_mass_min_limit",
     );
 }
@@ -413,7 +459,9 @@ fn termination_star_mass_min_limit_terminates_with_star_mass_min_limit() {
 #[test]
 fn termination_star_mass_above_max_limit_terminates_with_star_mass_max_limit() {
     check_layered_core_limit(
-        |m| m.controls.star_mass_max_limit = 1.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.star_mass_max_limit = 1.0;
+        }).unwrap(); },
         "star_mass_max_limit",
     );
 }
@@ -421,7 +469,9 @@ fn termination_star_mass_above_max_limit_terminates_with_star_mass_max_limit() {
 #[test]
 fn termination_remnant_mass_below_min_limit_terminates_with_min_limit() {
     check_layered_core_limit(
-        |m| m.controls.remnant_mass_min_limit = 100.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.remnant_mass_min_limit = 100.0;
+        }).unwrap(); },
         "remnant_mass_min_limit",
     );
 }
@@ -430,11 +480,15 @@ fn termination_remnant_mass_below_min_limit_terminates_with_min_limit() {
 fn termination_ejecta_mass_max_limit_terminates_with_ejecta_mass_max_limit() {
     check_layered_core_limit(
         |m| {
-            m.controls.v_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.v_flag = true;
+            }).unwrap();
             for k in 0..(m.nz / 2) {
                 m.v[k] = 2.0 * (2.0 * m.cgrav[k] * m.m[k] / m.r[k]).sqrt();
             }
-            m.controls.ts_stop.ejecta_mass_max_limit = 0.01;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.ejecta_mass_max_limit = 0.01;
+            }).unwrap();
         },
         "ejecta_mass_max_limit",
     );
@@ -444,8 +498,10 @@ fn termination_ejecta_mass_max_limit_terminates_with_ejecta_mass_max_limit() {
 fn termination_star_species_mass_below_min_limit_terminates_with_min_limit() {
     check_layered_core_limit(
         |m| {
-            m.controls.star_species_mass_min_limit_iso = String::from("h1");
-            m.controls.star_species_mass_min_limit = 10.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.star_species_mass_min_limit_iso = String::from("h1");
+                __cfg.star_species_mass_min_limit = 10.0;
+            }).unwrap();
         },
         "star_species_mass_min_limit",
     );
@@ -455,8 +511,10 @@ fn termination_star_species_mass_below_min_limit_terminates_with_min_limit() {
 fn termination_star_species_mass_above_max_limit_terminates_with_max_limit() {
     check_layered_core_limit(
         |m| {
-            m.controls.star_species_mass_max_limit_iso = String::from("h1");
-            m.controls.star_species_mass_max_limit = 0.01;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.star_species_mass_max_limit_iso = String::from("h1");
+                __cfg.star_species_mass_max_limit = 0.01;
+            }).unwrap();
         },
         "star_species_mass_max_limit",
     );
@@ -465,7 +523,9 @@ fn termination_star_species_mass_above_max_limit_terminates_with_max_limit() {
 #[test]
 fn termination_xmstar_below_min_limit_terminates_with_xmstar_min_limit() {
     check_layered_core_limit(
-        |m| m.controls.ts_stop.xmstar_min_limit = m.xmstar * 2.0,
+        |m| { let __val = m.xmstar * 2.0; m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.xmstar_min_limit = __val;
+        }).unwrap(); },
         "xmstar_min_limit",
     );
 }
@@ -473,7 +533,9 @@ fn termination_xmstar_below_min_limit_terminates_with_xmstar_min_limit() {
 #[test]
 fn termination_xmstar_above_max_limit_terminates_with_xmstar_max_limit() {
     check_layered_core_limit(
-        |m| m.controls.ts_stop.xmstar_max_limit = m.xmstar * 0.5,
+        |m| { let __val = m.xmstar * 0.5; m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.xmstar_max_limit = __val;
+        }).unwrap(); },
         "xmstar_max_limit",
     );
 }
@@ -481,7 +543,9 @@ fn termination_xmstar_above_max_limit_terminates_with_xmstar_max_limit() {
 #[test]
 fn termination_envelope_mass_below_limit_terminates_with_envelope_mass_limit() {
     check_layered_core_limit(
-        |m| m.controls.envelope_mass_limit = 10.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.envelope_mass_limit = 10.0;
+        }).unwrap(); },
         "envelope_mass_limit",
     );
 }
@@ -489,7 +553,9 @@ fn termination_envelope_mass_below_limit_terminates_with_envelope_mass_limit() {
 #[test]
 fn termination_envelope_fraction_left_below_limit_terminates_with_limit() {
     check_layered_core_limit(
-        |m| m.controls.ts_stop.envelope_fraction_left_limit = 1.5,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.envelope_fraction_left_limit = 1.5;
+        }).unwrap(); },
         "envelope_fraction_left_limit",
     );
 }
@@ -497,7 +563,9 @@ fn termination_envelope_fraction_left_below_limit_terminates_with_limit() {
 #[test]
 fn termination_he_core_mass_above_limit_terminates_with_he_core_mass_limit() {
     check_layered_core_limit(
-        |m| m.controls.he_core_mass_limit = Some(0.1),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.he_core_mass_limit = Some(0.1);
+        }).unwrap(); },
         "he_core_mass_limit",
     );
 }
@@ -505,7 +573,9 @@ fn termination_he_core_mass_above_limit_terminates_with_he_core_mass_limit() {
 #[test]
 fn termination_co_core_mass_above_limit_terminates_with_co_core_mass_limit() {
     check_layered_core_limit(
-        |m| m.controls.co_core_mass_limit = Some(0.1),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.co_core_mass_limit = Some(0.1);
+        }).unwrap(); },
         "co_core_mass_limit",
     );
 }
@@ -513,7 +583,9 @@ fn termination_co_core_mass_above_limit_terminates_with_co_core_mass_limit() {
 #[test]
 fn termination_one_core_mass_above_limit_terminates_with_one_core_mass_limit() {
     check_layered_core_limit(
-        |m| m.controls.one_core_mass_limit = Some(0.1),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.one_core_mass_limit = Some(0.1);
+        }).unwrap(); },
         "one_core_mass_limit",
     );
 }
@@ -521,7 +593,9 @@ fn termination_one_core_mass_above_limit_terminates_with_one_core_mass_limit() {
 #[test]
 fn termination_fe_core_mass_above_limit_terminates_with_fe_core_mass_limit() {
     check_layered_core_limit(
-        |m| m.controls.ts_stop.fe_core_mass_limit = 0.1,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.fe_core_mass_limit = 0.1;
+        }).unwrap(); },
         "fe_core_mass_limit",
     );
 }
@@ -529,7 +603,9 @@ fn termination_fe_core_mass_above_limit_terminates_with_fe_core_mass_limit() {
 #[test]
 fn termination_neutron_rich_core_mass_above_limit_terminates_with_limit() {
     check_layered_core_limit(
-        |m| m.controls.ts_stop.neutron_rich_core_mass_limit = 0.1,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.neutron_rich_core_mass_limit = 0.1;
+        }).unwrap(); },
         "neutron_rich_core_mass_limit",
     );
 }
@@ -538,7 +614,9 @@ fn termination_neutron_rich_core_mass_above_limit_terminates_with_limit() {
 fn termination_he_layer_mass_lower_limit_terminates_with_he_layer_mass_lower_limit(
 ) {
     check_layered_core_limit(
-        |m| m.controls.he_layer_mass_lower_limit = 10.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.he_layer_mass_lower_limit = 10.0;
+        }).unwrap(); },
         "he_layer_mass_lower_limit",
     );
 }
@@ -547,9 +625,13 @@ fn termination_he_layer_mass_lower_limit_terminates_with_he_layer_mass_lower_lim
 fn termination_rsp_max_num_periods_reached_terminates_with_periods_code() {
     check_zams_limit(
         |m| {
-            m.controls.rsp_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.rsp_flag = true;
+            }).unwrap();
             m.aux.rsp.num_periods = 5;
-            m.controls.rsp_max_num_periods = 4;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.rsp_max_num_periods = 4;
+            }).unwrap();
         },
         "reached max number of periods",
     );
@@ -559,11 +641,15 @@ fn termination_rsp_max_num_periods_reached_terminates_with_periods_code() {
 fn termination_rsp_grekm_avg_abs_below_limit_terminates_with_empty_code() {
     check_zams_limit(
         |m| {
-            m.controls.rsp_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.rsp_flag = true;
+            }).unwrap();
             m.aux.rsp.num_periods = 12;
             m.aux.rsp.grekm_avg_abs = 1.0e-5;
-            m.controls.rsp.grekm_avg_abs_limit = 1.0e-3;
-            m.controls.rsp_max_num_periods = -1;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.rsp.grekm_avg_abs_limit = 1.0e-3;
+                __cfg.rsp_max_num_periods = -1;
+            }).unwrap();
         },
         "",
     );
@@ -579,8 +665,10 @@ fn termination_delta_nu_scaled_below_lower_limit_terminates_with_lower_limit() {
                 * (m.mstar / M_SUN).sqrt()
                 * spyres_math::pow3(m.teff / o.astero_teff_sun)
                 / spyres_math::pow(ctx.phot.l_lsun, 0.75);
-            m.controls.output.get_delta_nu_from_scaled_solar = true;
-            m.controls.ts_stop.delta_nu_lower_limit = scaled_dnu * 2.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.output.get_delta_nu_from_scaled_solar = true;
+                __cfg.ts_stop.delta_nu_lower_limit = scaled_dnu * 2.0;
+            }).unwrap();
         },
         "delta_nu_lower_limit",
     );
@@ -591,8 +679,10 @@ fn termination_delta_nu_acoustic_above_upper_limit_terminates_with_upper_limit()
 {
     check_zams_limit(
         |m| {
-            m.controls.output.get_delta_nu_from_scaled_solar = false;
-            m.controls.ts_stop.delta_nu_upper_limit = 1.0e-6;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.output.get_delta_nu_from_scaled_solar = false;
+                __cfg.ts_stop.delta_nu_upper_limit = 1.0e-6;
+            }).unwrap();
         },
         "delta_nu_upper_limit",
     );
@@ -602,12 +692,16 @@ fn termination_delta_nu_acoustic_above_upper_limit_terminates_with_upper_limit()
 fn termination_delta_pg_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
-            m.controls.calculate_brunt_n2 = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.calculate_brunt_n2 = true;
+            }).unwrap();
             m.brunt_n2.fill(1.0);
             let ctx = StepReportContext::compute_checked(m).expect("ctx");
             let (_, _, _, delta_pg) = eval_astero_report_scalars(m, &ctx.phot);
             assert!(delta_pg > 0.0 && delta_pg.is_finite());
-            m.controls.ts_stop.delta_pg_lower_limit = delta_pg * 2.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.delta_pg_lower_limit = delta_pg * 2.0;
+            }).unwrap();
         },
         "delta_Pg_lower_limit",
     );
@@ -617,12 +711,16 @@ fn termination_delta_pg_below_lower_limit_terminates_with_lower_limit() {
 fn termination_delta_pg_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
-            m.controls.calculate_brunt_n2 = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.calculate_brunt_n2 = true;
+            }).unwrap();
             m.brunt_n2.fill(1.0);
             let ctx = StepReportContext::compute_checked(m).expect("ctx");
             let (_, _, _, delta_pg) = eval_astero_report_scalars(m, &ctx.phot);
             assert!(delta_pg > 0.0 && delta_pg.is_finite());
-            m.controls.ts_stop.delta_pg_upper_limit = delta_pg * 0.5;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.delta_pg_upper_limit = delta_pg * 0.5;
+            }).unwrap();
         },
         "delta_Pg_upper_limit",
     );
@@ -631,7 +729,9 @@ fn termination_delta_pg_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_abs_diff_lg_lh_lg_ls_below_limit_terminates_with_limit_code() {
     check_zams_limit(
-        |m| m.controls.ts_stop.abs_diff_lg_lh_lg_ls_limit = 100.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.abs_diff_lg_lh_lg_ls_limit = 100.0;
+        }).unwrap(); },
         "abs_diff_lg_LH_lg_Ls_limit",
     );
 }
@@ -639,7 +739,9 @@ fn termination_abs_diff_lg_lh_lg_ls_below_limit_terminates_with_limit_code() {
 #[test]
 fn termination_teff_below_lower_limit_terminates_with_teff_lower_limit() {
     check_zams_limit(
-        |m| m.controls.teff_lower_limit = Some(m.teff * 2.0),
+        |m| { let __val = Some(m.teff * 2.0); m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.teff_lower_limit = __val;
+        }).unwrap(); },
         "Teff_lower_limit",
     );
 }
@@ -647,7 +749,9 @@ fn termination_teff_below_lower_limit_terminates_with_teff_lower_limit() {
 #[test]
 fn termination_teff_above_upper_limit_terminates_with_teff_upper_limit() {
     check_zams_limit(
-        |m| m.controls.teff_upper_limit = Some(m.teff * 0.5),
+        |m| { let __val = Some(m.teff * 0.5); m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.teff_upper_limit = __val;
+        }).unwrap(); },
         "Teff_upper_limit",
     );
 }
@@ -655,7 +759,9 @@ fn termination_teff_above_upper_limit_terminates_with_teff_upper_limit() {
 #[test]
 fn termination_photosphere_m_sub_m_center_below_limit_terminates_with_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.photosphere_m_sub_m_center_limit = 10.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.photosphere_m_sub_m_center_limit = 10.0;
+        }).unwrap(); },
         "photosphere_m_sub_M_center_limit",
     );
 }
@@ -663,7 +769,9 @@ fn termination_photosphere_m_sub_m_center_below_limit_terminates_with_limit() {
 #[test]
 fn termination_photosphere_m_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.photosphere_m_lower_limit = 10.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.photosphere_m_lower_limit = 10.0;
+        }).unwrap(); },
         "photosphere_m_lower_limit",
     );
 }
@@ -671,7 +779,9 @@ fn termination_photosphere_m_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_photosphere_m_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.photosphere_m_upper_limit = 0.01,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.photosphere_m_upper_limit = 0.01;
+        }).unwrap(); },
         "photosphere_m_upper_limit",
     );
 }
@@ -681,8 +791,9 @@ fn termination_photosphere_r_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
             let ctx = StepReportContext::compute_checked(m).expect("ctx");
-            m.controls.ts_stop.photosphere_r_lower_limit =
-                ctx.phot.r_rsun * 2.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.photosphere_r_lower_limit = ctx.phot.r_rsun * 2.0;
+            }).unwrap();
         },
         "photosphere_r_lower_limit",
     );
@@ -693,8 +804,9 @@ fn termination_photosphere_r_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
             let ctx = StepReportContext::compute_checked(m).expect("ctx");
-            m.controls.ts_stop.photosphere_r_upper_limit =
-                ctx.phot.r_rsun * 0.5;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.photosphere_r_upper_limit = ctx.phot.r_rsun * 0.5;
+            }).unwrap();
         },
         "photosphere_r_upper_limit",
     );
@@ -703,7 +815,9 @@ fn termination_photosphere_r_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_log_teff_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.log_teff_lower_limit = Some(safe_log10(m.teff) + 1.0),
+        |m| { let __val = Some(safe_log10(m.teff) + 1.0); m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.log_teff_lower_limit = __val;
+        }).unwrap(); },
         "log_Teff_lower_limit",
     );
 }
@@ -711,7 +825,9 @@ fn termination_log_teff_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_log_teff_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.log_teff_upper_limit = Some(safe_log10(m.teff) - 1.0),
+        |m| { let __val = Some(safe_log10(m.teff) - 1.0); m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.log_teff_upper_limit = __val;
+        }).unwrap(); },
         "log_Teff_upper_limit",
     );
 }
@@ -719,7 +835,9 @@ fn termination_log_teff_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_log_tsurf_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.log_tsurf_lower_limit = m.ln_t[0] / LN10 + 1.0,
+        |m| { let __val = m.ln_t[0] / LN10 + 1.0; m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.log_tsurf_lower_limit = __val;
+        }).unwrap(); },
         "log_Tsurf_lower_limit",
     );
 }
@@ -727,7 +845,9 @@ fn termination_log_tsurf_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_log_tsurf_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.log_tsurf_upper_limit = m.ln_t[0] / LN10 - 1.0,
+        |m| { let __val = m.ln_t[0] / LN10 - 1.0; m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.log_tsurf_upper_limit = __val;
+        }).unwrap(); },
         "log_Tsurf_upper_limit",
     );
 }
@@ -737,7 +857,9 @@ fn termination_log_rsurf_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
             let surf_log_r = spyres_math::log10(m.r[0] / R_SUN);
-            m.controls.ts_stop.log_rsurf_lower_limit = surf_log_r + 1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.log_rsurf_lower_limit = surf_log_r + 1.0;
+            }).unwrap();
         },
         "log_Rsurf_lower_limit",
     );
@@ -748,7 +870,9 @@ fn termination_log_rsurf_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
             let surf_log_r = spyres_math::log10(m.r[0] / R_SUN);
-            m.controls.log_rsurf_upper_limit = Some(surf_log_r - 1.0);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_rsurf_upper_limit = Some(surf_log_r - 1.0);
+            }).unwrap();
         },
         "log_Rsurf_upper_limit",
     );
@@ -758,8 +882,10 @@ fn termination_log_rsurf_above_upper_limit_terminates_with_upper_limit() {
 fn termination_log_psurf_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
-            m.controls.ts_stop.log_psurf_lower_limit =
-                m.ln_peos[0] / LN10 + 1.0;
+            let lim = m.ln_peos[0] / LN10 + 1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.log_psurf_lower_limit = lim;
+            }).unwrap();
         },
         "log_Psurf_lower_limit",
     );
@@ -769,7 +895,10 @@ fn termination_log_psurf_below_lower_limit_terminates_with_lower_limit() {
 fn termination_log_psurf_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
-            m.controls.log_psurf_upper_limit = Some(m.ln_peos[0] / LN10 - 1.0);
+            let lim = m.ln_peos[0] / LN10 - 1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_psurf_upper_limit = Some(lim);
+            }).unwrap();
         },
         "log_Psurf_upper_limit",
     );
@@ -778,7 +907,9 @@ fn termination_log_psurf_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_log_dsurf_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.log_dsurf_lower_limit = m.lnd[0] / LN10 + 1.0,
+        |m| { let __val = m.lnd[0] / LN10 + 1.0; m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.log_dsurf_lower_limit = __val;
+        }).unwrap(); },
         "log_Dsurf_lower_limit",
     );
 }
@@ -786,7 +917,9 @@ fn termination_log_dsurf_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_log_dsurf_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.log_dsurf_upper_limit = m.lnd[0] / LN10 - 1.0,
+        |m| { let __val = m.lnd[0] / LN10 - 1.0; m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.log_dsurf_upper_limit = __val;
+        }).unwrap(); },
         "log_Dsurf_upper_limit",
     );
 }
@@ -796,7 +929,9 @@ fn termination_log_l_below_lower_limit_terminates_with_log_l_lower_limit() {
     check_zams_limit(
         |m| {
             let surf_log_lum = safe_log10(m.surface_l_lsun());
-            m.controls.log_l_lower_limit = Some(surf_log_lum + 1.0);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_l_lower_limit = Some(surf_log_lum + 1.0);
+            }).unwrap();
         },
         "log_L_lower_limit",
     );
@@ -807,7 +942,9 @@ fn termination_log_l_above_upper_limit_terminates_with_log_l_upper_limit() {
     check_zams_limit(
         |m| {
             let surf_log_lum = safe_log10(m.surface_l_lsun());
-            m.controls.log_l_upper_limit = Some(surf_log_lum - 1.0);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.log_l_upper_limit = Some(surf_log_lum - 1.0);
+            }).unwrap();
         },
         "log_L_upper_limit",
     );
@@ -816,7 +953,9 @@ fn termination_log_l_above_upper_limit_terminates_with_log_l_upper_limit() {
 #[test]
 fn termination_log_g_below_lower_limit_terminates_with_log_g_lower_limit() {
     check_zams_limit(
-        |m| m.controls.log_g_lower_limit = Some(safe_log10(m.grav[0]) + 1.0),
+        |m| { let __val = Some(safe_log10(m.grav[0]) + 1.0); m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.log_g_lower_limit = __val;
+        }).unwrap(); },
         "log_g_lower_limit",
     );
 }
@@ -824,7 +963,9 @@ fn termination_log_g_below_lower_limit_terminates_with_log_g_lower_limit() {
 #[test]
 fn termination_log_g_above_upper_limit_terminates_with_log_g_upper_limit() {
     check_zams_limit(
-        |m| m.controls.log_g_upper_limit = Some(safe_log10(m.grav[0]) - 1.0),
+        |m| { let __val = Some(safe_log10(m.grav[0]) - 1.0); m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.log_g_upper_limit = __val;
+        }).unwrap(); },
         "log_g_upper_limit",
     );
 }
@@ -832,7 +973,9 @@ fn termination_log_g_above_upper_limit_terminates_with_log_g_upper_limit() {
 #[test]
 fn termination_power_nuc_burn_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.power_nuc_burn_upper_limit = Some(0.0),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.power_nuc_burn_upper_limit = Some(0.0);
+        }).unwrap(); },
         "power_nuc_burn_upper_limit",
     );
 }
@@ -840,7 +983,9 @@ fn termination_power_nuc_burn_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_power_h_burn_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.power_h_burn_upper_limit = Some(0.0),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.power_h_burn_upper_limit = Some(0.0);
+        }).unwrap(); },
         "power_h_burn_upper_limit",
     );
 }
@@ -848,7 +993,9 @@ fn termination_power_h_burn_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_power_he_burn_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.power_he_burn_upper_limit = Some(-1.0),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.power_he_burn_upper_limit = Some(-1.0);
+        }).unwrap(); },
         "power_he_burn_upper_limit",
     );
 }
@@ -856,7 +1003,9 @@ fn termination_power_he_burn_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_power_z_burn_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.power_z_burn_upper_limit = Some(-1.0),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.power_z_burn_upper_limit = Some(-1.0);
+        }).unwrap(); },
         "power_z_burn_upper_limit",
     );
 }
@@ -864,7 +1013,9 @@ fn termination_power_z_burn_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_power_nuc_burn_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.power_nuc_burn_lower_limit = Some(1.0e20),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.power_nuc_burn_lower_limit = Some(1.0e20);
+        }).unwrap(); },
         "power_nuc_burn_lower_limit",
     );
 }
@@ -872,7 +1023,9 @@ fn termination_power_nuc_burn_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_power_h_burn_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.power_h_burn_lower_limit = Some(1.0e20),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.power_h_burn_lower_limit = Some(1.0e20);
+        }).unwrap(); },
         "power_h_burn_lower_limit",
     );
 }
@@ -880,7 +1033,9 @@ fn termination_power_h_burn_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_power_he_burn_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.power_he_burn_lower_limit = Some(1.0e20),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.power_he_burn_lower_limit = Some(1.0e20);
+        }).unwrap(); },
         "power_he_burn_lower_limit",
     );
 }
@@ -888,7 +1043,9 @@ fn termination_power_he_burn_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_power_z_burn_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.power_z_burn_lower_limit = Some(1.0e20),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.power_z_burn_lower_limit = Some(1.0e20);
+        }).unwrap(); },
         "power_z_burn_lower_limit",
     );
 }
@@ -896,7 +1053,9 @@ fn termination_power_z_burn_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_center_ye_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.center_ye_lower_limit = 1.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.center_ye_lower_limit = 1.0;
+        }).unwrap(); },
         "center_Ye_lower_limit",
     );
 }
@@ -904,7 +1063,9 @@ fn termination_center_ye_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_center_r_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.center_r_lower_limit = Some(1.0e10),
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.center_r_lower_limit = Some(1.0e10);
+        }).unwrap(); },
         "center_R_lower_limit",
     );
 }
@@ -916,7 +1077,9 @@ fn termination_fe_core_infall_above_limit_terminates_with_limit() {
             m.aux.step_hist.core_infall_rebound_cms = (2.0e8, 0.0, 0.0);
             m.aux.step_hist.total_energy_end = -1.0e48;
             m.aux.step_hist.error_in_energy_conservation = 0.0;
-            m.controls.fe_core_infall_limit = 1.0e8;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.fe_core_infall_limit = 1.0e8;
+            }).unwrap();
         },
         "fe_core_infall_limit",
     );
@@ -927,7 +1090,9 @@ fn termination_non_fe_core_infall_above_limit_terminates_with_limit() {
     check_zams_limit(
         |m| {
             m.aux.step_hist.core_infall_rebound_cms = (0.0, 2.0e8, 0.0);
-            m.controls.ts_stop.non_fe_core_infall_limit = Some(1.0e8);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.non_fe_core_infall_limit = Some(1.0e8);
+            }).unwrap();
         },
         "non_fe_core_infall_limit",
     );
@@ -938,7 +1103,9 @@ fn termination_non_fe_core_rebound_above_limit_terminates_with_limit() {
     check_zams_limit(
         |m| {
             m.aux.step_hist.core_infall_rebound_cms = (0.0, 0.0, 2.0e8);
-            m.controls.ts_stop.non_fe_core_rebound_limit = 1.0e8;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.non_fe_core_rebound_limit = 1.0e8;
+            }).unwrap();
         },
         "non_fe_core_rebound_limit",
     );
@@ -948,9 +1115,13 @@ fn termination_non_fe_core_rebound_above_limit_terminates_with_limit() {
 fn termination_v_div_csound_surf_above_limit_terminates_with_limit() {
     check_zams_limit(
         |m| {
-            m.controls.v_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.v_flag = true;
+            }).unwrap();
             m.v[0] = 5.0 * m.csound[0];
-            m.controls.ts_stop.v_div_csound_surf_limit = 1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.v_div_csound_surf_limit = 1.0;
+            }).unwrap();
         },
         "v_div_csound_surf_limit",
     );
@@ -960,9 +1131,13 @@ fn termination_v_div_csound_surf_above_limit_terminates_with_limit() {
 fn termination_v_div_csound_max_above_limit_terminates_with_limit() {
     check_zams_limit(
         |m| {
-            m.controls.u_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.u_flag = true;
+            }).unwrap();
             m.u[2] = 5.0 * m.csound[2];
-            m.controls.ts_stop.v_div_csound_max_limit = 1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.v_div_csound_max_limit = 1.0;
+            }).unwrap();
         },
         "v_div_csound_max_limit",
     );
@@ -970,15 +1145,19 @@ fn termination_v_div_csound_max_above_limit_terminates_with_limit() {
 
 #[test]
 fn termination_gamma1_below_limit_terminates_with_gamma1_limit() {
-    check_zams_limit(|m| m.controls.ts_stop.gamma1_limit = 5.0, "gamma1_limit");
+    check_zams_limit(|m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.gamma1_limit = 5.0;
+    }).unwrap(); }, "gamma1_limit");
 }
 
 #[test]
 fn termination_pgas_div_p_below_limit_terminates_with_pgas_div_p_limit() {
     check_zams_limit(
         |m| {
-            m.controls.ts_stop.pgas_div_p_limit = 2.0;
-            m.controls.ts_stop.pgas_div_p_limit_max_q = 1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.pgas_div_p_limit = 2.0;
+                __cfg.ts_stop.pgas_div_p_limit_max_q = 1.0;
+            }).unwrap();
         },
         "Pgas_div_P_limit",
     );
@@ -987,7 +1166,9 @@ fn termination_pgas_div_p_below_limit_terminates_with_pgas_div_p_limit() {
 #[test]
 fn termination_lnuc_div_l_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.lnuc_div_l_lower_limit = 1.0e10,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.lnuc_div_l_lower_limit = 1.0e10;
+        }).unwrap(); },
         "Lnuc_div_L_lower_limit",
     );
 }
@@ -995,7 +1176,9 @@ fn termination_lnuc_div_l_below_lower_limit_terminates_with_lower_limit() {
 #[test]
 fn termination_lnuc_div_l_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
-        |m| m.controls.ts_stop.lnuc_div_l_upper_limit = -1.0,
+        |m| { m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+            __cfg.ts_stop.lnuc_div_l_upper_limit = -1.0;
+        }).unwrap(); },
         "Lnuc_div_L_upper_limit",
     );
 }
@@ -1004,9 +1187,13 @@ fn termination_lnuc_div_l_above_upper_limit_terminates_with_upper_limit() {
 fn termination_v_surf_div_v_kh_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
-            m.controls.u_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.u_flag = true;
+            }).unwrap();
             m.u[0] = 0.0;
-            m.controls.ts_stop.v_surf_div_v_kh_lower_limit = 1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.v_surf_div_v_kh_lower_limit = 1.0;
+            }).unwrap();
         },
         "v_surf_div_v_kh_lower_limit",
     );
@@ -1016,9 +1203,13 @@ fn termination_v_surf_div_v_kh_below_lower_limit_terminates_with_lower_limit() {
 fn termination_v_surf_div_v_kh_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
-            m.controls.u_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.u_flag = true;
+            }).unwrap();
             m.u[0] = 1.0e9;
-            m.controls.v_surf_div_v_kh_upper_limit = Some(1.0);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.v_surf_div_v_kh_upper_limit = Some(1.0);
+            }).unwrap();
         },
         "v_surf_div_v_kh_upper_limit",
     );
@@ -1028,9 +1219,13 @@ fn termination_v_surf_div_v_kh_above_upper_limit_terminates_with_upper_limit() {
 fn termination_v_surf_div_v_esc_above_limit_terminates_with_limit() {
     check_zams_limit(
         |m| {
-            m.controls.u_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.u_flag = true;
+            }).unwrap();
             m.u[0] = 1.0e10;
-            m.controls.v_surf_div_v_esc_limit = Some(1.0);
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.v_surf_div_v_esc_limit = Some(1.0);
+            }).unwrap();
         },
         "v_surf_div_v_esc_limit",
     );
@@ -1040,9 +1235,13 @@ fn termination_v_surf_div_v_esc_above_limit_terminates_with_limit() {
 fn termination_v_surf_kms_above_limit_terminates_with_v_surf_kms_limit() {
     check_zams_limit(
         |m| {
-            m.controls.u_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.u_flag = true;
+            }).unwrap();
             m.u[0] = 5.0e7;
-            m.controls.ts_stop.v_surf_kms_limit = 100.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.v_surf_kms_limit = 100.0;
+            }).unwrap();
         },
         "v_surf_kms_limit",
     );
@@ -1053,9 +1252,9 @@ fn termination_cumulative_extra_heating_above_limit_terminates_with_limit() {
     check_zams_limit(
         |m| {
             m.aux.step_hist.cumulative_extra_heating = 10.0;
-            m.controls
-                .ts_stop
-                .stop_when_reach_this_cumulative_extra_heating = 5.0;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_when_reach_this_cumulative_extra_heating = 5.0;
+    }).unwrap();
         },
         "cumulative extra heating",
     );
@@ -1065,8 +1264,10 @@ fn termination_cumulative_extra_heating_above_limit_terminates_with_limit() {
 fn termination_lnuc_div_l_zams_below_limit_terminates_with_zams_limit() {
     check_zams_limit(
         |m| {
-            m.controls.stop_near_zams = true;
-            m.controls.lnuc_div_l_zams_limit = -1.0;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.stop_near_zams = true;
+                __cfg.lnuc_div_l_zams_limit = -1.0;
+            }).unwrap();
         },
         "Lnuc_div_L_zams_limit",
     );
@@ -1076,11 +1277,15 @@ fn termination_lnuc_div_l_zams_below_limit_terminates_with_zams_limit() {
 fn termination_shock_mass_upper_limit_terminates_with_shock_mass_upper_limit() {
     check_zams_limit(
         |m| {
-            m.controls.u_flag = true;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.u_flag = true;
+            }).unwrap();
             for k in (m.nz / 2)..m.nz {
                 m.u[k] = 3.0 * m.csound[k];
             }
-            m.controls.ts_stop.shock_mass_upper_limit = 0.01;
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.ts_stop.shock_mass_upper_limit = 0.01;
+            }).unwrap();
         },
         "shock_mass_upper_limit",
     );
@@ -1090,9 +1295,10 @@ fn termination_shock_mass_upper_limit_terminates_with_shock_mass_upper_limit() {
 fn termination_xa_central_below_lower_limit_terminates_with_lower_limit() {
     check_zams_limit(
         |m| {
-            m.controls.xa_central_lower_limit_species =
-                vec![String::from(" "), String::from("h1")];
-            m.controls.xa_central_lower_limit = vec![0.9, 0.99];
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.xa_central_lower_limit_species = vec![String::from(" "), String::from("h1")];
+                __cfg.xa_central_lower_limit = vec![0.9, 0.99];
+            }).unwrap();
         },
         "xa_central_lower_limit",
     );
@@ -1102,9 +1308,10 @@ fn termination_xa_central_below_lower_limit_terminates_with_lower_limit() {
 fn termination_xa_central_above_upper_limit_terminates_with_upper_limit() {
     check_zams_limit(
         |m| {
-            m.controls.xa_central_upper_limit_species =
-                vec![String::from("h1")];
-            m.controls.xa_central_upper_limit = vec![0.05];
+            m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+                __cfg.xa_central_upper_limit_species = vec![String::from("h1")];
+                __cfg.xa_central_upper_limit = vec![0.05];
+            }).unwrap();
         },
         "xa_central_upper_limit",
     );
@@ -1113,7 +1320,9 @@ fn termination_xa_central_above_upper_limit_terminates_with_upper_limit() {
 #[test]
 fn termination_stop_at_phase_zams_on_zams_model_completes_without_error() {
     let mut m_ctx = base_zams_1m();
-    m_ctx.controls.ts_stop.stop_at_phase_zams = true;
+    m_ctx.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_zams = true;
+    }).unwrap();
     m_ctx.aux.step_hist.phase_of_evolution = 2;
     let out =
         do_check_limits(&mut m_ctx, None, false).expect("do_check_limits");
@@ -1126,19 +1335,27 @@ fn termination_stop_at_phase_zams_on_zams_model_completes_without_error() {
 #[test]
 fn timestep_diffusion_steps_above_hard_limit_triggers_retry() {
     let mut m = base_zams_1m();
-    m.controls.do_element_diffusion = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+    }).unwrap();
     m.aux.step_hist.num_diffusion_solver_steps = 999;
-    m.controls.ts_stop.diffusion_steps_hard_limit = 500;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.diffusion_steps_hard_limit = 500;
+    }).unwrap();
     trigger_retry(&mut m, "num_diffusion_solver_steps");
 }
 
 #[test]
 fn timestep_diffusion_steps_above_soft_limit_shrinks_dt_next() {
     let mut m = base_zams_1m();
-    m.controls.do_element_diffusion = true;
-    m.controls.ts_stop.diffusion_steps_limit = 100;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.do_element_diffusion = true;
+        __cfg.ts_stop.diffusion_steps_limit = 100;
+    }).unwrap();
     m.aux.step_hist.num_diffusion_solver_steps = 250;
-    m.controls.output.report_dt_hard_limit_retries = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.output.report_dt_hard_limit_retries = true;
+    }).unwrap();
     let (act, rep) = timestep_controller(&mut m);
     assert_eq!(act, TimestepAction::KeepGoing);
     assert!(rep.dt_next < m.dt);
@@ -1156,10 +1373,12 @@ fn timestep_dx_limit_species_decrease_above_hard_limit_triggers_retry() {
     m.aux.mixing.mix_bdy_loc.clear();
     m.xa[kc * sp] = 0.2;
     m.xa_old[kc * sp] = 0.8;
-    m.controls.ts_stop.dx_limit_species[0] = String::from("h1");
-    m.controls.ts_stop.dx_limit_min_x[0] = 0.05;
-    m.controls.ts_stop.dx_hard_limit[0] = 0.1;
-    m.controls.ts_stop.dx_decreases_only[0] = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[0] = String::from("h1");
+        __cfg.ts_stop.dx_limit_min_x[0] = 0.05;
+        __cfg.ts_stop.dx_hard_limit[0] = 0.1;
+        __cfg.ts_stop.dx_decreases_only[0] = true;
+    }).unwrap();
     trigger_retry(&mut m, "dX");
 }
 
@@ -1175,11 +1394,13 @@ fn timestep_dx_div_x_at_high_t_above_hard_limit_triggers_retry() {
     m.aux.mixing.mix_bdy_loc.clear();
     m.xa[kc * sp] = 0.2;
     m.xa_old[kc * sp] = 0.8;
-    m.controls.ts_stop.dx_limit_species[0] = String::from("X");
-    m.controls.ts_stop.dx_limit_species[1] = String::from("h1");
-    m.controls.ts_stop.dx_div_x_limit_min_x[1] = 0.05;
-    m.controls.ts_stop.dx_div_x_at_high_t_limit_lgt_min[1] = 2.0;
-    m.controls.ts_stop.dx_div_x_at_high_t_hard_limit[1] = 0.5;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_limit_species[0] = String::from("X");
+        __cfg.ts_stop.dx_limit_species[1] = String::from("h1");
+        __cfg.ts_stop.dx_div_x_limit_min_x[1] = 0.05;
+        __cfg.ts_stop.dx_div_x_at_high_t_limit_lgt_min[1] = 2.0;
+        __cfg.ts_stop.dx_div_x_at_high_t_hard_limit[1] = 0.5;
+    }).unwrap();
     trigger_retry(&mut m, "dX_div_X");
 }
 
@@ -1194,8 +1415,10 @@ fn timestep_dx_nuc_drop_above_hard_limit_triggers_retry() {
     m.xa_old[kc * sp + ic12] = 0.90;
     m.dxdt_nuc[kc * sp + ic12] = -1.0e-5 / SECYER;
     m.sig[kc] = 1.0e20;
-    m.controls.ts_stop.dx_nuc_drop_min_x_limit = 1.0e-4;
-    m.controls.ts_stop.dx_nuc_drop_hard_limit = 0.01;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_nuc_drop_min_x_limit = 1.0e-4;
+        __cfg.ts_stop.dx_nuc_drop_hard_limit = 0.01;
+    }).unwrap();
     trigger_retry(&mut m, "dX_nuc_drop_hard_limit");
 }
 
@@ -1210,7 +1433,9 @@ fn timestep_dx_nuc_drop_at_high_t_keeps_going_with_finite_dt_next() {
     m.xa_old[kc * sp + ic12] = 0.50;
     m.dxdt_nuc[kc * sp + ic12] = -1.0e-6 / SECYER;
     m.ln_t[0] = 9.5 * LN10;
-    m.controls.ts_stop.dx_nuc_drop_limit_at_high_t = 0.01;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.dx_nuc_drop_limit_at_high_t = 0.01;
+    }).unwrap();
     let (act, rep) = timestep_controller(&mut m);
     assert_eq!(act, TimestepAction::KeepGoing);
     assert!(rep.dt_next > 0.0 && rep.dt_next.is_finite());
@@ -1240,8 +1465,10 @@ fn timestep_lgl_nuc_cat_above_hard_limit_triggers_retry() {
     m.aux.mixing.mix_bdy_loc.clear();
     m.aux.eps_nuc_categories[kc][0] = 1.0e8;
     m.lum_by_category_start[kc][0] = 1.0;
-    m.controls.ts_stop.lgl_nuc_cat_burn_min = 0.0;
-    m.controls.ts_stop.delta_lgl_nuc_cat_hard_limit = 0.1;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.lgl_nuc_cat_burn_min = 0.0;
+        __cfg.ts_stop.delta_lgl_nuc_cat_hard_limit = 0.1;
+    }).unwrap();
     trigger_retry(&mut m, "lgL_nuc_cat");
 }
 
@@ -1251,9 +1478,11 @@ fn timestep_delta_lgt_max_above_hard_limit_triggers_retry() {
     let kc = m.nz - 1;
     m.ln_t[kc] = 9.6 * LN10;
     m.ln_t_start[kc] = 7.0 * LN10;
-    m.controls.ts_stop.delta_lgt_max_limit_only_after_near_zams = false;
-    m.controls.ts_stop.delta_lgt_max_limit_lgt_min = 6.0;
-    m.controls.ts_stop.delta_lgt_max_hard_limit = 0.5;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_max_limit_only_after_near_zams = false;
+        __cfg.ts_stop.delta_lgt_max_limit_lgt_min = 6.0;
+        __cfg.ts_stop.delta_lgt_max_hard_limit = 0.5;
+    }).unwrap();
     trigger_retry(&mut m, "delta_lgT_max");
 }
 
@@ -1263,8 +1492,10 @@ fn timestep_delta_lgt_max_at_high_t_above_hard_limit_triggers_retry() {
     let kc = m.nz - 1;
     m.ln_t[kc] = 9.6 * LN10;
     m.ln_t_start[kc] = 8.0 * LN10;
-    m.controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min = 9.0;
-    m.controls.ts_stop.delta_lgt_max_at_high_t_hard_limit = 0.2;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min = 9.0;
+        __cfg.ts_stop.delta_lgt_max_at_high_t_hard_limit = 0.2;
+    }).unwrap();
     trigger_retry(&mut m, "delta_lgT_max_at_high_T");
 }
 
@@ -1275,8 +1506,10 @@ fn timestep_delta_ye_hight_above_hard_limit_triggers_retry() {
     m.t[kc] = 5.0e9;
     m.ye[kc] = 0.40;
     m.ye_start[kc] = 0.50;
-    m.controls.ts_stop.mint_for_hight_ye_limit = 1.0e8;
-    m.controls.ts_stop.delta_ye_hight_hard_limit = 0.01;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.mint_for_hight_ye_limit = 1.0e8;
+        __cfg.ts_stop.delta_ye_hight_hard_limit = 0.01;
+    }).unwrap();
     trigger_retry(&mut m, "delta_Ye_highT");
 }
 
@@ -1288,8 +1521,10 @@ fn timestep_delta_log_eps_nuc_above_hard_limit_triggers_retry() {
     m.mixing_type.fill(spyres_const::MixingType::NoMixing);
     m.eps_nuc_start[kc] = 10.0;
     m.eps_nuc[kc] = 1.0e6;
-    m.controls.ts_stop.delta_log_eps_nuc_limit = 0.5;
-    m.controls.ts_stop.delta_log_eps_nuc_hard_limit = 1.0;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_log_eps_nuc_limit = 0.5;
+        __cfg.ts_stop.delta_log_eps_nuc_hard_limit = 1.0;
+    }).unwrap();
     trigger_retry(&mut m, "delta_log_eps_nuc");
 }
 
@@ -1317,7 +1552,9 @@ fn timestep_delta_lg_xsi_cntr_above_hard_limit_triggers_retry() {
 fn timestep_delta_lg_star_mass_above_hard_limit_triggers_retry() {
     let mut m = base_layered_core_4m();
     m.mstar_old = m.mstar * 0.5;
-    m.controls.ts_stop.delta_lg_star_mass_hard_limit = 0.05;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lg_star_mass_hard_limit = 0.05;
+    }).unwrap();
     trigger_retry(&mut m, "delta_lg_star_mass_hard_limit");
 }
 
@@ -1326,8 +1563,10 @@ fn timestep_delta_lgl_above_hard_limit_triggers_retry() {
     let mut m = base_zams_1m();
     m.lum[0] = 100.0 * L_SUN;
     m.aux.step_hist.l_surf_old = 1.0;
-    m.controls.ts_stop.delta_lgl_limit_l_min = -10.0;
-    m.controls.ts_stop.delta_lgl_hard_limit = 0.1;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgl_limit_l_min = -10.0;
+        __cfg.ts_stop.delta_lgl_hard_limit = 0.1;
+    }).unwrap();
     trigger_retry(&mut m, "delta_lgL");
 }
 
@@ -1338,9 +1577,11 @@ fn timestep_delta_hr_above_hard_limit_triggers_retry() {
     m.aux.step_hist.l_phot_old = 1.0;
     m.teff = 1.0e4;
     m.aux.step_hist.teff_old = 5.0e3;
-    m.controls.ts_stop.delta_hr_ds_l = 1.0;
-    m.controls.ts_stop.delta_hr_ds_teff = 1.0;
-    m.controls.ts_stop.delta_hr_hard_limit = 0.1;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_hr_ds_l = 1.0;
+        __cfg.ts_stop.delta_hr_ds_teff = 1.0;
+        __cfg.ts_stop.delta_hr_hard_limit = 0.1;
+    }).unwrap();
     trigger_retry(&mut m, "delta_HR");
 }
 
@@ -1348,25 +1589,33 @@ fn timestep_delta_hr_above_hard_limit_triggers_retry() {
 fn timestep_dt_div_min_dr_div_cs_above_hard_limit_triggers_retry() {
     let mut m = base_zams_1m();
     let kc = m.nz / 2;
-    m.controls.v_flag = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     m.v_start[kc] = 5.0 * m.csound[kc];
     m.aux.abs_du_div_cs[kc] = 5.0;
     m.dt = 1.0e12;
-    m.controls.ts_stop.dt_div_min_dr_div_cs_limit = 0.5;
-    m.controls.ts_stop.dt_div_min_dr_div_cs_hard_limit = 1.0;
-    m.controls.output.report_min_dr_div_cs = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.dt_div_min_dr_div_cs_limit = 0.5;
+        __cfg.ts_stop.dt_div_min_dr_div_cs_hard_limit = 1.0;
+        __cfg.output.report_min_dr_div_cs = true;
+    }).unwrap();
     trigger_retry(&mut m, "dt_div_min_dr_div_cs");
 }
 
 #[test]
 fn timestep_dt_div_dt_cell_collapse_above_hard_limit_triggers_retry() {
     let mut m = base_zams_1m();
-    m.controls.v_flag = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     m.dt = 1.0e12;
     m.v[2] = -1.0e8;
     m.v[3] = 1.0e8;
-    m.controls.ts_stop.dt_div_dt_cell_collapse_hard_limit = 0.1;
-    m.controls.output.report_dt_hard_limit_retries = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.dt_div_dt_cell_collapse_hard_limit = 0.1;
+        __cfg.output.report_dt_hard_limit_retries = true;
+    }).unwrap();
     trigger_retry(&mut m, "dt_div_dt_cell_collapse");
 }
 
@@ -1376,9 +1625,9 @@ fn timestep_rel_error_in_energy_above_hard_limit_triggers_retry() {
     m.aux.doing_relax = false;
     m.aux.step_hist.total_energy_end = -1.0e48;
     m.aux.step_hist.error_in_energy_conservation = 1.0e46;
-    m.controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0e-4;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0e-4;
+    }).unwrap();
     trigger_retry(&mut m, "hard_limit_for_rel_error_in_energy_conservation");
 }
 
@@ -1406,8 +1655,10 @@ fn timestep_lgl_h_burn_above_hard_limit_triggers_retry() {
     }
     m.aux.eps_nuc_categories[kc][0] = L_SUN * 1.0e4 / m.dm[kc];
     m.aux.step_hist.power_h_burn_old = 1.0;
-    m.controls.ts_stop.lgl_h_burn_min = 0.0;
-    m.controls.ts_stop.delta_lgl_h_hard_limit = 0.1;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.lgl_h_burn_min = 0.0;
+        __cfg.ts_stop.delta_lgl_h_hard_limit = 0.1;
+    }).unwrap();
     trigger_retry(&mut m, "check_lgL_H_change");
 }
 
@@ -1421,12 +1672,14 @@ fn timestep_lgl_h_burn_dominated_by_he_burn_skips_hard_limit() {
     m.aux.eps_nuc_categories[kc][0] = L_SUN * 100.0 / m.dm[kc];
     m.aux.eps_nuc_categories[kc][2] = L_SUN * 1.0e8 / m.dm[kc];
     m.aux.step_hist.power_h_burn_old = 1.0;
-    m.controls.ts_stop.lgl_h_burn_min = 0.0;
-    m.controls.ts_stop.lgl_h_burn_relative_limit = 3.0;
-    m.controls.ts_stop.delta_lgl_h_hard_limit = 0.1;
-    m.controls.ts_stop.delta_lgl_he_limit = -1.0;
-    m.controls.ts_stop.delta_lgl_he_hard_limit = -1.0;
-    m.controls.ts_stop.never_skip_hard_limits = true;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.lgl_h_burn_min = 0.0;
+        __cfg.ts_stop.lgl_h_burn_relative_limit = 3.0;
+        __cfg.ts_stop.delta_lgl_h_hard_limit = 0.1;
+        __cfg.ts_stop.delta_lgl_he_limit = -1.0;
+        __cfg.ts_stop.delta_lgl_he_hard_limit = -1.0;
+        __cfg.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
     m.aux.step_hist.timestep_hold = -111;
     let (act, _) = timestep_controller(&mut m);
     assert_eq!(act, TimestepAction::KeepGoing);
@@ -1439,9 +1692,11 @@ fn timestep_lgl_nuc_drop_above_soft_limit_shrinks_dt_next() {
     m.eps_nuc.fill(0.0);
     m.eps_nuc[kc] = L_SUN * 10.0 / m.dm[kc];
     m.aux.step_hist.power_nuc_burn_old = 1.0e4;
-    m.controls.ts_stop.lgl_nuc_burn_min = 0.5;
-    m.controls.ts_stop.lgl_nuc_drop_factor = 0.5;
-    m.controls.ts_stop.delta_lgl_nuc_limit = 0.2;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.lgl_nuc_burn_min = 0.5;
+        __cfg.ts_stop.lgl_nuc_drop_factor = 0.5;
+        __cfg.ts_stop.delta_lgl_nuc_limit = 0.2;
+    }).unwrap();
     let (act, rep) = timestep_controller(&mut m);
     assert_eq!(act, TimestepAction::KeepGoing);
     assert_eq!(rep.reason, TimestepLimitReason::LuminosityChange);
@@ -1453,7 +1708,9 @@ fn timestep_delta_lgrho_cntr_above_hard_limit_triggers_retry() {
     let mut m = base_zams_1m();
     let kc = m.nz - 1;
     m.lnd[kc] = m.lnd_start[kc] + 2.0 * LN10;
-    m.controls.ts_stop.delta_lgrho_cntr_hard_limit = 0.5;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgrho_cntr_hard_limit = 0.5;
+    }).unwrap();
     trigger_retry(&mut m, "delta_lgRho_cntr");
 }
 
@@ -1462,7 +1719,9 @@ fn timestep_delta_lgp_cntr_above_hard_limit_triggers_retry() {
     let mut m = base_zams_1m();
     let kc = m.nz - 1;
     m.ln_peos[kc] = m.ln_peos_start[kc] + 2.0 * LN10;
-    m.controls.ts_stop.delta_lgp_cntr_hard_limit = 0.5;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgp_cntr_hard_limit = 0.5;
+    }).unwrap();
     trigger_retry(&mut m, "delta_lgP_cntr");
 }
 
@@ -1474,9 +1733,11 @@ fn timestep_delta_dx_div_x_cntr_above_hard_limit_triggers_retry() {
     let ih1 = iso_slot(&m, "h1").expect("h1");
     m.xa[kc * sp + ih1] = 0.10;
     m.xa_old[kc * sp + ih1] = 0.70;
-    m.controls.ts_stop.delta_dx_div_x_cntr_min = 1.0e-4;
-    m.controls.ts_stop.delta_dx_div_x_cntr_max = 1.0;
-    m.controls.ts_stop.delta_dx_div_x_cntr_hard_limit = 0.5;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_dx_div_x_cntr_min = 1.0e-4;
+        __cfg.ts_stop.delta_dx_div_x_cntr_max = 1.0;
+        __cfg.ts_stop.delta_dx_div_x_cntr_hard_limit = 0.5;
+    }).unwrap();
     trigger_retry(&mut m, "delta_dX_div_X_cntr");
 }
 
@@ -1488,6 +1749,8 @@ fn timestep_delta_xh_cntr_above_hard_limit_triggers_retry() {
     let ih1 = iso_slot(&m, "h1").expect("h1");
     m.xa[kc * sp + ih1] = 0.20;
     m.xa_old[kc * sp + ih1] = 0.70;
-    m.controls.ts_stop.delta_xh_cntr_hard_limit = 0.1;
+    m.override_controls_with("test:cov4a1_termination_and_dt_limits", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_xh_cntr_hard_limit = 0.1;
+    }).unwrap();
     trigger_retry(&mut m, "delta_XH_cntr");
 }

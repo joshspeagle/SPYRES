@@ -76,7 +76,9 @@ fn test_other_kap_get_forwarding_to_kap_get_reproduces_default_opacity() {
     set_hydro_vars(&mut m_default, false, false).expect("default");
 
     let hook = Arc::new(ForwardKap::default());
-    m_hook.controls.use_other_kap = true;
+    m_hook.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     m_hook.aux.other_kap_get = Some(OtherKapGetHandle(hook.clone()));
     set_hydro_vars(&mut m_hook, false, false).expect("hooked");
 
@@ -106,7 +108,9 @@ fn test_other_kap_get_forwarding_to_kap_get_reproduces_default_opacity() {
 #[allow(clippy::float_cmp)]
 fn test_other_kap_get_result_replaces_kap_get_in_every_cell() {
     let mut m = zams_1msun();
-    m.controls.use_other_kap = true;
+    m.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     m.aux.other_kap_get = Some(OtherKapGetHandle::new(ConstKap));
     set_hydro_vars(&mut m, false, false).expect("hooked");
     // `micro.f90:622-652` with `opacity_factor = 1`: `opacity = kap`,
@@ -121,7 +125,9 @@ fn test_other_kap_get_result_replaces_kap_get_in_every_cell() {
 #[test]
 fn test_use_other_kap_without_hook_is_an_explicit_error() {
     let mut m = zams_1msun();
-    m.controls.use_other_kap = true;
+    m.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     let err = set_hydro_vars(&mut m, false, false)
         .expect_err("use_other_kap without a hook must fail");
     assert!(err.to_string().contains("use_other_kap"), "{err}");
@@ -160,11 +166,15 @@ fn test_unit_other_screening_replaces_chugunov_in_do_net() {
     let mut m_none = m_chugunov.clone();
     let mut m_hook = m_chugunov.clone();
     set_hydro_vars(&mut m_chugunov, false, false).expect("chugunov");
-    m_none.controls.screening_mode = ScreeningMode::NoScreening;
+    m_none.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.screening_mode = ScreeningMode::NoScreening;
+    }).unwrap();
     set_hydro_vars(&mut m_none, false, false).expect("no screening");
 
     let hook = Arc::new(UnitScreening::default());
-    m_hook.controls.use_other_screening = true;
+    m_hook.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.use_other_screening = true;
+    }).unwrap();
     m_hook.aux.other_screening = Some(OtherScreeningHandle(hook.clone()));
     set_hydro_vars(&mut m_hook, false, false).expect("hooked");
 
@@ -202,7 +212,9 @@ fn test_use_other_screening_without_hook_is_bit_identical_to_flag_off() {
     let mut m_on = m_off.clone();
     set_hydro_vars(&mut m_off, false, false).expect("flag off");
     assert!(m_off.eps_nuc.iter().any(|&e| e != 0.0), "burning model");
-    m_on.controls.use_other_screening = true;
+    m_on.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.use_other_screening = true;
+    }).unwrap();
     assert!(m_on.aux.other_screening.is_none());
     set_hydro_vars(&mut m_on, false, false).expect("flag on, no hook");
     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
@@ -267,10 +279,14 @@ impl OtherKapGetHook for ForwardKapSafety {
 
 fn run_hooked(threads: usize, parallel_safe: bool) -> (Vec<u64>, Vec<u64>) {
     let mut m = zams_1msun();
-    m.controls.use_other_kap = true;
+    m.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.use_other_kap = true;
+    }).unwrap();
     m.aux.other_kap_get =
         Some(OtherKapGetHandle::new(ForwardKapSafety { parallel_safe }));
-    m.controls.use_other_screening = true;
+    m.override_controls_with("test:other_micro_hooks", "test setup", |__cfg| {
+        __cfg.use_other_screening = true;
+    }).unwrap();
     m.aux.other_screening =
         Some(OtherScreeningHandle::new(PairScreening { parallel_safe }));
     let pool = rayon::ThreadPoolBuilder::new()

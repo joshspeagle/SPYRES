@@ -29,7 +29,7 @@ fn assert_eval_zone_eps_nuc_categories_matches_do_net(
         ..Default::default()
     };
     let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
-    model.eos_config = EosConfig::default();
+    model.replace_eos_config_pre_freeze(EosConfig::default());
     model.lnd[0] = log10_rho * LN10;
     model.ln_t[0] = log10_t * LN10;
     model.ln_r[0] = 20.0;
@@ -154,9 +154,11 @@ fn set_rate_factors_stores_the_special_factor_at_its_net_reaction() {
     let j = net_info
         .reaction_index_by_name(name)
         .expect("reaction in net");
-    model.job.num_special_rate_factors = 1;
-    model.job.reaction_for_special_factor = vec![String::from(name)];
-    model.job.special_rate_factor = vec![0.5];
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.num_special_rate_factors = 1;
+        ctl_mut.reaction_for_special_factor = vec![String::from(name)];
+        ctl_mut.special_rate_factor = vec![0.5];
+    }).unwrap();
     set_rate_factors(&mut model, &net_info).expect("set_rate_factors");
     let stored = current_rate_factors(&model, &net_info).expect("stored");
     assert_eq!(stored.len(), net_info.num_reactions);
@@ -170,10 +172,12 @@ fn set_rate_factors_fails_after_the_loop_for_a_reaction_not_in_the_net() {
     // A reaction the net lacks sets `error = .true.`, the loop goes on, and
     // `mesa_error` follows it (`star/job/run_star_support.f90:1512-1525`).
     let (mut model, net_info) = rate_factor_model("basic.net");
-    model.job.num_special_rate_factors = 2;
-    model.job.reaction_for_special_factor =
-        vec![String::from("r_no_such_rate"), String::from("r_c12_ag_o16")];
-    model.job.special_rate_factor = vec![2.0, 0.5];
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.num_special_rate_factors = 2;
+        ctl_mut.reaction_for_special_factor =
+            vec![String::from("r_no_such_rate"), String::from("r_c12_ag_o16")];
+        ctl_mut.special_rate_factor = vec![2.0, 0.5];
+    }).unwrap();
     let err = set_rate_factors(&mut model, &net_info).expect_err("missing");
     assert!(err.to_string().contains("r_no_such_rate"));
     let j = net_info
@@ -202,7 +206,7 @@ fn do_net_skip_jacobian_preserves_general_net_eps_nuc_and_categories() {
                 ..Default::default()
             };
             let mut m = StarModel::new(1, g.chem_id.clone(), job, ctrls);
-            m.eos_config = EosConfig::default();
+            m.replace_eos_config_pre_freeze(EosConfig::default());
             m.lnd[0] = 6.5 * LN10;
             m.ln_t[0] = 9.05 * LN10;
             m.ln_r[0] = 20.0;
@@ -287,7 +291,7 @@ fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
         ..Default::default()
     };
     let mut base = StarModel::new(2, g.chem_id.clone(), job, ctrls);
-    base.eos_config = EosConfig::default();
+    base.replace_eos_config_pre_freeze(EosConfig::default());
     for k in 0..2 {
         base.lnd[k] = 6.5 * LN10;
         base.ln_t[k] = 9.05 * LN10;
@@ -331,7 +335,11 @@ fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
 
     let kap_gamma = 0.025_f64;
     let mut attenuated = base.clone();
-    attenuated.controls.nonlocal_nico_kap_gamma = kap_gamma;
+    attenuated
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.nonlocal_nico_kap_gamma = kap_gamma;
+        })
+        .unwrap();
     do_net(&mut attenuated, &net_info, true).expect("attenuated");
 
     let pi4 = spyres_const::PI4;
@@ -349,8 +357,12 @@ fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
     // `nonlocal_NiCo_decay_heat = true` disables `nonlocal_NiCo_kap_gamma`
     // attenuation (`star/private/net.f90:301-302`).
     let mut bypassed = base;
-    bypassed.controls.nonlocal_nico_kap_gamma = kap_gamma;
-    bypassed.controls.nonlocal_nico_decay_heat = true;
+    bypassed
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.nonlocal_nico_kap_gamma = kap_gamma;
+            ctl_mut.nonlocal_nico_decay_heat = true;
+        })
+        .unwrap();
     do_net(&mut bypassed, &net_info, true).expect("bypassed");
     for k in 0..2 {
         assert_eq!(
@@ -399,7 +411,9 @@ fn set_net_with_extras_calls_set_rate_factors_before_updating_species_and_h1_he4
     let mut probe = CallSiteProbe {
         snapshots: Vec::new(),
     };
-    m.job.net_name = String::from("cno_extras.net");
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.net_name = String::from("cno_extras.net");
+    }).unwrap();
     set_net_with_extras(&mut m, "cno_extras.net", None, &mut probe)
         .expect("cno_extras set_net");
     assert_eq!(
@@ -453,7 +467,9 @@ fn set_net_with_extras_missing_h1_runs_net_tables_call_once_before_failing() {
         calls: 0,
         saw_old_species: Vec::new(),
     };
-    m.job.net_name = String::from("no_h1.net");
+    m.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.net_name = String::from("no_h1.net");
+    }).unwrap();
     let err =
         set_net_with_extras(&mut m, "no_h1.net", Some(&tmp_dir), &mut probe)
             .expect_err("missing h1 must fail after net_tables");
@@ -623,7 +639,7 @@ fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
             ..Default::default()
         };
         let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
-        model.eos_config = EosConfig::default();
+        model.replace_eos_config_pre_freeze(EosConfig::default());
         model.lnd[0] = 2.0 * LN10;
         model.ln_t[0] = 7.2 * LN10;
         model.ln_r[0] = 20.0;
@@ -645,7 +661,11 @@ fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
     // Non-approx `use_other_net_derivs`: `net_other_net_derivs => null()`
     // (`net/private/net_derivs.f90:204`), matching `use_other_net_derivs = F`.
     let (mut nonapprox_derivs, nonapprox_info) = build_zone("basic.net");
-    nonapprox_derivs.controls.misc.use_other_net_derivs = true;
+    nonapprox_derivs
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.misc.use_other_net_derivs = true;
+        })
+        .unwrap();
     do_net(&mut nonapprox_derivs, &nonapprox_info, true)
         .expect("non-approx use_other_net_derivs is a no-op");
     assert_eq!(
@@ -666,7 +686,11 @@ fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
 
     // Approx `use_other_net_derivs` still errors (`star/private/net.f90:86-90`).
     let (mut approx_derivs, approx_info) = build_zone("approx21_plus_co56.net");
-    approx_derivs.controls.misc.use_other_net_derivs = true;
+    approx_derivs
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.misc.use_other_net_derivs = true;
+        })
+        .unwrap();
     let err_approx_derivs = do_net(&mut approx_derivs, &approx_info, true)
         .expect_err("use_other_net_derivs on approx net must fail");
     assert!(
@@ -678,7 +702,11 @@ fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
     // `use_other_net_get` defaults to `null_other_net_get`, calling `net_get`
     // with the same arguments (`star/other/other_net_get.f90:30-86`).
     let (mut basic_get, basic_get_info) = build_zone("basic.net");
-    basic_get.controls.misc.use_other_net_get = true;
+    basic_get
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.misc.use_other_net_get = true;
+        })
+        .unwrap();
     do_net(&mut basic_get, &basic_get_info, true)
         .expect("null_other_net_get reproduces net_get");
     assert_eq!(basic_get.eps_nuc[0].to_bits(), base.eps_nuc[0].to_bits());

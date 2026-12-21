@@ -165,15 +165,19 @@ fn test_eval_lrad_div_ledd_exact_edge_and_formula() {
 fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
     // 1. Disabled control flag forces alpha = 0.0.
     let mut m = make_mltpp_model(4, &["h1", "he4"]);
-    m.controls.mix_wind.okay_to_reduce_gradt_excess = false;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.okay_to_reduce_gradt_excess = false;
+    }).unwrap();
     m.aux.mixing.gradt_excess_alpha = 0.77;
     set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
 
     // 2. Hydrogen gate inspects net_iso(ih1), not combined xh_mass (h1 + h2).
     let mut hydrogen_model = make_mltpp_model(4, &["h1", "h2", "he4"]);
-    hydrogen_model.controls.mix_wind.gradt_excess_lambda1 = -1.0;
-    hydrogen_model.controls.mix_wind.gradt_excess_max_center_h1 = 0.40;
+    hydrogen_model.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_lambda1 = -1.0;
+        __cfg.mix_wind.gradt_excess_max_center_h1 = 0.40;
+    }).unwrap();
     let nz = hydrogen_model.nz;
     let sp = hydrogen_model.species;
     hydrogen_model.xa[(nz - 1) * sp] = 0.35; // h1 <= 0.40
@@ -198,8 +202,10 @@ fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
 
     // 3. Helium gate inspects net_iso(ihe4), not combined yhe_mass (he3 + he4).
     let mut helium_model = make_mltpp_model(4, &["he3", "he4", "c12"]);
-    helium_model.controls.mix_wind.gradt_excess_lambda1 = -1.0;
-    helium_model.controls.mix_wind.gradt_excess_min_center_he4 = 0.50;
+    helium_model.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_lambda1 = -1.0;
+        __cfg.mix_wind.gradt_excess_min_center_he4 = 0.50;
+    }).unwrap();
     let sp_he = helium_model.species;
     helium_model.xa[(nz - 1) * sp_he] = 0.40; // he3
     helium_model.xa[(nz - 1) * sp_he + 1] = 0.20; // he4 < 0.50
@@ -213,9 +219,11 @@ fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
 
     // 4. Non-H / non-He net (e.g. CO/ONe mixture) skips both missing-species gates.
     let mut wd_net = make_mltpp_model(4, &["c12", "o16", "ne20"]);
-    wd_net.controls.mix_wind.gradt_excess_lambda1 = -1.0;
-    wd_net.controls.mix_wind.gradt_excess_max_center_h1 = 0.10;
-    wd_net.controls.mix_wind.gradt_excess_min_center_he4 = 0.50;
+    wd_net.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_lambda1 = -1.0;
+        __cfg.mix_wind.gradt_excess_max_center_h1 = 0.10;
+        __cfg.mix_wind.gradt_excess_min_center_he4 = 0.50;
+    }).unwrap();
     let sp_wd = wd_net.species;
     wd_net.xa[(nz - 1) * sp_wd] = 0.50;
     wd_net.xa[(nz - 1) * sp_wd + 1] = 0.50;
@@ -365,8 +373,10 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
 
     // 1. generations == 2 with age_fraction = 0.8 and no max_change cap.
     m.generations = 2;
-    m.controls.mix_wind.gradt_excess_age_fraction = 0.8;
-    m.controls.mix_wind.gradt_excess_max_change = -1.0;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_age_fraction = 0.8;
+        __cfg.mix_wind.gradt_excess_max_change = -1.0;
+    }).unwrap();
     m.aux.mixing.gradt_excess_alpha_old = 0.1;
     set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let expected_unclamped: f64 = (1.0 - 0.8) * raw_alpha + 0.8 * 0.1;
@@ -376,8 +386,10 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
     );
 
     // 2. Positive max_change caps both upward and downward steps.
-    m.controls.mix_wind.gradt_excess_age_fraction = 0.0;
-    m.controls.mix_wind.gradt_excess_max_change = 0.15;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_age_fraction = 0.0;
+        __cfg.mix_wind.gradt_excess_max_change = 0.15;
+    }).unwrap();
     m.aux.mixing.gradt_excess_alpha_old = 0.2;
     set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let expected_up = (0.2_f64 + 0.15).min(raw_alpha);
@@ -395,8 +407,10 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
     );
 
     // 3. Snap thresholds: < 1e-4 -> 0.0, > 0.9999 -> 1.0 (`turb_info.f90:517-518`).
-    m.controls.mix_wind.gradt_excess_max_change = -1.0;
-    m.controls.mix_wind.gradt_excess_age_fraction = 0.0;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_max_change = -1.0;
+        __cfg.mix_wind.gradt_excess_age_fraction = 0.0;
+    }).unwrap();
     m.pgas[5] = 0.449_995 * m.peos[5]; // raw alpha = 5e-5 < 1e-4
     set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
@@ -406,9 +420,13 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 1.0_f64.to_bits());
 
     // 4. Negative lambda1 bypasses time smoothing even when generations > 1 (`turb_info.f90:501`).
-    m.controls.mix_wind.gradt_excess_lambda1 = -1.0;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_lambda1 = -1.0;
+    }).unwrap();
     m.aux.mixing.gradt_excess_alpha_old = 0.0;
-    m.controls.mix_wind.gradt_excess_age_fraction = 0.95;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_age_fraction = 0.95;
+    }).unwrap();
     set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 1.0_f64.to_bits());
 }
@@ -448,7 +466,9 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     // Gate 3: lnT/ln10 > gradT_excess_max_logT leaves gradT untouched.
     let mut m = base.clone();
     m.aux.mixing.gradt_excess_alpha = 1.0;
-    m.controls.mix_wind.gradt_excess_max_logt = 6.0;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_max_logt = 6.0;
+    }).unwrap();
     m.ln_t[k] = 6.1 * LN10;
     adjust_gradt_excess(&mut m, k).expect("adjust_gradT_excess");
     assert_eq!(
@@ -460,8 +480,10 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     // Gate 4: log10(tau) < gradT_excess_max_log_tau_full_off leaves gradT untouched.
     let mut m = base.clone();
     m.aux.mixing.gradt_excess_alpha = 1.0;
-    m.controls.mix_wind.gradt_excess_max_log_tau_full_off = 0.5;
-    m.controls.mix_wind.gradt_excess_min_log_tau_full_on = 2.5;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_max_log_tau_full_off = 0.5;
+        __cfg.mix_wind.gradt_excess_min_log_tau_full_on = 2.5;
+    }).unwrap();
     m.tau[k] = 2.0; // log10(2.0) < 0.5
     adjust_gradt_excess(&mut m, k).expect("adjust_gradT_excess");
     assert_eq!(
@@ -476,9 +498,11 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     //   gradT_excess_alpha = (gradT_excess_alpha * (log_tau - off)) / (on - off)
     let mut m = base.clone();
     m.aux.mixing.gradt_excess_alpha = 0.73;
-    m.controls.mix_wind.gradt_excess_max_log_tau_full_off = 0.3;
-    m.controls.mix_wind.gradt_excess_min_log_tau_full_on = 2.7;
-    m.controls.mix_wind.gradt_excess_f2 = 0.15;
+    m.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_max_log_tau_full_off = 0.3;
+        __cfg.mix_wind.gradt_excess_min_log_tau_full_on = 2.7;
+        __cfg.mix_wind.gradt_excess_f2 = 0.15;
+    }).unwrap();
     m.tau[k] = 23.0;
     let init_ad = m.gradt_ad[k];
     let grada_ad = m.aux.mixing.grada_face_ad[k];
@@ -521,7 +545,9 @@ fn test_adjust_gradt_fraction_blends_and_updates_sub_grada() {
 
     let mut mf = base.clone();
     mf.aux.mixing.gradt_excess_alpha = 1.0;
-    mf.controls.mix_wind.gradt_excess_f2 = 0.05;
+    mf.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_f2 = 0.05;
+    }).unwrap();
     adjust_gradt_fraction(&mut mf, k, 0.35).expect("adjust_gradT_fraction");
     let pre_excess_ad =
         0.35 * mf.aux.mixing.grada_face_ad[k] + (1.0 - 0.35) * mf.gradr_ad[k];
@@ -588,8 +614,10 @@ fn test_mltpp_on_zams_zero_mesa_dir() {
 
     // Pick a superadiabatic face if present and verify adjust_gradt_excess monotonicity.
     model.aux.mixing.gradt_excess_alpha = 1.0;
-    model.controls.mix_wind.gradt_excess_f1 = 1.0e-8;
-    model.controls.mix_wind.gradt_excess_f2 = 0.1;
+    model.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.gradt_excess_f1 = 1.0e-8;
+        __cfg.mix_wind.gradt_excess_f2 = 0.1;
+    }).unwrap();
     if let Some(k) = (1..model.nz)
         .find(|&k| model.gradt[k] - model.aux.mixing.grada_face[k] > 1.0e-6)
     {
@@ -656,17 +684,15 @@ fn test_predictive_mix_on_zams_mlt_vc_and_trailing_blanks() {
         model.mlt_vc_ad[k].val = 1.25e3;
     }
     model.aux.okay_to_set_mlt_vc = false;
-    model.controls.mix_wind.predictive_sets[0].predictive_mix = true;
-    model.controls.mix_wind.predictive_sets[0].zone_type =
-        String::from("burn_H  ");
-    model.controls.mix_wind.predictive_sets[0].zone_loc =
-        String::from("core  ");
-    model.controls.mix_wind.predictive_sets[0].bdy_loc = String::from("top  ");
-    model.controls.mix_wind.predictive_sets[0].avoid_reversal =
-        String::from("   ");
-    model.controls.mix_wind.predictive_sets[0].limit_ingestion =
-        String::from("   ");
-    model.controls.mix_wind.predictive_sets[0].superad_thresh = 0.0;
+    model.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.predictive_sets[0].predictive_mix = true;
+        __cfg.mix_wind.predictive_sets[0].zone_type = String::from("burn_H  ");
+        __cfg.mix_wind.predictive_sets[0].zone_loc = String::from("core  ");
+        __cfg.mix_wind.predictive_sets[0].bdy_loc = String::from("top  ");
+        __cfg.mix_wind.predictive_sets[0].avoid_reversal = String::from("   ");
+        __cfg.mix_wind.predictive_sets[0].limit_ingestion = String::from("   ");
+        __cfg.mix_wind.predictive_sets[0].superad_thresh = 0.0;
+    }).unwrap();
 
     let updated = add_predictive_mixing(&mut model)
         .expect("predictive mixing with trailing-blank controls");
@@ -710,8 +736,10 @@ fn test_overshoot_zero_and_smoothing_helpers() {
         "exponential overshoot with f=0, f0=0 must fail validation"
     );
 
-    model.controls.mix_wind.overshoot_sets[0].f = 0.014;
-    model.controls.mix_wind.overshoot_sets[0].f0 = 0.004;
+    model.override_controls_with("test:mix_mltpp_157", "test setup", |__cfg| {
+        __cfg.mix_wind.overshoot_sets[0].f = 0.014;
+        __cfg.mix_wind.overshoot_sets[0].f0 = 0.004;
+    }).unwrap();
     set_hydro_vars(&mut model, false, true)
         .expect("set_hydro_vars on 5M ZAMS with positive overshoot");
     add_overshooting(&mut model).expect("overshoot f=0.014 f0=0.004");

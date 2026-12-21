@@ -378,7 +378,9 @@ mod tests {
         let mut m = model3();
         assert!(get_rsp2_alfa_beta_face_weights(&m, 0).is_err());
         assert_eq!(get_rsp2_alfa_beta_face_weights(&m, 1).unwrap(), (0.5, 0.5));
-        m.controls.rsp2.use_mass_interp_face_values = true;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.use_mass_interp_face_values = true;
+        }).unwrap();
         let alfa = 0.1 / (0.1 + 0.3);
         assert_eq!(
             get_rsp2_alfa_beta_face_weights(&m, 1).unwrap(),
@@ -391,13 +393,21 @@ mod tests {
         let mut m = model3();
         m.nz = 150;
         assert_eq!(rsp2_nz_div_ibotom_cells(&m).unwrap(), 5);
-        m.controls.rsp2.nz_div_ibotom = -40.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.nz_div_ibotom = -40.0;
+        }).unwrap();
         assert_eq!(rsp2_nz_div_ibotom_cells(&m).unwrap(), -3);
-        m.controls.rsp2.nz_div_ibotom = 0.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.nz_div_ibotom = 0.0;
+        }).unwrap();
         assert!(rsp2_nz_div_ibotom_cells(&m).is_err());
-        m.controls.rsp.nz_div_ibotom = 40.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp.nz_div_ibotom = 40.0;
+        }).unwrap();
         assert_eq!(rsp_nz_div_ibotom_cells(&m).unwrap(), 3);
-        m.controls.rsp.nz_div_ibotom = 0.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp.nz_div_ibotom = 0.0;
+        }).unwrap();
         assert!(rsp_nz_div_ibotom_cells(&m).is_err());
     }
 
@@ -410,11 +420,15 @@ mod tests {
         let got = hp_face_for_rsp2_val(&m, 0).unwrap();
         assert!((got - expected).abs() <= 4.0 * f64::EPSILON * expected);
         assert!(hp_face_for_rsp2_val(&m, 1).is_ok());
-        m.controls.mix_wind.alt_scale_height_flag = true;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.alt_scale_height_flag = true;
+        }).unwrap();
         assert!(hp_face_for_rsp2_val(&m, 0).is_ok());
         assert!(hp_face_for_rsp2_val(&m, 1).is_err());
         // The non-HSE branch has no such stop.
-        m.controls.rsp2.assume_hse = false;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.assume_hse = false;
+        }).unwrap();
         assert!(hp_face_for_rsp2_val(&m, 1).is_ok());
     }
 
@@ -443,14 +457,18 @@ mod tests {
     fn ptrb_uses_upstream_etrb_squared_and_rsp_ibotom() {
         let m = model3();
         let mut m2 = m.clone();
-        m2.controls.rsp2.alfap = 1.0;
+        m2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.alfap = 1.0;
+        }).unwrap();
         let ptrb = calc_ptrb_ad_tw(&m2, 1).unwrap();
         // `(RSP2_alfap*x_ALFAP*etrb*rho)*etrb` (`star_utils.f90:3341-3342`).
         let etrb = 1.0e10;
         let expected = 1.0 * X_ALFAP * etrb * 2.0e-5 * etrb;
         assert_eq!(ptrb.val.to_bits(), expected.to_bits());
         assert_eq!(calc_ptrb_ad_tw(&m, 1).unwrap().val, 0.0);
-        m2.controls.rsp.nz_div_ibotom = 0.0;
+        m2.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp.nz_div_ibotom = 0.0;
+        }).unwrap();
         assert!(calc_ptrb_ad_tw(&m2, 1).is_err());
     }
 
@@ -458,10 +476,14 @@ mod tests {
     fn set_rsp2_vars_rejects_forced_ranges_outside_the_star() {
         let mut m = model3();
         assert!(set_rsp2_vars(&mut m).is_ok());
-        m.controls.rsp2.num_outermost_cells_forced_nonturbulent = 4;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.num_outermost_cells_forced_nonturbulent = 4;
+        }).unwrap();
         assert!(set_rsp2_vars(&mut m).is_err());
         let mut m = model3();
-        m.controls.rsp2.nz_div_ibotom = 0.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.nz_div_ibotom = 0.0;
+        }).unwrap();
         assert!(set_rsp2_vars(&mut m).is_err());
     }
 
@@ -470,9 +492,13 @@ mod tests {
         let mut m = model3();
         assert!(set_etrb_start_vars(&mut m).is_ok());
         assert_eq!(m.aux.rsp.w_start[1], 1.0e5);
-        m.controls.rsp2.alfat = 0.1;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.alfat = 0.1;
+        }).unwrap();
         assert!(set_etrb_start_vars(&mut m).is_err());
-        m.controls.rsp2.num_outermost_cells_forced_nonturbulent = 1;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp2.num_outermost_cells_forced_nonturbulent = 1;
+        }).unwrap();
         assert!(set_etrb_start_vars(&mut m).is_ok());
         assert_eq!(m.aux.rsp.lt_start[0], 0.0);
     }
@@ -505,9 +531,13 @@ mod tests {
     #[test]
     fn adjust_vars_rejects_undefined_rsp_ibotom() {
         let mut m = model3();
-        m.controls.rsp.nz_div_ibotom = 0.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.rsp.nz_div_ibotom = 0.0;
+        }).unwrap();
         assert!(rsp2_adjust_vars_before_call_solver(&mut m).is_err());
-        m.controls.mixing_length_alpha = 0.0;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mixing_length_alpha = 0.0;
+        }).unwrap();
         assert!(rsp2_adjust_vars_before_call_solver(&mut m).is_ok());
     }
 }

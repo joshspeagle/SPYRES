@@ -496,17 +496,21 @@ fn build_stepped_prems_1m_model() -> StarModel {
 #[test]
 fn test_relax_angular_momentum_constant_omega_center_and_restore() {
     let mut model = build_stepped_prems_1m_model();
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:relax_154_parity", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, 1.0e-9);
-    model.controls.rotation_flag = true;
-    model.controls.mix_wind.premix_omega = true;
-    model.controls.mix_wind.am_d_mix_factor = 0.0333;
-    model.controls.dxdt_nuc_factor = 1.0;
-    model.controls.mix_factor = 1.0;
-    model.controls.do_element_diffusion = true;
-    model.controls.ts_stop.max_timestep = 1.0e9;
-    model.controls.max_model_number = Some(555);
-    model.controls.use_other_torque = false;
+    model.override_controls_with("test:relax_154_parity", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.premix_omega = true;
+        __cfg.mix_wind.am_d_mix_factor = 0.0333;
+        __cfg.dxdt_nuc_factor = 1.0;
+        __cfg.mix_factor = 1.0;
+        __cfg.do_element_diffusion = true;
+        __cfg.ts_stop.max_timestep = 1.0e9;
+        __cfg.max_model_number = Some(555);
+        __cfg.use_other_torque = false;
+    }).unwrap();
     model.doing_first_model_of_run = false;
     model.star_age = 1.0e8;
     model.star_age_old = 1.0e8;
@@ -596,9 +600,13 @@ fn test_relax_angular_momentum_constant_omega_center_and_restore() {
 #[test]
 fn test_761_relax_does_not_refresh_start_state_or_l_phot_after_accepted_step() {
     let mut model = build_stepped_prems_1m_model();
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:relax_154_parity", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     apply_uniform_rotation(&mut model, 1.0e-9);
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:relax_154_parity", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     let j_target: Vec<f64> = model.j_rot.iter().map(|&jr| 1.5 * jr).collect();
     let xq_grid = cell_center_xq(&model).expect("xq_full");
     model.aux.st_start.have_st_start_info = false;

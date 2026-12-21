@@ -231,9 +231,11 @@ fn test_every_retry_without_remesh_normalizes_a_fresh_copy_of_prev_mesh_dq() {
     // normalizes that copy on every retry (`evolve.f90:2194-2202`), so every
     // retry sees the same `dq_old`, not a second normalization of the last.
     let mut model = load_retrying_model(true, 1.0);
-    model.controls.max_tries1 = 250;
-    model.controls.solver_max_tries_before_reject = 25;
-    model.controls.max_tries_for_retry = 25;
+    model.override_controls_with("test:retry_mesh_restore", "test setup", |__cfg| {
+        __cfg.max_tries1 = 250;
+        __cfg.solver_max_tries_before_reject = 25;
+        __cfg.max_tries_for_retry = 25;
+    }).unwrap();
     let nz = model.nz;
     let raw = model.dq[..nz].to_vec();
     let once = upstream_normalize_dqs(&raw);
@@ -300,9 +302,11 @@ fn test_342_retry_restoring_the_pre_remesh_model_keeps_have_mlt_vc() {
     // touch the flag (`evolve_support.f90:147-240`), so the retry starts with
     // it set even though it restores the pre-remesh model.
     let mut model = load_retrying_model(true, 0.25);
-    model.controls.max_tries1 = 250;
-    model.controls.solver_max_tries_before_reject = 25;
-    model.controls.max_tries_for_retry = 25;
+    model.override_controls_with("test:retry_mesh_restore", "test setup", |__cfg| {
+        __cfg.max_tries1 = 250;
+        __cfg.solver_max_tries_before_reject = 25;
+        __cfg.max_tries_for_retry = 25;
+    }).unwrap();
     model.aux.have_mlt_vc = false;
     let nz_start = model.nz;
     let mut extras = RetryAndRecordHaveMltVc::default();

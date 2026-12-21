@@ -75,12 +75,13 @@ fn adjust_xyz_composition_and_mixing_0ulp() {
         let zf: i32 = row[1].parse().unwrap();
         assert_eq!(row[2].parse::<i32>().unwrap(), 0);
         if zf == 0 {
-            let mw = &mut model.controls.mix_wind;
-            mw.z_fraction_c = 0.2;
-            mw.z_fraction_n = 0.1;
-            mw.z_fraction_o = 0.5;
-            mw.z_fraction_ne = 0.1;
-            mw.z_fraction_mg = 0.1;
+            model.override_controls_with("test:adjust_xyz_net", "test setup", |__cfg| {
+                __cfg.mix_wind.z_fraction_c = 0.2;
+                __cfg.mix_wind.z_fraction_n = 0.1;
+                __cfg.mix_wind.z_fraction_o = 0.5;
+                __cfg.mix_wind.z_fraction_ne = 0.1;
+                __cfg.mix_wind.z_fraction_mg = 0.1;
+            }).unwrap();
         }
         let job = StarJobControls {
             initial_h1: 0.70,
@@ -102,13 +103,15 @@ fn adjust_xyz_composition_and_mixing_0ulp() {
     }
 
     // 2. get_xa_for_accretion
-    model.controls.accrete_same_as_surface = false;
-    model.controls.accrete_given_mass_fractions = false;
-    model.controls.accretion_h1 = 0.72;
-    model.controls.mix_wind.accretion_h2 = 0.0;
-    model.controls.mix_wind.accretion_he3 = 1.0e-5;
-    model.controls.accretion_he4 = 0.25999;
-    model.controls.mix_wind.accretion_zfracs = 3;
+    model.override_controls_with("test:adjust_xyz_net", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = false;
+        __cfg.accretion_h1 = 0.72;
+        __cfg.mix_wind.accretion_h2 = 0.0;
+        __cfg.mix_wind.accretion_he3 = 1.0e-5;
+        __cfg.accretion_he4 = 0.25999;
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
     let acc_xa = get_xa_for_accretion(&model).expect("get_xa_for_accretion");
     let acc_rows = rows_with_prefix("XYZ_ACC");
     assert_eq!(acc_rows.len(), 1);
@@ -209,13 +212,15 @@ fn adjust_xyz_composition_and_mixing_0ulp() {
         "XYZ_FILE",
     );
 
-    model.controls.accrete_same_as_surface = false;
-    model.controls.accrete_given_mass_fractions = false;
-    model.controls.accretion_h1 = 0.72;
-    model.controls.mix_wind.accretion_h2 = 0.0;
-    model.controls.mix_wind.accretion_he3 = 1.0e-5;
-    model.controls.accretion_he4 = 0.25999;
-    model.controls.mix_wind.accretion_zfracs = 3;
+    model.override_controls_with("test:adjust_xyz_net", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = false;
+        __cfg.accretion_h1 = 0.72;
+        __cfg.mix_wind.accretion_h2 = 0.0;
+        __cfg.mix_wind.accretion_he3 = 1.0e-5;
+        __cfg.accretion_he4 = 0.25999;
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
 
     change_to_xa_for_accretion(&mut model, 1, 5)
         .expect("change_to_xa_for_accretion");
@@ -324,12 +329,14 @@ fn adjust_net_and_extend_net_0ulp() {
     let tmp_dir = std::env::temp_dir()
         .join(format!("spyres_r2_adj_net_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp_dir);
-    model.job.min_x_for_keep = 1.0e-5;
-    model.job.min_x_for_n = 1.0e-5;
-    model.job.min_x_for_add = 1.0e-4;
-    model.job.max_z_for_add = 14.0;
-    model.job.max_n_for_add = 16.0;
-    model.job.max_a_for_add = 30.0;
+    model.override_job_with("test:adjust_xyz_net", "test setup", |__cfg| {
+        __cfg.min_x_for_keep = 1.0e-5;
+        __cfg.min_x_for_n = 1.0e-5;
+        __cfg.min_x_for_add = 1.0e-4;
+        __cfg.max_z_for_add = 14.0;
+        __cfg.max_n_for_add = 16.0;
+        __cfg.max_a_for_add = 30.0;
+    }).unwrap();
     check_adjust_net(&mut model, &tmp_dir).expect("check_adjust_net");
     let adj = rows_with_prefix("NET_ADJ");
     assert_eq!(

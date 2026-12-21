@@ -97,7 +97,9 @@ fn test_log_teff_non_positive_or_non_finite_uses_safe_log10_without_black_body_f
             // (`star/private/do_one_utils.f90:962` before `:1005`).
             let mut m = base.clone();
             m.teff = teff;
-            m.controls.log_teff_lower_limit = Some(-50.0);
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.log_teff_lower_limit = Some(-50.0);
+            }).unwrap();
             let out = do_check_limits(&mut m, Some(&ctx), false)
                 .expect("Teff_upper_limit check");
             assert!(
@@ -114,7 +116,9 @@ fn test_log_teff_non_positive_or_non_finite_uses_safe_log10_without_black_body_f
         for lim in [-50.0, 3.0] {
             let mut m = base.clone();
             m.teff = teff;
-            m.controls.log_teff_lower_limit = Some(lim);
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.log_teff_lower_limit = Some(lim);
+            }).unwrap();
             let out = do_check_limits(&mut m, Some(&ctx), false)
                 .expect("log_Teff_lower_limit check");
             assert!(
@@ -130,9 +134,11 @@ fn test_log_teff_non_positive_or_non_finite_uses_safe_log10_without_black_body_f
         // Exact value verification through `compare_to_target`.
         let mut m_exact = base.clone();
         m_exact.teff = teff;
-        m_exact.controls.ts_stop.when_to_stop_atol = 0.0;
-        m_exact.controls.ts_stop.when_to_stop_rtol = 0.0;
-        m_exact.controls.log_teff_lower_limit = Some(expected_val);
+        m_exact.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.when_to_stop_atol = 0.0;
+            ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+            ctl_mut.log_teff_lower_limit = Some(expected_val);
+        }).unwrap();
         let out_exact = do_check_limits(&mut m_exact, Some(&ctx), false)
             .expect("exact log_Teff match");
         assert!(
@@ -146,9 +152,11 @@ fn test_log_teff_non_positive_or_non_finite_uses_safe_log10_without_black_body_f
 
         let mut m_redo = base.clone();
         m_redo.teff = teff;
-        m_redo.controls.ts_stop.when_to_stop_atol = 0.0;
-        m_redo.controls.ts_stop.when_to_stop_rtol = 0.0;
-        m_redo.controls.log_teff_lower_limit = Some(-50.0);
+        m_redo.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.when_to_stop_atol = 0.0;
+            ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+            ctl_mut.log_teff_lower_limit = Some(-50.0);
+        }).unwrap();
         let out_redo = do_check_limits(&mut m_redo, Some(&ctx), false)
             .expect("redo formatted value");
         let expected_str = format!("value={expected_val:.6e}");
@@ -165,7 +173,9 @@ fn test_log_teff_non_positive_or_non_finite_uses_safe_log10_without_black_body_f
         for pass_ctx in [Some(&ctx), None] {
             let mut m_upper = base.clone();
             m_upper.teff = teff;
-            m_upper.controls.log_teff_upper_limit = Some(3.0);
+            m_upper.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.log_teff_upper_limit = Some(3.0);
+            }).unwrap();
             let out_upper = do_check_limits(&mut m_upper, pass_ctx, false)
                 .expect("log_Teff_upper_limit check");
             assert_eq!(
@@ -189,8 +199,10 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
     // Positive `model.teff` stays within open limits.
     let mut m_keep = base.clone();
     m_keep.teff = 5777.0;
-    m_keep.controls.log_teff_lower_limit = Some(expected_log_teff - 0.01);
-    m_keep.controls.log_teff_upper_limit = Some(expected_log_teff + 0.01);
+    m_keep.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.log_teff_lower_limit = Some(expected_log_teff - 0.01);
+        ctl_mut.log_teff_upper_limit = Some(expected_log_teff + 0.01);
+    }).unwrap();
     assert_eq!(
         do_check_limits(&mut m_keep, Some(&ctx), false)
             .expect("keep going within log_teff limits"),
@@ -200,9 +212,11 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
     // Exact lower and upper `log_Teff` hits with zero stopping tolerance.
     let mut m_lo = base.clone();
     m_lo.teff = 5777.0;
-    m_lo.controls.ts_stop.when_to_stop_atol = 0.0;
-    m_lo.controls.ts_stop.when_to_stop_rtol = 0.0;
-    m_lo.controls.log_teff_lower_limit = Some(expected_log_teff);
+    m_lo.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 0.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+        ctl_mut.log_teff_lower_limit = Some(expected_log_teff);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_lo, Some(&ctx), false)
             .expect("positive log_Teff_lower_limit"),
@@ -212,9 +226,11 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
 
     let mut m_hi = base.clone();
     m_hi.teff = 5777.0;
-    m_hi.controls.ts_stop.when_to_stop_atol = 0.0;
-    m_hi.controls.ts_stop.when_to_stop_rtol = 0.0;
-    m_hi.controls.log_teff_upper_limit = Some(expected_log_teff);
+    m_hi.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 0.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+        ctl_mut.log_teff_upper_limit = Some(expected_log_teff);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_hi, Some(&ctx), false)
             .expect("positive log_Teff_upper_limit"),
@@ -227,7 +243,9 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
     for teff in [0.0, -500.0] {
         let mut m_tlo = base.clone();
         m_tlo.teff = teff;
-        m_tlo.controls.teff_lower_limit = Some(1000.0);
+        m_tlo.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.teff_lower_limit = Some(1000.0);
+        }).unwrap();
         assert!(matches!(
             do_check_limits(&mut m_tlo, Some(&ctx), false)
                 .expect("Teff_lower_limit"),
@@ -237,7 +255,9 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
 
         let mut m_thi = base.clone();
         m_thi.teff = teff;
-        m_thi.controls.teff_upper_limit = Some(3000.0);
+        m_thi.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.teff_upper_limit = Some(3000.0);
+        }).unwrap();
         assert_eq!(
             do_check_limits(&mut m_thi, Some(&ctx), false)
                 .expect("Teff_upper_limit keep going"),
@@ -247,8 +267,10 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
 
     let mut m_nan = base.clone();
     m_nan.teff = f64::NAN;
-    m_nan.controls.teff_lower_limit = Some(1000.0);
-    m_nan.controls.teff_upper_limit = Some(3000.0);
+    m_nan.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.teff_lower_limit = Some(1000.0);
+        ctl_mut.teff_upper_limit = Some(3000.0);
+    }).unwrap();
     assert_eq!(
         do_check_limits(&mut m_nan, Some(&ctx), false)
             .expect("NaN Teff keep going"),
@@ -257,7 +279,9 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
 
     let mut m_pos = base.clone();
     m_pos.teff = 5777.0;
-    m_pos.controls.teff_lower_limit = Some(5777.0);
+    m_pos.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.teff_lower_limit = Some(5777.0);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_pos, Some(&ctx), false)
             .expect("positive Teff_lower_limit"),
@@ -267,7 +291,9 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
 
     let mut m_pos_hi = base;
     m_pos_hi.teff = 5777.0;
-    m_pos_hi.controls.teff_upper_limit = Some(5777.0);
+    m_pos_hi.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.teff_upper_limit = Some(5777.0);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_pos_hi, Some(&ctx), false)
             .expect("positive Teff_upper_limit"),
@@ -321,9 +347,11 @@ fn test_redo_halves_model_dt_in_place_like_compare_to_target() {
     let ctx = StepReportContext::compute(&m).expect("ctx");
     let dt0 = m.dt;
     m.teff = 5777.0;
-    m.controls.ts_stop.when_to_stop_atol = 0.0;
-    m.controls.ts_stop.when_to_stop_rtol = 0.0;
-    m.controls.teff_lower_limit = Some(6000.0);
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 0.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+        ctl_mut.teff_lower_limit = Some(6000.0);
+    }).unwrap();
     let out = do_check_limits(&mut m, Some(&ctx), false).expect("redo");
     match out {
         LimitCheckOutcome::Redo { dt_new, .. } => {
@@ -340,7 +368,9 @@ fn test_rel_run_e_err_with_zero_total_energy_terminates() {
     // `abs(1/0) = inf > max_abs_rel_run_E_err`.
     let mut m = make_solar_test_model();
     let ctx = StepReportContext::compute(&m).expect("ctx");
-    m.controls.ts_stop.max_abs_rel_run_e_err = 1.0e-3;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.max_abs_rel_run_e_err = 1.0e-3;
+    }).unwrap();
     m.aux.total_energy = 0.0;
     m.aux.cumulative_energy_error = 1.0;
     let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
@@ -361,8 +391,10 @@ fn test_peak_burn_with_zero_csound_at_peak_zone_is_mesa_error() {
     // `mesa_error` at `:738-745` (#264).
     let mut m = make_solar_test_model();
     let ctx = StepReportContext::compute(&m).expect("ctx");
-    m.controls.dxdt_nuc_factor = 1.0;
-    m.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0e99;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.dxdt_nuc_factor = 1.0;
+        ctl_mut.ts_stop.peak_burn_vconv_div_cs_limit = 1.0e99;
+    }).unwrap();
     m.eps_nuc[2] = 1.0e3;
     m.conv_vel[2] = 1.0e5;
     m.csound[2] = 0.0;
@@ -374,9 +406,11 @@ fn test_min_pgas_div_p_reads_pgas_not_exp_ln_pgas() {
     // `star/private/do_one_utils.f90:696-700` uses `s% pgas(k)/s% Peos(k)`.
     let mut m = make_solar_test_model();
     let ctx = StepReportContext::compute(&m).expect("ctx");
-    m.controls.ts_stop.pgas_div_p_limit_max_q = 1.0;
-    m.controls.ts_stop.pgas_div_p_limit = 0.6;
-    m.controls.ts_stop.when_to_stop_atol = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.pgas_div_p_limit_max_q = 1.0;
+        ctl_mut.ts_stop.pgas_div_p_limit = 0.6;
+        ctl_mut.ts_stop.when_to_stop_atol = 1.0;
+    }).unwrap();
     for k in 0..m.nz {
         m.pgas[k] = 0.5 * m.peos[k];
     }
@@ -397,9 +431,11 @@ fn test_species_max_limit_has_no_nonnegative_mass_test() {
     // `get_species_mass = -1`, which still meets a limit of -2.
     let mut m = make_solar_test_model();
     let ctx = StepReportContext::compute(&m).expect("ctx");
-    m.controls.star_species_mass_max_limit_iso = String::from("c12");
-    m.controls.star_species_mass_max_limit = -2.0;
-    m.controls.ts_stop.when_to_stop_atol = 10.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.star_species_mass_max_limit_iso = String::from("c12");
+        ctl_mut.star_species_mass_max_limit = -2.0;
+        ctl_mut.ts_stop.when_to_stop_atol = 10.0;
+    }).unwrap();
     let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
     assert!(
         matches!(
@@ -418,12 +454,15 @@ fn test_fe_core_infall_with_zero_energies_keeps_going() {
     // `< hard_limit` test fails and upstream keeps going.
     let mut m = make_solar_test_model();
     let ctx = StepReportContext::compute(&m).expect("ctx");
-    m.controls.fe_core_infall_limit = -1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.fe_core_infall_limit = -1.0;
+    }).unwrap();
     m.aux.step_hist.error_in_energy_conservation = 0.0;
     m.aux.step_hist.total_energy_end = 0.0;
-    m.controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0;
+    })
+    .unwrap();
     let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
     assert_eq!(out, LimitCheckOutcome::KeepGoing);
 }
@@ -435,7 +474,9 @@ fn test_unset_center_r_lower_limit_uses_mesa_default_minus_one() {
     let ctx = StepReportContext::compute(&m).expect("ctx");
     assert!(m.controls.center_r_lower_limit.is_none());
     m.r_center = -4.0;
-    m.controls.ts_stop.when_to_stop_atol = 10.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 10.0;
+    }).unwrap();
     let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
     assert!(
         matches!(

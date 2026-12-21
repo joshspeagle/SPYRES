@@ -263,9 +263,11 @@ fn test_species_energy_and_total_angular_momentum_are_conserved_f4_26() {
     // 4. Degenerate `eta >= -1e-6` branch skips `solve_eos_given_DE` (`mesh_adjust.f90:1767`).
     let mut m_deg = model.clone();
     m_deg.eta.fill(5.0);
-    m_deg.controls.mix_wind.p_function_weight = 40.0;
-    m_deg.controls.mix_wind.t_function1_weight = 110.0;
-    m_deg.controls.mix_wind.max_dq = 0.01;
+    m_deg.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.p_function_weight = 40.0;
+        __cfg.mix_wind.t_function1_weight = 110.0;
+        __cfg.mix_wind.max_dq = 0.01;
+    }).unwrap();
     let cfg_deg = MeshFunctionConfig::from_controls(&m_deg.controls);
     let _ =
         do_adjust_mesh(&mut m_deg, &cfg_deg).expect("degenerate eta remesh");
@@ -414,8 +416,8 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
 
     // 2. Enable all 13 non-`convective_bdy` standard functions simultaneously,
     //    then test `convective_bdy` at `i <= 10` and `i = 15 > 10` (`#241`).
-    {
-        let mw = &mut model.controls.mix_wind;
+    model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
         mw.e_function_weight = 10.0;
         mw.t_function2_weight = 10.0;
         mw.r_function_weight = 10.0;
@@ -429,7 +431,7 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
         mw.log_kap_function_weight = 10.0;
         mw.omega_function_weight = 10.0;
         mw.gam_function_weight = 10.0;
-    }
+    }).unwrap();
     for k in 0..model.nz {
         model.omega[k] = 1.0e-5 * (1.0 + model.q[k]);
     }
@@ -464,7 +466,9 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
     .expect("load 4 Msun ZAMS for conv_bdy");
     set_hydro_vars(&mut m_conv_ok, false, false).expect("set_hydro_vars");
     m_conv_ok.dt = 1.0e4 * SECYER;
-    m_conv_ok.controls.mix_wind.convective_bdy_weight = 5.0;
+    m_conv_ok.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.convective_bdy_weight = 5.0;
+    }).unwrap();
     let n_conv_ok = num_mesh_functions(&m_conv_ok).expect("conv_bdy count");
     assert_eq!(n_conv_ok, 4);
     let data_conv_ok =
@@ -475,7 +479,9 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
     //     `set_mesh_function_data` raises loud `InvalidInput` citing `#241`.
     let mut m_many_fcns = model.clone();
     let _ = MixingType::NoMixing;
-    m_many_fcns.controls.mix_wind.convective_bdy_weight = 5.0;
+    m_many_fcns.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.convective_bdy_weight = 5.0;
+    }).unwrap();
     let n_with_conv14 =
         num_mesh_functions(&m_many_fcns).expect("15 functions count");
     let err_241 = set_mesh_function_data(&m_many_fcns, n_with_conv14)
@@ -488,12 +494,16 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
 
     // 4. Verify `#243` (`do_mesh_dlogX_dlogP_coef` `* ln10`), `mesh_Pgas_div_P_exponent`,
     //    `dlog_eps_dlogP`, `highT` blending, and `xa_mesh_delta_coeff`.
-    model.controls.mix_wind.convective_bdy_weight = 0.0;
-    model.controls.mix_wind.mesh_pgas_div_p_exponent = 0.5;
-    model.controls.mix_wind.mesh_logx_species[0] = String::from("h1");
-    model.controls.mix_wind.mesh_dlogx_dlogp_extra[0] = 0.25;
-    model.controls.mix_wind.mesh_dlogx_dlogp_full_on[0] = 0.01;
-    model.controls.mix_wind.mesh_dlogx_dlogp_full_off[0] = 0.001;
+    model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.convective_bdy_weight = 0.0;
+        __cfg.mix_wind.mesh_pgas_div_p_exponent = 0.5;
+    }).unwrap();
+    model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_logx_species[0] = String::from("h1");
+        __cfg.mix_wind.mesh_dlogx_dlogp_extra[0] = 0.25;
+        __cfg.mix_wind.mesh_dlogx_dlogp_full_on[0] = 0.01;
+        __cfg.mix_wind.mesh_dlogx_dlogp_full_off[0] = 0.001;
+    }).unwrap();
     let n_sub = num_mesh_functions(&model).expect("n_sub");
     let ginfo = get_gval_info(&model, n_sub).expect("get_gval_info");
     assert!(ginfo.delta_gval_max.iter().all(|&d| d > 0.0 && d <= 1.0));
@@ -508,11 +518,13 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
         .filter_map(|&cid| cat.get_by_id(cid))
         .max_by(|a, b| a.w.total_cmp(&b.w))
         .expect("heaviest iso");
-    m_ht.controls
+    m_ht.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg
         .mix_wind
         .xa_function_species
         .push(heaviest_iso.name.clone());
-    m_ht.controls.mix_wind.xa_mesh_delta_coeff.push(0.6);
+        __cfg.mix_wind.xa_mesh_delta_coeff.push(0.6);
+    }).unwrap();
     let eff_coeff =
         eval_effective_mesh_delta_coeff(&m_ht, &m_ht.controls.mix_wind);
     // Midpoint between standard `1.0` (`logT <= 9.0`) and highT `3.0` (`logT >= 9.5`) is `2.0`, times `0.6` = `1.2`.
@@ -523,8 +535,10 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
     //    custom hook values when attached.
     let base_ginfo = get_gval_info(&model, n_sub).expect("base get_gval_info");
     let mut m_default = model.clone();
-    m_default.controls.mix_wind.use_other_mesh_functions = true;
-    m_default.controls.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    m_default.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.use_other_mesh_functions = true;
+        __cfg.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    }).unwrap();
     let n_default =
         num_mesh_functions(&m_default).expect("default other_mesh_functions");
     assert_eq!(n_default, n_sub);
@@ -559,14 +573,18 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
     );
 
     let mut m_hook = model.clone();
-    m_hook.controls.mix_wind.use_other_mesh_functions = true;
+    m_hook.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.use_other_mesh_functions = true;
+    }).unwrap();
     assert_eq!(num_mesh_functions(&m_hook).expect("default count"), n_sub);
     m_hook.aux.other_mesh_functions =
         Some(OtherMeshFunctionsHandle(Arc::new(MockOtherMeshFcns)));
     let n_with_hook = num_mesh_functions(&m_hook).expect("hook count");
     assert_eq!(n_with_hook, n_sub + 1);
 
-    m_hook.controls.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    m_hook.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    }).unwrap();
     let ginfo_no_df_hook = get_gval_info(&m_hook, n_with_hook)
         .expect("default delta_coeff factor");
     assert_eq!(
@@ -600,7 +618,9 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
     )
     .expect("load 2 Msun ZAMS for #250");
     set_hydro_vars(&mut m_250, false, false).expect("set_hydro_vars #250");
-    m_250.controls.mix_wind.mesh_max_allowed_ratio = 2.0;
+    m_250.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.0;
+    }).unwrap();
     let cfg_250 = MeshFunctionConfig::from_controls(&m_250.controls);
     let _ = do_adjust_mesh(&mut m_250, &cfg_250).expect("first remesh #250");
     assert_eq!(m_250.controls.mix_wind.mesh_max_allowed_ratio, 2.5);
@@ -637,11 +657,12 @@ fn test_split_merge_amr_zoning_modes_conserve_invariants_including_flipped_hybri
     // at :253 and read at :362).
     let mut m_flip = base.clone();
     set_hydro_vars(&mut m_flip, false, false).expect("set_hydro_vars");
-    m_flip.controls.mix_wind.use_split_merge_amr = true;
-    m_flip
-        .controls
-        .mix_wind
-        .split_merge_amr_flipped_hybrid_zoning = true;
+    m_flip.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+    }).unwrap();
+    m_flip.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.split_merge_amr_flipped_hybrid_zoning = true;
+    }).unwrap();
     let nz_flip = m_flip.nz;
     remesh_split_merge(&mut m_flip)
         .expect("flipped hybrid zoning runs as upstream");
@@ -663,16 +684,23 @@ fn test_split_merge_amr_zoning_modes_conserve_invariants_including_flipped_hybri
             m.aux.i_rot[k] = i_k;
             m.j_rot[k] = m.omega[k] * i_k;
         }
-        m.controls.mix_wind.use_split_merge_amr = true;
-        m.controls.mix_wind.split_merge_amr_nz_baseline = 600;
+        m.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+            __cfg.mix_wind.use_split_merge_amr = true;
+            __cfg.mix_wind.split_merge_amr_nz_baseline = 600;
+        }).unwrap();
         if hybrid_z {
-            m.controls.mix_wind.split_merge_amr_nz_r_core = 150;
-            m.controls.mix_wind.split_merge_amr_r_core_cm = 0.25 * m.r[0];
+            let r_core = 0.25 * m.r[0];
+            m.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+                __cfg.mix_wind.split_merge_amr_nz_r_core = 150;
+                __cfg.mix_wind.split_merge_amr_r_core_cm = r_core;
+            }).unwrap();
         }
-        m.controls.mix_wind.split_merge_amr_max_iters = 40;
-        m.controls.mix_wind.split_merge_amr_log_zoning = log_z;
-        m.controls.mix_wind.split_merge_amr_logtau_zoning = logtau_z;
-        m.controls.mix_wind.split_merge_amr_hybrid_zoning = hybrid_z;
+        m.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+            __cfg.mix_wind.split_merge_amr_max_iters = 40;
+            __cfg.mix_wind.split_merge_amr_log_zoning = log_z;
+            __cfg.mix_wind.split_merge_amr_logtau_zoning = logtau_z;
+            __cfg.mix_wind.split_merge_amr_hybrid_zoning = hybrid_z;
+        }).unwrap();
 
         let sp0 = species_masses(&m);
         let j0 = total_angular_momentum_cgs(&m);
@@ -994,8 +1022,8 @@ fn test_diagnostic_remesh_num_zones_hb_2m_and_1p3m_high_z() {
             hb_bundle.job.clone(),
         )
         .expect("parse hb_2M starting mod");
-        m_hb.eos_config = hb_bundle.eos_config;
-        m_hb.kap_config = hb_bundle.kap_config;
+        m_hb.replace_eos_config_pre_freeze(hb_bundle.eos_config);
+        m_hb.replace_kap_config_pre_freeze(hb_bundle.kap_config);
         set_hydro_vars(&mut m_hb, false, false).expect("set_hydro_vars hb_2M");
         assert_eq!(m_hb.nz, 1346);
 
@@ -1050,8 +1078,8 @@ fn test_diagnostic_remesh_num_zones_hb_2m_and_1p3m_high_z() {
             highz_bundle.job.clone(),
         )
         .expect("parse 1.3M_ms_high_Z starting mod");
-        m_highz.eos_config = highz_bundle.eos_config;
-        m_highz.kap_config = highz_bundle.kap_config;
+        m_highz.replace_eos_config_pre_freeze(highz_bundle.eos_config);
+        m_highz.replace_kap_config_pre_freeze(highz_bundle.kap_config);
         set_hydro_vars(&mut m_highz, false, false)
             .expect("set_hydro_vars 1.3M_ms_high_Z");
         assert_eq!(m_highz.nz, 807);
@@ -1137,7 +1165,9 @@ fn test_cell_specific_pe_and_ke_double_double_matches_quad_oracle() {
     let msun = spyres_const::M_SUN;
     let rsun = spyres_const::R_SUN;
     let mb = 1.0 + 0.013_579_246_801_357;
-    m.controls.use_mass_corrections = true;
+    m.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = true;
+    }).unwrap();
     m.aux.mass_correction[0] = mb;
     m.cgrav[0] = cgrav;
     m.cgrav[1] = cgrav;
@@ -1162,8 +1192,10 @@ fn test_cell_specific_pe_and_ke_double_double_matches_quad_oracle() {
         "double-double cell_specific_pe must match 113-bit qp oracle bit-for-bit"
     );
 
-    m.controls.u_flag = false;
-    m.controls.v_flag = true;
+    m.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.u_flag = false;
+        __cfg.v_flag = true;
+    }).unwrap();
     m.v[0] = 1.234_567_890_123_456e7 * (1.0 + 2.0e-11);
     m.v[1] = 9.876_543_210_987_654e6 * (1.0 + 6.0e-11);
     let ke_dd = spyres_star::mesh::remap::cell_specific_ke(&m, 0);
@@ -1197,20 +1229,26 @@ fn test_zero_change_remesh_250_clamp_and_tiny_x_preplan_clean() {
 
     // Relax at `mesh_max_allowed_ratio = 2.0` with merging disabled until 0
     // splits remain, guaranteeing 0 splits and 0 merges at `ratio = 2.2 < 2.5`.
-    model.controls.mesh_delta_coeff = 5.0;
-    model.controls.mix_wind.mesh_ok_to_merge = false;
-    model.controls.mix_wind.merge_if_dlnr_too_small = false;
-    model.controls.mix_wind.merge_if_dr_div_cs_too_small = false;
-    model.controls.mix_wind.merge_if_dr_div_drstar_too_small = false;
-    model.controls.mix_wind.min_dq = 1.0e-30;
-    model.controls.mix_wind.max_dq = 1.0;
-    model.controls.mix_wind.max_surface_cell_dq = 1.0;
-    model.controls.mix_wind.max_center_cell_dq = 1.0e-20;
-    model.controls.mix_wind.p_function_weight = 1.0e-6;
-    model.controls.mix_wind.t_function1_weight = 0.0;
-    model.controls.mix_wind.xa_function_weight.fill(0.0);
+    model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mesh_delta_coeff = 5.0;
+        __cfg.mix_wind.mesh_ok_to_merge = false;
+        __cfg.mix_wind.merge_if_dlnr_too_small = false;
+        __cfg.mix_wind.merge_if_dr_div_cs_too_small = false;
+        __cfg.mix_wind.merge_if_dr_div_drstar_too_small = false;
+        __cfg.mix_wind.min_dq = 1.0e-30;
+        __cfg.mix_wind.max_dq = 1.0;
+        __cfg.mix_wind.max_surface_cell_dq = 1.0;
+        __cfg.mix_wind.max_center_cell_dq = 1.0e-20;
+        __cfg.mix_wind.p_function_weight = 1.0e-6;
+        __cfg.mix_wind.t_function1_weight = 0.0;
+    }).unwrap();
+    model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.xa_function_weight.fill(0.0);
+    }).unwrap();
     for _ in 0..32 {
-        model.controls.mix_wind.mesh_max_allowed_ratio = 2.0;
+        model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+            __cfg.mix_wind.mesh_max_allowed_ratio = 2.0;
+        }).unwrap();
         let init_cfg = MeshFunctionConfig::from_controls(&model.controls);
         let (s, m) =
             do_adjust_mesh(&mut model, &init_cfg).expect("initial ratio relax");
@@ -1226,7 +1264,9 @@ fn test_zero_change_remesh_250_clamp_and_tiny_x_preplan_clean() {
     model.xa[0] += orig;
     model.xa[last_sp] = 0.0;
 
-    model.controls.mix_wind.mesh_max_allowed_ratio = 2.2;
+    model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.2;
+    }).unwrap();
     let calls_before = model.aux.mesh_call_number;
     let cfg = MeshFunctionConfig::from_controls(&model.controls);
     let (ns, nm) =
@@ -1241,7 +1281,9 @@ fn test_zero_change_remesh_250_clamp_and_tiny_x_preplan_clean() {
     );
 
     // Verify `plan_mesh` -> `remap_onto_dq` on a 0-change step also applies #250 clamp.
-    model.controls.mix_wind.mesh_max_allowed_ratio = 2.2;
+    model.override_controls_with("test:mesh_planner_153", "test setup", |__cfg| {
+        __cfg.mix_wind.mesh_max_allowed_ratio = 2.2;
+    }).unwrap();
     let cfg2 = MeshFunctionConfig::from_controls(&model.controls);
     let (dq_new, ns2, nm2) = spyres_star::plan_mesh(&model, &cfg2);
     assert_eq!((ns2, nm2), (0, 0));

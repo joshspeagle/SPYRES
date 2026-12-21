@@ -794,7 +794,9 @@ fn r2_ad_wrappers_and_tdc_ad() {
         check_ad33(case, "wrap_L_00_k3", &wrap_l_00(&m, k));
         check_ad33(case, "wrap_L_p1_k3", &wrap_l_p1(&m, k));
         // wrap_r_00 comes via otc_r_00 with time centering off
-        m.controls.using_velocity_time_centering = false;
+        m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+            __cfg.using_velocity_time_centering = false;
+        }).unwrap();
         check_ad24(case, "wrap_r_00_k3", otc_r_00(&m, k));
         check_ad33(case, "wrap_lnR_m1_k3", &wrap_lnr_m1(&m, k));
         check_ad33(case, "wrap_lnR_00_k3", &wrap_lnr_00(&m, k));
@@ -824,7 +826,9 @@ fn r2_ad_wrappers_and_tdc_ad() {
         check_ad33(case, "wrap_xtra2_00_k3", &wrap_xtra2_00());
         check_ad33(case, "wrap_xtra2_p1_k3", &wrap_xtra2_p1(&m, k));
 
-        m.controls.using_velocity_time_centering = false;
+        m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+            __cfg.using_velocity_time_centering = false;
+        }).unwrap();
         check_ad24(case, "tdc_wrap_r_m1_k3", wrap_r_m1(&m, k));
         check_ad24(case, "tdc_wrap_r_p1_k3", wrap_r_p1(&m, k));
         check_ad24(case, "tdc_wrap_v_00_k3", wrap_v_00(&m, k));
@@ -842,7 +846,9 @@ fn r2_ad_wrappers_and_tdc_ad() {
         check_ad24(case, "tdc_otc_off_u_00_k3", otc_u_00(&m, k));
         check_ad33(case, "otc_off_u_p1_k3", &wrap_opt_time_center_u_p1(&m, k));
 
-        m.controls.using_velocity_time_centering = true;
+        m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+            __cfg.using_velocity_time_centering = true;
+        }).unwrap();
         check_ad24(case, "tdc_otc_on_r_m1_k3", otc_r_m1(&m, k));
         check_ad24(case, "tdc_otc_on_r_00_k3", otc_r_00(&m, k));
         check_ad24(case, "tdc_otc_on_r_p1_k3", otc_r_p1(&m, k));
@@ -1101,8 +1107,10 @@ fn r2_atm_t_tau_and_ids() {
             }
             assert!(get_table_id("photosphere").is_ok());
 
-            m.controls.atm_option = AtmOption::TTau;
-            m.controls.atm_t_tau_relation = AtmTTauRelation::Eddington;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.atm_option = AtmOption::TTau;
+                __cfg.atm_t_tau_relation = AtmTTauRelation::Eddington;
+            }).unwrap();
             let tau_base =
                 get_atm_tau_base(&m.controls).expect("tau_base t_tau");
             check_out_f64(case, "tau_base_t_tau", "val", tau_base);
@@ -1114,7 +1122,9 @@ fn r2_atm_t_tau_and_ids() {
             ];
             let mut tau_surf = 0.0;
             for (j, &op) in ops.iter().enumerate() {
-                m.controls.atm_t_tau_opacity = op;
+                m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                    __cfg.atm_t_tau_opacity = op;
+                }).unwrap();
                 tau_surf = m.controls.tau_factor * tau_base;
                 m.tau_base = tau_base;
                 set_teff(&mut m).expect("set_teff");
@@ -1163,14 +1173,18 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "legacy_lnP", "val", legacy.ln_p);
 
             // Table in-table + off-table
-            m.controls.atm_option = AtmOption::Table;
-            m.controls.atm_table = String::from("photosphere");
-            m.controls.atm_off_table_option = String::from("T_tau");
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.atm_option = AtmOption::Table;
+                __cfg.atm_table = String::from("photosphere");
+                __cfg.atm_off_table_option = String::from("T_tau");
+            }).unwrap();
             let tbl_base =
                 get_atm_tau_base(&m.controls).expect("tau_base table");
             check_out_f64(case, "tau_base_table", "val", tbl_base);
             m.tau_base = tbl_base;
-            m.controls.tau_factor = 1.0;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.tau_factor = 1.0;
+            }).unwrap();
             let res_in = get_table(&mut m, false, l, r, mass, cgrav, teff);
             check_out_int(
                 case,
@@ -1195,18 +1209,22 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "tbl_off_lnP", "val", pt_off.ln_p);
 
             // Irradiated grey fixed + iterated
-            m.controls.atm_option = AtmOption::IrradiatedGrey;
-            m.controls.atm_irradiated_t_eq = 1500.0;
-            m.controls.atm_irradiated_p_surf = 1.0e6;
-            m.controls.atm_irradiated_kap_v = 4.0e-3;
-            m.controls.atm_irradiated_kap_v_div_kap_th = 0.5;
-            m.controls.atm_irradiated_errtol = 1.0e-6;
-            m.controls.atm_irradiated_max_iters = 50;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.atm_option = AtmOption::IrradiatedGrey;
+                __cfg.atm_irradiated_t_eq = 1500.0;
+                __cfg.atm_irradiated_p_surf = 1.0e6;
+                __cfg.atm_irradiated_kap_v = 4.0e-3;
+                __cfg.atm_irradiated_kap_v_div_kap_th = 0.5;
+                __cfg.atm_irradiated_errtol = 1.0e-6;
+                __cfg.atm_irradiated_max_iters = 50;
+            }).unwrap();
             let irr_base = get_atm_tau_base(&m.controls).expect("tau_base irr");
             check_out_f64(case, "tau_base_irr", "val", irr_base);
             m.tau_base = irr_base;
-            m.controls.tau_factor = 1.0;
-            m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.tau_factor = 1.0;
+                __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+            }).unwrap();
             let pt_if = {
                 let (l1, r1, m1, g1) = (m.lum[0], m.r[0], m.m[0], m.cgrav[0]);
                 eval_irradiated_surf(&mut m, false, l1, r1, m1, g1)
@@ -1221,7 +1239,9 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "irr_fixed_lnT", "val", pt_if.ln_t);
             check_out_f64(case, "irr_fixed_lnP", "val", pt_if.ln_p);
 
-            m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
+            }).unwrap();
             m.teff = teff;
             let pt_ii = {
                 let (l1, r1, m1, g1) = (m.lum[0], m.r[0], m.m[0], m.cgrav[0]);
@@ -1238,7 +1258,9 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "irr_iter_lnP", "val", pt_ii.ln_p);
 
             // Direct atm_eos_proc / atm_kap_proc / get_surf_pt / eval_surf_bc checks
-            m.controls.atm_option = AtmOption::TTau;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.atm_option = AtmOption::TTau;
+            }).unwrap();
             get_surf_pt(&mut m, teff).expect("get_surf_pt");
             let _ = eval_surf_bc(&mut m);
             let chem = RspChemCache::from_model_zone0(&m).expect("chem");
@@ -1580,11 +1602,13 @@ fn r2_micro_kap_net() {
 
             // kap_support: prepare_kap + setup_for_op_mono + frac_op_mono +
             // fraction_of_op_mono + op_mono_beta_for_cell + eval_kap_for_range
-            m.controls.op_mono.op_mono_method = String::from("hu");
-            m.controls.op_mono.high_logt_op_mono_full_off = 3.0;
-            m.controls.op_mono.high_logt_op_mono_full_on = 2.5;
-            m.controls.op_mono.low_logt_op_mono_full_on = 2.0;
-            m.controls.op_mono.low_logt_op_mono_full_off = 1.5;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.op_mono.op_mono_method = String::from("hu");
+                __cfg.op_mono.high_logt_op_mono_full_off = 3.0;
+                __cfg.op_mono.high_logt_op_mono_full_on = 2.5;
+                __cfg.op_mono.low_logt_op_mono_full_on = 2.0;
+                __cfg.op_mono.low_logt_op_mono_full_off = 1.5;
+            }).unwrap();
             let pk = prepare_kap(&m);
             assert_eq!(setup_for_op_mono(&m, true).is_err(), pk.is_err());
             check_out_int(
@@ -1594,11 +1618,13 @@ fn r2_micro_kap_net() {
                 i64::from(pk.is_err()),
             );
 
-            m.controls.op_mono.op_mono_method = String::from("mombarg");
-            m.controls.op_mono.high_logt_op_mono_full_off = 6.5;
-            m.controls.op_mono.high_logt_op_mono_full_on = 6.0;
-            m.controls.op_mono.low_logt_op_mono_full_on = 4.5;
-            m.controls.op_mono.low_logt_op_mono_full_off = 4.0;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.op_mono.op_mono_method = String::from("mombarg");
+                __cfg.op_mono.high_logt_op_mono_full_off = 6.5;
+                __cfg.op_mono.high_logt_op_mono_full_on = 6.0;
+                __cfg.op_mono.low_logt_op_mono_full_on = 4.5;
+                __cfg.op_mono.low_logt_op_mono_full_off = 4.0;
+            }).unwrap();
             let logts = [3.8, 4.2, 5.2, 6.2, 6.8, 4.0];
             for (j, &lt) in logts.iter().enumerate() {
                 let f = frac_op_mono(&m.controls.op_mono, lt)
@@ -1624,11 +1650,15 @@ fn r2_micro_kap_net() {
             check_out_f64(case, "frac_op_cell3_mombarg", "val", b2.val);
 
             // Reset op_mono inactive
-            m.controls.op_mono.op_mono_method.clear();
-            m.controls.op_mono.high_logt_op_mono_full_off = -1.0e99;
-            m.controls.op_mono.high_logt_op_mono_full_on = -1.0e99;
-            m.controls.op_mono.low_logt_op_mono_full_on = -1.0e99;
-            m.controls.op_mono.low_logt_op_mono_full_off = -1.0e99;
+    m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+        __cfg.op_mono.op_mono_method.clear();
+    }).unwrap();
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.op_mono.high_logt_op_mono_full_off = -1.0e99;
+                __cfg.op_mono.high_logt_op_mono_full_on = -1.0e99;
+                __cfg.op_mono.low_logt_op_mono_full_on = -1.0e99;
+                __cfg.op_mono.low_logt_op_mono_full_off = -1.0e99;
+            }).unwrap();
             let _ = op_mono_factors(&mut m).expect("op_mono_factors");
             let k2_kap = kap_get(
                 &m.kap_config,
@@ -1741,13 +1771,17 @@ fn r2_micro_kap_net() {
             );
 
             // do_net + do_net_inner + save_rates + change_model_network
-            m.controls.eps_nuc_factor = 0.0;
-            m.controls.dxdt_nuc_factor = 0.0;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.eps_nuc_factor = 0.0;
+                __cfg.dxdt_nuc_factor = 0.0;
+            }).unwrap();
             do_net(&mut m, &net_info, false).expect("do_net zero");
             check_out_f64(case, "net_zero_eps4", "val", m.eps_nuc[3]);
 
-            m.controls.eps_nuc_factor = 1.5;
-            m.controls.dxdt_nuc_factor = 1.0;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.eps_nuc_factor = 1.5;
+                __cfg.dxdt_nuc_factor = 1.0;
+            }).unwrap();
             do_net_inner(&mut m, &net_info, false).expect("do_net_inner");
             check_out_f64(case, "do1_net_eps4", "val", m.eps_nuc[3]);
 
@@ -2163,11 +2197,13 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             }
 
             // turb_support: do1_mlt_2 + eval_superad_reduction + spyres_turb::mlt::set_mlt
-            m.controls.mix_wind.use_superad_reduction = true;
-            m.controls.mix_wind.superad_reduction_gamma_limit = 0.1;
-            m.controls.mix_wind.superad_reduction_gamma_limit_scale = 2.0;
-            m.controls.mix_wind.superad_reduction_diff_grads_limit = 1.0e-4;
-            m.controls.mix_wind.superad_reduction_limit = 4.0;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.mix_wind.use_superad_reduction = true;
+                __cfg.mix_wind.superad_reduction_gamma_limit = 0.1;
+                __cfg.mix_wind.superad_reduction_gamma_limit_scale = 2.0;
+                __cfg.mix_wind.superad_reduction_diff_grads_limit = 1.0e-4;
+                __cfg.mix_wind.superad_reduction_limit = 4.0;
+            }).unwrap();
             m.mstar_dot = -1.0e20;
             m.aux.k_const_mass = 3;
             let _ = do1_mlt_2(&mut m, 1, None, None).expect("do1_mlt_2");
@@ -2342,7 +2378,9 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             let nvar = m.layout.nvar_total;
             let mut sys = HenyeySystem::new(nz, nvar, vec![1.0; nz * nvar]);
 
-            m.controls.energy_eqn_option = EnergyEqnOption::Dedt;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.energy_eqn_option = EnergyEqnOption::Dedt;
+            }).unwrap();
             do1_energy_eqn(&m, 2, false, &mut sys).expect("do1_energy_eqn");
             check_dequ(&m, 2, 0.0, "ok").expect("check_dequ");
             let _ = eval_v_flag_dwork_dm_ad(&m, 2, false, false)
@@ -2354,10 +2392,14 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
                 sys.equ[2 * nvar + m.layout.i_dlne_dt],
             );
 
-            m.controls.using_velocity_time_centering = true;
-            m.controls
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.using_velocity_time_centering = true;
+            }).unwrap();
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg
                 .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity =
                 true;
+            }).unwrap();
             let mut sys_pdv = HenyeySystem::new(nz, nvar, vec![1.0; nz * nvar]);
             do1_energy_eqn(&m, 2, false, &mut sys_pdv)
                 .expect("do1_energy_eqn pdv");
@@ -2369,12 +2411,18 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
                 "val",
                 sys_pdv.equ[2 * nvar + m.layout.i_dlne_dt],
             );
-            m.controls.using_velocity_time_centering = false;
-            m.controls
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.using_velocity_time_centering = false;
+            }).unwrap();
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg
                 .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity =
                 false;
+            }).unwrap();
 
-            m.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_dprad_dm_form_of_t_gradient_eqn = true;
+            }).unwrap();
             try_do1_alt_dlnt_dm_eqn(&m, 2, &mut sys)
                 .expect("try_do1_alt_dlnt_dm_eqn");
             check_out_f64(
@@ -2383,7 +2431,9 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
                 "val",
                 sys.equ[2 * nvar + m.layout.i_equ_l],
             );
-            m.controls.use_dprad_dm_form_of_t_gradient_eqn = false;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_dprad_dm_form_of_t_gradient_eqn = false;
+            }).unwrap();
 
             let r2 = StarAdOrder1::variable(m.ln_r[2], I_LNR_00).exp().pow2();
             let hse_g = expected_hse_grav_term(&m, 2, r2);
@@ -2407,24 +2457,36 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             );
 
             // set_momentum_BC, set_compression_BC, set_fixed_vsurf_outer_BC via eval_equ
-            m.controls.use_momentum_outer_bc = true;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_momentum_outer_bc = true;
+            }).unwrap();
             eval_henyey_equations_into(&mut m, true, &mut sys)
                 .expect("eval_equ mom v");
             check_out_f64(case, "bc_mom_v", "val", sys.equ[m.layout.i_dv_dt]);
-            m.controls.use_momentum_outer_bc = false;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_momentum_outer_bc = false;
+            }).unwrap();
 
-            m.controls.use_compression_outer_bc = true;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_compression_outer_bc = true;
+            }).unwrap();
             eval_henyey_equations_into(&mut m, true, &mut sys)
                 .expect("eval_equ comp");
             check_out_f64(case, "bc_comp", "val", sys.equ[m.layout.i_dv_dt]);
-            m.controls.use_compression_outer_bc = false;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_compression_outer_bc = false;
+            }).unwrap();
 
-            m.controls.use_fixed_vsurf_outer_bc = true;
-            m.controls.fixed_vsurf = -5.0e3;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_fixed_vsurf_outer_bc = true;
+                __cfg.fixed_vsurf = -5.0e3;
+            }).unwrap();
             eval_henyey_equations_into(&mut m, true, &mut sys)
                 .expect("eval_equ vsurf");
             check_out_f64(case, "bc_vsurf", "val", sys.equ[m.layout.i_dv_dt]);
-            m.controls.use_fixed_vsurf_outer_bc = false;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_fixed_vsurf_outer_bc = false;
+            }).unwrap();
             // Also directly exercise leaf BC helpers cleanly
             set_compression_bc(&m, &mut sys).expect("set_compression_bc leaf");
             set_fixed_vsurf_outer_bc(&m, &mut sys)
@@ -2432,8 +2494,10 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
 
             // Riemann u_flag case
             let mut m_u = m;
-            m_u.controls.v_flag = false;
-            m_u.controls.u_flag = true;
+            m_u.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.v_flag = false;
+                __cfg.u_flag = true;
+            }).unwrap();
             m_u.layout = VarLayout::from_controls(m_u.species, &m_u.controls);
             m_u.xh = vec![0.0; nz * m_u.layout.nvar_hydro];
             for k in 0..nz {
@@ -2457,7 +2521,9 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             let nvar_u = m_u.layout.nvar_total;
             let mut sys_u =
                 HenyeySystem::new(nz, nvar_u, vec![1.0; nz * nvar_u]);
-            m_u.controls.use_momentum_outer_bc = true;
+            m_u.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.use_momentum_outer_bc = true;
+            }).unwrap();
             eval_henyey_equations_into(&mut m_u, true, &mut sys_u)
                 .expect("eval_equ mom u");
             check_out_f64(
@@ -2702,9 +2768,13 @@ fn r2_solver_support_and_star_solver() {
 
             m.k_below_just_added = 3;
             m.num_surf_revisions = 0;
-            m.controls.max_num_surf_revisions = 3;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.max_num_surf_revisions = 3;
+            }).unwrap();
             m.surf_lns = m.ln_s[0] + 0.5;
-            m.controls.max_abs_rel_change_surf_lns = 1.0e-4;
+            m.override_controls_with("test:r2_star_solver", "test setup", |__cfg| {
+                __cfg.max_abs_rel_change_surf_lns = 1.0e-4;
+            }).unwrap();
             check_out_int(
                 case,
                 "force_iter_min",

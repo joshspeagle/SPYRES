@@ -62,14 +62,19 @@ impl StarAttemptPart1 {
     /// `use_other_wind` flag if an intermediate binary hook fails before
     /// [`finish_single_star_attempt_with_extras`].
     pub(crate) fn restore_guards(self, star: &mut StarModel) {
-        if let Some(prev) = self.saved_other_wind {
-            star.controls.use_other_wind = prev;
-        }
-        (
-            star.controls.max_age,
-            star.controls.max_age_in_seconds,
-            star.controls.ts_stop.max_age_in_days,
-        ) = self.saved_age_limits;
+        let saved_other_wind = self.saved_other_wind;
+        let saved_age_limits = self.saved_age_limits;
+        star.with_internal_controls_diff(
+            "binary_star_attempt:restore_guards",
+            "binary/private/run_binary_support.f90:456-503",
+            |c| {
+                if let Some(prev) = saved_other_wind {
+                    c.use_other_wind = prev;
+                }
+                (c.max_age, c.max_age_in_seconds, c.ts_stop.max_age_in_days) =
+                    saved_age_limits;
+            },
+        );
     }
 }
 
@@ -85,19 +90,28 @@ fn begin_single_star_attempt_core(
     // run `star_evolve_step_part1` while deferring `max_age*` checks to the
     // binary loop, without overriding `use_other_adjust_mdot` or freezing
     // `mstar_dot_old` so `part1` snapshots each previous step's `mstar_dot`.
-    let saved_age_limits = (
-        std::mem::replace(&mut star.controls.max_age, 1.0e36),
-        star.controls.max_age_in_seconds.take(),
-        std::mem::replace(&mut star.controls.ts_stop.max_age_in_days, -1.0),
-    );
-    let saved_other_wind = mask_other_wind
-        .then(|| std::mem::replace(&mut star.controls.use_other_wind, false));
-    // `star/private/evolve.f90:376, 1845`: `prepare_for_new_step` (and its
-    // `min_timestep_limit` check) runs only on `first_try`; binary outer
-    // retries already enforce `min_timestep_limit` before
-    // `dt_reduction_factor_for_j` (`binary_timestep.f90:86-95`).
-    let saved_min_dt = (!first_try)
-        .then(|| std::mem::replace(&mut star.controls.min_timestep_limit, 0.0));
+    let (saved_age_limits, saved_other_wind, saved_min_dt) = star
+        .with_internal_controls_diff(
+            "binary_star_attempt:begin_single_star_attempt:enter",
+            "binary/private/run_binary_support.f90:456-503",
+            |c| {
+                let saved_age_limits = (
+                    std::mem::replace(&mut c.max_age, 1.0e36),
+                    c.max_age_in_seconds.take(),
+                    std::mem::replace(&mut c.ts_stop.max_age_in_days, -1.0),
+                );
+                let saved_other_wind = mask_other_wind
+                    .then(|| std::mem::replace(&mut c.use_other_wind, false));
+                // `star/private/evolve.f90:376, 1845`: `prepare_for_new_step`
+                // (and its `min_timestep_limit` check) runs only on `first_try`;
+                // binary outer retries already enforce `min_timestep_limit`
+                // before `dt_reduction_factor_for_j`
+                // (`binary_timestep.f90:86-95`).
+                let saved_min_dt = (!first_try)
+                    .then(|| std::mem::replace(&mut c.min_timestep_limit, 0.0));
+                (saved_age_limits, saved_other_wind, saved_min_dt)
+            },
+        );
     // `binary_timestep.f90:80-83` caps `dt_next` before `star_evolve_step_part1`;
     // `star.dt` must remain the prior step's `dt` on `first_try` so
     // `new_generation` records `dt_old = dt` (`evolve_support.f90:83`).
@@ -120,12 +134,18 @@ fn begin_single_star_attempt_core(
         do_remesh,
         extras,
     );
-    if let Some(prev) = saved_min_dt {
-        star.controls.min_timestep_limit = prev;
-    }
-    if let Some(prev) = saved_other_wind {
-        star.controls.use_other_wind = prev;
-    }
+    star.with_internal_controls_diff(
+        "binary_star_attempt:begin_single_star_attempt:exit",
+        "binary/private/run_binary_support.f90:456-503",
+        |c| {
+            if let Some(prev) = saved_min_dt {
+                c.min_timestep_limit = prev;
+            }
+            if let Some(prev) = saved_other_wind {
+                c.use_other_wind = prev;
+            }
+        },
+    );
     match part1_res {
         Ok(part1) => Ok(StarAttemptPart1 {
             part1,
@@ -134,11 +154,17 @@ fn begin_single_star_attempt_core(
             op_split,
         }),
         Err(e) => {
-            (
-                star.controls.max_age,
-                star.controls.max_age_in_seconds,
-                star.controls.ts_stop.max_age_in_days,
-            ) = saved_age_limits;
+            star.with_internal_controls_diff(
+                "binary_star_attempt:begin_single_star_attempt:err_restore",
+                "binary/private/run_binary_support.f90:456-503",
+                |c| {
+                    (
+                        c.max_age,
+                        c.max_age_in_seconds,
+                        c.ts_stop.max_age_in_days,
+                    ) = saved_age_limits;
+                },
+            );
             Err(e)
         }
     }
@@ -187,9 +213,15 @@ fn finish_single_star_attempt_core(
     first_try: bool,
     extras: &mut dyn StarExtras,
 ) -> Result<StarAttemptFinishOutcome, StarError> {
-    let masked_wind = state
-        .saved_other_wind
-        .map(|_| std::mem::replace(&mut star.controls.use_other_wind, false));
+    let masked_wind = if state.saved_other_wind.is_some() {
+        Some(star.with_internal_controls_diff(
+            "binary_star_attempt:finish_single_star_attempt:mask_wind",
+            "binary/private/run_binary_support.f90:502-503",
+            |c| std::mem::replace(&mut c.use_other_wind, false),
+        ))
+    } else {
+        None
+    };
     let res = star_evolve_step_part2(
         star,
         state.part1,
@@ -198,14 +230,18 @@ fn finish_single_star_attempt_core(
         true,
         extras,
     );
-    if let Some(prev) = masked_wind {
-        star.controls.use_other_wind = prev;
-    }
-    (
-        star.controls.max_age,
-        star.controls.max_age_in_seconds,
-        star.controls.ts_stop.max_age_in_days,
-    ) = state.saved_age_limits;
+    let saved_age_limits = state.saved_age_limits;
+    star.with_internal_controls_diff(
+        "binary_star_attempt:finish_single_star_attempt:restore",
+        "binary/private/run_binary_support.f90:502-503",
+        |c| {
+            if let Some(prev) = masked_wind {
+                c.use_other_wind = prev;
+            }
+            (c.max_age, c.max_age_in_seconds, c.ts_stop.max_age_in_days) =
+                saved_age_limits;
+        },
+    );
     // `star/private/evolve.f90:678-680`: `other_before_struct_burn_mix` or
     // `other_after_struct_burn_mix` returning `redo` sets
     // `star.aux.struct_burn_mix_redo` inside `do_struct_burn_mix` /

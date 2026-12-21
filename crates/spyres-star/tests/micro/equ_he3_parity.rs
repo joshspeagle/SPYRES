@@ -355,7 +355,9 @@ fn test_do_net_dxdt_nuc_factor_order_matches_mesa_net() {
     with_numerics_mode(NumericsMode::Strict, || {
         let mut model = build_zone_model(&zone700);
         let dxdt_fac = 0.37_f64;
-        model.controls.dxdt_nuc_factor = dxdt_fac;
+        model.override_controls_with("test:equ_he3_parity", "test setup", |__cfg| {
+            __cfg.dxdt_nuc_factor = dxdt_fac;
+        }).unwrap();
         set_basic_vars(&mut model).expect("set_basic_vars");
         do_eos(&mut model).expect("do_eos");
         let net_info = resolve_model_net(&model).expect("resolve_model_net");

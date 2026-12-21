@@ -129,8 +129,8 @@ fn build_and_eval_zone(
     job.net_name = String::from(net_name);
 
     let mut model = StarModel::new(1, chem_id, job, controls);
-    model.eos_config = *eos_config;
-    model.kap_config = kap_config.clone();
+    model.replace_eos_config_pre_freeze(*eos_config);
+    model.replace_kap_config_pre_freeze(kap_config.clone());
     model.lnd[0] = f64::from_bits(lnd_bits);
     model.ln_t[0] = f64::from_bits(ln_t_bits);
     model.ln_r[0] = f64::from_bits(ln_r_bits);
@@ -554,7 +554,7 @@ fn test_check_pulse_atm_model1_z1_aux_and_surf_bc_probe() {
     };
 
     let mut model = StarModel::new(1, chem_id, job, controls);
-    model.kap_config = kap_config;
+    model.replace_kap_config_pre_freeze(kap_config);
     model.m_center = 0.0;
     model.mstar = M_SUN;
     model.xmstar = M_SUN;

@@ -669,13 +669,15 @@ fn check_history_specs_and_list(
     fs::write(&main_path, &main_text).expect("write main");
     // `set_history_columns` opens `history_columns_file` relative to the run
     // directory (`star/private/history_specs.f90:108-120`).
-    let saved_file = std::mem::replace(
-        &mut snap.job.history_columns_file,
-        "main_history.list".to_owned(),
-    );
+    let saved_file = snap.job.history_columns_file.clone();
+    snap.override_job_with("test:r2_star_io", "test setup", |__cfg| {
+        "main_history.list".clone_into(&mut __cfg.history_columns_file);
+    }).unwrap();
     let specs = resolve_star_history_columns(&snap, Some(&guard.root))
         .expect("resolve_star_history_columns");
-    snap.job.history_columns_file = saved_file;
+    snap.override_job_with("test:r2_star_io", "test setup", |__cfg| {
+        __cfg.history_columns_file = saved_file;
+    }).unwrap();
     let specs_res = history_spec_codes(&specs).expect("history_spec_codes");
     let exp_count = usize::try_from(get_i64(
         tab,
@@ -804,10 +806,12 @@ fn check_profile_specs_and_list(
     )
     .expect("parse profile columns");
     let mut snap_p = snap.clone();
-    p_main
+    snap_p.override_job_with("test:r2_star_io", "test setup", |__cfg| {
+        p_main
         .to_str()
         .expect("utf8")
-        .clone_into(&mut snap_p.job.profile_columns_file);
+        .clone_into(&mut __cfg.profile_columns_file);
+    }).unwrap();
     let _resolved_p = resolve_star_profile_columns(&snap_p, Some(&guard.root))
         .expect("resolve");
     let exp_nstd = usize::try_from(get_i64(
@@ -1399,7 +1403,9 @@ fn check_history_extras_and_writer(
         ),
         None
     );
-    model.controls.output.need_to_set_history_names_etc = true;
+    model.override_controls_with("test:r2_star_io", "test setup", |__cfg| {
+        __cfg.output.need_to_set_history_names_etc = true;
+    }).unwrap();
     spyres_star::io::history::names::define_history_names(
         model,
         ["not_a_column"],
@@ -1421,7 +1427,9 @@ fn r2_star_io_history() {
     let cols_text = HISTORY_TEST_COLS.join("\n");
     for cid in ["ms_16", "rot_v_16", "core_u_16"] {
         let (mut model, _net) = build_snapshot_from_tsv(&tab, "hist_prof", cid);
-        model.controls.output.need_to_set_history_names_etc = true;
+        model.override_controls_with("test:r2_star_io", "test setup", |__cfg| {
+            __cfg.output.need_to_set_history_names_etc = true;
+        }).unwrap();
         let ctx = StepReportContext::compute_checked(&model).expect("ctx");
         let specs = parse_star_history_columns(&cols_text, None, &model)
             .expect("parse");
@@ -1534,7 +1542,9 @@ fn check_profile_snapshot(tab: &OracleTable, cid: &str, p_text: &str) {
         parse_star_profile_columns_with_net(p_text, None, Some(&net))
             .expect("parse profile");
     let mut model_p = model.clone();
-    model_p.job.profile_columns_file = String::new();
+    model_p.override_job_with("test:r2_star_io", "test setup", |__cfg| {
+        __cfg.profile_columns_file = String::new();
+    }).unwrap();
     let _resolved_default = resolve_star_profile_columns(&model_p, None);
     let pdata = do_get_data_for_profile_columns(&model, &resolved, &[])
         .expect("do_get_data_for_profile_columns");
@@ -1681,7 +1691,7 @@ fn check_mod_io_case(tab: &OracleTable, cid: &str) {
     check_mod_io_cells(tab, cid, &parsed, exp_nz, exp_sp);
 
     let rt_str = write_mod_string(&parsed).expect("write_mod_string");
-    let rt = read_mod_str(&rt_str, parsed.controls, parsed.job)
+    let rt = read_mod_str(&rt_str, (*parsed.controls).clone(), (*parsed.job).clone())
         .expect("round-trip read_mod_str");
     assert_eq!(rt.nz, parsed.nz);
     for k in 0..rt.nz {

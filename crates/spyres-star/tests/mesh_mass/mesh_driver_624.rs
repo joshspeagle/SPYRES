@@ -40,8 +40,10 @@ fn synthetic_split_merge_model(nz: usize, xmstar: f64) -> StarModel {
     let sp = model.species;
     let xa_zone0 = model.xa[..sp].to_vec();
     model.resize_zones(nz);
-    model.controls.rotation_flag = true;
-    model.controls.okay_to_remesh = true;
+    model.override_controls_with("test:mesh_driver_624", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.okay_to_remesh = true;
+    }).unwrap();
     model.m_center = 0.0;
     model.xmstar = xmstar;
     model.mstar = xmstar;
@@ -79,10 +81,12 @@ fn synthetic_split_merge_model(nz: usize, xmstar: f64) -> StarModel {
 #[test]
 fn test_remesh_split_merge_noop_preserves_r_rmid_xq_mgrav_bitwise() {
     let mut model = load_clean_zams_1m();
-    model.controls.mix_wind.use_split_merge_amr = true;
-    model.controls.mix_wind.split_merge_amr_max_iters = 0;
-    model.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    model.controls.mix_wind.split_merge_amr_dq_max = 1.0;
+    model.override_controls_with("test:mesh_driver_624", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 1.0;
+    }).unwrap();
 
     // Deliberately mark derived grid arrays to prove a 0-split/0-merge call
     // does not invoke `set_xqs()` or `set_m_grav_and_grav()`.
@@ -120,8 +124,8 @@ fn test_remesh_split_merge_avoid_repeated_remesh_sets_need_to_setvars() {
     let mut model = load_clean_zams_1m();
     let nz_before = model.nz;
     model.aux.need_to_setvars = false;
-    {
-        let mw = &mut model.controls.mix_wind;
+    model.override_controls_with("test:mesh_driver_624", "test setup", |__cfg| {
+        let mw = &mut __cfg.mix_wind;
         mw.use_split_merge_amr = true;
         mw.split_merge_amr_nz_baseline = 5;
         mw.split_merge_amr_maxshort = 1.05;
@@ -130,7 +134,7 @@ fn test_remesh_split_merge_avoid_repeated_remesh_sets_need_to_setvars() {
         mw.merge_amr_ignore_surface_cells = false;
         mw.merge_amr_ignore_core_cells = false;
         mw.split_merge_amr_avoid_repeated_remesh = true;
-    }
+    }).unwrap();
 
     let (ns, nm) =
         remesh_split_merge(&mut model).expect("merge with repeated guard");
@@ -149,12 +153,14 @@ fn test_remesh_split_merge_avoid_repeated_remesh_sets_need_to_setvars() {
 #[test]
 fn test_remesh_split_merge_eos_failure_returns_non_retriable_terminated() {
     let mut model = load_clean_zams_1m();
-    model.controls.mix_wind.use_split_merge_amr = true;
-    model.controls.mix_wind.split_merge_amr_nz_baseline = 2000;
-    model.controls.mix_wind.split_merge_amr_maxlong = 1.2;
-    model.controls.mix_wind.split_merge_amr_maxshort = 1.0e10;
-    model.controls.mix_wind.split_merge_amr_max_iters = 1;
-    model.controls.mix_wind.split_merge_amr_okay_to_split_nz = true;
+    model.override_controls_with("test:mesh_driver_624", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+        __cfg.mix_wind.split_merge_amr_nz_baseline = 2000;
+        __cfg.mix_wind.split_merge_amr_maxlong = 1.2;
+        __cfg.mix_wind.split_merge_amr_maxshort = 1.0e10;
+        __cfg.mix_wind.split_merge_amr_max_iters = 1;
+        __cfg.mix_wind.split_merge_amr_okay_to_split_nz = true;
+    }).unwrap();
     // Unreachably tiny positive energy passes `get_cell_energies` (`ie > 0`)
     // but forces `solve_cell_lnt_for_energy` inside `update_xh_eos` to fail.
     model.energy.fill(1.0);
@@ -175,11 +181,13 @@ fn test_remesh_split_merge_detects_nonzero_j_from_zero_old_j() {
     // leaving `new_j != 0`.
     let xmstar = 8.0 * spyres_math::powi(2.0, 104);
     let mut base = synthetic_split_merge_model(8, xmstar);
-    base.controls.mix_wind.use_split_merge_amr = true;
-    base.controls.mix_wind.split_merge_amr_max_iters = 0;
-    base.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    base.controls.mix_wind.split_merge_amr_dq_max = 0.10;
-    base.controls.mix_wind.split_merge_amr_avoid_repeated_remesh = true;
+    base.override_controls_with("test:mesh_driver_624", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+        __cfg.mix_wind.split_merge_amr_max_iters = 0;
+        __cfg.mix_wind.split_merge_amr_dq_min = 0.0;
+        __cfg.mix_wind.split_merge_amr_dq_max = 0.10;
+        __cfg.mix_wind.split_merge_amr_avoid_repeated_remesh = true;
+    }).unwrap();
     base.dq[0] = 0.0625;
     base.dq[7] = 0.1875;
     base.set_qs().expect("set_qs");
@@ -263,12 +271,14 @@ fn test_adjust_mesh_clean_up_fractions_failure_is_retriable() {
 #[test]
 fn test_do_split_non_finite_tau_returns_non_retriable_error() {
     let mut model = load_clean_zams_1m();
-    model.controls.mix_wind.use_split_merge_amr = true;
-    model.controls.mix_wind.split_merge_amr_nz_baseline = 2000;
-    model.controls.mix_wind.split_merge_amr_maxlong = 1.2;
-    model.controls.mix_wind.split_merge_amr_maxshort = 1.0e10;
-    model.controls.mix_wind.split_merge_amr_max_iters = 1;
-    model.controls.mix_wind.split_merge_amr_okay_to_split_nz = false;
+    model.override_controls_with("test:mesh_driver_624", "test setup", |__cfg| {
+        __cfg.mix_wind.use_split_merge_amr = true;
+        __cfg.mix_wind.split_merge_amr_nz_baseline = 2000;
+        __cfg.mix_wind.split_merge_amr_maxlong = 1.2;
+        __cfg.mix_wind.split_merge_amr_maxshort = 1.0e10;
+        __cfg.mix_wind.split_merge_amr_max_iters = 1;
+        __cfg.mix_wind.split_merge_amr_okay_to_split_nz = false;
+    }).unwrap();
     // Alternating +-1e308 leaves `tau_l + tau_r == 0.0` finite at entry while
     // `tau_l - tau_r` overflows in `tau[ip0]`, firing the non-finite guard.
     for k in 0..model.nz {

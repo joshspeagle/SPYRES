@@ -11,8 +11,10 @@ fn test_get_cell_energies_u_flag_uses_pow2_grouping() {
             .expect("load ZAMS");
     let dm = 1.3e29_f64;
     let u = 3.7e5_f64;
-    model.controls.u_flag = true;
-    model.controls.rsp2_flag = false;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = true;
+        ctl_mut.rsp2_flag = false;
+    }).unwrap();
     model.cgrav[0] = 0.0;
     model.dm[0] = dm;
     model.energy[0] = 1.0e14;
@@ -31,7 +33,9 @@ fn test_split_merge_small_mesh_and_rsp2_cell_energies() {
     let mut model =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    model.controls.okay_to_remesh = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.okay_to_remesh = true;
+    }).unwrap();
     model.resize_zones(1);
     // A one-cell merge reads cell 0 (`adjust_mesh_split_merge.f90:528-541`).
     let err_merge = do_merge(&mut model, 1, &mut vec![false; 1])
@@ -55,9 +59,11 @@ fn test_split_merge_small_mesh_and_rsp2_cell_energies() {
     let mut rsp_m =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    rsp_m.controls.rsp2_flag = true;
-    rsp_m.controls.u_flag = false;
-    rsp_m.controls.v_flag = false;
+    rsp_m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2_flag = true;
+        ctl_mut.u_flag = false;
+        ctl_mut.v_flag = false;
+    }).unwrap();
     rsp_m.cgrav[0] = 0.0;
     rsp_m.dm[0] = 2.0e28;
     rsp_m.energy[0] = 1.0e14;
@@ -83,8 +89,10 @@ fn test_split_merge_nan_operand_order_and_negative_zero_ke_parity() {
     let mut m =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m.controls.mix_wind.split_merge_amr_log_zoning = true;
-    m.controls.mix_wind.split_merge_amr_hybrid_zoning = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.split_merge_amr_log_zoning = true;
+        ctl_mut.mix_wind.split_merge_amr_hybrid_zoning = false;
+    }).unwrap();
     m.r_center = f64::NAN;
     let has_undergone = vec![false; m.nz];
     let (_, _, i_big, i_small) = biggest_smallest(&m, 1.0, &has_undergone)
@@ -96,11 +104,13 @@ fn test_split_merge_nan_operand_order_and_negative_zero_ke_parity() {
     //    (`adjust_mesh_split_merge.o:0x6c43`): `r_core_cm = r_center = NaN`
     //    propagates `NaN` into `target_dlnr_envelope`, leaving `too_big = 0.0`.
     m.r_center = f64::NAN;
-    m.controls.mix_wind.split_merge_amr_hybrid_zoning = true;
-    m.controls.mix_wind.split_merge_amr_log_zoning = false;
-    m.controls.mix_wind.split_merge_amr_nz_r_core = 100;
-    m.controls.mix_wind.split_merge_amr_r_core_cm = 0.0;
-    m.controls.mix_wind.split_merge_amr_nz_r_core_fraction = 0.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.split_merge_amr_hybrid_zoning = true;
+        ctl_mut.mix_wind.split_merge_amr_log_zoning = false;
+        ctl_mut.mix_wind.split_merge_amr_nz_r_core = 100;
+        ctl_mut.mix_wind.split_merge_amr_r_core_cm = 0.0;
+        ctl_mut.mix_wind.split_merge_amr_nz_r_core_fraction = 0.0;
+    }).unwrap();
     let (too_big, too_small, _, _) = biggest_smallest(&m, 1.0, &has_undergone)
         .expect("hybrid NaN r_core_cm");
     assert_eq!(too_big.to_bits(), 0.0_f64.to_bits());
@@ -111,9 +121,11 @@ fn test_split_merge_nan_operand_order_and_negative_zero_ke_parity() {
     let mut m_merge =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m_merge.controls.u_flag = true;
-    m_merge.controls.v_flag = false;
-    m_merge.controls.rsp2_flag = false;
+    m_merge.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = true;
+        ctl_mut.v_flag = false;
+        ctl_mut.rsp2_flag = false;
+    }).unwrap();
     m_merge.u[0] = -1.2e4;
     m_merge.u[1] = 0.8e4;
     let expected_u0 = -{
@@ -137,15 +149,18 @@ fn test_flipped_hybrid_zoning_reads_snan_target_dr_core_outside_core() {
     let mut m =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    let mw = &mut m.controls.mix_wind;
-    mw.split_merge_amr_hybrid_zoning = false;
-    mw.split_merge_amr_flipped_hybrid_zoning = true;
-    mw.split_merge_amr_r_core_cm = 1.0;
-    mw.split_merge_amr_nz_baseline = 10;
-    mw.split_merge_amr_nz_r_core = 5;
-    mw.split_merge_amr_okay_to_split_1 = true;
-    mw.split_merge_amr_okay_to_split_nz = true;
-    mw.merge_amr_max_abs_du_div_cs = -1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        let mw = &mut ctl_mut.mix_wind;
+        mw.split_merge_amr_hybrid_zoning = false;
+        mw.split_merge_amr_flipped_hybrid_zoning = true;
+        mw.split_merge_amr_r_core_cm = 1.0;
+        mw.split_merge_amr_nz_baseline = 10;
+        mw.split_merge_amr_nz_r_core = 5;
+        mw.split_merge_amr_okay_to_split_1 = true;
+        mw.split_merge_amr_okay_to_split_nz = true;
+        mw.merge_amr_max_abs_du_div_cs = -1.0;
+    })
+    .unwrap();
     let has_undergone = vec![false; m.nz];
     let (too_big, too_small, i_big, i_small) =
         biggest_smallest(&m, 1.0, &has_undergone)
@@ -166,10 +181,12 @@ fn test_do_merge_resets_rmid_start_of_merged_cell() {
     let mut m =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m.controls.u_flag = false;
-    m.controls.v_flag = false;
-    m.controls.rotation_flag = false;
-    m.controls.mix_wind.split_merge_amr_avoid_repeated_remesh = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.u_flag = false;
+        ctl_mut.v_flag = false;
+        ctl_mut.rotation_flag = false;
+        ctl_mut.mix_wind.split_merge_amr_avoid_repeated_remesh = false;
+    }).unwrap();
     let nz0 = m.nz;
     m.aux.rmid_start = (0..nz0).map(|k| 1.0e9 + k as f64).collect();
     let i_merge = nz0 / 2;
@@ -194,16 +211,27 @@ fn test_do_mesh_runs_split_merge_below_remesh_dt_limit() {
     let mut m =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
-    m.controls.okay_to_remesh = true;
-    m.controls.mix_wind.use_split_merge_amr = true;
-    m.controls.mix_wind.split_merge_amr_max_iters = 0;
-    m.controls.mix_wind.split_merge_amr_dq_min = 0.0;
-    m.controls.mix_wind.split_merge_amr_dq_max = 0.5
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.okay_to_remesh = true;
+        ctl_mut.mix_wind.use_split_merge_amr = true;
+        ctl_mut.mix_wind.split_merge_amr_max_iters = 0;
+        ctl_mut.mix_wind.split_merge_amr_dq_min = 0.0;
+    }).unwrap();
+    {
+        let val_rhs = 0.5
         * m.dq[..m.nz]
             .iter()
             .fold(0.0_f64, |acc, &x| spyres_math::f_max_mesa(acc, x));
-    m.controls.mix_wind.remesh_dt_limit = 1.0e99;
-    m.kap_config.zbase = 0.02;
+        m.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.split_merge_amr_dq_max = val_rhs;
+        }).unwrap();
+    }
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.mix_wind.remesh_dt_limit = 1.0e99;
+    }).unwrap();
+    m.override_kap_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.zbase = 0.02;
+    }).unwrap();
     m.doing_first_model_of_run = false;
     m.dt = 1.0;
     let dt_prev = m.dt;

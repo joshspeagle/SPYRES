@@ -62,9 +62,24 @@ fn non_positive_rho_stops_at_first_cell_from_centre_leaving_outer_cells() {
 #[test]
 fn new_step_reset_respects_control_u_flag_and_rsp_flag() {
     for setup in [
-        |m: &mut StarModel| m.controls.set_rho_to_dm_div_dv = false,
-        |m: &mut StarModel| m.controls.u_flag = true,
-        |m: &mut StarModel| m.controls.rsp_flag = true,
+        |m: &mut StarModel| {
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.set_rho_to_dm_div_dv = false;
+            })
+            .unwrap();
+        },
+        |m: &mut StarModel| {
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.u_flag = true;
+            })
+            .unwrap();
+        },
+        |m: &mut StarModel| {
+            m.override_controls_with("test", "test setup", |ctl_mut| {
+                ctl_mut.rsp_flag = true;
+            })
+            .unwrap();
+        },
     ] {
         let mut model = uniform_shells(2.0);
         setup(&mut model);

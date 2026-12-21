@@ -835,10 +835,10 @@ fn make_bundle_from_model(model: &StarModel) -> InlistBundle {
     InlistBundle {
         case_dir: PathBuf::new(),
         entry_inlist: String::new(),
-        job: model.job.clone(),
-        controls: model.controls.clone(),
-        eos_config: model.eos_config,
-        kap_config: model.kap_config.clone(),
+        job: model.job.get().clone(),
+        controls: model.controls.get().clone(),
+        eos_config: *model.eos_config.get(),
+        kap_config: model.kap_config.get().clone(),
         validation_report: ControlValidationReport::default(),
         sections: HashMap::new(),
         allow_unsupported_controls: model
@@ -885,9 +885,24 @@ pub fn set_control(
             nml.section.insert_null(&key);
         }
     }
-    model.controls = bundle.controls;
-    model.eos_config = bundle.eos_config;
-    model.kap_config = bundle.kap_config;
+    let next_controls = bundle.controls;
+    let next_eos = bundle.eos_config;
+    let next_kap = bundle.kap_config;
+    let _ = model.override_controls_with(
+        "star_lib:set_control",
+        "star_lib namelist setter",
+        |c| *c = next_controls,
+    );
+    let _ = model.override_eos_config_with(
+        "star_lib:set_control",
+        "star_lib namelist setter",
+        |e| *e = next_eos,
+    );
+    let _ = model.override_kap_config_with(
+        "star_lib:set_control",
+        "star_lib namelist setter",
+        |k| *k = next_kap,
+    );
     Ok(())
 }
 
@@ -907,7 +922,12 @@ pub fn set_star_job(
     bundle.sections.insert(String::from("star_job"), sec);
     let allow_unsup = bundle.allow_unsupported_controls;
     bundle.populate_typed_structs_with_options(allow_unsup)?;
-    model.job = bundle.job;
+    let next_job = bundle.job;
+    let _ = model.override_job_with(
+        "star_lib:set_star_job",
+        "star_lib namelist setter",
+        |j| *j = next_job,
+    );
     Ok(())
 }
 

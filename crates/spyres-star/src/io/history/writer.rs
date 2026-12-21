@@ -312,7 +312,11 @@ pub(crate) fn evaluate_history_row_for_pgstar(
             .chain(extra_cols.iter().map(|(n, _)| n.as_str()))
             .chain(eval.colors_tail.iter().map(|(n, _)| n.as_str())),
     );
-    model.controls.output.need_to_set_history_names_etc = false;
+    model.with_internal_controls_diff(
+        "history:need_to_set_history_names_etc:l495",
+        "star/private/history.f90:495-499",
+        |c| c.output.need_to_set_history_names_etc = false,
+    );
     eval.col_err.map_or(Ok(eval.vals), Err)
 }
 
@@ -731,7 +735,11 @@ impl IncrementalHistoryWriter {
                 .chain(extra_cols.iter().map(|(n, _)| n.as_str()))
                 .chain(colors_tail.iter().map(|(n, _)| n.as_str())),
         );
-        model.controls.output.need_to_set_history_names_etc = false;
+        model.with_internal_controls_diff(
+            "history:need_to_set_history_names_etc:l495",
+            "star/private/history.f90:495-499",
+            |c| c.output.need_to_set_history_names_etc = false,
+        );
         self.rows_written += 1;
         self.last_row_vals = Some((model.model_number, vals));
         col_err.map_or(Ok(()), Err)

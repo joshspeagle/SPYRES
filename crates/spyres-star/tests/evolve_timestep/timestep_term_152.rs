@@ -98,7 +98,9 @@ fn test_eval_varcontrol_and_h211_closed_form_identities_zero_mesa_dir() {
     assert!((h211 - expected_h211).abs() <= 1.0e-15);
 
     // `pick_next_timestep` floors `varcontrol_target` at `1e-99` (`timestep.f90:2272`).
-    model.controls.varcontrol_target = 1.0e-30;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0e-30;
+    }).unwrap();
     // A new star has `dt = 0` (`star/private/init.f90:722`); the test step
     // uses its own nonzero `dt`.
     model.dt = 1.0e3 * spyres_const::SECYER;
@@ -119,12 +121,15 @@ fn test_first_model_timestep_hold_does_not_skip_hard_limits_at_model_zero() {
     // `s% timestep_hold = -111` on the first model of a run
     // (`star/private/evolve.f90:370`).
     model.aux.step_hist.timestep_hold = -111;
-    model.controls.ts_stop.never_skip_hard_limits = false;
-    model
-        .controls
-        .ts_stop
-        .delta_lgt_cntr_limit_only_after_near_zams = false;
-    model.controls.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.never_skip_hard_limits = false;
+    }).unwrap();
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_limit_only_after_near_zams = false;
+    }).unwrap();
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    }).unwrap();
 
     let kc = model.nz - 1;
     model.ln_t[kc] = model.ln_t_start[kc] + 0.05;
@@ -140,13 +145,17 @@ fn test_first_model_timestep_hold_does_not_skip_hard_limits_at_model_zero() {
     // An active hold (`timestep_hold == 1 >= model_number`) skips the hard limit
     // when `never_skip_hard_limits = false` and caps growth at `dt`.
     model.aux.step_hist.timestep_hold = 1;
-    model.controls.ts_stop.delta_lgt_cntr_limit = -1.0;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_cntr_limit = -1.0;
+    }).unwrap();
     let (act_hold, rep_hold) = timestep_controller(&mut model);
     assert_eq!(act_hold, TimestepAction::KeepGoing);
     assert!(rep_hold.dt_next <= model.dt);
 
     // `never_skip_hard_limits = true` overrides `timestep_hold`.
-    model.controls.ts_stop.never_skip_hard_limits = true;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.never_skip_hard_limits = true;
+    }).unwrap();
     let (act_never_skip, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_never_skip, TimestepAction::Retry(ref msg) if msg.contains("delta_lgT_cntr")),
@@ -160,23 +169,29 @@ fn test_force_timestep_vs_force_timestep_years_and_hold_precedence() {
     model.model_number = 5;
     model.doing_first_model_of_run = false;
     model.dt = 100.0;
-    model.controls.varcontrol_target = 1.0;
-    model.controls.ts_stop.use_dt_low_pass_controller = false;
-    model.controls.ts_stop.min_timestep_factor = 0.0;
-    model.controls.ts_stop.max_timestep_factor = 1000.0;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.min_timestep_factor = 0.0;
+        __cfg.ts_stop.max_timestep_factor = 1000.0;
+    }).unwrap();
 
     // `timestep.f90:49-69`: `timestep_controller` checks only `force_timestep > 0`;
     // `force_timestep_years` is applied at step start in `prepare_for_new_step`.
-    model.controls.ts_stop.force_timestep = 0.0;
-    model.controls.ts_stop.force_timestep_years = 10.0;
-    model.controls.ts_stop.max_timestep = 50.0;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.force_timestep = 0.0;
+        __cfg.ts_stop.force_timestep_years = 10.0;
+        __cfg.ts_stop.max_timestep = 50.0;
+    }).unwrap();
     let (act_cap, rep_cap) = timestep_controller(&mut model);
     assert_eq!(act_cap, TimestepAction::KeepGoing);
     assert_eq!(rep_cap.dt_next, 50.0);
     assert_eq!(rep_cap.reason, TimestepLimitReason::MaxTimestep);
 
     // Without `force_timestep > 0`, `timestep_hold > model_number` still caps `dt_next` at `dt`.
-    model.controls.ts_stop.max_timestep = 0.0;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.max_timestep = 0.0;
+    }).unwrap();
     model.aux.step_hist.timestep_hold = 10;
     let (act_hold, rep_hold) = timestep_controller(&mut model);
     assert_eq!(act_hold, TimestepAction::KeepGoing);
@@ -184,8 +199,10 @@ fn test_force_timestep_vs_force_timestep_years_and_hold_precedence() {
     assert_eq!(rep_hold.reason, TimestepLimitReason::TimestepHold);
 
     // Explicit `force_timestep > 0` bypasses both `max_timestep` and `timestep_hold`.
-    model.controls.ts_stop.max_timestep = 50.0;
-    model.controls.ts_stop.force_timestep = 250.0;
+    model.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.max_timestep = 50.0;
+        __cfg.ts_stop.force_timestep = 250.0;
+    }).unwrap();
     let (act_force, rep_force) = timestep_controller(&mut model);
     assert_eq!(act_force, TimestepAction::KeepGoing);
     assert_eq!(rep_force.dt_next, 250.0);
@@ -198,18 +215,22 @@ fn test_mdot_zero_guard_high_t_slice_and_tlim_tie_breaking_order() {
     base.model_number = 5;
     base.doing_first_model_of_run = false;
     base.dt = 100.0;
-    base.controls.varcontrol_target = 1.0;
-    base.controls.ts_stop.use_dt_low_pass_controller = false;
-    base.controls.ts_stop.min_timestep_factor = 0.0;
-    base.controls.ts_stop.max_timestep_factor = 0.0;
+    base.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0;
+        __cfg.ts_stop.use_dt_low_pass_controller = false;
+        __cfg.ts_stop.min_timestep_factor = 0.0;
+        __cfg.ts_stop.max_timestep_factor = 0.0;
+    }).unwrap();
 
     // `check_delta_mdot` evaluates `0.0 / 0.0 -> NaN` (`timestep.f90:1893-1911`)
     // while `maxloc` (`timestep.f90:332`) keeps the finite `Tlim_struc` ratio.
     let mut m_mdot = base.clone();
-    m_mdot.controls.mix_wind.delta_mdot_atol = 0.0;
-    m_mdot.controls.mix_wind.delta_mdot_rtol = 0.0;
-    m_mdot.controls.mix_wind.delta_mdot_limit = 0.1;
-    m_mdot.controls.mix_wind.delta_mdot_hard_limit = 0.2;
+    m_mdot.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.mix_wind.delta_mdot_atol = 0.0;
+        __cfg.mix_wind.delta_mdot_rtol = 0.0;
+        __cfg.mix_wind.delta_mdot_limit = 0.1;
+        __cfg.mix_wind.delta_mdot_hard_limit = 0.2;
+    }).unwrap();
     m_mdot.mstar_dot = 0.0;
     m_mdot.aux.step_hist.mstar_dot_old = 0.0;
     let (act_z, rep_z) = timestep_controller(&mut m_mdot);
@@ -219,10 +240,12 @@ fn test_mdot_zero_guard_high_t_slice_and_tlim_tie_breaking_order() {
     // Nonzero `mdot - mdot_old` with zero tolerances yields `+inf`, hitting
     // `delta_mdot_hard_limit` retry (`timestep.f90:1893-1908`).
     let mut m_mdot_inf = base.clone();
-    m_mdot_inf.controls.mix_wind.delta_mdot_atol = 0.0;
-    m_mdot_inf.controls.mix_wind.delta_mdot_rtol = 0.0;
-    m_mdot_inf.controls.mix_wind.delta_mdot_limit = 0.1;
-    m_mdot_inf.controls.mix_wind.delta_mdot_hard_limit = 0.2;
+    m_mdot_inf.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.mix_wind.delta_mdot_atol = 0.0;
+        __cfg.mix_wind.delta_mdot_rtol = 0.0;
+        __cfg.mix_wind.delta_mdot_limit = 0.1;
+        __cfg.mix_wind.delta_mdot_hard_limit = 0.2;
+    }).unwrap();
     m_mdot_inf.mstar_dot = -1.0e-5;
     m_mdot_inf.aux.step_hist.mstar_dot_old = 0.0;
     let (act_inf, _) = timestep_controller(&mut m_mdot_inf);
@@ -232,10 +255,12 @@ fn test_mdot_zero_guard_high_t_slice_and_tlim_tie_breaking_order() {
     );
 
     // Exact upstream left-to-right `(atol * M_SUN) / SECYER` denominator.
-    m_mdot.controls.mix_wind.delta_mdot_atol = 1.0e-3;
-    m_mdot.controls.mix_wind.delta_mdot_rtol = 0.0;
-    m_mdot.controls.mix_wind.delta_mdot_limit = 0.5;
-    m_mdot.controls.mix_wind.delta_mdot_hard_limit = -1.0;
+    m_mdot.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.mix_wind.delta_mdot_atol = 1.0e-3;
+        __cfg.mix_wind.delta_mdot_rtol = 0.0;
+        __cfg.mix_wind.delta_mdot_limit = 0.5;
+        __cfg.mix_wind.delta_mdot_hard_limit = -1.0;
+    }).unwrap();
     m_mdot.mstar_dot = -2.0e-3 * M_SUN / SECYER;
     m_mdot.aux.step_hist.mstar_dot_old = 0.0;
     let (act_m, rep_m) = timestep_controller(&mut m_mdot);
@@ -248,12 +273,13 @@ fn test_mdot_zero_guard_high_t_slice_and_tlim_tie_breaking_order() {
 
     // Trailing `ln_t` elements beyond `nz` must be ignored when checking `log_max_t`.
     let mut m_hight = base.clone();
-    m_hight.controls.ts_stop.max_timestep_factor = 1.3;
-    m_hight.controls.ts_stop.max_timestep_factor_at_high_t = 1.05;
-    m_hight
-        .controls
-        .ts_stop
-        .min_logt_for_max_timestep_factor_at_high_t = 9.0;
+    m_hight.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.max_timestep_factor = 1.3;
+        __cfg.ts_stop.max_timestep_factor_at_high_t = 1.05;
+    }).unwrap();
+    m_hight.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.min_logt_for_max_timestep_factor_at_high_t = 9.0;
+    }).unwrap();
     m_hight.ln_t.push(10.0 * LN10);
     let (act_ht, rep_ht) = timestep_controller(&mut m_hight);
     assert_eq!(act_ht, TimestepAction::KeepGoing);
@@ -266,13 +292,14 @@ fn test_mdot_zero_guard_high_t_slice_and_tlim_tie_breaking_order() {
     // When an in-range cell exceeds `min_logT_for_max_timestep_factor_at_high_T`,
     // `max_timestep_factor_at_high_t` engages.
     let mut m_hight2 = base.clone();
-    m_hight2.controls.ts_stop.delta_lgt_limit = -1.0;
-    m_hight2.controls.ts_stop.max_timestep_factor = 1.3;
-    m_hight2.controls.ts_stop.max_timestep_factor_at_high_t = 1.05;
-    m_hight2
-        .controls
-        .ts_stop
-        .min_logt_for_max_timestep_factor_at_high_t = 9.0;
+    m_hight2.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_lgt_limit = -1.0;
+        __cfg.ts_stop.max_timestep_factor = 1.3;
+        __cfg.ts_stop.max_timestep_factor_at_high_t = 1.05;
+    }).unwrap();
+    m_hight2.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.min_logt_for_max_timestep_factor_at_high_t = 9.0;
+    }).unwrap();
     m_hight2.ln_t[0] = 10.0 * LN10;
     m_hight2.ln_t_old[0] = 10.0 * LN10;
     m_hight2.ln_t_start[0] = 10.0 * LN10;
@@ -290,25 +317,25 @@ fn test_mdot_zero_guard_high_t_slice_and_tlim_tie_breaking_order() {
     let mut m_tie = base;
     m_tie.aux.step_hist.total_energy_end = -1.0;
     m_tie.aux.step_hist.error_in_energy_conservation = 0.25;
-    m_tie
-        .controls
-        .ts_stop
-        .limit_for_rel_error_in_energy_conservation = 0.125;
-    m_tie
-        .controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0;
+    m_tie.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.limit_for_rel_error_in_energy_conservation = 0.125;
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0;
+    }).unwrap();
     let (act_e, rep_e) = timestep_controller(&mut m_tie);
     assert_eq!(act_e, TimestepAction::KeepGoing);
     assert_eq!(rep_e.dt_limit_ratio, 2.0);
     assert_eq!(rep_e.reason, TimestepLimitReason::EnergyConservation);
 
     // Add `r_jq == 2.0` -> `StructuralChange` beats `EnergyConservation`.
-    m_tie.controls.rotation_flag = true;
-    m_tie.controls.mix_wind.do_adjust_j_lost = true;
+    m_tie.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.do_adjust_j_lost = true;
+    }).unwrap();
     m_tie.mstar_dot = -1.0e15;
-    m_tie.controls.ts_stop.adjust_j_q_limit = 0.875;
-    m_tie.controls.ts_stop.adjust_j_q_hard_limit = 0.5;
+    m_tie.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.adjust_j_q_limit = 0.875;
+        __cfg.ts_stop.adjust_j_q_hard_limit = 0.5;
+    }).unwrap();
     m_tie.adjust_j_q = 0.75;
     let (act_jq, rep_jq) = timestep_controller(&mut m_tie);
     assert_eq!(act_jq, TimestepAction::KeepGoing);
@@ -325,9 +352,11 @@ fn test_mdot_zero_guard_high_t_slice_and_tlim_tie_breaking_order() {
     let c_off = (m_tie.nz - 1) * m_tie.species + ih1;
     m_tie.xa_old[c_off] = 0.75;
     m_tie.xa[c_off] = 0.50;
-    m_tie.controls.ts_stop.delta_dx_div_x_cntr_limit = -1.0;
-    m_tie.controls.ts_stop.delta_lg_xh_cntr_limit = -1.0;
-    m_tie.controls.ts_stop.delta_xh_cntr_limit = 0.125;
+    m_tie.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_dx_div_x_cntr_limit = -1.0;
+        __cfg.ts_stop.delta_lg_xh_cntr_limit = -1.0;
+        __cfg.ts_stop.delta_xh_cntr_limit = 0.125;
+    }).unwrap();
     let (act_xh, rep_xh) = timestep_controller(&mut m_tie);
     assert_eq!(act_xh, TimestepAction::KeepGoing);
     assert_eq!(rep_xh.dt_limit_ratio, 2.0);
@@ -344,34 +373,40 @@ fn test_termination_xa_invalid_species_empty_code_and_delta_pg_at_zero_l() {
         let mut m_inv = base.clone();
         match slot {
             0 => {
-                m_inv.controls.xa_central_lower_limit_species =
-                    vec![String::from("not_an_isotope")];
-                m_inv.controls.xa_central_lower_limit = vec![0.1];
+                m_inv.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+                    __cfg.xa_central_lower_limit_species = vec![String::from("not_an_isotope")];
+                    __cfg.xa_central_lower_limit = vec![0.1];
+                }).unwrap();
             }
             1 => {
-                m_inv.controls.xa_central_upper_limit_species =
-                    vec![String::from("not_an_isotope")];
-                m_inv.controls.xa_central_upper_limit = vec![0.1];
+                m_inv.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+                    __cfg.xa_central_upper_limit_species = vec![String::from("not_an_isotope")];
+                    __cfg.xa_central_upper_limit = vec![0.1];
+                }).unwrap();
             }
             2 => {
-                m_inv.controls.ts_stop.xa_surface_lower_limit_species =
-                    vec![String::from("not_an_isotope")];
-                m_inv.controls.ts_stop.xa_surface_lower_limit = vec![0.1];
+                m_inv.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+                    __cfg.ts_stop.xa_surface_lower_limit_species = vec![String::from("not_an_isotope")];
+                    __cfg.ts_stop.xa_surface_lower_limit = vec![0.1];
+                }).unwrap();
             }
             3 => {
-                m_inv.controls.ts_stop.xa_surface_upper_limit_species =
-                    vec![String::from("not_an_isotope")];
-                m_inv.controls.ts_stop.xa_surface_upper_limit = vec![0.1];
+                m_inv.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+                    __cfg.ts_stop.xa_surface_upper_limit_species = vec![String::from("not_an_isotope")];
+                    __cfg.ts_stop.xa_surface_upper_limit = vec![0.1];
+                }).unwrap();
             }
             4 => {
-                m_inv.controls.ts_stop.xa_average_lower_limit_species =
-                    vec![String::from("not_an_isotope")];
-                m_inv.controls.ts_stop.xa_average_lower_limit = vec![0.1];
+                m_inv.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+                    __cfg.ts_stop.xa_average_lower_limit_species = vec![String::from("not_an_isotope")];
+                    __cfg.ts_stop.xa_average_lower_limit = vec![0.1];
+                }).unwrap();
             }
             _ => {
-                m_inv.controls.ts_stop.xa_average_upper_limit_species =
-                    vec![String::from("not_an_isotope")];
-                m_inv.controls.ts_stop.xa_average_upper_limit = vec![0.1];
+                m_inv.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+                    __cfg.ts_stop.xa_average_upper_limit_species = vec![String::from("not_an_isotope")];
+                    __cfg.ts_stop.xa_average_upper_limit = vec![0.1];
+                }).unwrap();
             }
         }
         let out_inv =
@@ -388,8 +423,10 @@ fn test_termination_xa_invalid_species_empty_code_and_delta_pg_at_zero_l() {
 
     // Valid nuclide absent from active net cycles without error (`do_one_utils.f90:1282`).
     let mut m_abs = base.clone();
-    m_abs.controls.xa_central_lower_limit_species = vec![String::from("fe56")];
-    m_abs.controls.xa_central_lower_limit = vec![0.1];
+    m_abs.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("fe56")];
+        __cfg.xa_central_lower_limit = vec![0.1];
+    }).unwrap();
     assert_eq!(
         do_check_limits(&mut m_abs, None, false).expect("absent iso"),
         LimitCheckOutcome::KeepGoing
@@ -398,7 +435,9 @@ fn test_termination_xa_invalid_species_empty_code_and_delta_pg_at_zero_l() {
     // When `L_phot == 0`, `do_one_utils.f90:658-670` zeros `delta_nu`, while
     // `delta_Pg` from `report.f90:353-363` remains evaluated.
     let mut m_ast = base;
-    m_ast.controls.calculate_brunt_n2 = true;
+    m_ast.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.calculate_brunt_n2 = true;
+    }).unwrap();
     m_ast.brunt_n2.fill(1.0);
     let mut ctx =
         StepReportContext::compute(&m_ast).expect("StepReportContext::compute");
@@ -406,7 +445,9 @@ fn test_termination_xa_invalid_species_empty_code_and_delta_pg_at_zero_l() {
     let (_, _, _, dpg_ref) = eval_astero_report_scalars(&m_ast, &ctx.phot);
     assert!(dpg_ref > 0.0 && dpg_ref.is_finite());
 
-    m_ast.controls.ts_stop.delta_pg_lower_limit = 2.0 * dpg_ref;
+    m_ast.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_pg_lower_limit = 2.0 * dpg_ref;
+    }).unwrap();
     let out_pg =
         do_check_limits(&mut m_ast, Some(&ctx), false).expect("delta_Pg");
     assert!(
@@ -414,7 +455,9 @@ fn test_termination_xa_invalid_species_empty_code_and_delta_pg_at_zero_l() {
         "expected delta_Pg_lower_limit even with L_phot == 0, got {out_pg:?}"
     );
 
-    m_ast.controls.ts_stop.delta_nu_lower_limit = 1.0;
+    m_ast.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.delta_nu_lower_limit = 1.0;
+    }).unwrap();
     let out_nu =
         do_check_limits(&mut m_ast, Some(&ctx), false).expect("delta_nu");
     assert!(
@@ -429,7 +472,9 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
 
     // 1. `max_model_number`: KeepGoing below limit, Terminate at and above limit.
     let mut m_mod = base.clone();
-    m_mod.controls.max_model_number = Some(10);
+    m_mod.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(10);
+    }).unwrap();
     m_mod.model_number = 9;
     assert_eq!(
         do_check_limits(&mut m_mod, None, false).expect("mod 9"),
@@ -447,22 +492,28 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
     //    `max_abs_rel_run_E_err` > `retry_for_v_above_clight` > `max_age` >
     //    `omega_div_omega_crit_limit` > `max_model_number` > `max_period_number`.
     let mut m_cas = base.clone();
-    m_cas.controls.rsp_flag = true;
-    m_cas.controls.rsp_max_num_periods = 5;
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+        __cfg.rsp_max_num_periods = 5;
+    }).unwrap();
     m_cas.aux.rsp.num_periods = 5;
     assert!(matches!(
         do_check_limits(&mut m_cas, None, false).expect("periods"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "reached max number of periods"
     ));
 
-    m_cas.controls.max_model_number = Some(1);
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(1);
+    }).unwrap();
     m_cas.model_number = 1;
     assert!(matches!(
         do_check_limits(&mut m_cas, None, false).expect("max_mod beats period"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "max_model_number"
     ));
 
-    m_cas.controls.rotation_flag = true;
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
     // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
     for k in 0..m_cas.nz {
@@ -472,7 +523,9 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
         )
         .3;
     }
-    m_cas.controls.ts_stop.omega_div_omega_crit_limit = 0.5;
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.omega_div_omega_crit_limit = 0.5;
+    }).unwrap();
     let wc0 = spyres_star::eval_upstream_omega_crit(&m_cas, 0);
     m_cas.omega[0] = wc0;
     assert!(matches!(
@@ -480,7 +533,9 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
         LimitCheckOutcome::Terminate { ref code, .. } if code == "max_omega_div_omega_crit"
     ));
 
-    m_cas.controls.max_age = 1.0;
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.max_age = 1.0;
+    }).unwrap();
     m_cas.star_age = 1.0;
     m_cas.time_sec = SECYER;
     assert!(matches!(
@@ -488,25 +543,33 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
         LimitCheckOutcome::Terminate { ref code, .. } if code == "max_age"
     ));
 
-    m_cas.controls.max_age = 1.0e36;
-    m_cas.controls.ts_stop.max_age_in_days = 1.0;
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.max_age = 1.0e36;
+        __cfg.ts_stop.max_age_in_days = 1.0;
+    }).unwrap();
     m_cas.star_age = 2.0 * SECDAY / SECYER;
     m_cas.time_sec = 2.0 * SECDAY;
-    m_cas.controls.max_age_in_seconds = Some(1.0);
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.max_age_in_seconds = Some(1.0);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_cas, None, false).expect("max_age_in_days beats sec"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "max_age"
     ));
 
-    m_cas.controls.v_flag = true;
-    m_cas.controls.ts_stop.retry_for_v_above_clight = true;
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+        __cfg.ts_stop.retry_for_v_above_clight = true;
+    }).unwrap();
     m_cas.v[0] = 1.1 * CLIGHT;
     assert!(matches!(
         do_check_limits(&mut m_cas, None, false).expect("clight beats age"),
         LimitCheckOutcome::Retry { .. }
     ));
 
-    m_cas.controls.ts_stop.max_abs_rel_run_e_err = 0.1;
+    m_cas.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.max_abs_rel_run_e_err = 0.1;
+    }).unwrap();
     m_cas.aux.total_energy = -1.0e48;
     m_cas.aux.cumulative_energy_error = 2.0e47;
     assert!(matches!(
@@ -519,7 +582,9 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
     let mut m_ph = base.clone();
     let m_tot_g: f64 = m_ph.dm.iter().sum();
     m_ph.eps_nuc.fill(10.0 * m_ph.lum[0] / m_tot_g);
-    m_ph.controls.ts_stop.stop_at_phase_zams = true;
+    m_ph.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_zams = true;
+    }).unwrap();
     assert_eq!(
         do_check_limits(&mut m_ph, None, true).expect("first model"),
         LimitCheckOutcome::KeepGoing
@@ -534,9 +599,11 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
     // 4. `compare_to_target` target-hitting `Redo` vs `Terminate`.
     let mut m_tgt = base.clone();
     m_tgt.dt = 1000.0;
-    m_tgt.controls.star_mass_min_limit = 0.9;
-    m_tgt.controls.ts_stop.when_to_stop_atol = 1.0e-6;
-    m_tgt.controls.ts_stop.when_to_stop_rtol = 1.0e-6;
+    m_tgt.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.star_mass_min_limit = 0.9;
+        __cfg.ts_stop.when_to_stop_atol = 1.0e-6;
+        __cfg.ts_stop.when_to_stop_rtol = 1.0e-6;
+    }).unwrap();
     m_tgt.mstar = 0.8 * M_SUN;
     assert!(matches!(
         do_check_limits(&mut m_tgt, None, false).expect("overshoot"),
@@ -617,9 +684,9 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
 
     m_fe.aux.step_hist.total_energy_end = 0.0;
     m_fe.aux.step_hist.error_in_energy_conservation = 0.0;
-    m_fe.controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = -1.0;
+    m_fe.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = -1.0;
+    }).unwrap();
     assert_eq!(
         do_check_limits(&mut m_fe, None, false).expect("fe negative hard lim"),
         LimitCheckOutcome::KeepGoing
@@ -627,9 +694,9 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
 
     m_fe.aux.step_hist.total_energy_end = -1.0e48;
     m_fe.aux.step_hist.error_in_energy_conservation = 1.0e40;
-    m_fe.controls
-        .ts_stop
-        .hard_limit_for_rel_error_in_energy_conservation = 1.0e-3;
+    m_fe.override_controls_with("test:timestep_term_152", "test setup", |__cfg| {
+        __cfg.ts_stop.hard_limit_for_rel_error_in_energy_conservation = 1.0e-3;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_fe, None, false).expect("fe infall stops"),
         LimitCheckOutcome::Terminate { ref code, .. }

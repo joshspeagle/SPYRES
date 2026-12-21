@@ -16,7 +16,6 @@ use spyres_eos::{
     eos_dt_get, eos_dt_get_rho, EosConfig, HelmTable, SkyeSolidMixingRule,
     I_LN_PGAS, I_PHASE,
 };
-use spyres_kap::KapConfig;
 use spyres_math::{exp, pow, with_numerics_mode, NumericsMode};
 use spyres_star::micro::micro::{do_eos, set_basic_vars};
 use spyres_star::{
@@ -408,16 +407,18 @@ fn build_crystallizing_co_wd_with_diffusion() -> StarModel {
         .expect("load zams base");
     let nz = 16_usize;
     model.resize_zones(nz);
-    model.eos_config = EosConfig::default();
-    model.eos_config.use_skye = true;
-    model.eos_config.use_pc = false;
-    model.eos_config.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
-    model.eos_config.skye.skye_use_ion_offsets = true;
-    model.kap_config = KapConfig {
-        use_type2_opacities: true,
-        zbase: 0.02,
-        ..model.kap_config
+    let mut eos = EosConfig {
+        use_skye: true,
+        use_pc: false,
+        ..EosConfig::default()
     };
+    eos.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+    eos.skye.skye_use_ion_offsets = true;
+    model.replace_eos_config_pre_freeze(eos);
+    model.override_kap_config_with("test:diffusion_156_parity", "test setup", |__cfg| {
+        __cfg.use_type2_opacities = true;
+        __cfg.zbase = 0.02;
+    }).unwrap();
     model.mstar = 0.6 * M_SUN;
     model.xmstar = model.mstar;
     model.m_center = 0.0;
@@ -654,7 +655,7 @@ fn test_wd_diffusion_m1408_1409_states_match_mesa_26_4_1_and_cgs_sensitivity() {
             StarJobControls::default(),
             StarControls::default(),
         );
-        eos_model.eos_config = EosConfig::default();
+        eos_model.replace_eos_config_pre_freeze(EosConfig::default());
         eos_model.dq.fill(0.5);
         eos_model.set_qs().expect("set_qs");
         for (k, o) in WD_DIFFUSION_ORACLES.iter().enumerate() {
@@ -704,12 +705,11 @@ fn test_wd_diffusion_m1408_1409_states_match_mesa_26_4_1_and_cgs_sensitivity() {
                 .expect("load zams base");
         let nz = 12_usize;
         diff_base.resize_zones(nz);
-        diff_base.eos_config = EosConfig::default();
-        diff_base.kap_config = KapConfig {
-            use_type2_opacities: true,
-            zbase: 0.02,
-            ..diff_base.kap_config
-        };
+        diff_base.replace_eos_config_pre_freeze(EosConfig::default());
+        diff_base.override_kap_config_with("test:diffusion_156_parity", "test setup", |__cfg| {
+            __cfg.use_type2_opacities = true;
+            __cfg.zbase = 0.02;
+        }).unwrap();
         diff_base.mstar = 0.61 * M_SUN;
         diff_base.m_center = 0.609 * M_SUN;
         diff_base.xmstar = diff_base.mstar - diff_base.m_center;
@@ -805,11 +805,15 @@ fn test_phase_separation_persists_unsmoothed_brunt_b_and_smooths_brunt_b() {
         let mut no_smooth = build_crystallizing_co_wd_with_diffusion();
         let nz = no_smooth.nz;
         let dt = no_smooth.dt;
-        no_smooth.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
+        no_smooth.override_controls_with("test:diffusion_156_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.num_cells_for_smooth_brunt_b = 0;
+        }).unwrap();
 
         let mut with_smooth = no_smooth.clone();
-        with_smooth.controls.mix_wind.num_cells_for_smooth_brunt_b = 2;
-        with_smooth.controls.mix_wind.threshold_for_smooth_brunt_b = 0.0;
+        with_smooth.override_controls_with("test:diffusion_156_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.num_cells_for_smooth_brunt_b = 2;
+            __cfg.mix_wind.threshold_for_smooth_brunt_b = 0.0;
+        }).unwrap();
 
         // Seed stale sentinels so we verify `unsmoothed_brunt_b` is updated
         // across every zone re-evaluated by `do_brunt_B`.
@@ -889,7 +893,9 @@ fn test_phase_separation_set_micro_vars_updates_csound_start_and_p_face_ad() {
         model.aux.csound_start.fill(-1.0);
         model.aux.csound_start[0] = 1.2345e8;
         model.aux.p_face_ad.fill(StarAdOrder1::ZERO);
-        model.controls.u_flag = false;
+        model.override_controls_with("test:diffusion_156_parity", "test setup", |__cfg| {
+            __cfg.u_flag = false;
+        }).unwrap();
 
         do_phase_separation_step(&mut model, dt)
             .expect("phase separation with u_flag = false");
@@ -953,7 +959,9 @@ fn test_phase_separation_set_micro_vars_updates_csound_start_and_p_face_ad() {
         // Verify `!u_flag` guard leaves `p_face_ad` untouched when `u_flag = true`
         // (`micro.f90:93, 99`).
         let mut m_uflag = build_crystallizing_co_wd_with_diffusion();
-        m_uflag.controls.u_flag = true;
+        m_uflag.override_controls_with("test:diffusion_156_parity", "test setup", |__cfg| {
+            __cfg.u_flag = true;
+        }).unwrap();
         for p in &mut m_uflag.aux.p_face_ad {
             p.val = -42.0;
         }

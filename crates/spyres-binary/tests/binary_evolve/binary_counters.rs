@@ -141,7 +141,9 @@ fn test_binary_original_fixture_matches_mesa_26_4_1_first_model() {
 
     // Model 2 under `fr_hard = 1e-5`, `dt >= 1e4 yr`, `max_number_retries = 40`.
     sys.override_control("binary_controls", "fr_hard", None, &spyres_schema::provenance::ProvenanceValue::float(1.0e-5), "test:binary_evolve", "test setup").unwrap();
-    sys.donor.controls.max_number_retries = 40;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_number_retries = 40;
+    }).unwrap();
     let dt2 = dt1.max(1.0e4 * SECYER);
     let err = sys
         .try_step_with_extras(dt2, &mut DefaultBinaryExtras)
@@ -198,9 +200,11 @@ fn test_binary_non_retriable_invalid_input_fails_immediately_with_zero_retries()
     let (dt1, _) = sys
         .try_step_with_extras(1.0e3 * SECYER, &mut DefaultBinaryExtras)
         .expect("step 1");
-    sys.donor.controls.do_phase_separation = true;
-    sys.donor.controls.phase_separation_option =
-        String::from("bogus_phase_sep");
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_phase_separation = true;
+        ctl_mut.phase_separation_option =
+            String::from("bogus_phase_sep");
+    }).unwrap();
     let retries_before = sys.counters.num_retries;
 
     let err = sys
@@ -236,14 +240,18 @@ fn test_binary_star_limit_redo_halves_dt_without_burning_retries() {
         // Place `max_age` halfway through a 1000 yr trial step with tight atol
         // so the initial 1000 yr step overshoots (`Redo { dt_new = 500 yr }`)
         // and the halved redo lands squarely on `max_age` and terminates.
-        sys.donor.controls.max_age = age_after_1 + 500.0;
-        sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
-        sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+        sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age = age_after_1 + 500.0;
+            ctl_mut.ts_stop.when_to_stop_atol = 1.0;
+            ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+        }).unwrap();
         // `#619`: MESA `run_binary_support.f90:585-603` +
         // `evolve.f90:2160-2168` counts implicit RLOF redos toward
         // `redo_limit` (here `max_tries_to_achieve = 20`).
-        sys.donor.controls.ts_stop.redo_limit =
-            if max_tries > 0 { 30 } else { 5 };
+        sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.redo_limit =
+                if max_tries > 0 { 30 } else { 5 };
+        }).unwrap();
 
         let _ = sys
             .try_step_with_extras(1.0e3 * SECYER, &mut DefaultBinaryExtras)
@@ -272,10 +280,17 @@ fn test_binary_star_limit_redo_halves_dt_without_burning_retries() {
         .try_step_with_extras(1.0e3 * SECYER, &mut DefaultBinaryExtras)
         .expect("step 1");
     let mod1 = sys_rl.model_number;
-    sys_rl.donor.controls.max_age = sys_rl.donor.star_age + 100.0;
-    sys_rl.donor.controls.ts_stop.when_to_stop_atol = 1.0;
-    sys_rl.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
-    sys_rl.donor.controls.ts_stop.redo_limit = 1;
+    {
+        let val_rhs = sys_rl.donor.star_age + 100.0;
+        sys_rl.donor.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.max_age = val_rhs;
+        }).unwrap();
+    }
+    sys_rl.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.when_to_stop_atol = 1.0;
+        ctl_mut.ts_stop.when_to_stop_rtol = 0.0;
+        ctl_mut.ts_stop.redo_limit = 1;
+    }).unwrap();
     let err = sys_rl
         .try_step_with_extras(1.0e3 * SECYER, &mut DefaultBinaryExtras)
         .expect_err("expected redo_limit termination");
@@ -299,7 +314,9 @@ fn test_binary_star_limit_fatal_error_propagates_with_zero_retries() {
         .try_step_with_extras(1.0e3 * SECYER, &mut DefaultBinaryExtras)
         .expect("step 1");
     let retries_before = sys.counters.num_retries;
-    sys.donor.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0e-12;
+    sys.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.peak_burn_vconv_div_cs_limit = 1.0e-12;
+    }).unwrap();
     let err = sys
         .try_step_with_extras(dt1, &mut DefaultBinaryExtras)
         .expect_err("peak_burn_vconv_div_cs_limit abort must fail loudly");

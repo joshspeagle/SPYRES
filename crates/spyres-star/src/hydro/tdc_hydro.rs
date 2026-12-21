@@ -41,13 +41,18 @@ use spyres_utils::nan::UNSET_LOCAL_REAL_64;
 /// duration), and at load the inlist value is in force.
 pub(crate) fn set_mlt_option_for_new_step(model: &mut StarModel) {
     if !model.aux.doing_relax && model.controls.steps_before_use_tdc > 0 {
-        model.controls.mlt_option = if (model.model_number as isize)
+        let next_mlt = if (model.model_number as isize)
             >= model.controls.steps_before_use_tdc
         {
             MltOption::Tdc
         } else {
             MltOption::Cox
         };
+        model.with_internal_controls_diff(
+            "evolve:MLT_option:l390",
+            "star/private/evolve.f90:390-396",
+            |c| c.mlt_option = next_mlt,
+        );
     }
 }
 

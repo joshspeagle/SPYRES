@@ -103,7 +103,9 @@ fn other_energy_is_zero_when_target_equals_current_entropy() {
 fn other_energy_matches_closed_form_heating_for_scaled_target() {
     // S_target = 1.02 S gives eps = (1 - 1/1.02) E / (tau secyer).
     let (mut model, target) = zams_and_scaled_target(1.02);
-    model.job.timescale_for_relax_entropy = 3.0e-7;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.timescale_for_relax_entropy = 3.0e-7;
+    }).unwrap();
     target.apply_other_energy(&mut model).unwrap();
     for k in 0..model.nz {
         let want = (1.0 - 1.0 / 1.02) * spyres_math::exp(model.ln_e[k])
@@ -149,7 +151,9 @@ fn other_energy_multiplies_by_reciprocal_timescale_bit_for_bit() {
                 .any(|&xk| (xk / y).to_bits() != (xk * (1.0 / y)).to_bits())
         })
         .expect("some timescale should separate x/y from x*(1/y)");
-    model.job.timescale_for_relax_entropy = timescale;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.timescale_for_relax_entropy = timescale;
+    }).unwrap();
     // Stale partials, so the zero check below is not vacuous.
     model.aux.d_extra_heat_dlnd = vec![1.0; model.nz];
     model.aux.d_extra_heat_dlnt = vec![1.0; model.nz];
@@ -188,9 +192,11 @@ fn relax_entropy_heats_toward_target_and_restores_state() {
     let (mut model, target) = zams_and_scaled_target(factor);
     let err0 = mean_relative_error(&model, &target);
     let target_copy = target.clone();
-    model.job.timescale_for_relax_entropy = 1.0e-9;
-    model.job.max_dt_for_relax_entropy = 1.0e-9;
-    model.job.num_timescales_for_relax_entropy = 100.0;
+    model.override_job_with("test", "test setup", |ctl_mut| {
+        ctl_mut.timescale_for_relax_entropy = 1.0e-9;
+        ctl_mut.max_dt_for_relax_entropy = 1.0e-9;
+        ctl_mut.num_timescales_for_relax_entropy = 100.0;
+    }).unwrap();
     let before = (
         model.controls.max_model_number,
         model.controls.dxdt_nuc_factor,

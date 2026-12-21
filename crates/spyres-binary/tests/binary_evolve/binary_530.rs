@@ -75,7 +75,9 @@ fn load_subphotospheric_zams(mass_msun: f64) -> (StarModel, f64, f64) {
     .expect("ZAMS donor");
     set_hydro_vars(&mut donor, false, false).expect("set_hydro_vars");
     // Lower `tau_factor` puts the photosphere inside zone 1 (`r_phot < r[0]`).
-    donor.controls.tau_factor = 1.0e-3;
+    donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 1.0e-3;
+    }).unwrap();
     spyres_star::io::report::set_phot_info(&mut donor);
     let r_phot = RSUN * eval_photosphere_info(&donor).r_rsun;
     assert!(

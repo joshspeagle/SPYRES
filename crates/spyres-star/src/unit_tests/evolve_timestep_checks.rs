@@ -337,13 +337,14 @@ fn test_before_near_zams_and_check_delta_hr_require_and_read_cached_photosphere(
     model.save_old_values();
 
     let nz = model.nz;
-    model.controls.ts_stop.time_delta_coeff = 1.0;
     model
-        .controls
-        .ts_stop
-        .delta_lgt_cntr_limit_only_after_near_zams = true;
-    model.controls.ts_stop.delta_lgt_cntr_hard_limit = 0.05;
-    model.controls.lnuc_div_l_zams_limit = 0.8;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.time_delta_coeff = 1.0;
+            ctl_mut.ts_stop.delta_lgt_cntr_limit_only_after_near_zams = true;
+            ctl_mut.ts_stop.delta_lgt_cntr_hard_limit = 0.05;
+            ctl_mut.lnuc_div_l_zams_limit = 0.8;
+        })
+        .unwrap();
     model.ln_t[nz - 1] = model.ln_t_start[nz - 1] + 0.5 * LN_10;
 
     let mut slot = 0.0;
@@ -353,7 +354,9 @@ fn test_before_near_zams_and_check_delta_hr_require_and_read_cached_photosphere(
         Err(CheckFailure::Fatal(StarError::InvalidInput(_)))
     ));
 
-    model.controls.ts_stop.delta_hr_hard_limit = 0.05;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.delta_hr_hard_limit = 0.05;
+    }).unwrap();
     model.aux.step_hist.l_phot_old = 1.0;
     model.aux.step_hist.teff_old = model.teff;
     // `timestep.f90:1997-1998`: `check_delta_HR` returns cleanly without failing
@@ -363,7 +366,9 @@ fn test_before_near_zams_and_check_delta_hr_require_and_read_cached_photosphere(
 
     // Populate `L_phot = 10 Lsun`, then shift live `eval_photosphere_info`
     // to `1e-3 Lsun` via `lum[0]` without updating `l_phot` (`timestep.f90:1324,1997`).
-    model.controls.tau_factor = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 1.0;
+    }).unwrap();
     model.lum[0] = 10.0 * L_SUN;
     crate::io::report::set_phot_info(&mut model);
     let cached = crate::io::report::cached_photosphere_info(&model)
@@ -495,9 +500,11 @@ fn test_616_l_phot_old_first_model_and_generation_lifecycle() {
     model.xa[(nz - 1) * sp + ic12] = 0.01;
     model.xa[(nz - 1) * sp + ine20] = 0.05;
     model.xa_old[(nz - 1) * sp + ine20] = 0.25;
-    model.controls.ts_stop.delta_lg_xne_cntr_limit = 0.05;
-    model.controls.ts_stop.delta_lg_xne_cntr_max = 0.0;
-    model.controls.ts_stop.delta_lg_xne_cntr_min = -10.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.delta_lg_xne_cntr_limit = 0.05;
+        ctl_mut.ts_stop.delta_lg_xne_cntr_max = 0.0;
+        ctl_mut.ts_stop.delta_lg_xne_cntr_min = -10.0;
+    }).unwrap();
     let ctx_ne = LimitCtx::new(&model, false).expect("LimitCtx::new");
     let mut ne_slot = 0.0;
     assert!(check_lg_xne_cntr(&ctx_ne, &mut ne_slot).is_ok());
@@ -551,8 +558,10 @@ fn test_timestep_controller_non_keep_going_exits_increment_dt_why_retry_count()
 
     // 1. `check_varcontrol_limit`: `varcontrol_target < min_allowed_varcontrol_target` -> Terminate.
     let mut m_vc = make_model();
-    m_vc.controls.varcontrol_target = 1.0e-12;
-    m_vc.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-4;
+    m_vc.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.varcontrol_target = 1.0e-12;
+        ctl_mut.ts_stop.min_allowed_varcontrol_target = 1.0e-4;
+    }).unwrap();
     let mut def_extras = DefaultStarExtras;
     let (act_vc, _, redo_vc) =
         timestep_controller_with_extras(&mut m_vc, &mut def_extras)
@@ -567,7 +576,9 @@ fn test_timestep_controller_non_keep_going_exits_increment_dt_why_retry_count()
 
     // 2. `other_timestep_limit` returning `Retry`.
     let mut m_retry = make_model();
-    m_retry.controls.ts_stop.use_other_timestep_limit = true;
+    m_retry.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.use_other_timestep_limit = true;
+    }).unwrap();
     let mut retry_extras = CustomTsExtras {
         directive: ExtrasDirective::Retry,
     };
@@ -588,7 +599,9 @@ fn test_timestep_controller_non_keep_going_exits_increment_dt_why_retry_count()
 
     // 3. `other_timestep_limit` returning `Redo`.
     let mut m_redo = make_model();
-    m_redo.controls.ts_stop.use_other_timestep_limit = true;
+    m_redo.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.use_other_timestep_limit = true;
+    }).unwrap();
     let mut redo_extras = CustomTsExtras {
         directive: ExtrasDirective::Redo,
     };
@@ -608,7 +621,9 @@ fn test_timestep_controller_non_keep_going_exits_increment_dt_why_retry_count()
 
     // 4. `other_timestep_limit` returning `Terminate`.
     let mut m_term = make_model();
-    m_term.controls.ts_stop.use_other_timestep_limit = true;
+    m_term.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.use_other_timestep_limit = true;
+    }).unwrap();
     let mut term_extras = CustomTsExtras {
         directive: ExtrasDirective::Terminate(String::from("custom_ts_stop")),
     };
@@ -708,10 +723,14 @@ fn test_rsp2_terminate_dt_and_max_age_skip_cycle_period_cap() {
     model.doing_first_model_of_run = false;
     model.dt = 1.0e8;
     model.aux.step_hist.total_energy_end = -1.0e48;
-    model.controls.rsp2_flag = true;
-    model.controls.rsp2.target_steps_per_cycle = 100;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rsp2_flag = true;
+        ctl_mut.rsp2.target_steps_per_cycle = 100;
+    }).unwrap();
     model.aux.rsp.period = 1000.0;
-    model.controls.ts_stop.force_timestep = 500.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.force_timestep = 500.0;
+    }).unwrap();
     let mut extras = DefaultStarExtras;
     pick_next_timestep_after_terminate(&mut model, &mut extras)
         .expect("pick_next_timestep_after_terminate");
@@ -790,7 +809,9 @@ fn test_do_struct_burn_mix_distinguishes_hydro_failed_to_converge_vs_nonzero_ier
     // 1. Solver `other_solver_monitor` abort maps to `NonzeroIerr` (`:587`)
     //    and increments `dt_why_retry_count[SOLVER - 1]`.
     let mut m_mon = load_prepared(1.0e8);
-    m_mon.controls.use_other_solver_monitor = true;
+    m_mon.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_solver_monitor = true;
+    }).unwrap();
     m_mon.aux.other_solver_monitor =
         Some(OtherSolverMonitorHandle::new(AbortMonitor));
     let err_mon = do_struct_burn_mix(&mut m_mon, 1.0e8, false, true, &[])
@@ -807,10 +828,12 @@ fn test_do_struct_burn_mix_distinguishes_hydro_failed_to_converge_vs_nonzero_ier
     let mut m_conv = load_prepared(1.0e14);
     m_conv.solver_first_try_of_step = false;
     m_conv.solver_skip_global_corr_coeff_limit = false;
-    m_conv.controls.use_gold_tolerances = false;
-    m_conv.controls.tol_residual_norm1 = -1.0;
-    m_conv.controls.tol_max_residual1 = -1.0;
-    m_conv.controls.corr_norm_jump_limit = 1.0e-12;
+    m_conv.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_gold_tolerances = false;
+        ctl_mut.tol_residual_norm1 = -1.0;
+        ctl_mut.tol_max_residual1 = -1.0;
+        ctl_mut.corr_norm_jump_limit = 1.0e-12;
+    }).unwrap();
     let err_conv = do_struct_burn_mix(&mut m_conv, 1.0e14, false, true, &[])
         .expect_err("large dt with impossible residual tol must fail");
     assert!(
@@ -826,7 +849,9 @@ fn test_do_struct_burn_mix_distinguishes_hydro_failed_to_converge_vs_nonzero_ier
     // 3. Pre-solver retriable failure in `other_before_struct_burn_mix` maps to
     //    `NonzeroIerr` without counting as a solver retry.
     let mut m_pre = load_prepared(1.0e8);
-    m_pre.controls.use_other_before_struct_burn_mix = true;
+    m_pre.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     m_pre.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(FailBeforeHook));
     let err_pre = do_struct_burn_mix(&mut m_pre, 1.0e8, false, true, &[])
@@ -908,8 +933,10 @@ fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_
 
     // 1. `max_number_retries` preserves `TimestepLimits` across remesh `abandon_step`.
     let mut m_retry = make_model();
-    m_retry.controls.max_number_retries = 1;
-    m_retry.controls.ts_stop.use_other_timestep_limit = true;
+    m_retry.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_number_retries = 1;
+        ctl_mut.ts_stop.use_other_timestep_limit = true;
+    }).unwrap();
     let mut extras_retry = DirectiveOnceOrAlways {
         directive: ExtrasDirective::Retry,
         max_calls: 10,
@@ -934,8 +961,10 @@ fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_
 
     // 2. `redo_limit` preserves `TimestepLimits` across remesh `abandon_step`.
     let mut m_redo = make_model();
-    m_redo.controls.ts_stop.redo_limit = 1;
-    m_redo.controls.ts_stop.use_other_timestep_limit = true;
+    m_redo.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.redo_limit = 1;
+        ctl_mut.ts_stop.use_other_timestep_limit = true;
+    }).unwrap();
     let mut extras_redo = DirectiveOnceOrAlways {
         directive: ExtrasDirective::Redo,
         max_calls: 10,
@@ -960,8 +989,10 @@ fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_
 
     // 3. Solver `NonzeroIerr` is preserved when `max_number_retries = 0` aborts after remesh.
     let mut m_mon = make_model();
-    m_mon.controls.max_number_retries = 0;
-    m_mon.controls.use_other_solver_monitor = true;
+    m_mon.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_number_retries = 0;
+        ctl_mut.use_other_solver_monitor = true;
+    }).unwrap();
     m_mon.aux.other_solver_monitor =
         Some(OtherSolverMonitorHandle::new(AbortMonitor));
     let mut extras_def = crate::inlist::runner::DefaultStarExtras;
@@ -981,8 +1012,10 @@ fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_
 
     // 4. `prepare_for_new_try` resets `result_reason` back to `Normal` on a retry that succeeds.
     let mut m_rec = make_model();
-    m_rec.controls.max_number_retries = 5;
-    m_rec.controls.ts_stop.use_other_timestep_limit = true;
+    m_rec.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_number_retries = 5;
+        ctl_mut.ts_stop.use_other_timestep_limit = true;
+    }).unwrap();
     let mut extras_once = DirectiveOnceOrAlways {
         directive: ExtrasDirective::Retry,
         max_calls: 1,
@@ -1049,19 +1082,20 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
     // Append oversize tail beyond `nz = 3` that must be ignored by `maxval_mesa(&..[..nz])`.
     model.ln_t = vec![10.0, 11.0, 12.0, 100.0, 200.0];
     model.ln_t_start = vec![10.0, 11.0, 12.0, 150.0, 250.0];
-    model.controls.ts_stop.dl_div_l_limit_min_l = 1.0;
-    model.controls.ts_stop.dl_div_l_limit = 0.5;
-    model.controls.ts_stop.dl_div_l_hard_limit = -1.0;
-    model.controls.ts_stop.delta_lgt_max_limit_lgt_min = 0.0;
     model
-        .controls
-        .ts_stop
-        .delta_lgt_max_limit_only_after_near_zams = false;
-    model.controls.ts_stop.delta_lgt_max_limit = 0.1;
-    model.controls.ts_stop.delta_lgt_max_hard_limit = -1.0;
-    model.controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min = 0.0;
-    model.controls.ts_stop.delta_lgt_max_at_high_t_limit = 0.1;
-    model.controls.ts_stop.delta_lgt_max_at_high_t_hard_limit = -1.0;
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.ts_stop.dl_div_l_limit_min_l = 1.0;
+            ctl_mut.ts_stop.dl_div_l_limit = 0.5;
+            ctl_mut.ts_stop.dl_div_l_hard_limit = -1.0;
+            ctl_mut.ts_stop.delta_lgt_max_limit_lgt_min = 0.0;
+            ctl_mut.ts_stop.delta_lgt_max_limit_only_after_near_zams = false;
+            ctl_mut.ts_stop.delta_lgt_max_limit = 0.1;
+            ctl_mut.ts_stop.delta_lgt_max_hard_limit = -1.0;
+            ctl_mut.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min = 0.0;
+            ctl_mut.ts_stop.delta_lgt_max_at_high_t_limit = 0.1;
+            ctl_mut.ts_stop.delta_lgt_max_at_high_t_hard_limit = -1.0;
+        })
+        .unwrap();
 
     let ctx = LimitCtx::new(&model, false).expect("LimitCtx");
     let mut dl_slot = 9.0;
@@ -1085,8 +1119,10 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
     // 5d-3`, an infinite change gives `dt_limit_ratio = +inf` (`:1936`).
     model.mstar = M_SUN;
     model.mstar_old = 0.0;
-    model.controls.ts_stop.delta_lg_star_mass_hard_limit = -1.0;
-    model.controls.ts_stop.delta_lg_star_mass_limit = 5.0e-3;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.delta_lg_star_mass_hard_limit = -1.0;
+        ctl_mut.ts_stop.delta_lg_star_mass_limit = 5.0e-3;
+    }).unwrap();
     let ctx_bad_m = LimitCtx::new(&model, false).expect("LimitCtx bad_m");
     let mut m_slot = 0.0;
     check_delta_mstar(&ctx_bad_m, &mut m_slot).expect("check_delta_mstar");
@@ -1117,7 +1153,9 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
         TimestepAction::Terminate(String::from("timestep_controller"))
     );
 
-    m_dt.controls.stop_for_bad_nums = true;
+    m_dt.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     m_dt.dt = f64::NAN;
     m_dt.dt_next = 1.0;
     let err_bad = timestep_controller_with_extras(&mut m_dt, &mut extras)
@@ -1135,8 +1173,10 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
         StarJobControls::default(),
     )
     .expect("zams rot");
-    m_rot.controls.rotation_flag = true;
-    m_rot.controls.stop_for_bad_nums = true;
+    m_rot.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     crate::hydro::vars::set_hydro_vars(&mut m_rot, false, false)
         .expect("hydro_vars rot");
     m_rot.save_start_values().expect("save_start_values rot");
@@ -1155,7 +1195,9 @@ fn test_check_dx_hard_limit_retry_records_culprit_species_and_cell() {
     let mut model = mix_bdy_dx_model();
     // `dX_div_X_hard_limit(1)` below the zone-3 change `0.4/0.3`
     // (`star/private/timestep.f90:604-610`).
-    model.controls.ts_stop.dx_div_x_hard_limit[0] = 1.0;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.ts_stop.dx_div_x_hard_limit[0] = 1.0;
+    }).unwrap();
     crate::mix::mix_info::locate_mixing_boundaries_in_place(&mut model);
     let (q, loc) = (
         model.aux.mixing.mix_bdy_q.clone(),
@@ -1216,7 +1258,9 @@ fn test_before_struct_burn_mix_retry_redo_terminate_end_the_step() {
         StarJobControls::default(),
     )
     .expect("1 Msun ZAMS");
-    base.controls.use_other_before_struct_burn_mix = true;
+    base.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_before_struct_burn_mix = true;
+    }).unwrap();
     base.aux.need_to_setvars = false;
     base.aux.step_hist.result_reason = ResultReason::Normal;
 
@@ -1273,8 +1317,10 @@ fn test_use_other_split_burn_without_hook_is_an_error() {
         StarJobControls::default(),
     )
     .expect("1 Msun ZAMS");
-    m.controls.use_other_split_burn = true;
-    m.controls.op_split_burn_min_t = 1.0;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.use_other_split_burn = true;
+        ctl_mut.op_split_burn_min_t = 1.0;
+    }).unwrap();
     m.save_start_values().expect("save_start_values");
     let err = op_split_burn_zones(&mut m, 1.0e8).expect_err("no hook");
     assert!(matches!(
@@ -1396,14 +1442,18 @@ fn hard_limit_report_model(report: bool) -> StarModel {
     model.ln_peos = vec![40.0; nz];
     model.ln_peos_start = vec![40.0; nz];
     model.ln_peos[0] = 41.0;
-    let ts = &mut model.controls.ts_stop;
-    ts.dl_div_l_limit_min_l = 0.5;
-    ts.dl_div_l_limit = 0.0;
-    ts.dl_div_l_hard_limit = 0.1;
-    ts.delta_lgp_limit_min_lgp = -100.0;
-    ts.delta_lgp_limit = 0.0;
-    ts.delta_lgp_hard_limit = 0.01;
-    model.controls.output.report_dt_hard_limit_retries = report;
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            let ts = &mut ctl_mut.ts_stop;
+            ts.dl_div_l_limit_min_l = 0.5;
+            ts.dl_div_l_limit = 0.0;
+            ts.dl_div_l_hard_limit = 0.1;
+            ts.delta_lgp_limit_min_lgp = -100.0;
+            ts.delta_lgp_limit = 0.0;
+            ts.delta_lgp_hard_limit = 0.01;
+            ctl_mut.output.report_dt_hard_limit_retries = report;
+        })
+        .unwrap();
     model
 }
 

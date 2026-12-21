@@ -180,12 +180,16 @@ pub(crate) fn run(o: &mut Oracle) {
         o.check("rsp2_hp_nohse", &fk("dhp_dlnt", k1), hp_ad.d1[I_LNT_00]);
     }
 
-    model.controls.rsp2.assume_hse = true;
+    model.override_controls_with("test:rsp2", "test setup", |__cfg| {
+        __cfg.rsp2.assume_hse = true;
+    }).unwrap();
     for k1 in 1..=nz {
         let hp_v = hp_face_for_rsp2_val(&model, k1 - 1).expect("RSP2 routine");
         o.check("rsp2_hp_hse", &fk("hp_val", k1), hp_v);
     }
-    model.controls.rsp2.assume_hse = false;
+    model.override_controls_with("test:rsp2", "test setup", |__cfg| {
+        __cfg.rsp2.assume_hse = false;
+    }).unwrap();
 
     update_rsp2_vars_ad(&mut model).expect("RSP2 routine");
     let i_hp = model.layout.i_hp.expect("i_hp");

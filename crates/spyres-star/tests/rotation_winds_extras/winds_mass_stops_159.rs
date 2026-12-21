@@ -137,8 +137,10 @@ fn test_super_eddington_wind_and_boost_use_prev_ledd_and_half_vesc2() {
     // Configure prev_Ledd below Leff so super-Eddington wind fires.
     let ledd_factor = 1.25;
     let prev_ledd = 0.25 * l1 / ledd_factor;
-    model.controls.super_eddington_scaling_factor = 0.7;
-    model.controls.mix_wind.super_eddington_wind_ledd_factor = ledd_factor;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.super_eddington_scaling_factor = 0.7;
+        __cfg.mix_wind.super_eddington_wind_ledd_factor = ledd_factor;
+    }).unwrap();
     model.aux.step_hist.prev_ledd = Some(prev_ledd);
 
     // Perturb surface opacity wildly; eval_super_eddington_wind must use prev_Ledd,
@@ -159,11 +161,13 @@ fn test_super_eddington_wind_and_boost_use_prev_ledd_and_half_vesc2() {
     // Super-Eddington wind is stored in `super_eddington_wind_mdot` during
     // `do_set_mdot` and applied as an override capped by `max_wind` inside
     // `compute_delta_m` (`adjust_mass.f90:155-190`).
-    model.controls.mix_wind.hot_wind_scheme = String::new();
-    model.controls.cool_wind_rgb_scheme = String::new();
-    model.controls.cool_wind_agb_scheme = String::new();
-    model.controls.mix_wind.super_eddington_wind_max_boost = 1.0;
-    model.controls.mix_wind.max_wind = 1.0e-5; // Msun/yr cap
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::new();
+        __cfg.cool_wind_rgb_scheme = String::new();
+        __cfg.cool_wind_agb_scheme = String::new();
+        __cfg.mix_wind.super_eddington_wind_max_boost = 1.0;
+        __cfg.mix_wind.max_wind = 1.0e-5; // Msun/yr cap
+    }).unwrap();
     do_set_mdot(&mut model).expect("do_set_mdot");
     assert!(
         rel_err(model.aux.step_hist.super_eddington_wind_mdot, expected)
@@ -180,15 +184,17 @@ fn test_super_eddington_wind_and_boost_use_prev_ledd_and_half_vesc2() {
 
     // Super-Eddington boost scales existing wind via prev_Ledd (`winds.f90:216-236`):
     // linear ramp from `1.0` at `full_off` to `max_boost` at `full_on`, saturating at `max_boost`.
-    model.controls.super_eddington_scaling_factor = 0.0;
-    model.controls.mix_wind.super_eddington_wind_max_boost = 5.0;
-    model.controls.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
-    model.controls.mix_wind.wind_boost_full_on_l_div_ledd = 2.0;
-    model.controls.mix_wind.max_wind = 0.0;
-    model.controls.mix_wind.hot_wind_scheme = String::from("other");
-    model.controls.cool_wind_rgb_scheme = String::from("other");
-    model.controls.cool_wind_agb_scheme = String::from("other");
-    model.controls.use_other_wind = true;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.super_eddington_scaling_factor = 0.0;
+        __cfg.mix_wind.super_eddington_wind_max_boost = 5.0;
+        __cfg.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
+        __cfg.mix_wind.wind_boost_full_on_l_div_ledd = 2.0;
+        __cfg.mix_wind.max_wind = 0.0;
+        __cfg.mix_wind.hot_wind_scheme = String::from("other");
+        __cfg.cool_wind_rgb_scheme = String::from("other");
+        __cfg.cool_wind_agb_scheme = String::from("other");
+        __cfg.use_other_wind = true;
+    }).unwrap();
     let base_cgs = -1.0e-6 * M_SUN / SECYER;
     let extras = FixedOtherWindExtras {
         wind_msun_yr: 1.0e-6,
@@ -230,27 +236,33 @@ fn test_wind_schemes_gates_t_center_taper_envelope_limits_dt_ramp_and_rlo_wind()
     assert_eq!(WindScheme::parse_name("bogus"), None);
 
     let mut model = zams_model(5.0);
-    model.controls.mix_wind.hot_wind_scheme = String::from("none");
-    model.controls.cool_wind_rgb_scheme = String::from("none");
-    model.controls.cool_wind_agb_scheme = String::from("none");
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("none");
+        __cfg.cool_wind_rgb_scheme = String::from("none");
+        __cfg.cool_wind_agb_scheme = String::from("none");
+    }).unwrap();
     assert!(
         matches!(do_set_mdot(&mut model), Err(StarError::InvalidInput(_))),
         "\"none\" must be rejected loudly without silent fallback"
     );
 
     // Blank scheme must return exact 0 even if reimers_scaling_factor > 0.
-    model.controls.mix_wind.hot_wind_scheme = String::new();
-    model.controls.cool_wind_rgb_scheme = String::new();
-    model.controls.cool_wind_agb_scheme = String::new();
-    model.controls.reimers_scaling_factor = 1.0;
-    model.controls.dutch_scaling_factor = 1.0;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::new();
+        __cfg.cool_wind_rgb_scheme = String::new();
+        __cfg.cool_wind_agb_scheme = String::new();
+        __cfg.reimers_scaling_factor = 1.0;
+        __cfg.dutch_scaling_factor = 1.0;
+    }).unwrap();
     assert_eq!(do_set_mdot(&mut model).expect("blank"), 0.0);
 
     // `WindScheme::Other` with `use_other_wind = true`.
-    model.controls.mix_wind.hot_wind_scheme = String::from("other");
-    model.controls.cool_wind_rgb_scheme = String::from("other");
-    model.controls.cool_wind_agb_scheme = String::from("other");
-    model.controls.use_other_wind = true;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("other");
+        __cfg.cool_wind_rgb_scheme = String::from("other");
+        __cfg.cool_wind_agb_scheme = String::from("other");
+        __cfg.use_other_wind = true;
+    }).unwrap();
     let extras = FixedOtherWindExtras {
         wind_msun_yr: 2.0e-7,
     };
@@ -259,17 +271,23 @@ fn test_wind_schemes_gates_t_center_taper_envelope_limits_dt_ramp_and_rlo_wind()
     assert!(rel_err(got_base, base_cgs) < 1.0e-13);
 
     // `no_wind_if_no_rotation`.
-    model.controls.rotation_flag = false;
-    model.controls.mix_wind.no_wind_if_no_rotation = true;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rotation_flag = false;
+        __cfg.mix_wind.no_wind_if_no_rotation = true;
+    }).unwrap();
     assert_eq!(
         do_set_mdot_with_extras(&mut model, &extras).expect("no rot"),
         0.0
     );
-    model.controls.mix_wind.no_wind_if_no_rotation = false;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.no_wind_if_no_rotation = false;
+    }).unwrap();
 
     // `mass_change_full_on_dt` / `mass_change_full_off_dt` linear ramp.
-    model.controls.mix_wind.mass_change_full_off_dt = 1.0e3;
-    model.controls.mix_wind.mass_change_full_on_dt = 3.0e3;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.mass_change_full_off_dt = 1.0e3;
+        __cfg.mix_wind.mass_change_full_on_dt = 3.0e3;
+    }).unwrap();
     model.dt = 1.0e3;
     assert_eq!(
         do_set_mdot_with_extras(&mut model, &extras).expect("dt off"),
@@ -289,46 +307,61 @@ fn test_wind_schemes_gates_t_center_taper_envelope_limits_dt_ramp_and_rlo_wind()
             base_cgs
         ) < 1.0e-13
     );
-    model.controls.mix_wind.mass_change_full_off_dt = -1.0;
-    model.controls.mix_wind.mass_change_full_on_dt = -1.0;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.mass_change_full_off_dt = -1.0;
+        __cfg.mix_wind.mass_change_full_on_dt = -1.0;
+    }).unwrap();
 
     // `max_T_center_for_any_mass_loss` / `max_T_center_for_full_mass_loss` taper.
     let tc = model.t[model.nz - 1];
     model.aux.step_hist.starting_t_center = Some(tc);
-    model.controls.mix_wind.max_t_center_for_full_mass_loss = 0.5 * tc;
-    model.controls.mix_wind.max_t_center_for_any_mass_loss = 1.5 * tc;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_t_center_for_full_mass_loss = 0.5 * tc;
+        __cfg.mix_wind.max_t_center_for_any_mass_loss = 1.5 * tc;
+    }).unwrap();
     let tc_mid = do_set_mdot_with_extras(&mut model, &extras).expect("tc mid");
     assert!(
         rel_err(tc_mid, 0.5 * base_cgs) < 1.0e-13,
         "T_center midpoint taper: got {tc_mid:.6e}, expected {:.6e}",
         0.5 * base_cgs
     );
-    model.controls.mix_wind.max_t_center_for_any_mass_loss = 0.9 * tc;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_t_center_for_any_mass_loss = 0.9 * tc;
+    }).unwrap();
     assert_eq!(
         do_set_mdot_with_extras(&mut model, &extras).expect("tc off"),
         0.0
     );
-    model.controls.mix_wind.max_t_center_for_any_mass_loss = 1.0e99;
-    model.controls.mix_wind.max_t_center_for_full_mass_loss = 1.0e99;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_t_center_for_any_mass_loss = 1.0e99;
+        __cfg.mix_wind.max_t_center_for_full_mass_loss = 1.0e99;
+    }).unwrap();
 
     // Envelope limit (`wind_H_envelope_limit`).
-    model.controls.mix_wind.wind_h_envelope_limit = model.mstar / M_SUN + 1.0;
+    let env_lim = model.mstar / M_SUN + 1.0;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.wind_h_envelope_limit = env_lim;
+    }).unwrap();
     assert_eq!(
         do_set_mdot_with_extras(&mut model, &extras).expect("env lim"),
         0.0
     );
-    model.controls.mix_wind.wind_h_envelope_limit = 0.0;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.wind_h_envelope_limit = 0.0;
+    }).unwrap();
 
     // Single-star RLO wind (`eval_rlo_wind`) above and below Roche lobe radius.
     let mut rlo_model = zams_model(2.0);
-    rlo_model.controls.mix_wind.rlo_scaling_factor = 1.0;
-    rlo_model.controls.mix_wind.rlo_wind_min_l = 0.0;
-    rlo_model.controls.mix_wind.rlo_wind_max_teff = 1.0e6;
-    rlo_model.controls.mix_wind.rlo_wind_base_mdot = 1.0e-8;
-    rlo_model.controls.mix_wind.rlo_wind_scale_height = 0.1;
-    rlo_model.controls.mix_wind.rlo_wind_roche_lobe_radius = 10.0;
-    rlo_model.controls.mix_wind.roche_lobe_xfer_full_on = 0.8;
-    rlo_model.controls.mix_wind.roche_lobe_xfer_full_off = 1.0;
+    rlo_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_scaling_factor = 1.0;
+        __cfg.mix_wind.rlo_wind_min_l = 0.0;
+        __cfg.mix_wind.rlo_wind_max_teff = 1.0e6;
+        __cfg.mix_wind.rlo_wind_base_mdot = 1.0e-8;
+        __cfg.mix_wind.rlo_wind_scale_height = 0.1;
+        __cfg.mix_wind.rlo_wind_roche_lobe_radius = 10.0;
+        __cfg.mix_wind.roche_lobe_xfer_full_on = 0.8;
+        __cfg.mix_wind.roche_lobe_xfer_full_off = 1.0;
+    }).unwrap();
 
     let mut xfer = 1.0;
     let w_below = eval_rlo_wind(&rlo_model, 10.0, 9.0, 5000.0, &mut xfer);
@@ -349,7 +382,9 @@ fn test_wind_schemes_gates_t_center_taper_envelope_limits_dt_ramp_and_rlo_wind()
 #[test]
 fn test_rotational_mass_loss_surface_avg_alignment_and_caps() {
     let mut model = zams_model(10.0);
-    model.controls.rotation_flag = true;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+    }).unwrap();
     // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
     // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
     for k in 0..model.nz {
@@ -359,10 +394,12 @@ fn test_rotational_mass_loss_surface_avg_alignment_and_caps() {
         )
         .3;
     }
-    model.controls.mix_wind.hot_wind_scheme = String::from("other");
-    model.controls.cool_wind_rgb_scheme = String::from("other");
-    model.controls.cool_wind_agb_scheme = String::from("other");
-    model.controls.use_other_wind = true;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("other");
+        __cfg.cool_wind_rgb_scheme = String::from("other");
+        __cfg.cool_wind_agb_scheme = String::from("other");
+        __cfg.use_other_wind = true;
+    }).unwrap();
     let base_msun_yr = 1.0e-7;
     let extras = FixedOtherWindExtras {
         wind_msun_yr: base_msun_yr,
@@ -395,9 +432,11 @@ fn test_rotational_mass_loss_surface_avg_alignment_and_caps() {
     let exp_xi = model.controls.mix_wind.mdot_omega_power;
     let boost_expected =
         spyres_math::pow(1.0 / (1.0 - surf_rot.v_div_v_crit), exp_xi);
-    model.controls.mix_wind.max_rotational_mdot_boost = 1.0e4;
-    model.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
-    model.controls.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_rotational_mdot_boost = 1.0e4;
+        __cfg.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+        __cfg.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
+    }).unwrap();
     model.aux.step_hist.rotational_mdot_boost_old = 1.0;
 
     let mdot = do_set_mdot_with_extras(&mut model, &extras).expect("rot boost");
@@ -408,7 +447,9 @@ fn test_rotational_mass_loss_surface_avg_alignment_and_caps() {
     );
 
     // Cap with `max_rotational_mdot_boost`.
-    model.controls.mix_wind.max_rotational_mdot_boost = 1.2;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_rotational_mdot_boost = 1.2;
+    }).unwrap();
     let mdot_cap =
         do_set_mdot_with_extras(&mut model, &extras).expect("rot boost cap");
     assert!(
@@ -423,7 +464,9 @@ fn test_adjust_mass_limits_crossing_clamp_263_omega_and_smooth_outer_xa() {
     let m0 = loss_model.mstar;
     let m0_msun = m0 / M_SUN;
     let lim_msun = m0_msun - 1.0e-4;
-    loss_model.controls.mix_wind.min_star_mass_for_loss = lim_msun;
+    loss_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.min_star_mass_for_loss = lim_msun;
+    }).unwrap();
     loss_model.mstar_dot = -1.0e-3 * M_SUN / SECYER;
     let dt = SECYER;
     let unclamped_mstar = m0 + loss_model.mstar_dot * dt;
@@ -450,8 +493,10 @@ fn test_adjust_mass_limits_crossing_clamp_263_omega_and_smooth_outer_xa() {
 
     // 2. `max_star_mass_for_gain` already above limit -> zero delta_m.
     let mut gain_model = zams_model(2.0);
-    gain_model.controls.mix_wind.max_star_mass_for_gain =
-        gain_model.mstar / M_SUN - 1.0e-4;
+    let max_m_gain = gain_model.mstar / M_SUN - 1.0e-4;
+    gain_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_star_mass_for_gain = max_m_gain;
+    }).unwrap();
     gain_model.mstar_dot = 1.0e-3 * M_SUN / SECYER;
     assert_eq!(
         compute_delta_m(&mut gain_model, dt).expect("above gain max"),
@@ -463,8 +508,10 @@ fn test_adjust_mass_limits_crossing_clamp_263_omega_and_smooth_outer_xa() {
     //    (`adjust_mass.f90:1199-1205, 1232-1257`; `hydro_rotation.f90:55-226`),
     //    NOT old surface `j_rot`.
     let mut rot_acc = zams_model(2.0);
-    rot_acc.controls.rotation_flag = true;
-    rot_acc.controls.mix_wind.use_accreted_material_j = false;
+    rot_acc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.use_accreted_material_j = false;
+    }).unwrap();
     let omega_surf_old = 1.2e-5;
     rot_acc.omega.fill(omega_surf_old);
     spyres_star::use_xh_to_update_i_rot_and_j_rot(&mut rot_acc);
@@ -506,11 +553,13 @@ fn test_adjust_mass_limits_crossing_clamp_263_omega_and_smooth_outer_xa() {
     // 4. `do_adjust_j_lost = true` uses entry `model.j_rot` (NOT stale `j_rot_old`)
     //    and conserves `J_after == J_before - actual_j_lost` (`adjust_mass.f90:1476-1571`).
     let mut m_jloss = zams_model(2.0);
-    m_jloss.controls.rotation_flag = true;
-    m_jloss.controls.mix_wind.do_adjust_j_lost = true;
-    m_jloss.controls.mix_wind.adjust_j_fraction = 1.0;
-    m_jloss.controls.mix_wind.min_q_for_adjust_j_lost = 0.99;
-    m_jloss.controls.mix_wind.min_j_div_delta_j = 10.0;
+    m_jloss.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.do_adjust_j_lost = true;
+        __cfg.mix_wind.adjust_j_fraction = 1.0;
+        __cfg.mix_wind.min_q_for_adjust_j_lost = 0.99;
+        __cfg.mix_wind.min_j_div_delta_j = 10.0;
+    }).unwrap();
     // Set an inward-varying omega so starting_j_rot_surf differs from deeper j_rot,
     // and deliberately zero `j_rot_old` (step-1 state) to verify entry `model.j_rot` is used.
     for k in 0..m_jloss.nz {
@@ -549,8 +598,10 @@ fn test_adjust_mass_limits_crossing_clamp_263_omega_and_smooth_outer_xa() {
 
     // 5. `smooth_outer_xa_big` / `smooth_outer_xa_small` conserve total species mass.
     let mut sm = zams_model(2.0);
-    sm.controls.mix_wind.smooth_outer_xa_big = 0.05;
-    sm.controls.mix_wind.smooth_outer_xa_small = 0.01;
+    sm.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.smooth_outer_xa_big = 0.05;
+        __cfg.mix_wind.smooth_outer_xa_small = 0.01;
+    }).unwrap();
     // Introduce a composition jump near the surface.
     let h1_idx = sm.iso_names.iter().position(|n| n == "h1").expect("h1");
     let he4_idx = sm.iso_names.iter().position(|n| n == "he4").expect("he4");
@@ -587,22 +638,27 @@ fn test_get_xa_for_accretion_modes_power_categories_and_eps_mdot() {
         .expect("he4");
 
     // 1. accrete_same_as_surface = true.
-    model.controls.accrete_same_as_surface = true;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = true;
+    }).unwrap();
     let xa_surf = get_xa_for_accretion(&model).expect("same as surface");
     assert_eq!(xa_surf, model.cell_xa(0));
 
     // 2. accrete_given_mass_fractions valid & out-of-tolerance rejection.
-    model.controls.accrete_same_as_surface = false;
-    model.controls.accrete_given_mass_fractions = true;
-    model.controls.mix_wind.num_accretion_species = 2;
-    model.controls.accretion_species_id =
-        vec![String::from("h1"), String::from("he4")];
-    model.controls.accretion_species_xa = vec![0.75, 0.25];
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.accrete_same_as_surface = false;
+        __cfg.accrete_given_mass_fractions = true;
+        __cfg.mix_wind.num_accretion_species = 2;
+        __cfg.accretion_species_id = vec![String::from("h1"), String::from("he4")];
+        __cfg.accretion_species_xa = vec![0.75, 0.25];
+    }).unwrap();
     let xa_given = get_xa_for_accretion(&model).expect("given xa");
     assert!((xa_given[h1_idx] - 0.75).abs() < 1.0e-14);
     assert!((xa_given[he4_idx] - 0.25).abs() < 1.0e-14);
 
-    model.controls.accretion_species_xa = vec![0.5, 0.1]; // sum != 1
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.accretion_species_xa = vec![0.5, 0.1]; // sum != 1
+    }).unwrap();
     assert!(
         matches!(
             get_xa_for_accretion(&model),
@@ -614,32 +670,42 @@ fn test_get_xa_for_accretion_modes_power_categories_and_eps_mdot() {
     // `num_accretion_species > 250` indexes `accretion_species_id(251)` past
     // `max_num_accretion_species` (`adjust_xyz.f90:921-927`; deferred #566,
     // #169): 250 is accepted and 251 errors.
-    model.controls.accretion_species_xa = vec![0.75, 0.25];
-    model.controls.mix_wind.num_accretion_species = 250;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.accretion_species_xa = vec![0.75, 0.25];
+        __cfg.mix_wind.num_accretion_species = 250;
+    }).unwrap();
     get_xa_for_accretion(&model).expect("250 species is in bounds");
-    model.controls.mix_wind.num_accretion_species = 251;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.num_accretion_species = 251;
+    }).unwrap();
     match get_xa_for_accretion(&model) {
         Err(StarError::InvalidInput(msg)) => assert!(msg.contains("#566")),
         other => panic!("251 species must error with #566, got {other:?}"),
     }
-    model.controls.mix_wind.num_accretion_species = 2;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.num_accretion_species = 2;
+    }).unwrap();
 
     // 3. Standard metals (`accretion_zfracs = 3` GS98) and custom (`accretion_zfracs = 0`).
-    model.controls.accrete_given_mass_fractions = false;
-    model.controls.accretion_h1 = 0.70;
-    model.controls.accretion_he4 = 0.28;
-    model.controls.mix_wind.accretion_h2 = 0.0;
-    model.controls.mix_wind.accretion_he3 = 0.0;
-    model.controls.mix_wind.accretion_zfracs = 3;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.accrete_given_mass_fractions = false;
+        __cfg.accretion_h1 = 0.70;
+        __cfg.accretion_he4 = 0.28;
+        __cfg.mix_wind.accretion_h2 = 0.0;
+        __cfg.mix_wind.accretion_he3 = 0.0;
+        __cfg.mix_wind.accretion_zfracs = 3;
+    }).unwrap();
     let xa_gs98 = get_xa_for_accretion(&model).expect("GS98 metals");
     assert!((xa_gs98.iter().sum::<f64>() - 1.0).abs() < 1.0e-12);
     assert!((xa_gs98[h1_idx] - 0.70).abs() < 1.0e-12);
     assert!((xa_gs98[he4_idx] - 0.28).abs() < 1.0e-12);
 
-    model.controls.mix_wind.accretion_zfracs = 0;
-    model.controls.mix_wind.z_fraction_c = 0.25;
-    model.controls.mix_wind.z_fraction_n = 0.10;
-    model.controls.mix_wind.z_fraction_o = 0.65;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.accretion_zfracs = 0;
+        __cfg.mix_wind.z_fraction_c = 0.25;
+        __cfg.mix_wind.z_fraction_n = 0.10;
+        __cfg.mix_wind.z_fraction_o = 0.65;
+    }).unwrap();
     let xa_custom = get_xa_for_accretion(&model).expect("custom z_fraction");
     assert!((xa_custom.iter().sum::<f64>() - 1.0).abs() < 1.0e-12);
 
@@ -656,7 +722,9 @@ fn test_get_xa_for_accretion_modes_power_categories_and_eps_mdot() {
         p_model.aux.eps_nuc_categories[k][2] = 70.0; // tri_alpha
         p_model.eps_nuc[k] = 100.0;
     }
-    p_model.controls.eps_nuc_factor = 0.0;
+    p_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.eps_nuc_factor = 0.0;
+    }).unwrap();
     let p_zero =
         compute_power_categories(&p_model).expect("compute_power_categories");
     let m_tot_g: f64 = p_model.dm.iter().sum();
@@ -672,7 +740,9 @@ fn test_get_xa_for_accretion_modes_power_categories_and_eps_mdot() {
     assert_eq!(p_zero.power_nuc_burn, 0.0);
     assert_eq!(p_zero.power_h_burn, 0.0);
 
-    p_model.controls.eps_nuc_factor = 1.0;
+    p_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.eps_nuc_factor = 1.0;
+    }).unwrap();
     let p_one =
         compute_power_categories(&p_model).expect("compute_power_categories");
     assert!(rel_err(p_one.power_h_burn, expected_h) < 1.0e-13);
@@ -682,9 +752,13 @@ fn test_get_xa_for_accretion_modes_power_categories_and_eps_mdot() {
     // 5. `eval_cell_specific_total_energy` includes face-averaged `0.25*(v_0^2 + v_1^2)`
     //    when `v_flag = true` and accounts for `mass_correction`.
     let mut v_model = zams_model(2.0);
-    v_model.controls.v_flag = false;
+    v_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = false;
+    }).unwrap();
     let e_no_v = eval_cell_specific_total_energy(&v_model, 0);
-    v_model.controls.v_flag = true;
+    v_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     v_model.v[0] = 1.0e7; // outer face != inner face to distinguish 0.25*(v0^2+v1^2) from 0.5*v0^2
     v_model.v[1] = 3.0e7;
     let e_with_v = eval_cell_specific_total_energy(&v_model, 0);
@@ -694,7 +768,9 @@ fn test_get_xa_for_accretion_modes_power_categories_and_eps_mdot() {
         "v_flag face-averaged KE mismatch: got {:.6e}, expected {expected_ke:.6e}",
         e_with_v - e_no_v
     );
-    v_model.controls.use_mass_corrections = true;
+    v_model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.use_mass_corrections = true;
+    }).unwrap();
     v_model.aux.mass_correction[0] = 1.02;
     let e_with_mc = eval_cell_specific_total_energy(&v_model, 0);
     assert!(
@@ -743,7 +819,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
 
     // 3. PreMS (`log_center_T > 5`, `Lnuc < L * lnuc_div_l_zams_limit`).
     let mut m_prems = make_clean(0.7, 0.28);
-    m_prems.controls.ts_stop.stop_at_phase_prems = true;
+    m_prems.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_prems = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_prems, None, false).expect("prems");
     assert_eq!(m_prems.aux.step_hist.phase_of_evolution, PHASE_PREMS);
     assert!(
@@ -755,7 +833,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     let m_tot_g: f64 = m_zams.dm.iter().sum();
     let eps_target = 10.0 * m_zams.lum[0] / m_tot_g;
     m_zams.eps_nuc.fill(eps_target);
-    m_zams.controls.ts_stop.stop_at_phase_zams = true;
+    m_zams.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_zams = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_zams, None, false).expect("zams");
     assert_eq!(m_zams.aux.step_hist.phase_of_evolution, PHASE_ZAMS);
     assert!(
@@ -764,7 +844,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
 
     // 5. IAMS (`center_h1 <= 0.3`, `> 1e-6`).
     let mut m_iams = make_clean(0.2, 0.78);
-    m_iams.controls.ts_stop.stop_at_phase_iams = true;
+    m_iams.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_iams = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_iams, None, false).expect("iams");
     assert_eq!(m_iams.aux.step_hist.phase_of_evolution, PHASE_IAMS);
     assert!(
@@ -773,7 +855,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
 
     // 6. TAMS (`center_h1 <= 1e-6`).
     let mut m_tams = make_clean(1.0e-7, 0.98);
-    m_tams.controls.ts_stop.stop_at_phase_tams = true;
+    m_tams.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_tams = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_tams, None, false).expect("tams");
     assert_eq!(m_tams.aux.step_hist.phase_of_evolution, PHASE_TAMS);
     assert!(
@@ -784,7 +868,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     let mut m_he = make_clean(0.0, 0.98);
     let eps_shell = 500.0 * L_SUN / m_he.dm[10];
     m_he.aux.eps_nuc_categories[10][2] = eps_shell;
-    m_he.controls.ts_stop.stop_at_phase_he_burn = true;
+    m_he.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_he_burn = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_he, None, false).expect("he_burn");
     assert_eq!(m_he.aux.step_hist.phase_of_evolution, PHASE_HE_BURN);
     assert!(
@@ -796,7 +882,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     for k in (m_zacheb.nz - 5)..m_zacheb.nz {
         m_zacheb.aux.eps_nuc_categories[k][2] = 500.0;
     }
-    m_zacheb.controls.ts_stop.stop_at_phase_zacheb = true;
+    m_zacheb.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_zacheb = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_zacheb, None, false).expect("zacheb");
     assert_eq!(m_zacheb.aux.step_hist.phase_of_evolution, PHASE_ZACHEB);
     assert!(
@@ -806,7 +894,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     // 9. TACHeB (`center_he4 <= 1e-4`, no He-burn convective region).
     let mut m_tacheb = make_clean(0.0, 1.0e-5);
     m_tacheb.mixing_type.fill(MixingType::NoMixing);
-    m_tacheb.controls.ts_stop.stop_at_phase_tacheb = true;
+    m_tacheb.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_tacheb = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_tacheb, None, false).expect("tacheb");
     assert_eq!(m_tacheb.aux.step_hist.phase_of_evolution, PHASE_TACHEB);
     assert!(
@@ -823,7 +913,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
         m_tpagb.ln_t[k] = 8.1 * LN10; // > burn_he_mix_region_logt (7.9) and < burn_z (8.5)
         m_tpagb.t[k] = spyres_math::exp(m_tpagb.ln_t[k]);
     }
-    m_tpagb.controls.stop_at_phase_tp_agb = true;
+    m_tpagb.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.stop_at_phase_tp_agb = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_tpagb, None, false).expect("tp_agb");
     assert_eq!(m_tpagb.aux.step_hist.phase_of_evolution, PHASE_TP_AGB);
     assert!(
@@ -835,7 +927,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     let nz_last = m_cburn.nz - 1;
     m_cburn.aux.eps_nuc_categories[nz_last][16] =
         500.0 * L_SUN / m_cburn.dm[nz_last];
-    m_cburn.controls.stop_at_phase_c_burn = true;
+    m_cburn.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.stop_at_phase_c_burn = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_cburn, None, false).expect("c_burn");
     assert_eq!(m_cburn.aux.step_hist.phase_of_evolution, PHASE_C_BURN);
     assert!(
@@ -845,7 +939,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     // 12. Ne_Burn (`cat_lum_lsun[CAT_BURN_NE=6] > 1e2 && center_he4 < 1e-4`).
     let mut m_ne = make_clean(0.0, 1.0e-5);
     m_ne.aux.eps_nuc_categories[nz_last][6] = 500.0 * L_SUN / m_ne.dm[nz_last];
-    m_ne.controls.stop_at_phase_ne_burn = true;
+    m_ne.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.stop_at_phase_ne_burn = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_ne, None, false).expect("ne_burn");
     assert_eq!(m_ne.aux.step_hist.phase_of_evolution, PHASE_NE_BURN);
     assert!(
@@ -856,7 +952,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     let mut m_oburn = make_clean(0.0, 1.0e-5);
     m_oburn.aux.eps_nuc_categories[nz_last][18] =
         500.0 * L_SUN / m_oburn.dm[nz_last];
-    m_oburn.controls.stop_at_phase_o_burn = true;
+    m_oburn.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.stop_at_phase_o_burn = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_oburn, None, false).expect("o_burn");
     assert_eq!(m_oburn.aux.step_hist.phase_of_evolution, PHASE_O_BURN);
     assert!(
@@ -866,7 +964,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
     // 14. Si_Burn (`cat_lum_lsun[CAT_BURN_SI=9] > 1e2`).
     let mut m_si = make_clean(0.0, 1.0e-5);
     m_si.aux.eps_nuc_categories[nz_last][9] = 500.0 * L_SUN / m_si.dm[nz_last];
-    m_si.controls.ts_stop.stop_at_phase_si_burn = true;
+    m_si.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_si_burn = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_si, None, false).expect("si_burn");
     assert_eq!(m_si.aux.step_hist.phase_of_evolution, PHASE_SI_BURN);
     assert!(
@@ -880,7 +980,9 @@ fn test_set_phase_of_evolution_all_13_stop_phases_and_history_column() {
         m_wd.r[k] = r_wd * (1.0 - 0.5 * (k as f64 / m_wd.nz as f64));
         m_wd.ln_r[k] = spyres_math::log(m_wd.r[k]);
     }
-    m_wd.controls.ts_stop.stop_at_phase_wdcs = true;
+    m_wd.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_at_phase_wdcs = true;
+    }).unwrap();
     let out = do_check_limits(&mut m_wd, None, false).expect("wdcs");
     assert_eq!(m_wd.aux.step_hist.phase_of_evolution, PHASE_WDCS);
     assert!(
@@ -914,12 +1016,16 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     // 2. `center_R_lower_limit` is compared against `R_center` in cm (NOT Rsun).
     let mut m_rc = base.clone();
     m_rc.r_center = 1.0e8; // cm
-    m_rc.controls.center_r_lower_limit = Some(2.0e8); // cm
+    m_rc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.center_r_lower_limit = Some(2.0e8); // cm
+    }).unwrap();
     let out = do_check_limits(&mut m_rc, None, false).expect("center_R");
     assert!(
         matches!(out, LimitCheckOutcome::Terminate { ref code, .. } if code == "center_R_lower_limit")
     );
-    m_rc.controls.center_r_lower_limit = Some(0.5e8);
+    m_rc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.center_r_lower_limit = Some(0.5e8);
+    }).unwrap();
     assert_eq!(
         do_check_limits(&mut m_rc, None, false).expect("center_R ok"),
         LimitCheckOutcome::KeepGoing
@@ -929,7 +1035,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     let mut m_days = base.clone();
     m_days.time_sec = 5.0 * SECDAY;
     m_days.star_age = m_days.time_sec / SECYER;
-    m_days.controls.ts_stop.max_age_in_days = 4.0;
+    m_days.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.max_age_in_days = 4.0;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_days, None, false).expect("days"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "max_age"
@@ -938,7 +1046,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     let mut m_sec = base.clone();
     m_sec.time_sec = 100.0;
     m_sec.star_age = 100.0 / SECYER;
-    m_sec.controls.max_age_in_seconds = Some(50.0);
+    m_sec.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.max_age_in_seconds = Some(50.0);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_sec, None, false).expect("secs"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "max_age"
@@ -947,8 +1057,10 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     // 4. `retry_for_v_above_clight` returns `LimitCheckOutcome::Retry` on signed `max_abs_vel > CLIGHT`
     //    (`do_one_utils.f90:726-736`), and does NOT retry on negative infall `v < -CLIGHT`.
     let mut m_v = base.clone();
-    m_v.controls.v_flag = true;
-    m_v.controls.ts_stop.retry_for_v_above_clight = true;
+    m_v.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+        __cfg.ts_stop.retry_for_v_above_clight = true;
+    }).unwrap();
     m_v.v[0] = -1.1 * CLIGHT;
     assert_eq!(
         do_check_limits(&mut m_v, None, false).expect("v < -c"),
@@ -967,7 +1079,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     m_264.eps_nuc.fill(0.0);
     m_264.eps_nuc[k_pk] = 1.0e10;
     m_264.conv_vel[k_pk] = 0.8 * m_264.csound[k_pk];
-    m_264.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    m_264.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    }).unwrap();
     assert!(
         matches!(
             do_check_limits(&mut m_264, None, false),
@@ -979,13 +1093,17 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     // 6. Deferred upstream bug `#265`: `v_surf_div_v_kh` uses mixed units
     //    `v_surf / (R_phot_Rsun / kh_timescale_yr)` (`do_one_utils.f90:635`).
     let mut m_265 = base.clone();
-    m_265.controls.v_flag = true;
+    m_265.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     m_265.v[0] = 1.0e5;
     let ctx_265 =
         StepReportContext::compute(&m_265).expect("StepReportContext::compute");
     let mixed_ratio = m_265.v[0]
         / (ctx_265.phot.r_rsun / ctx_265.kh_timescale_yr.max(1.0e-99));
-    m_265.controls.v_surf_div_v_kh_upper_limit = Some(0.5 * mixed_ratio);
+    m_265.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_surf_div_v_kh_upper_limit = Some(0.5 * mixed_ratio);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_265, Some(&ctx_265), false).expect("265"),
         LimitCheckOutcome::Terminate { ref code, .. }
@@ -1000,7 +1118,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     assert!(m_g1.q[k_mid] <= m_g1.controls.output.gamma1_limit_max_q);
     m_g1.gamma1[k_mid] = 1.20;
     assert!((eval_min_gamma1(&m_g1) - 1.20).abs() < 1.0e-14);
-    m_g1.controls.ts_stop.gamma1_limit = 1.30;
+    m_g1.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.gamma1_limit = 1.30;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_g1, None, false).expect("gamma1"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "gamma1_limit"
@@ -1009,8 +1129,10 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     let mut m_pg = base.clone();
     m_pg.pgas[1] = 0.1 * m_pg.peos[1];
     m_pg.ln_pgas[1] = spyres_math::log(m_pg.pgas[1]);
-    m_pg.controls.ts_stop.pgas_div_p_limit = 0.2;
-    m_pg.controls.ts_stop.pgas_div_p_limit_max_q = 1.0;
+    m_pg.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.pgas_div_p_limit = 0.2;
+        __cfg.ts_stop.pgas_div_p_limit_max_q = 1.0;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_pg, None, false).expect("pgas_div_p"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "Pgas_div_P_limit"
@@ -1019,7 +1141,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     let mut m_eerr = base.clone();
     m_eerr.aux.total_energy = -1.0e48;
     m_eerr.aux.cumulative_energy_error = 2.0e47;
-    m_eerr.controls.ts_stop.max_abs_rel_run_e_err = 0.1;
+    m_eerr.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.max_abs_rel_run_e_err = 0.1;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_eerr, None, false).expect("e_err"),
         LimitCheckOutcome::Terminate { ref code, .. }
@@ -1028,9 +1152,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
 
     let mut m_eh = base.clone();
     m_eh.aux.step_hist.cumulative_extra_heating = 5.0e45;
-    m_eh.controls
-        .ts_stop
-        .stop_when_reach_this_cumulative_extra_heating = 1.0e45;
+    m_eh.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.stop_when_reach_this_cumulative_extra_heating = 1.0e45;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_eh, None, false).expect("extra_heat"),
         LimitCheckOutcome::Terminate { ref code, .. }
@@ -1038,10 +1162,14 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     ));
 
     let mut m_rsp = base.clone();
-    m_rsp.controls.rsp_flag = true;
+    m_rsp.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rsp_flag = true;
+    }).unwrap();
     m_rsp.aux.rsp.num_periods = 9;
     m_rsp.aux.rsp.grekm_avg_abs = 1.0e-8;
-    m_rsp.controls.rsp.grekm_avg_abs_limit = 1.0e-6;
+    m_rsp.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rsp.grekm_avg_abs_limit = 1.0e-6;
+    }).unwrap();
     assert_eq!(
         do_check_limits(&mut m_rsp, None, false).expect("rsp < 10"),
         LimitCheckOutcome::KeepGoing
@@ -1058,7 +1186,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     // 8. `get_ejecta_mass`, `get_remnant_mass`, `get_shock_mass_msun`, and
     //    `eval_core_infall_and_rebound_cms`.
     let mut m_ej = base.clone();
-    m_ej.controls.v_flag = true;
+    m_ej.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     m_ej.v.fill(0.0);
     // Make outer 5 zones unbound (0.5*v^2 > G*m/r - e) and supersonic shock at k=5.
     for v_k in m_ej.v.iter_mut().take(5) {
@@ -1068,14 +1198,18 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     let rem = get_remnant_mass(&m_ej);
     assert!(ej > 0.0);
     assert!(rel_err(ej + rem, m_ej.m[0]) < 1.0e-13);
-    m_ej.controls.ts_stop.ejecta_mass_max_limit = 0.5 * (ej / M_SUN);
+    m_ej.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.ejecta_mass_max_limit = 0.5 * (ej / M_SUN);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_ej, None, false).expect("ejecta_mass"),
         LimitCheckOutcome::Terminate { ref code, .. }
             if code == "ejecta_mass_max_limit"
     ));
-    m_ej.controls.ts_stop.ejecta_mass_max_limit = -1.0;
-    m_ej.controls.remnant_mass_min_limit = 1.01 * (rem / M_SUN);
+    m_ej.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.ejecta_mass_max_limit = -1.0;
+        __cfg.remnant_mass_min_limit = 1.01 * (rem / M_SUN);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_ej, None, false).expect("remnant_mass"),
         LimitCheckOutcome::Terminate { ref code, .. }
@@ -1083,7 +1217,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     ));
 
     let mut m_sh = base.clone();
-    m_sh.controls.v_flag = true;
+    m_sh.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     m_sh.v.fill(0.0);
     for k in 5..m_sh.nz {
         m_sh.v[k] = 2.0 * m_sh.csound[k];
@@ -1100,7 +1236,9 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     // Core infall & rebound oracle (`report.f90:398-438`): construct a He core with
     // negative infall velocities inside the He core and verify `non_fe_infall == 2.5e8`.
     let mut m_inf = base.clone();
-    m_inf.controls.v_flag = true;
+    m_inf.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = true;
+    }).unwrap();
     let h1_slot = m_inf.iso_names.iter().position(|n| n == "h1").expect("h1");
     let he4_slot = m_inf
         .iso_names
@@ -1136,9 +1274,10 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
 
     // 9. Surface & average abundance limits (`xa_surface_*`, `xa_average_*`).
     let mut m_xa = base.clone();
-    m_xa.controls.ts_stop.xa_surface_lower_limit_species =
-        vec![String::from("h1")];
-    m_xa.controls.ts_stop.xa_surface_lower_limit = vec![0.99];
+    m_xa.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.xa_surface_lower_limit_species = vec![String::from("h1")];
+        __cfg.ts_stop.xa_surface_lower_limit = vec![0.99];
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_xa, None, false).expect("xa_surf_lo"),
         LimitCheckOutcome::Terminate { ref code, .. }
@@ -1146,9 +1285,10 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     ));
 
     let mut m_xa_avg = base.clone();
-    m_xa_avg.controls.ts_stop.xa_average_upper_limit_species =
-        vec![String::from("h1")];
-    m_xa_avg.controls.ts_stop.xa_average_upper_limit = vec![0.01];
+    m_xa_avg.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.xa_average_upper_limit_species = vec![String::from("h1")];
+        __cfg.ts_stop.xa_average_upper_limit = vec![0.01];
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m_xa_avg, None, false).expect("xa_avg_hi"),
         LimitCheckOutcome::Terminate { ref code, .. }
@@ -1182,10 +1322,12 @@ fn test_when_to_stop_rtol_atol_redo_convergence_and_max_age_graded_approach() {
     let mut m_redo = zams_model(2.0);
     m_redo.dt = 1.0e5 * SECYER;
     m_redo.dt_next = m_redo.dt;
-    m_redo.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    m_redo.controls.xa_central_lower_limit = vec![target_h1];
-    m_redo.controls.ts_stop.when_to_stop_atol = 0.15 * drop;
-    m_redo.controls.ts_stop.when_to_stop_rtol = 0.0;
+    m_redo.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("h1")];
+        __cfg.xa_central_lower_limit = vec![target_h1];
+        __cfg.ts_stop.when_to_stop_atol = 0.15 * drop;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
 
     let rep = star_evolve_step(&mut m_redo, false, false, true)
         .expect("target-hitting step should succeed via redo");
@@ -1218,11 +1360,13 @@ fn test_when_to_stop_rtol_atol_redo_convergence_and_max_age_graded_approach() {
     let mut m_rl = zams_model(2.0);
     m_rl.dt = 1.0e5 * SECYER;
     m_rl.dt_next = m_rl.dt;
-    m_rl.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    m_rl.controls.xa_central_lower_limit = vec![h1_init - 0.1 * drop];
-    m_rl.controls.ts_stop.when_to_stop_atol = 1.0e-12;
-    m_rl.controls.ts_stop.when_to_stop_rtol = 0.0;
-    m_rl.controls.ts_stop.redo_limit = 1;
+    m_rl.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("h1")];
+        __cfg.xa_central_lower_limit = vec![h1_init - 0.1 * drop];
+        __cfg.ts_stop.when_to_stop_atol = 1.0e-12;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+        __cfg.ts_stop.redo_limit = 1;
+    }).unwrap();
     let mod0 = m_rl.model_number;
     let err = star_evolve_step(&mut m_rl, false, false, true)
         .expect_err("must hit redo_limit");
@@ -1243,11 +1387,13 @@ fn test_when_to_stop_rtol_atol_redo_convergence_and_max_age_graded_approach() {
     m_age.time_old_sec = 0.0;
     m_age.dt = 2.0e4 * SECYER;
     m_age.dt_next = m_age.dt;
-    m_age.controls.max_years_for_timestep = 4.0e4;
-    m_age.controls.max_age = 1.0e5;
-    m_age.controls.ts_stop.num_adjusted_dt_steps_before_max_age = 4;
-    m_age.controls.ts_stop.dt_years_for_steps_before_max_age = 1.5e4;
-    m_age.controls.ts_stop.reduction_factor_for_max_timestep = 0.5;
+    m_age.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.max_years_for_timestep = 4.0e4;
+        __cfg.max_age = 1.0e5;
+        __cfg.ts_stop.num_adjusted_dt_steps_before_max_age = 4;
+        __cfg.ts_stop.dt_years_for_steps_before_max_age = 1.5e4;
+        __cfg.ts_stop.reduction_factor_for_max_timestep = 0.5;
+    }).unwrap();
 
     let reps = star_evolve(&mut m_age, 25, false, false, true)
         .expect("graded max_age evolve");
@@ -1274,9 +1420,11 @@ fn test_when_to_stop_rtol_atol_redo_convergence_and_max_age_graded_approach() {
     m_days.time_old_sec = 0.0;
     m_days.dt = 100.0 * SECDAY;
     m_days.dt_next = m_days.dt;
-    m_days.controls.max_age = -1.0;
-    m_days.controls.max_age_in_seconds = Some(-1.0);
-    m_days.controls.ts_stop.max_age_in_days = 10.0;
+    m_days.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.max_age = -1.0;
+        __cfg.max_age_in_seconds = Some(-1.0);
+        __cfg.ts_stop.max_age_in_days = 10.0;
+    }).unwrap();
     let rep_days = star_evolve_step(&mut m_days, false, false, true)
         .expect("max_age_in_days clip");
     assert!(
@@ -1309,19 +1457,23 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
     let drop = h1_init - h1_after;
 
     let mut m = zams_model(2.0);
-    m.controls.output.history_interval = 50;
-    m.controls.output.profile_interval = 50;
-    m.controls.output.write_profiles_flag = true;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.output.history_interval = 50;
+        __cfg.output.profile_interval = 50;
+        __cfg.output.write_profiles_flag = true;
+    }).unwrap();
     m.dt = 1.0 * SECYER;
     m.dt_next = m.dt;
     star_evolve_step(&mut m, false, false, true).expect("step 1 warmup");
     assert!(!m.doing_first_model_of_run);
     m.dt = 1.0e5 * SECYER;
     m.dt_next = m.dt;
-    m.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    m.controls.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
-    m.controls.ts_stop.when_to_stop_atol = 0.15 * drop;
-    m.controls.ts_stop.when_to_stop_rtol = 0.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("h1")];
+        __cfg.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
+        __cfg.ts_stop.when_to_stop_atol = 0.15 * drop;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
 
     // Step 2 hits `Redo` -> converges on an off-cadence model (`mnum % 50 != 0`).
     star_evolve_step(&mut m, false, false, true).expect("redo step");
@@ -1355,8 +1507,10 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
     // Step 3 without `Redo` clears the latched flags (`evolve.f90:1941-1942`);
     // the priority stays at the `2` of step 2 because no profile was saved
     // (only `do_save_profiles` resets it, `profile.f90:997`).
-    m.controls.xa_central_lower_limit.clear();
-    m.controls.xa_central_lower_limit_species.clear();
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit.clear();
+        __cfg.xa_central_lower_limit_species.clear();
+    }).unwrap();
     star_evolve_step(&mut m, false, false, true).expect("step 3");
     assert!(!m.model_number.is_multiple_of(50));
     assert!(!m.aux.step_hist.need_to_update_history_now);
@@ -1368,18 +1522,22 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
     // `do_check_limits` `Redo` latches `need_to_save_profiles_now` (`logged = true`), NOT
     // `need_to_update_history_now`, and `|| prof_due` must NOT force a history row (`do_one_utils.f90:514-524`).
     let mut m_nohist = zams_model(2.0);
-    m_nohist.controls.output.history_interval = 0;
-    m_nohist.controls.output.write_profiles_flag = true;
+    m_nohist.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.output.history_interval = 0;
+        __cfg.output.write_profiles_flag = true;
+    }).unwrap();
     m_nohist.dt = 1.0 * SECYER;
     m_nohist.dt_next = m_nohist.dt;
     star_evolve_step(&mut m_nohist, false, false, true)
         .expect("nohist step 1 warmup");
     m_nohist.dt = 1.0e5 * SECYER;
     m_nohist.dt_next = m_nohist.dt;
-    m_nohist.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    m_nohist.controls.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
-    m_nohist.controls.ts_stop.when_to_stop_atol = 0.15 * drop;
-    m_nohist.controls.ts_stop.when_to_stop_rtol = 0.0;
+    m_nohist.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("h1")];
+        __cfg.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
+        __cfg.ts_stop.when_to_stop_atol = 0.15 * drop;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     star_evolve_step(&mut m_nohist, false, false, true).expect("nohist redo");
     assert!(!m_nohist.aux.step_hist.need_to_update_history_now);
     assert!(m_nohist.aux.step_hist.need_to_save_profiles_now);
@@ -1411,20 +1569,24 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
     // false (`do_one_utils.f90:514-524, 1522-1524`), so neither `Redo` nor
     // `profile_interval` triggers a profile latch.
     let mut m_nolog = zams_model(2.0);
-    m_nolog.controls.output.history_interval = 0;
-    m_nolog.controls.output.terminal_interval = 0;
-    m_nolog.controls.output.write_profiles_flag = true;
-    m_nolog.controls.output.profile_interval = 2;
+    m_nolog.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.output.history_interval = 0;
+        __cfg.output.terminal_interval = 0;
+        __cfg.output.write_profiles_flag = true;
+        __cfg.output.profile_interval = 2;
+    }).unwrap();
     m_nolog.dt = 1.0 * SECYER;
     m_nolog.dt_next = m_nolog.dt;
     star_evolve_step(&mut m_nolog, false, false, true)
         .expect("nolog step 1 warmup");
     m_nolog.dt = 1.0e5 * SECYER;
     m_nolog.dt_next = m_nolog.dt;
-    m_nolog.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    m_nolog.controls.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
-    m_nolog.controls.ts_stop.when_to_stop_atol = 0.15 * drop;
-    m_nolog.controls.ts_stop.when_to_stop_rtol = 0.0;
+    m_nolog.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("h1")];
+        __cfg.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
+        __cfg.ts_stop.when_to_stop_atol = 0.15 * drop;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     star_evolve_step(&mut m_nolog, false, false, true).expect("nolog redo");
     assert_eq!(m_nolog.model_number, 2);
     assert!(!m_nolog.aux.step_hist.need_to_update_history_now);
@@ -1434,8 +1596,10 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
             .expect("writer nolog");
     assert!(!lw_nolog.is_profile_due(&m_nolog, false, false));
     assert!(!lw_nolog.is_history_due(&m_nolog, false, false));
-    m_nolog.controls.xa_central_lower_limit.clear();
-    m_nolog.controls.xa_central_lower_limit_species.clear();
+    m_nolog.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit.clear();
+        __cfg.xa_central_lower_limit_species.clear();
+    }).unwrap();
     star_evolve_step(&mut m_nolog, false, false, true).expect("nolog step 3");
     star_evolve_step(&mut m_nolog, false, false, true).expect("nolog step 4");
     assert_eq!(m_nolog.model_number % 2, 0);
@@ -1445,20 +1609,24 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
     // `profile_interval` step (not `priority_profile_interval`) overwrites
     // `save_profiles_model_priority` to `1` (`do_one_utils.f90:53-54, 1497-1539`).
     let mut m_prio = zams_model(2.0);
-    m_prio.controls.output.history_interval = 50;
-    m_prio.controls.output.profile_interval = 2;
-    m_prio.controls.output.priority_profile_interval = 1000;
-    m_prio.controls.output.write_profiles_flag = true;
+    m_prio.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.output.history_interval = 50;
+        __cfg.output.profile_interval = 2;
+        __cfg.output.priority_profile_interval = 1000;
+        __cfg.output.write_profiles_flag = true;
+    }).unwrap();
     m_prio.dt = 1.0 * SECYER;
     m_prio.dt_next = m_prio.dt;
     star_evolve_step(&mut m_prio, false, false, true)
         .expect("prio step 1 warmup");
     m_prio.dt = 1.0e5 * SECYER;
     m_prio.dt_next = m_prio.dt;
-    m_prio.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    m_prio.controls.xa_central_lower_limit = vec![h1_init - 0.70 * drop];
-    m_prio.controls.ts_stop.when_to_stop_atol = 0.05 * drop;
-    m_prio.controls.ts_stop.when_to_stop_rtol = 0.0;
+    m_prio.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("h1")];
+        __cfg.xa_central_lower_limit = vec![h1_init - 0.70 * drop];
+        __cfg.ts_stop.when_to_stop_atol = 0.05 * drop;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     star_evolve_step(&mut m_prio, false, false, true)
         .expect("prio redo step 2");
     assert!(m_prio.num_redos >= 1 && m_prio.model_number == 2);
@@ -1483,9 +1651,11 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
     // Unified `history_interval_override` on `step_hist`: when `history_interval == 0`
     // and `terminal_interval == 0` are overridden by `Some(1)`, latch and writer agree.
     let mut m_ovr = zams_model(2.0);
-    m_ovr.controls.output.history_interval = 0;
-    m_ovr.controls.output.terminal_interval = 0;
-    m_ovr.controls.output.write_profiles_flag = true;
+    m_ovr.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.output.history_interval = 0;
+        __cfg.output.terminal_interval = 0;
+        __cfg.output.write_profiles_flag = true;
+    }).unwrap();
     m_ovr.aux.step_hist.history_interval_override = Some(1);
     m_ovr.dt = 1.0 * SECYER;
     m_ovr.dt_next = m_ovr.dt;
@@ -1493,10 +1663,12 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
         .expect("ovr step 1 warmup");
     m_ovr.dt = 1.0e5 * SECYER;
     m_ovr.dt_next = m_ovr.dt;
-    m_ovr.controls.xa_central_lower_limit_species = vec![String::from("h1")];
-    m_ovr.controls.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
-    m_ovr.controls.ts_stop.when_to_stop_atol = 0.15 * drop;
-    m_ovr.controls.ts_stop.when_to_stop_rtol = 0.0;
+    m_ovr.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.xa_central_lower_limit_species = vec![String::from("h1")];
+        __cfg.xa_central_lower_limit = vec![h1_init - 0.45 * drop];
+        __cfg.ts_stop.when_to_stop_atol = 0.15 * drop;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     star_evolve_step(&mut m_ovr, false, false, true).expect("ovr redo");
     assert!(m_ovr.aux.step_hist.need_to_update_history_now);
     assert!(m_ovr.aux.step_hist.need_to_save_profiles_now);
@@ -1516,8 +1688,10 @@ fn test_log_l_limits_use_surface_l_while_lnuc_div_l_uses_photosphere_l() {
     // `log_surface_luminosity = log10(max(1d-99, L(1)/Lsun))` (used for
     // `log_L_{lower,upper}_limit` and `abs_diff_lg_LH_lg_Ls_limit`).
     let mut m = zams_model(1.0);
-    m.controls.ts_stop.when_to_stop_rtol = 1.0e99;
-    m.controls.ts_stop.when_to_stop_atol = 1.0e99;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.when_to_stop_rtol = 1.0e99;
+        __cfg.ts_stop.when_to_stop_atol = 1.0e99;
+    }).unwrap();
 
     // 1. Explicit `StepReportContext` where `photosphere_L != L(1)/Lsun`.
     let mut ctx =
@@ -1526,14 +1700,18 @@ fn test_log_l_limits_use_surface_l_while_lnuc_div_l_uses_photosphere_l() {
     ctx.phot.l_lsun = 1.0;
 
     // `log10(photosphere_L) = 0.0 < 0.3 < log10(L(1)/Lsun) = 0.60206`.
-    m.controls.log_l_upper_limit = Some(0.3);
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.log_l_upper_limit = Some(0.3);
+    }).unwrap();
     let out_log_l =
         do_check_limits(&mut m, Some(&ctx), false).expect("log_L_upper_limit");
     assert!(
         matches!(out_log_l, LimitCheckOutcome::Terminate { ref code, .. } if code == "log_L_upper_limit"),
         "log_L_upper_limit must track L(1)/Lsun, not photosphere_L; got {out_log_l:?}"
     );
-    m.controls.log_l_upper_limit = None;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.log_l_upper_limit = None;
+    }).unwrap();
 
     // `power_nuc / L(1) = power_nuc / 4 < mid < power_nuc / photosphere_L`.
     let power_nuc = ctx.powers.power_nuc_burn;
@@ -1542,19 +1720,25 @@ fn test_log_l_limits_use_surface_l_while_lnuc_div_l_uses_photosphere_l() {
         "ZAMS model must have positive nuclear power"
     );
     let mid_ratio = 0.5 * (power_nuc / 4.0 + power_nuc / 1.0);
-    m.controls.ts_stop.lnuc_div_l_upper_limit = mid_ratio;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.lnuc_div_l_upper_limit = mid_ratio;
+    }).unwrap();
     let out_lnuc = do_check_limits(&mut m, Some(&ctx), false)
         .expect("Lnuc_div_L_upper_limit");
     assert!(
         matches!(out_lnuc, LimitCheckOutcome::Terminate { ref code, .. } if code == "Lnuc_div_L_upper_limit"),
         "Lnuc_div_L_upper_limit must track photosphere_L, not L(1)/Lsun; got {out_lnuc:?}"
     );
-    m.controls.ts_stop.lnuc_div_l_upper_limit = 1.0e99;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.lnuc_div_l_upper_limit = 1.0e99;
+    }).unwrap();
 
     // 2. Default `ctx = None` where `L(1) = 0` gives `log_surface_luminosity = -99`
     //    while `eval_photosphere_info` clamps `l_erg >= 1 erg/s` (`log10 ~ -33.58`).
     m.lum[0] = 0.0;
-    m.controls.log_l_lower_limit = Some(-50.0);
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.log_l_lower_limit = Some(-50.0);
+    }).unwrap();
     let out_zero_l =
         do_check_limits(&mut m, None, false).expect("log_L_lower_limit");
     assert!(
@@ -1582,7 +1766,9 @@ impl StarExtras for ClearLimitOnFinishExtras {
         // Clear the active limit before `inlist_runner` refreshes hydro/mixing
         // state, verifying that the in-step `do_check_limits` termination code
         // is propagated directly rather than dropped.
-        model.controls.star_mass_max_limit = 0.0;
+        model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+            __cfg.star_mass_max_limit = 0.0;
+        }).unwrap();
         ExtrasDirective::KeepGoing
     }
 }
@@ -1594,9 +1780,11 @@ fn test_in_step_termination_propagates_across_post_step_refresh() {
     let mut m = zams_model(2.0);
     m.dt = 1.0e5 * SECYER;
     m.dt_next = m.dt;
-    m.controls.star_mass_max_limit = 1.0;
-    m.controls.ts_stop.when_to_stop_rtol = 1.0e99;
-    m.controls.ts_stop.when_to_stop_atol = 1.0e99;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_mass_max_limit = 1.0;
+        __cfg.ts_stop.when_to_stop_rtol = 1.0e99;
+        __cfg.ts_stop.when_to_stop_atol = 1.0e99;
+    }).unwrap();
 
     star_evolve_step(&mut m, false, false, true).expect("terminating step");
     assert_eq!(
@@ -1605,7 +1793,9 @@ fn test_in_step_termination_propagates_across_post_step_refresh() {
         "star_evolve_step must record in-step termination_code"
     );
 
-    m.controls.star_mass_max_limit = 0.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_mass_max_limit = 0.0;
+    }).unwrap();
     star_evolve_step(&mut m, false, false, true)
         .expect("normal follow-up step");
     assert_eq!(
@@ -1620,9 +1810,11 @@ fn test_in_step_termination_propagates_across_post_step_refresh() {
     let mut m_stage = zams_model(2.0);
     m_stage.dt = 1.0e5 * SECYER;
     m_stage.dt_next = m_stage.dt;
-    m_stage.controls.star_mass_max_limit = 1.0;
-    m_stage.controls.ts_stop.when_to_stop_rtol = 1.0e99;
-    m_stage.controls.ts_stop.when_to_stop_atol = 1.0e99;
+    m_stage.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_mass_max_limit = 1.0;
+        __cfg.ts_stop.when_to_stop_rtol = 1.0e99;
+        __cfg.ts_stop.when_to_stop_atol = 1.0e99;
+    }).unwrap();
     let tmp = std::env::temp_dir().join("spyres_159_stage_term.inlist");
     std::fs::write(&tmp, "&star_job\n/\n&controls\n/\n").expect("write inlist");
     let bundle = InlistBundle::from_file(&tmp).expect("parse empty inlist");
@@ -1836,8 +2028,10 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
 
     // 1. `hot_wind_full_on_T < cool_wind_full_on_T` writes a message and
     //    returns `ierr = -1` (`winds.f90:144-148`).
-    model.controls.hot_wind_full_on_t = 5_000.0;
-    model.controls.cool_wind_full_on_t = 10_000.0;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.hot_wind_full_on_t = 5_000.0;
+        __cfg.cool_wind_full_on_t = 10_000.0;
+    }).unwrap();
     assert!(matches!(
         do_set_mdot(&mut model),
         Err(StarError::MicrophysicsError(_))
@@ -1845,27 +2039,37 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
 
     // 2. An unknown `Dutch_wind_lowT_scheme` is not an error: upstream prints
     //    a message and uses `w = 0` for the low-T part (`winds.f90:587-591`).
-    model.controls.hot_wind_full_on_t = 12_000.0;
-    model.controls.cool_wind_full_on_t = 8_000.0;
-    model.controls.mix_wind.dutch_wind_lowt_scheme = String::from("other");
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.hot_wind_full_on_t = 12_000.0;
+        __cfg.cool_wind_full_on_t = 8_000.0;
+        __cfg.mix_wind.dutch_wind_lowt_scheme = String::from("other");
+    }).unwrap();
     assert!(do_set_mdot(&mut model).is_ok());
-    model.controls.cool_wind_rgb_scheme = String::from("Dutch");
-    model.controls.mix_wind.hot_wind_scheme = String::from("Dutch");
-    model.controls.mix_wind.dutch_wind_lowt_scheme = String::from("bogus");
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.cool_wind_rgb_scheme = String::from("Dutch");
+        __cfg.mix_wind.hot_wind_scheme = String::from("Dutch");
+        __cfg.mix_wind.dutch_wind_lowt_scheme = String::from("bogus");
+    }).unwrap();
     assert!(do_set_mdot(&mut model).is_ok());
-    model.controls.cool_wind_rgb_scheme.clear();
-    model.controls.mix_wind.hot_wind_scheme.clear();
-    model.controls.mix_wind.dutch_wind_lowt_scheme = String::from("de Jager");
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.cool_wind_rgb_scheme.clear();
+        __cfg.mix_wind.hot_wind_scheme.clear();
+    }).unwrap();
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.dutch_wind_lowt_scheme = String::from("de Jager");
+    }).unwrap();
 
     // 3. Hot/cool temperature dispatch, RGB vs AGB switch, and midpoint linear blend
     //    (`winds.f90:150-184`): set Teff = 10000 K (exact midpoint between 8000 K and 12000 K).
     model.teff = 10_000.0;
-    model.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
-    model.controls.cool_wind_rgb_scheme = String::from("de Jager");
-    model.controls.cool_wind_agb_scheme = String::from("van Loon");
-    model.controls.reimers_scaling_factor = 1.0;
-    model.controls.mix_wind.de_jager_scaling_factor = 1.0;
-    model.controls.mix_wind.van_loon_scaling_factor = 1.0;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::from("Reimers");
+        __cfg.cool_wind_rgb_scheme = String::from("de Jager");
+        __cfg.cool_wind_agb_scheme = String::from("van Loon");
+        __cfg.reimers_scaling_factor = 1.0;
+        __cfg.mix_wind.de_jager_scaling_factor = 1.0;
+        __cfg.mix_wind.van_loon_scaling_factor = 1.0;
+    }).unwrap();
     let phot = spyres_star::eval_photosphere_info(&model);
     let l1 = phot.l_lsun * L_SUN;
     let m1 = model.mstar;
@@ -1900,7 +2104,9 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     let nz = model.nz;
     model.cell_xa_mut(nz - 1)[h1_idx] = 0.0;
     model.cell_xa_mut(nz - 1)[he4_idx] = 1.0e-5;
-    model.controls.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
+    model.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
+    }).unwrap();
     let expected_agb = spyres_math::exp10(
         -5.65 + 1.05 * spyres_math::log10(l1 / (1.0e4 * L_SUN))
             - 6.3 * spyres_math::log10(4_000.0 / 3_500.0),
@@ -1916,10 +2122,12 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     //    `min_wind`, `max_wind`, `wind_H_He_envelope_limit`, `wind_He_layer_limit`
     //    (`winds.f90:133-141, 240-252, 271-285`).
     let mut mc = zams_model(2.0);
-    mc.controls.mix_wind.hot_wind_scheme = String::new();
-    mc.controls.cool_wind_rgb_scheme = String::new();
-    mc.controls.cool_wind_agb_scheme = String::new();
-    mc.controls.mass_change = 1.0e-6; // accretion -> positive mstar_dot
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.hot_wind_scheme = String::new();
+        __cfg.cool_wind_rgb_scheme = String::new();
+        __cfg.cool_wind_agb_scheme = String::new();
+        __cfg.mass_change = 1.0e-6; // accretion -> positive mstar_dot
+    }).unwrap();
     let acc_full = do_set_mdot(&mut mc).expect("mass_change accretion");
     assert!(rel_err(acc_full, 1.0e-6 * M_SUN / SECYER) < 1.0e-13);
 
@@ -1932,61 +2140,82 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
             * spyres_math::pow4(mc.teff)))
     .sqrt()
         / R_SUN;
-    mc.controls.mix_wind.rlo_scaling_factor = 1.0;
-    mc.controls.mix_wind.rlo_wind_min_l = 0.0;
-    mc.controls.mix_wind.rlo_wind_max_teff = 1.0e6;
-    mc.controls.mix_wind.rlo_wind_roche_lobe_radius = r_phot_rsun / 0.9;
-    mc.controls.mix_wind.roche_lobe_xfer_full_on = 0.8;
-    mc.controls.mix_wind.roche_lobe_xfer_full_off = 1.0;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_scaling_factor = 1.0;
+        __cfg.mix_wind.rlo_wind_min_l = 0.0;
+        __cfg.mix_wind.rlo_wind_max_teff = 1.0e6;
+        __cfg.mix_wind.rlo_wind_roche_lobe_radius = r_phot_rsun / 0.9;
+        __cfg.mix_wind.roche_lobe_xfer_full_on = 0.8;
+        __cfg.mix_wind.roche_lobe_xfer_full_off = 1.0;
+    }).unwrap();
     let acc_red = do_set_mdot(&mut mc).expect("accretion xfer_ratio");
     assert!(
         rel_err(acc_red, 0.5 * 1.0e-6 * M_SUN / SECYER) < 1.0e-12,
         "xfer_ratio=0.5 reduction mismatch: got {acc_red:.12e}"
     );
-    mc.controls.mix_wind.rlo_scaling_factor = 0.0;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.rlo_scaling_factor = 0.0;
+    }).unwrap();
 
     // Negative `mass_change`, `min_wind`, `max_wind`.
-    mc.controls.mass_change = -2.0e-7;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mass_change = -2.0e-7;
+    }).unwrap();
     assert!(
         rel_err(
             do_set_mdot(&mut mc).expect("neg mass_change"),
             -2.0e-7 * M_SUN / SECYER
         ) < 1.0e-13
     );
-    mc.controls.mass_change = 0.0;
-    mc.controls.mix_wind.min_wind = 3.0e-7;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mass_change = 0.0;
+        __cfg.mix_wind.min_wind = 3.0e-7;
+    }).unwrap();
     assert!(
         rel_err(
             do_set_mdot(&mut mc).expect("min_wind"),
             -3.0e-7 * M_SUN / SECYER
         ) < 1.0e-13
     );
-    mc.controls.mix_wind.max_wind = 1.0e-7;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_wind = 1.0e-7;
+    }).unwrap();
     assert!(
         rel_err(
             do_set_mdot(&mut mc).expect("max_wind"),
             -1.0e-7 * M_SUN / SECYER
         ) < 1.0e-13
     );
-    mc.controls.mix_wind.max_wind = 0.0;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_wind = 0.0;
+    }).unwrap();
 
     // `wind_H_He_envelope_limit` and `wind_He_layer_limit` shut off wind.
-    mc.controls.mix_wind.wind_h_he_envelope_limit = mc.mstar / M_SUN + 1.0;
+    let h_he_lim = mc.mstar / M_SUN + 1.0;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.wind_h_he_envelope_limit = h_he_lim;
+    }).unwrap();
     assert_eq!(do_set_mdot(&mut mc).expect("H_He env lim"), 0.0);
-    mc.controls.mix_wind.wind_h_he_envelope_limit = 0.0;
-    mc.controls.mix_wind.wind_he_layer_limit = 0.1; // ZAMS has he_core_mass == co_core_mass == 0
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.wind_h_he_envelope_limit = 0.0;
+        __cfg.mix_wind.wind_he_layer_limit = 0.1; // ZAMS has he_core_mass == co_core_mass == 0
+    }).unwrap();
     assert_eq!(do_set_mdot(&mut mc).expect("He layer lim"), 0.0);
-    mc.controls.mix_wind.wind_he_layer_limit = 0.0;
+    mc.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.wind_he_layer_limit = 0.0;
+    }).unwrap();
 
     // 5. `rotation_enhancement` caps (`winds.f90:412-476`):
     //    `rotational_mdot_boost_fac`, `rotational_mdot_kh_fac`,
     //    `max_mdot_jump_for_rotation`, and post-rotation `max_wind`.
     let mut rot = zams_model(10.0);
-    rot.controls.rotation_flag = true;
-    rot.controls.mix_wind.hot_wind_scheme = String::from("other");
-    rot.controls.cool_wind_rgb_scheme = String::from("other");
-    rot.controls.cool_wind_agb_scheme = String::from("other");
-    rot.controls.use_other_wind = true;
+    rot.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.hot_wind_scheme = String::from("other");
+        __cfg.cool_wind_rgb_scheme = String::from("other");
+        __cfg.cool_wind_agb_scheme = String::from("other");
+        __cfg.use_other_wind = true;
+    }).unwrap();
     let base_msun_yr = 1.0e-6;
     let base_cgs = base_msun_yr * M_SUN / SECYER;
     let extras = FixedOtherWindExtras {
@@ -2001,10 +2230,12 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     // The fixture sets `omega` directly (no `j_rot`), so the averages are
     // stored from it rather than re-derived by `set_rotation_info`.
     rot.aux.surf_avg_rot = eval_surf_avg_rotation_info(&rot);
-    rot.controls.mix_wind.max_rotational_mdot_boost = 1.0e6;
-    rot.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
-    rot.controls.mix_wind.rotational_mdot_boost_fac = 2.0;
-    rot.controls.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
+    rot.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_rotational_mdot_boost = 1.0e6;
+        __cfg.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+        __cfg.mix_wind.rotational_mdot_boost_fac = 2.0;
+        __cfg.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
+    }).unwrap();
     rot.aux.step_hist.mstar_dot_old = -base_cgs;
     let mdot_bfac =
         do_set_mdot_with_extras(&mut rot, &extras).expect("boost_fac cap");
@@ -2025,8 +2256,10 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     let kh_s = 0.75 * rot.cgrav[0] * rot.mstar * rot.mstar / (r1_r * l1_r);
     let kh_fac = 1.0e-4;
     let expected_kh_cap = kh_fac * rot.mstar / kh_s;
-    rot.controls.mix_wind.rotational_mdot_boost_fac = 1.0e10;
-    rot.controls.mix_wind.rotational_mdot_kh_fac = kh_fac;
+    rot.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.rotational_mdot_boost_fac = 1.0e10;
+        __cfg.mix_wind.rotational_mdot_kh_fac = kh_fac;
+    }).unwrap();
     let mdot_kh = do_set_mdot_with_extras(&mut rot, &extras).expect("kh cap");
     assert!(
         rel_err(mdot_kh, -expected_kh_cap) < 1.0e-12,
@@ -2035,8 +2268,10 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     );
 
     // `max_mdot_jump_for_rotation`: caps jump relative to `-mstar_dot_old`.
-    rot.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
-    rot.controls.mix_wind.max_mdot_jump_for_rotation = 1.5;
+    rot.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.rotational_mdot_kh_fac = 1.0e10;
+        __cfg.mix_wind.max_mdot_jump_for_rotation = 1.5;
+    }).unwrap();
     rot.aux.step_hist.mstar_dot_old = -base_cgs;
     let mdot_jump =
         do_set_mdot_with_extras(&mut rot, &extras).expect("jump cap");
@@ -2046,8 +2281,10 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     );
 
     // Post-rotation `max_wind` recheck (`winds.f90:467-471`).
-    rot.controls.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
-    rot.controls.mix_wind.max_wind = 1.25 * base_msun_yr;
+    rot.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.mix_wind.max_mdot_jump_for_rotation = 1.0e10;
+        __cfg.mix_wind.max_wind = 1.25 * base_msun_yr;
+    }).unwrap();
     let mdot_mw =
         do_set_mdot_with_extras(&mut rot, &extras).expect("post-rot max_wind");
     assert!(
@@ -2066,66 +2303,102 @@ fn test_mass_stopping_limits_check_termination_outcomes_and_set1_irot() {
     //    `envelope_mass_limit`, `envelope_fraction_left_limit`,
     //    `he_core_mass_limit`, `co_core_mass_limit`.
     let mut m = base.clone();
-    m.controls.ts_stop.when_to_stop_atol = 1.0e99;
-    m.controls.ts_stop.when_to_stop_rtol = 1.0e99;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.when_to_stop_atol = 1.0e99;
+        __cfg.ts_stop.when_to_stop_rtol = 1.0e99;
+    }).unwrap();
 
-    m.controls.star_mass_min_limit = 6.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_mass_min_limit = 6.0;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("star_mass_min"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "star_mass_min_limit"
     ));
-    m.controls.star_mass_min_limit = 0.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_mass_min_limit = 0.0;
+    }).unwrap();
 
-    m.controls.star_mass_max_limit = 4.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_mass_max_limit = 4.0;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("star_mass_max"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "star_mass_max_limit"
     ));
-    m.controls.star_mass_max_limit = 0.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_mass_max_limit = 0.0;
+    }).unwrap();
 
-    m.controls.star_species_mass_min_limit_iso = String::from("h1");
-    m.controls.star_species_mass_min_limit = 4.9;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_species_mass_min_limit_iso = String::from("h1");
+        __cfg.star_species_mass_min_limit = 4.9;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("species_min"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "star_species_mass_min_limit"
     ));
-    m.controls.star_species_mass_min_limit = -1.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_species_mass_min_limit = -1.0;
+    }).unwrap();
 
-    m.controls.star_species_mass_max_limit_iso = String::from("h1");
-    m.controls.star_species_mass_max_limit = 0.1;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_species_mass_max_limit_iso = String::from("h1");
+        __cfg.star_species_mass_max_limit = 0.1;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("species_max"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "star_species_mass_max_limit"
     ));
-    m.controls.star_species_mass_max_limit = 1.0e99;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.star_species_mass_max_limit = 1.0e99;
+    }).unwrap();
 
-    m.controls.ts_stop.xmstar_min_limit = m.xmstar + 1.0;
+    let xm_min = m.xmstar + 1.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.xmstar_min_limit = xm_min;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("xmstar_min"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "xmstar_min_limit"
     ));
-    m.controls.ts_stop.xmstar_min_limit = -1.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.xmstar_min_limit = -1.0;
+    }).unwrap();
 
-    m.controls.ts_stop.xmstar_max_limit = m.xmstar - 1.0;
+    let xm_max = m.xmstar - 1.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.xmstar_max_limit = xm_max;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("xmstar_max"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "xmstar_max_limit"
     ));
-    m.controls.ts_stop.xmstar_max_limit = -1.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.xmstar_max_limit = -1.0;
+    }).unwrap();
 
-    m.controls.envelope_mass_limit = 6.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.envelope_mass_limit = 6.0;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("envelope_mass"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "envelope_mass_limit"
     ));
-    m.controls.envelope_mass_limit = -1.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.envelope_mass_limit = -1.0;
+    }).unwrap();
 
-    m.controls.ts_stop.envelope_fraction_left_limit = 1.5;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.envelope_fraction_left_limit = 1.5;
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("envelope_frac"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "envelope_fraction_left_limit"
     ));
-    m.controls.ts_stop.envelope_fraction_left_limit = -1.0;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.envelope_fraction_left_limit = -1.0;
+    }).unwrap();
 
     // Construct an inner He + CO core to exercise `he_core_mass_limit` and `co_core_mass_limit`.
     let h1_idx = m.iso_names.iter().position(|n| n == "h1").expect("h1");
@@ -2143,19 +2416,27 @@ fn test_mass_stopping_limits_check_termination_outcomes_and_set1_irot() {
         x[h1_idx] = 0.0;
         m.cell_xa_mut(k).copy_from_slice(&x);
     }
-    m.controls.he_core_mass_limit = Some(0.1);
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.he_core_mass_limit = Some(0.1);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("he_core_mass"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "he_core_mass_limit"
     ));
-    m.controls.he_core_mass_limit = None;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.he_core_mass_limit = None;
+    }).unwrap();
 
-    m.controls.co_core_mass_limit = Some(0.05);
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.co_core_mass_limit = Some(0.05);
+    }).unwrap();
     assert!(matches!(
         do_check_limits(&mut m, None, false).expect("co_core_mass"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "co_core_mass_limit"
     ));
-    m.controls.co_core_mass_limit = None;
+    m.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.co_core_mass_limit = None;
+    }).unwrap();
 
     // 2. `check_termination_limits_with_history` preserves `KeepGoing`, `Redo`,
     //    `Retry`, `Terminate`, and `Err` verbatim (`termination.rs`, `#159`).
@@ -2166,33 +2447,43 @@ fn test_mass_stopping_limits_check_termination_outcomes_and_set1_irot() {
     );
     chk.dt = 1.0e4;
     chk.star_age = 100.0;
-    chk.controls.max_age = 50.0;
-    chk.controls.ts_stop.when_to_stop_atol = 1.0;
-    chk.controls.ts_stop.when_to_stop_rtol = 0.0;
+    chk.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.max_age = 50.0;
+        __cfg.ts_stop.when_to_stop_atol = 1.0;
+        __cfg.ts_stop.when_to_stop_rtol = 0.0;
+    }).unwrap();
     assert!(matches!(
         check_termination_limits_with_history(&chk, None).expect("redo"),
         LimitCheckOutcome::Redo { dt_new, .. } if (dt_new - 5.0e3).abs() < 1.0e-12
     ));
-    chk.controls.ts_stop.when_to_stop_atol = 100.0;
+    chk.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.when_to_stop_atol = 100.0;
+    }).unwrap();
     assert!(matches!(
         check_termination_limits_with_history(&chk, None).expect("terminate"),
         LimitCheckOutcome::Terminate { ref code, .. } if code == "max_age"
     ));
-    chk.controls.max_age = -1.0;
-    chk.controls.v_flag = true;
-    chk.controls.ts_stop.retry_for_v_above_clight = true;
+    chk.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.max_age = -1.0;
+        __cfg.v_flag = true;
+        __cfg.ts_stop.retry_for_v_above_clight = true;
+    }).unwrap();
     chk.v[0] = 1.1 * CLIGHT;
     assert!(matches!(
         check_termination_limits_with_history(&chk, None).expect("retry"),
         LimitCheckOutcome::Retry { .. }
     ));
     chk.v[0] = 0.0;
-    chk.controls.v_flag = false;
+    chk.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.v_flag = false;
+    }).unwrap();
     let k_pk = chk.nz - 2;
     chk.eps_nuc.fill(0.0);
     chk.eps_nuc[k_pk] = 1.0e10;
     chk.conv_vel[k_pk] = 0.8 * chk.csound[k_pk];
-    chk.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    chk.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
+    }).unwrap();
     assert!(matches!(
         check_termination_limits_with_history(&chk, None),
         Err(StarError::InvalidInput(_))
@@ -2204,8 +2495,10 @@ fn test_mass_stopping_limits_check_termination_outcomes_and_set1_irot() {
     //    (b) at rapid rotation (`omega = 2e-4 rad/s`), oblate distortion raises
     //        `i_rot` strictly above `(2/3)*r^2` following Paxton et al. (2019).
     let mut m_rot0 = zams_model(2.0);
-    m_rot0.controls.rotation_flag = true;
-    m_rot0.controls.mix_wind.use_accreted_material_j = false;
+    m_rot0.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.use_accreted_material_j = false;
+    }).unwrap();
     m_rot0.omega.fill(0.0);
     m_rot0.j_rot.fill(0.0);
     // `do_adjust_mass_core` reconstructs `ln_r` from `(lnd, dm)` before calling
@@ -2224,8 +2517,10 @@ fn test_mass_stopping_limits_check_termination_outcomes_and_set1_irot() {
     );
 
     let mut m_rot = zams_model(2.0);
-    m_rot.controls.rotation_flag = true;
-    m_rot.controls.mix_wind.use_accreted_material_j = false;
+    m_rot.override_controls_with("test:winds_mass_stops_159", "test setup", |__cfg| {
+        __cfg.rotation_flag = true;
+        __cfg.mix_wind.use_accreted_material_j = false;
+    }).unwrap();
     m_rot.omega.fill(2.0e-4);
     spyres_star::use_xh_to_update_i_rot_and_j_rot(&mut m_rot);
     spyres_star::set_rotation_info(&mut m_rot, false);

@@ -1042,7 +1042,11 @@ fn do_struct_burn_mix_timed_body(
     }
     model.dt = dt;
     let mut saved_op_split = model.controls.op_split_burn;
-    model.controls.op_split_burn = op_split_burn;
+    model.with_internal_controls_diff(
+        "struct_burn_mix:op_split_burn",
+        "star/private/struct_burn_mix.f90",
+        |c| c.op_split_burn = op_split_burn,
+    );
     model.aux.doing_struct_burn_mix = false;
 
     // The last `set_vars_if_needed` of the set-up
@@ -1050,7 +1054,11 @@ fn do_struct_burn_mix_timed_body(
     // here. Upstream makes no call at this point, so a skip is not counted.
     if model.aux.need_to_setvars {
         if let Err(e) = crate::hydro::vars::set_vars(model) {
-            model.controls.op_split_burn = saved_op_split;
+            model.with_internal_controls_diff(
+        "struct_burn_mix:op_split_burn:restore",
+        "star/private/struct_burn_mix.f90",
+        |c| c.op_split_burn = saved_op_split,
+    );
             set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
@@ -1086,7 +1094,11 @@ fn do_struct_burn_mix_timed_body(
                 ));
             }
             Err(e) => {
-                model.controls.op_split_burn = saved_op_split;
+                model.with_internal_controls_diff(
+        "struct_burn_mix:op_split_burn:restore",
+        "star/private/struct_burn_mix.f90",
+        |c| c.op_split_burn = saved_op_split,
+    );
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }
@@ -1104,8 +1116,14 @@ fn do_struct_burn_mix_timed_body(
     // not combined with their previous values, and persist after the step.
     let do_burn = model.controls.dxdt_nuc_factor > 0.0;
     let do_mix = model.controls.mix_factor > 0.0;
-    model.controls.do_burn = do_burn;
-    model.controls.do_mix = do_mix;
+    model.with_internal_controls_diff(
+        "struct_burn_mix:do_burn_do_mix:l79",
+        "star/private/struct_burn_mix.f90:79-80",
+        |c| {
+            c.do_burn = do_burn;
+            c.do_mix = do_mix;
+        },
+    );
 
     let step_res = run_struct_burn_mix_core(
         model,
@@ -1123,7 +1141,11 @@ fn do_struct_burn_mix_timed_body(
     let report = match step_res {
         Ok(rep) => rep,
         Err(e) => {
-            model.controls.op_split_burn = saved_op_split;
+            model.with_internal_controls_diff(
+        "struct_burn_mix:op_split_burn:restore",
+        "star/private/struct_burn_mix.f90",
+        |c| c.op_split_burn = saved_op_split,
+    );
             return Err(e);
         }
     };
@@ -1138,6 +1160,10 @@ fn do_struct_burn_mix_timed_body(
     // `implicit_mdot_loop` exits (`star/private/evolve.f90:694-696`), not
     // here: see [`crate::hydro::vars::set_final_vars`].
     model.aux.step_hist.used_op_split_burn = op_split_burn;
-    model.controls.op_split_burn = saved_op_split;
+    model.with_internal_controls_diff(
+        "struct_burn_mix:op_split_burn:restore",
+        "star/private/struct_burn_mix.f90",
+        |c| c.op_split_burn = saved_op_split,
+    );
     Ok(report)
 }

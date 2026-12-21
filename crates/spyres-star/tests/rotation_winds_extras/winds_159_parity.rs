@@ -181,7 +181,9 @@ fn make_wind_model(
         StarJobControls::default(),
         ctrl,
     );
-    m.kap_config.zbase = z_base;
+    m.override_kap_config_with("test:winds_159_parity", "test setup", |__cfg| {
+        __cfg.zbase = z_base;
+    }).unwrap();
     m.dt = 1.0e10;
     m.mstar = m_phot;
     m.xmstar = m_phot;
@@ -226,13 +228,15 @@ fn test_mesa_26_4_1_target_cases_step1_and_blends_zero_ulp() {
             0.70,
             0.28,
         );
-        m1.controls.cool_wind_full_on_t = 8.0e3;
-        m1.controls.hot_wind_full_on_t = 1.2e4;
-        m1.controls.cool_wind_rgb_scheme = String::from("Reimers");
-        m1.controls.mix_wind.rgb_to_agb_wind_switch = -1.0;
-        m1.controls.reimers_scaling_factor = 1.0;
-        m1.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-        m1.controls.vink_scaling_factor = 1.0;
+        m1.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.cool_wind_full_on_t = 8.0e3;
+            __cfg.hot_wind_full_on_t = 1.2e4;
+            __cfg.cool_wind_rgb_scheme = String::from("Reimers");
+            __cfg.mix_wind.rgb_to_agb_wind_switch = -1.0;
+            __cfg.reimers_scaling_factor = 1.0;
+            __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+            __cfg.vink_scaling_factor = 1.0;
+        }).unwrap();
         let mdot1 = do_set_mdot(&mut m1).expect("hot_cool_wind step1");
         assert_mesa("hot_cool_wind_step1", mdot1);
 
@@ -280,13 +284,15 @@ fn test_mesa_26_4_1_target_cases_step1_and_blends_zero_ulp() {
             0.757,
             0.242,
         );
-        m4.controls.cool_wind_full_on_t = 9.99e9;
-        m4.controls.hot_wind_full_on_t = 1.0e10;
-        m4.controls.cool_wind_rgb_scheme = String::from("Reimers");
-        m4.controls.cool_wind_agb_scheme = String::from("Blocker");
-        m4.controls.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
-        m4.controls.reimers_scaling_factor = 0.5;
-        m4.controls.blocker_scaling_factor = 0.0003;
+        m4.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.cool_wind_full_on_t = 9.99e9;
+            __cfg.hot_wind_full_on_t = 1.0e10;
+            __cfg.cool_wind_rgb_scheme = String::from("Reimers");
+            __cfg.cool_wind_agb_scheme = String::from("Blocker");
+            __cfg.mix_wind.rgb_to_agb_wind_switch = 1.0e-4;
+            __cfg.reimers_scaling_factor = 0.5;
+            __cfg.blocker_scaling_factor = 0.0003;
+        }).unwrap();
         let mdot4 = do_set_mdot(&mut m4).expect("7M prems Reimers");
         assert_mesa("prems_7m_reimers", mdot4);
 
@@ -688,8 +694,10 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        ms.controls.super_eddington_scaling_factor = 0.7;
-        ms.controls.mix_wind.super_eddington_wind_ledd_factor = 1.2;
+        ms.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.super_eddington_scaling_factor = 0.7;
+            __cfg.mix_wind.super_eddington_wind_ledd_factor = 1.2;
+        }).unwrap();
         ms.aux.step_hist.prev_ledd = Some(2.0e5 * L_SUN);
         let mdot_se = do_set_mdot(&mut ms).expect("super_edd_wind");
         assert_mesa("super_edd_wind", mdot_se);
@@ -724,14 +732,16 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        mb.controls.cool_wind_full_on_t = 8.0e3;
-        mb.controls.hot_wind_full_on_t = 1.2e4;
-        mb.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-        mb.controls.vink_scaling_factor = 1.0;
-        mb.controls.super_eddington_scaling_factor = 0.0;
-        mb.controls.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
-        mb.controls.mix_wind.wind_boost_full_on_l_div_ledd = 3.0;
-        mb.controls.mix_wind.super_eddington_wind_max_boost = 5.0;
+        mb.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.cool_wind_full_on_t = 8.0e3;
+            __cfg.hot_wind_full_on_t = 1.2e4;
+            __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+            __cfg.vink_scaling_factor = 1.0;
+            __cfg.super_eddington_scaling_factor = 0.0;
+            __cfg.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
+            __cfg.mix_wind.wind_boost_full_on_l_div_ledd = 3.0;
+            __cfg.mix_wind.super_eddington_wind_max_boost = 5.0;
+        }).unwrap();
         mb.aux.step_hist.prev_ledd = Some(1.0e5 * L_SUN);
         let mdot_bst = do_set_mdot(&mut mb).expect("super_edd_boost");
         assert_mesa("super_edd_boost", mdot_bst);
@@ -750,12 +760,14 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        mr.controls.mix_wind.rlo_scaling_factor = 0.8;
-        mr.controls.mix_wind.rlo_wind_min_l = 10.0;
-        mr.controls.mix_wind.rlo_wind_max_teff = 1.0e4;
-        mr.controls.mix_wind.rlo_wind_scale_height = 0.0;
-        mr.controls.mix_wind.rlo_wind_roche_lobe_radius = 100.0;
-        mr.controls.mix_wind.rlo_wind_base_mdot = 1.0e-8;
+        mr.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.rlo_scaling_factor = 0.8;
+            __cfg.mix_wind.rlo_wind_min_l = 10.0;
+            __cfg.mix_wind.rlo_wind_max_teff = 1.0e4;
+            __cfg.mix_wind.rlo_wind_scale_height = 0.0;
+            __cfg.mix_wind.rlo_wind_roche_lobe_radius = 100.0;
+            __cfg.mix_wind.rlo_wind_base_mdot = 1.0e-8;
+        }).unwrap();
         mr.r[0] = 105.0 * R_SUN;
         spyres_star::io::report::set_phot_info(&mut mr);
         mr.teff = t4k;
@@ -774,10 +786,12 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        mx.controls.mix_wind = mr.controls.mix_wind.clone();
-        mx.controls.mix_wind.roche_lobe_xfer_full_on = 0.90;
-        mx.controls.mix_wind.roche_lobe_xfer_full_off = 1.00;
-        mx.controls.mass_change = 1.0e-6;
+        mx.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.mix_wind = mr.controls.mix_wind.clone();
+            __cfg.mix_wind.roche_lobe_xfer_full_on = 0.90;
+            __cfg.mix_wind.roche_lobe_xfer_full_off = 1.00;
+            __cfg.mass_change = 1.0e-6;
+        }).unwrap();
         mx.r[0] = 95.0 * R_SUN;
         spyres_star::io::report::set_phot_info(&mut mx);
         mx.teff = t4k;
@@ -807,12 +821,14 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        mdt.controls.cool_wind_full_on_t = 8.0e3;
-        mdt.controls.hot_wind_full_on_t = 1.2e4;
-        mdt.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-        mdt.controls.vink_scaling_factor = 1.0;
-        mdt.controls.mix_wind.mass_change_full_off_dt = 1.0e6;
-        mdt.controls.mix_wind.mass_change_full_on_dt = 5.0e6;
+        mdt.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.cool_wind_full_on_t = 8.0e3;
+            __cfg.hot_wind_full_on_t = 1.2e4;
+            __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+            __cfg.vink_scaling_factor = 1.0;
+            __cfg.mix_wind.mass_change_full_off_dt = 1.0e6;
+            __cfg.mix_wind.mass_change_full_on_dt = 5.0e6;
+        }).unwrap();
         mdt.dt = 2.5e6;
         let mdot_dt = do_set_mdot(&mut mdt).expect("dt_ramp_mid");
         assert_mesa("dt_ramp_mid", mdot_dt);
@@ -829,13 +845,14 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.68,
             0.29,
         );
-        mtc.controls.cool_wind_full_on_t = 8.0e3;
-        mtc.controls.hot_wind_full_on_t = 1.2e4;
-        mtc.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-        mtc.controls.vink_scaling_factor = 1.0;
-        mtc.aux.step_hist.starting_t_center = Some(1.5e9);
-        mtc.controls.mix_wind.max_t_center_for_full_mass_loss = 1.0e9;
-        mtc.controls.mix_wind.max_t_center_for_any_mass_loss = 2.0e9;
+        mtc.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.cool_wind_full_on_t = 8.0e3;
+            __cfg.hot_wind_full_on_t = 1.2e4;
+            __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+            __cfg.vink_scaling_factor = 1.0;
+            __cfg.mix_wind.max_t_center_for_full_mass_loss = 1.0e9;
+            __cfg.mix_wind.max_t_center_for_any_mass_loss = 2.0e9;
+        }).unwrap();
         let mdot_tc = do_set_mdot(&mut mtc).expect("tcenter_taper_zneg");
         assert_mesa("tcenter_taper_zneg", mdot_tc);
 
@@ -851,12 +868,14 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        mtie.controls.cool_wind_full_on_t = 1.0e4;
-        mtie.controls.hot_wind_full_on_t = 1.0e4;
-        mtie.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-        mtie.controls.vink_scaling_factor = 1.0;
-        mtie.controls.cool_wind_rgb_scheme = String::from("Reimers");
-        mtie.controls.reimers_scaling_factor = 1.0;
+        mtie.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.cool_wind_full_on_t = 1.0e4;
+            __cfg.hot_wind_full_on_t = 1.0e4;
+            __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+            __cfg.vink_scaling_factor = 1.0;
+            __cfg.cool_wind_rgb_scheme = String::from("Reimers");
+            __cfg.reimers_scaling_factor = 1.0;
+        }).unwrap();
         let mdot_tie = do_set_mdot(&mut mtie).expect("hot_cool_tie");
         assert_mesa("hot_cool_tie", mdot_tie);
 
@@ -872,13 +891,17 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        mmm.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-        mmm.controls.vink_scaling_factor = 1.0;
-        mmm.controls.mix_wind.min_wind = 1.0e-4;
+        mmm.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+            __cfg.vink_scaling_factor = 1.0;
+            __cfg.mix_wind.min_wind = 1.0e-4;
+        }).unwrap();
         let mdot_min = do_set_mdot(&mut mmm).expect("min_wind_floor");
         assert_mesa("min_wind_floor", mdot_min);
-        mmm.controls.mix_wind.min_wind = 0.0;
-        mmm.controls.mix_wind.max_wind = 1.0e-9;
+        mmm.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.min_wind = 0.0;
+            __cfg.mix_wind.max_wind = 1.0e-9;
+        }).unwrap();
         mmm.teff = f64::from_bits(0x40E1170000000000);
         assert_inputs(
             "max_wind_cap",
@@ -896,7 +919,7 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
         let catalog = NuclideCatalog::builtin_ref();
         let h1_id = catalog.get_nuclide_index("h1").expect("h1 nuclide");
         let he4_id = catalog.get_nuclide_index("he4").expect("he4 nuclide");
-        let mut env_ctrl = mr.controls.clone();
+        let mut env_ctrl = (*mr.controls).clone();
         env_ctrl.mix_wind.rlo_scaling_factor = 0.0;
         env_ctrl.mix_wind.hot_wind_scheme = String::from("Vink");
         env_ctrl.vink_scaling_factor = 1.0;
@@ -909,7 +932,9 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             StarJobControls::default(),
             env_ctrl,
         );
-        menv.kap_config.zbase = 0.02;
+        menv.override_kap_config_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.zbase = 0.02;
+        }).unwrap();
         menv.dt = 1.0e10;
         menv.mstar = m7;
         menv.xmstar = m7;
@@ -950,16 +975,20 @@ fn test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp() {
             0.70,
             0.28,
         );
-        mgate.controls.mix_wind.hot_wind_scheme = String::from("Vink");
-        mgate.controls.vink_scaling_factor = 1.0;
-        mgate.controls.mix_wind.no_wind_if_no_rotation = true;
+        mgate.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.hot_wind_scheme = String::from("Vink");
+            __cfg.vink_scaling_factor = 1.0;
+            __cfg.mix_wind.no_wind_if_no_rotation = true;
+        }).unwrap();
         assert_eq!(
             do_set_mdot(&mut mgate).expect("no_wind_if_no_rotation"),
             mesa_out("no_wind_if_no_rotation", "mstar_dot")
         );
-        mgate.controls.mix_wind.no_wind_if_no_rotation = false;
-        mgate.controls.mix_wind.mass_change_full_off_dt = 1.0e6;
-        mgate.controls.mix_wind.mass_change_full_on_dt = 5.0e6;
+        mgate.override_controls_with("test:winds_159_parity", "test setup", |__cfg| {
+            __cfg.mix_wind.no_wind_if_no_rotation = false;
+            __cfg.mix_wind.mass_change_full_off_dt = 1.0e6;
+            __cfg.mix_wind.mass_change_full_on_dt = 5.0e6;
+        }).unwrap();
         mgate.dt = 1.0e6;
         assert_eq!(
             do_set_mdot(&mut mgate).expect("dt_full_off"),

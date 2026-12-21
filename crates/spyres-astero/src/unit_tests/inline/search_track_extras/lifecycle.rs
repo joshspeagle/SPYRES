@@ -455,7 +455,9 @@ fn extras_check_model_requires_photosphere_cache_and_reads_cached_l_phot() {
     extras.eval_error = None;
 
     // `extras_support.f90:172`: `L_nuc < L_phot * Lnuc_div_L_limit` keeps going.
-    model.controls.tau_factor = 0.5;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.tau_factor = 0.5;
+    }).unwrap();
     model.tau_base = 1.0e99;
     model.l_center = 1.0e6 * spyres_const::L_SUN;
     spyres_star::io::report::set_phot_info(&mut model);
@@ -547,9 +549,11 @@ fn save_best_info_writes_priority3_profile_and_mirrors_revised_max_yr_dt() {
     let mut model = zams_model();
     model.model_number = 42;
     model.star_age = 100.0;
-    model.controls.max_years_for_timestep = 10.0;
-    model.controls.output.write_profiles_flag = true;
-    model.controls.output.write_controls_info_with_profile = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.max_years_for_timestep = 10.0;
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.write_controls_info_with_profile = true;
+    }).unwrap();
     model.dt = 10.0 * spyres_const::SECYER;
     model.dt_next = 10.0 * spyres_const::SECYER;
 
@@ -655,8 +659,10 @@ fn save_best_info_passes_extra_profile_hooks_and_propagates_errors() {
     };
     let mut model = zams_model();
     model.model_number = 7;
-    model.controls.output.write_profiles_flag = true;
-    model.controls.output.write_controls_info_with_profile = true;
+    model.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.output.write_profiles_flag = true;
+        ctl_mut.output.write_controls_info_with_profile = true;
+    }).unwrap();
 
     let mut hooks = ExtraProfileColumnsHooks { fail: false };
     {

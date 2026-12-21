@@ -440,7 +440,13 @@ pub(crate) fn write_best_model_artifacts(
         // `StarExtras` extra profile columns and header items to both.
         let saved_write_controls =
             model.controls.output.write_controls_info_with_profile;
-        model.controls.output.write_controls_info_with_profile = false;
+        model.with_internal_controls_diff(
+            "astero:save_best_info:disable_controls_output",
+            "astero/private/extras_support.f90:825-842",
+            |c| {
+                c.output.write_controls_info_with_profile = false;
+            },
+        );
         let write_res = (|| -> Result<(), StarError> {
             let specs = resolve_star_profile_columns(model, Some(case_dir))?;
             let ctx = StepReportContext::compute_checked(model)?;
@@ -458,8 +464,14 @@ pub(crate) fn write_best_model_artifacts(
             )?;
             Ok(())
         })();
-        model.controls.output.write_controls_info_with_profile =
-            saved_write_controls;
+        model.with_internal_controls_diff(
+            "astero:save_best_info:restore_controls_output",
+            "astero/private/extras_support.f90:825-842",
+            |c| {
+                c.output.write_controls_info_with_profile =
+                    saved_write_controls;
+            },
+        );
         write_res?;
         if write_profiles_enabled {
             let specs = resolve_star_profile_columns(model, Some(case_dir))?;

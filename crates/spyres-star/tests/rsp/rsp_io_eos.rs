@@ -160,8 +160,10 @@ fn test_rsp2_mod_columns_and_inlist_namelist_roundtrip() {
     let mut rsp2_mod =
         read_mod_str(&raw, StarControls::default(), StarJobControls::default())
             .expect("parse");
-    rsp2_mod.controls.rsp_flag = false;
-    rsp2_mod.controls.rsp2_flag = true;
+    rsp2_mod.override_controls_with("test:rsp_io_eos", "test setup", |__cfg| {
+        __cfg.rsp_flag = false;
+        __cfg.rsp2_flag = true;
+    }).unwrap();
     for k in 0..rsp2_mod.nz {
         let idx = f64::from(u32::try_from(k).unwrap_or(0));
         let w = 1.0e4 * (idx + 1.0);
@@ -221,10 +223,12 @@ fn test_rsp_eos_kap_jacobians_and_surf_bc() {
     let mut model =
         read_mod_str(&raw, StarControls::default(), StarJobControls::default())
             .expect("parse cepheid");
-    model.kap_config.zbase = 0.007;
-    model.kap_config.kap_option = KapOption::A09;
-    model.kap_config.kap_co_option = KapCoOption::A09Co;
-    model.kap_config.kap_low_t_option = KapLowTOption::LowTFa05A09p;
+    model.override_kap_config_with("test:rsp_io_eos", "test setup", |__cfg| {
+        __cfg.zbase = 0.007;
+        __cfg.kap_option = KapOption::A09;
+        __cfg.kap_co_option = KapCoOption::A09Co;
+        __cfg.kap_low_t_option = KapLowTOption::LowTFa05A09p;
+    }).unwrap();
 
     let chem = RspChemCache::from_model_zone0(&model).expect("chem cache");
     let derived = RspDerivedConsts::from_config(&model.controls.rsp, model.nz);
@@ -298,7 +302,9 @@ fn test_rsp_inverse_eos_root_finders_converge() {
     let mut model =
         read_mod_str(&raw, StarControls::default(), StarJobControls::default())
             .expect("parse cepheid");
-    model.kap_config.zbase = 0.007;
+    model.override_kap_config_with("test:rsp_io_eos", "test setup", |__cfg| {
+        __cfg.zbase = 0.007;
+    }).unwrap();
     let chem = RspChemCache::from_model_zone0(&model).expect("chem cache");
 
     for &k in &[5_usize, 45, 110] {
@@ -402,7 +408,9 @@ fn photo_restart_keeps_rsp_module_composition_stops_map_and_restores_tau_factor(
     model.aux.rsp.chem = Some(saved.clone());
     model.aux.rsp.writing_map = true;
     model.aux.rsp.rsp_tau_factor = 3.0;
-    model.controls.tau_factor = 1.0;
+    model.override_controls_with("test:rsp_io_eos", "test setup", |__cfg| {
+        __cfg.tau_factor = 1.0;
+    }).unwrap();
     let bytes = write_photo_bytes(&model);
 
     let mut restart_controls = controls;

@@ -35,7 +35,9 @@ fn store_eos_cell_updates_mu_entropy_and_left_to_right_prad() {
         ..StarControls::default()
     };
     let mut model = StarModel::new(1, net.chem_id.clone(), job, ctrl);
-    model.kap_config.zbase = 0.007;
+    model.override_kap_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.zbase = 0.007;
+    }).unwrap();
     let chem =
         RspChemCache::from_controls(&net.chem_id, &model.job, &model.controls)
             .expect("chem");
@@ -132,7 +134,9 @@ fn compute_standard_metals_xa_nan_matches_mesa_min_max_operand_order() {
             ..StarControls::default()
         },
     );
-    model.kap_config.zbase = 0.02;
+    model.override_kap_config_with("test", "test setup", |ctl_mut| {
+        ctl_mut.zbase = 0.02;
+    }).unwrap();
     let chem =
         RspChemCache::from_controls(&net.chem_id, &model.job, &model.controls)
             .expect("chem");

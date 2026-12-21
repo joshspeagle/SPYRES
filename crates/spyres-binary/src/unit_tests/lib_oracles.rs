@@ -714,7 +714,9 @@ fn test_group_a_b_mesa_min_max_operand_order_and_nan_propagation_bits() {
     };
     let [m1_g, m2_g] = pm_irrad.star_masses_g();
     assert!((mass_g - m2_g).abs() < 1.0);
-    pm_irrad.donor.controls.rotation_flag = true;
+    pm_irrad.donor.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.rotation_flag = true;
+    }).unwrap();
     pm_irrad.period = 0.0;
     pm_irrad.model_twins_flag = true;
     let specs = parse_binary_history_columns(

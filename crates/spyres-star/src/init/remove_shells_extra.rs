@@ -1022,7 +1022,9 @@ mod tests {
         assert!(do_remove_center_by_ye(&mut m4, 0.01, &mut extras).is_err());
         assert!(do_remove_center_by_infall_kms(&mut m4, 100.0, &mut extras)
             .is_err());
-        m4.controls.v_flag = true;
+        m4.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = true;
+        }).unwrap();
         m4.v = vec![0.0; m4.nz];
         do_remove_center_by_infall_kms(&mut m4, 100.0, &mut extras)
             .expect("no infall noop");
@@ -1047,7 +1049,9 @@ mod tests {
         assert_eq!(m5b.nz, nz0);
 
         let mut m6 = base.clone();
-        m6.controls.v_flag = true;
+        m6.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = true;
+        }).unwrap();
         m6.v = vec![10.0; m6.nz];
         // `minloc` skips the NaN in cell 1 (`remove_shells.f90:569`), cuts at
         // `nz0 - 3`, and then `finish_load_model` -> `do_report` rejects the
@@ -1063,7 +1067,9 @@ mod tests {
         // When the NaN lies inside the excised core, `minloc` still skips it
         // and `finish_load_model` -> `do_report` succeeds on the finite cells.
         let mut m6b = base.clone();
-        m6b.controls.v_flag = true;
+        m6b.override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = true;
+        }).unwrap();
         m6b.v = vec![10.0; m6b.nz];
         m6b.v[nz0 - 1] = f64::NAN;
         m6b.v[nz0 - 3] = -5.0e7;

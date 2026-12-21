@@ -69,8 +69,10 @@ fn test_sizequ_all_zero_residuals_give_zero_location() {
     // `k_max = j_max = 0` when no residual exceeds 0
     // (`star/private/solver_support.f90:199-203, 230-234`).
     let mut m = zams_1msun();
-    m.controls.do_burn = false;
-    m.controls.do_mix = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_burn = false;
+        ctl_mut.do_mix = false;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let equ = vec![0.0; m.nz * nvar];
     let sq = crate::solver::norms::sizequ(&m, nvar, &equ).expect("sizequ");
@@ -84,8 +86,10 @@ fn test_sizequ_bad_residual_with_burn_returns_ierr_1_even_with_stop_for_bad_nums
     // `do_burn .or. do_mix`: `ierr = 1` and return, no `mesa_error`
     // (`star/private/solver_support.f90:227-230`).
     let mut m = zams_1msun();
-    m.controls.do_burn = true;
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_burn = true;
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro + m.species;
     let mut equ = vec![1.0e-3; m.nz * nvar];
     equ[nvar + 1] = f64::NAN;
@@ -98,15 +102,19 @@ fn test_sizequ_bad_sum_without_burn_is_ierr_minus_1_or_a_stop() {
     // `ierr = -1`, and `mesa_error` with `stop_for_bad_nums`
     // (`star/private/solver_support.f90:250-262`).
     let mut m = zams_1msun();
-    m.controls.do_burn = false;
-    m.controls.do_mix = false;
-    m.controls.stop_for_bad_nums = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_burn = false;
+        ctl_mut.do_mix = false;
+        ctl_mut.stop_for_bad_nums = false;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let mut equ = vec![1.0e-3; m.nz * nvar];
     equ[2 * nvar] = f64::INFINITY;
     let sq = crate::solver::norms::sizequ(&m, nvar, &equ).expect("ierr");
     assert_eq!(sq.ierr, -1);
-    m.controls.stop_for_bad_nums = true;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.stop_for_bad_nums = true;
+    }).unwrap();
     assert!(crate::solver::norms::sizequ(&m, nvar, &equ).is_err());
 }
 
@@ -115,9 +123,11 @@ fn test_size_b_ignores_bad_numbers_in_skipped_variables() {
     // `sizeB` skips `L` when `include_L_in_correction_limits` is false, so a
     // bad `L` correction is never checked (`star/private/solver_support.f90:342-350, 405-412`).
     let mut m = zams_1msun();
-    m.controls.do_burn = false;
-    m.controls.do_mix = false;
-    m.controls.include_l_in_correction_limits = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_burn = false;
+        ctl_mut.do_mix = false;
+        ctl_mut.include_l_in_correction_limits = false;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let mut b = vec![1.0e-4; m.nz * nvar];
     b[m.layout.i_lum] = f64::NAN;
@@ -134,8 +144,10 @@ fn test_size_b_max_correction_keeps_its_sign() {
     // `max_correction = B(j,k)*correction_weight(j,k)`
     // (`star/private/solver_support.f90:446-451`).
     let mut m = zams_1msun();
-    m.controls.do_burn = false;
-    m.controls.do_mix = false;
+    m.override_controls_with("test", "test setup", |ctl_mut| {
+        ctl_mut.do_burn = false;
+        ctl_mut.do_mix = false;
+    }).unwrap();
     let nvar = m.layout.nvar_hydro;
     let mut b = vec![1.0e-4; m.nz * nvar];
     let j = m.layout.i_lnd;

@@ -379,7 +379,11 @@ pub fn apply_extra_heat_controls(
     let target_injection_ergs = target_e - e_init;
     let target_injection_time = end_time - start_time;
     let inject_ergs_sec = target_injection_ergs / target_injection_time;
-    model.controls.mix_wind.inject_extra_ergs_sec = inject_ergs_sec;
+    model.with_internal_controls_diff(
+        "evolve_support:inject_extra_ergs_sec",
+        "star/private/evolve_support.f90",
+        |c| c.mix_wind.inject_extra_ergs_sec = inject_ergs_sec,
+    );
 
     let left_to_inject = target_e - model.aux.step_hist.total_energy_old;
     let base_msun = model.controls.mix_wind.base_of_inject_extra_ergs_sec;

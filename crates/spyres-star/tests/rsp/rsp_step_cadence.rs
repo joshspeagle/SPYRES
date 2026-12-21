@@ -418,7 +418,10 @@ fn test_1253_1012_rsp_preserves_pre_newgen_dt_old_and_checks_limits_once() {
     // `min_timestep_limit`), `dt_old` must not have been overwritten with `dt`.
     model_err.dt = 456.0;
     model_err.dt_old = 123.0;
-    model_err.controls.min_timestep_limit = model_err.dt_next * 10.0;
+    let min_dt = model_err.dt_next * 10.0;
+    model_err.override_controls_with("test:rsp_step_cadence", "test setup", |__cfg| {
+        __cfg.min_timestep_limit = min_dt;
+    }).unwrap();
     let err = star_evolve_step(&mut model_err, false, true, true)
         .expect_err("expected min_timestep_limit termination");
     assert!(matches!(err, StarError::Terminated { .. }));
@@ -436,7 +439,9 @@ fn test_1253_1012_rsp_preserves_pre_newgen_dt_old_and_checks_limits_once() {
     )
     .expect("rsp build ok");
     rsp_setup_model(&mut model_ok, true, false).expect("rsp setup ok");
-    model_ok.controls.max_model_number = Some(5);
+    model_ok.override_controls_with("test:rsp_step_cadence", "test setup", |__cfg| {
+        __cfg.max_model_number = Some(5);
+    }).unwrap();
     let mut extras = RspCheckExtras {
         checks: 0,
         starts: 0,

@@ -288,7 +288,9 @@ impl spyres_star::StarExtras for RecordingPhotoReadExtras {
     ) -> Result<(), spyres_star::StarError> {
         self.seen_records = records.to_vec();
         if let Some(val) = self.override_x_ctrl_0 {
-            m.controls.x_ctrl[0] = val;
+            m.override_controls_with("test:photo_restart_read_1024", "test setup", |__cfg| {
+                __cfg.x_ctrl[0] = val;
+            }).unwrap();
         }
         Ok(())
     }

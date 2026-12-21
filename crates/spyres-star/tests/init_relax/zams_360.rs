@@ -448,7 +448,9 @@ fn test_zams_360_1msun_matches_mesa_26_4_1_reference_first_model_nz_and_state()
         StarJobControls::default(),
     )
     .expect("load 1.0 Msun ZAMS for step 1");
-    step1_model.controls.varcontrol_target = 1.0e-3;
+    step1_model.override_controls_with("test:zams_360", "test setup", |__cfg| {
+        __cfg.varcontrol_target = 1.0e-3;
+    }).unwrap();
     set_hydro_vars(&mut step1_model, false, false).expect("set_hydro_vars");
     step1_model.save_start_values().expect("save_start_values");
     step1_model.save_old_values();

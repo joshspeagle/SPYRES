@@ -520,9 +520,12 @@ fn build_profile_star_from_tsv(
         };
     }
 
-    s.controls.irradiation_flux = 0.0;
-    s.controls.column_depth_for_irradiation = 1.0;
-    s.controls.mix_wind.num_accretion_species = 0;
+    s.override_controls_with("test:r2_binary", "test setup", |ctl_mut| {
+        ctl_mut.irradiation_flux = 0.0;
+        ctl_mut.column_depth_for_irradiation = 1.0;
+        ctl_mut.mix_wind.num_accretion_species = 0;
+    })
+    .unwrap();
     s.photosphere = Some(PhotosphereInfo {
         r_cm: r_phot_rsun * RSUN,
         l_erg: l_phot_lsun * LSUN,
@@ -1315,8 +1318,12 @@ fn verify_mdot_stateful(
             p.r_cm = r1;
             p.r_rsun = r1 / RSUN;
         }
-        d_star.controls.use_other_wind = true;
-        d_star.controls.mix_wind.mdot_omega_power = 0.0;
+        d_star
+            .override_controls_with("test:r2_binary", "test setup", |ctl_mut| {
+                ctl_mut.use_other_wind = true;
+                ctl_mut.mix_wind.mdot_omega_power = 0.0;
+            })
+            .unwrap();
         d_star.mstar_dot = -1.0e-9 * MSUN / SECYER;
         let mut sys = build_binary_fixture(
             is_contact,
@@ -2306,7 +2313,11 @@ fn verify_history(
     b_h.t_sync = [1.0e12, 0.0];
     b_h.eq_initial_bh_mass = 0.9 * MSUN;
     b_h.override_control("binary_controls", "limit_retention_by_mdot_edd", None, &spyres_schema::provenance::ProvenanceValue::Bool(true), "test:r2_binary", "test setup").unwrap();
-    b_h.donor.controls.irradiation_flux = 1.0e11;
+    b_h.donor
+        .override_controls_with("test:r2_binary", "test setup", |ctl_mut| {
+            ctl_mut.irradiation_flux = 1.0e11;
+        })
+        .unwrap();
 
     let def_specs = default_binary_history_specs();
     tsv.check_i64("history_specs", "default", "n_cols", def_specs.len() as i64);

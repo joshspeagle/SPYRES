@@ -113,9 +113,16 @@ impl BinarySystem {
         self.model_twins_flag = snap.model_twins_flag;
         self.fixed_xfer_fraction = snap.fixed_xfer_fraction;
         self.eq_initial_bh_mass = snap.eq_initial_bh_mass;
-        self.donor.controls.irradiation_flux = snap.donor_irradiation_flux;
-        self.donor.controls.column_depth_for_irradiation =
-            snap.donor_column_depth_for_irradiation;
+        let donor_irrad_flux = snap.donor_irradiation_flux;
+        let donor_irrad_col_depth = snap.donor_column_depth_for_irradiation;
+        self.donor.with_internal_controls_diff(
+            "binary_checkpoint:restore_snapshot:irradiation",
+            "spyres:binary_checkpoint_restore_snapshot",
+            |c| {
+                c.irradiation_flux = donor_irrad_flux;
+                c.column_depth_for_irradiation = donor_irrad_col_depth;
+            },
+        );
         self.t_sync = snap.t_sync;
         self.star_b_m_g = snap.star_b_m_g;
         self.star_b_r_cm = snap.star_b_r_cm;
