@@ -1,0 +1,42 @@
+name: Map-Impact Check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: map-impact-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  map-impact:
+    name: Map-Impact Trailer Check
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Collect changed files against base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "${BASE_REF}"
+          git diff --name-only "origin/${BASE_REF}...HEAD" > "${RUNNER_TEMP}/changed.txt"
+
+      - name: Check Map-Impact trailer
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 scripts/ci/check_map_impact.py \
+            --event "${EVENT_NAME}" \
+            --paths-file "${RUNNER_TEMP}/changed.txt" \
+            --body-env PR_BODY

@@ -698,3 +698,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Unit and live-repo checks confirming zero test-case names and zero examples/extras dependencies under crates/spyres-* (#148, #2002)."
 
+[[tests]]
+path = "tests/unit/test_check_map_impact.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit and CLI tests for the fail-closed Map-Impact pull-request trailer check across triggering paths, placeholders, fenced blocks, fragment coverage, and converter/extras targets (#1837)."
+
