@@ -1123,6 +1123,21 @@ def test_convert_custom_fortran_extras_refusal_and_stock_none(
     assert r_stock.parsed_config["extras"] == {"language": "none"}
     assert not r_stock.extras_refusals
     convert.refuse_unported_fortran_extras(r_stock.parsed_config)
+    stock_out = tmp_path / "stock_out"
+    rc_stock = cli.main(
+        [
+            "convert",
+            "resolve",
+            str(stock_case),
+            "--mesa-dir",
+            str(mesa),
+            "--out",
+            str(stock_out),
+        ]
+    )
+    assert rc_stock == 0
+    assert capsys.readouterr().err == ""
+    assert (stock_out / "spyres.toml").is_file()
 
     custom_case = tmp_path / "custom_extras_case"
     _write(custom_case / "inlist", "&controls\n  initial_mass = 1.0d0\n/\n")
@@ -1162,8 +1177,11 @@ def test_convert_custom_fortran_extras_refusal_and_stock_none(
     assert "--lang rust" in refusal_msg
     assert "--lang python" in refusal_msg
 
-    out_dir = tmp_path / "strict_out"
-    rc = cli.main(
+    # Default CLI refuses custom Fortran extras, writes no config/sidecar/rep.
+    out_dir = tmp_path / "default_refuse_out"
+    rep_json = tmp_path / "default_report.json"
+    rep_md = tmp_path / "default_report.md"
+    rc_default = cli.main(
         [
             "convert",
             "resolve",
@@ -1172,15 +1190,30 @@ def test_convert_custom_fortran_extras_refusal_and_stock_none(
             str(mesa),
             "--out",
             str(out_dir),
-            "--strict-extras",
+            "--report-json",
+            str(rep_json),
+            "--report-md",
+            str(rep_md),
         ]
     )
-    assert rc == 1
-    err = capsys.readouterr().err
-    assert "unported custom Fortran extras" in err
+    assert rc_default == 1
+    err_default = capsys.readouterr().err
+    assert "src/run_star_extras.f90" in err_default
+    assert "other_wind" in err_default
+    assert (
+        "spyres extras skeleton custom_extras_case --lang rust" in err_default
+    )
+    assert (
+        "spyres extras skeleton custom_extras_case --lang python" in err_default
+    )
     assert not (out_dir / "spyres.toml").exists()
+    assert not (out_dir / "spyres.provenance.toml").exists()
+    assert not rep_json.exists()
+    assert not rep_md.exists()
 
+    # --emit-stubs still writes stubs while default exits 1 without config.
     stub_dir = tmp_path / "gen_stubs"
+    out_stub_default = tmp_path / "stub_default_out"
     rc_stub = cli.main(
         [
             "convert",
@@ -1188,16 +1221,76 @@ def test_convert_custom_fortran_extras_refusal_and_stock_none(
             str(custom_case),
             "--mesa-dir",
             str(mesa),
+            "--out",
+            str(out_stub_default),
             "--emit-stubs",
             str(stub_dir),
         ]
     )
-    assert rc_stub == 0
+    assert rc_stub == 1
+    assert "src/run_star_extras.f90" in capsys.readouterr().err
     assert (stub_dir / "extras_skeleton.rs").is_file()
     assert (stub_dir / "extras_skeleton.py").is_file()
+    assert not (out_stub_default / "spyres.toml").exists()
+    assert not (out_stub_default / "spyres.provenance.toml").exists()
+
+    # --allow-unported-extras exits 0, writes stub-marked config, and warns.
+    allow_out = tmp_path / "allow_out"
+    allow_stubs = tmp_path / "allow_stubs"
+    rc_allow = cli.main(
+        [
+            "convert",
+            "resolve",
+            str(custom_case),
+            "--mesa-dir",
+            str(mesa),
+            "--out",
+            str(allow_out),
+            "--allow-unported-extras",
+            "--emit-stubs",
+            str(allow_stubs),
+        ]
+    )
+    assert rc_allow == 0
+    err_allow = capsys.readouterr().err
+    assert err_allow.startswith("warning: ")
+    assert "src/run_star_extras.f90" in err_allow
+    assert "other_wind" in err_allow
+    assert "spyres extras skeleton custom_extras_case --lang rust" in err_allow
+    assert (
+        "spyres extras skeleton custom_extras_case --lang python" in err_allow
+    )
+    allow_cfg = tomllib.loads(
+        (allow_out / "spyres.toml").read_text(encoding="utf-8")
+    )
+    assert allow_cfg["extras"]["status"] == "unported_fortran_stub"
+    assert (allow_out / "spyres.provenance.toml").is_file()
+    assert (allow_stubs / "extras_skeleton.rs").is_file()
+    assert (allow_stubs / "extras_skeleton.py").is_file()
+
+    # --strict-extras remains a no-op alias overriding --allow-unported-extras.
+    strict_out = tmp_path / "strict_out"
+    rc_strict = cli.main(
+        [
+            "convert",
+            "resolve",
+            str(custom_case),
+            "--mesa-dir",
+            str(mesa),
+            "--out",
+            str(strict_out),
+            "--allow-unported-extras",
+            "--strict-extras",
+        ]
+    )
+    assert rc_strict == 1
+    assert "unported custom Fortran extras" in capsys.readouterr().err
+    assert not (strict_out / "spyres.toml").exists()
 
 
-def test_convert_manifest_106_cases_round_trip() -> None:
+def test_convert_manifest_106_cases_round_trip(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Convert and validate all 106 MESA 26.4.1 manifest cases."""
     mesa_dir = gap_markers.require_mesa_test_inputs_dir()
     if mesa_dir is None:
@@ -1345,5 +1438,48 @@ def test_convert_manifest_106_cases_round_trip() -> None:
                     )
 
     assert omitted_total > 0
-    assert refusal_cases > 0
+    # Pin exact count measured across the 106 MESA 26.4.1 manifest cases.
+    assert refusal_cases == 80
     assert type_unknown_total == 0
+
+    # Verify CLI default refusal vs --allow-unported-extras on a real case.
+    case_1m = mesa_dir / "star" / "test_suite" / "1M_pre_ms_to_wd"
+    out_def = tmp_path / "cli_1m_default"
+    assert (
+        cli.main(
+            [
+                "convert",
+                "resolve",
+                str(case_1m),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--out",
+                str(out_def),
+            ]
+        )
+        == 1
+    )
+    err_1m = capsys.readouterr().err
+    assert "src/run_star_extras.f90" in err_1m
+    assert "--lang rust" in err_1m
+    assert "--lang python" in err_1m
+    assert not (out_def / "spyres.toml").exists()
+
+    out_allow = tmp_path / "cli_1m_allow"
+    assert (
+        cli.main(
+            [
+                "convert",
+                "resolve",
+                str(case_1m),
+                "--mesa-dir",
+                str(mesa_dir),
+                "--out",
+                str(out_allow),
+                "--allow-unported-extras",
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().err.startswith("warning: ")
+    assert (out_allow / "spyres.toml").is_file()

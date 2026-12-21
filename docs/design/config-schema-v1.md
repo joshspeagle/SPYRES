@@ -226,7 +226,7 @@ detected_hooks = ["extras_check_model", "other_wind"]
 stub_path = "extras/star_extras_stub.rs"
 ```
 
-Attempting to execute a configuration while `extras.status = "unported_fortran_stub"` **fails immediately before step 1** with an explicit `error` naming `fortran_source`, `detected_hooks`, and `stub_path`. Custom Fortran physics is never silently dropped. Once the user implements the stub and removes `status` (or sets `status = "active"`), normal execution proceeds.
+Attempting to convert a case with non-stock Fortran extras via `spyres convert` **fails closed by default (exit `1`)**, writes no config or sidecar files (unless `--emit-stubs <dir>` is passed, which still writes the Rust and Python skeleton stubs while exiting `1`), and prints the refusal message on `stderr` naming `fortran_source`, `detected_hooks`, and the `spyres extras skeleton <work_dir> --lang rust` (recommended) and `spyres extras skeleton <work_dir> --lang python` commands. Passing `--allow-unported-extras` opts in to exiting `0` and writing `spyres.toml` marked `extras.status = "unported_fortran_stub"` while still printing the same guidance on `stderr` as a warning (`--strict-extras` is retained as a documented no-op alias of the default refusal and overrides `--allow-unported-extras`). Attempting to execute a configuration while `extras.status = "unported_fortran_stub"` **fails immediately before step 1** with the same refusal details. Custom Fortran physics is never silently dropped. Once the user implements the stub and removes `status` (or sets `status = "active"`), normal execution proceeds.
 
 ---
 

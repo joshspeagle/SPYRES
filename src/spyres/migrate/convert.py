@@ -2545,11 +2545,20 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
         help="Write the Markdown conversion status report to this path.",
     )
     parser.add_argument(
+        "--allow-unported-extras",
+        action="store_true",
+        help=(
+            "Write spyres.toml marked status='unported_fortran_stub' and exit "
+            "0 when custom Fortran extras are detected (still emits guidance "
+            "on stderr as a warning)."
+        ),
+    )
+    parser.add_argument(
         "--strict-extras",
         action="store_true",
         help=(
-            "Refuse conversion with exit 1 when custom Fortran extras require "
-            "porting to Rust or Python stubs."
+            "Refuse custom Fortran extras with exit 1 (default; retained as "
+            "a no-op alias and overrides --allow-unported-extras)."
         ),
     )
     parser.add_argument(
@@ -2569,6 +2578,9 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
         out_paths = _resolve_output_paths(ns.out.resolve())
         cfg_name = out_paths[0].name
 
+    allow_unported = bool(ns.allow_unported_extras) and not bool(
+        ns.strict_extras
+    )
     try:
         result = convert_case(
             ns.mesa_work_dir,
@@ -2579,11 +2591,6 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
             and not bool(ns.no_skip_optional),
             config_file=cfg_name,
         )
-        if ns.strict_extras:
-            refuse_unported_fortran_extras(
-                result.parsed_config,
-                case_label=pathlib.Path(result.case_dir).name,
-            )
     except (
         resolver.InlistResolutionError,
         ConversionConfigError,
@@ -2603,6 +2610,14 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
             require_template=False,
             write_files=True,
         )
+
+    if result.extras_refusals:
+        if not allow_unported:
+            exc_extras = UnportedFortranExtrasError(result.extras_refusals)
+            print(f"error: {exc_extras}", file=sys.stderr)
+            return 1
+        for refusal in result.extras_refusals:
+            print(f"warning: {refusal['message']}", file=sys.stderr)
 
     if out_paths is not None:
         cfg_path, prov_path = out_paths
