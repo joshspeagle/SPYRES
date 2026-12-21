@@ -14,12 +14,16 @@ fn build_synthetic_star() -> StarModel {
     let cat = NuclideCatalog::builtin_ref();
     let h1 = cat.get_nuclide_index("h1").expect("h1 nuclide id");
     let he4 = cat.get_nuclide_index("he4").expect("he4 nuclide id");
-    let mut model = StarModel::new(
-        4,
-        vec![h1, he4],
-        StarJobControls::default(),
-        StarControls::default(),
-    );
+    let job = StarJobControls {
+        initial_zfracs: 6,
+        ..StarJobControls::default()
+    };
+    let mut controls = StarControls {
+        tau_factor: 1.25,
+        ..StarControls::default()
+    };
+    controls.output.need_to_set_history_names_etc = true;
+    let mut model = StarModel::new(4, vec![h1, he4], job, controls);
     model.star_age = 1.234_567_89e9;
     model.time_sec = 86_400.0 * 100.0;
     model.dt = 86_400.0 * 2.5;
@@ -35,9 +39,6 @@ fn build_synthetic_star() -> StarModel {
     model.tau = vec![0.66, 2.0, 10.0, 1.0e8];
     model.dq = vec![0.1, 0.2, 0.3, 0.4];
     model.xa = vec![0.7, 0.3, 0.65, 0.35, 0.5, 0.5, 0.2, 0.8];
-    model.controls.tau_factor = 1.25;
-    model.controls.output.need_to_set_history_names_etc = true;
-    model.job.initial_zfracs = 6;
     model.aux.total_energy_integrals_start =
         Some([1.0e48, -2.0e48, 3.0e45, 4.0e45, 5.0e44, -9.9e47]);
     model.aux.rate_factors = Some((7, vec![1.0, 1.25, 0.5]));
