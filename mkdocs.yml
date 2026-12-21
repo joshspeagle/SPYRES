@@ -145,6 +145,7 @@ nav:
       - Design & Brand: design/brand.md
       - Settings Contract (v0.2.0): design/settings-contract.md
       - Config Schema v1 (v0.2.0): design/config-schema-v1.md
+      - Rust Extras Loading (v0.2.0): design/rust-extras-loading.md
   - Verification:
       - Live Progress Dashboard: benchmarks/progress-dashboard.md
       - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md
