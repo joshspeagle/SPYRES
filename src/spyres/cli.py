@@ -137,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         from spyres.migrate import convert as convert_cli
 
         return convert_cli.main(args_list[1:])
+    if args_list and args_list[0] == "extras":
+        from spyres.migrate import extras_skeleton
+
+        return extras_skeleton.main(args_list[1:])
 
     parser = argparse.ArgumentParser(
         prog="spyres",
@@ -181,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Convert a MESA 26.4.1 work directory into spyres-config/1 TOML."
         ),
+    )
+    sub.add_parser(
+        "extras",
+        help="Generate Rust and Python skeletons from MESA extras files.",
     )
     parsed = parser.parse_args(args_list)
     if parsed.version:
