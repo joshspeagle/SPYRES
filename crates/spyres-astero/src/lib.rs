@@ -69,18 +69,19 @@ pub use eval::surface_corr::{
     init_obs_data, interpolate_l0_inertia, power_law, power_law_dual, sonoi,
     sonoi_dual, try_eval_kjeldsen_corr, InitObsDataOutput,
 };
+pub use inlist::config_intake::{load_astero_config, AsteroConfigBundle};
 pub use inlist::controls::{
     AsteroParamSet, AsteroSearchControls, AsteroSearchParam, SpectroConstraint,
     MAX_CONSTRAINTS,
-};
-pub use inlist::overrides::{
-    apply_astero_extras_control_write, override_astero_control,
-    FrozenAsteroControls,
 };
 pub use inlist::inventory::{
     copy_cleaned_astero_case, supported_astero_control_inventory,
     validate_astero_sections_with_pgstar, AsteroControlInventory,
     ASTERO_SEARCH_CONTROLS_SUPPORTED, ASTERO_SEARCH_CONTROLS_UNUSED,
+};
+pub use inlist::overrides::{
+    apply_astero_extras_control_write, override_astero_control,
+    FrozenAsteroControls,
 };
 pub use inlist::parser::{
     parse_astero_search_controls, parse_astero_search_controls_from_file,
@@ -92,8 +93,10 @@ pub use pulse::adipls_support::{
 pub use pulse::gyre_support::{
     astero_gyre_get_modes, store_new_oscillation_results, AsteroGyre,
 };
+pub use search::driver::AsteroCaseHooks as AsteroExtras;
 pub use search::driver::{
     run_single_astero_track_with_case_hooks, run_star_astero,
+    run_star_astero_from_bundle_with_case_hooks,
     run_star_astero_with_case_hooks, run_star_astero_with_logs,
     run_star_astero_with_options, validate_astero_case_controls,
     AsteroCaseHooks, AsteroSearchReport,

@@ -115,12 +115,12 @@ pub use evolve::core_masses::{
     PHASE_ZACHEB, PHASE_ZAMS,
 };
 pub use evolve::evolve::{
-    restore_from_old, star_evolve, star_evolve_step, star_evolve_step_part1,
-    star_evolve_step_once, star_evolve_step_part2, star_evolve_step_with_extras,
-    StarEvolveStepResult,
-    star_finalize_terminated_step, star_pick_next_timestep_after_step,
-    EvolveStepReport, StarPickTimestepOutcome, StarStepAttemptOutcome,
-    StarStepConverged, StarStepPart1State,
+    restore_from_old, star_evolve, star_evolve_step, star_evolve_step_once,
+    star_evolve_step_part1, star_evolve_step_part2,
+    star_evolve_step_with_extras, star_finalize_terminated_step,
+    star_pick_next_timestep_after_step, EvolveStepReport, StarEvolveStepResult,
+    StarPickTimestepOutcome, StarStepAttemptOutcome, StarStepConverged,
+    StarStepPart1State,
 };
 pub use evolve::struct_burn_mix::{
     do_struct_burn_mix, op_split_burn_zones, solve_composition_diffusion,
@@ -205,17 +205,22 @@ pub use init::zams::{
     interp_q, load_zams_model, load_zams_model_from_catalog,
     yrs_for_init_timestep, ZamsCatalog, ZamsEntry,
 };
+pub use inlist::config_intake::{
+    load_star_config, MultiStarConfigBundle, StarConfigBundle, StarConfigStage,
+};
+pub use inlist::config_v1::{ConfigLoadOptions, ConfigV1, ConfigV1Error};
 pub use inlist::inventory::{
     copy_cleaned_star_case, supported_star_control_inventory,
     StarControlInventory,
 };
 pub use inlist::parser::{InlistBundle, InlistLoadOptions, SectionControls};
 pub use inlist::runner::{
-    run_do_one_stage, run_inlist_stage, run_inlist_stage_with_logs,
-    run_multi_stars_stage, verify_photo_restart_parity, CaseRunReport,
-    DefaultStarExtras, ExtrasDirective, MultiStarStageOutcome, RspBuildOutcome,
-    StageCounters, StageRunReport, StarExtras, StarLogsOptions,
-    StarPhotoRestartReport, StarStageOutcome,
+    run_do_one_stage, run_do_one_stage_from_config_stage, run_inlist_stage,
+    run_inlist_stage_with_logs, run_multi_stars_stage,
+    run_multi_stars_stage_from_config, verify_photo_restart_parity,
+    CaseRunReport, DefaultStarExtras, ExtrasDirective, MultiStarStageOutcome,
+    RspBuildOutcome, StageCounters, StageRunReport, StarExtras,
+    StarLogsOptions, StarPhotoRestartReport, StarStageOutcome,
 };
 pub use io::history::{
     default_star_history_specs, evaluate_star_history_row,
@@ -275,6 +280,7 @@ pub use mesh::eps_mdot::{
     calculate_eps_mdot, eval_cell_specific_total_energy,
     eval_total_energy_profile, find_mass_flux,
     total_energy_profile_before_adjust_mass, AdjustMassRecord, EpsMdotSurface,
+    OtherAccretingStateHandle, OtherAccretingStateHook,
 };
 pub use mesh::functions::{
     num_mesh_functions, set_mesh_function_data, MeshFunctionData,
@@ -298,6 +304,11 @@ pub use micro::cache::MicrophysicsCache;
 pub use micro::micro::{
     change_model_network, do_eos, do_kap, do_net, do_neu, get_or_load_net,
     get_tau, global_basic_net, set_basic_vars,
+};
+pub use micro::other_hooks::{
+    OtherKapGetHandle, OtherKapGetHook, OtherNeuHandle, OtherNeuHook,
+    OtherRateGetHandle, OtherScreeningHandle, SetOpMonoFactorsHandle,
+    SetOpMonoFactorsHook,
 };
 pub use mix::mix_info::{
     cdc_factor, clean_mixing_glitches, compute_convection_sigmas,
@@ -386,8 +397,19 @@ pub use solver::henyey::{
 };
 pub use spyres_net::NetGeneralInfo;
 pub use state::aux_hooks::{
-    BinaryOtherTorqueHandle, BinaryOtherTorqueHook, TidalDeformationHandle,
-    TidalDeformationHook, TidalShellDeformation,
+    BinaryOtherTorqueHandle, BinaryOtherTorqueHook,
+    OtherAdjustMltGradtFractionHandle, OtherAdjustMltGradtFractionHook,
+    OtherAfterSolverSetmatrix, OtherAfterSolverSetmatrixHandle,
+    OtherAfterStructBurnMix, OtherAfterStructBurnMixHandle,
+    OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+    OtherCloseGapsHandle, OtherCloseGapsHook, OtherEvalFpFtHandle,
+    OtherEvalFpFtHook, OtherEvalIRotHandle, OtherEvalIRotHook,
+    OtherJForAdjustJLost, OtherJForAdjustJLostHandle, OtherMltResultsHandle,
+    OtherMltResultsHook, OtherOvershootingSchemeHandle,
+    OtherOvershootingSchemeHook, OtherSolverMonitor, OtherSolverMonitorHandle,
+    OtherSplitBurn, OtherSplitBurnHandle, OtherSurfacePtHandle,
+    OtherSurfacePtHook, StarModelHook, StarModelHookHandle,
+    TidalDeformationHandle, TidalDeformationHook, TidalShellDeformation,
 };
 pub use state::core_boundaries::{
     compute_core_masses, compute_power_categories, get_info_at_q,
