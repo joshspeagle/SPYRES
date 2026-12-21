@@ -190,6 +190,64 @@ def inline_includes(
     return _expand(path, 0)
 
 
+def locate_routines(
+    text: str | Sequence[LocatedLine],
+    source: str = "<source>",
+) -> dict[str, tuple[LocatedLine, ...]]:
+    """Split Fortran source into verbatim located lines per top-level routine.
+
+    Args:
+        text: Raw Fortran source text or pre-located source lines.
+        source: Filename reported in error messages when ``text`` is a string.
+
+    Returns:
+        Mapping from lowercased top-level routine name to its tuple of
+        original :data:`LocatedLine` entries. Nested ``contains`` routines
+        remain part of their enclosing host routine.
+
+    Raises:
+        ValueError: If an ``end subroutine`` or ``end function`` has no open
+            routine, or if a routine is never closed.
+    """
+    located = locate_lines(text, source) if isinstance(text, str) else text
+    routines: dict[str, tuple[LocatedLine, ...]] = {}
+    name: str | None = None
+    opened: LocatedLine = (source, 0, "")
+    buf: list[LocatedLine] = []
+    depth = 0
+
+    for loc in located:
+        ln = normalize_routine_line(loc[2])
+        if not ln:
+            continue
+        start = _START_RE.match(ln)
+        if start is not None:
+            if name is None:
+                name, buf, depth, opened = start.group(2), [loc], 1, loc
+                continue
+            depth += 1
+        end = _END_RE.match(ln)
+        if end is not None and name is None:
+            raise ValueError(
+                f"{loc[0]}:{loc[1]}: `end {end.group(1)}` with no open "
+                "subroutine or function"
+            )
+        if name is not None:
+            buf.append(loc)
+            if end is not None:
+                depth -= 1
+                if depth == 0:
+                    routines[name] = tuple(buf)
+                    name = None
+
+    if name is not None:
+        raise ValueError(
+            f"{opened[0]}:{opened[1]}: routine `{name}` is never closed by "
+            "`end subroutine` or `end function`"
+        )
+    return routines
+
+
 def split_routines(
     text: str | Sequence[LocatedLine],
     source: str = "<source>",
@@ -209,43 +267,10 @@ def split_routines(
         ValueError: If an ``end subroutine`` or ``end function`` has no open
             routine, or if a routine is never closed.
     """
-    located = locate_lines(text, source) if isinstance(text, str) else text
-    routines: dict[str, tuple[str, ...]] = {}
-    name: str | None = None
-    opened: LocatedLine = (source, 0, "")
-    buf: list[str] = []
-    depth = 0
-
-    for loc in located:
-        ln = normalize_routine_line(loc[2])
-        if not ln:
-            continue
-        start = _START_RE.match(ln)
-        if start is not None:
-            if name is None:
-                name, buf, depth, opened = start.group(2), [ln], 1, loc
-                continue
-            depth += 1
-        end = _END_RE.match(ln)
-        if end is not None and name is None:
-            raise ValueError(
-                f"{loc[0]}:{loc[1]}: `end {end.group(1)}` with no open "
-                "subroutine or function"
-            )
-        if name is not None:
-            buf.append(ln)
-            if end is not None:
-                depth -= 1
-                if depth == 0:
-                    routines[name] = tuple(buf)
-                    name = None
-
-    if name is not None:
-        raise ValueError(
-            f"{opened[0]}:{opened[1]}: routine `{name}` is never closed by "
-            "`end subroutine` or `end function`"
-        )
-    return routines
+    return {
+        rname: tuple(normalize_routine_line(loc[2]) for loc in body)
+        for rname, body in locate_routines(text, source).items()
+    }
 
 
 def _split_top_level_delims(text: str, delim: str) -> list[str]:
