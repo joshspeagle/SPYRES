@@ -133,6 +133,10 @@ def main(argv: list[str] | None = None) -> int:
         from spyres.migrate import cli as migrate_cli
 
         return migrate_cli.main(args_list[1:])
+    if args_list and args_list[0] == "convert":
+        from spyres.migrate import convert as convert_cli
+
+        return convert_cli.main(args_list[1:])
 
     parser = argparse.ArgumentParser(
         prog="spyres",
@@ -171,6 +175,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser(
         "map",
         help="Validate and inspect MESA-to-SPYRES migration maps.",
+    )
+    sub.add_parser(
+        "convert",
+        help=(
+            "Convert a MESA 26.4.1 work directory into spyres-config/1 TOML."
+        ),
     )
     parsed = parser.parse_args(args_list)
     if parsed.version:

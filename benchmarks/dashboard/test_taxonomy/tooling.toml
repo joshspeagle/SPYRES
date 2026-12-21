@@ -651,6 +651,13 @@ kind = "invariant"
 provenance = "Declarative Class 2/3 conflict rules, Classes 1-4 corpus evaluation, policy validation, and 106-case MESA 26.4.1 conflict audit (#1813)."
 
 [[tests]]
+path = "tests/migrate/test_convert_resolve.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Deterministic MESA 26.4.1 to spyres-config/1 TOML conversion, companion provenance sidecar, schema rejection checks, spyres convert CLI, and 106-case manifest sweep (#1825)."
+
+[[tests]]
 path = "tests/migrate/test_extras_analyzer.py"
 language = "python"
 module = "tooling"

@@ -1,0 +1,1699 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Convert resolved MESA 26.4.1 work directories to ``spyres-config/1`` TOML.
+
+Builds on :mod:`spyres.migrate.resolver`, the ``V2-M1`` control catalog under
+``benchmarks/migration_map/controls*.toml``, and
+``crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt`` to emit:
+
+- a deterministic, validated ``spyres-config/1`` TOML configuration file, and
+- a companion ``<config>.provenance.toml`` sidecar
+  (``schema = "spyres-provenance/1"``, linked by ``config_sha256``) preserving
+  original spellings, include chains, and superseded writes.
+
+The schema validator enforces ``docs/design/config-schema-v1.md`` fail-closed
+rules, including strict unknown-key rejection, suite scoping, canonical
+lowercase keys, quoted subscript keys, and rejection of unexpanded
+``read_extra_*`` include directives and inline ``[provenance]`` tables.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import hashlib
+import json
+import math
+import pathlib
+import re
+import sys
+import tomllib
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from functools import lru_cache
+from typing import Any, NoReturn
+
+from spyres.migrate import resolver
+
+CONFIG_SCHEMA_TAG = "spyres-config/1"
+PROVENANCE_SCHEMA_TAG = "spyres-provenance/1"
+MESA_RELEASE = "26.4.1"
+
+ALLOWED_SUITES: frozenset[str] = frozenset({"star", "binary", "astero", "rsp"})
+ALLOWED_PHYSICS: frozenset[str] = frozenset({"mesa-26.4.1"})
+ALLOWED_ARITHMETIC: frozenset[str] = frozenset({"strict", "fast"})
+ALLOWED_BACKENDS: frozenset[str] = frozenset({"rust"})
+ALLOWED_INITIAL_STATES: frozenset[str] = frozenset(
+    {
+        "zams",
+        "pre_ms",
+        "initial_model",
+        "model_file",
+        "photo_file",
+        "rsp_model",
+        "rsp2_model",
+        "merger_model",
+    }
+)
+ALLOWED_HANDOFFS: frozenset[str] = frozenset(
+    {"fresh", "saved_model", "saved_photo"}
+)
+ALLOWED_EXTRAS_LANGUAGES: frozenset[str] = frozenset({"rust", "python", "none"})
+ALLOWED_POLICY_MODES: frozenset[str] = frozenset({"warn", "strict"})
+
+STAR_SECTIONS: tuple[str, ...] = (
+    "star_job",
+    "eos",
+    "kap",
+    "colors",
+    "controls",
+)
+BINARY_SECTIONS: tuple[str, ...] = ("binary_job", "binary_controls")
+ASTERO_SECTIONS: tuple[str, ...] = ("astero_search_controls",)
+GUI_SECTIONS: frozenset[str] = resolver.GUI_SECTIONS
+
+ALLOWED_ROOT_KEYS: frozenset[str] = frozenset(
+    {
+        "schema",
+        "mesa_release",
+        "run",
+        "inputs",
+        "stages",
+        "extras",
+        "policy",
+        *STAR_SECTIONS,
+        *BINARY_SECTIONS,
+        "binary",
+        "multi_stars",
+        *ASTERO_SECTIONS,
+        *GUI_SECTIONS,
+    }
+)
+ALLOWED_RUN_KEYS: frozenset[str] = frozenset(
+    {"suite", "physics", "arithmetic", "backend", "threads", "seed"}
+)
+ALLOWED_INPUTS_KEYS: frozenset[str] = frozenset(
+    {
+        "initial_state",
+        "load_model",
+        "load_photo",
+        "restart_photo",
+        "binary_photo",
+        "uniform_xa_file",
+        "zams_file",
+        "net_file",
+        "history_columns_file",
+        "profile_columns_file",
+        "binary_history_columns_file",
+        "sha256",
+    }
+)
+ALLOWED_STAGE_KEYS: frozenset[str] = frozenset(
+    {
+        "name",
+        "optional",
+        "fallback_model",
+        "fallback_checkpoint",
+        "handoff",
+        "input_model",
+        "input_photo",
+        "output_model",
+        "output_photo",
+        "logs_dir",
+        "required_termination_code",
+        "inputs",
+        "extras",
+        *STAR_SECTIONS,
+        *BINARY_SECTIONS,
+        "binary",
+        *ASTERO_SECTIONS,
+        *GUI_SECTIONS,
+    }
+)
+ALLOWED_EXTRAS_KEYS: frozenset[str] = frozenset(
+    {
+        "language",
+        "handler",
+        "hooks",
+        "status",
+        "fortran_source",
+        "fortran_sha256",
+        "detected_hooks",
+        "stub_path",
+    }
+)
+ALLOWED_POLICY_KEYS: frozenset[str] = frozenset(
+    {
+        "mode",
+        "quiet_warnings",
+        "verbose_notes",
+        "strict_notes",
+        "provenance_include_defaults",
+        "acknowledge",
+    }
+)
+
+NAMELIST_KEYS_REL = pathlib.Path(
+    "crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt"
+)
+CONTROLS_MAP_DIR_REL = pathlib.Path("benchmarks/migration_map")
+
+_BARE_TOML_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_INCLUDE_KEY_RE = re.compile(r"^(?:read_extra_.+_inlist|extra_.+_inlist_name)$")
+_SUBSCRIPT_KEY_RE = re.compile(r"^([a-z][a-z0-9_]*)\(([^()]+)\)$")
+_DIM_SPEC_RE = re.compile(r"^(?::|([0-9]+)(?::([0-9]+))?)$")
+_LOWER_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_BLANKET_ACK_RE = re.compile(r"^(?:\*|CFG-\*|CFG-[A-Z]+)$")
+_ENV_VAR_RE = re.compile(
+    r"\b(MESA_DIR|MESA_SKIP_OPTIONAL|OMP_NUM_THREADS|RAYON_NUM_THREADS|"
+    r"MESA_CACHES_DIR)\b"
+)
+
+_INITIAL_STATE_FLAGS: tuple[tuple[str, str, str | None], ...] = (
+    ("load_saved_photo", "photo_file", "load_photo_filename"),
+    ("load_saved_model", "model_file", "load_model_filename"),
+    ("create_rsp2_model", "rsp2_model", None),
+    ("create_rsp_model", "rsp_model", None),
+    ("create_merger_model", "merger_model", None),
+    ("create_initial_model", "initial_model", None),
+    ("create_pre_main_sequence_model", "pre_ms", None),
+)
+
+_INPUT_FILE_CONTROLS: tuple[tuple[str, str, str], ...] = (
+    ("star_job", "file_for_uniform_xa", "uniform_xa_file"),
+    ("controls", "zams_filename", "zams_file"),
+    ("star_job", "history_columns_file", "history_columns_file"),
+    ("controls", "history_columns_file", "history_columns_file"),
+    ("star_job", "profile_columns_file", "profile_columns_file"),
+    ("controls", "profile_columns_file", "profile_columns_file"),
+    (
+        "binary_controls",
+        "binary_history_columns_file",
+        "binary_history_columns_file",
+    ),
+)
+
+_CONVENTIONAL_COLUMN_FILES: tuple[tuple[str, str], ...] = (
+    ("history_columns.list", "history_columns_file"),
+    ("profile_columns.list", "profile_columns_file"),
+    ("binary_history_columns.list", "binary_history_columns_file"),
+)
+
+_CONSUMED_STAR_JOB_INPUT_KEYS: frozenset[str] = frozenset(
+    {
+        "load_saved_photo",
+        "load_photo_filename",
+        "load_saved_model",
+        "load_model_filename",
+        "create_rsp2_model",
+        "create_rsp_model",
+        "create_merger_model",
+        "create_initial_model",
+        "create_pre_main_sequence_model",
+        "file_for_uniform_xa",
+        "history_columns_file",
+        "profile_columns_file",
+    }
+)
+
+
+class ConversionConfigError(ValueError):
+    """Raised when emitted or parsed ``spyres-config/1`` TOML is invalid."""
+
+    def __init__(self, errors: Sequence[str]) -> None:
+        self.errors: tuple[str, ...] = tuple(errors)
+        super().__init__("; ".join(self.errors))
+
+
+@dataclasses.dataclass(frozen=True)
+class ConversionItem:
+    """One accounted control, include, plotting, or input item."""
+
+    category: str
+    stage: str
+    namelist: str
+    key: str
+    source_file: str
+    source_line: int | None
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this item to a JSON-compatible dictionary."""
+        return {
+            "category": self.category,
+            "stage": self.stage,
+            "namelist": self.namelist,
+            "key": self.key,
+            "source_file": self.source_file,
+            "source_line": self.source_line,
+            "detail": self.detail,
+        }
+
+
+@dataclasses.dataclass(frozen=True)
+class ConversionResult:
+    """Converted ``spyres-config/1`` TOML, sidecar provenance, and report."""
+
+    case_dir: str
+    suite: str
+    config_toml: str
+    config_sha256: str
+    provenance_toml: str
+    parsed_config: dict[str, Any]
+    stage_count: int
+    control_count: int
+    provenance_entry_count: int
+    omitted_pgstar_counts: dict[str, int]
+    column_lists: dict[str, str]
+    env_vars: tuple[str, ...]
+    items: tuple[ConversionItem, ...]
+    category_counts: dict[str, int]
+    resolver_warnings: tuple[dict[str, Any], ...]
+    resolver_errors: tuple[dict[str, Any], ...]
+    validation_errors: tuple[str, ...]
+
+    def to_report_dict(self) -> dict[str, Any]:
+        """Serialize conversion metadata and item accounting as JSON data."""
+        return {
+            "schema": CONFIG_SCHEMA_TAG,
+            "provenance_schema": PROVENANCE_SCHEMA_TAG,
+            "case_dir": self.case_dir,
+            "suite": self.suite,
+            "config_sha256": self.config_sha256,
+            "stage_count": self.stage_count,
+            "control_count": self.control_count,
+            "provenance_entry_count": self.provenance_entry_count,
+            "omitted_pgstar_counts": dict(
+                sorted(self.omitted_pgstar_counts.items())
+            ),
+            "column_lists": dict(sorted(self.column_lists.items())),
+            "env_vars": list(self.env_vars),
+            "category_counts": dict(sorted(self.category_counts.items())),
+            "resolver_warning_count": len(self.resolver_warnings),
+            "resolver_error_count": len(self.resolver_errors),
+            "validation_errors": list(self.validation_errors),
+        }
+
+
+def _default_repo_root() -> pathlib.Path:
+    return pathlib.Path(__file__).resolve().parents[3]
+
+
+@lru_cache(maxsize=4)
+def _load_namelist_key_inventory_cached(
+    path_str: str,
+) -> dict[str, frozenset[str]]:
+    path = pathlib.Path(path_str)
+    if not path.is_file():
+        return {}
+    buckets: dict[str, set[str]] = {}
+    current: str | None = None
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip().lower()
+            buckets.setdefault(current, set())
+        elif current is not None:
+            buckets[current].add(line.lower())
+    return {sec: frozenset(keys) for sec, keys in buckets.items()}
+
+
+def load_namelist_key_inventory(
+    repo_root: pathlib.Path | None = None,
+) -> dict[str, frozenset[str]]:
+    """Load canonical MESA 26.4.1 namelist keys from ``spyres-schema``."""
+    root = _default_repo_root() if repo_root is None else repo_root.resolve()
+    return _load_namelist_key_inventory_cached(str(root / NAMELIST_KEYS_REL))
+
+
+@lru_cache(maxsize=4)
+def _load_control_status_map_cached(
+    map_dir_str: str,
+) -> dict[tuple[str, str], str]:
+    map_dir = pathlib.Path(map_dir_str)
+    if not map_dir.is_dir():
+        return {}
+    out: dict[tuple[str, str], str] = {}
+    for frag_path in sorted(map_dir.glob("controls*.toml")):
+        data = tomllib.loads(frag_path.read_text(encoding="utf-8"))
+        for row in data.get("rows", ()):
+            namelist = str(row.get("namelist", "")).strip().lower()
+            mesa_name = str(row.get("mesa_name", "")).strip().lower()
+            status = str(row.get("status", "")).strip()
+            if namelist and mesa_name and status:
+                out[(namelist, mesa_name)] = status
+    return out
+
+
+def load_control_status_map(
+    repo_root: pathlib.Path | None = None,
+) -> dict[tuple[str, str], str]:
+    """Load ``(namelist, key) -> status`` from ``benchmarks/migration_map``."""
+    root = _default_repo_root() if repo_root is None else repo_root.resolve()
+    return _load_control_status_map_cached(str(root / CONTROLS_MAP_DIR_REL))
+
+
+def format_toml_key(key: str) -> str:
+    """Format a TOML key bare when safe, otherwise as a quoted basic string."""
+    if _BARE_TOML_KEY_RE.match(key):
+        return key
+    return json.dumps(key, ensure_ascii=False)
+
+
+def format_toml_value(value: Any) -> str:
+    """Serialize a scalar control value to exact round-trip TOML syntax."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "nan"
+        if math.isinf(value):
+            return "-inf" if value < 0.0 else "inf"
+        rendered = repr(float(value))
+        if "." not in rendered and "e" not in rendered and "E" not in rendered:
+            rendered = f"{rendered}.0"
+        return rendered
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    raise ValueError(f"Unsupported TOML scalar type: {type(value).__name__}")
+
+
+def _coerce_value_for_default(
+    value: resolver.ControlScalar,
+    cp: resolver.ControlProvenance,
+) -> resolver.ControlScalar:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return value
+    for ev in cp.history:
+        if ev.kind == resolver.WriteKind.MESA_DEFAULT and isinstance(
+            ev.value, float
+        ):
+            return float(value)
+    return value
+
+
+def _slot_sort_key(slot: str) -> tuple[tuple[int, int | str], ...]:
+    parts: list[tuple[int, int | str]] = []
+    for tok in slot.split(","):
+        if tok.isdigit():
+            parts.append((0, int(tok)))
+        else:
+            parts.append((1, tok))
+    return tuple(parts)
+
+
+def _toml_inline_comment(
+    cp: resolver.ControlProvenance, slot: str | None = None
+) -> str:
+    chosen: resolver.WriteEvent | None = None
+    for ev in reversed(cp.history):
+        if ev.kind == resolver.WriteKind.MESA_DEFAULT:
+            continue
+        if slot is None or ev.subscript == slot:
+            chosen = ev
+            break
+    if chosen is None:
+        return ""
+    loc = chosen.source.file
+    if chosen.source.line is not None:
+        loc = f"{loc}:{chosen.source.line}"
+    extra = ""
+    if cp.display_key and cp.display_key != cp.key:
+        extra = f" (orig: {cp.display_key})"
+    return f"  # {loc}{extra}"
+
+
+def _format_component_table_prefix(suite: str, comp_name: str) -> str:
+    idx = comp_name.removeprefix("star_")
+    if suite == "binary":
+        return f"binary.star{idx}"
+    return f"multi_stars.star{idx}"
+
+
+def _detect_suite(
+    case_dir: pathlib.Path,
+    stages: Sequence[resolver.StageResolution],
+    suite_hint: str | None = None,
+) -> str:
+    if suite_hint is not None:
+        if suite_hint not in ALLOWED_SUITES:
+            raise ConversionConfigError(
+                [f"run.suite {suite_hint!r} not in {sorted(ALLOWED_SUITES)}"]
+            )
+        return suite_hint
+    if case_dir.parent.name == "test_suite" and case_dir.parent.parent.name in {
+        "star",
+        "binary",
+        "astero",
+    }:
+        return case_dir.parent.parent.name
+    seen_secs: set[str] = set()
+    has_binary_comp = False
+    for st in stages:
+        if (
+            st.components
+            and not (case_dir / "inlist_multi_stars_job").is_file()
+        ):
+            has_binary_comp = True
+        for (sec, _), cp in st.resolved.items():
+            if not cp.is_default_only:
+                seen_secs.add(sec)
+    if has_binary_comp or seen_secs & {"binary_job", "binary_controls"}:
+        return "binary"
+    if "astero_search_controls" in seen_secs:
+        return "astero"
+    return "star"
+
+
+def _detect_env_vars(case_dir: pathlib.Path) -> tuple[str, ...]:
+    found: set[str] = set()
+    for name in ("rn", "re"):
+        script = case_dir / name
+        if script.is_file():
+            text = script.read_text(encoding="utf-8", errors="replace")
+            found.update(_ENV_VAR_RE.findall(text))
+    return tuple(sorted(found))
+
+
+def _sha256_file(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _extract_inputs_block(
+    resolved: Mapping[tuple[str, str], resolver.ControlProvenance],
+    case_dir: pathlib.Path,
+    *,
+    include_conventional_columns: bool,
+    include_restart_info: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], set[tuple[str, str]]]:
+    inputs: dict[str, Any] = {}
+    consumed: set[tuple[str, str]] = set()
+
+    for flag_key, state_name, path_key in _INITIAL_STATE_FLAGS:
+        cp = resolved.get(("star_job", flag_key))
+        if cp is None or cp.is_default_only:
+            continue
+        if cp.effective_value is True and "initial_state" not in inputs:
+            inputs["initial_state"] = state_name
+            consumed.add(("star_job", flag_key))
+            if path_key is not None:
+                pcp = resolved.get(("star_job", path_key))
+                if (
+                    pcp is not None
+                    and not pcp.is_default_only
+                    and isinstance(pcp.effective_value, str)
+                    and pcp.effective_value
+                ):
+                    dst = (
+                        "load_photo"
+                        if state_name == "photo_file"
+                        else "load_model"
+                    )
+                    inputs[dst] = pcp.effective_value
+                    consumed.add(("star_job", path_key))
+
+    for sec, key, dst in _INPUT_FILE_CONTROLS:
+        cp = resolved.get((sec, key))
+        if (
+            cp is not None
+            and not cp.is_default_only
+            and isinstance(cp.effective_value, str)
+            and cp.effective_value
+        ):
+            inputs.setdefault(dst, cp.effective_value)
+            consumed.add((sec, key))
+
+    if include_conventional_columns:
+        for fname, dst in _CONVENTIONAL_COLUMN_FILES:
+            if (case_dir / fname).is_file():
+                inputs.setdefault(dst, fname)
+
+    if include_restart_info and include_restart_info.get("has_restart_photo"):
+        photo_name = include_restart_info.get("restart_photo")
+        if isinstance(photo_name, str) and photo_name:
+            inputs.setdefault("restart_photo", photo_name)
+
+    sha_map: dict[str, str] = {}
+    for field_name in (
+        "load_model",
+        "load_photo",
+        "restart_photo",
+        "uniform_xa_file",
+        "zams_file",
+        "net_file",
+        "history_columns_file",
+        "profile_columns_file",
+        "binary_history_columns_file",
+    ):
+        rel = inputs.get(field_name)
+        if not isinstance(rel, str) or not rel:
+            continue
+        cand = pathlib.Path(rel)
+        if not cand.is_absolute():
+            cand = case_dir / rel
+        if cand.is_file():
+            sha_map[field_name] = _sha256_file(cand)
+    if sha_map:
+        inputs["sha256"] = dict(sorted(sha_map.items()))
+
+    return inputs, consumed
+
+
+def _parse_multi_stars_job(case_dir: pathlib.Path) -> dict[str, Any]:
+    path = case_dir / "inlist_multi_stars_job"
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    blocks = resolver.parse_fortran_namelist(
+        text, file_label="inlist_multi_stars_job"
+    )
+    out: dict[str, Any] = {}
+    for blk in blocks:
+        if blk.namelist != "multi_stars_job":
+            continue
+        for asn in blk.assignments:
+            if asn.is_null or asn.key == "inlist_names":
+                continue
+            key = (
+                f"{asn.key}({asn.subscript})"
+                if asn.subscript is not None
+                else asn.key
+            )
+            out[key] = asn.value
+    return out
+
+
+def _render_inputs_toml(
+    table_name: str, inputs: Mapping[str, Any]
+) -> list[str]:
+    lines: list[str] = [f"[{table_name}]"]
+    for key in sorted(inputs):
+        if key == "sha256":
+            continue
+        lines.append(
+            f"{format_toml_key(key)} = {format_toml_value(inputs[key])}"
+        )
+    sha_map = inputs.get("sha256")
+    if isinstance(sha_map, Mapping) and sha_map:
+        lines.append("")
+        lines.append(f"[{table_name}.sha256]")
+        for key in sorted(sha_map):
+            lines.append(
+                f"{format_toml_key(key)} = {format_toml_value(sha_map[key])}"
+            )
+    lines.append("")
+    return lines
+
+
+def _render_control_section(
+    table_name: str,
+    entries: Sequence[tuple[str, resolver.ControlProvenance, str | None, Any]],
+) -> list[str]:
+    lines: list[str] = [f"[{table_name}]"]
+    for rendered_key, cp, slot, val in entries:
+        comment = _toml_inline_comment(cp, slot)
+        lines.append(
+            f"{format_toml_key(rendered_key)} = "
+            f"{format_toml_value(val)}{comment}"
+        )
+    lines.append("")
+    return lines
+
+
+def _collect_section_entries(
+    stage_id: str,
+    resolved: Mapping[tuple[str, str], resolver.ControlProvenance],
+    *,
+    consumed_inputs: set[tuple[str, str]],
+    keep_pgstar: bool,
+    flatten_inlist_names: bool,
+    status_map: Mapping[tuple[str, str], str],
+    items: list[ConversionItem],
+    omitted_pgstar_counts: Counter[str],
+    prov_entries: list[dict[str, Any]],
+) -> dict[str, list[tuple[str, resolver.ControlProvenance, str | None, Any]]]:
+    sections: dict[
+        str, list[tuple[str, resolver.ControlProvenance, str | None, Any]]
+    ] = {}
+    for sec, key in sorted(resolved):
+        cp = resolved[(sec, key)]
+        if cp.is_default_only:
+            continue
+        non_default_events = [
+            ev
+            for ev in cp.history
+            if ev.kind != resolver.WriteKind.MESA_DEFAULT
+        ]
+        last_ev = non_default_events[-1] if non_default_events else None
+        src_file = last_ev.source.file if last_ev is not None else ""
+        src_line = last_ev.source.line if last_ev is not None else None
+
+        # Always record non-default entries in sidecar provenance.
+        history_dicts = [ev.to_dict() for ev in non_default_events]
+        if cp.element_values:
+            for slot in sorted(cp.element_values, key=_slot_sort_key):
+                slot_val = _coerce_value_for_default(
+                    cp.element_values[slot], cp
+                )
+                slot_hist = [
+                    ev.to_dict()
+                    for ev in non_default_events
+                    if ev.subscript == slot or ev.subscript == ":"
+                ]
+                prov_entries.append(
+                    {
+                        "stage": stage_id,
+                        "namelist": sec,
+                        "key": f"{key}({slot})",
+                        "display_key": cp.display_key or key,
+                        "effective_value": slot_val,
+                        "history": slot_hist or history_dicts,
+                    }
+                )
+        else:
+            scalar_val = _coerce_value_for_default(cp.effective_value, cp)  # type: ignore[arg-type]
+            prov_entries.append(
+                {
+                    "stage": stage_id,
+                    "namelist": sec,
+                    "key": key,
+                    "display_key": cp.display_key or key,
+                    "effective_value": scalar_val,
+                    "history": history_dicts,
+                }
+            )
+
+        if _INCLUDE_KEY_RE.match(key):
+            items.append(
+                ConversionItem(
+                    category="flattened_override",
+                    stage=stage_id,
+                    namelist=sec,
+                    key=key,
+                    source_file=src_file,
+                    source_line=src_line,
+                    detail="include directive expanded during conversion",
+                )
+            )
+            continue
+
+        if (
+            flatten_inlist_names
+            and sec == "binary_job"
+            and key == "inlist_names"
+        ):
+            items.append(
+                ConversionItem(
+                    category="flattened_override",
+                    stage=stage_id,
+                    namelist=sec,
+                    key=key,
+                    source_file=src_file,
+                    source_line=src_line,
+                    detail="flattened into [binary.star1/star2.*]",
+                )
+            )
+            continue
+
+        if sec in GUI_SECTIONS and not keep_pgstar:
+            omitted_pgstar_counts[sec] += 1
+            items.append(
+                ConversionItem(
+                    category="headless_plotting",
+                    stage=stage_id,
+                    namelist=sec,
+                    key=key,
+                    source_file=src_file,
+                    source_line=src_line,
+                    detail="omitted by default (use --keep-pgstar to keep)",
+                )
+            )
+            continue
+
+        if (sec, key) in consumed_inputs:
+            items.append(
+                ConversionItem(
+                    category="converted",
+                    stage=stage_id,
+                    namelist=sec,
+                    key=key,
+                    source_file=src_file,
+                    source_line=src_line,
+                    detail="translated into [inputs]",
+                )
+            )
+            continue
+
+        mapped_status = status_map.get((sec, key), "")
+        if mapped_status == "headless_plotting":
+            cat = "headless_plotting"
+        elif mapped_status == "unused":
+            cat = "unused"
+        elif mapped_status == "unimplemented":
+            cat = "unimplemented"
+        else:
+            cat = "converted"
+
+        if len(non_default_events) > 1:
+            items.append(
+                ConversionItem(
+                    category="flattened_override",
+                    stage=stage_id,
+                    namelist=sec,
+                    key=key,
+                    source_file=src_file,
+                    source_line=src_line,
+                    detail=f"{len(non_default_events) - 1} superseded write(s)",
+                )
+            )
+
+        if cp.element_values:
+            for slot in sorted(cp.element_values, key=_slot_sort_key):
+                slot_val = _coerce_value_for_default(
+                    cp.element_values[slot], cp
+                )
+                rendered_key = f"{key}({slot})"
+                sections.setdefault(sec, []).append(
+                    (rendered_key, cp, slot, slot_val)
+                )
+                items.append(
+                    ConversionItem(
+                        category=cat,
+                        stage=stage_id,
+                        namelist=sec,
+                        key=rendered_key,
+                        source_file=src_file,
+                        source_line=src_line,
+                    )
+                )
+        else:
+            scalar_val = _coerce_value_for_default(cp.effective_value, cp)  # type: ignore[arg-type]
+            sections.setdefault(sec, []).append((key, cp, None, scalar_val))
+            items.append(
+                ConversionItem(
+                    category=cat,
+                    stage=stage_id,
+                    namelist=sec,
+                    key=key,
+                    source_file=src_file,
+                    source_line=src_line,
+                )
+            )
+
+    return sections
+
+
+def _render_provenance_toml(
+    config_file: str,
+    config_sha256: str,
+    entries: Sequence[Mapping[str, Any]],
+) -> str:
+    lines: list[str] = [
+        f"# {pathlib.PurePosixPath(config_file).stem}.provenance.toml "
+        f"(companion sidecar for {config_file})",
+        f"schema = {format_toml_value(PROVENANCE_SCHEMA_TAG)}",
+        f"config_file = {format_toml_value(config_file)}",
+        f"config_sha256 = {format_toml_value(config_sha256)}",
+        "",
+    ]
+    for entry in entries:
+        lines.extend(
+            [
+                "[[entries]]",
+                f"stage = {format_toml_value(str(entry['stage']))}",
+                f"namelist = {format_toml_value(str(entry['namelist']))}",
+                f"key = {format_toml_value(str(entry['key']))}",
+            ]
+        )
+        display_key = str(entry.get("display_key", ""))
+        base_key = str(entry["key"]).split("(", 1)[0]
+        if display_key and display_key != base_key:
+            lines.append(f"original_key = {format_toml_value(display_key)}")
+        eff = entry["effective_value"]
+        if eff is not None:
+            lines.append(f"effective_value = {format_toml_value(eff)}")
+        lines.append("")
+        for ev in entry.get("history", ()):
+            lines.append("  [[entries.history]]")
+            lines.append(f"  seq = {int(ev['seq'])}")
+            lines.append(f"  kind = {format_toml_value(str(ev['kind']))}")
+            if ev.get("value") is not None:
+                lines.append(f"  value = {format_toml_value(ev['value'])}")
+            if ev.get("subscript") is not None:
+                lines.append(
+                    f"  subscript = {format_toml_value(str(ev['subscript']))}"
+                )
+            lines.append(f"  file = {format_toml_value(str(ev['file']))}")
+            if ev.get("line") is not None:
+                lines.append(f"  line = {int(ev['line'])}")
+            chain = [str(c) for c in ev.get("include_chain", ())]
+            chain_toml = ", ".join(format_toml_value(c) for c in chain)
+            lines.append(f"  include_chain = [{chain_toml}]")
+            lines.append("")
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _ranges_overlap(
+    a_specs: tuple[tuple[int, int] | None, ...],
+    b_specs: tuple[tuple[int, int] | None, ...],
+) -> bool:
+    if len(a_specs) != len(b_specs):
+        return False
+    for a_dim, b_dim in zip(a_specs, b_specs, strict=True):
+        if a_dim is None or b_dim is None:
+            continue
+        if max(a_dim[0], b_dim[0]) <= min(a_dim[1], b_dim[1]):
+            continue
+        return False
+    return True
+
+
+def _validate_namelist_table(
+    table_label: str,
+    section: str,
+    table: Mapping[str, Any],
+    key_inventory: Mapping[str, frozenset[str]],
+    errors: list[str],
+) -> None:
+    allowed_keys = key_inventory.get(section)
+    seen_ranges: dict[
+        str, list[tuple[str, tuple[tuple[int, int] | None, ...]]]
+    ] = {}
+    for raw_key, val in table.items():
+        if isinstance(val, dict):
+            errors.append(
+                f"{table_label}.{raw_key}: nested slot objects are forbidden; "
+                "use quoted canonical subscript keys"
+            )
+            continue
+        if isinstance(val, list):
+            errors.append(
+                f"{table_label}.{raw_key}: list values are forbidden in "
+                "namelist tables; emit one quoted key per element"
+            )
+            continue
+        sub_match = _SUBSCRIPT_KEY_RE.match(raw_key)
+        if sub_match is not None:
+            base_key = sub_match.group(1)
+            raw_sub = sub_match.group(2)
+            if any(ch.isspace() for ch in raw_sub):
+                errors.append(
+                    f"{table_label}.{raw_key}: inner whitespace in subscript"
+                )
+            if _INCLUDE_KEY_RE.match(base_key):
+                errors.append(
+                    f"{table_label}.{raw_key}: unexpanded include directive"
+                )
+                continue
+            dims = raw_sub.split(",")
+            parsed_dims: list[tuple[int, int] | None] = []
+            is_broadcast = all(d == ":" for d in dims)
+            bad_dim = False
+            for d_idx, dim in enumerate(dims):
+                dm = _DIM_SPEC_RE.match(dim)
+                if dm is None:
+                    errors.append(
+                        f"{table_label}.{raw_key}: invalid subscript {dim!r}"
+                    )
+                    bad_dim = True
+                    break
+                if dim == ":":
+                    parsed_dims.append(None)
+                else:
+                    lo = int(dm.group(1))
+                    hi = int(dm.group(2)) if dm.group(2) is not None else lo
+                    if lo > hi:
+                        errors.append(
+                            f"{table_label}.{raw_key}: slice bound {lo} > {hi}"
+                        )
+                        bad_dim = True
+                        break
+                    min_idx = (
+                        0
+                        if (
+                            d_idx == 0
+                            and (section, base_key)
+                            in resolver.ZERO_BASED_DIM0_KEYS
+                        )
+                        else 1
+                    )
+                    if lo < min_idx:
+                        errors.append(
+                            f"{table_label}.{raw_key}: index {lo} below "
+                            f"minimum {min_idx}"
+                        )
+                        bad_dim = True
+                        break
+                    parsed_dims.append((lo, hi))
+            if not bad_dim and not is_broadcast:
+                dim_tup = tuple(parsed_dims)
+                for prev_key, prev_dims in seen_ranges.get(base_key, ()):
+                    if _ranges_overlap(prev_dims, dim_tup):
+                        errors.append(
+                            f"{table_label}: overlapping subscript keys "
+                            f"{prev_key!r} and {raw_key!r}"
+                        )
+                seen_ranges.setdefault(base_key, []).append((raw_key, dim_tup))
+        else:
+            if not _LOWER_KEY_RE.match(raw_key):
+                errors.append(
+                    f"{table_label}.{raw_key}: key must be canonical lowercase"
+                )
+                continue
+            base_key = raw_key
+            if _INCLUDE_KEY_RE.match(base_key):
+                errors.append(
+                    f"{table_label}.{raw_key}: unexpanded include directive"
+                )
+                continue
+
+        if allowed_keys is not None and base_key not in allowed_keys:
+            errors.append(
+                f"{table_label}.{raw_key}: unknown {section} control key "
+                f"{base_key!r}"
+            )
+
+
+def _validate_inputs_table(label: str, table: Any, errors: list[str]) -> None:
+    if not isinstance(table, Mapping):
+        errors.append(f"{label}: must be a TOML table")
+        return
+    unknown = sorted(set(table) - ALLOWED_INPUTS_KEYS)
+    if unknown:
+        errors.append(f"{label}: unknown key(s) {unknown}")
+    init_state = table.get("initial_state")
+    if init_state is not None and init_state not in ALLOWED_INITIAL_STATES:
+        errors.append(f"{label}.initial_state: invalid value {init_state!r}")
+    sha = table.get("sha256")
+    if sha is not None:
+        if not isinstance(sha, Mapping):
+            errors.append(f"{label}.sha256: must be a TOML table")
+        else:
+            for k, v in sha.items():
+                if not isinstance(v, str) or not v:
+                    errors.append(
+                        f"{label}.sha256.{k}: must be a non-empty string"
+                    )
+
+
+def _validate_extras_table(label: str, table: Any, errors: list[str]) -> None:
+    if not isinstance(table, Mapping):
+        errors.append(f"{label}: must be a TOML table")
+        return
+    unknown = sorted(set(table) - ALLOWED_EXTRAS_KEYS)
+    if unknown:
+        errors.append(f"{label}: unknown key(s) {unknown}")
+    lang = table.get("language")
+    if lang is not None and lang not in ALLOWED_EXTRAS_LANGUAGES:
+        errors.append(f"{label}.language: invalid value {lang!r}")
+
+
+def _validate_policy_table(label: str, table: Any, errors: list[str]) -> None:
+    if not isinstance(table, Mapping):
+        errors.append(f"{label}: must be a TOML table")
+        return
+    unknown = sorted(set(table) - ALLOWED_POLICY_KEYS)
+    if unknown:
+        errors.append(f"{label}: unknown key(s) {unknown}")
+    mode = table.get("mode")
+    if mode is not None and mode not in ALLOWED_POLICY_MODES:
+        errors.append(f"{label}.mode: invalid value {mode!r}")
+    acks = table.get("acknowledge")
+    if acks is not None:
+        if not isinstance(acks, list) or not all(
+            isinstance(a, str) for a in acks
+        ):
+            errors.append(f"{label}.acknowledge: must be a list of strings")
+        else:
+            for ack in acks:
+                if _BLANKET_ACK_RE.match(ack):
+                    errors.append(
+                        f"{label}.acknowledge: blanket wildcard {ack!r} "
+                        "is forbidden"
+                    )
+
+
+def _validate_component_group(
+    label: str,
+    group: Any,
+    key_inventory: Mapping[str, frozenset[str]],
+    errors: list[str],
+    *,
+    allow_job: bool = False,
+) -> None:
+    if not isinstance(group, Mapping):
+        errors.append(f"{label}: must be a TOML table")
+        return
+    allowed_names = {"star1", "star2"}
+    if allow_job:
+        allowed_names.add("multi_stars_job")
+    unknown_comps = sorted(set(group) - allowed_names)
+    if unknown_comps:
+        errors.append(f"{label}: unknown subtable(s) {unknown_comps}")
+    allowed_secs = {*STAR_SECTIONS, "pgstar", "inputs"}
+    for comp_name, comp_tbl in group.items():
+        if comp_name == "multi_stars_job":
+            if not isinstance(comp_tbl, Mapping):
+                errors.append(f"{label}.{comp_name}: must be a TOML table")
+            continue
+        if not isinstance(comp_tbl, Mapping):
+            errors.append(f"{label}.{comp_name}: must be a TOML table")
+            continue
+        bad_secs = sorted(set(comp_tbl) - allowed_secs)
+        if bad_secs:
+            errors.append(
+                f"{label}.{comp_name}: disallowed section(s) {bad_secs}"
+            )
+        for sec, sec_tbl in comp_tbl.items():
+            if sec == "inputs":
+                _validate_inputs_table(
+                    f"{label}.{comp_name}.inputs", sec_tbl, errors
+                )
+            elif sec in allowed_secs:
+                if not isinstance(sec_tbl, Mapping):
+                    errors.append(
+                        f"{label}.{comp_name}.{sec}: must be a TOML table"
+                    )
+                else:
+                    _validate_namelist_table(
+                        f"{label}.{comp_name}.{sec}",
+                        sec,
+                        sec_tbl,
+                        key_inventory,
+                        errors,
+                    )
+
+
+def validate_config_dict(
+    data: Mapping[str, Any],
+    *,
+    repo_root: pathlib.Path | None = None,
+    key_inventory: Mapping[str, frozenset[str]] | None = None,
+) -> list[str]:
+    """Validate a parsed ``spyres-config/1`` mapping and return error list."""
+    inv = (
+        load_namelist_key_inventory(repo_root)
+        if key_inventory is None
+        else key_inventory
+    )
+    errors: list[str] = []
+
+    if "provenance" in data:
+        errors.append(
+            "provenance: inline [provenance] table is forbidden; use companion "
+            "<config>.provenance.toml"
+        )
+    unknown_root = sorted(set(data) - ALLOWED_ROOT_KEYS)
+    if unknown_root:
+        errors.append(f"root: unknown top-level key(s) {unknown_root}")
+
+    if data.get("schema") != CONFIG_SCHEMA_TAG:
+        errors.append(
+            f"schema: expected {CONFIG_SCHEMA_TAG!r}, "
+            f"got {data.get('schema')!r}"
+        )
+    if data.get("mesa_release") != MESA_RELEASE:
+        errors.append(
+            f"mesa_release: expected {MESA_RELEASE!r}, "
+            f"got {data.get('mesa_release')!r}"
+        )
+
+    run = data.get("run")
+    suite = ""
+    if not isinstance(run, Mapping):
+        errors.append("run: missing or non-table [run] block")
+    else:
+        unknown_run = sorted(set(run) - ALLOWED_RUN_KEYS)
+        if unknown_run:
+            errors.append(f"run: unknown key(s) {unknown_run}")
+        raw_suite = run.get("suite")
+        if raw_suite not in ALLOWED_SUITES:
+            errors.append(
+                f"run.suite: expected one of {sorted(ALLOWED_SUITES)}, "
+                f"got {raw_suite!r}"
+            )
+        else:
+            suite = str(raw_suite)
+        if run.get("physics") not in ALLOWED_PHYSICS:
+            errors.append(
+                f"run.physics: expected one of {sorted(ALLOWED_PHYSICS)}, "
+                f"got {run.get('physics')!r}"
+            )
+        arith = run.get("arithmetic", "strict")
+        if arith not in ALLOWED_ARITHMETIC:
+            errors.append(f"run.arithmetic: invalid value {arith!r}")
+        backend = run.get("backend", "rust")
+        if backend not in ALLOWED_BACKENDS:
+            errors.append(f"run.backend: invalid value {backend!r}")
+        threads = run.get("threads")
+        if threads is not None and (
+            isinstance(threads, bool)
+            or not isinstance(threads, int)
+            or threads < 1
+        ):
+            errors.append(
+                f"run.threads: expected integer >= 1, got {threads!r}"
+            )
+        seed = run.get("seed")
+        if seed is not None and (
+            isinstance(seed, bool) or not isinstance(seed, int) or seed < 0
+        ):
+            errors.append(f"run.seed: expected integer >= 0, got {seed!r}")
+
+    if "inputs" in data:
+        _validate_inputs_table("inputs", data["inputs"], errors)
+    if "extras" in data:
+        _validate_extras_table("extras", data["extras"], errors)
+    if "policy" in data:
+        _validate_policy_table("policy", data["policy"], errors)
+
+    def _check_scoped_sections(prefix: str, tbl: Mapping[str, Any]) -> None:
+        if suite == "binary":
+            for sec in STAR_SECTIONS:
+                if sec in tbl:
+                    errors.append(
+                        f"{prefix}{sec}: top-level star section forbidden for "
+                        "suite='binary'; use [binary.star1.*]/[binary.star2.*]"
+                    )
+            if "pgstar" in tbl:
+                errors.append(
+                    f"{prefix}pgstar: forbidden for suite='binary'; use "
+                    "[pgbinary] or [binary.star1.pgstar]"
+                )
+        else:
+            for sec in (*BINARY_SECTIONS, "binary", "pgbinary"):
+                if sec in tbl:
+                    errors.append(
+                        f"{prefix}{sec}: only allowed when run.suite='binary'"
+                    )
+        if suite != "astero":
+            for sec in (*ASTERO_SECTIONS, "astero_pgstar_controls"):
+                if sec in tbl:
+                    errors.append(
+                        f"{prefix}{sec}: only allowed when run.suite='astero'"
+                    )
+        if suite != "star" and "multi_stars" in tbl:
+            errors.append(
+                f"{prefix}multi_stars: only allowed when run.suite='star'"
+            )
+
+        for sec in (
+            *STAR_SECTIONS,
+            *BINARY_SECTIONS,
+            *ASTERO_SECTIONS,
+            *GUI_SECTIONS,
+        ):
+            if sec not in tbl:
+                continue
+            sec_tbl = tbl[sec]
+            if not isinstance(sec_tbl, Mapping):
+                errors.append(f"{prefix}{sec}: must be a TOML table")
+            else:
+                _validate_namelist_table(
+                    f"{prefix}{sec}", sec, sec_tbl, inv, errors
+                )
+        if "binary" in tbl:
+            _validate_component_group(
+                f"{prefix}binary", tbl["binary"], inv, errors
+            )
+        if "multi_stars" in tbl:
+            _validate_component_group(
+                f"{prefix}multi_stars",
+                tbl["multi_stars"],
+                inv,
+                errors,
+                allow_job=True,
+            )
+
+    _check_scoped_sections("", data)
+
+    stages = data.get("stages")
+    if stages is not None:
+        if not isinstance(stages, list):
+            errors.append("stages: must be an array of tables ([[stages]])")
+        else:
+            for idx, st in enumerate(stages):
+                label = f"stages[{idx}]"
+                if not isinstance(st, Mapping):
+                    errors.append(f"{label}: must be a TOML table")
+                    continue
+                unknown_st = sorted(set(st) - ALLOWED_STAGE_KEYS)
+                if unknown_st:
+                    errors.append(f"{label}: unknown key(s) {unknown_st}")
+                if not isinstance(st.get("name"), str) or not st["name"]:
+                    errors.append(f"{label}.name: required non-empty string")
+                handoff = st.get("handoff")
+                if handoff not in ALLOWED_HANDOFFS:
+                    errors.append(
+                        f"{label}.handoff: expected one of "
+                        f"{sorted(ALLOWED_HANDOFFS)}, got {handoff!r}"
+                    )
+                if "inputs" in st:
+                    _validate_inputs_table(
+                        f"{label}.inputs", st["inputs"], errors
+                    )
+                if "extras" in st:
+                    _validate_extras_table(
+                        f"{label}.extras", st["extras"], errors
+                    )
+                _check_scoped_sections(f"{label}.", st)
+
+    return errors
+
+
+def validate_config_toml(
+    text: str,
+    *,
+    repo_root: pathlib.Path | None = None,
+    key_inventory: Mapping[str, frozenset[str]] | None = None,
+) -> dict[str, Any]:
+    """Parse TOML text and validate it against ``spyres-config/1``."""
+    data = tomllib.loads(text)
+    errors = validate_config_dict(
+        data, repo_root=repo_root, key_inventory=key_inventory
+    )
+    if errors:
+        raise ConversionConfigError(errors)
+    return data
+
+
+def _stage_handoff_and_paths(
+    idx: int,
+    stage: resolver.StageResolution,
+    prev_stage: resolver.StageResolution | None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {"name": stage.stage_id}
+    if stage.spec.optional:
+        meta["optional"] = True
+    loads_photo = stage.get("star_job", "load_saved_photo", False) is True
+    loads_model = stage.get("star_job", "load_saved_model", False) is True
+    if idx == 0:
+        handoff = "fresh"
+    elif loads_photo:
+        handoff = "saved_photo"
+    elif loads_model or (prev_stage is not None and prev_stage.spec.output_mod):
+        handoff = "saved_model"
+    else:
+        handoff = "fresh"
+    meta["handoff"] = handoff
+    if loads_model:
+        in_mod = stage.get("star_job", "load_model_filename", "")
+        if isinstance(in_mod, str) and in_mod:
+            meta["input_model"] = in_mod
+    if loads_photo:
+        in_photo = stage.get("star_job", "load_photo_filename", "")
+        if isinstance(in_photo, str) and in_photo:
+            meta["input_photo"] = in_photo
+    if stage.spec.output_mod:
+        meta["output_model"] = stage.spec.output_mod
+    if stage.spec.logs_dir:
+        meta["logs_dir"] = stage.spec.logs_dir
+    return meta
+
+
+def convert_case(
+    case_dir: pathlib.Path | str,
+    *,
+    mesa_dir: pathlib.Path | str | None = None,
+    keep_pgstar: bool = False,
+    suite: str | None = None,
+    skip_optional: bool = True,
+    config_file: str = "spyres.toml",
+    repo_root: pathlib.Path | None = None,
+    validate: bool = True,
+) -> ConversionResult:
+    """Resolve and convert a MESA 26.4.1 work directory to ``spyres-config/1``.
+
+    Args:
+        case_dir: MESA case directory containing ``rn`` and/or ``inlist``.
+        mesa_dir: Optional MESA 26.4.1 root directory for ``.defaults``.
+        keep_pgstar: Keep ``[pgstar]``, ``[pgbinary]``, and
+            ``[astero_pgstar_controls]`` tables instead of omitting them.
+        suite: Optional explicit ``run.suite`` override.
+        skip_optional: Honor ``MESA_SKIP_OPTIONAL`` branches in ``rn``.
+        config_file: File name recorded in the companion provenance sidecar.
+        repo_root: Optional SPYRES repo root for key inventory and map status.
+        validate: Raise :class:`ConversionConfigError` if validation fails.
+
+    Returns:
+        :class:`ConversionResult` with TOML text, sidecar provenance, and
+        structured item accounting.
+    """
+    cdir = pathlib.Path(case_dir).resolve()
+    res = resolver.resolve_case(
+        cdir,
+        mesa_dir=mesa_dir,
+        skip_optional=skip_optional,
+        run_conflict_rules=False,
+    )
+    resolved_suite = _detect_suite(cdir, res.stages, suite_hint=suite)
+    status_map = load_control_status_map(repo_root)
+    key_inventory = load_namelist_key_inventory(repo_root)
+    env_vars = _detect_env_vars(cdir)
+    column_lists: dict[str, str] = {}
+    for fname, dst in _CONVENTIONAL_COLUMN_FILES:
+        if (cdir / fname).is_file():
+            column_lists[dst] = fname
+
+    items: list[ConversionItem] = []
+    omitted_pgstar: Counter[str] = Counter()
+    prov_entries: list[dict[str, Any]] = []
+
+    lines: list[str] = [
+        f"# Converted from MESA {MESA_RELEASE} work directory: {cdir.name}",
+        f"schema = {format_toml_value(CONFIG_SCHEMA_TAG)}",
+        f"mesa_release = {format_toml_value(MESA_RELEASE)}",
+        "",
+        "[run]",
+        f"suite = {format_toml_value(resolved_suite)}",
+        f"physics = {format_toml_value('mesa-26.4.1')}",
+        f"arithmetic = {format_toml_value('strict')}",
+        f"backend = {format_toml_value('rust')}",
+        "",
+    ]
+
+    is_multi_stage = len(res.stages) > 1
+    ordered_secs = (
+        *STAR_SECTIONS,
+        *BINARY_SECTIONS,
+        *ASTERO_SECTIONS,
+        *GUI_SECTIONS,
+    )
+
+    if not is_multi_stage and res.stages:
+        st0 = res.stages[0]
+        top_inputs, consumed_top = _extract_inputs_block(
+            st0.resolved,
+            cdir,
+            include_conventional_columns=True,
+            include_restart_info=res.restart_info,
+        )
+        if top_inputs:
+            lines.extend(_render_inputs_toml("inputs", top_inputs))
+        sections = _collect_section_entries(
+            st0.stage_id,
+            st0.resolved,
+            consumed_inputs=consumed_top,
+            keep_pgstar=keep_pgstar,
+            flatten_inlist_names=(resolved_suite == "binary"),
+            status_map=status_map,
+            items=items,
+            omitted_pgstar_counts=omitted_pgstar,
+            prov_entries=prov_entries,
+        )
+        for sec in ordered_secs:
+            if sec in sections:
+                lines.extend(_render_control_section(sec, sections[sec]))
+
+        if st0.components:
+            is_multi_stars = (cdir / "inlist_multi_stars_job").is_file()
+            if is_multi_stars and resolved_suite == "star":
+                ms_job = _parse_multi_stars_job(cdir)
+                if ms_job:
+                    lines.append("[multi_stars.multi_stars_job]")
+                    for mk in sorted(ms_job):
+                        lines.append(
+                            f"{format_toml_key(mk)} = "
+                            f"{format_toml_value(ms_job[mk])}"
+                        )
+                    lines.append("")
+            for comp_name in sorted(st0.components):
+                comp_st = st0.components[comp_name]
+                prefix = _format_component_table_prefix(
+                    resolved_suite, comp_name
+                )
+                comp_inputs, comp_consumed = _extract_inputs_block(
+                    comp_st.resolved,
+                    cdir,
+                    include_conventional_columns=False,
+                )
+                if comp_inputs:
+                    lines.extend(
+                        _render_inputs_toml(f"{prefix}.inputs", comp_inputs)
+                    )
+                comp_secs = _collect_section_entries(
+                    comp_st.stage_id,
+                    comp_st.resolved,
+                    consumed_inputs=comp_consumed,
+                    keep_pgstar=keep_pgstar,
+                    flatten_inlist_names=False,
+                    status_map=status_map,
+                    items=items,
+                    omitted_pgstar_counts=omitted_pgstar,
+                    prov_entries=prov_entries,
+                )
+                for sec in (*STAR_SECTIONS, "pgstar"):
+                    if sec in comp_secs:
+                        lines.extend(
+                            _render_control_section(
+                                f"{prefix}.{sec}", comp_secs[sec]
+                            )
+                        )
+    else:
+        top_inputs, _ = _extract_inputs_block(
+            {},
+            cdir,
+            include_conventional_columns=True,
+            include_restart_info=res.restart_info,
+        )
+        if top_inputs:
+            lines.extend(_render_inputs_toml("inputs", top_inputs))
+        prev_st: resolver.StageResolution | None = None
+        for idx, st in enumerate(res.stages):
+            meta = _stage_handoff_and_paths(idx, st, prev_st)
+            lines.append("[[stages]]")
+            for mk, mv in meta.items():
+                lines.append(f"{format_toml_key(mk)} = {format_toml_value(mv)}")
+            lines.append("")
+            st_inputs, st_consumed = _extract_inputs_block(
+                st.resolved,
+                cdir,
+                include_conventional_columns=False,
+            )
+            if st_inputs:
+                lines.extend(_render_inputs_toml("stages.inputs", st_inputs))
+            st_secs = _collect_section_entries(
+                st.stage_id,
+                st.resolved,
+                consumed_inputs=st_consumed,
+                keep_pgstar=keep_pgstar,
+                flatten_inlist_names=(resolved_suite == "binary"),
+                status_map=status_map,
+                items=items,
+                omitted_pgstar_counts=omitted_pgstar,
+                prov_entries=prov_entries,
+            )
+            for sec in ordered_secs:
+                if sec in st_secs:
+                    lines.extend(
+                        _render_control_section(f"stages.{sec}", st_secs[sec])
+                    )
+            for comp_name in sorted(st.components):
+                comp_st = st.components[comp_name]
+                comp_tag = _format_component_table_prefix(
+                    resolved_suite, comp_name
+                )
+                comp_prefix = f"stages.{comp_tag}"
+                comp_inputs, comp_consumed = _extract_inputs_block(
+                    comp_st.resolved,
+                    cdir,
+                    include_conventional_columns=False,
+                )
+                if comp_inputs:
+                    lines.extend(
+                        _render_inputs_toml(
+                            f"{comp_prefix}.inputs", comp_inputs
+                        )
+                    )
+                comp_secs = _collect_section_entries(
+                    comp_st.stage_id,
+                    comp_st.resolved,
+                    consumed_inputs=comp_consumed,
+                    keep_pgstar=keep_pgstar,
+                    flatten_inlist_names=False,
+                    status_map=status_map,
+                    items=items,
+                    omitted_pgstar_counts=omitted_pgstar,
+                    prov_entries=prov_entries,
+                )
+                for sec in (*STAR_SECTIONS, "pgstar"):
+                    if sec in comp_secs:
+                        lines.extend(
+                            _render_control_section(
+                                f"{comp_prefix}.{sec}", comp_secs[sec]
+                            )
+                        )
+            prev_st = st
+
+    config_toml = "\n".join(lines).rstrip("\n") + "\n"
+    config_sha256 = hashlib.sha256(config_toml.encode("utf-8")).hexdigest()
+    provenance_toml = _render_provenance_toml(
+        config_file, config_sha256, prov_entries
+    )
+
+    parsed_config = tomllib.loads(config_toml)
+    # Also ensure sidecar TOML parses cleanly.
+    tomllib.loads(provenance_toml)
+
+    val_errors = validate_config_dict(
+        parsed_config, repo_root=repo_root, key_inventory=key_inventory
+    )
+    if validate and val_errors:
+        raise ConversionConfigError(val_errors)
+
+    cat_counts = Counter(item.category for item in items)
+    control_count = sum(
+        cat_counts.get(c, 0)
+        for c in ("converted", "unused", "unimplemented", "headless_plotting")
+    )
+
+    return ConversionResult(
+        case_dir=str(cdir),
+        suite=resolved_suite,
+        config_toml=config_toml,
+        config_sha256=config_sha256,
+        provenance_toml=provenance_toml,
+        parsed_config=parsed_config,
+        stage_count=len(res.stages),
+        control_count=control_count,
+        provenance_entry_count=len(prov_entries),
+        omitted_pgstar_counts=dict(sorted(omitted_pgstar.items())),
+        column_lists=column_lists,
+        env_vars=env_vars,
+        items=tuple(items),
+        category_counts=dict(sorted(cat_counts.items())),
+        resolver_warnings=tuple(w.to_dict() for w in res.warnings),
+        resolver_errors=tuple(res.errors),
+        validation_errors=tuple(val_errors),
+    )
+
+
+class _ConvertArgParser(argparse.ArgumentParser):
+    """ArgumentParser mapping usage errors on ``spyres convert`` to exit 1."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
+def _resolve_output_paths(
+    out_arg: pathlib.Path,
+) -> tuple[pathlib.Path, pathlib.Path]:
+    if out_arg.is_dir() or out_arg.suffix != ".toml":
+        cfg_path = out_arg / "spyres.toml"
+        prov_path = out_arg / "spyres.provenance.toml"
+    else:
+        cfg_path = out_arg
+        prov_path = out_arg.with_name(f"{out_arg.stem}.provenance.toml")
+    return cfg_path, prov_path
+
+
+def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
+    """CLI entry point for ``spyres convert [resolve] <mesa_work_dir>``."""
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "resolve":
+        raw = raw[1:]
+        eff_prog = f"{prog} resolve"
+    else:
+        eff_prog = prog
+
+    parser = _ConvertArgParser(
+        prog=eff_prog,
+        description=(
+            "Convert a MESA 26.4.1 work directory into a validated "
+            "spyres-config/1 TOML file and provenance sidecar."
+        ),
+    )
+    parser.add_argument(
+        "mesa_work_dir",
+        type=pathlib.Path,
+        help="MESA 26.4.1 work directory containing rn and/or inlist.",
+    )
+    parser.add_argument(
+        "--out",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Output TOML file path or directory (writes companion "
+            "<stem>.provenance.toml alongside)."
+        ),
+    )
+    parser.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional MESA 26.4.1 installation root for .defaults files.",
+    )
+    parser.add_argument(
+        "--keep-pgstar",
+        action="store_true",
+        help=(
+            "Retain [pgstar], [pgbinary], and [astero_pgstar_controls] tables."
+        ),
+    )
+    parser.add_argument(
+        "--suite",
+        choices=sorted(ALLOWED_SUITES),
+        default=None,
+        help="Override detected run.suite value.",
+    )
+    parser.add_argument(
+        "--no-skip-optional",
+        action="store_true",
+        help="Include optional rn stages guarded by MESA_SKIP_OPTIONAL.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit conversion report JSON on stdout.",
+    )
+    ns = parser.parse_args(raw)
+
+    cfg_name = "spyres.toml"
+    out_paths: tuple[pathlib.Path, pathlib.Path] | None = None
+    if ns.out is not None:
+        out_paths = _resolve_output_paths(ns.out.resolve())
+        cfg_name = out_paths[0].name
+
+    try:
+        result = convert_case(
+            ns.mesa_work_dir,
+            mesa_dir=ns.mesa_dir,
+            keep_pgstar=bool(ns.keep_pgstar),
+            suite=ns.suite,
+            skip_optional=not bool(ns.no_skip_optional),
+            config_file=cfg_name,
+        )
+    except (
+        resolver.InlistResolutionError,
+        ConversionConfigError,
+        ValueError,
+    ) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    if out_paths is not None:
+        cfg_path, prov_path = out_paths
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        with cfg_path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(result.config_toml)
+        with prov_path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(result.provenance_toml)
+
+    if ns.json:
+        payload = result.to_report_dict()
+        if out_paths is None:
+            payload["config_toml"] = result.config_toml
+            payload["provenance_toml"] = result.provenance_toml
+        else:
+            payload["config_path"] = str(out_paths[0])
+            payload["provenance_path"] = str(out_paths[1])
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    elif out_paths is None:
+        sys.stdout.write(result.config_toml)
+    else:
+        print(f"Wrote {out_paths[0]} and {out_paths[1]}")
+    return 0
