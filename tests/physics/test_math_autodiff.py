@@ -24,7 +24,7 @@ from spyres import auto_diff as ad
 from spyres import constants
 from spyres import math as fmath
 from spyres.data import fetch
-from spyres.testing.compare import golden
+from spyres.testing.compare import reference_output
 from spyres.testing.harness import gap_markers
 
 # Standard evaluation grid used in upstream MESA's math/test.
@@ -41,7 +41,7 @@ def _assert_close(
     tol: float = TOL_MATH,
 ) -> None:
     """Assert elementwise consistency within `rtol = tol` and `atol = tol`."""
-    golden.assert_values_match(
+    reference_output.assert_values_match(
         np.asarray(actual, dtype=np.float64),
         np.asarray(expected, dtype=np.float64),
         rtol=tol,

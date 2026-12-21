@@ -232,9 +232,9 @@ def _parse_float_fast(token: str) -> float:
     try:
         return float(token)
     except ValueError:
-        from spyres.testing.compare import golden
+        from spyres.testing.compare import reference_output
 
-        return golden.parse_fortran_float(token)
+        return reference_output.parse_fortran_float(token)
 
 
 def load_history_file(path: pathlib.Path | str) -> HistoryTable:

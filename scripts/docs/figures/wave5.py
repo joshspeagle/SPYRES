@@ -1,21 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Generates publication-styled Wave 5 diagnostic figures for SPYRES.
 
-Produces three 300 dpi PNG figures in `docs/assets/figures/` styled from
+Produces two 300 dpi PNG figures in `docs/assets/figures/` styled from
 `docs/assets/brand/spyres.mplstyle`:
-1. `wave5_benchmark_speedup.png`: Four-way Wave 5 runtime comparison at
-   $N_{\\mathrm{zones}} = 1024$ loaded from `benchmarks/raw/26.4.1/` across
-   Reference Fortran (`w5_riemann_rsp2` is non-MESA; the remaining three wrap
-   MESA helper calls in local loops), Safe Rust, Python/PyO3 (`spyres._rust`),
-   and Python/JAX (left), paired with scaling across $N_{\\mathrm{zones}} \\in
-   \\{128, 512, 1024\\}$ for `w5_diff_rot` and `w5_riemann_rsp2` (right).
-2. `wave5_astero_echelle_surface_corr.png`: Asteroseismic echelle diagram
+1. `wave5_astero_echelle_surface_corr.png`: Asteroseismic echelle diagram
    ($\\nu \\bmod \\Delta\\nu$ vs. $\\nu$) illustrating Ball & Gizon (2014)
    1-term cubic, 2-term combined, and Sonoi (2015) surface-effect frequency
    corrections (left), paired with Roxburgh & Vorontsov (2003) 5-point
    separation ratios ($r_{01}, r_{10}$) and quadrupole ratios ($r_{02}$) in
    Safe Rust (right).
-3. `wave5_binary_rlof_evolution.png`: Ritter (1988) optically thin
+2. `wave5_binary_rlof_evolution.png`: Ritter (1988) optically thin
    mass-transfer rate $\\log_{10}(|\\dot{M}_{\\mathrm{RLOF}}|)$ across relative
    Roche-lobe overflow gap $(R_1 - R_{\\mathrm{RL},1}) / R_{\\mathrm{RL},1}$
    in Safe Rust (left), paired with Kerr black-hole spin $a_*$ and radiative
@@ -32,140 +26,12 @@ import numpy as np
 
 try:
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
 
 from spyres import _rust, astero, binary, constants
-
-
-def plot_wave5_benchmark_speedup(out_dir: pathlib.Path) -> None:
-    """Plot 4-way Wave 5 runtime comparison and zone-count scaling."""
-    _style.configure_brand_style(legend_fontsize=7.5)
-    raw = _raw_bench.load_raw_benchmarks()
-    labels = ["diff_rot", "riemann_rsp2", "binary_rlof", "astero_seism"]
-    keys = [
-        "w5_diff_rot",
-        "w5_riemann_rsp2",
-        "w5_binary_rlof",
-        "w5_astero_seism",
-    ]
-    x_pos = np.arange(len(labels), dtype=np.float64)
-    w_bar = 0.18
-    fortran_best = np.array(
-        [raw.get("fortran", w, 1024).stage3.median_us for w in keys]
-    )
-    rust_best = np.array(
-        [raw.get("rust", w, 1024).stage3.median_us for w in keys]
-    )
-    pyo3_best = np.array(
-        [raw.get("python", w, 1024).stage1.median_us for w in keys]
-    )
-    jax_best = np.array(
-        [raw.get("python", w, 1024).stage3.median_us for w in keys]
-    )
-
-    fig, ax = _style.two_panel_fig(wspace=0.40)
-    bars = (
-        (-1.5, fortran_best, _style.INK, 0.85, "Ref. Fortran (4t)"),
-        (-0.5, rust_best, _style.BRAND, 0.95, "Safe Rust (4t rayon)"),
-        (0.5, pyo3_best, _style.COOL, 0.90, "PyO3 (4t rayon)"),
-        (1.5, jax_best, _style.TIP, 0.85, "JAX (jit / vmap)"),
-    )
-    for mult, arr, col, alp, lbl in bars:
-        ax[0].bar(
-            x_pos + mult * w_bar,
-            np.log10(arr),
-            width=w_bar,
-            color=col,
-            alpha=alp,
-            label=lbl,
-        )
-    ax[0].set_xticks(x_pos)
-    ax[0].set_xticklabels(labels, fontsize=7.5, rotation=12)
-    ax[0].set_ylim(0.0, 3.85)
-    ax[0].set_xlabel(r"Wave 5 Workload ($N_{\mathrm{zones}} = 1024$)")
-    ax[0].set_ylabel(r"Latency [$\log_{10}(t / \mu\mathrm{s})$]")
-    ax[0].legend(loc="upper right", fontsize=7.5)
-
-    nz_vals = (128, 512, 1024)
-    nz_arr = np.asarray(nz_vals, dtype=np.float64)
-    scaling_series = (
-        (
-            [
-                raw.get("fortran", "w5_riemann_rsp2", nz).stage3.median_us
-                for nz in nz_vals
-            ],
-            _style.INK,
-            1.5,
-            "--",
-            "s",
-            r"Ref. Fortran $\mathtt{riemann\_rsp2}$ (4t)",
-        ),
-        (
-            [
-                raw.get("rust", "w5_riemann_rsp2", nz).stage2.median_us
-                for nz in nz_vals
-            ],
-            _style.COOL,
-            1.5,
-            ":",
-            "^",
-            r"Rust $\mathtt{riemann\_rsp2}$ (1t)",
-        ),
-        (
-            [
-                raw.get("rust", "w5_riemann_rsp2", nz).stage3.median_us
-                for nz in nz_vals
-            ],
-            _style.BRAND,
-            2.0,
-            "-",
-            "o",
-            r"Rust $\mathtt{riemann\_rsp2}$ (4t)",
-        ),
-        (
-            [
-                raw.get("fortran", "w5_diff_rot", nz).stage3.median_us
-                for nz in nz_vals
-            ],
-            _style.INK_2,
-            1.5,
-            "--",
-            "d",
-            r"Ref. Fortran $\mathtt{diff\_rot}$ (4t)",
-        ),
-        (
-            [
-                raw.get("rust", "w5_diff_rot", nz).stage3.median_us
-                for nz in nz_vals
-            ],
-            _style.TIP,
-            1.8,
-            "-",
-            "x",
-            r"Rust $\mathtt{diff\_rot}$ (4t)",
-        ),
-    )
-    for vals, col, lw, ls, mk, lbl in scaling_series:
-        ax[1].plot(
-            nz_arr,
-            np.log10(np.asarray(vals)),
-            color=col,
-            lw=lw,
-            ls=ls,
-            marker=mk,
-            label=lbl,
-        )
-    ax[1].set_xticks([128, 512, 1024])
-    ax[1].set_ylim(-0.05, 3.85)
-    ax[1].set_xlabel(r"Radial Zone Count [$N_{\mathrm{zones}}$]")
-    ax[1].set_ylabel(r"Kernel Latency [$\log_{10}(t / \mu\mathrm{s})$]")
-    ax[1].legend(loc="upper left", fontsize=7.0)
-    _style.save_fig(fig, out_dir / "wave5_benchmark_speedup.png")
 
 
 def plot_wave5_astero_echelle_surface_corr(out_dir: pathlib.Path) -> None:
@@ -355,7 +221,6 @@ def main() -> None:
     root = pathlib.Path(__file__).resolve().parents[3]
     out_dir = root / "docs" / "assets" / "figures"
     out_dir.mkdir(parents=True, exist_ok=True)
-    plot_wave5_benchmark_speedup(out_dir)
     plot_wave5_astero_echelle_surface_corr(out_dir)
     plot_wave5_binary_rlof_evolution(out_dir)
 

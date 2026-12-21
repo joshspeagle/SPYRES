@@ -26,4 +26,4 @@ Microphysics modules ([equations of state](equations-of-state.md), [opacities an
 - Check the [glossary](../reference/glossary.md) and [notation](../reference/notation.md) for CGS units, shell indexing, and variable definitions.
 - To study solver mechanics and automatic differentiation, read [how SPYRES works](../how-it-works/index.md).
 - To configure controls and run models, see [user guides](../guides/index.md) and the [defaults reference](../reference/defaults.md).
-- To inspect verification status against MESA `26.4.1`, check the [benchmark overview](../benchmarks/overview.md).
+- To inspect verification status against MESA `26.4.1`, check the [progress dashboard](../benchmarks/progress-dashboard.md) and [coverage map](../benchmarks/coverage-map.md).

@@ -301,13 +301,7 @@ def test_docs_writing_structural_gates() -> None:
         *sorted((DOCS_DIR / "how-it-works").glob("*.md")),
         *sorted((DOCS_DIR / "reference").glob("*.md")),
         *sorted((DOCS_DIR / "reference" / "api").glob("*.md")),
-        *(
-            DOCS_DIR / "benchmarks" / name
-            for name in (
-                "tolerance-and-discrepancy-ledger.md",
-                "mesa_paper_figures.md",
-            )
-        ),
+        DOCS_DIR / "benchmarks" / "tolerance-and-discrepancy-ledger.md",
     ]
     for path in no_decisions_paths:
         assert path.is_file(), f"Missing doc path: {path}"
@@ -368,7 +362,7 @@ def test_executable_python_snippets_in_docs() -> None:
             plt.close("all")
             executed_count += 1
 
-    assert executed_count >= 48
+    assert executed_count >= 46
 
 
 def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:

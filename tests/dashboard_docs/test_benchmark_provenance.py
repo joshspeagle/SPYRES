@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for raw MESA `26.4.1` benchmark captures and rendered docs."""
+"""Tests for raw MESA `26.4.1` benchmark captures and oracle provenance."""
 
 from __future__ import annotations
 
@@ -11,18 +11,6 @@ from typing import Any, cast
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _RAW_DIR = _REPO_ROOT / "benchmarks" / "raw" / "26.4.1"
-_BENCH_FIG_SCRIPTS: tuple[str, ...] = (
-    "build_docs_figures.py",
-    "wave2.py",
-    "wave3a.py",
-    "wave3b.py",
-    "wave4.py",
-    "wave5.py",
-)
-_RENDERED_DOC_PATHS: tuple[pathlib.Path, ...] = (
-    _REPO_ROOT / "docs" / "benchmarks" / "kernel-scorecards.md",
-    _REPO_ROOT / "docs" / "benchmarks" / "overview.md",
-)
 
 
 def _load_script(mod_name: str, script_rel: str) -> Any:
@@ -79,8 +67,8 @@ def test_raw_benchmarks_load_complete_84_record_suites() -> None:
     assert set(suite.fortran_bcyclic.keys()) == {128, 1024, 4096}
 
 
-def test_raw_captures_and_rendered_docs_contain_zero_bad_tokens() -> None:
-    """Committed raw files and benchmark docs avoid leaked paths and junk."""
+def test_raw_captures_contain_zero_bad_tokens() -> None:
+    """Committed raw files avoid leaked paths, em-dashes, and overflows."""
     forbidden_common: tuple[str, ...] = (
         "/" + "home/",
         "/" + "tmp/",
@@ -90,7 +78,7 @@ def test_raw_captures_and_rendered_docs_contain_zero_bad_tokens() -> None:
         "\u2014",
     )
     overflow_token = "*" * 7
-    checked_paths = [*sorted(_RAW_DIR.iterdir()), *_RENDERED_DOC_PATHS]
+    checked_paths = sorted(_RAW_DIR.iterdir())
     for path in checked_paths:
         assert path.is_file(), f"Missing provenance artifact: {path}"
         text = path.read_text("utf-8")
@@ -123,25 +111,6 @@ def test_waves_1_to_3b_checksums_agree_across_all_57_operating_points() -> None:
         checked += 1
 
     assert checked == 57
-
-
-def test_rendered_benchmark_pages_match_raw_captures_cleanly() -> None:
-    """`render_benchmark_pages.py --check` confirms zero documentation drift."""
-    render_mod = _load_script(
-        "render_benchmark_pages", "scripts/docs/render_benchmark_pages.py"
-    )
-    assert render_mod.main(["--repo-root", str(_REPO_ROOT), "--check"]) == 0
-
-
-def test_figure_builders_import_raw_benchmarks_without_legacy_sha() -> None:
-    """Benchmark plotting scripts read `raw_benchmarks` with no `0b2e6bb`."""
-    legacy_sha = "0b2e" + "6bb"
-    for name in _BENCH_FIG_SCRIPTS:
-        text = (_REPO_ROOT / "scripts" / "docs" / "figures" / name).read_text(
-            "utf-8"
-        )
-        assert "raw_benchmarks" in text, f"{name} must import raw_benchmarks"
-        assert legacy_sha not in text, f"{name} still references legacy sha"
 
 
 def test_eos_oracles_driver_and_table_record_mesa_26_4_1_provenance() -> None:

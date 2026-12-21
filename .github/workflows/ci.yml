@@ -396,7 +396,6 @@ jobs:
           python scripts/mesa_reference/run_all_oracles.py --check
           python scripts/audit/pgstar_inventory.py --check
           python scripts/audit/render_unported_branches.py --check --fail-on-full-mismatch
-          python scripts/docs/render_benchmark_pages.py --check
           python scripts/docs/brand.py --check
           python scripts/dashboard/build_routine_table.py --check
           python scripts/dashboard/build_python_inventory.py --check
@@ -422,6 +421,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
           path: ${{ runner.temp }}/audit-renders/
+
+      - name: Compile generated Rust extras skeletons (all suites)
+        env:
+          SPYRES_REQUIRE_MESA_SKELETON_COMPILE: "1"
+        run: |
+          pytest tests/migrate/test_extras_skeleton.py -k rust_skeletons_compile -v
 
       - name: Build diagnostic figures, MkDocs site, and verify snippets
         env:

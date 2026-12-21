@@ -409,11 +409,7 @@ _REGISTERED_EXTERNAL_GENERATED_PATHS: dict[str, str] = {
         "rsp_check_2nd_crossing/PROVENANCE.toml"
     ): "scripts/mesa_reference/extract_artifact_reference.py",
     "docs/api_coverage_allowlist.toml": "scripts/docs/check_api_coverage.py",
-    "docs/benchmarks/kernel-scorecards.md": (
-        "scripts/docs/render_benchmark_pages.py"
-    ),
     "docs/benchmarks/known-gaps.md": "scripts/docs/render_known_gaps_page.py",
-    "docs/benchmarks/overview.md": "scripts/docs/render_benchmark_pages.py",
     "docs/benchmarks/pgstar-coverage.md": (
         "scripts/docs/render_pgstar_coverage.py"
     ),

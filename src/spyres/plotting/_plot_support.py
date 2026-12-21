@@ -26,7 +26,7 @@ from spyres.data import fetch
 from spyres.plotting import style
 from spyres.plotting.compare import _panels as _compare_panels
 from spyres.schema import namelist
-from spyres.testing.compare import golden, history_types
+from spyres.testing.compare import history_types, reference_output
 
 if TYPE_CHECKING:
     from spyres.plotting import compare as _compare_mod
@@ -115,8 +115,8 @@ def load_plot_info_curve(
         parts = stripped.split()
         if len(parts) < 2:
             break
-        rhos.append(golden.parse_fortran_float(parts[0]))
-        temps.append(golden.parse_fortran_float(parts[1]))
+        rhos.append(reference_output.parse_fortran_float(parts[0]))
+        temps.append(reference_output.parse_fortran_float(parts[1]))
     if not rhos:
         raise ValueError(f"{cand}: plot_info file contains zero points")
     return (

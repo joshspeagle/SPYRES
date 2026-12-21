@@ -1,13 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Parser and numerical parity comparator for MESA golden ``test_output`` files.
+"""Parser and numerical comparator for upstream MESA ``test_output`` files.
 
 MESA's standalone module unit-test suites (``<pkg>/test/test_output*``) emit
 16-digit formatted floating-point reference values (``1pe24.16``) organized into
 section headers, key-value scalar lines, indexed multi-column records, and
-dense numeric tables. This module routes golden text and Fortran float parsing
-through the canonical Safe Rust ``spyres_testing`` implementation in
-``spyres._rust`` and verifies elementwise relative and absolute numerical
-parity (``<= 1e-12`` relative error by default).
+dense numeric tables. This module routes reference text and Fortran float
+parsing through the canonical Safe Rust ``spyres_testing`` implementation in
+``spyres._rust`` and checks elementwise relative and absolute numerical
+agreement (``<= 1e-12`` relative error by default).
+
+Legacy symbol names (``GoldenRecord``, ``parse_golden_text``,
+``assert_golden_records_match``, and ``tests/unit/test_golden.py``) remain
+exported for compatibility with existing callers and ``spyres._rust``; renaming
+them is tracked in ``#2016``.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ class GoldenRecord:
     """Single numeric record parsed from a MESA ``test_output`` file.
 
     Attributes:
-        line_number: 1-based line number in the source golden file.
+        line_number: 1-based line number in the source reference file.
         section: Active section header preceding this record (empty string if
             none).
         label: Text label preceding the integer indices and floating-point
@@ -47,7 +52,7 @@ class GoldenRecord:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class GoldenComparisonSummary:
-    """Summary metrics from comparing two sequences of golden records.
+    """Summary metrics from comparing two sequences of reference records.
 
     Attributes:
         num_records: Total number of ``GoldenRecord`` entries compared.
@@ -79,10 +84,10 @@ def is_fortran_float_token(token: str) -> bool:
         or Fortran (``D``/``d`` or bare 3-digit signed exponent) notation.
 
     Examples:
-        >>> from spyres.testing.compare import golden
-        >>> golden.is_fortran_float_token("8.2630874248383526D-04")
+        >>> from spyres.testing.compare import reference_output
+        >>> reference_output.is_fortran_float_token("8.2630874248383526D-04")
         True
-        >>> golden.is_fortran_float_token("42")
+        >>> reference_output.is_fortran_float_token("42")
         False
     """
     from spyres import _rust
@@ -107,10 +112,10 @@ def parse_fortran_float(token: str) -> float:
             number.
 
     Examples:
-        >>> from spyres.testing.compare import golden
-        >>> golden.parse_fortran_float("2.3025850929940455D+00")
+        >>> from spyres.testing.compare import reference_output
+        >>> reference_output.parse_fortran_float("2.3025850929940455D+00")
         2.3025850929940455
-        >>> golden.parse_fortran_float("-1.5000000000000000-100")
+        >>> reference_output.parse_fortran_float("-1.5000000000000000-100")
         -1.5e-100
     """
     if not token.strip():
@@ -141,9 +146,9 @@ def parse_golden_text(text: str) -> list[GoldenRecord]:
             or exponent overflow).
 
     Examples:
-        >>> from spyres.testing.compare import golden
+        >>> from spyres.testing.compare import reference_output
         >>> sample = " test1 T\\n  f(2, 1)  8.2630874248383526D-04\\n"
-        >>> records = golden.parse_golden_text(sample)
+        >>> records = reference_output.parse_golden_text(sample)
         >>> len(records)
         1
         >>> records[0].section, records[0].label
@@ -154,7 +159,9 @@ def parse_golden_text(text: str) -> list[GoldenRecord]:
     try:
         raw = _rust.parse_golden_text(text)
     except ValueError as exc:
-        raise ValueError(f"Non-finite or invalid golden text: {exc}") from exc
+        raise ValueError(
+            f"Non-finite or invalid reference output text: {exc}"
+        ) from exc
     return [
         GoldenRecord(
             line_number=line_no,
@@ -171,7 +178,7 @@ def parse_golden_file(path: str | pathlib.Path) -> list[GoldenRecord]:
     """Read and parse a MESA ``<pkg>/test/test_output`` file from disk.
 
     Args:
-        path: Path to the golden ``test_output`` file.
+        path: Path to the upstream reference ``test_output`` file.
 
     Returns:
         Ordered list of ``GoldenRecord`` entries extracted from ``path``.
@@ -219,7 +226,7 @@ def _validate_match_inputs(
     atol: float,
     context: str,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Validate tolerances, array shapes, and finiteness for parity checks."""
+    """Validate tolerances, array shapes, and finiteness for comparisons."""
     if (
         not (math.isfinite(rtol) and math.isfinite(atol))
         or rtol < 0.0
@@ -250,14 +257,14 @@ def assert_values_match(
     atol: float = 1e-15,
     context: str = "",
 ) -> tuple[float, float]:
-    """Assert elementwise parity between two ``float64`` arrays or scalars.
+    """Assert elementwise agreement between two ``float64`` arrays or scalars.
 
     For each element pair ``(a, e)``, checks ``|a - e| <= atol + rtol * |e|``
     and reports the maximum absolute and relative errors.
 
     Args:
         actual: Computed array or scalar of shape ``(*shape,)``.
-        expected: Reference golden array or scalar of shape ``(*shape,)``.
+        expected: Reference array or scalar of shape ``(*shape,)``.
         rtol: Maximum permitted relative error (default ``1e-12``).
         atol: Absolute error floor for near-zero values (default ``1e-15``).
         context: Optional diagnostic label included in failure messages.
@@ -286,7 +293,7 @@ def assert_values_match(
         bad_idx = int(np.argmax(abs_err - allowed))
         prefix = f"[{context}] " if context else ""
         raise AssertionError(
-            f"{prefix}Golden parity check failed at flat index {bad_idx}: "
+            f"{prefix}Reference output check failed at flat index {bad_idx}: "
             f"actual={float(act_arr.flat[bad_idx]):.16e}, "
             f"expected={float(exp_arr.flat[bad_idx]):.16e}, "
             f"abs_err={float(abs_err.flat[bad_idx]):.3e}, "
@@ -300,7 +307,7 @@ def assert_values_match(
 def _verify_record_pair_metadata(
     idx: int, act_rec: GoldenRecord, exp_rec: GoldenRecord
 ) -> None:
-    """Verify metadata and value lengths for one ``GoldenRecord`` pair."""
+    """Check metadata and value lengths for one ``GoldenRecord`` pair."""
     if (
         act_rec.label != exp_rec.label
         or act_rec.indices != exp_rec.indices
@@ -323,7 +330,7 @@ def assert_golden_records_match(
     rtol: float = 1e-12,
     atol: float = 1e-15,
 ) -> GoldenComparisonSummary:
-    """Compare two sequences of ``GoldenRecord`` objects for numerical parity.
+    """Compare two sequences of ``GoldenRecord`` objects within tolerance.
 
     Args:
         actual: Computed sequence of ``GoldenRecord`` entries.
@@ -341,7 +348,7 @@ def assert_golden_records_match(
     """
     if len(actual) != len(expected):
         raise AssertionError(
-            f"Golden record count mismatch: actual {len(actual)} vs "
+            f"Reference record count mismatch: actual {len(actual)} vs "
             f"expected {len(expected)}."
         )
 

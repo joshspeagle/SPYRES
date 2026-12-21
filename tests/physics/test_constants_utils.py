@@ -23,7 +23,7 @@ from hypothesis import strategies as st
 
 from spyres import constants, utils
 from spyres.data import fetch
-from spyres.testing.compare import golden
+from spyres.testing.compare import reference_output
 from spyres.testing.harness import gap_markers
 
 _EXPECTED_CONST_VALUES: tuple[float, ...] = (
@@ -101,7 +101,9 @@ def test_constants_golden_parity_matches_upstream_mesa() -> None:
         dtype=np.float64,
     )
     expected = np.array(_EXPECTED_CONST_VALUES, dtype=np.float64)
-    golden.assert_values_match(actual, expected, rtol=1e-15, atol=1e-45)
+    reference_output.assert_values_match(
+        actual, expected, rtol=1e-15, atol=1e-45
+    )
 
 
 def test_mixing_type_enum_code_roundtrip_and_range() -> None:
@@ -327,11 +329,13 @@ def test_replace_bad_nums_avoids_nan_gradient_contamination() -> None:
     assert utils.is_bad_array(xs)
     cleaned = utils.replace_bad_nums(xs, replacement=0.0)
     assert not utils.is_bad_array(cleaned)
-    golden.assert_values_match(cleaned, np.array([2.0, 0.0, -3.0, 0.0]))
+    reference_output.assert_values_match(
+        cleaned, np.array([2.0, 0.0, -3.0, 0.0])
+    )
 
     grads = jax.grad(_squared_norm_after_filtering)(xs)
     assert not utils.is_bad_array(grads)
-    golden.assert_values_match(grads, np.array([4.0, 0.0, -6.0, 0.0]))
+    reference_output.assert_values_match(grads, np.array([4.0, 0.0, -6.0, 0.0]))
     assert utils.remove_underbars("star_mass_msun  ") == "star mass msun"
     assert utils.split_line("a   b c d", 3) == ["a", "b", "c"]
     assert not utils.split_line("a b", 0)
