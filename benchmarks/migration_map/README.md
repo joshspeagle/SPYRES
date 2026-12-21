@@ -151,7 +151,8 @@ Exit status is `0` when all fragments pass and `1` (with diagnostics on
 
 Regenerate repo-derived columns (`rust_target` symbol locations) across all 13
 fragments without external MESA sources, or pass `--mesa-dir` to also
-check/refresh `mesa_source` lines and run
+check/refresh `mesa_source` lines, check row sets for `columns.toml` and
+`fields*.toml` against upstream MESA `26.4.1` headers/lists, and run
 `scripts/audit/extract_internal_writes.py` against `internal_writes.toml`:
 
 ```bash
@@ -160,9 +161,30 @@ spyres map regenerate
 spyres map regenerate --mesa-dir /path/to/mesa-26.04.1 --check
 ```
 
-Hand-edited fields (`status`, `transform`, `issues`, `notes`, `read_when`,
-`evidence`, and, pending `M7b` `#2004` / `#1832` / `#2003`, `python_name`),
-comments, key order, and blank lines are preserved byte-for-byte. `--check`
-exits `1` when regenerating would modify any fragment or hits a missing or
-ambiguous relocation. CI runs both `spyres map check --warning-counts` and
-`spyres map regenerate --check` in the `docs` job.
+Every column across all 13 fragments is classified below as either generated
+(checked and/or refreshed by `spyres map regenerate`) or hand-edited (preserved
+byte-for-byte across regeneration):
+
+| Column | Fragments | Classification | Derivation / Preservation Rule |
+|---|---|---|---|
+| `kind` | `rows` (12 fragments) | Generated (row identity) | Fixed by fragment stem (`control`, `column`, `field`, `hook`, `routine`) |
+| `namelist` | `controls*.toml`, `internal_writes.toml` | Generated (row identity) | Namelist block parsed from MESA `.defaults` / `ctrls_io` / `extract_internal_writes.py` |
+| `mesa_name` | All 13 fragments | Generated (row identity) | MESA identifier from `.defaults`, `*_columns.list`, `star_data*.inc`/`binary_data*.inc`, hook specs, `routine_table`, or `extract_internal_writes.py` |
+| `mesa_source` | All 13 fragments | Generated (`--mesa-dir`) | Checked against `lines[line_start-1:line_end]` for the row identifier; uniquely shifted lines are relocated on write (with `star_history_def.f90` / `star_profile_def.f90` fallback for unlisted star columns and bundle-omitted fallbacks) |
+| `rust_target` | All 13 fragments | Generated (repo-derived) | Checked for file, line bounds, owning symbol existence, and row-identity alignment (`identity`/`rename:`/`indexed_array:`/`prefix_to_enum:` leaf, hook transform symbol, or column handler); uniquely moved files are relocated on write |
+| `python_name` | `rows` (12 fragments) | Hand-edited (pending `M7b`) | Preserved verbatim until `#1832`, `#2003`, and `M7b` (`#2004`) populate canonical API names |
+| `status` | All 13 fragments | Hand-edited | Preserved verbatim across regeneration |
+| `transform` | `rows` (12 fragments) | Hand-edited | Preserved verbatim across regeneration (also guides `rust_target` identity validation) |
+| `evidence` | All 13 fragments | Hand-edited (pending `M7b`) | Preserved verbatim across regeneration until `M7b` (`#2004`) normalizes tokens |
+| `issues` | All 13 fragments | Hand-edited | Preserved verbatim across regeneration |
+| `read_when` | `controls*.toml` | Hand-edited | Preserved verbatim across regeneration |
+| `notes` | All 13 fragments | Hand-edited | Preserved verbatim across regeneration |
+| `site_id` | `internal_writes.toml` | Generated (row identity) | Derived by `scripts/audit/extract_internal_writes.py` (`<file>:<control>:l<line>`) |
+| `trigger` | `internal_writes.toml` | Hand-edited | Preserved verbatim across regeneration |
+
+Comments, key order, and blank lines are preserved byte-for-byte. `--check`
+exits `1` when regenerating would modify any fragment or hits a missing,
+mismatched, or ambiguous relocation, row-set discrepancy, or missing
+`--mesa-dir` prerequisite (fail closed). CI runs `spyres map check
+--warning-counts` and `spyres map regenerate --check --mesa-dir "$MESA_DIR"` in
+the `docs` job.

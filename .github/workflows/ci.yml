@@ -400,7 +400,7 @@ jobs:
           python scripts/dashboard/build_routine_table.py --check
           python scripts/dashboard/build_python_inventory.py --check
           spyres map check --warning-counts
-          spyres map regenerate --check
+          spyres map regenerate --check --mesa-dir "$MESA_DIR"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             spyres dashboard check --base-ref "origin/${{ github.base_ref }}"
           else

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -20,6 +21,29 @@ pytestmark = pytest.mark.invariant
 
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
 REAL_MAP_DIR: pathlib.Path = REPO_ROOT / "benchmarks" / "migration_map"
+
+
+def _seed_internal_writes_prereqs(
+    repo_root: pathlib.Path,
+    map_dir: pathlib.Path,
+    mesa_dir: pathlib.Path,
+) -> None:
+    """Create minimal valid ``internal_writes`` prerequisites for mock tests."""
+    (map_dir / "internal_writes.toml").write_text(
+        "schema_version = 1\ninternal_writes = []\n",
+        encoding="utf-8",
+    )
+    keys_path = repo_root / regenerate.DEFAULT_NAMELIST_KEYS_REL
+    keys_path.parent.mkdir(parents=True, exist_ok=True)
+    keys_path.write_text("", encoding="utf-8")
+    for sub in ("star", "binary", "astero"):
+        (mesa_dir / sub / "private").mkdir(parents=True, exist_ok=True)
+    dst_script = repo_root / regenerate.DEFAULT_INTERNAL_WRITES_SCRIPT_REL
+    dst_script.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(
+        REPO_ROOT / regenerate.DEFAULT_INTERNAL_WRITES_SCRIPT_REL,
+        dst_script,
+    )
 
 
 def _seed_temp_repo(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -224,9 +248,11 @@ def test_regenerate_mesa_dir_relocates_shifted_defaults_line(
     defaults = mesa_dir / "star" / "defaults" / "controls.defaults"
     defaults.parent.mkdir(parents=True, exist_ok=True)
     defaults.write_text(
-        "! header 1\n! header 2\n! header 3\n! header 4\ninitial_mass = 1.0\n",
+        "! header 1\n! do_evolve_step_part1\n! header 3\n! header 4\n"
+        "initial_mass = 1.0\n",
         encoding="utf-8",
     )
+    _seed_internal_writes_prereqs(tmp_path, map_dir, mesa_dir)
 
     check_rep = regenerate.regenerate_migration_map(
         map_dir,
@@ -245,12 +271,207 @@ def test_regenerate_mesa_dir_relocates_shifted_defaults_line(
         check_only=False,
         include_routines=False,
     )
-    assert regen_rep.ok
+    assert regen_rep.ok, regen_rep.errors
     ctrl = tomllib.loads(
         (map_dir / "controls.toml").read_text(encoding="utf-8")
     )["rows"][0]
     assert ctrl["mesa_source"] == "star/defaults/controls.defaults:5"
     assert ctrl["notes"] == "Keep hand-edited note verbatim."
+
+
+def test_regenerate_rejects_wrong_identity_symbol_for_control(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Replacing ``controls.toml`` row 0 with a bare struct fails check."""
+    map_dir = tmp_path / "migration_map"
+    map_dir.mkdir()
+    src_controls = (REAL_MAP_DIR / "controls.toml").read_text(encoding="utf-8")
+    bad_controls = src_controls.replace(
+        "crates/spyres-star/src/controls/timestep_stop.rs::"
+        "TimestepStopControls::abs_diff_lg_lh_lg_ls_limit",
+        "crates/spyres-star/src/controls/timestep_stop.rs::TimestepStopControls",
+        1,
+    )
+    assert bad_controls != src_controls
+    (map_dir / "controls.toml").write_text(bad_controls, encoding="utf-8")
+
+    rep = regenerate.regenerate_migration_map(
+        map_dir,
+        REPO_ROOT,
+        check_only=True,
+        include_routines=False,
+    )
+    assert not rep.ok
+    assert any(
+        "abs_diff_lg_LH_lg_Ls_limit" in err and "does not match" in err
+        for err in rep.errors
+    )
+
+
+def test_regenerate_relocates_moved_column_list_line(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Shifting ``model_number`` from ``:41`` to ``:500`` fails and restores."""
+    mesa_dir = gap_markers.require_mesa_test_inputs_dir()
+    if mesa_dir is None:
+        return
+    map_dir = tmp_path / "migration_map"
+    map_dir.mkdir()
+    cols_text = (REAL_MAP_DIR / "columns.toml").read_text(encoding="utf-8")
+    shifted = cols_text.replace(
+        'mesa_source = "star/defaults/history_columns.list:41"',
+        'mesa_source = "star/defaults/history_columns.list:500"',
+        1,
+    )
+    assert shifted != cols_text
+    (map_dir / "columns.toml").write_text(shifted, encoding="utf-8")
+    _seed_internal_writes_prereqs(tmp_path, map_dir, tmp_path / "unused_mesa")
+
+    # Check mode against the real MESA test-inputs tree fails and leaves :500.
+    stale_rep = regenerate.regenerate_migration_map(
+        map_dir,
+        REPO_ROOT,
+        mesa_dir=mesa_dir,
+        check_only=True,
+        include_routines=False,
+    )
+    assert not stale_rep.ok
+    assert "columns.toml" in stale_rep.fragments_changed
+    assert 'mesa_source = "star/defaults/history_columns.list:500"' in (
+        map_dir / "columns.toml"
+    ).read_text(encoding="utf-8")
+
+    # Write mode restores :41 for model_number.
+    regenerate.regenerate_migration_map(
+        map_dir,
+        REPO_ROOT,
+        mesa_dir=mesa_dir,
+        check_only=False,
+        include_routines=False,
+    )
+    restored = tomllib.loads(
+        (map_dir / "columns.toml").read_text(encoding="utf-8")
+    )["rows"][0]
+    assert restored["mesa_name"] == "model_number"
+    assert restored["mesa_source"] == "star/defaults/history_columns.list:41"
+
+
+def test_regenerate_internal_writes_fails_closed_on_missing_prereqs(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing ``internal_writes`` prerequisites produce explicit errors."""
+    map_dir, _src_dir = _seed_temp_repo(tmp_path)
+    mesa_dir = tmp_path / "mesa_empty"
+    defaults = mesa_dir / "star" / "defaults" / "controls.defaults"
+    defaults.parent.mkdir(parents=True, exist_ok=True)
+    defaults.write_text("! hdr\ninitial_mass = 1.0\n", encoding="utf-8")
+
+    rep = regenerate.regenerate_migration_map(
+        map_dir,
+        tmp_path,
+        mesa_dir=mesa_dir,
+        check_only=True,
+        include_routines=False,
+    )
+    assert not rep.ok
+    joined = "\n".join(rep.errors)
+    assert "missing catalogue file" in joined
+    assert "missing namelist keys file" in joined
+    assert "missing MESA directory" in joined
+    assert "missing or unloadable extractor" in joined
+
+
+def test_regenerate_row_set_checks_detect_missing_column_and_field(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Column and field row-set checks fail on missing or spurious rows."""
+    map_dir, _src_dir = _seed_temp_repo(tmp_path)
+    mesa_dir = tmp_path / "mesa_mock"
+    defaults = mesa_dir / "star" / "defaults" / "controls.defaults"
+    defaults.parent.mkdir(parents=True, exist_ok=True)
+    defaults.write_text("! hdr\ninitial_mass = 1.0\n", encoding="utf-8")
+    _seed_internal_writes_prereqs(tmp_path, map_dir, mesa_dir)
+
+    (mesa_dir / "star" / "defaults" / "history_columns.list").write_text(
+        "model_number\nmissing_hist_col\n",
+        encoding="utf-8",
+    )
+    (mesa_dir / "star" / "defaults" / "profile_columns.list").write_text(
+        "!zone\n",
+        encoding="utf-8",
+    )
+    bin_defaults = mesa_dir / "binary" / "defaults"
+    bin_defaults.mkdir(parents=True, exist_ok=True)
+    (bin_defaults / "binary_history_columns.list").write_text(
+        "age\n",
+        encoding="utf-8",
+    )
+    star_pub = mesa_dir / "star_data" / "public"
+    star_pub.mkdir(parents=True, exist_ok=True)
+    (star_pub / "star_data_step_input.inc").write_text(
+        "real(dp) :: expected_star_field\n",
+        encoding="utf-8",
+    )
+    (star_pub / "star_data_step_work.inc").write_text("", encoding="utf-8")
+    (star_pub / "star_data_def.f90").write_text(
+        "type star_info\nend type star_info\n",
+        encoding="utf-8",
+    )
+    bin_pub = mesa_dir / "binary" / "public"
+    bin_pub.mkdir(parents=True, exist_ok=True)
+    (bin_pub / "binary_data.inc").write_text(
+        "integer :: expected_bin_field\n",
+        encoding="utf-8",
+    )
+    (bin_pub / "binary_def.f90").write_text(
+        "type binary_info\nend type binary_info\n",
+        encoding="utf-8",
+    )
+
+    (map_dir / "columns.toml").write_text(
+        "schema_version = 1\n"
+        "[[rows]]\n"
+        'kind = "column"\n'
+        'mesa_name = "history:model_number"\n'
+        'mesa_source = "star/defaults/history_columns.list:1"\n'
+        'rust_target = ""\n'
+        'python_name = ""\n'
+        'status = "unused"\n'
+        'transform = "none"\n'
+        'evidence = "case:star/1M_pre_ms_to_wd"\n'
+        "issues = []\n",
+        encoding="utf-8",
+    )
+    (map_dir / "fields.toml").write_text(
+        "schema_version = 1\n"
+        "[[rows]]\n"
+        'kind = "field"\n'
+        'mesa_name = "star:spurious_star_field"\n'
+        'mesa_source = "star_data/public/star_data_step_input.inc:1"\n'
+        'rust_target = ""\n'
+        'python_name = ""\n'
+        'status = "unused"\n'
+        'transform = "none"\n'
+        'evidence = "case:star/1M_pre_ms_to_wd"\n'
+        "issues = []\n",
+        encoding="utf-8",
+    )
+
+    rep = regenerate.regenerate_migration_map(
+        map_dir,
+        tmp_path,
+        mesa_dir=mesa_dir,
+        check_only=True,
+        include_routines=False,
+    )
+    assert not rep.ok
+    joined = "\n".join(rep.errors)
+    assert "missing MESA column history:missing_hist_col" in joined
+    assert "missing MESA column profile:zone" in joined
+    assert "missing MESA column binary_history:age" in joined
+    assert "missing upstream star field star:expected_star_field" in joined
+    assert "spurious star field star:spurious_star_field" in joined
+    assert "missing upstream binary field binary:expected_bin_field" in joined
 
 
 def test_regenerate_real_repo_is_clean_repo_only_and_with_mesa_dir() -> None:
