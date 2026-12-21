@@ -258,13 +258,21 @@ fn check_binary_case(
         }
     }
     let mut comp_checked = 0usize;
-    for (comp_idx, stage) in
-        [&loaded.star1, &loaded.star2].into_iter().enumerate()
+    for (comp_idx, stage_opt) in [Some(&loaded.star1), loaded.star2.as_ref()]
+        .into_iter()
+        .enumerate()
     {
         let inlist_name = &direct_b.inlist_names[comp_idx];
         if InlistBundle::resolve_inlist_path(case_dir, inlist_name).is_none() {
             continue;
         }
+        let Some(stage) = stage_opt else {
+            mismatches.push(format!(
+                "{suite}/{case_name}/star{}: missing config component for {inlist_name}",
+                comp_idx + 1
+            ));
+            continue;
+        };
         let direct_s = InlistBundle::from_file_in_case_dir_with_options(
             case_dir,
             inlist_name,

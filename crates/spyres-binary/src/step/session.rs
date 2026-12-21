@@ -370,22 +370,27 @@ fn run_binary_case_inner(
     donor.aux.step_hist.terminal_output = terminal_target(1);
     let mut bin = if have_star_2 {
         rates_run.begin_star();
-        let mut accretor =
-            spyres_star::io::stepdump::with_star_id(
-                2,
-                || match config_bundle {
-                    Some(cfg) => init_binary_star_component_from_bundle(
-                        &cfg.star2.bundle,
+        let mut accretor = spyres_star::io::stepdump::with_star_id(2, || {
+            match config_bundle {
+                Some(cfg) => {
+                    let s2 = cfg.star2.as_ref().ok_or_else(|| {
+                            StarError::InvalidInput(String::from(
+                                "binary config missing [binary.star2] while have_star_2 is true",
+                            ))
+                        })?;
+                    init_binary_star_component_from_bundle(
+                        &s2.bundle,
                         bctrl.m2_msun,
-                    ),
-                    None => init_binary_star_component(
-                        case_dir,
-                        &bctrl.inlist_names[1],
-                        bctrl.m2_msun,
-                        inlist_opts,
-                    ),
-                },
-            )?;
+                    )
+                }
+                None => init_binary_star_component(
+                    case_dir,
+                    &bctrl.inlist_names[1],
+                    bctrl.m2_msun,
+                    inlist_opts,
+                ),
+            }
+        })?;
         accretor.aux.step_hist.terminal_output = terminal_target(2);
         check_colliding_save_models(&case_name, &donor, Some(&accretor))?;
         BinarySystem::from_controls_two_stars_before_startup(
@@ -414,8 +419,10 @@ fn run_binary_case_inner(
     if let Some(cfg) = config_bundle {
         bin.controls.prepend_load_log(cfg.controls.write_log());
         prepend_star_stage_load_logs(&mut bin.donor, &cfg.star1);
-        if let BinaryCompanion::Star(ref mut s2) = bin.companion {
-            prepend_star_stage_load_logs(s2, &cfg.star2);
+        if let (BinaryCompanion::Star(ref mut s2), Some(ref star2_stage)) =
+            (&mut bin.companion, &cfg.star2)
+        {
+            prepend_star_stage_load_logs(s2, star2_stage);
         }
     }
     let logs = collect_binary_provenance_logs(&bin);

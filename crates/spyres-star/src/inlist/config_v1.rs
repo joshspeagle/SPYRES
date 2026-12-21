@@ -625,11 +625,21 @@ fn parse_config_v1_str(
                     run.suite
                 )));
             }
-            parse_star_component_group(
+            let comps = parse_star_component_group(
                 "binary",
                 as_table(item, "binary")?,
                 false,
-            )?
+            )?;
+            for comp in &comps {
+                if comp.name != "star1" && comp.name != "star2" {
+                    return Err(ConfigV1Error::Validation(format!(
+                        "unknown [binary] component '{}': \
+                         expected 'star1' or 'star2'",
+                        comp.name
+                    )));
+                }
+            }
+            comps
         }
         None => Vec::new(),
     };

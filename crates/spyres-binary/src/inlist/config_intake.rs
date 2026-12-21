@@ -6,7 +6,7 @@
 //! [`FrozenControls<BinaryInlistControls>`] and per-component
 //! [`StarConfigStage`] bundles with [`ControlWriteLog`] provenance.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 
 use spyres_schema::provenance::{
@@ -17,7 +17,7 @@ use spyres_star::inlist::config_intake::{
     build_component_stage, StarConfigStage,
 };
 use spyres_star::inlist::config_v1::{
-    ConfigLoadOptions, ConfigV1, ConfigV1Error, StarComponentConfigV1,
+    ConfigLoadOptions, ConfigV1, ConfigV1Error,
 };
 use spyres_star::{InlistLoadOptions, SectionControls};
 
@@ -32,8 +32,9 @@ pub struct BinaryConfigBundle {
     pub controls: FrozenControls<BinaryInlistControls>,
     /// Resolved component 1 star config stage.
     pub star1: StarConfigStage,
-    /// Resolved component 2 star config stage.
-    pub star2: StarConfigStage,
+    /// Resolved component 2 star config stage (`None` when `[binary.star2]`
+    /// is absent and `have_star_2` is false).
+    pub star2: Option<StarConfigStage>,
 }
 
 /// Loads a `spyres-config/1` file for `run.suite = "binary"` (strictly failing
@@ -162,26 +163,44 @@ fn build_binary_config_bundle(
     let bctrl = BinaryInlistControls::from_sections(&sections, load_opts)
         .map_err(|e| ConfigV1Error::Validation(e.to_string()))?;
 
-    let empty_star = |name: &str| StarComponentConfigV1 {
-        name: name.to_owned(),
-        inputs: None,
-        sections: BTreeMap::new(),
-    };
+    for comp in &cfg.binary_stars {
+        if comp.name != "star1" && comp.name != "star2" {
+            return Err(ConfigV1Error::Validation(format!(
+                "unknown [binary] component '{}': expected 'star1' or 'star2'",
+                comp.name
+            )));
+        }
+    }
+
+    // Upstream `binary/private/run_binary_support.f90:152-160`:
+    // `have_star_1 = .true.` unconditionally;
+    // `have_star_2 = evolve_both_stars && !((change_initial_model_twins_flag
+    //   || change_model_twins_flag) && new_model_twins_flag)`.
+    let have_star_2 = bctrl.evolve_both_stars && !bctrl.model_twins_requested();
+
     let s1_cfg = cfg
         .binary_stars
         .iter()
         .find(|c| c.name == "star1")
-        .cloned()
-        .unwrap_or_else(|| empty_star("star1"));
-    let s2_cfg = cfg
-        .binary_stars
-        .iter()
-        .find(|c| c.name == "star2")
-        .cloned()
-        .unwrap_or_else(|| empty_star("star2"));
-
-    let star1 = build_component_stage(&cfg, &s1_cfg, load_opts)?;
-    let star2 = build_component_stage(&cfg, &s2_cfg, load_opts)?;
+        .ok_or_else(|| {
+            ConfigV1Error::Validation(String::from(
+                "binary config missing required [binary.star1] component \
+                 (binary/private/run_binary_support.f90:152-160 sets \
+                 have_star_1 = .true. unconditionally)",
+            ))
+        })?;
+    let star1 = build_component_stage(&cfg, s1_cfg, load_opts)?;
+    let star2 = match cfg.binary_stars.iter().find(|c| c.name == "star2") {
+        Some(s2_cfg) => Some(build_component_stage(&cfg, s2_cfg, load_opts)?),
+        None if have_star_2 => {
+            return Err(ConfigV1Error::Validation(String::from(
+                "binary config missing required [binary.star2] component \
+                 while have_star_2 is true \
+                 (binary/private/run_binary_support.f90:152-160)",
+            )));
+        }
+        None => None,
+    };
 
     Ok(BinaryConfigBundle {
         config: cfg,
