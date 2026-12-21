@@ -314,7 +314,7 @@ impl PersistentStarState {
 /// Synchronizes solar reference constants (`nu_max_sun`, `delta_nu_sun`) from
 /// `base_bundle` and runs `init_obs_data` (`astero/private/astero_run_support.f90:147-153`,
 /// `astero/private/astero_support.f90:590-699`).
-pub(crate) fn init_obs_controls_for_bundle(
+pub fn init_obs_controls_for_bundle(
     base_bundle: &InlistBundle,
     ctrl: &mut FrozenAsteroControls,
 ) -> Result<(), StarError> {

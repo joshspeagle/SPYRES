@@ -269,6 +269,13 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-star/tests/controls_io/config_intake_k3.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+provenance = "Option B spyres-config/1 star intake: multi-stage inheritance without bleed-through, exact IEEE-754 bits, FrozenControls provenance logs, multi_stars blocks, and fail-closed validation (#1827)."
+
+[[tests]]
 path = "crates/spyres-star/tests/controls_io/field_accessor_xt4.rs"
 language = "rust"
 module = "star"

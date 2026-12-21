@@ -508,6 +508,22 @@ impl ControlWriteLog {
         }
     }
 
+    /// Prepend `prefix` events ahead of existing events and renumber `seq`
+    /// monotonically `1..=N` while preserving all event fields and flags.
+    pub fn prepend_events(&mut self, prefix: &[WriteEvent]) {
+        if prefix.is_empty() {
+            return;
+        }
+        let mut combined = Vec::with_capacity(prefix.len() + self.events.len());
+        combined.extend(prefix.iter().cloned());
+        combined.append(&mut self.events);
+        for (idx, ev) in combined.iter_mut().enumerate() {
+            ev.seq = u64::try_from(idx + 1).unwrap_or(u64::MAX);
+        }
+        self.next_seq = u64::try_from(combined.len() + 1).unwrap_or(u64::MAX);
+        self.events = combined;
+    }
+
     /// Validate that explicit override metadata is non-empty before mutation.
     ///
     /// # Errors
@@ -600,6 +616,11 @@ impl<T> FrozenControls<T> {
     /// Mark log entries recorded since `checkpoint` as rolled back.
     pub fn rollback_log_to(&mut self, checkpoint: LogCheckpoint) {
         self.write_log.rollback_to(checkpoint);
+    }
+
+    /// Prepend static load provenance events ahead of runtime write events.
+    pub fn prepend_load_log(&mut self, load_log: &ControlWriteLog) {
+        self.write_log.prepend_events(load_log.events());
     }
 
     /// Consume the wrapper and return `(inner, write_log)`.
@@ -916,5 +937,145 @@ mod tests {
         assert_eq!(note.last_model, Some(4));
         assert_eq!(note.count, 2);
         assert_eq!(note.last_new_value, ProvenanceValue::float(50.0));
+    }
+
+    fn internal_write_rec(
+        old_val: f64,
+        new_val: f64,
+        model_number: i64,
+    ) -> WriteRecord<'static> {
+        WriteRecord {
+            kind: WriteKind::MesaInternalWrite,
+            namelist: "controls",
+            key: "max_years_for_timestep",
+            subscript: None,
+            old_value: Some(ProvenanceValue::float(old_val)),
+            value: ProvenanceValue::float(new_val),
+            model_number: Some(model_number),
+            source: SourceLocation::new(
+                "star/private/evolve.f90:705-709",
+                None,
+                "controls",
+            ),
+            reason: None,
+            actor: None,
+            site_id: Some("evolve:hi_t_max_timestep"),
+        }
+    }
+
+    fn sample_load_log() -> ControlWriteLog {
+        let mut load_log = ControlWriteLog::new("stage_1");
+        load_log.record_write(WriteRecord {
+            kind: WriteKind::MesaDefault,
+            namelist: "controls",
+            key: "varcontrol_target",
+            subscript: None,
+            old_value: None,
+            value: ProvenanceValue::float(1.0e-4),
+            model_number: None,
+            source: SourceLocation::new("controls.defaults", Some(10), "controls"),
+            reason: None,
+            actor: Some("config_v1"),
+            site_id: None,
+        });
+        load_log.record_write(WriteRecord {
+            kind: WriteKind::InlistAssignment,
+            namelist: "controls",
+            key: "irradiation_flux",
+            subscript: None,
+            old_value: None,
+            value: ProvenanceValue::float(1.0e8),
+            model_number: None,
+            source: SourceLocation::new("spyres.toml", Some(12), "controls"),
+            reason: None,
+            actor: Some("config_v1"),
+            site_id: None,
+        });
+        load_log
+    }
+
+    #[test]
+    fn prepend_load_log_orders_static_before_runtime_and_preserves_rollback_dedup(
+    ) {
+        let load_log = sample_load_log();
+
+        let mut frozen = FrozenControls::freeze_default(base_sample(), "stage_1");
+        frozen.apply_star_job_action(
+            WriteRecord {
+                kind: WriteKind::StarJobAction,
+                namelist: "controls",
+                key: "irradiation_flux",
+                subscript: None,
+                old_value: Some(ProvenanceValue::float(1.0e8)),
+                value: ProvenanceValue::float(1.0e9),
+                model_number: Some(0),
+                source: SourceLocation::new(
+                    "star/job/run_star_support.f90:2357-2362",
+                    None,
+                    "controls",
+                ),
+                reason: Some("set_initial_irradiation"),
+                actor: Some("star_job:set_initial_irradiation"),
+                site_id: None,
+            },
+            |c| c.irradiation_flux = 1.0e9,
+        );
+        frozen.apply_extras_write(
+            WriteRecord {
+                kind: WriteKind::ExtrasHook,
+                namelist: "controls",
+                key: "varcontrol_target",
+                subscript: None,
+                old_value: Some(ProvenanceValue::float(1.0e-4)),
+                value: ProvenanceValue::float(5.0e-5),
+                model_number: Some(1),
+                source: SourceLocation::new("extras:check_model", None, "controls"),
+                reason: None,
+                actor: Some("extras:extras_check_model"),
+                site_id: None,
+            },
+            |c| c.varcontrol_target = 5.0e-5,
+        );
+        frozen.apply_internal_write(internal_write_rec(1.0e4, 100.0, 2), |c| {
+            c.max_years_for_timestep = 100.0;
+        });
+        let cp = frozen.checkpoint();
+        frozen.apply_internal_write(internal_write_rec(100.0, 10.0, 3), |c| {
+            c.max_years_for_timestep = 10.0;
+        });
+        frozen.rollback_log_to(cp);
+
+        frozen.prepend_load_log(&load_log);
+        let log = frozen.write_log();
+        let seqs: Vec<u64> = log.events().iter().map(|e| e.seq).collect();
+        assert_eq!(seqs, vec![1, 2, 3, 4, 5, 6]);
+        let kinds: Vec<WriteKind> = log.events().iter().map(|e| e.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                WriteKind::MesaDefault,
+                WriteKind::InlistAssignment,
+                WriteKind::StarJobAction,
+                WriteKind::ExtrasHook,
+                WriteKind::MesaInternalWrite,
+                WriteKind::MesaInternalWrite,
+            ]
+        );
+        assert!(!log.events()[4].rolled_back);
+        assert!(log.events()[5].rolled_back);
+        assert_eq!(log.active_events().count(), 5);
+        assert_eq!(log.runtime_overrides().len(), 2);
+        let notes = log.internal_write_notes();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].count, 1);
+        assert_eq!(notes[0].first_model, Some(2));
+        assert_eq!(notes[0].last_model, Some(2));
+        assert_eq!(notes[0].last_new_value, ProvenanceValue::float(100.0));
+
+        // Appending after prepend continues sequence monotonically.
+        frozen.apply_internal_write(internal_write_rec(100.0, 50.0, 4), |c| {
+            c.max_years_for_timestep = 50.0;
+        });
+        assert_eq!(frozen.write_log().events()[6].seq, 7);
     }
 }

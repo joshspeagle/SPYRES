@@ -8,6 +8,7 @@
 pub mod ctrls_io;
 mod defaults;
 pub mod diffusion;
+pub mod digest;
 pub mod error_layout;
 pub(crate) mod job_rotation;
 pub mod misc;

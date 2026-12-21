@@ -727,6 +727,20 @@ kind = "invariant"
 provenance = "Pure-Python spyres-run-record/1 validation, multi-stage merge, attempt-2 retry precedence, 106-case gate checks, and static FrozenControls write-audit tests (#1815)."
 
 [[tests]]
+path = "crates/spyres-runner/tests/config_intake_digest_k3/main.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+provenance = "Dynamic 106-case bit-for-bit resolved-controls digest comparison across star (90), binary (8, both components), and astero (8) with zero hardcoded case names (#1827)."
+
+[[tests]]
+path = "tests/migrate/test_config_intake_k3.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Converts all 106 manifest cases via spyres convert into a temp directory and runs config_intake_digest_k3 for bit-for-bit resolved-controls equality (#1827)."
+
+[[tests]]
 path = "tests/migrate/test_field_accessor_xt4.py"
 language = "python"
 module = "tooling"

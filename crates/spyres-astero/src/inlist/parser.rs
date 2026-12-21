@@ -324,6 +324,23 @@ pub fn parse_astero_search_controls_with_options(
     build_controls_from_assignments(&parsed, options, pgstar_active)
 }
 
+/// Validates and populates [`AsteroSearchControls`] from pre-parsed
+/// assignments via the identical path as
+/// [`parse_astero_search_controls_with_options`] (`#1827`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if validation or value conversion fails.
+#[allow(clippy::implicit_hasher)]
+pub fn parse_astero_search_controls_from_assignments(
+    assigns: HashMap<String, Vec<NamelistAssignment>>,
+    null_keys: HashMap<String, BTreeSet<String>>,
+    options: InlistLoadOptions,
+    pgstar_active: bool,
+) -> Result<AsteroSearchControls, StarError> {
+    let parsed = AsteroParsedSections { assigns, null_keys };
+    build_controls_from_assignments(&parsed, options, pgstar_active)
+}
+
 fn build_controls_from_assignments(
     parsed: &AsteroParsedSections,
     options: InlistLoadOptions,

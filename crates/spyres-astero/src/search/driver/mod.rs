@@ -12,13 +12,15 @@ mod track;
 pub(crate) use hooks::apply_params_to_bundle;
 pub use hooks::{zero_best_info, AsteroCaseHooks};
 pub use run::{
-    run_star_astero, run_star_astero_with_case_hooks,
-    run_star_astero_with_logs, run_star_astero_with_options,
+    run_star_astero, run_star_astero_from_bundle_with_case_hooks,
+    run_star_astero_with_case_hooks, run_star_astero_with_logs,
+    run_star_astero_with_options,
 };
 #[cfg(test)]
-pub(crate) use track::{failed_sample_result, init_obs_controls_for_bundle};
+pub(crate) use track::failed_sample_result;
 pub use track::{
-    run_single_astero_track_with_case_hooks, validate_astero_case_controls,
+    init_obs_controls_for_bundle, run_single_astero_track_with_case_hooks,
+    validate_astero_case_controls,
 };
 
 use spyres_star::inlist::runner::StageRunReport;

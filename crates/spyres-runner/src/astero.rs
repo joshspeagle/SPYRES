@@ -7,31 +7,36 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use spyres_astero::inlist::config_intake::load_astero_config;
 use spyres_astero::inlist::overrides::{
     override_astero_control, FrozenAsteroControls,
 };
 use spyres_astero::inlist::parser::parse_astero_search_controls_with_options;
 use spyres_astero::search::driver::{
+    init_obs_controls_for_bundle, run_star_astero_from_bundle_with_case_hooks,
     run_star_astero_with_case_hooks, validate_astero_case_controls,
     AsteroCaseHooks, AsteroSearchReport,
 };
-use spyres_schema::provenance::ProvenanceValue;
+use spyres_schema::provenance::{ControlWriteLog, ProvenanceValue};
 use spyres_star::controls::StarError;
 use spyres_star::init::rn_parser::{parse_rn_stages, RnStage};
+use spyres_star::inlist::config_intake::StarConfigStage;
+use spyres_star::inlist::config_v1::ConfigLoadOptions;
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::inlist::runner::{
-    verify_photo_restart_parity, CaseRunReport, StageRunReport, StarExtras,
-    StarLogsOptions,
+    run_do_one_stage_from_config_stage, verify_photo_restart_parity,
+    CaseRunReport, StageRunReport, StarExtras, StarLogsOptions,
 };
 use spyres_star::io::history_cols_legacy::{extract_history_row, HistoryRow};
 use spyres_star::state::model::StarModel;
 
 use crate::inlist_env::{apply_runner_inlist_env, resolve_mesa_dir_env};
 use crate::provenance::{
-    build_suite_run_record, collect_star_model_logs, maybe_write_run_record,
+    build_config_run_record, build_suite_run_record, collect_star_model_logs,
+    maybe_write_run_record,
 };
 use crate::staging::TempCaseStaging;
-use crate::star::run_test_suite_case_with_run_record;
+use crate::star::{run_test_suite_case_with_run_record, ColdNetsOutputGuard};
 use spyres_schema::run_record::RunRecord;
 
 fn ensure_entry_inlist_copied(staged_dir: &Path) -> Result<(), StarError> {
@@ -441,6 +446,251 @@ pub(crate) fn run_astero_search_case_with_run_record(
         &search_rep,
         last_mod,
         runtime_sec,
+        max_steps_per_stage,
+        verify_restart,
+        photo_restart_verified,
+    )?;
+    Ok((report, run_record))
+}
+
+fn prepend_config_stage_logs_onto_collected(
+    stage: &StarConfigStage,
+    logs: &mut [(String, ControlWriteLog)],
+) {
+    let sources = [
+        (":controls", stage.controls.write_log()),
+        (":job", stage.job.write_log()),
+        (":eos", stage.eos_config.write_log()),
+        (":kap", stage.kap_config.write_log()),
+    ];
+    for (label, log) in logs.iter_mut() {
+        for (suffix, src_log) in sources {
+            if label.ends_with(suffix) {
+                log.prepend_events(src_log.events());
+                break;
+            }
+        }
+    }
+}
+
+/// Executes an asteroseismic search run natively from a `spyres-config/1` TOML
+/// file and returns the [`CaseRunReport`] alongside the assembled
+/// `spyres-run-record/1` provenance record (`#1827`).
+///
+/// Fails closed before staging or evolving when `extras.status` marks
+/// unmigrated Fortran extras or when any input SHA-256 or schema check fails.
+///
+/// # Errors
+/// Returns [`StarError`] on config validation, staging, optimization, or
+/// run-record output failure.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn run_astero_config_with_run_record(
+    config_path: &Path,
+    cfg_opts: &ConfigLoadOptions,
+    _skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    logs_opts: StarLogsOptions<'_>,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+    star_extras: Option<&mut dyn StarExtras>,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    let applied = apply_runner_inlist_env(InlistLoadOptions {
+        allow_unsupported_controls: cfg_opts.allow_unsupported_controls,
+        resolution_factor: cfg_opts.resolution_factor,
+    })?;
+    let mut eff_opts = cfg_opts.clone();
+    eff_opts.allow_unsupported_controls = applied.allow_unsupported_controls;
+    eff_opts.resolution_factor = applied.resolution_factor;
+    // Fail closed on unmigrated extras, schema violations, or bad input digests
+    // before touching staging or evolving.
+    let _validated = load_astero_config(config_path, &eff_opts)
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+
+    let orig_base = eff_opts
+        .inputs_base_dir
+        .clone()
+        .or_else(|| {
+            config_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+        })
+        .unwrap_or_else(|| PathBuf::from("."));
+    let case_name = orig_base
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown");
+
+    let t0 = Instant::now();
+    let staging = TempCaseStaging::new_temp_copy(&orig_base)?;
+    let case_dir = staging.staged_dir.as_path();
+    let mut cold_nets_guard =
+        ColdNetsOutputGuard::new(case_dir, logs_opts.output_root)?;
+    let _net_dir_guard =
+        spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
+    let mut staged_opts = eff_opts;
+    staged_opts.inputs_base_dir = Some(case_dir.to_path_buf());
+    let bundle = load_astero_config(config_path, &staged_opts)
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+    let mut frozen_ctrl = bundle.astero_controls.clone();
+    if frozen_ctrl.mesa_dir.is_none() {
+        if let Some(mesa_dir) = resolve_mesa_dir_env() {
+            override_astero_control(
+                &mut frozen_ctrl,
+                "astero_search_controls",
+                "mesa_dir",
+                None,
+                &ProvenanceValue::String(
+                    mesa_dir.to_string_lossy().into_owned(),
+                ),
+                "runner:mesa_dir_env",
+                "MESA_DIR environment fallback",
+            )
+            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        }
+    }
+
+    if bundle
+        .star
+        .bundle
+        .job
+        .astero_just_call_my_extras_check_model
+    {
+        init_obs_controls_for_bundle(&bundle.star.bundle, &mut frozen_ctrl)?;
+        let mut default_extras = spyres_star::DefaultStarExtras;
+        let ex: &mut dyn StarExtras =
+            star_extras.unwrap_or(&mut default_extras);
+        ex.set_staged_case_dir(case_dir);
+        ex.set_profile_output(
+            logs_opts.write_profiles_override.unwrap_or(true),
+        );
+        let output_dir = logs_opts.output_root.or_else(|| {
+            logs_opts
+                .explicit_history_file
+                .and_then(Path::parent)
+                .filter(|p| !p.as_os_str().is_empty())
+        });
+        ex.set_output_dir(output_dir);
+        let stage = run_do_one_stage_from_config_stage(
+            &bundle.star,
+            max_steps_per_stage,
+            logs_opts,
+            ex,
+            t0,
+        )?;
+        cold_nets_guard.flush()?;
+        let mut logs = vec![(
+            String::from("astero:search_controls"),
+            frozen_ctrl.write_log().clone(),
+        )];
+        let mut photo_restart_verified = false;
+        let mut hr = HistoryRow::default();
+        let mut assertions_passed = stage.terminated_in_init;
+        if let Some(ref model) = stage.model {
+            logs.extend(collect_star_model_logs("stage_1", model));
+            hr = extract_history_row(model)?;
+            assertions_passed =
+                model.nz >= 2 && model.teff.is_finite() && model.teff > 0.0;
+            if verify_restart && !stage.abnormal_termination {
+                let (c1, c2) = verify_photo_restart_parity(model, 1, &*ex)?;
+                photo_restart_verified = c1 == c2;
+            }
+        }
+        let run_record = build_config_run_record(
+            "astero",
+            config_path,
+            &bundle.config.config_sha256,
+            &logs,
+        );
+        maybe_write_run_record(logs_opts.output_root, &run_record)?;
+        let term = stage.report.termination_code.clone();
+        let has_code = stage.report.has_termination_code;
+        let passed = assertions_passed
+            && (stage.terminated_by_extras || has_code)
+            && term != "max_steps_cap"
+            && term != "no_stages_executed"
+            && !stage.abnormal_termination
+            && stage.required_termination_ok
+            && (stage.terminated_in_init
+                || !verify_restart
+                || photo_restart_verified);
+        let report = build_case_report(
+            case_name,
+            passed,
+            term,
+            vec![stage.report],
+            t0.elapsed().as_secs_f64(),
+            hr,
+            photo_restart_verified,
+            assertions_passed,
+        );
+        return Ok((report, run_record));
+    }
+
+    let _rates_run =
+        spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
+    let pre_snapshot = if logs_opts.output_root.is_some() {
+        Some(snapshot_staged_files(case_dir)?)
+    } else {
+        None
+    };
+    let search_outcome = run_star_astero_from_bundle_with_case_hooks(
+        &bundle.star.bundle,
+        max_steps_per_stage,
+        &frozen_ctrl,
+        logs_opts,
+        InlistLoadOptions {
+            allow_unsupported_controls: staged_opts.allow_unsupported_controls,
+            resolution_factor: staged_opts.resolution_factor,
+        },
+        set_param,
+    );
+    if let (Some(out_root), Some(pre_snap)) =
+        (logs_opts.output_root, pre_snapshot.as_ref())
+    {
+        if let Err(copy_err) =
+            copy_generated_staged_artifacts(case_dir, pre_snap, out_root)
+        {
+            if search_outcome.is_ok() {
+                return Err(copy_err);
+            }
+        }
+    }
+    let search_rep = search_outcome?;
+    cold_nets_guard.flush()?;
+    let last_mod = search_rep.last_model.as_ref().ok_or_else(|| {
+        StarError::ConvergenceFailure(format!(
+            "{case_name}: no astero tracks evaluated"
+        ))
+    })?;
+    let mut photo_restart_verified = false;
+    if verify_restart {
+        let (c1, c2) = verify_photo_restart_parity(
+            last_mod,
+            1,
+            &spyres_star::DefaultStarExtras,
+        )?;
+        photo_restart_verified = c1 == c2;
+    }
+    let mut star_logs = collect_star_model_logs("stage_1", last_mod);
+    prepend_config_stage_logs_onto_collected(&bundle.star, &mut star_logs);
+    let mut logs = vec![(
+        String::from("astero:search_controls"),
+        frozen_ctrl.write_log().clone(),
+    )];
+    logs.extend(star_logs);
+    let run_record = build_config_run_record(
+        "astero",
+        config_path,
+        &bundle.config.config_sha256,
+        &logs,
+    );
+    maybe_write_run_record(logs_opts.output_root, &run_record)?;
+    let report = finalize_astero_case_report(
+        case_name,
+        &search_rep,
+        last_mod,
+        t0.elapsed().as_secs_f64(),
         max_steps_per_stage,
         verify_restart,
         photo_restart_verified,

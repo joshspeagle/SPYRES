@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod config_intake_k3;
 mod controls_147_star;
 mod cov4a1_history_profile_terminal;
 mod cov4a1_star_lib_and_utils;

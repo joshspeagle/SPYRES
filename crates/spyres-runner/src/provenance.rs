@@ -42,10 +42,6 @@ pub fn build_suite_run_record(
     case_name: &str,
     logs: &[(String, ControlWriteLog)],
 ) -> RunRecord {
-    let borrowed: Vec<(&str, &ControlWriteLog)> = logs
-        .iter()
-        .map(|(label, log)| (label.as_str(), log))
-        .collect();
     let inputs = vec![RunRecordInput {
         stage: String::from("stage_1"),
         kind: format!("{suite}_case"),
@@ -53,6 +49,37 @@ pub fn build_suite_run_record(
         sha256: None,
         includes: Vec::new(),
     }];
+    finalize_run_record(inputs, logs)
+}
+
+/// Build a deterministic `spyres-run-record/1` payload for a native
+/// `spyres-config/1` run, recording `kind = "spyres_config_v1"` and the
+/// config file SHA-256 digest (`#1827`).
+#[must_use]
+pub fn build_config_run_record(
+    _suite: &str,
+    config_path: &Path,
+    config_sha256: &str,
+    logs: &[(String, ControlWriteLog)],
+) -> RunRecord {
+    let inputs = vec![RunRecordInput {
+        stage: String::from("stage_1"),
+        kind: String::from("spyres_config_v1"),
+        path: config_path.to_string_lossy().into_owned(),
+        sha256: Some(config_sha256.to_owned()),
+        includes: Vec::new(),
+    }];
+    finalize_run_record(inputs, logs)
+}
+
+fn finalize_run_record(
+    inputs: Vec<RunRecordInput>,
+    logs: &[(String, ControlWriteLog)],
+) -> RunRecord {
+    let borrowed: Vec<(&str, &ControlWriteLog)> = logs
+        .iter()
+        .map(|(label, log)| (label.as_str(), log))
+        .collect();
     let mut record = build_run_record_from_logs("", inputs, &borrowed);
     let canonical = record.canonical_provenance_json();
     record.config_digest_sha256 = compute_sha256_bytes(canonical.as_bytes());

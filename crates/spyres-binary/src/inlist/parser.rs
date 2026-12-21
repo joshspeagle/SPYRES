@@ -58,7 +58,21 @@ impl BinaryInlistControls {
     ) -> Result<Self, StarError> {
         let sections =
             InlistBundle::load_sections_in_case_dir(case_dir, entry_file)?;
-        let report = validate_binary_sections(&sections);
+        Self::from_sections(&sections, options)
+    }
+
+    /// Validates pre-loaded flattened `sections` and populates
+    /// [`BinaryInlistControls`] via the identical path as
+    /// [`Self::from_inlist_file_with_options`] (`#1827`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] if validation or value conversion
+    /// fails.
+    pub fn from_sections(
+        sections: &std::collections::HashMap<String, SectionControls>,
+        options: InlistLoadOptions,
+    ) -> Result<Self, StarError> {
+        let report = validate_binary_sections(sections);
         report
             .into_result(options.allow_unsupported_controls)
             .map_err(|e| StarError::InvalidInput(e.to_string()))?;
