@@ -376,6 +376,7 @@ pub fn run_binary_photo_restart_case(
     photo_dir: &Path,
     photo_stem: &str,
     loaded: &LoadedMesaBinaryPhoto,
+    bctrl: BinaryInlistControls,
     max_steps_cap: Option<usize>,
     logs_opts: BinaryLogsOptions<'_>,
     inlist_opts: InlistLoadOptions,
@@ -388,10 +389,6 @@ pub fn run_binary_photo_restart_case(
     extras.set_staged_case_dir(case_dir);
     let rates_run =
         spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
-    let bctrl = BinaryInlistControls::from_case_dir_with_options(
-        case_dir,
-        inlist_opts,
-    )?;
 
     let terminal_target = |idx: usize| {
         logs_opts.output_root.map(|root| TerminalOutputTarget {

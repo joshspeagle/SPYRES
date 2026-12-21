@@ -173,7 +173,8 @@ fn single_track_writes_five_astero_extra_history_columns() {
     let (dir, start_model) = setup_zams_case("five_cols", false, false);
     let bundle =
         InlistBundle::from_file_in_case_dir(&dir.path, "inlist").expect("in");
-    let ctrl = parse_astero_search_controls(&dir.path).expect("astero");
+    let mut ctrl = parse_astero_search_controls(&dir.path).expect("astero");
+    ctrl.mesa_dir = Some(PathBuf::from("."));
     let mut hooks = TeffHooks;
     let logs = StarLogsOptions {
         output_root: Some(&dir.path),
@@ -287,7 +288,8 @@ fn just_call_my_extras_check_model_omits_astero_history_columns() {
     let (dir, start_model) = setup_zams_case("skip_cols", true, false);
     let bundle =
         InlistBundle::from_file_in_case_dir(&dir.path, "inlist").expect("in");
-    let ctrl = parse_astero_search_controls(&dir.path).expect("astero");
+    let mut ctrl = parse_astero_search_controls(&dir.path).expect("astero");
+    ctrl.mesa_dir = Some(PathBuf::from("."));
     let mut hooks = TeffHooks;
     let logs = StarLogsOptions {
         output_root: Some(&dir.path),
@@ -389,7 +391,8 @@ fn kjeldsen_correction_factor_zero_records_minus_one_sentinels_in_history() {
     );
     let bundle =
         InlistBundle::from_file_in_case_dir(&dir.path, "inlist").expect("in");
-    let ctrl = parse_astero_search_controls(&dir.path).expect("astero");
+    let mut ctrl = parse_astero_search_controls(&dir.path).expect("astero");
+    ctrl.mesa_dir = Some(PathBuf::from("."));
     let mut hooks = TeffHooks;
     let logs = StarLogsOptions {
         output_root: Some(&dir.path),
