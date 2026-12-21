@@ -27,10 +27,10 @@ upstream_path = "binary/job/run_binary.f90"
 module = "binary"
 upstream_lines = 44
 upstream_sha256 = "2cea489da4659c9e2491d151c0431f1910f9f160db3297642f466a96f38c59d4"
-spyres_files = ["crates/spyres-binary/src/step/e2e.rs"]
+spyres_files = ["crates/spyres-runner/src/binary.rs"]
 notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 1 full (do_run_binary -> run_binary_test_suite_case forwards to run1_binary), 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
-"do_run_binary" = "crates/spyres-binary/src/step/e2e.rs::run_binary_test_suite_case"
+"do_run_binary" = "crates/spyres-runner/src/binary.rs::run_binary_test_suite_case"
 
 [[files]]
 upstream_path = "binary/other/mod_other_accreted_material_j.f90"
@@ -512,12 +512,12 @@ upstream_path = "binary/private/run_binary_support.f90"
 module = "binary"
 upstream_lines = 1016
 upstream_sha256 = "f2d71a745ed0e4bf52b0da32a1a3e853cd2bcf7ff964d913178563845241f0d8"
-spyres_files = ["crates/spyres-binary/src/step/e2e.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/init.rs", "crates/spyres-binary/src/step/trial.rs", "crates/spyres-binary/src/system/star_attempt.rs"]
+spyres_files = ["crates/spyres-runner/src/binary.rs", "crates/spyres-binary/src/step/session.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/init.rs", "crates/spyres-binary/src/step/trial.rs", "crates/spyres-binary/src/system/star_attempt.rs"]
 notes = "Mass-port Wave 1 M6 PR-b1: 4 full (0 partial), 0 N/A, 0 unmapped; fixes #850, #1048, #1788 (Refs #619; star_attempt.rs carries struct_burn_mix_redo into the binary redo loop)."
 [files.routine_map]
-"binary_controls" = "crates/spyres-binary/src/step/e2e.rs::init_binary_star_component+apply_binary_controls_to_star"
+"binary_controls" = "crates/spyres-binary/src/system/init.rs::init_binary_star_component+apply_binary_controls_to_star"
 "do_binary_job_controls_after" = "crates/spyres-binary/src/system/mutators.rs::apply_binary_job_controls_after"
-"do_run1_binary" = "crates/spyres-binary/src/step/e2e.rs::run_binary_test_suite_case_with_extras"
+"do_run1_binary" = "crates/spyres-runner/src/binary.rs::run_binary_test_suite_case_with_extras"
 "worst_result" = "crates/spyres-binary/src/step/trial.rs::combine_worst_result"
 
 [[files]]
@@ -548,7 +548,7 @@ upstream_path = "binary/public/binary_lib.f90"
 module = "binary"
 upstream_lines = 272
 upstream_sha256 = "7a17a0308b14693341848924aeb1b273f6094ea3126411cf3a1f1856ff43c8f4"
-spyres_files = ["crates/spyres-binary/src/inlist/namelist_io.rs", "crates/spyres-binary/src/physics/disk.rs", "crates/spyres-binary/src/step/e2e.rs", "crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/physics/orbit.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/rlof.rs"]
+spyres_files = ["crates/spyres-binary/src/inlist/namelist_io.rs", "crates/spyres-binary/src/physics/disk.rs", "crates/spyres-binary/src/step/session.rs", "crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/physics/orbit.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/rlof.rs", "crates/spyres-runner/src/binary.rs"]
 notes = "P9 (#140) completion: binary_eval_wind_xfer_fractions maps to BinarySystem::eval_wind_xfer_fractions with use_other_binary_wind_transfer and the twins gate. 17 full, 0 N/A, 0 unmapped."
 [files.routine_map]
 "binary_L2_mass_loss_fraction" = "crates/spyres-binary/src/physics/disk.rs::eval_l2_mass_loss_fraction"
@@ -567,7 +567,7 @@ notes = "P9 (#140) completion: binary_eval_wind_xfer_fractions maps to BinarySys
 "binary_set_point_mass_i" = "crates/spyres-binary/src/system/mutators.rs::set_point_mass_i"
 "binary_set_separation_eccentricity" = "crates/spyres-binary/src/system/mutators.rs::set_separation_eccentricity"
 "binary_set_star_job_namelist" = "crates/spyres-binary/src/inlist/namelist_io.rs::binary_set_star_job_namelist"
-"run1_binary" = "crates/spyres-binary/src/step/e2e.rs::run_binary_test_suite_case_with_extras"
+"run1_binary" = "crates/spyres-binary/src/step/session.rs::run_binary_case"
 
 [[files]]
 upstream_path = "binary/work/src/binary_run.f90"

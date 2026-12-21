@@ -6,7 +6,7 @@ upstream_path = "star/job/other_extras.f90"
 module = "star"
 upstream_lines = 207
 upstream_sha256 = "66385c10a3593381de95074aa23e8b73ee72db7205a5f78acf4622cf3031ba9d"
-spyres_files = ["crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/inlist/runner/suite_driver.rs"]
+spyres_files = ["crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-runner/src/star.rs"]
 notes = "all 9 null_* hooks and warn_run_star_extras transcribed as free functions in extras_traits.rs (star/job/other_extras.f90:38-204); warn_run_star_extras stop returned as StarError::Terminated; DefaultStarExtras remains standard_run_star_extras.inc"
 [files.routine_map]
 "null_data_for_extra_history_columns" = "crates/spyres-star/src/inlist/runner/extras_traits.rs::null_data_for_extra_history_columns"
@@ -24,11 +24,11 @@ upstream_path = "star/job/run_star.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "2ef4df5340d13912b531ad0423740d9721f49aab7e6648ebea92beef9b741aab"
-spyres_files = ["crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/inlist/runner/suite_driver.rs"]
+spyres_files = ["crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-runner/src/star.rs"]
 routine_map_partial = []
 notes = "seeded from coverage-map.md (ported): trivial driver Close-out D (#1616): do_run_star calls run1_star and starlib_shutdown only; run1_star is no longer partial."
 [files.routine_map]
-"do_run_star" = "crates/spyres-star/src/inlist/runner/suite_driver.rs::run_test_suite_case"
+"do_run_star" = "crates/spyres-runner/src/star.rs::run_test_suite_case"
 
 [[files]]
 upstream_path = "star/private/ctrls_io.f90"

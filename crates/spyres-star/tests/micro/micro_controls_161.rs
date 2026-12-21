@@ -354,6 +354,7 @@ fn test_kap_namelist_rejects_unbundled_tables_hooks_and_invalid_type2_bounds() {
         "inlist_aesopus_allow_unsupported",
         spyres_star::inlist::parser::InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect_err("missing AESOPUS_filename must not silently downgrade");
@@ -424,6 +425,7 @@ fn test_star_job_filename_of_special_rate_and_custom_aesopus_inlist() {
             "inlist_R_CrB_star_header",
             spyres_star::inlist::parser::InlistLoadOptions {
                 allow_unsupported_controls: true,
+                resolution_factor: None,
             },
         )
         .expect("load R_CrB_star inlist");

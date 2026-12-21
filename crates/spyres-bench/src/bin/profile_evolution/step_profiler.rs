@@ -240,6 +240,7 @@ pub fn profile_star_case(
         .map_err(|e| format!("parse_rn_stages failed: {e}"))?;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls,
+        resolution_factor: None,
     };
     let mut extras = ProfileExtras::new(with_phase_profile);
     let mut current_model: Option<StarModel> = None;

@@ -193,12 +193,18 @@ def inline_includes(
 def locate_routines(
     text: str | Sequence[LocatedLine],
     source: str = "<source>",
+    *,
+    include_comments_and_blanks: bool = False,
 ) -> dict[str, tuple[LocatedLine, ...]]:
     """Split Fortran source into verbatim located lines per top-level routine.
 
     Args:
         text: Raw Fortran source text or pre-located source lines.
         source: Filename reported in error messages when ``text`` is a string.
+        include_comments_and_blanks: When ``True``, retain blank and
+            comment-only physical lines inside each open routine body so
+            consecutive source line numbers stay intact. Defaults to ``False``
+            for callers such as :func:`split_routines`.
 
     Returns:
         Mapping from lowercased top-level routine name to its tuple of
@@ -219,6 +225,8 @@ def locate_routines(
     for loc in located:
         ln = normalize_routine_line(loc[2])
         if not ln:
+            if include_comments_and_blanks and name is not None:
+                buf.append(loc)
             continue
         start = _START_RE.match(ln)
         if start is not None:

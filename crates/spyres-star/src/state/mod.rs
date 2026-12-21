@@ -2,7 +2,6 @@
 //! Canonical StarModel state, rollback buffer, auxiliary hooks, AD variables, and staging.
 
 pub mod aux_hooks;
-pub mod case_staging;
 pub mod core_boundaries;
 pub mod hydro_state;
 pub mod model;

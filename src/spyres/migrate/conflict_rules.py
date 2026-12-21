@@ -607,20 +607,43 @@ def _load_migration_controls() -> dict[tuple[str, str], MigrationEntry]:
     return out
 
 
+_ACK_RULE_CODE_RE = re.compile(
+    r"^CFG-(?:OVR|INERT|INCON|STAGE|RTW|POLICY)-\d{3}$", re.IGNORECASE
+)
+
+
 def validate_acknowledgements(acknowledged: Sequence[str]) -> list[str]:
     """Validate and normalize acknowledgement patterns per settings contract.
 
-    Rejects wildcards (``*``) and class-wide prefixes missing a ``:`` target.
+    Accepts exact bare rule codes (``CFG-OVR-002``) and scoped
+    ``<rule_code>:<subject>`` entries. Rejects wildcards (``*``), bare class
+    prefixes (``CFG-OVR``), empty subjects (``CFG-OVR-002:``), and malformed
+    tokens.
     """
     cleaned: list[str] = []
     for raw in acknowledged:
         ack = raw.strip()
         if not ack:
             continue
-        if "*" in ack or ":" not in ack:
+        if "*" in ack:
             raise AcknowledgementValidationError(
-                f"Wildcard or unscoped acknowledgement {ack!r} is forbidden; "
-                "expected exact '<rule_id>:<subject>'."
+                f"Wildcard acknowledgement {ack!r} is forbidden; "
+                "expected exact '<rule_code>' or '<rule_code>:<subject>'."
+            )
+        if ":" in ack:
+            rule_part, subj_part = ack.split(":", 1)
+            if not _ACK_RULE_CODE_RE.fullmatch(rule_part) or not (
+                subj_part.strip()
+            ):
+                raise AcknowledgementValidationError(
+                    f"Malformed scoped acknowledgement {ack!r}; "
+                    "expected '<rule_code>:<non-empty subject>'."
+                )
+        elif not _ACK_RULE_CODE_RE.fullmatch(ack):
+            raise AcknowledgementValidationError(
+                f"Invalid acknowledgement {ack!r}; expected exact "
+                "'<rule_code>' (e.g. 'CFG-OVR-002') or "
+                "'<rule_code>:<subject>'."
             )
         cleaned.append(ack)
     return cleaned

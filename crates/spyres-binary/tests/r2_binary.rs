@@ -102,7 +102,7 @@ use spyres_binary::physics::orbit::{
 use spyres_binary::physics::roche_deformation::{
     synchronicity, RocheDeformationTables,
 };
-use spyres_binary::step::e2e::apply_binary_controls_to_star;
+use spyres_binary::system::init::apply_binary_controls_to_star;
 use spyres_binary::step::extras::{
     BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras,
 };

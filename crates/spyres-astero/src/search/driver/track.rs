@@ -326,6 +326,31 @@ pub(crate) fn init_obs_controls_for_bundle(
     Ok(())
 }
 
+/// Validates `inlist_astero_search_controls` when
+/// `astero_just_call_my_extras_check_model` is enabled without widening
+/// `init_obs_controls_for_bundle` (`#1841`,
+/// `astero/private/astero_run_support.f90:115-174`).
+///
+/// # Errors
+/// Propagates namelist parsing or `init_obs_data` validation errors.
+pub fn validate_astero_case_controls(
+    case_dir: &Path,
+    first_bundle: &InlistBundle,
+    inlist_opts: spyres_star::inlist::parser::InlistLoadOptions,
+) -> Result<(), StarError> {
+    if case_dir.join("inlist_astero_search_controls").is_file() {
+        let mut astero_ctrl =
+            crate::inlist::parser::parse_astero_search_controls_with_options(
+                case_dir,
+                inlist_opts,
+            )?;
+        if first_bundle.job.astero_just_call_my_extras_check_model {
+            init_obs_controls_for_bundle(first_bundle, &mut astero_ctrl)?;
+        }
+    }
+    Ok(())
+}
+
 /// Evolves one stellar track for `params`, optionally streaming `LOGS/history.data`,
 /// with the case's `set_param` hook ([`AsteroCaseHooks`]) (`eval1`,
 /// `astero/private/astero_run_support.f90:230-256`).

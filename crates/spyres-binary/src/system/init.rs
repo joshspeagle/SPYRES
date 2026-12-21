@@ -3,10 +3,17 @@
 //! evolutionary stage `varcontrol` selector for [`BinarySystem`]
 //! (`run_binary_support.f90`, `binary_evolve.f90`, `binary_timestep.f90`).
 
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
 use spyres_star::{
-    center_avg_x_by_name, eval_total_energy_integrals, set_hydro_vars,
-    snapshot_step_history_old, BinaryOtherTorqueHandle, StarError, StarModel,
+    center_avg_x_by_name, eval_total_energy_integrals,
+    init_model_from_zams_seed, init_or_update_model_from_bundle,
+    load_zams_model_from_catalog, set_hydro_vars, snapshot_step_history_old,
+    BinaryOtherTorqueHandle, DefaultStarExtras, InlistBundle,
+    InlistLoadOptions, StarError, StarModel, ZamsCatalog,
 };
 
 use crate::inlist::controls::BinaryInlistControls;
@@ -16,7 +23,6 @@ use crate::physics::orbit::{
     eval_j_orb, period_from_separation, separation_from_period,
 };
 use crate::physics::roche_deformation::BinaryTidalDeformationHook;
-use crate::step::e2e::apply_binary_controls_to_star;
 use crate::step::extras::{BinaryExtras, DefaultBinaryExtras};
 use crate::step::timestep::binary_dt_why_str;
 use crate::system::edot::EdotBreakdown;
@@ -901,4 +907,144 @@ impl BinarySystem {
         )?;
         Ok((sys, finish_old))
     }
+}
+
+static ZAMS_CATALOG_CACHE: OnceLock<Mutex<BTreeMap<String, Arc<ZamsCatalog>>>> =
+    OnceLock::new();
+
+fn resolve_zams_catalog(
+    case_dir: &Path,
+    zams_filename: &str,
+) -> Result<Option<Arc<ZamsCatalog>>, StarError> {
+    let fname = if zams_filename.trim().is_empty() {
+        "zams_z2m2_y28.data"
+    } else {
+        zams_filename.trim()
+    };
+    let candidate = Path::new(fname);
+    let resolved_path = if candidate.is_absolute() {
+        candidate.is_file().then(|| candidate.to_path_buf())
+    } else {
+        let local = case_dir.join(candidate);
+        if local.is_file() {
+            Some(local)
+        } else {
+            case_dir.ancestors().find_map(|anc| {
+                let p = anc
+                    .join("data")
+                    .join("star_data")
+                    .join("zams_models")
+                    .join(fname);
+                p.is_file().then_some(p)
+            })
+        }
+    };
+    let Some(path) = resolved_path else {
+        return Ok(None);
+    };
+    let key = path.to_string_lossy().into_owned();
+    let cache = ZAMS_CATALOG_CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    if let Some(hit) = cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned()
+    {
+        return Ok(Some(hit));
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to read ZAMS catalog '{}': {e}",
+            path.display()
+        ))
+    })?;
+    let cat = ZamsCatalog::parse_ascii(&text).map_err(|e| {
+        StarError::IoError(format!(
+            "failed parsing ZAMS catalog '{}': {e}",
+            path.display()
+        ))
+    })?;
+    let arc_cat = Arc::new(cat);
+    cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, Arc::clone(&arc_cat));
+    Ok(Some(arc_cat))
+}
+
+/// Synchronizes per-star photo output controls to binary ownership
+/// (`binary_controls` in `binary/private/run_binary_support.f90:878-881`).
+#[doc(hidden)]
+pub fn apply_binary_controls_to_star(
+    model: &mut StarModel,
+    photo_digits: usize,
+) {
+    model.controls.output.photo_interval = -1;
+    model.job.save_photo_when_terminate = false;
+    model.controls.output.photo_digits = photo_digits;
+}
+
+/// Initializes one binary component star model from `inlist_name` and
+/// `mass_msun`, applying binary photo-ownership controls (`#148`).
+///
+/// # Errors
+/// Propagates inlist loading, ZAMS catalog lookup, or star initialization errors.
+pub(crate) fn init_binary_star_component(
+    case_dir: &Path,
+    inlist_name: &str,
+    mass_msun: f64,
+    options: InlistLoadOptions,
+) -> Result<StarModel, StarError> {
+    let mut bundle = InlistBundle::from_file_in_case_dir_with_options(
+        case_dir,
+        inlist_name,
+        options,
+    )?;
+    bundle.controls.initial_mass = mass_msun;
+    let init_bundle = bundle.clone();
+    let zams_fname = bundle.controls.zams_filename.trim();
+    let custom_zams = !zams_fname.is_empty()
+        && !zams_fname.eq_ignore_ascii_case("zams_z2m2_y28.data");
+    let uses_zams_catalog = !bundle.job.load_saved_model
+        && !bundle.job.create_pre_ms_model
+        && !bundle.job.create_initial_model
+        && !bundle.job.use_other_build_initial_model
+        && (custom_zams
+            || ((bundle.job.changes_z()
+                || (bundle.controls.initial_z - 0.02).abs() <= 1.0e-4)
+                && (bundle.job.changes_y()
+                    || bundle.controls.initial_y < 0.0
+                    || (bundle.controls.initial_y - 0.28).abs() <= 1.0e-4)));
+    let seed_zams = if uses_zams_catalog {
+        if let Some(cat) = resolve_zams_catalog(case_dir, zams_fname)? {
+            Some(load_zams_model_from_catalog(
+                &cat,
+                init_bundle.controls.clone(),
+                init_bundle.job.clone(),
+            )?)
+        } else if custom_zams {
+            return Err(StarError::IoError(format!(
+                "configured zams_filename '{zams_fname}' not found relative to '{}' or data/star_data/zams_models",
+                case_dir.display()
+            )));
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let mut star_extras = DefaultStarExtras;
+    let mut model = match seed_zams {
+        Some(seed) => {
+            init_model_from_zams_seed(&init_bundle, seed, &mut star_extras)?
+        }
+        None => init_or_update_model_from_bundle(
+            &init_bundle,
+            None,
+            &mut star_extras,
+        )?,
+    };
+    model.job = bundle.job.clone();
+    apply_binary_controls_to_star(&mut model, 3);
+    Ok(model)
 }

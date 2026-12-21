@@ -13,7 +13,7 @@ import numpy.testing as npt
 
 import spyres
 from spyres import _rust, chem, eos, rates
-from spyres.testing.compare import golden
+from spyres.testing.compare import reference_output
 
 _GOLDEN_PATH = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -260,7 +260,7 @@ def test_section4_all_307_raw_rates_across_9_temps_match_golden() -> None:
     while i < end:
         toks = lines[i].split()
         if len(toks) == 2 and toks[0] == "logT":
-            lt = golden.parse_fortran_float(toks[1])
+            lt = reference_output.parse_fortran_float(toks[1])
             log_ts.append(lt)
             temps.append(10.0**lt)
             block = [0.0] * 307
@@ -272,7 +272,9 @@ def test_section4_all_307_raw_rates_across_9_temps_match_golden() -> None:
                 rtoks = row.split()
                 if len(rtoks) == 2:
                     ir = rates.reaction_id_by_name(rtoks[0])
-                    block[ir - 1] = golden.parse_fortran_float(rtoks[1])
+                    block[ir - 1] = reference_output.parse_fortran_float(
+                        rtoks[1]
+                    )
                 i += 1
             expected_blocks.append(block)
         i += 1

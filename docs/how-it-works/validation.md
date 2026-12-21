@@ -12,7 +12,7 @@ All Rust physics crates execute one source implementation across two runtime num
 ## 2. Three Numerical Correspondence Levels
 
 1. **Level 1 (Deterministic reproducibility)**: Checks that `"strict"` runs match bit-for-bit across architectures (`x86_64` and `aarch64`) and across `1` vs. `4` `rayon` threads.
-2. **Level 2 (Hexadecimal kernel oracles)**: Compares kernel outputs bit-for-bit (`0 ULP`) against exact IEEE-754 hexadecimal reference vectors (`mesa-module-hex-v1`). See [Kernel Scorecards](../benchmarks/kernel-scorecards.md) and the [Coverage Map](../benchmarks/coverage-map.md).
+2. **Level 2 (Hexadecimal kernel oracles)**: Compares kernel outputs bit-for-bit (`0 ULP`) against exact IEEE-754 hexadecimal reference vectors (`mesa-module-hex-v1`). See the [Oracle Provenance Report](../benchmarks/oracle-provenance.md) and the [Coverage Map](../benchmarks/coverage-map.md).
 3. **Level 3 (106-case full-history harness)**: Runs unmodified MESA `26.4.1` inlists across `90 star`, `8 binary`, and `8 astero` test-suite cases (with `MESA_SKIP_OPTIONAL=t`). One part (`star/make_pre_ccsn_13bvn` part 6) starts from MESA `26.4.1`'s regenerated model because upstream fails from the shipped file.
 
 ## 3. Strict Harness Verdict Definitions

@@ -97,11 +97,8 @@ pub use physics::roche_deformation::{
     RocheDeformationTables, RocheTable2D, ROCHE_NUDGE,
 };
 pub use step::driver::BinaryStepOutcome;
-pub use step::e2e::{
-    run_binary_test_suite_case, run_binary_test_suite_case_with_extras,
-    run_binary_test_suite_case_with_logs,
-    run_binary_test_suite_case_with_options,
-    run_binary_test_suite_photo_restart_with_extras, BinaryCaseRunReport,
+pub use step::session::{
+    run_binary_case, run_binary_photo_restart_case, BinaryCaseRunReport,
     BinaryLogsOptions, BinaryPhotoRestartReport,
 };
 pub use step::extras::{BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras};

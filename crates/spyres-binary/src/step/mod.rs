@@ -3,9 +3,9 @@
 //! and suite runner.
 
 pub mod driver;
-pub mod e2e;
 pub mod extras;
 pub mod irradiation;
 pub mod retry_timestep;
+pub mod session;
 pub mod timestep;
 pub mod trial;

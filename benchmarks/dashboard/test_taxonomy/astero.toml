@@ -57,7 +57,7 @@ module = "astero"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-astero/tests/astero_suite/main.rs"
+path = "crates/spyres-runner/tests/astero_suite/main.rs"
 language = "rust"
 module = "astero"
 kind = "invariant"

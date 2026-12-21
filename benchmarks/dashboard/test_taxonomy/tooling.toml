@@ -55,6 +55,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-runner/tests/runner_unit_tests.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-testing/tests/golden_tests/main.rs"
 language = "rust"
 module = "tooling"
@@ -656,6 +662,13 @@ language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Deterministic MESA 26.4.1 to spyres-config/1 TOML conversion, companion provenance sidecar, schema rejection checks, spyres convert CLI, and 106-case manifest sweep (#1825)."
+
+[[tests]]
+path = "tests/migrate/test_settings_policy.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Settings-contract policy modes, --strict-config, --strict-notes, --config, acknowledge validation, stale acknowledgements, 21-case corpus checks, and spyres-run-record/1 disclosure tests (#1816)."
 
 [[tests]]
 path = "tests/migrate/test_extras_analyzer.py"

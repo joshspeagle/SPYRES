@@ -708,17 +708,9 @@ def _match_acknowledgement(
     wid_l = warning.warning_id.lower()
     if wid_l in lower_map:
         return lower_map[wid_l]
-    if "->" in warning.subject or "+" in warning.subject:
-        alt_subj = (
-            warning.subject.replace("+", "->")
-            if "+" in warning.subject
-            else warning.subject.replace("->", "+")
-        )
-        alt_id = f"{warning.rule}:{alt_subj}".lower()
-        if alt_id in lower_map:
-            return lower_map[alt_id]
-    if warning.rule in ack_set:
-        return warning.rule
+    rule_l = warning.rule.lower()
+    if rule_l in lower_map:
+        return lower_map[rule_l]
     # Allow acknowledging scalar or unsubscripted rule+namelist.key targets.
     if "(" in warning.subject:
         base_subject = warning.subject.split("(", 1)[0]
@@ -1795,9 +1787,6 @@ class _ResolutionSession:
         non_default_prior = [
             p for p in prior_same_slot if p.kind != WriteKind.MESA_DEFAULT
         ]
-        default_prior = [
-            p for p in prior_same_slot if p.kind == WriteKind.MESA_DEFAULT
-        ]
 
         ev = WriteEvent(
             seq=self._next_seq(),
@@ -1944,37 +1933,6 @@ class _ResolutionSession:
                         },
                     )
                 )
-        elif (
-            is_arr
-            and default_prior
-            and not is_inc_directive
-            and _is_defaults_slice_conflict(default_prior, item)
-        ):
-            prev = default_prior[-1]
-            self.warnings.append(
-                ConflictWarning(
-                    warning_id=f"CFG-OVR-003:{subject}",
-                    rule="CFG-OVR-003",
-                    subject=subject,
-                    warning_class="overwrite",
-                    severity="warn",
-                    stage_id=self.stage_id,
-                    message=(
-                        f"Inlist array write overrides MESA defaults slice "
-                        f"on {subject} ({prev.value!r} -> {item.value!r})"
-                    ),
-                    sources=(prev.source, source),
-                    details={
-                        "effective_value": item.value,
-                        "subscript": item.subscript,
-                        "old_slice": prev.slice_spec,
-                        "new_slice": item.slice_spec,
-                        "old_value": prev.value,
-                        "new_value": item.value,
-                        "upstream_ref": "star/defaults/controls.defaults:2713",
-                    },
-                )
-            )
 
         self._slot_slices[(sec_l, item.key, slot_id)] = (
             self._slot_slices.get((sec_l, item.key, slot_id), False)
@@ -2245,26 +2203,6 @@ class _ResolutionSession:
             )
             if slots.aborted:
                 return
-
-
-def _is_defaults_slice_conflict(
-    default_events: Sequence[WriteEvent],
-    item: ParsedAssignment,
-) -> bool:
-    """Detect intentional override of multi-slot ``.defaults`` slice writes."""
-    if not default_events:
-        return False
-    # Ignore empty/zero sentinel defaults (e.g. xa_function_species(:) = '').
-    non_empty_slice = any(
-        ev.is_slice and ev.value not in ("", None) for ev in default_events
-    )
-    if non_empty_slice:
-        return True
-    # Also warn when .defaults itself overrode an earlier .defaults slice and
-    # the user writes that specific slot with a different value.
-    return len(default_events) >= 2 and any(
-        ev.is_slice for ev in default_events
-    )
 
 
 def _parse_override_arg(spec: str) -> RawOverride:
@@ -2906,7 +2844,7 @@ def _emit_stage_warnings(
             if e_next is not None and e_next.history
             else SourceLocation(next_stage.entry_inlist, None, sec)
         )
-        subject = f"{s_from}+{s_to}:{sec}.{key}"
+        subject = f"{s_from}->{s_to}:{sec}.{key}"
         warnings.append(
             ConflictWarning(
                 warning_id=f"CFG-STAGE-001:{subject}",
@@ -2958,7 +2896,7 @@ def _emit_stage_warnings(
     if prev_expected and next_fresh_flag:
         src_p = SourceLocation(prev_stage.entry_inlist, None, "star_job")
         src_n = SourceLocation(next_stage.entry_inlist, None, "star_job")
-        subject = f"{s_from}+{s_to}:fresh_model_reset"
+        subject = f"{s_from}->{s_to}:fresh_model_reset"
         warnings.append(
             ConflictWarning(
                 warning_id=f"CFG-STAGE-002:{subject}",
@@ -2993,7 +2931,7 @@ def _emit_stage_warnings(
         ):
             src_p = SourceLocation(prev_stage.entry_inlist, None, "star_job")
             src_n = SourceLocation(next_stage.entry_inlist, None, "star_job")
-            subject = f"{s_from}+{s_to}:model_path_mismatch"
+            subject = f"{s_from}->{s_to}:star_job.load_model_filename"
             warnings.append(
                 ConflictWarning(
                     warning_id=f"CFG-STAGE-002:{subject}",
@@ -3030,7 +2968,7 @@ def _emit_stage_warnings(
         ):
             src_p = SourceLocation(prev_stage.entry_inlist, None, "star_job")
             src_n = SourceLocation(next_stage.entry_inlist, None, "star_job")
-            subject = f"{s_from}+{s_to}:unsaved_prior_stage"
+            subject = f"{s_from}->{s_to}:unsaved_prior_stage"
             warnings.append(
                 ConflictWarning(
                     warning_id=f"CFG-STAGE-002:{subject}",
@@ -3063,7 +3001,7 @@ def _emit_stage_warnings(
     if photo_cp:
         src_p = SourceLocation(prev_stage.entry_inlist, None, "star_job")
         src_n = SourceLocation(next_stage.entry_inlist, None, "star_job")
-        subject = f"{s_from}+{s_to}:photo_boundary"
+        subject = f"{s_from}->{s_to}:photo_boundary"
         warnings.append(
             ConflictWarning(
                 warning_id=f"CFG-STAGE-002:{subject}",

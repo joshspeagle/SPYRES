@@ -561,49 +561,6 @@ pub fn parse_mesa_model_inputs(
     Ok((global_data, point_data, version))
 }
 
-/// Runs the upstream MESA `gyre/test` driver (`test_gyre.f90`) and returns
-/// all `REAL(md%freq('UHZ'))` and `md%E_norm()` values in exact order.
-///
-/// Calls `init(gyre_in)`, sets `GYRE_DIR`, evaluates `l = 0, 1` via
-/// `read_model`, then reloads via `parse_mesa_model_inputs` + `set_model`
-/// and evaluates `l = 0, 1` again (matching all 136 values in
-/// `gyre/exact_tested_values.tsv`).
-///
-/// # Errors
-/// Propagates any namelist, model-parsing, or eigensolver [`GyreError`].
-pub fn run_gyre_test_suite_values(
-    gyre_in: &str,
-    model_text: &str,
-    gyre_dir: &str,
-) -> Result<Vec<f64>, GyreError> {
-    let mut gyre = GyreMesa::init(gyre_in)?;
-    gyre.set_constant_str("GYRE_DIR", gyre_dir)?;
-
-    let mut values = Vec::new();
-    let collect = |gyre: &mut GyreMesa,
-                   l: i32,
-                   out: &mut Vec<f64>|
-     -> Result<(), GyreError> {
-        gyre.get_modes(l, &mut |md| {
-            out.push(md.freq("UHZ")?.re);
-            out.push(md.e_norm()?);
-            Ok(0)
-        })
-    };
-
-    gyre.read_model("model.dat", model_text)?;
-    collect(&mut gyre, 0, &mut values)?;
-    collect(&mut gyre, 1, &mut values)?;
-
-    let (global_data, point_data, version) =
-        parse_mesa_model_inputs(model_text)?;
-    gyre.set_model(&global_data, &point_data, version)?;
-    collect(&mut gyre, 0, &mut values)?;
-    collect(&mut gyre, 1, &mut values)?;
-
-    Ok(values)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit and property tests for `spyres.testing.compare.golden`.
+"""Unit and property tests for `spyres.testing.compare.reference_output`.
 
 Tests cover:
 1. Fortran double-precision (`D`/`E` and bare 3-digit exponent) float parsing.
 2. Section-aware `GoldenRecord` extraction across scalar, indexed, and dense
    tabular MESA `<pkg>/test/test_output` formats.
 3. Dense 2D `float64` table stacking (`extract_golden_table`) and file I/O.
-4. Vectorized numerical parity verification (`assert_values_match` and
+4. Vectorized numerical agreement checks (`assert_values_match` and
    `assert_golden_records_match`) at `rtol=1e-12, atol=1e-15`.
 5. Property-based round-trip invariants across arbitrary mantissas and
    exponents via `hypothesis`.
@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from hypothesis import strategies as st
 
-from spyres.testing.compare import golden
+from spyres.testing.compare import reference_output
 
 _SAMPLE_CONST_OUTPUT: str = (
     "  pi     3.1415926535897931E+00\n"
@@ -74,29 +74,31 @@ def test_parse_fortran_float_supports_standard_d_and_bare_exponents() -> None:
     overflowing (`1.0e500`) strings raise `ValueError`.
     """
     pi_str = "3.1415926535897931E+00"
-    assert golden.parse_fortran_float(pi_str) == pytest.approx(np.pi, rel=1e-15)
-    assert golden.parse_fortran_float(
+    assert reference_output.parse_fortran_float(pi_str) == pytest.approx(
+        np.pi, rel=1e-15
+    )
+    assert reference_output.parse_fortran_float(
         "-8.2630874248383526D-04"
     ) == pytest.approx(-8.2630874248383526e-4, rel=1e-15)
     bare_neg = "1.2500000000000000-102"
-    assert golden.parse_fortran_float(bare_neg) == pytest.approx(
+    assert reference_output.parse_fortran_float(bare_neg) == pytest.approx(
         1.25e-102, rel=1e-15
     )
     bare_pos = "-4.5000000000000000+105"
-    assert golden.parse_fortran_float(bare_pos) == pytest.approx(
+    assert reference_output.parse_fortran_float(bare_pos) == pytest.approx(
         -4.5e105, rel=1e-15
     )
 
-    assert not golden.is_fortran_float_token("1-100")
-    assert not golden.is_fortran_float_token("1.0D")
+    assert not reference_output.is_fortran_float_token("1-100")
+    assert not reference_output.is_fortran_float_token("1.0D")
     with pytest.raises(ValueError, match="Cannot parse empty token"):
-        golden.parse_fortran_float("   ")
+        reference_output.parse_fortran_float("   ")
     with pytest.raises(ValueError, match="Non-finite"):
-        golden.parse_fortran_float("1.0e500")
+        reference_output.parse_fortran_float("1.0e500")
     with pytest.raises(ValueError, match="Non-finite"):
-        golden.parse_golden_text("  pi  NaN\n")
+        reference_output.parse_golden_text("  pi  NaN\n")
     with pytest.raises(ValueError, match="Tolerances must be finite"):
-        golden.assert_values_match(1.0, 2.0, rtol=float("nan"))
+        reference_output.assert_values_match(1.0, 2.0, rtol=float("nan"))
 
 
 def test_parse_golden_text_extracts_sections_labels_and_values() -> None:
@@ -106,13 +108,15 @@ def test_parse_golden_text_extracts_sections_labels_and_values() -> None:
     numbers (`math`), indexed multi-column spline lines (`interp_1d`,
     `interp_2d`), and separator-delimited diagnostics (`turb`, `auto_diff`).
     """
-    const_records = golden.parse_golden_text(_SAMPLE_CONST_OUTPUT)
+    const_records = reference_output.parse_golden_text(_SAMPLE_CONST_OUTPUT)
     assert len(const_records) == 4
     assert const_records[0].label == "pi"
     assert not const_records[0].indices
     assert const_records[0].values[0] == pytest.approx(np.pi, rel=1e-15)
 
-    mixed_records = golden.parse_golden_text(_SAMPLE_MATH_INTERP_OUTPUT)
+    mixed_records = reference_output.parse_golden_text(
+        _SAMPLE_MATH_INTERP_OUTPUT
+    )
     assert len(mixed_records) == 5
     expected_sec = "Function Value (x=   0.1000000000000000E+00 )"
     assert mixed_records[0].section == expected_sec
@@ -124,7 +128,9 @@ def test_parse_golden_text_extracts_sections_labels_and_values() -> None:
     assert mixed_records[4].indices == (2, 3)
     assert mixed_records[4].values.shape == (3,)
 
-    turb_records = golden.parse_golden_text(_SAMPLE_TURB_AUTODIFF_OUTPUT)
+    turb_records = reference_output.parse_golden_text(
+        _SAMPLE_TURB_AUTODIFF_OUTPUT
+    )
     assert len(turb_records) == 4
     assert turb_records[0].section == "Test MLT"
     assert turb_records[0].label == "vc at 1d5 Lsun"
@@ -143,15 +149,15 @@ def test_extract_golden_table_and_file_roundtrip(
     """
     out_file = tmp_path / "test_output"
     out_file.write_text(_SAMPLE_NEU_TABLE_OUTPUT, encoding="utf-8")
-    records = golden.parse_golden_file(out_file)
+    records = reference_output.parse_golden_file(out_file)
     assert len(records) == 2
-    table = golden.extract_golden_table(records)
+    table = reference_output.extract_golden_table(records)
     assert table.shape == (2, 4)
     assert table.dtype == np.float64
     assert table[1, 3] == 3.5
 
     with pytest.raises(ValueError, match="Cannot stack an empty sequence"):
-        golden.extract_golden_table([])
+        reference_output.extract_golden_table([])
 
 
 def test_assert_golden_records_match_checks_parity_and_failures() -> None:
@@ -161,13 +167,13 @@ def test_assert_golden_records_match_checks_parity_and_failures() -> None:
     perturbation (which must satisfy `rtol=1e-12`) and an additive `1e-6`
     perturbation (which must raise `AssertionError` with record context).
     """
-    expected = golden.parse_golden_text(_SAMPLE_MATH_INTERP_OUTPUT)
+    expected = reference_output.parse_golden_text(_SAMPLE_MATH_INTERP_OUTPUT)
     perturbed = [
         dataclasses.replace(rec, values=rec.values * (1.0 + 1e-14))
         for rec in expected
     ]
 
-    summary = golden.assert_golden_records_match(
+    summary = reference_output.assert_golden_records_match(
         perturbed, expected, rtol=1e-12, atol=1e-15
     )
     assert summary.num_records == 5
@@ -178,8 +184,10 @@ def test_assert_golden_records_match_checks_parity_and_failures() -> None:
     bad_vals = bad_records[1].values.copy()
     bad_vals[0] += 1e-6
     bad_records[1] = dataclasses.replace(bad_records[1], values=bad_vals)
-    with pytest.raises(AssertionError, match="Golden parity check failed"):
-        golden.assert_golden_records_match(bad_records, expected, rtol=1e-12)
+    with pytest.raises(AssertionError, match="Reference output check failed"):
+        reference_output.assert_golden_records_match(
+            bad_records, expected, rtol=1e-12
+        )
 
 
 @hypothesis.given(
@@ -207,5 +215,7 @@ def test_fortran_float_parsing_roundtrips_arbitrary_exponents(
     exp_char = "D" if use_d_char else "E"
     formatted = f"{mantissa:.15f}{exp_char}{exponent:+03d}"
     expected = float(f"{mantissa:.15f}e{exponent:+03d}")
-    parsed = golden.parse_fortran_float(formatted)
-    golden.assert_values_match(parsed, expected, rtol=1e-14, atol=1e-300)
+    parsed = reference_output.parse_fortran_float(formatted)
+    reference_output.assert_values_match(
+        parsed, expected, rtol=1e-14, atol=1e-300
+    )

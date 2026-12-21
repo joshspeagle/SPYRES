@@ -8,7 +8,6 @@ import subprocess
 import sys
 import textwrap
 import tomllib
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -530,7 +529,14 @@ def test_policy_wildcards_case_insensitivity_and_notes(
         """,
     )
 
-    for bad_ack in ("*", "CFG-*", "CFG-INERT-001"):
+    for bad_ack in (
+        "*",
+        "CFG-*",
+        "CFG-OVR-*",
+        "CFG-OVR",
+        "CFG-INERT-001:",
+        "CFG-INERT-001:*",
+    ):
         with pytest.raises(conflict_rules.AcknowledgementValidationError):
             conflict_rules.validate_acknowledgements([bad_ack])
         assert (
@@ -547,6 +553,25 @@ def test_policy_wildcards_case_insensitivity_and_notes(
             == 1
         )
         capsys.readouterr()
+
+    # Exact bare rule code clears matching rule under strict check.
+    assert conflict_rules.validate_acknowledgements(["CFG-INERT-001"]) == [
+        "CFG-INERT-001"
+    ]
+    assert (
+        root_cli.main(
+            [
+                "map",
+                "resolve",
+                str(inl),
+                "--strict-config",
+                "--acknowledge",
+                "CFG-INERT-001",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
 
     # Case-insensitive subject acknowledgement clears strict check cleanly.
     assert (
@@ -809,23 +834,6 @@ def test_relax_use_gold_tolerances_triggers_and_extras_note(
         ), f"Expected active for {sj_line}"
 
 
-def _canonical_corpus_subject(
-    rule: str, subject: str, details: Mapping[str, Any]
-) -> str:
-    if rule == "CFG-STAGE-001":
-        return subject.replace("+", "->")
-    if (
-        rule == "CFG-STAGE-002"
-        and "actual_path" in details
-        and "expected_path" in details
-    ):
-        s_from = details.get("stage_from", "")
-        s_to = details.get("stage_to", "")
-        if s_from and s_to:
-            return f"{s_from}->{s_to}:star_job.load_model_filename"
-    return subject
-
-
 def _run_corpus_check(mesa_dir: Path | None) -> None:
     manifest = tomllib.loads((CORPUS_DIR / "manifest.toml").read_text())
     for item in manifest["cases"]:
@@ -860,10 +868,7 @@ def _run_corpus_check(mesa_dir: Path | None) -> None:
 
         by_pair: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for w in emitted:
-            canon = _canonical_corpus_subject(
-                w["rule"], w["subject"], w["details"]
-            )
-            by_pair.setdefault((w["rule"], canon), []).append(w)
+            by_pair.setdefault((w["rule"], w["subject"]), []).append(w)
 
         exp_pairs = {(e["id"], e["subject"]) for e in exp_warnings}
         expected_mode_extras: set[tuple[str, str]] = set()
@@ -876,14 +881,6 @@ def _run_corpus_check(mesa_dir: Path | None) -> None:
             expected_mode_extras = {
                 ("CFG-STAGE-001", "stage_1->stage_2:controls.initial_mass"),
                 ("CFG-STAGE-001", "stage_1->stage_2:controls.initial_z"),
-            }
-        elif mesa_dir is not None and (
-            item["id"] == "cfg_ovr_003_array_slice_override"
-        ):
-            # With .defaults, controls.defaults:2714 overshoot_f0(:) = 0.0 is
-            # overridden by overshoot_f0(1) = 0.004d0.
-            expected_mode_extras = {
-                ("CFG-OVR-003", "controls.overshoot_f0(1)"),
             }
 
         act_pairs = set(by_pair.keys())
