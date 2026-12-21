@@ -2,8 +2,8 @@
 
 - **Status:** Approved (D-3) (`#2002`, tracker `#1809`)
 - **Decision Date:** 2026-12-19 (project lead decision recorded in `#2002`)
-- **Companions:** [Config Schema v1](config-schema-v1.md) (`#1824`), [Settings & Conflict Contract](settings-contract.md) (`#1810`)
-- **Downstream Work:** Trait freeze (`#1833`), worked Rust examples (`#1834`), `rust-extras` campaign mode (`#1835`), `spyres run` (`#1828`)
+- **Companions:** [Config Schema v1](config-schema-v1.md) (`#1824`), [Settings & Conflict Contract](settings-contract.md) (`#1810`), [Rust Extras API Reference](../reference/rust-extras-api.md) (`#1833`)
+- **Downstream Work:** Trait freeze landed (`#1833`, `examples/extras/`), worked Rust examples (`#1834`), `rust-extras` campaign mode (`#1835`), `spyres run` (`#1828`)
 
 ---
 
@@ -63,16 +63,18 @@ my_project/
     core_drag.rs      # implements StarExtras (and BinaryExtras / AsteroCaseHooks if needed)
 ```
 
-### Live Crate-Root Entry Points and Pending Freeze
+### Frozen Crate-Root Entry Points (`#1833`)
 
-Today's workspace exports the hook traits and runners at crate roots so downstream crates do not depend on internal module paths:
+The workspace re-exports the hook traits, companion handles, config bundles,
+field accessors, and runners at crate roots so downstream crates never depend
+on internal module paths (see [Rust Extras API Reference](../reference/rust-extras-api.md)):
 
-- `spyres_star`: `StarExtras`, `DefaultStarExtras`, `ExtrasDirective`, `RspBuildOutcome`, `StarError`, `StarLogsOptions`, `InlistLoadOptions`, and `run_do_one_stage`.
-- `spyres_binary`: `BinaryExtras`, `BinaryExtrasAction`, `DefaultBinaryExtras`, `BinaryLogsOptions`, and `run_binary_case`.
-- `spyres_astero`: `AsteroCaseHooks`, `AsteroSearchControls`, and `run_star_astero_with_case_hooks`.
-- `spyres_runner`: `run_test_suite_case_with_extras`, `run_binary_test_suite_case_with_extras`, and `run_astero_test_suite_case_with_case_hooks` (Layer-4 staging wrappers for `test_suite` directories).
+- `spyres_star`: `StarExtras`, `DefaultStarExtras`, `ExtrasDirective`, `RspBuildOutcome`, `StarError`, `StarLogsOptions`, `InlistLoadOptions`, `ConfigLoadOptions`, `StarConfigBundle`, `load_star_config`, `run_do_one_stage`, `run_do_one_stage_from_config_stage`, `run_multi_stars_stage_from_config`, companion handle/hook types, and read-only field accessors (`StarModel::get_field`, `StarFieldValue`, `FieldDescriptor`, `FieldLookupError`, `STAR_FIELD_CATALOG`).
+- `spyres_binary`: `BinaryExtras`, `BinaryExtrasAction`, `DefaultBinaryExtras`, `BinaryCeOtherHooks`, `BinaryLogsOptions`, `BinaryConfigBundle`, `load_binary_config`, `run_binary_case`, `run_binary_case_from_config_with_logs_and_record`, and read-only field accessors (`BinarySystem::get_field`, `BINARY_FIELD_CATALOG`).
+- `spyres_astero`: `AsteroCaseHooks` (aliased as `AsteroExtras`), `AsteroSearchControls`, `AsteroConfigBundle`, `load_astero_config`, `run_star_astero_with_case_hooks`, and `run_star_astero_from_bundle_with_case_hooks`.
+- `spyres_runner`: `run_star_config_with_run_record`, `run_binary_config_with_run_record`, `run_astero_config_with_run_record`, and the Layer-4 `run_*_test_suite_case_with_*` staging wrappers.
 
-The trait signatures, field-accessor surface, and config-to-runner bridge remain subject to the trait freeze (`#1833`) and `spyres-config/1` execution work (`#1828`). Until `#1833` freezes them, git-tag consumers target the repository's `v0.2.0` tag rather than unversioned commits.
+`examples/extras/` now implements the standalone workspace boundary from Section 3 with `T_tau_gradr` as its first worked example; remaining cases move in `#1834` and `spyres run` lands in `#1828`.
 
 ### Runner Binary Contract
 
@@ -104,7 +106,7 @@ fn dispatch_star_handler(
 
 ## 3. Layout and CI Build of `examples/extras/`
 
-`examples/extras/` does not exist yet; `#1833` creates the boundary and `#1834` ports the 106 manifest cases (81 custom-handler cases plus 25 default no-custom cases) into it.
+`examples/extras/` provides the standalone workspace boundary (`#1833`) with `T_tau_gradr` as its initial worked example; `#1834` ports the remaining manifest cases (81 custom-handler cases plus 25 default no-custom cases) into it.
 
 ### Standalone Workspace Outside `crates/spyres-*`
 
