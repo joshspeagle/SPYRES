@@ -431,6 +431,7 @@ def test_cfg_ovr_001_to_004_and_cross_namelists(
            extra_controls_inlist_name(1) = 'inlist_extra'
            overshoot_f(1) = 0.01d0
            overshoot_f(2) = 0.02d0
+           overshoot_f0(1) = 0.004d0
            xa_function_species(:) = 'he4'
            xa_function_species(1) = 'c12'
            accretion_species_xa(1:3) = 0.7d0, 0.28d0, 0.02d0
@@ -458,11 +459,12 @@ def test_cfg_ovr_001_to_004_and_cross_namelists(
     defaults = {
         "controls": (
             "mesh_delta_coeff = 1.0d0\n"
+            "overshoot_f0(:) = 0d0\n"
             "x_ctrl(1:num_x_ctrls) = 0d0\n"
             "fgong_header(1) = 'FGONG file'\n"
             "fgong_header(2) = 'Created'\n"
         ),
-        "astero_search_controls": "nl(0:3) = 0\n",
+        "astero_search_controls": "nl(0:3) = 5\n",
     }
     res = resolve_inlist(
         entry,
@@ -502,13 +504,15 @@ def test_cfg_ovr_001_to_004_and_cross_namelists(
     assert "CFG-OVR-003:controls.accretion_species_xa(2)" in ids
     assert "CFG-OVR-003:controls.accretion_species_xa(1)" not in ids
     assert "CFG-OVR-003:controls.accretion_species_xa(3)" not in ids
-    # Non-overlapping overshoot_f(1) + overshoot_f(2) triggers no CFG-OVR-*.
+    # Non-overlapping overshoot_f(1) + overshoot_f(2) and replacing MESA
+    # .defaults slices (overshoot_f0(:) = 0d0, nl(0:3) = 5) trigger no
+    # CFG-OVR-003 warnings (L-v020-ovr003-defaults).
     ovr_ids = [
         w.warning_id for w in res.warnings if w.rule.startswith("CFG-OVR")
     ]
     assert not any("overshoot_f" in wid for wid in ovr_ids)
-    # astero_search.defaults nl(0:3) slice overridden at slot (1) warns on (1).
-    assert "CFG-OVR-003:astero_search_controls.nl(1)" in ids
+    assert not any("overshoot_f0" in wid for wid in ovr_ids)
+    assert "CFG-OVR-003:astero_search_controls.nl(1)" not in ids
     # Explicit override layer triggers CFG-OVR-004.
     assert "CFG-OVR-004:controls.initial_z" in ids
 
@@ -608,14 +612,14 @@ def test_multistage_rn_re_and_cfg_stage_001_002(
     )
     assert len(res.stages) == 3
     wids = [w.warning_id for w in res.warnings]
-    assert "CFG-STAGE-001:stage_1+stage_2:controls.mesh_delta_coeff" in wids
+    assert "CFG-STAGE-001:stage_1->stage_2:controls.mesh_delta_coeff" in wids
     # stage_1 -> stage_2 is a clean handoff ('zams.mod' -> 'zams.mod').
     assert not any(
         w.rule == "CFG-STAGE-002" and w.stage_id == "stage_2"
         for w in res.warnings
     )
     # stage_2 saved 'part2.mod', stage_3 loaded 'missing_other.mod' -> mismatch!
-    assert "CFG-STAGE-002:stage_2+stage_3:model_path_mismatch" in wids
+    assert "CFG-STAGE-002:stage_2->stage_3:star_job.load_model_filename" in wids
 
     # Also test fresh_model_reset, unsaved_prior_stage, and photo_boundary.
     case_b = tmp_path / "case_b"
@@ -643,8 +647,8 @@ def test_multistage_rn_re_and_cfg_stage_001_002(
     )
     res_b = resolve_case(case_b)
     b_wids = [w.warning_id for w in res_b.warnings]
-    assert "CFG-STAGE-002:stage_1+stage_2:fresh_model_reset" in b_wids
-    assert "CFG-STAGE-002:stage_1+stage_2:photo_boundary" in b_wids
+    assert "CFG-STAGE-002:stage_1->stage_2:fresh_model_reset" in b_wids
+    assert "CFG-STAGE-002:stage_1->stage_2:photo_boundary" in b_wids
 
 
 def test_cli_map_resolve_and_pure_python_isolation(

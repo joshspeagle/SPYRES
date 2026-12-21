@@ -6799,6 +6799,11 @@
       "state": "closed"
     },
     {
+      "number": 1815,
+      "title": "[Port] Run-time write recording and frozen resolved controls (V2-S5)",
+      "state": "open"
+    },
+    {
       "number": 1999,
       "title": "[Test gap] op_mono bit-for-bit tests need the on-demand op4stars bundle (campaign-only)",
       "state": "open"
