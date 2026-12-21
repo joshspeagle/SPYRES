@@ -96,6 +96,7 @@ class RustHookTemplate:
     return_type: str
     extra_imports: tuple[str, ...] = ()
     python_params: str = "*args: object, **kwargs: object"
+    python_return: str = "object"
 
 
 # Single centralized template registry for Rust traits and hook signatures.
@@ -138,6 +139,14 @@ _BIN_ACT = "use spyres_binary::BinaryExtrasAction;"
 _AST_CTRL = "use spyres_astero::AsteroSearchControls;"
 _STD_PATH = "use std::path::Path;"
 
+_PY_STAR_DIR = "str | dict[str, object] | tuple[str, object] | None"
+_PY_BIN_ACT = "str | dict[str, object] | tuple[str, object] | None"
+_PY_UPDATES = "dict[str, object] | None"
+_PY_COLS = "list[tuple[str, float]]"
+_PY_COLS_OPT = "list[tuple[str, float]] | None"
+_PY_PROF_COLS_OPT = "list[tuple[str, list[float]]] | None"
+_PY_HANDLE_OPT = "object | None"
+
 RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
     # --- StarExtras direct lifecycle & physics hooks ---
     ("star", "extras_controls"): RustHookTemplate(
@@ -151,6 +160,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return=_PY_UPDATES,
     ),
     ("star", "extras_startup"): RustHookTemplate(
         scope="star",
@@ -163,6 +173,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object, restart: bool",
+        python_return=_PY_UPDATES,
     ),
     ("star", "set_rate_factors"): RustHookTemplate(
         scope="star",
@@ -178,6 +189,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object, net_info: object",
+        python_return="dict[str, float] | Sequence[float]",
     ),
     ("star", "extras_start_step"): RustHookTemplate(
         scope="star",
@@ -190,6 +202,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="ExtrasDirective",
         extra_imports=(_STAR_MOD, _STAR_DIR),
         python_params="self, model: object",
+        python_return=_PY_STAR_DIR,
     ),
     ("star", "extras_check_model"): RustHookTemplate(
         scope="star",
@@ -202,6 +215,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="ExtrasDirective",
         extra_imports=(_STAR_MOD, _STAR_DIR),
         python_params="self, model: object",
+        python_return=_PY_STAR_DIR,
     ),
     ("star", "extras_finish_step"): RustHookTemplate(
         scope="star",
@@ -214,6 +228,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="ExtrasDirective",
         extra_imports=(_STAR_MOD, _STAR_DIR),
         python_params="self, model: object",
+        python_return=_PY_STAR_DIR,
     ),
     ("star", "extras_after_evolve"): RustHookTemplate(
         scope="star",
@@ -226,6 +241,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return="None",
     ),
     ("star", "other_new_generation"): RustHookTemplate(
         scope="star",
@@ -238,6 +254,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return="None",
     ),
     ("star", "other_set_current_to_old"): RustHookTemplate(
         scope="star",
@@ -247,6 +264,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="()",
         extra_imports=(_STAR_MOD,),
         python_params="self, model: object",
+        python_return="None",
     ),
     ("star", "other_timestep_limit"): RustHookTemplate(
         scope="star",
@@ -261,6 +279,9 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="(ExtrasDirective, f64)",
         extra_imports=(_STAR_MOD, _STAR_DIR),
         python_params="self, model: object, skip_hard_limit: bool, dt: float",
+        python_return=(
+            "float | str | dict[str, object] | tuple[str, object] | None"
+        ),
     ),
     ("star", "finish_relax_step"): RustHookTemplate(
         scope="star",
@@ -273,6 +294,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="ExtrasDirective",
         extra_imports=(_STAR_MOD, _STAR_DIR),
         python_params="self, model: object",
+        python_return=_PY_STAR_DIR,
     ),
     ("star", "finished_relax"): RustHookTemplate(
         scope="star",
@@ -282,6 +304,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="()",
         extra_imports=(_STAR_MOD,),
         python_params="self, model: object",
+        python_return="None",
     ),
     ("star", "other_wind"): RustHookTemplate(
         scope="star",
@@ -297,6 +320,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "self, model: object, l_surf: float, m_surf: float,"
             " r_surf: float, t_surf: float"
         ),
+        python_return="float | None",
     ),
     ("star", "other_adjust_mdot"): RustHookTemplate(
         scope="star",
@@ -309,6 +333,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Option<f64>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object, current_mdot: float",
+        python_return="float | dict[str, object] | None",
     ),
     ("star", "other_torque"): RustHookTemplate(
         scope="star",
@@ -318,6 +343,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Option<Vec<f64>>",
         extra_imports=(_STAR_MOD,),
         python_params="self, model: object",
+        python_return="list[float] | None",
     ),
     ("star", "other_torque_implicit"): RustHookTemplate(
         scope="star",
@@ -330,6 +356,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return="None",
     ),
     ("star", "other_remove_surface"): RustHookTemplate(
         scope="star",
@@ -342,6 +369,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<usize, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return="int",
     ),
     ("star", "other_pressure"): RustHookTemplate(
         scope="star",
@@ -354,6 +382,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return="None",
     ),
     ("star", "other_energy"): RustHookTemplate(
         scope="star",
@@ -363,6 +392,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Option<Vec<f64>>",
         extra_imports=(_STAR_MOD,),
         python_params="self, model: object",
+        python_return="list[float] | None",
     ),
     ("star", "other_build_initial_model"): RustHookTemplate(
         scope="star",
@@ -375,6 +405,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<bool, StarError>",
         extra_imports=(_STAR_MOD, _INLIST, _STAR_ERR),
         python_params="self, model: object, bundle: object",
+        python_return="object | None",
     ),
     ("star", "other_rsp_build_model"): RustHookTemplate(
         scope="star",
@@ -393,6 +424,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             _STAR_ERR,
         ),
         python_params="self, model: object, bundle: object",
+        python_return="int | str | tuple[str, str] | None",
     ),
     ("star", "other_rsp_linear_analysis"): RustHookTemplate(
         scope="star",
@@ -409,6 +441,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<bool, StarError>",
         extra_imports=(_STAR_MOD, _STD_PATH, _STAR_ERR),
         python_params="self, model: object, chem: object, log_dir: object",
+        python_return="bool | dict[str, object] | None",
     ),
     ("star", "extra_history_columns"): RustHookTemplate(
         scope="star",
@@ -421,6 +454,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Vec<(String, f64)>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return=_PY_COLS,
     ),
     ("star", "extra_profile_columns"): RustHookTemplate(
         scope="star",
@@ -433,6 +467,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Vec<(String, Vec<f64>)>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return=_PY_PROF_COLS_OPT,
     ),
     ("star", "extra_history_header_items"): RustHookTemplate(
         scope="star",
@@ -445,6 +480,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Vec<(String, f64)>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return=_PY_COLS_OPT,
     ),
     ("star", "extra_profile_header_items"): RustHookTemplate(
         scope="star",
@@ -457,6 +493,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Vec<(String, f64)>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return=_PY_COLS_OPT,
     ),
     ("star", "other_photo_write"): RustHookTemplate(
         scope="star",
@@ -469,6 +506,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Vec<Vec<u8>>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return="list[bytes] | None",
     ),
     ("star", "other_photo_read"): RustHookTemplate(
         scope="star",
@@ -481,6 +519,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object, records: object",
+        python_return=_PY_UPDATES,
     ),
     # --- StarExtras handle-getter hooks ---
     ("star", "other_overshooting_scheme_handle"): RustHookTemplate(
@@ -497,6 +536,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "OtherOvershootingSchemeHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_adjust_mlt_gradt_fraction_handle"): RustHookTemplate(
         scope="star",
@@ -512,6 +552,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "OtherAdjustMltGradtFractionHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_cgrav_handle"): RustHookTemplate(
         scope="star",
@@ -523,6 +564,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         params_sig="&self",
         return_type="Option<spyres_star::state::aux_hooks::StarModelHookHandle>",
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_alpha_mlt_handle"): RustHookTemplate(
         scope="star",
@@ -534,6 +576,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         params_sig="&self",
         return_type="Option<spyres_star::state::aux_hooks::StarModelHookHandle>",
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_before_struct_burn_mix_handle"): RustHookTemplate(
         scope="star",
@@ -549,6 +592,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "OtherBeforeStructBurnMixHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_close_gaps_handle"): RustHookTemplate(
         scope="star",
@@ -562,6 +606,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "Option<spyres_star::state::aux_hooks::OtherCloseGapsHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_kap_get_handle"): RustHookTemplate(
         scope="star",
@@ -575,6 +620,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "Option<spyres_star::micro::other_hooks::OtherKapGetHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_mesh_delta_coeff_factor_handle"): RustHookTemplate(
         scope="star",
@@ -586,6 +632,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         params_sig="&self",
         return_type="Option<spyres_star::OtherMeshDeltaCoeffFactorHandle>",
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_mesh_functions_handle"): RustHookTemplate(
         scope="star",
@@ -597,6 +644,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         params_sig="&self",
         return_type="Option<spyres_star::OtherMeshFunctionsHandle>",
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_rate_get_handle"): RustHookTemplate(
         scope="star",
@@ -610,6 +658,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "Option<spyres_star::micro::other_hooks::OtherRateGetHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_screening_handle"): RustHookTemplate(
         scope="star",
@@ -623,6 +672,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "Option<spyres_star::micro::other_hooks::OtherScreeningHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_surface_pt_handle"): RustHookTemplate(
         scope="star",
@@ -636,6 +686,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "Option<spyres_star::state::aux_hooks::OtherSurfacePtHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "other_eval_fp_ft_handle"): RustHookTemplate(
         scope="star",
@@ -649,6 +700,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "Option<spyres_star::state::aux_hooks::OtherEvalFpFtHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     ("star", "set_op_mono_factors_handle"): RustHookTemplate(
         scope="star",
@@ -663,6 +715,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
             "Option<spyres_star::micro::other_hooks::SetOpMonoFactorsHandle>"
         ),
         python_params="self",
+        python_return=_PY_HANDLE_OPT,
     ),
     # --- BinaryExtras hooks ---
     ("binary", "startup"): RustHookTemplate(
@@ -676,6 +729,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="BinaryExtrasAction",
         extra_imports=(_BIN_SYS, _BIN_ACT),
         python_params="self, binary_system: object, restart: bool",
+        python_return=_PY_BIN_ACT,
     ),
     ("binary", "start_step"): RustHookTemplate(
         scope="binary",
@@ -688,6 +742,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<BinaryExtrasAction, StarError>",
         extra_imports=(_BIN_SYS, _BIN_ACT, _STAR_ERR),
         python_params="self, binary_system: object",
+        python_return=_PY_BIN_ACT,
     ),
     ("binary", "check_model"): RustHookTemplate(
         scope="binary",
@@ -700,6 +755,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="BinaryExtrasAction",
         extra_imports=(_BIN_SYS, _BIN_ACT),
         python_params="self, binary_system: object",
+        python_return=_PY_BIN_ACT,
     ),
     ("binary", "finish_step"): RustHookTemplate(
         scope="binary",
@@ -712,6 +768,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="BinaryExtrasAction",
         extra_imports=(_BIN_SYS, _BIN_ACT),
         python_params="self, binary_system: object",
+        python_return=_PY_BIN_ACT,
     ),
     ("binary", "after_evolve"): RustHookTemplate(
         scope="binary",
@@ -724,6 +781,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_BIN_SYS, _STAR_ERR),
         python_params="self, binary_system: object",
+        python_return="None",
     ),
     ("binary", "extra_binary_history_columns"): RustHookTemplate(
         scope="binary",
@@ -736,6 +794,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Vec<(String, f64)>",
         extra_imports=(_BIN_SYS,),
         python_params="self, binary_system: object",
+        python_return=_PY_COLS,
     ),
     ("binary", "extra_binary_history_header_items"): RustHookTemplate(
         scope="binary",
@@ -748,6 +807,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Vec<(String, f64)>",
         extra_imports=(_BIN_SYS,),
         python_params="self, binary_system: object",
+        python_return=_PY_COLS,
     ),
     ("binary", "other_wind_msun_yr"): RustHookTemplate(
         scope="binary",
@@ -766,6 +826,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         python_params=(
             "self, star: object, star_idx: int, ignore_rlof_flag: bool"
         ),
+        python_return="float | None",
     ),
     # --- AsteroCaseHooks ---
     ("astero", "set_param"): RustHookTemplate(
@@ -786,6 +847,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         python_params=(
             "self, bundle: object, ctrl: object, name: str, val: float"
         ),
+        python_return=_PY_UPDATES,
     ),
     ("astero", "set_constraint_value"): RustHookTemplate(
         scope="astero",
@@ -802,6 +864,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<f64, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object, ctrl: object, name: str",
+        python_return="float | str",
     ),
     ("astero", "extras_controls"): RustHookTemplate(
         scope="astero",
@@ -818,6 +881,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_INLIST, _STAR_ERR),
         python_params="self, bundle: object, ctrl: object",
+        python_return=_PY_UPDATES,
     ),
     ("astero", "extras_startup"): RustHookTemplate(
         scope="astero",
@@ -830,6 +894,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<(), StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object, restart: bool",
+        python_return=_PY_UPDATES,
     ),
     ("astero", "extras_check_model"): RustHookTemplate(
         scope="astero",
@@ -842,6 +907,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="ExtrasDirective",
         extra_imports=(_STAR_MOD, _STAR_DIR),
         python_params="self, model: object",
+        python_return=_PY_STAR_DIR,
     ),
     ("astero", "extras_finish_step"): RustHookTemplate(
         scope="astero",
@@ -854,6 +920,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="ExtrasDirective",
         extra_imports=(_STAR_MOD, _STAR_DIR),
         python_params="self, model: object",
+        python_return=_PY_STAR_DIR,
     ),
     ("astero", "extras_after_evolve"): RustHookTemplate(
         scope="astero",
@@ -866,6 +933,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Option<String>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object, best_chi2: float",
+        python_return="str | dict[str, object] | None",
     ),
     ("astero", "extra_history_columns"): RustHookTemplate(
         scope="astero",
@@ -878,6 +946,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Vec<(String, f64)>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return=_PY_COLS,
     ),
     ("astero", "extra_profile_columns"): RustHookTemplate(
         scope="astero",
@@ -890,6 +959,7 @@ RUST_TRAIT_METHODS: dict[tuple[str, str], RustHookTemplate] = {
         return_type="Result<Vec<(String, Vec<f64>)>, StarError>",
         extra_imports=(_STAR_MOD, _STAR_ERR),
         python_params="self, model: object",
+        python_return="list[tuple[str, list[float]]]",
     ),
 }
 
@@ -1362,7 +1432,7 @@ def _emit_fortran_comments(
         if hook.fortran_lines:
             lines.append(f"{prefix} Verbatim Fortran body:")
             for rfile, lno, raw_ln in hook.fortran_lines:
-                lines.append(f"{prefix}   {rfile}:{lno} | {raw_ln}")
+                lines.append(f"{prefix}   {rfile}:{lno} | {raw_ln}".rstrip())
         else:
             lines.append(
                 f"{prefix} (No enclosing routine body extracted; check"
@@ -1548,9 +1618,28 @@ def _render_python_file_section(
     primary_scope: str,
     hooks: Sequence[SkeletonHookRecord],
     fields: Sequence[SkeletonFieldRecord],
+    imports: set[str],
 ) -> tuple[list[str], int, int]:
     trait_spec = RUST_TRAIT_SPECS[primary_scope]
     cls_name = f"{sanitize_camel_ident(case_name)}{trait_spec.struct_suffix}"
+
+    grouped_trait: dict[str, list[SkeletonHookRecord]] = {}
+    inherent_hooks: list[SkeletonHookRecord] = []
+    extra_trait_hooks: dict[str, dict[str, list[SkeletonHookRecord]]] = {}
+    for hook in hooks:
+        mapped = MESA_HOOK_TO_TRAIT_METHOD.get(hook.mesa_key.lower())
+        if mapped is not None and mapped[0] == primary_scope:
+            grouped_trait.setdefault(mapped[1], []).append(hook)
+        elif mapped is not None:
+            extra_trait_hooks.setdefault(mapped[0], {}).setdefault(
+                mapped[1], []
+            ).append(hook)
+        else:
+            inherent_hooks.append(hook)
+
+    for req_method in trait_spec.required_methods:
+        grouped_trait.setdefault(req_method, [])
+
     lines: list[str] = [
         "",
         f"# --- Source: src/{file_name} (scope: {primary_scope}) ---",
@@ -1560,23 +1649,44 @@ def _render_python_file_section(
     ]
     used_names: set[str] = set()
     emitted_methods = 0
-    for hook in hooks:
-        mapped = MESA_HOOK_TO_TRAIT_METHOD.get(hook.mesa_key.lower())
-        if mapped is not None and mapped in RUST_TRAIT_METHODS:
-            tmpl = RUST_TRAIT_METHODS[mapped]
-            method_name = tmpl.method_name
-            py_params = tmpl.python_params
+
+    for method_name in sorted(grouped_trait):
+        tmpl = RUST_TRAIT_METHODS[(primary_scope, method_name)]
+        if "Sequence[" in tmpl.python_return:
+            imports.add("from collections.abc import Sequence")
+        hook_group = grouped_trait[method_name]
+        if hook_group:
+            _emit_fortran_comments(lines, "    #", hook_group)
+            cite = ", ".join(h.citation for h in hook_group)
+            keys = ", ".join(h.mesa_key for h in hook_group)
+            msg = _escape_py_str(
+                f"Port {keys} from {cite} ({ACCESSOR_TRACKING_ISSUE})"
+            )
         else:
-            method_name = sanitize_snake_ident(
-                hook.mesa_key.split(":", 1)[-1], prefix="hook_"
+            lines.append(
+                f"    # Required by {trait_spec.trait_name}; not customized"
+                f" in src/{file_name}"
             )
-            py_params = "self, *args: object, **kwargs: object"
-        while method_name in used_names:
-            suffix = sanitize_snake_ident(
-                hook.mesa_key.split(":", 1)[-1], prefix="h_"
+            msg = _escape_py_str(
+                f"Implement required {trait_spec.trait_name}::{method_name}"
+                f" for src/{file_name} ({ACCESSOR_TRACKING_ISSUE})"
             )
-            method_name = f"{method_name}_{suffix}"
-        used_names.add(method_name)
+        used_names.add(tmpl.method_name)
+        lines.append(
+            f"    def {tmpl.method_name}({tmpl.python_params})"
+            f" -> {tmpl.python_return}:"
+        )
+        lines.append(f'        raise NotImplementedError("{msg}")')
+        lines.append("")
+        emitted_methods += 1
+
+    for hook in inherent_hooks:
+        fn_name = sanitize_snake_ident(
+            hook.mesa_key.split(":", 1)[-1], prefix="hook_"
+        )
+        while fn_name in used_names:
+            fn_name = f"{fn_name}_alt"
+        used_names.add(fn_name)
         _emit_fortran_comments(lines, "    #", [hook])
         issue_tag = (
             UNMAPPED_LIFECYCLE_ISSUE
@@ -1586,7 +1696,10 @@ def _render_python_file_section(
         msg = _escape_py_str(
             f"Port {hook.mesa_key} from {hook.citation} ({issue_tag})"
         )
-        lines.append(f"    def {method_name}({py_params}) -> None:")
+        lines.append(
+            f"    def {fn_name}(self, *args: object, **kwargs: object)"
+            " -> object:"
+        )
         lines.append(f'        raise NotImplementedError("{msg}")')
         lines.append("")
         emitted_methods += 1
@@ -1603,6 +1716,7 @@ def _render_python_file_section(
             )
         else:
             py_traps += 1
+            imports.add("from typing import NoReturn")
             fn_name = (
                 f"_field_{sanitize_snake_ident(fld.mesa_key, prefix='f_')}"
             )
@@ -1613,7 +1727,7 @@ def _render_python_file_section(
                 f"No Python accessor for {fld.mesa_key} at {fld.citation}"
                 f" ({ACCESSOR_TRACKING_ISSUE})"
             )
-            lines.append(f"    def {fn_name}(self) -> None:")
+            lines.append(f"    def {fn_name}(self) -> NoReturn:")
             lines.append(f'        raise NotImplementedError("{msg}")')
             lines.append("")
             emitted_methods += 1
@@ -1625,6 +1739,36 @@ def _render_python_file_section(
         lines.append("    # No custom hooks or unmapped field traps detected.")
         lines.append("    pass")
     lines.append("")
+
+    for alt_scope in sorted(extra_trait_hooks):
+        alt_spec = RUST_TRAIT_SPECS[alt_scope]
+        alt_cls = f"{sanitize_camel_ident(case_name)}{alt_spec.struct_suffix}"
+        lines.extend(
+            [
+                f"class {alt_cls}:",
+                f'    """Cross-scope skeleton handler for ``src/{file_name}``'
+                f' (``{alt_scope}``)."""',
+                "",
+            ]
+        )
+        for method_name in sorted(extra_trait_hooks[alt_scope]):
+            tmpl = RUST_TRAIT_METHODS[(alt_scope, method_name)]
+            if "Sequence[" in tmpl.python_return:
+                imports.add("from collections.abc import Sequence")
+            hook_group = extra_trait_hooks[alt_scope][method_name]
+            _emit_fortran_comments(lines, "    #", hook_group)
+            cite = ", ".join(h.citation for h in hook_group)
+            keys = ", ".join(h.mesa_key for h in hook_group)
+            msg = _escape_py_str(
+                f"Port {keys} from {cite} ({ACCESSOR_TRACKING_ISSUE})"
+            )
+            lines.append(
+                f"    def {tmpl.method_name}({tmpl.python_params})"
+                f" -> {tmpl.python_return}:"
+            )
+            lines.append(f'        raise NotImplementedError("{msg}")')
+            lines.append("")
+
     return lines, mapped_py, py_traps
 
 
@@ -1692,10 +1836,9 @@ def generate_extras_skeleton(
     )
 
     rust_imports: set[str] = set()
+    py_imports: set[str] = set()
     rust_sections: list[str] = []
-    py_sections: list[str] = [
-        PYTHON_HEADER_TEMPLATE.format(case_label=case_label, suite=eff_suite)
-    ]
+    py_sections: list[str] = []
 
     hook_count = 0
     trait_hook_count = 0
@@ -1709,7 +1852,11 @@ def generate_extras_skeleton(
     for file_report in report.files:
         fpath = case_path / "src" / file_report.file_name
         located = scan.inline_includes(fpath, (case_path / "src",))
-        raw_routines = scan.locate_routines(located, file_report.file_name)
+        raw_routines = scan.locate_routines(
+            located,
+            file_report.file_name,
+            include_comments_and_blanks=True,
+        )
         first_sites = _locate_field_first_sites(
             located, case_path, file_report.file_name
         )
@@ -1745,6 +1892,7 @@ def generate_extras_skeleton(
                 primary_scope=primary_scope,
                 hooks=hooks,
                 fields=fields,
+                imports=py_imports,
             )
             py_sections.extend(py_lines)
             mapped_python_fields += n_mp
@@ -1775,7 +1923,12 @@ def generate_extras_skeleton(
             rust_path_str = str(rs_path)
 
     if lang in ("both", "python"):
-        python_code = "\n".join(py_sections).rstrip() + "\n"
+        py_header = PYTHON_HEADER_TEMPLATE.format(
+            case_label=case_label, suite=eff_suite
+        )
+        if py_imports:
+            py_header += "\n" + "\n".join(sorted(py_imports)) + "\n"
+        python_code = "\n".join([py_header, *py_sections]).rstrip() + "\n"
         if write_files:
             dest_dir.mkdir(parents=True, exist_ok=True)
             py_path = dest_dir / "extras_skeleton.py"

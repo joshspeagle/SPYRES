@@ -420,6 +420,12 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/audit-renders/
 
+      - name: Compile generated Rust extras skeletons (all suites)
+        env:
+          SPYRES_REQUIRE_MESA_SKELETON_COMPILE: "1"
+        run: |
+          pytest tests/migrate/test_extras_skeleton.py -k rust_skeletons_compile -v
+
       - name: Build diagnostic figures, MkDocs site, and verify snippets
         env:
           SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-docs
