@@ -458,6 +458,7 @@ fn load_and_hydrate_mod(case_dir: &Path, mod_path: &Path) -> StarModel {
         "inlist",
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect("load star inlist");
@@ -487,6 +488,7 @@ fn verify_surface_effects_captures(root: &Path) {
         &case_dir,
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .expect("parse astero");

@@ -266,6 +266,7 @@ fn load_and_hydrate_captured_mod(
         "inlist",
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .unwrap_or_else(|e| {

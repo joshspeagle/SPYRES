@@ -115,6 +115,7 @@ fn test_tzo_inlist_common_and_non_dutch_winds_accept_other_lowt_scheme() {
             &tzo_common,
             InlistLoadOptions {
                 allow_unsupported_controls: true,
+                resolution_factor: None,
             },
         )
         .expect(

@@ -6,9 +6,10 @@ use std::path::Path;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use spyres_adipls::adipls_setobs::run_adipls_test_suite_from_fgong;
-use spyres_gyre::mesa::run_gyre_test_suite_values;
 use spyres_math::{math_init, with_numerics_mode, NumericsMode};
+use spyres_runner::{
+    run_adipls_test_suite_from_fgong, run_gyre_test_suite_values,
+};
 
 /// Runs MESA `gyre/test` (`read_model` and `set_model`, `l = 0, 1`) in
 /// `NumericsMode::Strict` and returns the 136 flattened `(freq_uhz, e_norm)`

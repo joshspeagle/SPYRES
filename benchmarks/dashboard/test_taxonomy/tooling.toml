@@ -55,6 +55,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-runner/tests/runner_unit_tests.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-testing/tests/golden_tests/main.rs"
 language = "rust"
 module = "tooling"

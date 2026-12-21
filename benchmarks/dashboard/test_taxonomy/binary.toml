@@ -45,7 +45,7 @@ module = "binary"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-binary/tests/binary_evolve/binary_evolve_hist_160.rs"
+path = "crates/spyres-runner/tests/runner_binary_evolve/binary_evolve_hist_160.rs"
 language = "rust"
 module = "binary"
 kind = "invariant"
@@ -84,7 +84,7 @@ module = "binary"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-binary/tests/binary_evolve/double_bh_x700_restart.rs"
+path = "crates/spyres-runner/tests/runner_binary_evolve/double_bh_x700_restart.rs"
 language = "rust"
 module = "binary"
 kind = "oracle"
@@ -97,7 +97,7 @@ module = "binary"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-binary/tests/binary_evolve/loud_controls.rs"
+path = "crates/spyres-runner/tests/runner_binary_evolve/loud_controls.rs"
 language = "rust"
 module = "binary"
 kind = "invariant"
@@ -286,7 +286,7 @@ module = "binary"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
+path = "crates/spyres-runner/tests/tier5_coupled_suite/main.rs"
 language = "rust"
 module = "binary"
 kind = "invariant"
@@ -305,7 +305,7 @@ module = "binary"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-binary/tests/binary_evolve/cov3c_binary_coverage.rs"
+path = "crates/spyres-runner/tests/runner_binary_evolve/cov3c_binary_coverage.rs"
 language = "rust"
 module = "binary"
 kind = "invariant"

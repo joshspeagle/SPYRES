@@ -3,9 +3,9 @@
 
 [summary]
 schema_version = 1
-scanned_rust_files = 1213
+scanned_rust_files = 1217
 test_files_excluded = 186
-test_hits_excluded = 13
+test_hits_excluded = 11
 suppressed_tier2_hits = 102
 tracked_branch_hits = 50
 undeclared_hits = 0

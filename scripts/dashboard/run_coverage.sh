@@ -38,8 +38,9 @@ RUST_SKIPS=(
 case "$MODE" in
   rust-shard)
     # One shard of the Rust coverage run (#345, S6-1). `scripts/ci/cargo_test_shard.py`
-    # splits `spyres-star`, `spyres-binary`, `spyres-gyre`, and `spyres-astero`;
-    # `rest` covers every remaining workspace crate except `spyres-py`.
+    # splits `spyres-star`, `spyres-binary`, `spyres-gyre`, `spyres-astero`,
+    # and `spyres-runner`; `rest` covers every remaining workspace crate except
+    # `spyres-py`.
     # Each shard writes an LCOV report; `scripts/dashboard/merge_lcov.py` merges them.
     PACKAGE="${2:?package or rest}"
     INDEX="${3:?shard index}"
@@ -70,7 +71,7 @@ case "$MODE" in
       for name in "${RUST_SKIPS[@]}"; do SKIP_ARGS+=(--skip "$name"); done
       cargo test --workspace --exclude spyres-py --exclude spyres-star \
         --exclude spyres-astero --exclude spyres-binary --exclude spyres-gyre \
-        --profile ci -- "${SKIP_ARGS[@]}"
+        --exclude spyres-runner --profile ci -- "${SKIP_ARGS[@]}"
     else
       SHARD_SKIPS=()
       for name in "${RUST_SKIPS[@]}"; do SHARD_SKIPS+=(--skip "$name"); done

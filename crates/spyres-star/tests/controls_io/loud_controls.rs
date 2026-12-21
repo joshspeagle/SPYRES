@@ -142,6 +142,7 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
             &unknown_key,
             InlistLoadOptions {
                 allow_unsupported_controls: true,
+                resolution_factor: None,
             },
         )
         .is_err(),
@@ -162,6 +163,7 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
         &unimpl,
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .is_ok());
@@ -222,6 +224,7 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
             &p,
             InlistLoadOptions {
                 allow_unsupported_controls: true,
+                resolution_factor: None,
             },
         )
         .expect_err("removed non-upstream alias must always fail");
@@ -327,6 +330,7 @@ fn test_star_inventory_subset_of_mesa_26_4_1_and_x_ctrl_indexing() {
         &ctrl_rti,
         InlistLoadOptions {
             allow_unsupported_controls: true,
+            resolution_factor: None,
         },
     )
     .is_err());

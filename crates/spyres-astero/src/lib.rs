@@ -91,13 +91,8 @@ pub use pulse::gyre_support::{
 pub use search::driver::{
     run_single_astero_track_with_case_hooks, run_star_astero,
     run_star_astero_with_case_hooks, run_star_astero_with_logs,
-    run_star_astero_with_options, AsteroCaseHooks, AsteroSearchReport,
-};
-pub use search::e2e::{
-    run_astero_test_suite_case, run_astero_test_suite_case_with_case_hooks,
-    run_astero_test_suite_case_with_hooks,
-    run_astero_test_suite_case_with_logs,
-    run_astero_test_suite_case_with_options, TempCaseStaging,
+    run_star_astero_with_options, validate_astero_case_controls,
+    AsteroCaseHooks, AsteroSearchReport,
 };
 pub use search::powell_grid::{
     bobyqa_minimize, map_bobyqa_param, newuoa_minimize,

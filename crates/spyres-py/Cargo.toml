@@ -17,7 +17,7 @@ doctest = false
 default = []
 bench = ["dep:spyres-bench"]
 dev-probes = []
-replay-tap = ["spyres-star/replay-tap"]
+replay-tap = ["spyres-star/replay-tap", "spyres-runner/replay-tap"]
 
 [dependencies]
 spyres-adipls = { path = "../spyres-adipls" }
@@ -42,6 +42,7 @@ spyres-net = { path = "../spyres-net" }
 spyres-neu = { path = "../spyres-neu" }
 spyres-num = { path = "../spyres-num" }
 spyres-rates = { path = "../spyres-rates" }
+spyres-runner = { path = "../spyres-runner" }
 spyres-schema = { path = "../spyres-schema" }
 spyres-star = { path = "../spyres-star" }
 spyres-turb = { path = "../spyres-turb" }

@@ -5,11 +5,9 @@
 
 mod before_struct_burn_mix;
 mod extras_231_hooks;
-mod extras_profile_header;
 mod omega_mix_158;
 mod other_alpha_mlt_231;
 mod other_micro_hooks;
-mod other_overshoot_hook;
 mod rotation_158;
 mod rotmix_oracle_158;
 mod tzo_winds_colors_cols;

@@ -42,10 +42,13 @@ DOC = "doc"
 # (package, integration-test binary) pairs split into individual tests.
 SPLIT_BY_TEST = frozenset(
     {
-        ("spyres-astero", "astero_suite"),
         ("spyres-binary", "binary_evolve"),
-        ("spyres-binary", "tier5_coupled_suite"),
         ("spyres-gyre", "gyre"),
+        ("spyres-runner", "astero_suite"),
+        ("spyres-runner", "runner_binary_evolve"),
+        ("spyres-runner", "runner_rsp"),
+        ("spyres-runner", "runner_star_suite"),
+        ("spyres-runner", "tier5_coupled_suite"),
         ("spyres-star", "rsp"),
     }
 )

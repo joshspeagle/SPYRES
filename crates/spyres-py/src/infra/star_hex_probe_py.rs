@@ -15,10 +15,10 @@ use spyres_star::io::report::{
     center_avg_x_by_name, resolve_iso_slot, safe_log10, surface_avg_x_by_name,
     StepReportContext,
 };
-use spyres_star::state::case_staging::TempCaseStaging;
+use spyres_runner::{run_test_suite_case_with_extras, TempCaseStaging};
 use spyres_star::{
-    run_test_suite_case_with_extras, ExtrasDirective, InlistLoadOptions,
-    StarError, StarExtras, StarLogsOptions, StarModel,
+    ExtrasDirective, InlistLoadOptions, StarError, StarExtras, StarLogsOptions,
+    StarModel,
 };
 
 /// Ordered `SUMMARY_COLUMNS` matching `crates/spyres-star/src/io/terminal.rs`

@@ -183,6 +183,7 @@ def test_ci_cargo_shards_partition_every_test_target() -> None:
         "spyres-binary",
         "spyres-astero",
         "spyres-gyre",
+        "spyres-runner",
     ):
         targets = shard.discover_targets(package, REPO_ROOT)
         tests_dir = REPO_ROOT / "crates" / package / "tests"

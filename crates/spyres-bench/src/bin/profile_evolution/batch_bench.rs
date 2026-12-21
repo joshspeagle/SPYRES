@@ -78,6 +78,7 @@ fn load_template_model_from_case(
         .map_err(|e| format!("parse_rn_stages failed: {e}"))?;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls: true,
+        resolution_factor: None,
     };
     let mut extras = DefaultStarExtras;
     let mut current_model: Option<StarModel> = None;
