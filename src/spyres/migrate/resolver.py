@@ -437,6 +437,9 @@ class ResolutionResult:
     config_digest_sha256: str
     inputs: list[dict[str, Any]]
     restart_info: dict[str, Any] = field(default_factory=dict)
+    policy_mode: str = "warn"
+    acknowledged: tuple[str, ...] = ()
+    policy_source: SourceLocation | None = None
 
     def get(
         self,
@@ -476,33 +479,22 @@ class ResolutionResult:
         self,
         *,
         include_defaults: bool = False,
-        acknowledged: Sequence[str] = (),
-        policy_mode: str = "warn",
+        acknowledged: Sequence[str] | None = None,
+        policy_mode: str | None = None,
     ) -> dict[str, Any]:
         """Format result matching ``spyres-run-record/1``."""
-        ack_set = {item.strip() for item in acknowledged if item.strip()}
-        emitted: list[dict[str, Any]] = []
-        acked: list[dict[str, Any]] = []
-        matched_acks: set[str] = set()
-        for w in self.warnings:
-            matched_id = _match_acknowledgement(w, ack_set)
-            if matched_id is not None:
-                matched_acks.add(matched_id)
-                acked.append(
-                    {
-                        "id": w.warning_id,
-                        "rule": w.rule,
-                        "class": w.warning_class,
-                        "severity": w.severity,
-                        "acknowledged_by": matched_id,
-                    }
-                )
-            else:
-                entry = w.to_dict()
-                entry["acknowledged"] = False
-                emitted.append(entry)
+        from spyres.migrate.conflict_rules import evaluate_policy
 
-        stale = sorted(ack_set - matched_acks)
+        raw_acks = self.acknowledged if acknowledged is None else acknowledged
+        effective_mode = (
+            self.policy_mode if policy_mode is None else policy_mode
+        )
+        ack_list = sorted({item.strip() for item in raw_acks if item.strip()})
+        emitted, acked, stale, _policy_warns = evaluate_policy(
+            self.warnings,
+            acknowledged=raw_acks,
+            policy_source=self.policy_source,
+        )
         prov: dict[str, Any] = {}
         for (_sec, _key), ctrl in sorted(self.resolved.items()):
             if not include_defaults and ctrl.is_default_only:
@@ -529,8 +521,8 @@ class ResolutionResult:
             "strict_numerics": True,
             "config_digest_sha256": self.config_digest_sha256,
             "policy": {
-                "mode": policy_mode,
-                "acknowledged_ids": sorted(ack_set),
+                "mode": effective_mode,
+                "acknowledged_ids": ack_list,
             },
             "inputs": list(self.inputs),
             "warnings_emitted": emitted,
@@ -697,6 +689,19 @@ def _match_acknowledgement(
 ) -> str | None:
     if warning.warning_id in ack_set:
         return warning.warning_id
+    lower_map = {item.lower(): item for item in ack_set}
+    wid_l = warning.warning_id.lower()
+    if wid_l in lower_map:
+        return lower_map[wid_l]
+    if "->" in warning.subject or "+" in warning.subject:
+        alt_subj = (
+            warning.subject.replace("+", "->")
+            if "+" in warning.subject
+            else warning.subject.replace("->", "+")
+        )
+        alt_id = f"{warning.rule}:{alt_subj}".lower()
+        if alt_id in lower_map:
+            return lower_map[alt_id]
     if warning.rule in ack_set:
         return warning.rule
     # Allow acknowledging scalar or unsubscripted rule+namelist.key targets.
@@ -705,6 +710,8 @@ def _match_acknowledgement(
         base_id = f"{warning.rule}:{base_subject}"
         if base_id in ack_set:
             return base_id
+        if base_id.lower() in lower_map:
+            return lower_map[base_id.lower()]
     return None
 
 
@@ -1812,10 +1819,12 @@ class _ResolutionSession:
                         ),
                         sources=(prev.source, source),
                         details={
+                            "effective_value": item.value,
                             "old_value": prev.value,
                             "new_value": item.value,
                             "reason": reason,
                             "actor": actor,
+                            "upstream_ref": "star/private/ctrls_io.f90:1505",
                         },
                     )
                 )
@@ -1845,11 +1854,15 @@ class _ResolutionSession:
                         ),
                         sources=(prev.source, source),
                         details={
+                            "effective_value": item.value,
                             "subscript": item.subscript,
                             "old_slice": prev.slice_spec,
                             "new_slice": item.slice_spec,
                             "old_value": prev.value,
                             "new_value": item.value,
+                            "upstream_ref": (
+                                "star/defaults/controls.defaults:2713"
+                            ),
                         },
                     )
                 )
@@ -1869,9 +1882,13 @@ class _ResolutionSession:
                         ),
                         sources=(prev.source, source),
                         details={
+                            "effective_value": item.value,
                             "old_value": prev.value,
                             "new_value": item.value,
                             "include_chain": list(source.include_chain),
+                            "upstream_ref": (
+                                "star/private/ctrls_io.f90:698-706"
+                            ),
                         },
                     )
                 )
@@ -1890,8 +1907,12 @@ class _ResolutionSession:
                         ),
                         sources=(prev.source, source),
                         details={
+                            "effective_value": item.value,
                             "old_value": prev.value,
                             "new_value": item.value,
+                            "upstream_ref": (
+                                "star/private/ctrls_io.f90:677,694"
+                            ),
                         },
                     )
                 )
@@ -1916,11 +1937,13 @@ class _ResolutionSession:
                     ),
                     sources=(prev.source, source),
                     details={
+                        "effective_value": item.value,
                         "subscript": item.subscript,
                         "old_slice": prev.slice_spec,
                         "new_slice": item.slice_spec,
                         "old_value": prev.value,
                         "new_value": item.value,
+                        "upstream_ref": "star/defaults/controls.defaults:2713",
                     },
                 )
             )
@@ -2290,6 +2313,8 @@ def resolve_inlist(
     strict_unknown_controls: bool = False,
     strict_missing_includes: bool = False,
     validate_registry: bool = True,
+    run_conflict_rules: bool = True,
+    apply_workspace_config: bool = True,
 ) -> ResolutionResult:
     """Resolve one entry MESA inlist and record full provenance and conflicts.
 
@@ -2307,17 +2332,26 @@ def resolve_inlist(
         strict_missing_includes: Raise ``MissingIncludeError`` on missing active
             ``read_extra_*_inlist`` files.
         validate_registry: Consult V2-M1 migration map registry when available.
+        run_conflict_rules: Evaluate Class 2 & Class 3 rules after DFS.
+        apply_workspace_config: Load optional ``spyres.toml`` and
+            ``cli_overrides.toml`` files from ``base_dir``.
 
     Returns:
         ``ResolutionResult`` with effective settings, histories, and warnings.
     """
+    from spyres.migrate.conflict_rules import (
+        evaluate_stage_conflicts,
+        load_cli_overrides,
+        load_spyres_config,
+    )
+
     entry_path = Path(inlist_path).resolve()
     if not entry_path.is_file():
         raise InlistResolutionError(f"Inlist file not found: {entry_path}")
 
     root_dir = (base_dir or entry_path.parent).resolve()
+    m_dir = discover_mesa_dir(mesa_dir)
     if defaults_bundle is None:
-        m_dir = discover_mesa_dir(mesa_dir)
         loaded_defaults = load_mesa_defaults_bundle(
             m_dir, defaults_overrides=defaults_overrides
         )
@@ -2380,6 +2414,74 @@ def resolve_inlist(
                 gui_active=gui_active,
             )
 
+    # Apply optional spyres.toml base config and cli_overrides.toml files.
+    policy_mode = "warn"
+    acknowledged_ids: tuple[str, ...] = ()
+    policy_src: SourceLocation | None = None
+    wanted_secs = (
+        {s.lower() for s in sections} if sections is not None else None
+    )
+    if apply_workspace_config:
+        spyres_cfg = load_spyres_config(
+            root_dir / "spyres.toml", base_dir=root_dir
+        )
+        if spyres_cfg is not None:
+            policy_mode = spyres_cfg.policy_mode
+            acknowledged_ids = spyres_cfg.acknowledge
+            policy_src = SourceLocation(
+                file=spyres_cfg.rel_path,
+                line=spyres_cfg.acknowledge_line,
+                namelist="policy",
+            )
+            for nl, raw_k, val, line_no, raw_ln in spyres_cfg.section_entries:
+                if wanted_secs is not None and nl not in wanted_secs:
+                    continue
+                if nl not in ordered and nl in loaded_defaults:
+                    session._apply_defaults_for_section(nl)
+                item = ParsedAssignment(
+                    key=raw_k.lower(),
+                    display_key=raw_k,
+                    subscript=None,
+                    type_tag="toml",
+                    value=val,
+                    raw_token=raw_ln,
+                    line=line_no,
+                )
+                session._record_assignment(
+                    section=nl,
+                    item=item,
+                    source=SourceLocation(spyres_cfg.rel_path, line_no, nl),
+                    kind=WriteKind.INLIST_ASSIGNMENT,
+                    seen_in_block=set(),
+                )
+
+        cli_ov_entries = load_cli_overrides(
+            root_dir / "cli_overrides.toml", base_dir=root_dir
+        )
+        for nl, raw_k, val, raw_ln, cli_rel, line_no in cli_ov_entries:
+            if wanted_secs is not None and nl not in wanted_secs:
+                continue
+            if nl not in ordered and nl in loaded_defaults:
+                session._apply_defaults_for_section(nl)
+            item = ParsedAssignment(
+                key=raw_k.lower(),
+                display_key=raw_k,
+                subscript=None,
+                type_tag="override",
+                value=val,
+                raw_token=raw_ln,
+                line=line_no,
+            )
+            session._record_assignment(
+                section=nl,
+                item=item,
+                source=SourceLocation(cli_rel, line_no, nl),
+                kind=WriteKind.EXPLICIT_OVERRIDE,
+                seen_in_block=set(),
+                reason="CLI override via cli_overrides.toml",
+                actor="cli:--set",
+            )
+
     # Apply explicit programmatic / CLI override layer (CFG-OVR-004).
     for nl, key, sub, val, raw_val in _normalize_overrides(overrides):
         if nl not in ordered and nl in loaded_defaults:
@@ -2418,15 +2520,24 @@ def resolve_inlist(
         config_digest_sha256=digest,
         inputs=list(session.inputs_meta.values()),
     )
+    if run_conflict_rules:
+        extra_warns, _ = evaluate_stage_conflicts(
+            stage_res, base_dir=root_dir, mesa_dir=m_dir
+        )
+        stage_res.warnings.extend(extra_warns)
+
     return ResolutionResult(
         root=rel_entry,
         stages=[stage_res],
         resolved=session.resolved,
-        warnings=list(session.warnings),
+        warnings=list(stage_res.warnings),
         errors=list(session.errors),
         include_graph=session.include_graph,
         config_digest_sha256=digest,
         inputs=list(session.inputs_meta.values()),
+        policy_mode=policy_mode,
+        acknowledged=acknowledged_ids,
+        policy_source=policy_src,
     )
 
 
@@ -2733,11 +2844,13 @@ def _emit_stage_warnings(
                 ),
                 sources=(old_src, new_src),
                 details={
+                    "effective_value": new_val,
                     "stage_from": s_from,
                     "stage_to": s_to,
                     "key": f"{sec}.{key}",
                     "old_value": old_val,
                     "new_value": new_val,
+                    "upstream_ref": "star/private/ctrls_io.f90:677,1505",
                 },
             )
         )
@@ -2800,7 +2913,6 @@ def _emit_stage_warnings(
             prev_expected
             and next_load_file
             and next_load_file not in produced_targets
-            and not (case_dir / next_load_file).is_file()
         ):
             src_p = SourceLocation(prev_stage.entry_inlist, None, "star_job")
             src_n = SourceLocation(next_stage.entry_inlist, None, "star_job")
@@ -2819,11 +2931,16 @@ def _emit_stage_warnings(
                     ),
                     sources=(src_p, src_n),
                     details={
+                        "effective_value": next_load_file,
                         "stage_from": s_from,
                         "stage_to": s_to,
                         "model_handoff_kind": "model_path_mismatch",
                         "expected_path": prev_expected,
                         "actual_path": next_load_file,
+                        "upstream_ref": (
+                            "star/job/run_star_support.f90:1629; "
+                            "star/defaults/star_job.defaults:260,359"
+                        ),
                     },
                 )
             )
@@ -2905,6 +3022,7 @@ def resolve_case(
     strict_unknown_controls: bool = False,
     strict_missing_includes: bool = False,
     validate_registry: bool = True,
+    run_conflict_rules: bool = True,
 ) -> ResolutionResult:
     """Resolve all ``rn`` stages and ``re`` restart context for a MESA case.
 
@@ -2918,11 +3036,19 @@ def resolve_case(
         strict_unknown_controls: Raise on unknown controls.
         strict_missing_includes: Raise on missing active include targets.
         validate_registry: Consult V2-M1 migration map registry when available.
+        run_conflict_rules: Evaluate Class 2 & Class 3 conflict rules cleanly.
 
     Returns:
         Multi-stage ``ResolutionResult`` combining per-stage resolved values
         and cross-stage ``CFG-STAGE-*`` warnings.
     """
+    from spyres.migrate.conflict_rules import (
+        ModModelHeader,
+        evaluate_stage_conflicts,
+        load_spyres_config,
+        parse_mod_header,
+    )
+
     cdir = Path(case_dir).resolve()
     if not cdir.is_dir():
         raise InlistResolutionError(f"Case directory not found: {cdir}")
@@ -2941,6 +3067,20 @@ def resolve_case(
     all_inputs: list[dict[str, Any]] = []
 
     pending_cps: dict[str, str] = {}
+    prior_mods: dict[str, ModModelHeader] = {}
+
+    spyres_cfg = load_spyres_config(cdir / "spyres.toml", base_dir=cdir)
+    policy_mode = spyres_cfg.policy_mode if spyres_cfg is not None else "warn"
+    acknowledged_ids = spyres_cfg.acknowledge if spyres_cfg is not None else ()
+    policy_src = (
+        SourceLocation(
+            file=spyres_cfg.rel_path,
+            line=spyres_cfg.acknowledge_line,
+            namelist="policy",
+        )
+        if spyres_cfg is not None
+        else None
+    )
 
     # A multi_stars_job directory (e.g. twin_studies) executes all listed star
     # inlists concurrently as one multi_stars run, not separate stages
@@ -2985,6 +3125,7 @@ def resolve_case(
                 strict_unknown_controls=strict_unknown_controls,
                 strict_missing_includes=strict_missing_includes,
                 validate_registry=validate_registry,
+                run_conflict_rules=run_conflict_rules,
             )
             multi_components[f"star_{idx}"] = comp_res.stages[0]
             multi_warnings.extend(comp_res.warnings)
@@ -3022,6 +3163,15 @@ def resolve_case(
     for spec in ops:
         if spec.op == "cp":
             pending_cps[spec.cp_dst] = spec.cp_src
+            if spec.cp_src in prior_mods:
+                prior_mods[spec.cp_dst] = prior_mods[spec.cp_src]
+            else:
+                cp_src_path = Path(spec.cp_src)
+                if not cp_src_path.is_absolute():
+                    cp_src_path = cdir / spec.cp_src
+                parsed_cp = parse_mod_header(cp_src_path, base_dir=cdir)
+                if parsed_cp is not None:
+                    prior_mods[spec.cp_dst] = parsed_cp
             continue
 
         entry_path = cdir / spec.inlist
@@ -3047,6 +3197,8 @@ def resolve_case(
             strict_unknown_controls=strict_unknown_controls,
             strict_missing_includes=strict_missing_includes,
             validate_registry=validate_registry,
+            run_conflict_rules=False,
+            apply_workspace_config=True,
         )
         st = res.stages[0]
         # Attach actual rn stage spec (including output_mod and logs_dir).
@@ -3081,6 +3233,8 @@ def resolve_case(
                 strict_unknown_controls=strict_unknown_controls,
                 strict_missing_includes=strict_missing_includes,
                 validate_registry=validate_registry,
+                run_conflict_rules=False,
+                apply_workspace_config=False,
             )
             st.resolved.update(ast_res.resolved)
             st.warnings.extend(ast_res.warnings)
@@ -3119,6 +3273,8 @@ def resolve_case(
                         strict_unknown_controls=strict_unknown_controls,
                         strict_missing_includes=strict_missing_includes,
                         validate_registry=validate_registry,
+                        run_conflict_rules=False,
+                        apply_workspace_config=False,
                     )
                     st.components[f"star_{slot}"] = comp_res.stages[0]
                     st.warnings.extend(comp_res.warnings)
@@ -3132,6 +3288,19 @@ def resolve_case(
                 case_dir=cdir,
             )
             st.warnings.extend(stage_warns)
+
+        if run_conflict_rules:
+            rule_warns, produced = evaluate_stage_conflicts(
+                st,
+                base_dir=cdir,
+                mesa_dir=m_dir,
+                prior_mods=prior_mods,
+            )
+            st.warnings.extend(rule_warns)
+            if produced is not None:
+                prior_mods[produced.rel_path] = produced
+                if spec.output_mod:
+                    prior_mods[spec.output_mod] = produced
 
         pending_cps = {}
         stages.append(st)
@@ -3193,6 +3362,9 @@ def resolve_case(
         config_digest_sha256=overall_digest,
         inputs=all_inputs,
         restart_info=restart_info,
+        policy_mode=policy_mode,
+        acknowledged=acknowledged_ids,
+        policy_source=policy_src,
     )
 
 
@@ -3204,6 +3376,7 @@ def resolve_target(
     skip_optional: bool = True,
     strict_unknown_controls: bool = False,
     strict_missing_includes: bool = False,
+    run_conflict_rules: bool = True,
 ) -> ResolutionResult:
     """Resolve either an entry inlist file or a MESA case directory."""
     path = Path(target)
@@ -3215,6 +3388,7 @@ def resolve_target(
             skip_optional=skip_optional,
             strict_unknown_controls=strict_unknown_controls,
             strict_missing_includes=strict_missing_includes,
+            run_conflict_rules=run_conflict_rules,
         )
     return resolve_inlist(
         path,
@@ -3222,6 +3396,7 @@ def resolve_target(
         overrides=overrides,
         strict_unknown_controls=strict_unknown_controls,
         strict_missing_includes=strict_missing_includes,
+        run_conflict_rules=run_conflict_rules,
     )
 
 
