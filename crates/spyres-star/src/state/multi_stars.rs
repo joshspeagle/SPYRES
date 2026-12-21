@@ -92,6 +92,52 @@ pub(crate) fn run_multi_stars(
     extras: &mut dyn StarExtras,
     max_steps_per_stage: Option<usize>,
 ) -> Result<Vec<MultiStarOutcome>, StarError> {
+    run_multi_stars_inner(
+        job,
+        None,
+        case_dir,
+        load_opts,
+        logs_opts,
+        extras,
+        max_steps_per_stage,
+    )
+}
+
+pub(crate) fn run_multi_stars_from_bundles(
+    job: &MultiStarsJob,
+    preloaded: &[InlistBundle],
+    case_dir: &Path,
+    logs_opts: &StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+    max_steps_per_stage: Option<usize>,
+) -> Result<Vec<MultiStarOutcome>, StarError> {
+    if preloaded.len() != job.num_stars {
+        return Err(StarError::InvalidInput(format!(
+            "multi_stars_job expects {} preloaded bundles, got {}",
+            job.num_stars,
+            preloaded.len()
+        )));
+    }
+    run_multi_stars_inner(
+        job,
+        Some(preloaded),
+        case_dir,
+        InlistLoadOptions::default(),
+        logs_opts,
+        extras,
+        max_steps_per_stage,
+    )
+}
+
+fn run_multi_stars_inner(
+    job: &MultiStarsJob,
+    preloaded: Option<&[InlistBundle]>,
+    case_dir: &Path,
+    load_opts: InlistLoadOptions,
+    logs_opts: &StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+    max_steps_per_stage: Option<usize>,
+) -> Result<Vec<MultiStarOutcome>, StarError> {
     let n = job.num_stars;
     // One `./star` process, so one step-dump stage; each star runs with its
     // 1-based id (`star/job/multi_stars_extras.inc:37-42`, `#748`).
@@ -112,11 +158,14 @@ pub(crate) fn run_multi_stars(
     let mut steppers: Vec<StageStepper<'_>> = Vec::with_capacity(n);
     for (i, slot) in bundles.iter().enumerate() {
         let star_id = i + 1;
-        let read = InlistBundle::from_file_in_case_dir_with_options(
-            case_dir,
-            &job.inlist_names[i],
-            load_opts,
-        )?;
+        let read = match preloaded {
+            Some(list) => list[i].clone(),
+            None => InlistBundle::from_file_in_case_dir_with_options(
+                case_dir,
+                &job.inlist_names[i],
+                load_opts,
+            )?,
+        };
         let bundle = slot.get_or_init(|| read);
         rates_run.begin_star();
         let mut model =

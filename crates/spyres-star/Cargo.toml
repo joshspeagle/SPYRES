@@ -34,6 +34,7 @@ spyres-turb = { path = "../spyres-turb" }
 spyres-utils = { path = "../spyres-utils" }
 rayon.workspace = true
 serde.workspace = true
+toml_edit.workspace = true
 
 [lints]
 workspace = true

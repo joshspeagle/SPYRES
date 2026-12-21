@@ -5,6 +5,7 @@
 
 mod adipls_a3;
 mod chi2_delta_nu_511;
+mod config_intake_k3;
 mod controls_162;
 mod cov4b_astero_coverage;
 mod interpolate_ratio_r02;

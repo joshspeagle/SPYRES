@@ -1569,6 +1569,35 @@ pub fn run_do_one_stage(
     let bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir, inlist, load_opts,
     )?;
+    run_do_one_stage_from_bundle(
+        &bundle,
+        output_mod,
+        logs_dir,
+        max_steps,
+        logs_opts,
+        extras,
+        t0,
+    )
+}
+
+/// Runs a single stage directly from a pre-resolved [`InlistBundle`] without
+/// re-reading Fortran `inlist` files (`#1827`).
+///
+/// # Errors
+/// Returns [`StarError`] if initialization, evolution, or expected
+/// `output_mod` checks fail.
+#[allow(clippy::too_many_arguments)]
+pub fn run_do_one_stage_from_bundle(
+    bundle: &InlistBundle,
+    output_mod: Option<&str>,
+    logs_dir: Option<&str>,
+    max_steps: Option<usize>,
+    logs_opts: StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+    t0: Instant,
+) -> Result<StarStageOutcome, StarError> {
+    let case_dir = bundle.case_dir.as_path();
+    let inlist = bundle.entry_inlist.as_str();
     if let Some(out_name) = output_mod {
         let out_path = case_dir.join(out_name);
         if out_path.is_file() {
@@ -1582,7 +1611,7 @@ pub fn run_do_one_stage(
     }
 
     let mut model =
-        match init_or_update_model_from_bundle_outcome(&bundle, None, extras)? {
+        match init_or_update_model_from_bundle_outcome(bundle, None, extras)? {
             InitModelOutcome::Model(m) => *m,
             InitModelOutcome::Terminate(reason) => {
                 let has_code = !reason.trim().is_empty();
@@ -1631,7 +1660,7 @@ pub fn run_do_one_stage(
 
     let (report, terminated_by_extras) = run_inlist_stage_with_logs_inner(
         &mut model,
-        &bundle,
+        bundle,
         extras,
         max_steps,
         stage_logs.as_mut(),
@@ -1680,6 +1709,53 @@ pub fn run_do_one_stage(
     })
 }
 
+fn prepend_star_config_logs(
+    stage: &crate::inlist::config_intake::StarConfigStage,
+    model: &mut StarModel,
+) {
+    model.job.prepend_load_log(stage.job.write_log());
+    model.controls.prepend_load_log(stage.controls.write_log());
+    model
+        .eos_config
+        .prepend_load_log(stage.eos_config.write_log());
+    model
+        .kap_config
+        .prepend_load_log(stage.kap_config.write_log());
+}
+
+/// Runs a single resolved `spyres-config/1` [`crate::inlist::config_intake::StarConfigStage`]
+/// via [`run_do_one_stage_from_bundle`] and prepends the stage's static load
+/// provenance logs onto the returned [`StarModel`]'s frozen control logs
+/// (`#1827`).
+///
+/// # Errors
+/// Returns [`StarError`] if initialization, evolution, or expected
+/// `output_mod` checks fail.
+pub fn run_do_one_stage_from_config_stage(
+    stage: &crate::inlist::config_intake::StarConfigStage,
+    max_steps: Option<usize>,
+    logs_opts: StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+    t0: Instant,
+) -> Result<StarStageOutcome, StarError> {
+    crate::io::stepdump::begin_stage();
+    crate::io::phase_tap::begin_stage();
+    let _rates_run = crate::micro::rates_run::RatesRunScope::enter_from_env()?;
+    let mut outcome = run_do_one_stage_from_bundle(
+        &stage.bundle,
+        stage.output_model.as_deref(),
+        stage.logs_dir.as_deref(),
+        max_steps,
+        logs_opts,
+        extras,
+        t0,
+    )?;
+    if let Some(ref mut model) = outcome.model {
+        prepend_star_config_logs(stage, model);
+    }
+    Ok(outcome)
+}
+
 /// Canonical entry point executing a `multi_stars_job` stage across all stars
 /// while keeping `state::multi_stars` internal (`#1841`).
 ///
@@ -1708,6 +1784,46 @@ pub fn run_multi_stars_stage(
             model: o.model,
             terminated_by_extras: o.terminated_by_extras,
             forced_stop: o.forced_stop,
+        })
+        .collect())
+}
+
+/// Executes a resolved `spyres-config/1`
+/// [`crate::inlist::config_intake::MultiStarConfigBundle`] via the identical
+/// youngest-first multi-star loop as [`run_multi_stars_stage`], prepending each
+/// star's static load provenance logs onto its returned [`StarModel`] (`#1827`).
+///
+/// # Errors
+/// Propagates any job conversion, setup, or evolution error.
+pub fn run_multi_stars_stage_from_config(
+    ms: &crate::inlist::config_intake::MultiStarConfigBundle,
+    case_dir: &Path,
+    logs_opts: &StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+    max_steps_per_stage: Option<usize>,
+) -> Result<Vec<MultiStarStageOutcome>, StarError> {
+    let job = ms.to_multi_stars_job()?;
+    let bundles: Vec<InlistBundle> =
+        ms.stars.iter().map(|s| s.bundle.clone()).collect();
+    let outcomes = crate::state::multi_stars::run_multi_stars_from_bundles(
+        &job,
+        &bundles,
+        case_dir,
+        logs_opts,
+        extras,
+        max_steps_per_stage,
+    )?;
+    Ok(outcomes
+        .into_iter()
+        .zip(ms.stars.iter())
+        .map(|(mut o, stage)| {
+            prepend_star_config_logs(stage, &mut o.model);
+            MultiStarStageOutcome {
+                report: o.report,
+                model: o.model,
+                terminated_by_extras: o.terminated_by_extras,
+                forced_stop: o.forced_stop,
+            }
         })
         .collect())
 }
