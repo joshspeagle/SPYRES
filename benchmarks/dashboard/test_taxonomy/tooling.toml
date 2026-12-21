@@ -691,3 +691,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Unit, CLI, trait-signature sync, and 106-case Python stub import checks for dual-language extras skeleton generation (#1830)."
 
+[[tests]]
+path = "tests/unit/test_check_no_crate_case_names.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit and live-repo checks confirming zero test-case names and zero examples/extras dependencies under crates/spyres-* (#148, #2002)."
+

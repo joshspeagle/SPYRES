@@ -56,7 +56,8 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 ### `scripts/audit/` (Generated Audit Reports & Tables)
 
 - `capture_text_table_uninit_evidence.py`, `case_timings.py`, `case_budgets.py`,
-  `check_extras_analyzer_agreement.py`, `classify_unwired_routines.py`,
+  `check_extras_analyzer_agreement.py`, `check_no_crate_case_names.py`,
+  `classify_unwired_routines.py`,
   `compare_twin_studies_rates_cache.py`, `count_migration_map.py`,
   `diff_mesa_defaults.py`, `extract_internal_writes.py`,
   `mesa_terminations.py`, `pgstar_inventory.py`, `render_extras_status.py`,
