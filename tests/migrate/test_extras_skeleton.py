@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import inspect
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
 import tomllib
 from types import ModuleType
 
@@ -16,12 +20,16 @@ import pytest
 from spyres import cli as top_cli
 from spyres.migrate import (
     ACCESSOR_TRACKING_ISSUE,
+    MESA_HOOK_TO_TRAIT_METHOD,
     RUST_TRAIT_METHODS,
     RUST_TRAIT_SPECS,
     generate_extras_skeleton,
     sanitize_camel_ident,
     sanitize_snake_ident,
     store,
+)
+from spyres.migrate import (
+    _fortran_scan as scan,
 )
 from spyres.testing.harness import gap_markers
 
@@ -185,6 +193,9 @@ def test_centralized_rust_trait_templates_match_crates() -> None:
 
     for (scope, method_name), tmpl in RUST_TRAIT_METHODS.items():
         assert method_name == tmpl.method_name
+        assert tmpl.python_return.strip(), (
+            f"Empty python_return for {scope}::{method_name}"
+        )
         assert method_name in extracted[scope], (
             f"Missing {scope}::{method_name} in live trait"
         )
@@ -233,6 +244,8 @@ contains
       real(dp), intent(out) :: w
       integer, intent(out) :: ierr
       type (star_info), pointer :: s
+
+      ! Keep this Fortran comment verbatim
       w = 0.0d0
       if (s% star_age > 0.0d0 .and. s% id > 0) ierr = 0
    end subroutine custom_wind
@@ -296,6 +309,42 @@ end module run_star_extras
     assert "star:star_age" in rs_text
     assert "fn _field_star_id(&self) -> !" in rs_text
     assert "Verbatim Fortran body:" in rs_text
+    assert "! Keep this Fortran comment verbatim" in rs_text
+    rs_src_lines = (src_dir / "run_star_extras.f90").read_text(encoding="utf-8")
+    default_locs = scan.locate_routines(rs_src_lines, "run_star_extras.f90")
+    full_locs = scan.locate_routines(
+        rs_src_lines,
+        "run_star_extras.f90",
+        include_comments_and_blanks=True,
+    )
+    assert all(
+        "Keep this Fortran comment" not in loc[2]
+        for loc in default_locs["custom_wind"]
+    )
+    wind_lines = [loc[1] for loc in full_locs["custom_wind"]]
+    assert wind_lines == list(range(wind_lines[0], wind_lines[-1] + 1))
+    for rs_line in rs_text.splitlines():
+        assert rs_line == rs_line.rstrip()
+
+    assert res.python_code is not None
+    py_text = res.python_code
+    assert "from typing import NoReturn" in py_text
+    assert "! Keep this Fortran comment verbatim" in py_text
+    assert "extra_history_columns_how_many_extra_history_columns" not in py_text
+    assert "extra_history_columns_data_for_extra_history_columns" not in py_text
+    assert (
+        "def extra_history_columns(self, model: object)"
+        " -> list[tuple[str, float]]:"
+    ) in py_text
+    assert "def other_wind(" in py_text
+    assert ") -> float | None:" in py_text
+    assert (
+        "def set_my_vars(self, *args: object, **kwargs: object) -> object:"
+        in py_text
+    )
+    assert "def _field_star_id(self) -> NoReturn:" in py_text
+    for py_line in py_text.splitlines():
+        assert py_line == py_line.rstrip()
 
     mod = _load_stub_module(pathlib.Path(res.python_path), "syn_star_extras")
     handler = mod.Case1p2mDemoStarExtras()
@@ -305,6 +354,12 @@ end module run_star_extras
     err_msg = str(exc_info.value)
     assert f"src/{f90_name}:" in err_msg
     assert ACCESSOR_TRACKING_ISSUE in err_msg
+    with pytest.raises(NotImplementedError) as exc_hist:
+        handler.extra_history_columns(None)
+    hist_msg = str(exc_hist.value)
+    assert "star:how_many_extra_history_columns" in hist_msg
+    assert "star:data_for_extra_history_columns" in hist_msg
+    assert hist_msg.count(f"src/{f90_name}:") == 2
     with pytest.raises(NotImplementedError, match=r"#2015"):
         handler.set_my_vars()
     with pytest.raises(NotImplementedError, match=r"star:id"):
@@ -399,6 +454,65 @@ end module run_star_extras
     assert "fn set_param(" in ast_res.rust_code
     assert "fn set_constraint_value(" in ast_res.rust_code
 
+    # Zero-trap Python skeleton must omit unused NoReturn and Sequence imports,
+    # and cross-scope star hooks in a binary file pair onto <Case>StarExtras.
+    assert ast_res.python_code is None
+    ast_py = generate_extras_skeleton(
+        ast_case,
+        suite="astero",
+        lang="python",
+        out_dir=tmp_path / "out_ast_py",
+        mesa_dir=mesa,
+        repo_root=REPO_ROOT,
+    )
+    assert ast_py.python_code is not None
+    assert "from typing import NoReturn" not in ast_py.python_code
+    assert "from collections.abc import Sequence" not in ast_py.python_code
+    assert "-> dict[str, object] | None:" in ast_py.python_code
+    assert "-> float | str:" in ast_py.python_code
+
+    xscope_case = tmp_path / "bin_xscope"
+    xsrc = xscope_case / "src"
+    xsrc.mkdir(parents=True)
+    (xsrc / "run_binary_extras.f90").write_text(
+        """
+module run_binary_extras
+   use binary_def
+   use star_def
+contains
+   subroutine extras_binary_controls(binary_id, ierr)
+      integer, intent(in) :: binary_id
+      integer, intent(out) :: ierr
+      type (star_info), pointer :: s
+      s% other_wind => my_star_wind
+      ierr = 0
+   end subroutine extras_binary_controls
+
+   subroutine my_star_wind(id, Lsurf, Msurf, Rsurf, Tsurf, X, Y, Z, w, ierr)
+      integer, intent(in) :: id
+      real(dp), intent(in) :: Lsurf, Msurf, Rsurf, Tsurf, X, Y, Z
+      real(dp), intent(out) :: w
+      integer, intent(out) :: ierr
+      w = 0.0d0
+      ierr = 0
+   end subroutine my_star_wind
+end module run_binary_extras
+""".lstrip(),
+        encoding="utf-8",
+    )
+    xres = generate_extras_skeleton(
+        xscope_case,
+        suite="binary",
+        lang="python",
+        out_dir=tmp_path / "out_xscope",
+        mesa_dir=mesa,
+        repo_root=REPO_ROOT,
+    )
+    assert xres.python_code is not None
+    assert "class BinXscopeBinaryExtras:" in xres.python_code
+    assert "class BinXscopeStarExtras:" in xres.python_code
+    assert "def other_wind(" in xres.python_code
+
     rc_bad = top_cli.main(["extras", "skeleton", str(tmp_path / "missing")])
     assert rc_bad == 1
     assert "ERROR:" in capsys.readouterr().err
@@ -415,7 +529,12 @@ def test_all_106_manifest_python_stubs_import_and_raise(
     assert len(cases) == 106
     mmap = store.load_migration_map(MAP_DIR)
 
+    paired_dup_re = re.compile(
+        r"^(?:extra_(?:binary_)?(?:history|profile)_(?:columns|header_items)"
+        r"|other_mesh_functions_handle)_(?:how_many|data_for|other_mesh)"
+    )
     invoked_hooks = 0
+    saw_comment_line = False
     for idx, entry in enumerate(cases):
         suite = str(entry["suite"])
         case_name = str(entry["case"])
@@ -430,6 +549,35 @@ def test_all_106_manifest_python_stubs_import_and_raise(
             migration_map=mmap,
         )
         assert res.python_path is not None
+        assert res.python_code is not None
+        for py_line in res.python_code.splitlines():
+            assert py_line == py_line.rstrip(), (
+                f"Trailing whitespace in {suite}/{case_name}: {py_line!r}"
+            )
+            if " | !" in py_line:
+                saw_comment_line = True
+        tree = ast.parse(res.python_code)
+        imported_noreturn = any(
+            isinstance(n, ast.ImportFrom)
+            and n.module == "typing"
+            and any(a.name == "NoReturn" for a in n.names)
+            for n in tree.body
+        )
+        imported_sequence = any(
+            isinstance(n, ast.ImportFrom)
+            and n.module == "collections.abc"
+            and any(a.name == "Sequence" for a in n.names)
+            for n in tree.body
+        )
+        assert imported_noreturn == (res.python_field_traps > 0), (
+            f"Unused/missing NoReturn import in {suite}/{case_name}"
+        )
+        uses_sequence = (
+            "-> dict[str, float] | Sequence[float]" in res.python_code
+        )
+        assert imported_sequence == uses_sequence, (
+            f"Unused/missing Sequence import in {suite}/{case_name}"
+        )
         py_path = pathlib.Path(res.python_path)
         mod = _load_stub_module(py_path, f"xt2_stub_{idx}")
         classes = [
@@ -438,18 +586,58 @@ def test_all_106_manifest_python_stubs_import_and_raise(
             if isinstance(obj, type) and obj.__module__ == mod.__name__
         ]
         assert classes, f"No handler class emitted for {suite}/{case_name}"
+        expected_returns = {
+            name: tmpl.python_return
+            for (_sc, name), tmpl in RUST_TRAIT_METHODS.items()
+        }
         for cls in classes:
             inst = cls()
+            cls_ret_by_name: dict[str, str] = {}
+            for cls_node in ast.walk(tree):
+                if (
+                    isinstance(cls_node, ast.ClassDef)
+                    and cls_node.name == cls.__name__
+                ):
+                    for item in cls_node.body:
+                        if (
+                            isinstance(item, ast.FunctionDef)
+                            and item.returns is not None
+                        ):
+                            cls_ret_by_name[item.name] = ast.unparse(
+                                item.returns
+                            )
             for attr, val in vars(cls).items():
                 if attr.startswith("__") or not callable(val):
                     continue
+                assert paired_dup_re.match(attr) is None, (
+                    f"Unpaired duplicate method {attr} in {suite}/{case_name}"
+                )
+                ret_ann = cls_ret_by_name[attr]
                 if attr.startswith("_field_"):
+                    assert ret_ann == "NoReturn", (
+                        f"{suite}/{case_name}.{attr} returned {ret_ann}"
+                    )
                     with pytest.raises(NotImplementedError) as exc_f:
                         getattr(inst, attr)()
                     assert ".f90:" in str(exc_f.value) or ".inc:" in str(
                         exc_f.value
                     )
                 else:
+                    if attr in expected_returns:
+                        valid_rets = {
+                            t.python_return
+                            for (_sc, mname), t in RUST_TRAIT_METHODS.items()
+                            if mname == attr
+                        }
+                        assert ret_ann in valid_rets, (
+                            f"{suite}/{case_name}.{attr}: {ret_ann}"
+                            f" not in {valid_rets}"
+                        )
+                    else:
+                        assert ret_ann == "object", (
+                            f"{suite}/{case_name}.{attr}: expected object,"
+                            f" got {ret_ann}"
+                        )
                     sig = inspect.signature(val)
                     params = [
                         p
@@ -462,8 +650,256 @@ def test_all_106_manifest_python_stubs_import_and_raise(
                     ]
                     with pytest.raises(NotImplementedError) as exc_h:
                         getattr(inst, attr)(*([None] * len(params)))
-                    assert ".f90:" in str(exc_h.value) or ".inc:" in str(
-                        exc_h.value
-                    )
+                    err_h = str(exc_h.value)
+                    assert (
+                        ".f90:" in err_h
+                        or ".inc:" in err_h
+                        or (
+                            err_h.startswith("Implement required ")
+                            and "for src/" in err_h
+                        )
+                    ), err_h
                     invoked_hooks += 1
     assert invoked_hooks > 0
+    assert saw_comment_line
+
+
+def _resolve_optional_mesa_dir() -> pathlib.Path | None:
+    env_dir = os.environ.get("MESA_DIR")
+    if env_dir:
+        cand = pathlib.Path(env_dir)
+        if (cand / "star" / "test_suite").is_dir():
+            return cand
+    cached = pathlib.Path.home() / ".cache" / "spyres" / "mesa_test_inputs"
+    if (cached / "star" / "test_suite").is_dir():
+        return cached
+    return None
+
+
+def _write_all_hooks_synth_fortran(
+    case_dir: pathlib.Path,
+    scope: str,
+    file_name: str,
+) -> list[str]:
+    """Write a synthetic Fortran extras file binding every mapped hook."""
+    src_dir = case_dir / "src"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    keys = sorted(
+        mkey
+        for mkey, (sc, _method) in MESA_HOOK_TO_TRAIT_METHOD.items()
+        if sc == scope
+    )
+    bare_names = [k.split(":", 1)[1] for k in keys]
+    if scope == "binary":
+        lines = [
+            "module run_binary_extras",
+            "   use binary_def",
+            "contains",
+            "   subroutine extras_binary_controls(binary_id, ierr)",
+            "      integer, intent(in) :: binary_id",
+            "      integer, intent(out) :: ierr",
+            "      type (binary_info), pointer :: b",
+        ]
+        for bn in bare_names:
+            lines.append(f"      b% {bn} => {bn}")
+        lines.extend(
+            ["      ierr = 0", "   end subroutine extras_binary_controls"]
+        )
+        for bn in bare_names:
+            lines.extend([f"   subroutine {bn}()", f"   end subroutine {bn}"])
+        lines.append("end module run_binary_extras")
+    else:
+        ctrl_name = "extras_controls"
+        lines = [
+            "module run_star_extras",
+            "   use star_def",
+            "contains",
+            f"   subroutine {ctrl_name}(id, ierr)",
+            "      integer, intent(in) :: id",
+            "      integer, intent(out) :: ierr",
+            "      type (star_info), pointer :: s",
+        ]
+        for bn in bare_names:
+            if bn == ctrl_name:
+                continue
+            prefix = (
+                "star_astero_procs% "
+                if scope == "astero"
+                and bn
+                in (
+                    "set_param",
+                    "set_constraint_value",
+                )
+                else "s% "
+            )
+            lines.append(f"      {prefix}{bn} => {bn}")
+        lines.extend(["      ierr = 0", f"   end subroutine {ctrl_name}"])
+        for bn in bare_names:
+            if bn == ctrl_name:
+                continue
+            lines.extend([f"   subroutine {bn}()", f"   end subroutine {bn}"])
+        lines.append("end module run_star_extras")
+    (src_dir / file_name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return sorted({MESA_HOOK_TO_TRAIT_METHOD[k][1] for k in keys})
+
+
+def test_generated_rust_skeletons_compile_for_all_suites(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Compile synthetic all-method and real manifest Rust extras skeletons."""
+    mesa_fake = _write_fake_mesa_tree(tmp_path)
+    mmap = store.load_migration_map(MAP_DIR)
+
+    crate_dir = tmp_path / "rust_skeleton_check"
+    src_dir = crate_dir / "src"
+    src_dir.mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "Cargo.lock", crate_dir / "Cargo.lock")
+    crates = REPO_ROOT / "crates"
+    (crate_dir / "Cargo.toml").write_text(
+        "\n".join(
+            [
+                "[workspace]",
+                "",
+                "[package]",
+                'name = "spyres-xt2-skeleton-check"',
+                'version = "0.1.0"',
+                'edition = "2021"',
+                "",
+                "[dependencies]",
+                "spyres-star = "
+                f'{{ path = "{(crates / "spyres-star").as_posix()}" }}',
+                "spyres-binary = "
+                f'{{ path = "{(crates / "spyres-binary").as_posix()}" }}',
+                "spyres-astero = "
+                f'{{ path = "{(crates / "spyres-astero").as_posix()}" }}',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    mod_names: list[str] = []
+    covered: set[tuple[str, str]] = set()
+    synth_specs = (
+        ("star", "syn_all_star", "run_star_extras.f90"),
+        ("binary", "syn_all_binary", "run_binary_extras.f90"),
+        ("astero", "syn_all_astero", "run_star_extras.f90"),
+    )
+    for scope, mod_name, fname in synth_specs:
+        case_dir = tmp_path / mod_name
+        expected_methods = _write_all_hooks_synth_fortran(
+            case_dir, scope, fname
+        )
+        res = generate_extras_skeleton(
+            case_dir,
+            suite=scope,
+            lang="rust",
+            out_dir=tmp_path / f"out_{mod_name}",
+            mesa_dir=mesa_fake,
+            migration_map=mmap,
+        )
+        assert res.rust_code is not None
+        for method_name in expected_methods:
+            assert f"fn {method_name}(" in res.rust_code, (
+                f"Expected fn {method_name}( in {mod_name}"
+            )
+            covered.add((scope, method_name))
+        (src_dir / f"{mod_name}.rs").write_text(res.rust_code, encoding="utf-8")
+        mod_names.append(mod_name)
+
+    # binary::other_wind_msun_yr has no MESA hook key; compile it directly from
+    # RUST_TRAIT_METHODS so every single registry entry is checked by rustc.
+    wind_tmpl = RUST_TRAIT_METHODS[("binary", "other_wind_msun_yr")]
+    wind_imports = "\n".join(
+        sorted({"use spyres_binary::BinaryExtras;", *wind_tmpl.extra_imports})
+    )
+    (src_dir / "syn_binary_wind.rs").write_text(
+        "\n".join(
+            [
+                wind_imports,
+                "",
+                "#[derive(Debug, Default, Clone, Copy)]",
+                "pub struct SynthBinaryWind;",
+                "",
+                "impl BinaryExtras for SynthBinaryWind {",
+                "    #[allow(unused_variables)]",
+                f"    {wind_tmpl.signature} {{",
+                '        todo!("Check binary::other_wind_msun_yr signature")',
+                "    }",
+                "}",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    mod_names.append("syn_binary_wind")
+    covered.add(("binary", "other_wind_msun_yr"))
+    assert covered == set(RUST_TRAIT_METHODS.keys())
+
+    require_mesa = (
+        os.environ.get("CI") == "true"
+        or os.environ.get("SPYRES_REQUIRE_MESA_SKELETON_COMPILE") == "1"
+    )
+    mesa_dir = _resolve_optional_mesa_dir()
+    if require_mesa:
+        assert mesa_dir is not None, (
+            "MESA test inputs are required when CI=true or "
+            "SPYRES_REQUIRE_MESA_SKELETON_COMPILE=1"
+        )
+    if mesa_dir is not None:
+        manifest_cases = {
+            (str(e["suite"]), str(e["case"]))
+            for e in tomllib.loads(MANIFEST_PATH.read_text(encoding="utf-8"))[
+                "cases"
+            ]
+        }
+        real_cases = (
+            ("star", "ppisn"),
+            ("binary", "double_bh"),
+            ("astero", "astero_gyre"),
+        )
+        for suite, case_name in real_cases:
+            assert (suite, case_name) in manifest_cases
+            case_dir = mesa_dir / suite / "test_suite" / case_name
+            assert case_dir.is_dir(), case_dir
+            res = generate_extras_skeleton(
+                case_dir,
+                suite=suite,
+                lang="rust",
+                out_dir=tmp_path / f"out_real_{suite}_{case_name}",
+                mesa_dir=mesa_dir,
+                migration_map=mmap,
+            )
+            assert res.rust_code is not None
+            mod_name = f"real_{suite}_{sanitize_snake_ident(case_name)}"
+            (src_dir / f"{mod_name}.rs").write_text(
+                res.rust_code, encoding="utf-8"
+            )
+            mod_names.append(mod_name)
+
+    lib_lines = ["#![deny(warnings)]", ""]
+    lib_lines.extend(f"pub mod {m};" for m in mod_names)
+    (src_dir / "lib.rs").write_text(
+        "\n".join(lib_lines) + "\n", encoding="utf-8"
+    )
+
+    env = dict(os.environ)
+    env.setdefault("CARGO_TARGET_DIR", str(REPO_ROOT / "target"))
+    proc = subprocess.run(
+        [
+            "cargo",
+            "check",
+            "--lib",
+            "--offline",
+            "--manifest-path",
+            str(crate_dir / "Cargo.toml"),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"cargo check failed (exit {proc.returncode}):\n"
+        f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
+    )
