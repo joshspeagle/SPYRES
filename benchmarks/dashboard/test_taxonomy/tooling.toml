@@ -720,6 +720,13 @@ kind = "invariant"
 provenance = "Fixture fail-closed checks for spyres map check and spyres convert --check-cases plus live 106-case conversion sweep expecting 80 default refusals and 0 with --allow-unported-extras (#1836)."
 
 [[tests]]
+path = "tests/harness/test_run_record_gate.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Pure-Python spyres-run-record/1 validation, multi-stage merge, attempt-2 retry precedence, 106-case gate checks, and static FrozenControls write-audit tests (#1815)."
+
+[[tests]]
 path = "tests/migrate/test_field_accessor_xt4.py"
 language = "python"
 module = "tooling"

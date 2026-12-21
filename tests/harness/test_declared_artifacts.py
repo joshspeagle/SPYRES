@@ -109,6 +109,7 @@ def test_classify_artifact_kind_covers_all_declared_categories() -> None:
         "stage_logs/stages.tsv",
         "stage_logs/.stage_logs_dirs.tsv",
         "stage_logs/part_01_inlist/history.data",
+        "stage_logs/part_01_inlist_create_header/run_record.json",
         "tracks/track_0001.data",
         "pulse_tap/modes.tsv",
         "LOGS/pgstar.dat",
@@ -118,6 +119,12 @@ def test_classify_artifact_kind_covers_all_declared_categories() -> None:
         "run_record.json",
     ):
         assert declared_artifacts.classify_artifact_kind(ignored) is None
+    assert (
+        declared_artifacts.classify_artifact_kind(
+            "stage_logs/part_01_inlist_create_header/profile1.data"
+        )
+        == "profile"
+    )
 
 
 _PROFILE_LAYOUT_REF = (

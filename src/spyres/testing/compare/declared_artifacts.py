@@ -126,6 +126,7 @@ def classify_artifact_kind(relpath: str) -> ArtifactKind | None:
             ".stage_logs_dirs.tsv",
             "history.data",
             "map_history.data",
+            "run_record.json",
         )
     ):
         return None
