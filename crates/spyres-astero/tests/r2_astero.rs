@@ -1646,8 +1646,8 @@ fn check_obs_and_surface_corrections(
         } else {
             in_l.clone()
         };
-        // Match `gen_astero_r2_oracles.f90:872-879`: l=0 stays equal to
-        // primary; only l=1..3 are shifted.
+        // Match the `astero_r2_oracles` generator (`astero_support.f90:161-167`):
+        // l=0 stays equal to primary; only l=1..3 are shifted.
         let mut up_arr = mod_arr.clone();
         let mut up_in = in_arr.clone();
         let mut dn_arr = mod_arr.clone();
