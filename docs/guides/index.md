@@ -8,6 +8,7 @@ For initial setup, start with [Install](../start/install.md) and [Quickstart](..
 
 | Task | Guide | Primary Tools |
 | :--- | :--- | :--- |
+| Migrate a MESA `26.4.1` work dir to `spyres-config/1`, reports, and stubs | [Migrating from MESA](migrating-from-mesa.md) | `spyres map lookup`, `spyres convert`, `spyres extras skeleton`, `spyres.migrate.policy` |
 | Load `inlist` chains, run `./rn` stages, and manage outputs | [Inlists, Models, and Data](inlists-and-models.md) | `parse_inlist_bundle`, `run_test_suite_case`, `spyres trace`, `spyres data` |
 | Replace `run_star_extras.f90` or call microphysics kernels | [Custom Physics Hooks](custom-physics-hooks.md) | `evolve_step`, `step_struct_burn_mix`, `BinarySystem`, `eos`, `net`, `turb` |
 | Render HR, Kippenhahn, asteroseismic, and `PGSTAR` figures | [Plotting and Diagnostics](plotting.md) | `spyres.plotting`, `spyres.colors`, `spyres plot` |
