@@ -650,3 +650,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Unit and MESA 26.4.1 106-case extras analyzer tests for custom routines, other_* hooks, and s%/b% field accesses (#1829)."
 
+[[tests]]
+path = "tests/migrate/test_extras_skeleton.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit, CLI, trait-signature sync, and 106-case Python stub import checks for dual-language extras skeleton generation (#1830)."
+
