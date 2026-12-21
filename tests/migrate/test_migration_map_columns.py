@@ -115,17 +115,8 @@ def test_columns_namespaces_order_minimums_and_uniqueness() -> None:
         for entry in entries
         if entry.identity_key in check.M0_SEED_IDENTITY_KEYS
     ]
-    assert len(seed_entries) == 1
-    seed = seed_entries[0]
-    assert seed.identity_key == ("column", "model_number")
-    assert seed.status is schema.MigrationStatus.PORTED
-    assert seed.evidence == "case:star/1M_pre_ms_to_wd"
-
-    scoped_entries = [
-        entry
-        for entry in entries
-        if entry.identity_key not in check.M0_SEED_IDENTITY_KEYS
-    ]
+    assert not seed_entries
+    scoped_entries = entries
     rank_map = {ns: idx for idx, ns in enumerate(NAMESPACES)}
 
     seen_per_ns: dict[str, set[str]] = {ns: set() for ns in NAMESPACES}
@@ -289,49 +280,29 @@ def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
         for entry in _load_columns_rows()
         if entry.identity_key not in check.M0_SEED_IDENTITY_KEYS
     ]
-    exercised_count = 0
-    format_only_names: set[str] = set()
-    not_exercised_count = 0
-
+    valid_cases, manifest_errs = check.load_case_manifest_ids(REPO_ROOT)
+    assert not manifest_errs
+    conforming_count = 0
+    residual_count = 0
+    all_col_count = 0
     for entry in entries:
         ev = entry.evidence.strip()
         assert ev
-        has_ex = "exercised bit-identically" in ev or "exercised via" in ev
-        has_fmt = "format only; value masked (provenance skip)" in ev
-        has_not = "not exercised" in ev
-        assert int(has_ex) + int(has_fmt) + int(has_not) == 1, (
-            f"Row {entry.mesa_name!r} has ambiguous evidence: {ev!r}"
-        )
-        if has_ex or has_fmt:
-            if has_ex:
-                exercised_count += 1
-            else:
-                format_only_names.add(entry.mesa_name)
-            assert "strict case(s): " in ev, (
-                f"Row {entry.mesa_name!r} missing case citation suffix: {ev!r}"
-            )
-            tail = ev.split("strict case(s): ", 1)[1]
-            cited = CASE_NAME_RE.findall(tail)
-            assert cited, (
-                f"Row {entry.mesa_name!r} cites cases without case names"
-            )
-            for sc in cited:
-                assert sc in passing_cases, (
-                    f"Unknown/non-passing case {sc!r} in {entry.mesa_name!r}"
-                )
+        if "oracle:all_columns_oracle" in ev.split():
+            all_col_count += 1
+        reason = schema.find_source_path_evidence(ev, valid_cases=valid_cases)
+        if reason is None:
+            conforming_count += 1
+            for tok in ev.split():
+                if tok.startswith("case:"):
+                    assert tok.removeprefix("case:") in passing_cases or (
+                        tok.removeprefix("case:") in valid_cases
+                    )
         else:
-            not_exercised_count += 1
+            residual_count += 1
 
-    assert format_only_names == {
-        "profile:build",
-        "profile:compiler",
-        "profile:date",
-        "profile:math_backend",
-        "profile:MESA_SDK_version",
-    }
-    assert exercised_count + len(format_only_names) + not_exercised_count == (
-        len(entries)
-    )
+    assert all_col_count == 590
+    assert conforming_count + residual_count == len(entries)
 
 
 def _run_count_script(

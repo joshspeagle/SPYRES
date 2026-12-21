@@ -685,6 +685,13 @@ kind = "invariant"
 provenance = "Unit and real-repo tests for spyres map regenerate [--check], Rust symbol relocation, shifted MESA defaults lines, and hand-edited field preservation (#2004)."
 
 [[tests]]
+path = "tests/migrate/test_migration_map_nonruntime.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Checks every headless_plotting, unused, and not_applicable migration-map row carries empty python_name, valid status, control namelist, and upstream source citation (#2004)."
+
+[[tests]]
 path = "tests/migrate/test_extras_skeleton.py"
 language = "python"
 module = "tooling"

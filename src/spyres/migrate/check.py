@@ -35,10 +35,8 @@ M0_SEED_IDENTITY_KEYS: frozenset[tuple[str, ...]] = frozenset(
     {
         ("control", "controls", "initial_mass"),
         ("control", "kap", "zbase"),
-        ("column", "model_number"),
         ("field", "star_age"),
         ("hook", "extras_startup"),
-        ("routine", "do_evolve_step_part1"),
     }
 )
 

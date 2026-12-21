@@ -9,10 +9,10 @@ mesa_name = "accretion_powered_irradiation"
 mesa_source = "binary/defaults/binary_controls.defaults:1211"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::accretion_powered_irradiation"
-python_name = ""
+python_name = "binary_controls.accretion_powered_irradiation"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -22,10 +22,10 @@ mesa_name = "accretor_overflow_terminate"
 mesa_source = "binary/defaults/binary_controls.defaults:374"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::accretor_overflow_terminate"
-python_name = ""
+python_name = "binary_controls.accretor_overflow_terminate"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -35,11 +35,11 @@ mesa_name = "anomaly_steps"
 mesa_source = "binary/defaults/binary_controls.defaults:1198"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::anomaly_steps"
-python_name = ""
+python_name = "binary_controls.anomaly_steps"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -49,10 +49,10 @@ mesa_name = "append_to_star_history"
 mesa_source = "binary/defaults/binary_controls.defaults:95"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::append_to_star_history"
-python_name = ""
+python_name = "binary_controls.append_to_star_history"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -62,11 +62,11 @@ mesa_name = "CE_alpha"
 mesa_source = "binary/defaults/binary_controls.defaults:1276"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_alpha"
-python_name = ""
+python_name = "binary_controls.ce_alpha"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -76,11 +76,11 @@ mesa_name = "CE_alpha_core"
 mesa_source = "binary/defaults/binary_controls.defaults:1297"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_alpha_core"
-python_name = ""
+python_name = "binary_controls.ce_alpha_core"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -90,11 +90,11 @@ mesa_name = "CE_alpha_th"
 mesa_source = "binary/defaults/binary_controls.defaults:1286"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_alpha_th"
-python_name = ""
+python_name = "binary_controls.ce_alpha_th"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -104,11 +104,11 @@ mesa_name = "CE_begin_at_max_implicit_abs_mdot"
 mesa_source = "binary/defaults/binary_controls.defaults:1352"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_begin_at_max_implicit_abs_mdot"
-python_name = ""
+python_name = "binary_controls.ce_begin_at_max_implicit_abs_mdot"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -118,11 +118,11 @@ mesa_name = "CE_energy_factor_H2"
 mesa_source = "binary/defaults/binary_controls.defaults:1430"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_h2"
-python_name = ""
+python_name = "binary_controls.ce_energy_factor_h2"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -132,11 +132,11 @@ mesa_name = "CE_energy_factor_HeII_toHeI"
 mesa_source = "binary/defaults/binary_controls.defaults:1408"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_heii_tohei"
-python_name = ""
+python_name = "binary_controls.ce_energy_factor_heii_tohei"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -146,11 +146,11 @@ mesa_name = "CE_energy_factor_HeIII_toHeII"
 mesa_source = "binary/defaults/binary_controls.defaults:1419"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_heiii_toheii"
-python_name = ""
+python_name = "binary_controls.ce_energy_factor_heiii_toheii"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -160,11 +160,11 @@ mesa_name = "CE_energy_factor_HII_toHI"
 mesa_source = "binary/defaults/binary_controls.defaults:1397"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_hii_tohi"
-python_name = ""
+python_name = "binary_controls.ce_energy_factor_hii_tohi"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -174,11 +174,11 @@ mesa_name = "CE_fixed_lambda"
 mesa_source = "binary/defaults/binary_controls.defaults:1442"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_fixed_lambda"
-python_name = ""
+python_name = "binary_controls.ce_fixed_lambda"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -188,11 +188,11 @@ mesa_name = "CE_mass_loss_rate_high"
 mesa_source = "binary/defaults/binary_controls.defaults:1307"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_mass_loss_rate_high"
-python_name = ""
+python_name = "binary_controls.ce_mass_loss_rate_high"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -202,11 +202,11 @@ mesa_name = "CE_mass_loss_rate_low"
 mesa_source = "binary/defaults/binary_controls.defaults:1317"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_mass_loss_rate_low"
-python_name = ""
+python_name = "binary_controls.ce_mass_loss_rate_low"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -216,11 +216,11 @@ mesa_name = "CE_min_period_in_minutes"
 mesa_source = "binary/defaults/binary_controls.defaults:1386"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_min_period_in_minutes"
-python_name = ""
+python_name = "binary_controls.ce_min_period_in_minutes"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -230,11 +230,11 @@ mesa_name = "CE_rel_rlo_for_detachment"
 mesa_source = "binary/defaults/binary_controls.defaults:1329"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_rel_rlo_for_detachment"
-python_name = ""
+python_name = "binary_controls.ce_rel_rlo_for_detachment"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -244,11 +244,11 @@ mesa_name = "CE_terminate_when_core_overflows"
 mesa_source = "binary/defaults/binary_controls.defaults:1375"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_terminate_when_core_overflows"
-python_name = ""
+python_name = "binary_controls.ce_terminate_when_core_overflows"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -258,11 +258,11 @@ mesa_name = "CE_xa_diff_to_terminate"
 mesa_source = "binary/defaults/binary_controls.defaults:1364"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_xa_diff_to_terminate"
-python_name = ""
+python_name = "binary_controls.ce_xa_diff_to_terminate"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -272,11 +272,11 @@ mesa_name = "CE_years_detached_to_terminate"
 mesa_source = "binary/defaults/binary_controls.defaults:1342"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_years_detached_to_terminate"
-python_name = ""
+python_name = "binary_controls.ce_years_detached_to_terminate"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -286,10 +286,10 @@ mesa_name = "change_factor_fraction"
 mesa_source = "binary/defaults/binary_controls.defaults:678"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_factor_fraction"
-python_name = ""
+python_name = "binary_controls.change_factor_fraction"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+evidence = "case:binary/double_bh case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -299,10 +299,10 @@ mesa_name = "change_factor_increase"
 mesa_source = "binary/defaults/binary_controls.defaults:711"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_factor_increase"
-python_name = ""
+python_name = "binary_controls.change_factor_increase"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -312,11 +312,11 @@ mesa_name = "circ_type_1"
 mesa_source = "binary/defaults/binary_controls.defaults:1133"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::circ_type_1"
-python_name = ""
+python_name = "binary_controls.circ_type_1"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -326,11 +326,11 @@ mesa_name = "circ_type_2"
 mesa_source = "binary/defaults/binary_controls.defaults:1134"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::circ_type_2"
-python_name = ""
+python_name = "binary_controls.circ_type_2"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -340,10 +340,10 @@ mesa_name = "col_depth_for_eps_extra"
 mesa_source = "binary/defaults/binary_controls.defaults:1222"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::col_depth_for_eps_extra"
-python_name = ""
+python_name = "binary_controls.col_depth_for_eps_extra"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -353,10 +353,10 @@ mesa_name = "cur_mdot_frac"
 mesa_source = "binary/defaults/binary_controls.defaults:562"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::cur_mdot_frac"
-python_name = ""
+python_name = "binary_controls.cur_mdot_frac"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -366,10 +366,10 @@ mesa_name = "do_enhance_wind_1"
 mesa_source = "binary/defaults/binary_controls.defaults:788"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_enhance_wind_1"
-python_name = ""
+python_name = "binary_controls.do_enhance_wind_1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -379,10 +379,10 @@ mesa_name = "do_enhance_wind_2"
 mesa_source = "binary/defaults/binary_controls.defaults:789"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_enhance_wind_2"
-python_name = ""
+python_name = "binary_controls.do_enhance_wind_2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -392,11 +392,11 @@ mesa_name = "do_initial_orbit_sync_1"
 mesa_source = "binary/defaults/binary_controls.defaults:1086"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_initial_orbit_sync_1"
-python_name = ""
+python_name = "binary_controls.do_initial_orbit_sync_1"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ls_check)"
+evidence = "case:binary/double_bh case:binary/jdot_ls_check"
 issues = []
 
 [[rows]]
@@ -406,11 +406,11 @@ mesa_name = "do_initial_orbit_sync_2"
 mesa_source = "binary/defaults/binary_controls.defaults:1087"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_initial_orbit_sync_2"
-python_name = ""
+python_name = "binary_controls.do_initial_orbit_sync_2"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -420,10 +420,10 @@ mesa_name = "do_j_accretion"
 mesa_source = "binary/defaults/binary_controls.defaults:1017"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_j_accretion"
-python_name = ""
+python_name = "binary_controls.do_j_accretion"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -433,10 +433,10 @@ mesa_name = "do_jdot_gr"
 mesa_source = "binary/defaults/binary_controls.defaults:863"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_gr"
-python_name = ""
+python_name = "binary_controls.do_jdot_gr"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+evidence = "case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -446,10 +446,10 @@ mesa_name = "do_jdot_ls"
 mesa_source = "binary/defaults/binary_controls.defaults:887"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_ls"
-python_name = ""
+python_name = "binary_controls.do_jdot_ls"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -459,10 +459,10 @@ mesa_name = "do_jdot_mb"
 mesa_source = "binary/defaults/binary_controls.defaults:913"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_mb"
-python_name = ""
+python_name = "binary_controls.do_jdot_mb"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=5 (binary/double_bh,binary/jdot_gr_check,binary/jdot_ls_check,binary/jdot_ml_check,+1)"
+evidence = "case:binary/double_bh case:binary/jdot_gr_check case:binary/jdot_ls_check"
 issues = []
 
 [[rows]]
@@ -472,10 +472,10 @@ mesa_name = "do_jdot_missing_wind"
 mesa_source = "binary/defaults/binary_controls.defaults:903"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_missing_wind"
-python_name = ""
+python_name = "binary_controls.do_jdot_missing_wind"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -485,10 +485,10 @@ mesa_name = "do_jdot_ml"
 mesa_source = "binary/defaults/binary_controls.defaults:875"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_ml"
-python_name = ""
+python_name = "binary_controls.do_jdot_ml"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+evidence = "case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -498,10 +498,10 @@ mesa_name = "do_tidal_circ"
 mesa_source = "binary/defaults/binary_controls.defaults:1116"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_tidal_circ"
-python_name = ""
+python_name = "binary_controls.do_tidal_circ"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -511,10 +511,10 @@ mesa_name = "do_tidal_sync"
 mesa_source = "binary/defaults/binary_controls.defaults:1027"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_tidal_sync"
-python_name = ""
+python_name = "binary_controls.do_tidal_sync"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ls_check)"
+evidence = "case:binary/double_bh case:binary/jdot_ls_check"
 issues = []
 
 [[rows]]
@@ -524,10 +524,10 @@ mesa_name = "do_wind_mass_transfer_1"
 mesa_source = "binary/defaults/binary_controls.defaults:819"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_wind_mass_transfer_1"
-python_name = ""
+python_name = "binary_controls.do_wind_mass_transfer_1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+evidence = "case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -537,10 +537,10 @@ mesa_name = "do_wind_mass_transfer_2"
 mesa_source = "binary/defaults/binary_controls.defaults:820"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_wind_mass_transfer_2"
-python_name = ""
+python_name = "binary_controls.do_wind_mass_transfer_2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -550,10 +550,10 @@ mesa_name = "dt_reduction_factor_for_j"
 mesa_source = "binary/defaults/binary_controls.defaults:361"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::dt_reduction_factor_for_j"
-python_name = ""
+python_name = "binary_controls.dt_reduction_factor_for_j"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -563,10 +563,10 @@ mesa_name = "dt_softening_factor"
 mesa_source = "binary/defaults/binary_controls.defaults:328"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::dt_softening_factor"
-python_name = ""
+python_name = "binary_controls.dt_softening_factor"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -576,7 +576,7 @@ mesa_name = "extra_binary_controls_inlist_name"
 mesa_source = "binary/private/binary_ctrls_io.f90:30"
 fortran_type = "character(len=strlen), dimension(max_extra_inlists)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
-python_name = ""
+python_name = "binary_controls.extra_binary_controls_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:binary_controls"
 read_when = "read_extra_binary_controls_inlist (binary/private/binary_ctrls_io.f90:319)"
@@ -593,7 +593,7 @@ rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
@@ -604,10 +604,10 @@ mesa_name = "f_sync_switch_from_rot_defor"
 mesa_source = "binary/defaults/binary_controls.defaults:1481"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::f_sync_switch_from_rot_defor"
-python_name = ""
+python_name = "binary_controls.f_sync_switch_from_rot_defor"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -617,10 +617,10 @@ mesa_name = "f_sync_switch_lim"
 mesa_source = "binary/defaults/binary_controls.defaults:1483"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::f_sync_switch_lim"
-python_name = ""
+python_name = "binary_controls.f_sync_switch_lim"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -630,10 +630,10 @@ mesa_name = "f_sync_switch_width"
 mesa_source = "binary/defaults/binary_controls.defaults:1482"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::f_sync_switch_width"
-python_name = ""
+python_name = "binary_controls.f_sync_switch_width"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -643,10 +643,10 @@ mesa_name = "fa"
 mesa_source = "binary/defaults/binary_controls.defaults:251"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fa"
-python_name = ""
+python_name = "binary_controls.fa"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -656,10 +656,10 @@ mesa_name = "fa_hard"
 mesa_source = "binary/defaults/binary_controls.defaults:252"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fa_hard"
-python_name = ""
+python_name = "binary_controls.fa_hard"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -669,10 +669,10 @@ mesa_name = "fdm"
 mesa_source = "binary/defaults/binary_controls.defaults:308"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fdm"
-python_name = ""
+python_name = "binary_controls.fdm"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -682,10 +682,10 @@ mesa_name = "fdm_hard"
 mesa_source = "binary/defaults/binary_controls.defaults:309"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fdm_hard"
-python_name = ""
+python_name = "binary_controls.fdm_hard"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -695,10 +695,10 @@ mesa_name = "fe"
 mesa_source = "binary/defaults/binary_controls.defaults:257"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fe"
-python_name = ""
+python_name = "binary_controls.fe"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -708,10 +708,10 @@ mesa_name = "fe_hard"
 mesa_source = "binary/defaults/binary_controls.defaults:258"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fe_hard"
-python_name = ""
+python_name = "binary_controls.fe_hard"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -721,10 +721,10 @@ mesa_name = "fe_limit"
 mesa_source = "binary/defaults/binary_controls.defaults:284"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fe_limit"
-python_name = ""
+python_name = "binary_controls.fe_limit"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -734,10 +734,10 @@ mesa_name = "fj"
 mesa_source = "binary/defaults/binary_controls.defaults:255"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fj"
-python_name = ""
+python_name = "binary_controls.fj"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/jdot_gr_check,binary/jdot_ml_check,binary/wind_fed_bhhmxb)"
+evidence = "case:binary/jdot_gr_check case:binary/jdot_ml_check case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -747,10 +747,10 @@ mesa_name = "fj_hard"
 mesa_source = "binary/defaults/binary_controls.defaults:256"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fj_hard"
-python_name = ""
+python_name = "binary_controls.fj_hard"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -760,10 +760,10 @@ mesa_name = "fm"
 mesa_source = "binary/defaults/binary_controls.defaults:249"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fm"
-python_name = ""
+python_name = "binary_controls.fm"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -773,10 +773,10 @@ mesa_name = "fm_hard"
 mesa_source = "binary/defaults/binary_controls.defaults:250"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fm_hard"
-python_name = ""
+python_name = "binary_controls.fm_hard"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -786,10 +786,10 @@ mesa_name = "fm_limit"
 mesa_source = "binary/defaults/binary_controls.defaults:282"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fm_limit"
-python_name = ""
+python_name = "binary_controls.fm_limit"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -799,10 +799,10 @@ mesa_name = "fr"
 mesa_source = "binary/defaults/binary_controls.defaults:253"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr"
-python_name = ""
+python_name = "binary_controls.fr"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=6 (binary/double_bh,binary/evolve_both_stars,binary/jdot_ml_check,binary/star_plus_point_mass,+2)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -812,10 +812,10 @@ mesa_name = "fr_dt_limit"
 mesa_source = "binary/defaults/binary_controls.defaults:294"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr_dt_limit"
-python_name = ""
+python_name = "binary_controls.fr_dt_limit"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -825,10 +825,10 @@ mesa_name = "fr_hard"
 mesa_source = "binary/defaults/binary_controls.defaults:254"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr_hard"
-python_name = ""
+python_name = "binary_controls.fr_hard"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -838,10 +838,10 @@ mesa_name = "fr_limit"
 mesa_source = "binary/defaults/binary_controls.defaults:283"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr_limit"
-python_name = ""
+python_name = "binary_controls.fr_limit"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=6 (binary/double_bh,binary/evolve_both_stars,binary/jdot_ml_check,binary/star_plus_point_mass,+2)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -851,11 +851,11 @@ mesa_name = "Ftid_1"
 mesa_source = "binary/defaults/binary_controls.defaults:1074"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ftid_1"
-python_name = ""
+python_name = "binary_controls.ftid_1"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -865,11 +865,11 @@ mesa_name = "Ftid_2"
 mesa_source = "binary/defaults/binary_controls.defaults:1075"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ftid_2"
-python_name = ""
+python_name = "binary_controls.ftid_2"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -879,10 +879,10 @@ mesa_name = "history_dbl_format"
 mesa_source = "binary/defaults/binary_controls.defaults:119"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_dbl_format"
-python_name = ""
+python_name = "binary_controls.history_dbl_format"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -892,10 +892,10 @@ mesa_name = "history_int_format"
 mesa_source = "binary/defaults/binary_controls.defaults:120"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_int_format"
-python_name = ""
+python_name = "binary_controls.history_int_format"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -905,10 +905,10 @@ mesa_name = "history_interval"
 mesa_source = "binary/defaults/binary_controls.defaults:83"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_interval"
-python_name = ""
+python_name = "binary_controls.history_interval"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -918,10 +918,10 @@ mesa_name = "history_name"
 mesa_source = "binary/defaults/binary_controls.defaults:72"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_name"
-python_name = ""
+python_name = "binary_controls.history_name"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -931,10 +931,10 @@ mesa_name = "history_txt_format"
 mesa_source = "binary/defaults/binary_controls.defaults:121"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_txt_format"
-python_name = ""
+python_name = "binary_controls.history_txt_format"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -944,10 +944,10 @@ mesa_name = "implicit_lambda"
 mesa_source = "binary/defaults/binary_controls.defaults:679"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::implicit_lambda"
-python_name = ""
+python_name = "binary_controls.implicit_lambda"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+evidence = "case:binary/double_bh case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -957,10 +957,10 @@ mesa_name = "implicit_scheme_tiny_factor"
 mesa_source = "binary/defaults/binary_controls.defaults:640"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::implicit_scheme_tiny_factor"
-python_name = ""
+python_name = "binary_controls.implicit_scheme_tiny_factor"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+evidence = "case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -970,10 +970,10 @@ mesa_name = "implicit_scheme_tolerance"
 mesa_source = "binary/defaults/binary_controls.defaults:627"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::implicit_scheme_tolerance"
-python_name = ""
+python_name = "binary_controls.implicit_scheme_tolerance"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/double_bh,binary/jdot_ml_check,binary/wind_fed_bhhmxb)"
+evidence = "case:binary/double_bh case:binary/jdot_ml_check case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -983,11 +983,11 @@ mesa_name = "include_accretor_mb"
 mesa_source = "binary/defaults/binary_controls.defaults:924"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::include_accretor_mb"
-python_name = ""
+python_name = "binary_controls.include_accretor_mb"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -997,10 +997,10 @@ mesa_name = "initial_bh_spin"
 mesa_source = "binary/defaults/binary_controls.defaults:511"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_bh_spin"
-python_name = ""
+python_name = "binary_controls.initial_bh_spin"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+evidence = "case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -1010,10 +1010,10 @@ mesa_name = "initial_change_factor"
 mesa_source = "binary/defaults/binary_controls.defaults:677"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_change_factor"
-python_name = ""
+python_name = "binary_controls.initial_change_factor"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+evidence = "case:binary/double_bh case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1023,10 +1023,10 @@ mesa_name = "initial_eccentricity"
 mesa_source = "binary/defaults/binary_controls.defaults:58"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_eccentricity"
-python_name = ""
+python_name = "binary_controls.initial_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1036,10 +1036,10 @@ mesa_name = "initial_period_in_days"
 mesa_source = "binary/defaults/binary_controls.defaults:38"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_period_in_days"
-python_name = ""
+python_name = "binary_controls.initial_period_in_days"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1049,10 +1049,10 @@ mesa_name = "initial_separation_in_Rsuns"
 mesa_source = "binary/defaults/binary_controls.defaults:48"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_separation_in_rsuns"
-python_name = ""
+python_name = "binary_controls.initial_separation_in_rsuns"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/jdot_gr_check,binary/jdot_ml_check)"
+evidence = "case:binary/jdot_gr_check case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1062,10 +1062,10 @@ mesa_name = "irrad_flux_at_std_distance"
 mesa_source = "binary/defaults/binary_controls.defaults:1252"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::irrad_flux_at_std_distance"
-python_name = ""
+python_name = "binary_controls.irrad_flux_at_std_distance"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1075,11 +1075,11 @@ mesa_name = "jdot_mb_mass_frac_for_scale"
 mesa_source = "binary/defaults/binary_controls.defaults:991"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_mass_frac_for_scale"
-python_name = ""
+python_name = "binary_controls.jdot_mb_mass_frac_for_scale"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1089,11 +1089,11 @@ mesa_name = "jdot_mb_max_qconv_core"
 mesa_source = "binary/defaults/binary_controls.defaults:974"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_max_qconv_core"
-python_name = ""
+python_name = "binary_controls.jdot_mb_max_qconv_core"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1103,11 +1103,11 @@ mesa_name = "jdot_mb_max_qconv_env"
 mesa_source = "binary/defaults/binary_controls.defaults:973"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_max_qconv_env"
-python_name = ""
+python_name = "binary_controls.jdot_mb_max_qconv_env"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1117,11 +1117,11 @@ mesa_name = "jdot_mb_min_qconv_env"
 mesa_source = "binary/defaults/binary_controls.defaults:972"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_min_qconv_env"
-python_name = ""
+python_name = "binary_controls.jdot_mb_min_qconv_env"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1131,11 +1131,11 @@ mesa_name = "jdot_mb_qlim_for_check_conv_env"
 mesa_source = "binary/defaults/binary_controls.defaults:976"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_qlim_for_check_conv_env"
-python_name = ""
+python_name = "binary_controls.jdot_mb_qlim_for_check_conv_env"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1145,11 +1145,11 @@ mesa_name = "jdot_mb_qlim_for_check_rad_core"
 mesa_source = "binary/defaults/binary_controls.defaults:975"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_qlim_for_check_rad_core"
-python_name = ""
+python_name = "binary_controls.jdot_mb_qlim_for_check_rad_core"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1159,11 +1159,11 @@ mesa_name = "jdot_mb_scale_for_low_qconv_env"
 mesa_source = "binary/defaults/binary_controls.defaults:990"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_scale_for_low_qconv_env"
-python_name = ""
+python_name = "binary_controls.jdot_mb_scale_for_low_qconv_env"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1173,10 +1173,10 @@ mesa_name = "jdot_multiplier"
 mesa_source = "binary/defaults/binary_controls.defaults:1002"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_multiplier"
-python_name = ""
+python_name = "binary_controls.jdot_multiplier"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1186,10 +1186,10 @@ mesa_name = "keep_donor_fixed"
 mesa_source = "binary/defaults/binary_controls.defaults:1455"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::keep_donor_fixed"
-python_name = ""
+python_name = "binary_controls.keep_donor_fixed"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1199,11 +1199,11 @@ mesa_name = "keep_mb_on"
 mesa_source = "binary/defaults/binary_controls.defaults:944"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::keep_mb_on"
-python_name = ""
+python_name = "binary_controls.keep_mb_on"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1213,10 +1213,10 @@ mesa_name = "limit_retention_by_mdot_edd"
 mesa_source = "binary/defaults/binary_controls.defaults:463"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::limit_retention_by_mdot_edd"
-python_name = ""
+python_name = "binary_controls.limit_retention_by_mdot_edd"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=6 (binary/double_bh,binary/evolve_both_stars,binary/jdot_ml_check,binary/star_plus_point_mass,+2)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1226,10 +1226,10 @@ mesa_name = "log_directory"
 mesa_source = "binary/defaults/binary_controls.defaults:105"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::log_directory"
-python_name = ""
+python_name = "binary_controls.log_directory"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1239,10 +1239,10 @@ mesa_name = "m1"
 mesa_source = "binary/defaults/binary_controls.defaults:17"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::m1_msun"
-python_name = ""
+python_name = "binary_controls.m1"
 status = "ported"
 transform = "rename:m1_msun"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1252,10 +1252,10 @@ mesa_name = "m2"
 mesa_source = "binary/defaults/binary_controls.defaults:28"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::m2_msun"
-python_name = ""
+python_name = "binary_controls.m2"
 status = "ported"
 transform = "rename:m2_msun"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1265,11 +1265,11 @@ mesa_name = "magnetic_braking_gamma"
 mesa_source = "binary/defaults/binary_controls.defaults:934"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::magnetic_braking_gamma"
-python_name = ""
+python_name = "binary_controls.magnetic_braking_gamma"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1279,11 +1279,11 @@ mesa_name = "mass_transfer_alpha"
 mesa_source = "binary/defaults/binary_controls.defaults:420"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_alpha"
-python_name = ""
+python_name = "binary_controls.mass_transfer_alpha"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+evidence = "case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1293,11 +1293,11 @@ mesa_name = "mass_transfer_beta"
 mesa_source = "binary/defaults/binary_controls.defaults:421"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_beta"
-python_name = ""
+python_name = "binary_controls.mass_transfer_beta"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+evidence = "case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1307,11 +1307,11 @@ mesa_name = "mass_transfer_delta"
 mesa_source = "binary/defaults/binary_controls.defaults:422"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_delta"
-python_name = ""
+python_name = "binary_controls.mass_transfer_delta"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+evidence = "case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1321,11 +1321,11 @@ mesa_name = "mass_transfer_gamma"
 mesa_source = "binary/defaults/binary_controls.defaults:423"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_gamma"
-python_name = ""
+python_name = "binary_controls.mass_transfer_gamma"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+evidence = "case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1335,11 +1335,11 @@ mesa_name = "max_abs_edot_enhance"
 mesa_source = "binary/defaults/binary_controls.defaults:1166"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_abs_edot_enhance"
-python_name = ""
+python_name = "binary_controls.max_abs_edot_enhance"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1349,10 +1349,10 @@ mesa_name = "max_abs_edot_tidal"
 mesa_source = "binary/defaults/binary_controls.defaults:1155"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_abs_edot_tidal"
-python_name = ""
+python_name = "binary_controls.max_abs_edot_tidal"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1362,10 +1362,10 @@ mesa_name = "max_change_factor"
 mesa_source = "binary/defaults/binary_controls.defaults:693"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_change_factor"
-python_name = ""
+python_name = "binary_controls.max_change_factor"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+evidence = "case:binary/double_bh case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1375,10 +1375,10 @@ mesa_name = "max_eccentricity"
 mesa_source = "binary/defaults/binary_controls.defaults:1186"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_eccentricity"
-python_name = ""
+python_name = "binary_controls.max_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1388,10 +1388,10 @@ mesa_name = "max_explicit_abs_mdot"
 mesa_source = "binary/defaults/binary_controls.defaults:572"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_explicit_abs_mdot"
-python_name = ""
+python_name = "binary_controls.max_explicit_abs_mdot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1401,10 +1401,10 @@ mesa_name = "max_F_irr"
 mesa_source = "binary/defaults/binary_controls.defaults:1263"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_f_irr"
-python_name = ""
+python_name = "binary_controls.max_f_irr"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1414,10 +1414,10 @@ mesa_name = "max_implicit_abs_mdot"
 mesa_source = "binary/defaults/binary_controls.defaults:757"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_implicit_abs_mdot"
-python_name = ""
+python_name = "binary_controls.max_implicit_abs_mdot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1427,10 +1427,10 @@ mesa_name = "max_tries_to_achieve"
 mesa_source = "binary/defaults/binary_controls.defaults:588"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_tries_to_achieve"
-python_name = ""
+python_name = "binary_controls.max_tries_to_achieve"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=5 (binary/double_bh,binary/jdot_gr_check,binary/jdot_ml_check,binary/star_plus_point_mass_explicit_mdot,+1)"
+evidence = "case:binary/double_bh case:binary/jdot_gr_check case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1440,10 +1440,10 @@ mesa_name = "max_wind_transfer_fraction_1"
 mesa_source = "binary/defaults/binary_controls.defaults:849"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_wind_transfer_fraction_1"
-python_name = ""
+python_name = "binary_controls.max_wind_transfer_fraction_1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1453,10 +1453,10 @@ mesa_name = "max_wind_transfer_fraction_2"
 mesa_source = "binary/defaults/binary_controls.defaults:850"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_wind_transfer_fraction_2"
-python_name = ""
+python_name = "binary_controls.max_wind_transfer_fraction_2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1466,10 +1466,10 @@ mesa_name = "mdot_limit_donor_switch"
 mesa_source = "binary/defaults/binary_controls.defaults:1466"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mdot_limit_donor_switch"
-python_name = ""
+python_name = "binary_controls.mdot_limit_donor_switch"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1479,10 +1479,10 @@ mesa_name = "mdot_scheme"
 mesa_source = "binary/defaults/binary_controls.defaults:538"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mdot_scheme"
-python_name = ""
+python_name = "binary_controls.mdot_scheme"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/double_bh,binary/jdot_gr_check,binary/wind_fed_bhhmxb)"
+evidence = "case:binary/double_bh case:binary/jdot_gr_check case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -1492,10 +1492,10 @@ mesa_name = "min_change_factor"
 mesa_source = "binary/defaults/binary_controls.defaults:694"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_change_factor"
-python_name = ""
+python_name = "binary_controls.min_change_factor"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+evidence = "case:binary/double_bh case:binary/jdot_ml_check"
 issues = []
 
 [[rows]]
@@ -1505,10 +1505,10 @@ mesa_name = "min_eccentricity"
 mesa_source = "binary/defaults/binary_controls.defaults:1176"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_eccentricity"
-python_name = ""
+python_name = "binary_controls.min_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1518,10 +1518,10 @@ mesa_name = "min_mdot_for_implicit"
 mesa_source = "binary/defaults/binary_controls.defaults:747"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_mdot_for_implicit"
-python_name = ""
+python_name = "binary_controls.min_mdot_for_implicit"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -1531,10 +1531,10 @@ mesa_name = "num_tries_for_increase_change_factor"
 mesa_source = "binary/defaults/binary_controls.defaults:710"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::num_tries_for_increase_change_factor"
-python_name = ""
+python_name = "binary_controls.num_tries_for_increase_change_factor"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1544,10 +1544,10 @@ mesa_name = "photo_digits"
 mesa_source = "binary/defaults/binary_controls.defaults:137"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::photo_digits"
-python_name = ""
+python_name = "binary_controls.photo_digits"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1557,10 +1557,10 @@ mesa_name = "photo_directory"
 mesa_source = "binary/defaults/binary_controls.defaults:138"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::photo_directory"
-python_name = ""
+python_name = "binary_controls.photo_directory"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1570,10 +1570,10 @@ mesa_name = "photo_interval"
 mesa_source = "binary/defaults/binary_controls.defaults:136"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::photo_interval"
-python_name = ""
+python_name = "binary_controls.photo_interval"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1583,7 +1583,7 @@ mesa_name = "read_extra_binary_controls_inlist"
 mesa_source = "binary/private/binary_ctrls_io.f90:29"
 fortran_type = "logical, dimension(max_extra_inlists)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
-python_name = ""
+python_name = "binary_controls.read_extra_binary_controls_inlist"
 status = "ported"
 transform = "include_directive:binary_controls"
 evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
@@ -1596,10 +1596,10 @@ mesa_name = "report_rlo_solver_progress"
 mesa_source = "binary/defaults/binary_controls.defaults:767"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::report_rlo_solver_progress"
-python_name = ""
+python_name = "binary_controls.report_rlo_solver_progress"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/wind_fed_bhhmxb)"
+evidence = "case:binary/double_bh case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -1609,10 +1609,10 @@ mesa_name = "roche_min_mdot"
 mesa_source = "binary/defaults/binary_controls.defaults:734"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::roche_min_mdot"
-python_name = ""
+python_name = "binary_controls.roche_min_mdot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -1622,10 +1622,10 @@ mesa_name = "solver_type"
 mesa_source = "binary/defaults/binary_controls.defaults:606"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::solver_type"
-python_name = ""
+python_name = "binary_controls.solver_type"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1635,10 +1635,10 @@ mesa_name = "starting_mdot"
 mesa_source = "binary/defaults/binary_controls.defaults:722"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::starting_mdot"
-python_name = ""
+python_name = "binary_controls.starting_mdot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1648,10 +1648,10 @@ mesa_name = "std_distance_for_irradiation"
 mesa_source = "binary/defaults/binary_controls.defaults:1253"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::std_distance_for_irradiation"
-python_name = ""
+python_name = "binary_controls.std_distance_for_irradiation"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1661,11 +1661,11 @@ mesa_name = "sync_mode_1"
 mesa_source = "binary/defaults/binary_controls.defaults:1062"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_mode_1"
-python_name = ""
+python_name = "binary_controls.sync_mode_1"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -1675,11 +1675,11 @@ mesa_name = "sync_mode_2"
 mesa_source = "binary/defaults/binary_controls.defaults:1063"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_mode_2"
-python_name = ""
+python_name = "binary_controls.sync_mode_2"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -1689,11 +1689,11 @@ mesa_name = "sync_type_1"
 mesa_source = "binary/defaults/binary_controls.defaults:1047"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_type_1"
-python_name = ""
+python_name = "binary_controls.sync_type_1"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -1703,11 +1703,11 @@ mesa_name = "sync_type_2"
 mesa_source = "binary/defaults/binary_controls.defaults:1048"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_type_2"
-python_name = ""
+python_name = "binary_controls.sync_type_2"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -1720,7 +1720,7 @@ rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
@@ -1731,10 +1731,10 @@ mesa_name = "terminate_if_initial_overflow"
 mesa_source = "binary/defaults/binary_controls.defaults:384"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::terminate_if_initial_overflow"
-python_name = ""
+python_name = "binary_controls.terminate_if_initial_overflow"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -1744,10 +1744,10 @@ mesa_name = "terminate_if_L2_overflow"
 mesa_source = "binary/defaults/binary_controls.defaults:395"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::terminate_if_l2_overflow"
-python_name = ""
+python_name = "binary_controls.terminate_if_l2_overflow"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1757,11 +1757,11 @@ mesa_name = "tidal_reduction"
 mesa_source = "binary/defaults/binary_controls.defaults:1103"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tidal_reduction"
-python_name = ""
+python_name = "binary_controls.tidal_reduction"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1771,10 +1771,10 @@ mesa_name = "time_delta_coeff"
 mesa_source = "binary/defaults/binary_controls.defaults:203"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::time_delta_coeff"
-python_name = ""
+python_name = "binary_controls.time_delta_coeff"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1784,10 +1784,10 @@ mesa_name = "tout_B_wind_1"
 mesa_source = "binary/defaults/binary_controls.defaults:802"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tout_b_wind_1"
-python_name = ""
+python_name = "binary_controls.tout_b_wind_1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1797,10 +1797,10 @@ mesa_name = "tout_B_wind_2"
 mesa_source = "binary/defaults/binary_controls.defaults:803"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tout_b_wind_2"
-python_name = ""
+python_name = "binary_controls.tout_b_wind_2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1810,10 +1810,10 @@ mesa_name = "use_accretor_luminosity_for_irrad"
 mesa_source = "binary/defaults/binary_controls.defaults:1233"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_accretor_luminosity_for_irrad"
-python_name = ""
+python_name = "binary_controls.use_accretor_luminosity_for_irrad"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1823,11 +1823,11 @@ mesa_name = "use_eccentricity_enhancement"
 mesa_source = "binary/defaults/binary_controls.defaults:1144"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_eccentricity_enhancement"
-python_name = ""
+python_name = "binary_controls.use_eccentricity_enhancement"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1837,10 +1837,10 @@ mesa_name = "use_es_opacity_for_mdot_edd"
 mesa_source = "binary/defaults/binary_controls.defaults:474"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_es_opacity_for_mdot_edd"
-python_name = ""
+python_name = "binary_controls.use_es_opacity_for_mdot_edd"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1850,10 +1850,10 @@ mesa_name = "use_other_accreted_material_j"
 mesa_source = "binary/defaults/binary_controls.defaults:1499"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_accreted_material_j"
-python_name = ""
+python_name = "binary_controls.use_other_accreted_material_j"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1863,10 +1863,10 @@ mesa_name = "use_other_adjust_mdots"
 mesa_source = "binary/defaults/binary_controls.defaults:1498"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_adjust_mdots"
-python_name = ""
+python_name = "binary_controls.use_other_adjust_mdots"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1876,10 +1876,10 @@ mesa_name = "use_other_binary_wind_transfer"
 mesa_source = "binary/defaults/binary_controls.defaults:1506"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_binary_wind_transfer"
-python_name = ""
+python_name = "binary_controls.use_other_binary_wind_transfer"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1889,10 +1889,10 @@ mesa_name = "use_other_CE_binary_evolve_step"
 mesa_source = "binary/defaults/binary_controls.defaults:1512"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_binary_evolve_step"
-python_name = ""
+python_name = "binary_controls.use_other_ce_binary_evolve_step"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1902,10 +1902,10 @@ mesa_name = "use_other_CE_binary_finish_step"
 mesa_source = "binary/defaults/binary_controls.defaults:1513"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_binary_finish_step"
-python_name = ""
+python_name = "binary_controls.use_other_ce_binary_finish_step"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1915,10 +1915,10 @@ mesa_name = "use_other_CE_init"
 mesa_source = "binary/defaults/binary_controls.defaults:1510"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_init"
-python_name = ""
+python_name = "binary_controls.use_other_ce_init"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1928,10 +1928,10 @@ mesa_name = "use_other_CE_rlo_mdot"
 mesa_source = "binary/defaults/binary_controls.defaults:1511"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_rlo_mdot"
-python_name = ""
+python_name = "binary_controls.use_other_ce_rlo_mdot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1941,10 +1941,10 @@ mesa_name = "use_other_check_implicit_rlo"
 mesa_source = "binary/defaults/binary_controls.defaults:1493"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_check_implicit_rlo"
-python_name = ""
+python_name = "binary_controls.use_other_check_implicit_rlo"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1957,7 +1957,7 @@ rust_target = ""
 python_name = ""
 status = "unimplemented"
 transform = ""
-evidence = "crates/spyres-binary/src/inlist/inventory.rs"
+evidence = ""
 issues = ["#1711"]
 notes = "Defaulted in binary_controls.defaults but omitted from upstream binary_ctrls_io namelist; SPYRES refuses this key (#1711)."
 
@@ -1968,10 +1968,10 @@ mesa_name = "use_other_edot_enhance"
 mesa_source = "binary/defaults/binary_controls.defaults:1508"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_edot_enhance"
-python_name = ""
+python_name = "binary_controls.use_other_edot_enhance"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1981,10 +1981,10 @@ mesa_name = "use_other_edot_tidal"
 mesa_source = "binary/defaults/binary_controls.defaults:1507"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_edot_tidal"
-python_name = ""
+python_name = "binary_controls.use_other_edot_tidal"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -1994,10 +1994,10 @@ mesa_name = "use_other_extra_edot"
 mesa_source = "binary/defaults/binary_controls.defaults:1509"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_extra_edot"
-python_name = ""
+python_name = "binary_controls.use_other_extra_edot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2007,10 +2007,10 @@ mesa_name = "use_other_extra_jdot"
 mesa_source = "binary/defaults/binary_controls.defaults:1505"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_extra_jdot"
-python_name = ""
+python_name = "binary_controls.use_other_extra_jdot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2020,10 +2020,10 @@ mesa_name = "use_other_implicit_function_to_solve"
 mesa_source = "binary/defaults/binary_controls.defaults:1494"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_implicit_function_to_solve"
-python_name = ""
+python_name = "binary_controls.use_other_implicit_function_to_solve"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2033,10 +2033,10 @@ mesa_name = "use_other_jdot_gr"
 mesa_source = "binary/defaults/binary_controls.defaults:1500"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_gr"
-python_name = ""
+python_name = "binary_controls.use_other_jdot_gr"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2046,10 +2046,10 @@ mesa_name = "use_other_jdot_ls"
 mesa_source = "binary/defaults/binary_controls.defaults:1502"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_ls"
-python_name = ""
+python_name = "binary_controls.use_other_jdot_ls"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2059,10 +2059,10 @@ mesa_name = "use_other_jdot_mb"
 mesa_source = "binary/defaults/binary_controls.defaults:1504"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_mb"
-python_name = ""
+python_name = "binary_controls.use_other_jdot_mb"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2072,10 +2072,10 @@ mesa_name = "use_other_jdot_missing_wind"
 mesa_source = "binary/defaults/binary_controls.defaults:1503"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_missing_wind"
-python_name = ""
+python_name = "binary_controls.use_other_jdot_missing_wind"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2085,10 +2085,10 @@ mesa_name = "use_other_jdot_ml"
 mesa_source = "binary/defaults/binary_controls.defaults:1501"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_ml"
-python_name = ""
+python_name = "binary_controls.use_other_jdot_ml"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2098,10 +2098,10 @@ mesa_name = "use_other_mdot_edd"
 mesa_source = "binary/defaults/binary_controls.defaults:1497"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_mdot_edd"
-python_name = ""
+python_name = "binary_controls.use_other_mdot_edd"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2111,10 +2111,10 @@ mesa_name = "use_other_rlo_mdot"
 mesa_source = "binary/defaults/binary_controls.defaults:1492"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_rlo_mdot"
-python_name = ""
+python_name = "binary_controls.use_other_rlo_mdot"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2124,10 +2124,10 @@ mesa_name = "use_other_sync_spin_to_orbit"
 mesa_source = "binary/defaults/binary_controls.defaults:1496"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_sync_spin_to_orbit"
-python_name = ""
+python_name = "binary_controls.use_other_sync_spin_to_orbit"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2137,10 +2137,10 @@ mesa_name = "use_other_tidal_deformation_switch_function"
 mesa_source = "binary/private/binary_ctrls_io.f90:203"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_tidal_deformation_switch_function"
-python_name = ""
+python_name = "binary_controls.use_other_tidal_deformation_switch_function"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2150,10 +2150,10 @@ mesa_name = "use_other_tsync"
 mesa_source = "binary/defaults/binary_controls.defaults:1495"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_tsync"
-python_name = ""
+python_name = "binary_controls.use_other_tsync"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2163,10 +2163,10 @@ mesa_name = "use_radiation_corrected_transfer_rate"
 mesa_source = "binary/defaults/binary_controls.defaults:500"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_radiation_corrected_transfer_rate"
-python_name = ""
+python_name = "binary_controls.use_radiation_corrected_transfer_rate"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/jdot_gr_check,binary/jdot_ml_check,binary/wind_fed_bhhmxb)"
+evidence = "case:binary/jdot_gr_check case:binary/jdot_ml_check case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -2176,10 +2176,10 @@ mesa_name = "use_this_for_mdot_edd"
 mesa_source = "binary/defaults/binary_controls.defaults:521"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_this_for_mdot_edd"
-python_name = ""
+python_name = "binary_controls.use_this_for_mdot_edd"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2189,10 +2189,10 @@ mesa_name = "use_this_for_mdot_edd_eta"
 mesa_source = "binary/defaults/binary_controls.defaults:485"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_this_for_mdot_edd_eta"
-python_name = ""
+python_name = "binary_controls.use_this_for_mdot_edd_eta"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2202,10 +2202,10 @@ mesa_name = "use_tidal_deformation"
 mesa_source = "binary/defaults/binary_controls.defaults:1480"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_tidal_deformation"
-python_name = ""
+python_name = "binary_controls.use_tidal_deformation"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -2215,10 +2215,10 @@ mesa_name = "varcontrol_case_a"
 mesa_source = "binary/defaults/binary_controls.defaults:346"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_case_a"
-python_name = ""
+python_name = "binary_controls.varcontrol_case_a"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -2228,10 +2228,10 @@ mesa_name = "varcontrol_case_b"
 mesa_source = "binary/defaults/binary_controls.defaults:347"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_case_b"
-python_name = ""
+python_name = "binary_controls.varcontrol_case_b"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -2241,10 +2241,10 @@ mesa_name = "varcontrol_ms"
 mesa_source = "binary/defaults/binary_controls.defaults:348"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_ms"
-python_name = ""
+python_name = "binary_controls.varcontrol_ms"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -2254,10 +2254,10 @@ mesa_name = "varcontrol_post_ms"
 mesa_source = "binary/defaults/binary_controls.defaults:349"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_post_ms"
-python_name = ""
+python_name = "binary_controls.varcontrol_post_ms"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -2267,10 +2267,10 @@ mesa_name = "wind_BH_alpha_1"
 mesa_source = "binary/defaults/binary_controls.defaults:835"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_alpha_1"
-python_name = ""
+python_name = "binary_controls.wind_bh_alpha_1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2280,10 +2280,10 @@ mesa_name = "wind_BH_alpha_2"
 mesa_source = "binary/defaults/binary_controls.defaults:836"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_alpha_2"
-python_name = ""
+python_name = "binary_controls.wind_bh_alpha_2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2293,10 +2293,10 @@ mesa_name = "wind_BH_beta_1"
 mesa_source = "binary/defaults/binary_controls.defaults:837"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_beta_1"
-python_name = ""
+python_name = "binary_controls.wind_bh_beta_1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+evidence = "case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -2306,10 +2306,10 @@ mesa_name = "wind_BH_beta_2"
 mesa_source = "binary/defaults/binary_controls.defaults:838"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_beta_2"
-python_name = ""
+python_name = "binary_controls.wind_bh_beta_2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2322,7 +2322,7 @@ rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
@@ -2333,10 +2333,10 @@ mesa_name = "x_character_ctrl"
 mesa_source = "binary/defaults/binary_controls.defaults:1529"
 fortran_type = "character(len=strlen), dimension(binary_num_x_ctrls)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_character_ctrl"
-python_name = ""
+python_name = "binary_controls.x_character_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2346,10 +2346,10 @@ mesa_name = "x_ctrl"
 mesa_source = "binary/defaults/binary_controls.defaults:1526"
 fortran_type = "real(dp), dimension(binary_num_x_ctrls)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_ctrl"
-python_name = ""
+python_name = "binary_controls.x_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2359,10 +2359,10 @@ mesa_name = "x_integer_ctrl"
 mesa_source = "binary/defaults/binary_controls.defaults:1527"
 fortran_type = "integer, dimension(binary_num_x_ctrls)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_integer_ctrl"
-python_name = ""
+python_name = "binary_controls.x_integer_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2372,10 +2372,10 @@ mesa_name = "x_logical_ctrl"
 mesa_source = "binary/defaults/binary_controls.defaults:1528"
 fortran_type = "logical, dimension(binary_num_x_ctrls)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_logical_ctrl"
-python_name = ""
+python_name = "binary_controls.x_logical_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2385,10 +2385,10 @@ mesa_name = "binary_history_columns_file"
 mesa_source = "binary/defaults/binary_job.defaults:31"
 fortran_type = "character(len=1000)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::binary_history_columns_file"
-python_name = ""
+python_name = "binary_job.binary_history_columns_file"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2398,10 +2398,10 @@ mesa_name = "change_ignore_rlof_flag"
 mesa_source = "binary/defaults/binary_job.defaults:160"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_ignore_rlof_flag"
-python_name = ""
+python_name = "binary_job.change_ignore_rlof_flag"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2411,10 +2411,10 @@ mesa_name = "change_initial_ignore_rlof_flag"
 mesa_source = "binary/defaults/binary_job.defaults:161"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_ignore_rlof_flag"
-python_name = ""
+python_name = "binary_job.change_initial_ignore_rlof_flag"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -2424,10 +2424,10 @@ mesa_name = "change_initial_m1"
 mesa_source = "binary/defaults/binary_job.defaults:218"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_m1"
-python_name = ""
+python_name = "binary_job.change_initial_m1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2437,10 +2437,10 @@ mesa_name = "change_initial_m2"
 mesa_source = "binary/defaults/binary_job.defaults:238"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_m2"
-python_name = ""
+python_name = "binary_job.change_initial_m2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2450,10 +2450,10 @@ mesa_name = "change_initial_model_twins_flag"
 mesa_source = "binary/defaults/binary_job.defaults:180"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_model_twins_flag"
-python_name = ""
+python_name = "binary_job.change_initial_model_twins_flag"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2463,10 +2463,10 @@ mesa_name = "change_initial_period_eccentricity"
 mesa_source = "binary/defaults/binary_job.defaults:265"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_period_eccentricity"
-python_name = ""
+python_name = "binary_job.change_initial_period_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2476,10 +2476,10 @@ mesa_name = "change_initial_point_mass_i"
 mesa_source = "binary/defaults/binary_job.defaults:198"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_point_mass_i"
-python_name = ""
+python_name = "binary_job.change_initial_point_mass_i"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2489,10 +2489,10 @@ mesa_name = "change_initial_separation_eccentricity"
 mesa_source = "binary/defaults/binary_job.defaults:263"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_separation_eccentricity"
-python_name = ""
+python_name = "binary_job.change_initial_separation_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2502,10 +2502,10 @@ mesa_name = "change_m1"
 mesa_source = "binary/defaults/binary_job.defaults:217"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_m1"
-python_name = ""
+python_name = "binary_job.change_m1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2515,10 +2515,10 @@ mesa_name = "change_m2"
 mesa_source = "binary/defaults/binary_job.defaults:237"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_m2"
-python_name = ""
+python_name = "binary_job.change_m2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2528,10 +2528,10 @@ mesa_name = "change_model_twins_flag"
 mesa_source = "binary/defaults/binary_job.defaults:179"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_model_twins_flag"
-python_name = ""
+python_name = "binary_job.change_model_twins_flag"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2541,10 +2541,10 @@ mesa_name = "change_period_eccentricity"
 mesa_source = "binary/defaults/binary_job.defaults:264"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_period_eccentricity"
-python_name = ""
+python_name = "binary_job.change_period_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2554,10 +2554,10 @@ mesa_name = "change_point_mass_i"
 mesa_source = "binary/defaults/binary_job.defaults:197"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_point_mass_i"
-python_name = ""
+python_name = "binary_job.change_point_mass_i"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2567,10 +2567,10 @@ mesa_name = "change_separation_eccentricity"
 mesa_source = "binary/defaults/binary_job.defaults:262"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_separation_eccentricity"
-python_name = ""
+python_name = "binary_job.change_separation_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2580,10 +2580,10 @@ mesa_name = "evolve_both_stars"
 mesa_source = "binary/defaults/binary_job.defaults:91"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::evolve_both_stars"
-python_name = ""
+python_name = "binary_job.evolve_both_stars"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2593,7 +2593,7 @@ mesa_name = "extra_binary_job_inlist_name"
 mesa_source = "binary/defaults/binary_job.defaults:74"
 fortran_type = "character(len=strlen), dimension(max_extra_inlists)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
-python_name = ""
+python_name = "binary_job.extra_binary_job_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:binary_job"
 read_when = "read_extra_binary_job_inlist (binary/private/binary_job_ctrls_io.f90:131)"
@@ -2607,10 +2607,10 @@ mesa_name = "inlist_names"
 mesa_source = "binary/defaults/binary_job.defaults:55"
 fortran_type = "character(len=256), dimension(2)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
-python_name = ""
+python_name = "binary_job.inlist_names"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2620,10 +2620,10 @@ mesa_name = "log_Lnuc_div_L_for_relax_primary_to_th_eq"
 mesa_source = "binary/defaults/binary_job.defaults:137"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::log_lnuc_div_l_for_relax_primary_to_th_eq"
-python_name = ""
+python_name = "binary_job.log_lnuc_div_l_for_relax_primary_to_th_eq"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2633,10 +2633,10 @@ mesa_name = "max_steps_for_relax_primary_to_th_eq"
 mesa_source = "binary/defaults/binary_job.defaults:139"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_steps_for_relax_primary_to_th_eq"
-python_name = ""
+python_name = "binary_job.max_steps_for_relax_primary_to_th_eq"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2646,10 +2646,10 @@ mesa_name = "min_age_for_relax_primary_to_th_eq"
 mesa_source = "binary/defaults/binary_job.defaults:138"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_age_for_relax_primary_to_th_eq"
-python_name = ""
+python_name = "binary_job.min_age_for_relax_primary_to_th_eq"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2659,10 +2659,10 @@ mesa_name = "new_eccentricity"
 mesa_source = "binary/defaults/binary_job.defaults:271"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_eccentricity"
-python_name = ""
+python_name = "binary_job.new_eccentricity"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2672,10 +2672,10 @@ mesa_name = "new_ignore_rlof_flag"
 mesa_source = "binary/defaults/binary_job.defaults:162"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_ignore_rlof_flag"
-python_name = ""
+python_name = "binary_job.new_ignore_rlof_flag"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+evidence = "case:binary/double_bh"
 issues = []
 
 [[rows]]
@@ -2685,10 +2685,10 @@ mesa_name = "new_m1"
 mesa_source = "binary/defaults/binary_job.defaults:219"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_m1"
-python_name = ""
+python_name = "binary_job.new_m1"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2698,10 +2698,10 @@ mesa_name = "new_m2"
 mesa_source = "binary/defaults/binary_job.defaults:239"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_m2"
-python_name = ""
+python_name = "binary_job.new_m2"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2711,10 +2711,10 @@ mesa_name = "new_model_twins_flag"
 mesa_source = "binary/defaults/binary_job.defaults:181"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_model_twins_flag"
-python_name = ""
+python_name = "binary_job.new_model_twins_flag"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2724,10 +2724,10 @@ mesa_name = "new_period"
 mesa_source = "binary/defaults/binary_job.defaults:270"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_period"
-python_name = ""
+python_name = "binary_job.new_period"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2737,10 +2737,10 @@ mesa_name = "new_point_mass_i"
 mesa_source = "binary/defaults/binary_job.defaults:199"
 fortran_type = "integer"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_point_mass_i"
-python_name = ""
+python_name = "binary_job.new_point_mass_i"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2750,10 +2750,10 @@ mesa_name = "new_separation"
 mesa_source = "binary/defaults/binary_job.defaults:269"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_separation"
-python_name = ""
+python_name = "binary_job.new_separation"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2763,10 +2763,10 @@ mesa_name = "no_history_during_relax_primary_to_th_eq"
 mesa_source = "binary/defaults/binary_job.defaults:140"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::no_history_during_relax_primary_to_th_eq"
-python_name = ""
+python_name = "binary_job.no_history_during_relax_primary_to_th_eq"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2779,7 +2779,7 @@ rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls
 python_name = ""
 status = "headless_plotting"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/star_plus_point_mass)"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Headless GUI flag: accepted on BinaryInlistControls without launching PGPLOT runtime windows."
 
@@ -2790,7 +2790,7 @@ mesa_name = "read_extra_binary_job_inlist"
 mesa_source = "binary/defaults/binary_job.defaults:73"
 fortran_type = "logical, dimension(max_extra_inlists)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
-python_name = ""
+python_name = "binary_job.read_extra_binary_job_inlist"
 status = "ported"
 transform = "include_directive:binary_job"
 evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
@@ -2803,10 +2803,10 @@ mesa_name = "relax_primary_to_th_eq"
 mesa_source = "binary/defaults/binary_job.defaults:136"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::relax_primary_to_th_eq"
-python_name = ""
+python_name = "binary_job.relax_primary_to_th_eq"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2816,10 +2816,10 @@ mesa_name = "reset_age_for_relax_primary_to_th_eq"
 mesa_source = "binary/defaults/binary_job.defaults:141"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::reset_age_for_relax_primary_to_th_eq"
-python_name = ""
+python_name = "binary_job.reset_age_for_relax_primary_to_th_eq"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2832,7 +2832,7 @@ rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
@@ -2843,10 +2843,10 @@ mesa_name = "tsync_for_relax_primary_to_th_eq"
 mesa_source = "binary/defaults/binary_job.defaults:142"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tsync_for_relax_primary_to_th_eq"
-python_name = ""
+python_name = "binary_job.tsync_for_relax_primary_to_th_eq"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 
 [[rows]]
@@ -2856,8 +2856,8 @@ mesa_name = "warn_binary_extra"
 mesa_source = "binary/defaults/binary_job.defaults:44"
 fortran_type = "logical"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::warn_binary_extra"
-python_name = ""
+python_name = "binary_job.warn_binary_extra"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-binary/src/inlist/controls.rs"
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []

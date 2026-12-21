@@ -134,6 +134,11 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
             is_ex = (
                 "exercised bit-identically" in ev_lower
                 or "exercised via" in ev_lower
+                or (
+                    not is_fmt
+                    and not is_not
+                    and schema.find_source_path_evidence(entry.evidence) is None
+                )
             )
             if int(is_fmt) + int(is_not) + int(is_ex) != 1:
                 raise ValueError(

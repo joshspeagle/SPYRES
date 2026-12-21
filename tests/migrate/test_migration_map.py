@@ -269,10 +269,8 @@ def test_real_repository_migration_map_passes_check(
     expected_python_names = {
         ("control", "controls", "initial_mass"): "controls.initial_mass",
         ("control", "kap", "zbase"): "kap.zbase",
-        ("column", "model_number"): "",
         ("field", "star_age"): "star_age",
         ("hook", "extras_startup"): "extras_startup",
-        ("routine", "do_evolve_step_part1"): "",
     }
     seed_keys_seen: set[tuple[str, ...]] = set()
     for entry in loaded.entries:

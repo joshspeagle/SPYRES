@@ -32,16 +32,16 @@ fragments = [
 ]
 
 [fragment_max_warnings]
-"columns.toml" = 1433
-"controls.toml" = 1447
-"controls_astero.toml" = 199
-"controls_binary.toml" = 216
-"controls_micro.toml" = 164
-"controls_pgbinary.toml" = 1330
-"controls_pgstar.toml" = 2984
-"controls_star_job.toml" = 455
-"fields.toml" = 168
-"fields_star.toml" = 1079
-"hooks.toml" = 147
-"internal_writes.toml" = 433
-"routines.toml" = 7996
+"columns.toml" = 17
+"controls.toml" = 4
+"controls_astero.toml" = 2
+"controls_binary.toml" = 4
+"controls_micro.toml" = 0
+"controls_pgbinary.toml" = 0
+"controls_pgstar.toml" = 0
+"controls_star_job.toml" = 0
+"fields.toml" = 1
+"fields_star.toml" = 11
+"hooks.toml" = 1
+"internal_writes.toml" = 94
+"routines.toml" = 586

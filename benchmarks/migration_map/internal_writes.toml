@@ -11,7 +11,7 @@ mesa_source = "astero/private/adipls_support.f90:183"
 rust_target = "crates/spyres-astero/src/pulse/adipls_support.rs::resolve_mode_save_path"
 status = "ported"
 trigger = "In adipls_mode_info: when (len_trim(save_mode_filename) <= 0), sets save_mode_filename = 'save_mode.data'"
-evidence = "resolve_mode_save_path defaults empty save_mode_filename to 'save_mode.data' locally without mutating self.save_mode_filename, matching all MESA readers after adipls_support.f90:183."
+evidence = "case:astero/astero_adipls case:astero/example_astero case:astero/fast_scan_grid"
 issues = ["#1815"]
 notes = "no-mutation-equivalent; Equivalent: write_astero_search_controls runs at startup before evolution (astero_run_support.f90:134), and every subsequent MESA reader (adipls_support.f90:184,190; gyre_support.f90:288-296) runs the identical empty-string fallback before opening; no later reader observes unmutated save_mode_filename (#1915)."
 [[internal_writes]]
@@ -22,7 +22,7 @@ mesa_source = "astero/private/adipls_support.f90:97"
 rust_target = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::do_adipls_get_one_el_info_full"
 status = "ported"
 trigger = "In do_adipls_get_one_el_info: executes el_to_save = l"
-evidence = "AsteroAdipls::do_adipls_get_one_el_info_full updates self.el_to_save, self.order_to_save, and self.save_mode_filename before running ADIPLS."
+evidence = "case:astero/astero_adipls"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -33,7 +33,7 @@ mesa_source = "astero/private/adipls_support.f90:98"
 rust_target = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::do_adipls_get_one_el_info_full"
 status = "ported"
 trigger = "In do_adipls_get_one_el_info: executes order_to_save = order_to_save_in"
-evidence = "AsteroAdipls::do_adipls_get_one_el_info_full updates self.el_to_save, self.order_to_save, and self.save_mode_filename before running ADIPLS."
+evidence = "case:astero/astero_adipls"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -44,7 +44,7 @@ mesa_source = "astero/private/adipls_support.f90:99"
 rust_target = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::do_adipls_get_one_el_info_full"
 status = "ported"
 trigger = "In do_adipls_get_one_el_info: executes save_mode_filename = save_mode_filename_in"
-evidence = "AsteroAdipls::do_adipls_get_one_el_info_full updates self.el_to_save, self.order_to_save, and self.save_mode_filename before running ADIPLS."
+evidence = "case:astero/astero_adipls"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -55,7 +55,7 @@ mesa_source = "astero/private/astero_run_support.f90:173"
 rust_target = "crates/spyres-astero/src/search/driver/run.rs::run_star_astero_with_options"
 status = "ported"
 trigger = "In do_run_star_astero: executes vary_param(1:max_parameters) = .false."
-evidence = "Single-track use_first_values and astero_just_call_my_extras_check_model runs evaluate eval_param_set(first_params()) and pass first_params() identically in apply_params_to_bundle without mutating ctrl.param_set.vary."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "no-mutation-equivalent; Equivalent: in MESA, eval1 (astero_run_support.f90:173) runs once and write_astero_search_controls (:134) precedes it; show_best/write_best/search arms do not read vary_param afterwards, and extras_support.f90:976-985 observes the exact same first_param sequence (#1915)."
 [[internal_writes]]
@@ -66,7 +66,7 @@ mesa_source = "astero/private/astero_run_support.f90:231"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::PersistentStarState::apply_after_init"
 status = "ported"
 trigger = "In eval1: executes s% max_years_for_timestep = initial_max_years_for_timestep"
-evidence = "test:spyres-astero::search::driver::tests::persistent_star_state_preserves_photo_restored_revised_max_yr_dt test:spyres-astero::search::driver::tests::photo_and_restart_preserve_revised_max_yr_dt_and_only_track1_restarts"
+evidence = "test:spyres-astero::search::driver::tests::persistent_star_state_preserves_photo_restored_revised_max_yr_dt test:spyres-astero::search::driver::tests::photo_and_restart_preserve_revised_max_yr_dt_and_only_track1_restarts case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "PersistentStarState::apply_after_init preserves photo-restored astero_using_revised_max_yr_dt and astero_revised_max_yr_dt, and Track 1 passes restart_filename while Track 2+ reloads &controls."
 [[internal_writes]]
@@ -77,7 +77,7 @@ mesa_source = "astero/private/astero_support.f90:641"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: executes delta_nu = (sum_isig2*sum_xy - sum_x*sum_y)/d"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -88,7 +88,7 @@ mesa_source = "astero/private/astero_support.f90:642"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: when (delta_nu_sigma <= 0), sets delta_nu_sigma = sqrt(sum_isig2/d)"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -99,7 +99,7 @@ mesa_source = "astero/private/astero_support.f90:658"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: executes l0_n_obs(1) = int(nmax - (norders-1)/2)"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -110,7 +110,7 @@ mesa_source = "astero/private/astero_support.f90:661-662"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: executes l0_n_obs(i) = l0_n_obs(1) + int((freq_target(0,i) - freq_target(0,1))/delta_nu + 0.5d0)"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -121,7 +121,7 @@ mesa_source = "astero/private/extras_support.f90:109"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::apply_checking_age_dt_limit"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = remaining_years/(i+1)"
-evidence = "AsteroTrackExtras::apply_checking_age_dt_limit updates model.controls.max_years_for_timestep along the age-target step schedule."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -132,7 +132,7 @@ mesa_source = "astero/private/extras_support.f90:111"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::apply_checking_age_dt_limit"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = remaining_years/i"
-evidence = "AsteroTrackExtras::apply_checking_age_dt_limit updates model.controls.max_years_for_timestep along the age-target step schedule."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -143,7 +143,7 @@ mesa_source = "astero/private/extras_support.f90:114-115"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::apply_checking_age_dt_limit"
 status = "ported"
 trigger = "In do_astero_extras_check_model: when (s% max_years_for_timestep < min_max), sets s% max_years_for_timestep = min_max"
-evidence = "AsteroTrackExtras::apply_checking_age_dt_limit updates model.controls.max_years_for_timestep along the age-target step schedule."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -154,7 +154,7 @@ mesa_source = "astero/private/extras_support.f90:149"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = max_yrs_dt_when_cold"
-evidence = "AsteroTrackExtras::run_check_model_core_tracked mutates model.controls.max_years_for_timestep = self.ctrl.max_yrs_dt_when_cold in MESA extras_support.f90:147-150 exact branch and check order."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 notes = "Equivalent: SPYRES performs the exact MESA assignment at track_extras.rs:538-539 before lnuc_div_l_limit/min_age_limit and warm/hot overrides (#1915)."
 [[internal_writes]]
@@ -165,7 +165,7 @@ mesa_source = "astero/private/extras_support.f90:158-159"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_delta_nu_fraction = min(1d0, max(0d0, chi2_seismo_delta_nu_fraction))"
-evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
@@ -176,7 +176,7 @@ mesa_source = "astero/private/extras_support.f90:160-161"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_nu_max_fraction = min(1d0, max(0d0, chi2_seismo_nu_max_fraction))"
-evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
@@ -187,7 +187,7 @@ mesa_source = "astero/private/extras_support.f90:162-163"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_r_010_fraction = min(1d0, max(0d0, chi2_seismo_r_010_fraction))"
-evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
@@ -198,7 +198,7 @@ mesa_source = "astero/private/extras_support.f90:164-165"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_r_02_fraction = min(1d0, max(0d0, chi2_seismo_r_02_fraction))"
-evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
@@ -209,7 +209,7 @@ mesa_source = "astero/private/extras_support.f90:276-277"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 status = "ported"
 trigger = "In do_astero_extras_check_model: when (chi2 < chi2_radial_limit .and. .not. checking_age), sets s% max_years_for_timestep = max_yrs_dt_when_warm"
-evidence = "AsteroTrackExtras::run_check_model_core_tracked sets model.controls.max_years_for_timestep for warm, hot, and chi2-threshold timestep caps."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -220,7 +220,7 @@ mesa_source = "astero/private/extras_support.f90:300"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = max_yrs_dt_when_warm"
-evidence = "AsteroTrackExtras::run_check_model_core_tracked sets model.controls.max_years_for_timestep for warm, hot, and chi2-threshold timestep caps."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -231,7 +231,7 @@ mesa_source = "astero/private/extras_support.f90:313"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = max_yrs_dt_when_hot"
-evidence = "AsteroTrackExtras::run_check_model_core_tracked sets model.controls.max_years_for_timestep for warm, hot, and chi2-threshold timestep caps."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -242,7 +242,7 @@ mesa_source = "astero/private/extras_support.f90:448"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = max_yrs_dt_chi2_smallest_limit"
-evidence = "AsteroTrackExtras::run_check_model_core_tracked sets model.controls.max_years_for_timestep for warm, hot, and chi2-threshold timestep caps."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -253,7 +253,7 @@ mesa_source = "astero/private/extras_support.f90:459"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = max_yrs_dt_chi2_smaller_limit"
-evidence = "AsteroTrackExtras::run_check_model_core_tracked sets model.controls.max_years_for_timestep for warm, hot, and chi2-threshold timestep caps."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -264,7 +264,7 @@ mesa_source = "astero/private/extras_support.f90:470"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = max_yrs_dt_chi2_small_limit"
-evidence = "AsteroTrackExtras::run_check_model_core_tracked sets model.controls.max_years_for_timestep for warm, hot, and chi2-threshold timestep caps."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -275,7 +275,7 @@ mesa_source = "astero/private/extras_support.f90:830"
 rust_target = "crates/spyres-astero/src/search/best_report.rs::write_best_model_artifacts"
 status = "ported"
 trigger = "In save_best_info: executes s% write_controls_info_with_profile = .false."
-evidence = "write_best_model_artifacts temporarily disables write_controls_info_with_profile when saving best_model_profile_filename and restores it afterwards."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -286,7 +286,7 @@ mesa_source = "astero/private/extras_support.f90:832"
 rust_target = "crates/spyres-astero/src/search/best_report.rs::write_best_model_artifacts"
 status = "ported"
 trigger = "In save_best_info: executes s% write_controls_info_with_profile = write_controls_info_with_profile"
-evidence = "write_best_model_artifacts temporarily disables write_controls_info_with_profile when saving best_model_profile_filename and restores it afterwards."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -297,7 +297,7 @@ mesa_source = "astero/private/extras_support.f90:92-93"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::apply_checking_age_dt_limit"
 status = "ported"
 trigger = "In do_astero_extras_check_model: when (s% astero_using_revised_max_yr_dt), sets s% max_years_for_timestep = s% astero_revised_max_yr_dt"
-evidence = "AsteroTrackExtras::apply_checking_age_dt_limit updates model.controls.max_years_for_timestep along the age-target step schedule."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -308,7 +308,7 @@ mesa_source = "astero/private/extras_support.f90:972"
 rust_target = ""
 status = "not_applicable"
 trigger = "In astero_extras_controls: executes s% use_other_pgstar_plots = .true."
-evidence = "SPYRES executes headless without PGSTAR interactive plot windows; use_other_pgstar_plots is not wired in astero."
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "PGSTAR plot hook is omitted in headless mode."
 
@@ -320,7 +320,7 @@ mesa_source = "astero/private/extras_support.f90:99"
 rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::apply_checking_age_dt_limit"
 status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = remaining_years"
-evidence = "AsteroTrackExtras::apply_checking_age_dt_limit updates model.controls.max_years_for_timestep along the age-target step schedule."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -331,7 +331,7 @@ mesa_source = "astero/private/gyre_support.f90:288"
 rust_target = "crates/spyres-astero/src/pulse/gyre_support.rs::save_gyre_mode_info"
 status = "ported"
 trigger = "In save_gyre_mode_info: when (len_trim(save_mode_filename) <= 0), sets save_mode_filename = 'save_mode.data'"
-evidence = "save_gyre_mode_info defaults empty save_mode_filename locally to 'save_mode.data' without mutating self.save_mode_filename, matching all MESA readers after gyre_support.f90:288."
+evidence = "case:astero/astero_gyre case:astero/fast_from_file"
 issues = ["#1815"]
 notes = "no-mutation-equivalent; Equivalent: startup write_astero_search_controls (astero_run_support.f90:134) precedes evolution and every later reader (gyre_support.f90:289,296; adipls_support.f90:183-190) applies the same blank fallback; no later reader observes unmutated save_mode_filename (#1915)."
 [[internal_writes]]
@@ -452,7 +452,7 @@ mesa_source = "binary/private/binary_evolve.f90:145"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::clamp_initial_bh_spin"
 status = "ported"
 trigger = "In binarydata_init: executes b% initial_bh_spin = 0d0"
-evidence = "test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout"
+evidence = "test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 notes = "BinaryInlistControls::clamp_initial_bh_spin clamps initial_bh_spin in place to [0, 1] when point_mass_i != 0 (matching Fortran branch semantics and notice output) across init and mutator paths."
 [[internal_writes]]
@@ -463,7 +463,7 @@ mesa_source = "binary/private/binary_evolve.f90:148"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::clamp_initial_bh_spin"
 status = "ported"
 trigger = "In binarydata_init: executes b% initial_bh_spin = 1d0"
-evidence = "test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout"
+evidence = "test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 notes = "BinaryInlistControls::clamp_initial_bh_spin clamps initial_bh_spin in place to [0, 1] when point_mass_i != 0 (matching Fortran branch semantics and notice output) across init and mutator paths."
 [[internal_writes]]
@@ -474,7 +474,7 @@ mesa_source = "binary/private/binary_irradiation.f90:44"
 rust_target = "crates/spyres-binary/src/step/irradiation.rs::BinarySystem::adjust_irradiation"
 status = "ported"
 trigger = "In adjust_irradiation: executes s% irradiation_flux = min(b% max_F_irr, Lx/(4*pi*pow2(b% separation)))"
-evidence = "BinarySystem::adjust_irradiation updates donor controls.irradiation_flux and controls.column_depth_for_irradiation."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -485,7 +485,7 @@ mesa_source = "binary/private/binary_irradiation.f90:52"
 rust_target = "crates/spyres-binary/src/step/irradiation.rs::BinarySystem::adjust_irradiation"
 status = "ported"
 trigger = "In adjust_irradiation: executes s% irradiation_flux = min(b% max_F_irr, Lx/(4*pi*pow2(b% separation)))"
-evidence = "BinarySystem::adjust_irradiation updates donor controls.irradiation_flux and controls.column_depth_for_irradiation."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -496,7 +496,7 @@ mesa_source = "binary/private/binary_irradiation.f90:56-57"
 rust_target = "crates/spyres-binary/src/step/irradiation.rs::BinarySystem::adjust_irradiation"
 status = "ported"
 trigger = "In adjust_irradiation: executes s% irradiation_flux = b% irrad_flux_at_std_distance * pow2(b% std_distance_for_irradiation/b% separation)"
-evidence = "BinarySystem::adjust_irradiation updates donor controls.irradiation_flux and controls.column_depth_for_irradiation."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -507,7 +507,7 @@ mesa_source = "binary/private/binary_irradiation.f90:59"
 rust_target = "crates/spyres-binary/src/step/irradiation.rs::BinarySystem::adjust_irradiation"
 status = "ported"
 trigger = "In adjust_irradiation: executes s% column_depth_for_irradiation = b% col_depth_for_eps_extra"
-evidence = "BinarySystem::adjust_irradiation updates donor controls.irradiation_flux and controls.column_depth_for_irradiation."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -518,7 +518,7 @@ mesa_source = "binary/private/binary_mdot.f90:1004"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In set_accretion_composition: executes b% s_accretor% accretion_species_id(j) = chem_isos% name(b% s_donor% chem_id(j))"
-evidence = "set_accretion_composition populates num_accretion_species, accretion_species_id, and accretion_species_xa on the accreting star."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -529,7 +529,7 @@ mesa_source = "binary/private/binary_mdot.f90:1005"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In set_accretion_composition: executes b% s_accretor% accretion_species_xa(j) = b% s_donor% xa_removed(j)"
-evidence = "set_accretion_composition populates num_accretion_species, accretion_species_id, and accretion_species_xa on the accreting star."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -540,7 +540,7 @@ mesa_source = "binary/private/binary_mdot.f90:1009"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In set_accretion_composition: executes b% s_donor% num_accretion_species = b% s_accretor% species"
-evidence = "set_accretion_composition populates num_accretion_species, accretion_species_id, and accretion_species_xa on the accreting star."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -551,7 +551,7 @@ mesa_source = "binary/private/binary_mdot.f90:1016"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In set_accretion_composition: executes b% s_donor% accretion_species_id(j) = chem_isos% name(b% s_accretor% chem_id(j))"
-evidence = "set_accretion_composition populates num_accretion_species, accretion_species_id, and accretion_species_xa on the accreting star."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -562,7 +562,7 @@ mesa_source = "binary/private/binary_mdot.f90:1017"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In set_accretion_composition: executes b% s_donor% accretion_species_xa(j) = b% s_accretor% xa_removed(j)"
-evidence = "set_accretion_composition populates num_accretion_species, accretion_species_id, and accretion_species_xa on the accreting star."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -573,7 +573,7 @@ mesa_source = "binary/private/binary_mdot.f90:347"
 rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitSolverMode::parse_checked"
 status = "ported"
 trigger = "In pick_mdot_for_implicit_rlo: executes b% solver_type = \"both\""
-evidence = "test:spyres-binary::unit_tests::physics_mdot_implicit::test_unrecognized_solver_type_resolves_only_in_pick_mdot_for_implicit_rlo test:spyres-binary::unit_tests::step_driver::test_solver_type_case_sensitive_unchanged_before_pick_mdot_and_mutated_on_entry"
+evidence = "test:spyres-binary::unit_tests::physics_mdot_implicit::test_unrecognized_solver_type_resolves_only_in_pick_mdot_for_implicit_rlo test:spyres-binary::unit_tests::step_driver::test_solver_type_case_sensitive_unchanged_before_pick_mdot_and_mutated_on_entry case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 notes = "Unrecognized solver_type resets controls.solver_type to 'both' in place on entry to pick_mdot_for_implicit_rlo via parse_checked and take_reset_solver_type_to_both."
 [[internal_writes]]
@@ -584,7 +584,7 @@ mesa_source = "binary/private/binary_mdot.f90:973-974"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::adjust_mdots_stage_finish"
 status = "ported"
 trigger = "In eval_accreted_material_j: executes b% s_accretor% accreted_material_j = sqrt(standard_cgrav * b% m(b% a_i) * b% r(b% a_i))"
-evidence = "adjust_mdots_stage_finish assigns acc.controls.mix_wind.accreted_material_j from eval_accreted_material_j."
+evidence = "case:binary/double_bh"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -595,7 +595,7 @@ mesa_source = "binary/private/binary_mdot.f90:977-978"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::adjust_mdots_stage_finish"
 status = "ported"
 trigger = "In eval_accreted_material_j: executes b% s_accretor% accreted_material_j = sqrt(standard_cgrav * b% m(b% a_i) * 1.7d0*min_r)"
-evidence = "adjust_mdots_stage_finish assigns acc.controls.mix_wind.accreted_material_j from eval_accreted_material_j."
+evidence = "case:binary/double_bh"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -606,7 +606,7 @@ mesa_source = "binary/private/binary_mdot.f90:997"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In set_accretion_composition: executes b% s_accretor% num_accretion_species = b% s_donor% species"
-evidence = "set_accretion_composition populates num_accretion_species, accretion_species_id, and accretion_species_xa on the accreting star."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -617,7 +617,7 @@ mesa_source = "binary/private/binary_timestep.f90:292"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: executes b% s_donor% varcontrol_target = b% varcontrol_case_a"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -628,7 +628,7 @@ mesa_source = "binary/private/binary_timestep.f90:293-294"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: when (b% point_mass_i == 0), sets b% s_accretor% varcontrol_target = b% varcontrol_case_a"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -639,7 +639,7 @@ mesa_source = "binary/private/binary_timestep.f90:296"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: executes b% s_donor% varcontrol_target = b% varcontrol_case_b"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -650,7 +650,7 @@ mesa_source = "binary/private/binary_timestep.f90:297-298"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: when (b% point_mass_i == 0), sets b% s_accretor% varcontrol_target = b% varcontrol_case_b"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -661,7 +661,7 @@ mesa_source = "binary/private/binary_timestep.f90:302-303"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: when (b% varcontrol_ms > 0d0), sets b% s_donor% varcontrol_target = b% varcontrol_ms"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -672,7 +672,7 @@ mesa_source = "binary/private/binary_timestep.f90:305-306"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: when (b% varcontrol_post_ms > 0d0), sets b% s_donor% varcontrol_target = b% varcontrol_post_ms"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -683,7 +683,7 @@ mesa_source = "binary/private/binary_timestep.f90:311-312"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: when (b% varcontrol_ms > 0d0), sets b% s_accretor% varcontrol_target = b% varcontrol_ms"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -694,7 +694,7 @@ mesa_source = "binary/private/binary_timestep.f90:314-315"
 rust_target = "crates/spyres-binary/src/system/init.rs::BinarySystem::update_stage_varcontrol"
 status = "ported"
 trigger = "In binary_pick_next_timestep: when (b% varcontrol_post_ms > 0d0), sets b% s_accretor% varcontrol_target = b% varcontrol_post_ms"
-evidence = "BinarySystem::pick_binary_timestep invokes update_stage_varcontrol to update s1/s2 controls.varcontrol_target for MS vs post-MS limits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -705,7 +705,7 @@ mesa_source = "binary/private/run_binary_support.f90:262"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::adjust_mdots_stage_finish"
 status = "ported"
 trigger = "In do_run1_binary: executes s% use_accreted_material_j = .true."
-evidence = "adjust_mdots_stage_finish enforces use_accreted_material_j = ctrl.do_j_accretion during RLOF."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -716,7 +716,7 @@ mesa_source = "binary/private/run_binary_support.f90:264"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In do_run1_binary: executes s% accrete_given_mass_fractions = .true."
-evidence = "set_accretion_composition sets accrete_same_as_surface = false and accrete_given_mass_fractions = true."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -727,7 +727,7 @@ mesa_source = "binary/private/run_binary_support.f90:265"
 rust_target = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 status = "ported"
 trigger = "In do_run1_binary: executes s% accrete_same_as_surface = .false."
-evidence = "set_accretion_composition sets accrete_same_as_surface = false and accrete_given_mass_fractions = true."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -738,7 +738,7 @@ mesa_source = "binary/private/run_binary_support.f90:879"
 rust_target = "crates/spyres-binary/src/system/init.rs::apply_binary_controls_to_star"
 status = "ported"
 trigger = "In binary_controls: executes s% photo_interval = -1"
-evidence = "apply_binary_controls_to_star sets photo_interval = -1, save_photo_when_terminate = false, and photo_digits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -749,7 +749,7 @@ mesa_source = "binary/private/run_binary_support.f90:880"
 rust_target = "crates/spyres-binary/src/system/init.rs::apply_binary_controls_to_star"
 status = "ported"
 trigger = "In binary_controls: executes s% job% save_photo_when_terminate = .false."
-evidence = "apply_binary_controls_to_star sets photo_interval = -1, save_photo_when_terminate = false, and photo_digits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -760,7 +760,7 @@ mesa_source = "binary/private/run_binary_support.f90:881"
 rust_target = "crates/spyres-binary/src/system/init.rs::apply_binary_controls_to_star"
 status = "ported"
 trigger = "In binary_controls: executes s% photo_digits = b% photo_digits"
-evidence = "apply_binary_controls_to_star sets photo_interval = -1, save_photo_when_terminate = false, and photo_digits."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -771,7 +771,7 @@ mesa_source = "binary/private/run_binary_support.f90:886"
 rust_target = "crates/spyres-binary/src/system/init.rs::init_binary_star_component"
 status = "ported"
 trigger = "In binary_controls: executes s% initial_mass = b% m1"
-evidence = "init_binary_star_component overwrites bundle.controls.initial_mass from binary m1/m2."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -782,7 +782,7 @@ mesa_source = "binary/private/run_binary_support.f90:890"
 rust_target = "crates/spyres-binary/src/system/init.rs::init_binary_star_component"
 status = "ported"
 trigger = "In binary_controls: executes s% initial_mass = b% m2"
-evidence = "init_binary_star_component overwrites bundle.controls.initial_mass from binary m1/m2."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -793,7 +793,7 @@ mesa_source = "star/job/run_star_support.f90:1002"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% new_rotation_flag = .true."
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -804,7 +804,7 @@ mesa_source = "star/job/run_star_support.f90:1005-1006"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% set_surf_rotation_v_step_limit = s% model_number + s% job% set_near_zams_surface_rotation_v_steps - 1"
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -815,7 +815,7 @@ mesa_source = "star/job/run_star_support.f90:1012"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% new_rotation_flag = .true."
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -826,7 +826,7 @@ mesa_source = "star/job/run_star_support.f90:1015-1016"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% set_omega_step_limit = s% model_number + s% job% set_near_zams_omega_steps - 1"
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -837,7 +837,7 @@ mesa_source = "star/job/run_star_support.f90:1021"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% new_rotation_flag = .true."
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -848,7 +848,7 @@ mesa_source = "star/job/run_star_support.f90:1024-1025"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% set_omega_div_omega_crit_step_limit = s% model_number + s% job% set_near_zams_omega_div_omega_crit_steps - 1"
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -859,7 +859,7 @@ mesa_source = "star/job/run_star_support.f90:1031"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% new_rotation_flag = .true."
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -870,7 +870,7 @@ mesa_source = "star/job/run_star_support.f90:1042"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% new_rotation_flag = .true."
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -881,7 +881,7 @@ mesa_source = "star/job/run_star_support.f90:1055"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation_near_zams"
 status = "ported"
 trigger = "In do_rotation_near_zams: executes s% job% new_rotation_flag = .true."
-evidence = "do_rotation_near_zams sets new_rotation_flag and step-limit controls when ZAMS threshold is crossed."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -903,7 +903,7 @@ mesa_source = "star/job/run_star_support.f90:1129"
 rust_target = "crates/spyres-star/src/inlist/runner/helpers.rs::check_if_want_to_stop_warnings"
 status = "ported"
 trigger = "In check_if_want_to_stop_warnings: executes s% warn_when_large_rel_run_E_err = 1d99"
-evidence = "check_if_want_to_stop_warnings raises warn_when_large_rel_run_e_err to 1.0e99 when requested."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -914,7 +914,7 @@ mesa_source = "star/job/run_star_support.f90:1958"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% Tsurf_factor = s% job% set_to_this_Tsurf_factor"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -925,7 +925,7 @@ mesa_source = "star/job/run_star_support.f90:2015"
 rust_target = "crates/spyres-star/src/init/job_init.rs::apply_steps_to_take_before_terminate"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% max_model_number = s% model_number + s% job% steps_to_take_before_terminate"
-evidence = "apply_steps_to_take_before_terminate updates model.controls.max_model_number from steps_to_take_before_terminate."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -936,7 +936,7 @@ mesa_source = "star/job/run_star_support.f90:2022"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% job% first_model_for_timing = s% model_number + s% job% steps_before_start_timing"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -947,7 +947,7 @@ mesa_source = "star/job/run_star_support.f90:2151"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% job% new_omega = s% job% new_surface_rotation_v*1d5/s% r(1)"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -958,7 +958,7 @@ mesa_source = "star/job/run_star_support.f90:2160"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% job% new_omega = s% job% new_surface_rotation_v*1d5/s% r(1)"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -969,7 +969,7 @@ mesa_source = "star/job/run_star_support.f90:2168-2169"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% job% new_omega = s% job% new_omega_div_omega_crit*star_surface_omega_crit(id, ierr)"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -980,7 +980,7 @@ mesa_source = "star/job/run_star_support.f90:2179-2180"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% job% new_omega = s% job% new_omega_div_omega_crit*star_surface_omega_crit(id, ierr)"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -991,7 +991,7 @@ mesa_source = "star/job/run_star_support.f90:2360"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% irradiation_flux = s% job% set_to_this_irrad_flux"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1002,7 +1002,7 @@ mesa_source = "star/job/run_star_support.f90:2361"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% column_depth_for_irradiation = s% job% irrad_col_depth"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1013,7 +1013,7 @@ mesa_source = "star/job/run_star_support.f90:2642"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% job% new_omega = s% job% new_surface_rotation_v*1d5/s% r(1)"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1024,7 +1024,7 @@ mesa_source = "star/job/run_star_support.f90:2666"
 rust_target = "crates/spyres-star/src/init/job_init.rs::do_star_job_controls_after"
 status = "ported"
 trigger = "In do_star_job_controls_after: executes s% max_timestep = max_dt"
-evidence = "do_star_job_controls_after mirrors upstream star_job post-load control mutations onto model.controls and model.job."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1035,7 +1035,7 @@ mesa_source = "star/job/run_star_support.f90:3629"
 rust_target = ""
 status = "unimplemented"
 trigger = "In add_fpe_checks: executes s% fill_arrays_with_nans = .true."
-evidence = "crates/spyres-star/src/init/job_init.rs::add_fpe_checks rejects MESA_FPE_CHECKS_ON=1 because fill_arrays_with_NaNs is not ported."
+evidence = ""
 issues = ["#1704", "#1815"]
 notes = "SPYRES zero-fills newly allocated arrays instead (#1704)."
 
@@ -1047,7 +1047,7 @@ mesa_source = "star/job/run_star_support.f90:3664"
 rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::multiply_tolerances_with_factor"
 status = "ported"
 trigger = "In multiply_tolerances: executes s% mesh_delta_coeff = test_suite_res_factor * s% mesh_delta_coeff"
-evidence = "multiply_tolerances_with_factor scales mesh_delta_coeff, time_delta_coeff, and adjusts max_model_number."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1058,7 +1058,7 @@ mesa_source = "star/job/run_star_support.f90:3668"
 rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::multiply_tolerances_with_factor"
 status = "ported"
 trigger = "In multiply_tolerances: executes s% time_delta_coeff = test_suite_res_factor * s% time_delta_coeff"
-evidence = "multiply_tolerances_with_factor scales mesh_delta_coeff, time_delta_coeff, and adjusts max_model_number."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1069,7 +1069,7 @@ mesa_source = "star/job/run_star_support.f90:3672"
 rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::multiply_tolerances_with_factor"
 status = "ported"
 trigger = "In multiply_tolerances: executes s% max_model_number = s% max_model_number / test_suite_res_factor / test_suite_res_factor"
-evidence = "multiply_tolerances_with_factor scales mesh_delta_coeff, time_delta_coeff, and adjusts max_model_number."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1080,7 +1080,7 @@ mesa_source = "star/job/run_star_support.f90:3697"
 rust_target = ""
 status = "not_applicable"
 trigger = "In pgstar_env_check: executes s% job% pgstar_flag = .true."
-evidence = "Headless SPYRES omits PGSTAR interactive plot windows; MESA_PGSTAR_FLAG environment override is not executed."
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "PGSTAR display flag is ignored in headless execution."
 
@@ -1092,7 +1092,7 @@ mesa_source = "star/job/run_star_support.f90:3700"
 rust_target = ""
 status = "not_applicable"
 trigger = "In pgstar_env_check: executes s% job% pgstar_flag = .false."
-evidence = "Headless SPYRES omits PGSTAR interactive plot windows; MESA_PGSTAR_FLAG environment override is not executed."
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "PGSTAR display flag is ignored in headless execution."
 
@@ -1104,7 +1104,7 @@ mesa_source = "star/job/run_star_support.f90:789-790"
 rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepper::termination_saves"
 status = "ported"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_photo_when_terminate .and. termination_code_string_okay()), sets s% job% save_photo_number = s% model_number"
-evidence = "test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs"
+evidence = "test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "StageStepper::termination_saves (spyres-star) and binary e2e termination saves mutate model.job.save_*_number in place before extras_after_evolve, gated on termination code flags."
 [[internal_writes]]
@@ -1115,7 +1115,7 @@ mesa_source = "star/job/run_star_support.f90:791-792"
 rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepper::termination_saves"
 status = "ported"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_model_when_terminate .and. termination_code_string_okay()), sets s% job% save_model_number = s% model_number"
-evidence = "test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs"
+evidence = "test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "StageStepper::termination_saves (spyres-star) and binary e2e termination saves mutate model.job.save_*_number in place before extras_after_evolve, gated on termination code flags."
 [[internal_writes]]
@@ -1126,7 +1126,7 @@ mesa_source = "star/job/run_star_support.f90:793-794"
 rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepper::termination_saves"
 status = "ported"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_pulse_data_when_terminate), sets s% job% save_pulse_data_for_model_number = s% model_number"
-evidence = "test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs"
+evidence = "test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "StageStepper::termination_saves (spyres-star) and binary e2e termination saves mutate model.job.save_*_number in place before extras_after_evolve, gated on termination code flags."
 [[internal_writes]]
@@ -1137,7 +1137,7 @@ mesa_source = "star/job/run_star_support.f90:969"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation"
 status = "ported"
 trigger = "In do_rotation: executes s% job% new_omega = s% job% new_surface_rotation_v*1d5/(s% photosphere_r*Rsun)"
-evidence = "do_rotation updates model.job.new_omega from new_surface_rotation_v or new_omega_div_omega_crit when active."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/15M_dynamo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1148,7 +1148,7 @@ mesa_source = "star/job/run_star_support.f90:982-983"
 rust_target = "crates/spyres-star/src/controls/job_rotation.rs::do_rotation"
 status = "ported"
 trigger = "In do_rotation: executes s% job% new_omega = s% job% new_omega_div_omega_crit*star_surface_omega_crit(s% id, ierr)"
-evidence = "do_rotation updates model.job.new_omega from new_surface_rotation_v or new_omega_div_omega_crit when active."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/15M_dynamo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1159,7 +1159,7 @@ mesa_source = "star/private/adjust_mass.f90:657"
 rust_target = "crates/spyres-star/src/mesh/adjust_mass.rs::revise_q_and_dq_upstream"
 status = "ported"
 trigger = "In revise_q_and_dq: executes s% max_q_for_k_below_const_q = mold_o_mnew"
-evidence = "revise_q_and_dq_upstream updates model.controls.mix_wind.max_q_for_k_below_const_q to mold/mnew."
+evidence = "case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1170,7 +1170,7 @@ mesa_source = "star/private/adjust_mesh.f90:158"
 rust_target = "crates/spyres-star/src/mesh/adjust.rs::do_adjust_mesh_with"
 status = "ported"
 trigger = "In remesh: executes s% mesh_max_allowed_ratio = 2.5d0"
-evidence = "do_adjust_mesh_with raises model.controls.mix_wind.mesh_max_allowed_ratio to 2.5 when below 2.5."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1181,7 +1181,7 @@ mesa_source = "star/private/adjust_xyz.f90:1292"
 rust_target = "crates/spyres-star/src/init/relax_comp.rs::set_z"
 status = "ported"
 trigger = "In set_z: executes s% initial_z = new_z"
-evidence = "set_z updates model.controls.initial_z = new_z after composition reset."
+evidence = "case:binary/double_bh case:star/20M_z2m2_high_rotation case:star/twin_studies"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1192,7 +1192,7 @@ mesa_source = "star/private/element_diffusion.f90:245"
 rust_target = "crates/spyres-star/src/diffusion/element.rs::do_element_diffusion_step_timed_body"
 status = "ported"
 trigger = "In do_element_diffusion: executes s% diffusion_calculates_ionization = .true."
-evidence = "do_element_diffusion_step_timed_body sets diffusion_calculates_ionization = true when diffusion_use_full_net is enabled."
+evidence = "case:astero/fast_from_file case:astero/fast_newuoa case:star/1.5M_with_diffusion"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1203,7 +1203,7 @@ mesa_source = "star/private/evolve.f90:1712"
 rust_target = "crates/spyres-star/src/evolve/support.rs::apply_extra_heat_controls"
 status = "ported"
 trigger = "In check_for_extra_heat: executes s% inject_extra_ergs_sec = target_injection_ergs/target_injection_time"
-evidence = "apply_extra_heat_controls computes inject_extra_ergs_sec from total_mass_for_inject_extra_ergs_sec and duration."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1214,7 +1214,7 @@ mesa_source = "star/private/evolve.f90:2100-2101"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::apply_max_age_to_dt_next"
 status = "ported"
 trigger = "In pick_next_timestep: when (s% using_revised_max_yr_dt), sets s% max_years_for_timestep = s% revised_max_yr_dt"
-evidence = "apply_max_age_to_dt_next adjusts max_years_for_timestep prior to max_age termination."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1225,7 +1225,7 @@ mesa_source = "star/private/evolve.f90:2105"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::apply_max_age_to_dt_next"
 status = "ported"
 trigger = "In pick_next_timestep: executes s% max_years_for_timestep = remaining_years"
-evidence = "apply_max_age_to_dt_next adjusts max_years_for_timestep prior to max_age termination."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1236,7 +1236,7 @@ mesa_source = "star/private/evolve.f90:2115"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::apply_max_age_to_dt_next"
 status = "ported"
 trigger = "In pick_next_timestep: executes s% max_years_for_timestep = remaining_years/(i+1)"
-evidence = "apply_max_age_to_dt_next adjusts max_years_for_timestep prior to max_age termination."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1247,7 +1247,7 @@ mesa_source = "star/private/evolve.f90:2117"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::apply_max_age_to_dt_next"
 status = "ported"
 trigger = "In pick_next_timestep: executes s% max_years_for_timestep = remaining_years/i"
-evidence = "apply_max_age_to_dt_next adjusts max_years_for_timestep prior to max_age termination."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1258,7 +1258,7 @@ mesa_source = "star/private/evolve.f90:2120-2121"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::apply_max_age_to_dt_next"
 status = "ported"
 trigger = "In pick_next_timestep: when (s% max_years_for_timestep < min_max), sets s% max_years_for_timestep = min_max"
-evidence = "apply_max_age_to_dt_next adjusts max_years_for_timestep prior to max_age termination."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1269,7 +1269,7 @@ mesa_source = "star/private/evolve.f90:2250-2251"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_outcome_checked"
 status = "ported"
 trigger = "In prepare_to_retry: when (s% max_years_for_timestep > 0), sets s% max_timestep = secyer*s% max_years_for_timestep"
-evidence = "star_evolve_step_outcome_checked recomputes max_timestep from max_years_for_timestep on retry."
+evidence = "case:binary/double_bh case:binary/star_plus_point_mass case:binary/star_plus_point_mass_explicit_mdot"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1280,7 +1280,7 @@ mesa_source = "star/private/evolve.f90:392"
 rust_target = "crates/spyres-star/src/hydro/tdc_hydro.rs::set_mlt_option_for_new_step"
 status = "ported"
 trigger = "In do_step_part1: executes s% MLT_option = 'TDC'"
-evidence = "set_mlt_option_for_new_step toggles model.controls.mlt_option between TDC and regular MLT after TDC steps threshold."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1291,7 +1291,7 @@ mesa_source = "star/private/evolve.f90:394"
 rust_target = "crates/spyres-star/src/hydro/tdc_hydro.rs::set_mlt_option_for_new_step"
 status = "ported"
 trigger = "In do_step_part1: executes s% MLT_option = 'Cox'"
-evidence = "set_mlt_option_for_new_step toggles model.controls.mlt_option between TDC and regular MLT after TDC steps threshold."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1302,7 +1302,7 @@ mesa_source = "star/private/evolve.f90:709"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::apply_max_timestep_hi_t_limit"
 status = "ported"
 trigger = "In do_step_part2: executes s% max_years_for_timestep = s% hi_T_max_years_for_timestep"
-evidence = "apply_max_timestep_hi_t_limit switches max_years_for_timestep and max_timestep when max(T) reaches max_timestep_hi_T_limit."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1313,7 +1313,7 @@ mesa_source = "star/private/evolve.f90:710"
 rust_target = "crates/spyres-star/src/evolve/evolve.rs::apply_max_timestep_hi_t_limit"
 status = "ported"
 trigger = "In do_step_part2: executes s% max_timestep = secyer*s% max_years_for_timestep"
-evidence = "apply_max_timestep_hi_t_limit switches max_years_for_timestep and max_timestep when max(T) reaches max_timestep_hi_T_limit."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1324,7 +1324,7 @@ mesa_source = "star/private/init.f90:1121"
 rust_target = "crates/spyres-star/src/init/job_init.rs::hold_model_builder_settings"
 status = "ported"
 trigger = "In model_builder: executes s% num_trace_history_values = num_trace_history_values"
-evidence = "hold_model_builder_settings temporarily zeroes num_trace_history_values and caps warning_limit_for_max_residual to 1.0 across model construction, then restores both."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1335,7 +1335,7 @@ mesa_source = "star/private/init.f90:1122"
 rust_target = "crates/spyres-star/src/init/job_init.rs::hold_model_builder_settings"
 status = "ported"
 trigger = "In model_builder: executes s% warning_limit_for_max_residual = warning_limit_for_max_residual"
-evidence = "hold_model_builder_settings temporarily zeroes num_trace_history_values and caps warning_limit_for_max_residual to 1.0 across model construction, then restores both."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1346,7 +1346,7 @@ mesa_source = "star/private/init.f90:1131"
 rust_target = "crates/spyres-star/src/init/load_model.rs::setup_for_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In setup_for_relax_after_create_pre_ms_model: executes s% atm_option = 'T_tau'"
-evidence = "setup_for_relax_after_create_pre_ms_model switches atm_option, atm_T_tau_relation, atm_T_tau_opacity, and Pextra_factor for pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1357,7 +1357,7 @@ mesa_source = "star/private/init.f90:1132"
 rust_target = "crates/spyres-star/src/init/load_model.rs::setup_for_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In setup_for_relax_after_create_pre_ms_model: executes s% atm_T_tau_relation = 'Eddington'"
-evidence = "setup_for_relax_after_create_pre_ms_model switches atm_option, atm_T_tau_relation, atm_T_tau_opacity, and Pextra_factor for pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1368,7 +1368,7 @@ mesa_source = "star/private/init.f90:1133"
 rust_target = "crates/spyres-star/src/init/load_model.rs::setup_for_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In setup_for_relax_after_create_pre_ms_model: executes s% atm_T_tau_opacity = 'fixed'"
-evidence = "setup_for_relax_after_create_pre_ms_model switches atm_option, atm_T_tau_relation, atm_T_tau_opacity, and Pextra_factor for pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1379,7 +1379,7 @@ mesa_source = "star/private/init.f90:1134"
 rust_target = "crates/spyres-star/src/init/load_model.rs::setup_for_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In setup_for_relax_after_create_pre_ms_model: executes s% Pextra_factor = 2"
-evidence = "setup_for_relax_after_create_pre_ms_model switches atm_option, atm_T_tau_relation, atm_T_tau_opacity, and Pextra_factor for pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1390,7 +1390,7 @@ mesa_source = "star/private/init.f90:1138"
 rust_target = "crates/spyres-star/src/init/load_model.rs::done_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In done_relax_after_create_pre_ms_model: executes s% atm_option = save_atm_option"
-evidence = "done_relax_after_create_pre_ms_model restores saved atmosphere controls after pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1401,7 +1401,7 @@ mesa_source = "star/private/init.f90:1139"
 rust_target = "crates/spyres-star/src/init/load_model.rs::done_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In done_relax_after_create_pre_ms_model: executes s% atm_T_tau_relation = save_atm_T_tau_relation"
-evidence = "done_relax_after_create_pre_ms_model restores saved atmosphere controls after pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1412,7 +1412,7 @@ mesa_source = "star/private/init.f90:1140"
 rust_target = "crates/spyres-star/src/init/load_model.rs::done_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In done_relax_after_create_pre_ms_model: executes s% atm_T_tau_opacity = save_atm_T_tau_opacity"
-evidence = "done_relax_after_create_pre_ms_model restores saved atmosphere controls after pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1423,7 +1423,7 @@ mesa_source = "star/private/init.f90:1141"
 rust_target = "crates/spyres-star/src/init/load_model.rs::done_relax_after_create_pre_ms_model"
 status = "ported"
 trigger = "In done_relax_after_create_pre_ms_model: executes s% Pextra_factor = save_Pextra_factor"
-evidence = "done_relax_after_create_pre_ms_model restores saved atmosphere controls after pre-MS relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1434,7 +1434,7 @@ mesa_source = "star/private/init.f90:894"
 rust_target = "crates/spyres-star/src/init/job_init.rs::init_or_update_model_impl_inner"
 status = "ported"
 trigger = "In model_builder: when (s% initial_y < 0) s% initial_y = max(0d0, min(1d0, 0.24d0 + 2*initial_z), sets )"
-evidence = "init_or_update_model_impl_inner sets negative initial_y from 0.24 + 2*initial_z clamped to [0, 1]."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1445,7 +1445,7 @@ mesa_source = "star/private/init.f90:916"
 rust_target = "crates/spyres-star/src/init/job_init.rs::hold_model_builder_settings"
 status = "ported"
 trigger = "In model_builder: executes s% num_trace_history_values = 0"
-evidence = "hold_model_builder_settings temporarily zeroes num_trace_history_values and caps warning_limit_for_max_residual to 1.0 across model construction, then restores both."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1456,7 +1456,7 @@ mesa_source = "star/private/init.f90:919"
 rust_target = "crates/spyres-star/src/init/job_init.rs::hold_model_builder_settings"
 status = "ported"
 trigger = "In model_builder: executes s% warning_limit_for_max_residual = 1d0"
-evidence = "hold_model_builder_settings temporarily zeroes num_trace_history_values and caps warning_limit_for_max_residual to 1.0 across model construction, then restores both."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1467,7 +1467,7 @@ mesa_source = "star/private/init_model.f90:125"
 rust_target = "crates/spyres-star/src/init/zams.rs::relax_out_of_range_zams_mass"
 status = "ported"
 trigger = "In get_zams_model: executes s% initial_mass = init_mass"
-evidence = "relax_out_of_range_zams_mass updates model.controls.initial_mass after relaxing edge ZAMS model."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:binary/double_bh"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1478,7 +1478,7 @@ mesa_source = "star/private/init_model.f90:217"
 rust_target = "crates/spyres-star/src/init/zams.rs::load_zams_model_from_catalog_in_range"
 status = "ported"
 trigger = "In get1_zams_model: executes s% initial_mass = m2"
-evidence = "load_zams_model_from_catalog_in_range clamps initial_mass to catalog min/max mass when requested mass falls out of range."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:binary/double_bh"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1489,7 +1489,7 @@ mesa_source = "star/private/init_model.f90:226"
 rust_target = "crates/spyres-star/src/init/zams.rs::load_zams_model_from_catalog_in_range"
 status = "ported"
 trigger = "In get1_zams_model: executes s% initial_mass = m2"
-evidence = "load_zams_model_from_catalog_in_range clamps initial_mass to catalog min/max mass when requested mass falls out of range."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:binary/double_bh"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1511,7 +1511,7 @@ mesa_source = "star/private/phase_separation.f90:111"
 rust_target = "crates/spyres-star/src/diffusion/phase_separation.rs::do_2component_phase_separation"
 status = "ported"
 trigger = "In do_2component_phase_separation: executes s% eos_rq% Skye_use_ion_offsets = .false."
-evidence = "do_2component_phase_separation disables eos_config.skye.skye_use_ion_offsets during energy shift evaluation and restores it afterwards."
+evidence = "case:star/wd_cool_0.6M"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1522,7 +1522,7 @@ mesa_source = "star/private/phase_separation.f90:138"
 rust_target = "crates/spyres-star/src/diffusion/phase_separation.rs::do_2component_phase_separation"
 status = "ported"
 trigger = "In do_2component_phase_separation: executes s% eos_rq% Skye_use_ion_offsets = save_Skye_use_ion_offsets"
-evidence = "do_2component_phase_separation disables eos_config.skye.skye_use_ion_offsets during energy shift evaluation and restores it afterwards."
+evidence = "case:star/wd_cool_0.6M"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1577,7 +1577,7 @@ mesa_source = "star/private/read_model.f90:323"
 rust_target = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
 status = "ported"
 trigger = "In do_read_saved_model: executes s% Tsurf_factor = Tsurf_factor"
-evidence = "read_mod_str_with_dir adopts saved initial_z and forced Tsurf_factor / opacity_factor unless overridden by star_job."
+evidence = "case:astero/surface_effects case:star/1.3M_ms_high_Z case:star/1.4M_ms_op_mono"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1588,7 +1588,7 @@ mesa_source = "star/private/read_model.f90:333"
 rust_target = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
 status = "ported"
 trigger = "In do_read_saved_model: executes s% opacity_factor = opacity_factor"
-evidence = "read_mod_str_with_dir adopts saved initial_z and forced Tsurf_factor / opacity_factor unless overridden by star_job."
+evidence = "case:astero/surface_effects case:star/1.3M_ms_high_Z case:star/1.4M_ms_op_mono"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1599,7 +1599,7 @@ mesa_source = "star/private/read_model.f90:366"
 rust_target = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
 status = "ported"
 trigger = "In do_read_saved_model: executes s% initial_z = initial_z"
-evidence = "read_mod_str_with_dir adopts saved initial_z and forced Tsurf_factor / opacity_factor unless overridden by star_job."
+evidence = "case:astero/surface_effects case:star/1.3M_ms_high_Z case:star/1.4M_ms_op_mono"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1610,7 +1610,7 @@ mesa_source = "star/private/relax.f90:1002"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% dxdt_nuc_factor = 0"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1621,7 +1621,7 @@ mesa_source = "star/private/relax.f90:1004"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% mix_factor = 0"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1632,7 +1632,7 @@ mesa_source = "star/private/relax.f90:1006"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% am_D_mix_factor = 0d0"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1643,7 +1643,7 @@ mesa_source = "star/private/relax.f90:1008"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% do_element_diffusion = .false."
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1654,7 +1654,7 @@ mesa_source = "star/private/relax.f90:1011"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% max_timestep = s% job% max_dt_for_relax_angular_momentum * secyer"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1665,7 +1665,7 @@ mesa_source = "star/private/relax.f90:1014"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% use_other_torque = .true."
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1676,7 +1676,7 @@ mesa_source = "star/private/relax.f90:1025"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% max_model_number = max_model_number"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1687,7 +1687,7 @@ mesa_source = "star/private/relax.f90:1027"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% dxdt_nuc_factor = dxdt_nuc_factor"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1698,7 +1698,7 @@ mesa_source = "star/private/relax.f90:1028"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% mix_factor = mix_factor"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1709,7 +1709,7 @@ mesa_source = "star/private/relax.f90:1029"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% am_D_mix_factor = am_D_mix_factor"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1720,7 +1720,7 @@ mesa_source = "star/private/relax.f90:1030"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% do_element_diffusion = do_element_diffusion"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1731,7 +1731,7 @@ mesa_source = "star/private/relax.f90:1031"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% max_timestep = max_timestep"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1742,7 +1742,7 @@ mesa_source = "star/private/relax.f90:1032"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% use_other_torque = use_other_torque"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1753,7 +1753,7 @@ mesa_source = "star/private/relax.f90:1285"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% dxdt_nuc_factor = 0d0"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1764,7 +1764,7 @@ mesa_source = "star/private/relax.f90:1288"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% mix_factor = 0d0"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1775,7 +1775,7 @@ mesa_source = "star/private/relax.f90:1289"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% am_D_mix_factor = 0d0"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1786,7 +1786,7 @@ mesa_source = "star/private/relax.f90:1291"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% max_model_number = num_steps_to_relax_rotation + 1"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1797,7 +1797,7 @@ mesa_source = "star/private/relax.f90:1293"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% max_years_for_timestep = relax_omega_max_yrs_dt"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1808,7 +1808,7 @@ mesa_source = "star/private/relax.f90:1301"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% dxdt_nuc_factor = dxdt_nuc_factor"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1819,7 +1819,7 @@ mesa_source = "star/private/relax.f90:1302"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% mix_factor = mix_factor"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1830,7 +1830,7 @@ mesa_source = "star/private/relax.f90:1303"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% am_D_mix_factor = am_D_mix_factor"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1841,7 +1841,7 @@ mesa_source = "star/private/relax.f90:1304"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% max_model_number = max_model_number"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1852,7 +1852,7 @@ mesa_source = "star/private/relax.f90:1305"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_uniform_omega"
 status = "ported"
 trigger = "In do_relax_uniform_omega: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "do_relax_uniform_omega overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, am_D_mix_factor, and max_years_for_timestep."
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1863,7 +1863,7 @@ mesa_source = "star/private/relax.f90:1431"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_tau_factor"
 status = "ported"
 trigger = "In do_relax_tau_factor: executes s% max_model_number = -1111"
-evidence = "do_relax_tau_factor and RelaxTauFactor::before_evolve manage max_model_number around tau_factor relaxation."
+evidence = "case:star/custom_rates case:star/irradiated_planet case:star/pisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1874,7 +1874,7 @@ mesa_source = "star/private/relax.f90:1436"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_tau_factor"
 status = "ported"
 trigger = "In do_relax_tau_factor: executes s% max_model_number = max_model_number"
-evidence = "do_relax_tau_factor and RelaxTauFactor::before_evolve manage max_model_number around tau_factor relaxation."
+evidence = "case:star/custom_rates case:star/irradiated_planet case:star/pisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1885,7 +1885,7 @@ mesa_source = "star/private/relax.f90:1450"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_tau_factor"
 status = "ported"
 trigger = "In before_evolve_relax_tau_factor: executes s% max_model_number = -111"
-evidence = "do_relax_tau_factor and RelaxTauFactor::before_evolve manage max_model_number around tau_factor relaxation."
+evidence = "case:star/irradiated_planet case:star/wd_he_shell_ignition case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -1896,7 +1896,7 @@ mesa_source = "star/private/relax.f90:1500"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxTauFactor::check_model"
 status = "ported"
 trigger = "In relax_tau_factor_check_model: executes s% max_timestep = secyer*s% time_step"
-evidence = "RelaxTauFactor::check_model sets max_timestep during tau_factor relaxation."
+evidence = "case:star/irradiated_planet case:star/wd_he_shell_ignition case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2028,7 +2028,7 @@ mesa_source = "star/private/relax.f90:170"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% cool_wind_AGB_scheme = ''"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2050,7 +2050,7 @@ mesa_source = "star/private/relax.f90:173"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% cool_wind_RGB_scheme = ''"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2083,7 +2083,7 @@ mesa_source = "star/private/relax.f90:176"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% varcontrol_target = 1d-3"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2094,7 +2094,7 @@ mesa_source = "star/private/relax.f90:1787"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_irradiation"
 status = "ported"
 trigger = "In do_relax_irradiation: executes s% max_model_number = -1111"
-evidence = "do_relax_irradiation manages max_model_number and max_years_for_timestep around irradiation relaxation."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2105,7 +2105,7 @@ mesa_source = "star/private/relax.f90:1789"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_irradiation"
 status = "ported"
 trigger = "In do_relax_irradiation: executes s% max_years_for_timestep = relax_irradiation_max_yrs_dt"
-evidence = "do_relax_irradiation manages max_model_number and max_years_for_timestep around irradiation relaxation."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2116,7 +2116,7 @@ mesa_source = "star/private/relax.f90:179"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% eps_mdot_factor = 0"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2127,7 +2127,7 @@ mesa_source = "star/private/relax.f90:1794"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_irradiation"
 status = "ported"
 trigger = "In do_relax_irradiation: executes s% max_model_number = max_model_number"
-evidence = "do_relax_irradiation manages max_model_number and max_years_for_timestep around irradiation relaxation."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2138,7 +2138,7 @@ mesa_source = "star/private/relax.f90:1795"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_irradiation"
 status = "ported"
 trigger = "In do_relax_irradiation: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "do_relax_irradiation manages max_model_number and max_years_for_timestep around irradiation relaxation."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2149,7 +2149,7 @@ mesa_source = "star/private/relax.f90:1808"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_irradiation"
 status = "ported"
 trigger = "In before_evolve_relax_irradiation: executes s% max_model_number = -111"
-evidence = "do_relax_irradiation manages max_model_number and max_years_for_timestep around irradiation relaxation."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2160,7 +2160,7 @@ mesa_source = "star/private/relax.f90:182"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% max_model_number = -1111"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2171,7 +2171,7 @@ mesa_source = "star/private/relax.f90:1854"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxIrradiation::check_model"
 status = "ported"
 trigger = "In relax_irradiation_check_model: executes s% irradiation_flux = new_irrad_flux"
-evidence = "RelaxIrradiation::check_model steps irradiation_flux and column_depth_for_irradiation toward target."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2182,7 +2182,7 @@ mesa_source = "star/private/relax.f90:1855"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxIrradiation::check_model"
 status = "ported"
 trigger = "In relax_irradiation_check_model: executes s% column_depth_for_irradiation = new_irrad_col_depth"
-evidence = "RelaxIrradiation::check_model steps irradiation_flux and column_depth_for_irradiation toward target."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2193,7 +2193,7 @@ mesa_source = "star/private/relax.f90:1864-1865"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxIrradiation::check_model"
 status = "ported"
 trigger = "In relax_irradiation_check_model: executes s% irradiation_flux = frac*new_irrad_flux + (1-frac)*old_irrad_flux"
-evidence = "RelaxIrradiation::check_model steps irradiation_flux and column_depth_for_irradiation toward target."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2204,7 +2204,7 @@ mesa_source = "star/private/relax.f90:1866-1867"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxIrradiation::check_model"
 status = "ported"
 trigger = "In relax_irradiation_check_model: executes s% column_depth_for_irradiation = frac*new_irrad_col_depth + (1-frac)*old_irrad_col_depth"
-evidence = "RelaxIrradiation::check_model steps irradiation_flux and column_depth_for_irradiation toward target."
+evidence = "case:star/irradiated_planet"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2215,7 +2215,7 @@ mesa_source = "star/private/relax.f90:187"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% max_model_number = max_model_number"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2226,7 +2226,7 @@ mesa_source = "star/private/relax.f90:189"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% initial_mass = new_mass"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2237,7 +2237,7 @@ mesa_source = "star/private/relax.f90:191"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% cool_wind_AGB_scheme = cool_wind_AGB_scheme"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2270,7 +2270,7 @@ mesa_source = "star/private/relax.f90:192"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% cool_wind_RGB_scheme = cool_wind_RGB_scheme"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2314,7 +2314,7 @@ mesa_source = "star/private/relax.f90:193"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% varcontrol_target = varcontrol_target"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2325,7 +2325,7 @@ mesa_source = "star/private/relax.f90:194"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass"
 status = "ported"
 trigger = "In do_relax_mass: executes s% eps_mdot_factor = eps_mdot_factor"
-evidence = "do_relax_mass saves/overrides wind schemes, varcontrol_target, eps_mdot_factor, and max_model_number around relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2369,7 +2369,7 @@ mesa_source = "star/private/relax.f90:2050"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_core"
 status = "ported"
 trigger = "In do_relax_core: executes s% max_model_number = -1111"
-evidence = "do_relax_core manages max_model_number and max_years_for_timestep around core relaxation."
+evidence = "case:star/make_planets case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2380,7 +2380,7 @@ mesa_source = "star/private/relax.f90:2052"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_core"
 status = "ported"
 trigger = "In do_relax_core: executes s% max_years_for_timestep = relax_core_years_for_dt"
-evidence = "do_relax_core manages max_model_number and max_years_for_timestep around core relaxation."
+evidence = "case:star/make_planets case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2391,7 +2391,7 @@ mesa_source = "star/private/relax.f90:2057"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_core"
 status = "ported"
 trigger = "In do_relax_core: executes s% max_model_number = max_model_number"
-evidence = "do_relax_core manages max_model_number and max_years_for_timestep around core relaxation."
+evidence = "case:star/make_planets case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2402,7 +2402,7 @@ mesa_source = "star/private/relax.f90:2058"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_core"
 status = "ported"
 trigger = "In do_relax_core: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "do_relax_core manages max_model_number and max_years_for_timestep around core relaxation."
+evidence = "case:star/make_planets case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2413,7 +2413,7 @@ mesa_source = "star/private/relax.f90:2072"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_core"
 status = "ported"
 trigger = "In before_evolve_relax_core: executes s% max_model_number = -111"
-evidence = "do_relax_core manages max_model_number and max_years_for_timestep around core relaxation."
+evidence = "case:star/make_planets case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2424,7 +2424,7 @@ mesa_source = "star/private/relax.f90:215"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxMass::before_evolve"
 status = "ported"
 trigger = "In before_evolve_relax_mass: executes s% mass_change = 0"
-evidence = "RelaxMass::before_evolve sets mass_change = 0.0."
+evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2435,7 +2435,7 @@ mesa_source = "star/private/relax.f90:2236"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass_scale"
 status = "ported"
 trigger = "In do_relax_mass_scale: executes s% max_model_number = -1111"
-evidence = "do_relax_mass_scale overrides and restores max_model_number, eps_mdot_factor, and max_years_for_timestep."
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2446,7 +2446,7 @@ mesa_source = "star/private/relax.f90:2241"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass_scale"
 status = "ported"
 trigger = "In do_relax_mass_scale: executes s% eps_mdot_factor = 0"
-evidence = "do_relax_mass_scale overrides and restores max_model_number, eps_mdot_factor, and max_years_for_timestep."
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2457,7 +2457,7 @@ mesa_source = "star/private/relax.f90:2245"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass_scale"
 status = "ported"
 trigger = "In do_relax_mass_scale: executes s% max_years_for_timestep = relax_mass_scale_dt/secyer"
-evidence = "do_relax_mass_scale overrides and restores max_model_number, eps_mdot_factor, and max_years_for_timestep."
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2468,7 +2468,7 @@ mesa_source = "star/private/relax.f90:2250"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass_scale"
 status = "ported"
 trigger = "In do_relax_mass_scale: executes s% max_model_number = max_model_number"
-evidence = "do_relax_mass_scale overrides and restores max_model_number, eps_mdot_factor, and max_years_for_timestep."
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2479,7 +2479,7 @@ mesa_source = "star/private/relax.f90:2254"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass_scale"
 status = "ported"
 trigger = "In do_relax_mass_scale: executes s% eps_mdot_factor = eps_mdot_factor"
-evidence = "do_relax_mass_scale overrides and restores max_model_number, eps_mdot_factor, and max_years_for_timestep."
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2490,7 +2490,7 @@ mesa_source = "star/private/relax.f90:2255"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass_scale"
 status = "ported"
 trigger = "In do_relax_mass_scale: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "do_relax_mass_scale overrides and restores max_model_number, eps_mdot_factor, and max_years_for_timestep."
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2501,7 +2501,7 @@ mesa_source = "star/private/relax.f90:2270"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_mass_scale"
 status = "ported"
 trigger = "In before_evolve_relax_mass_scale: executes s% max_model_number = -111"
-evidence = "do_relax_mass_scale overrides and restores max_model_number, eps_mdot_factor, and max_years_for_timestep."
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2721,7 +2721,7 @@ mesa_source = "star/private/relax.f90:281"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxMass::check_model"
 status = "ported"
 trigger = "In relax_mass_check_model: executes s% mass_change = 0"
-evidence = "RelaxMass::check_model adjusts mass_change and max_timestep during mass relaxation."
+evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2743,7 +2743,7 @@ mesa_source = "star/private/relax.f90:285"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxMass::check_model"
 status = "ported"
 trigger = "In relax_mass_check_model: executes s% mass_change = 0"
-evidence = "RelaxMass::check_model adjusts mass_change and max_timestep during mass relaxation."
+evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2798,7 +2798,7 @@ mesa_source = "star/private/relax.f90:294"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxMass::check_model"
 status = "ported"
 trigger = "In relax_mass_check_model: executes s% max_timestep = abs(new_mass - s% mstar)/mdot"
-evidence = "RelaxMass::check_model adjusts mass_change and max_timestep during mass relaxation."
+evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -2908,7 +2908,7 @@ mesa_source = "star/private/relax.f90:309"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxMass::check_model"
 status = "ported"
 trigger = "In relax_mass_check_model: executes s% mass_change = mdot/(Msun/secyer)"
-evidence = "RelaxMass::check_model adjusts mass_change and max_timestep during mass relaxation."
+evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3084,7 +3084,7 @@ mesa_source = "star/private/relax.f90:3361"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_num_steps"
 status = "ported"
 trigger = "In do_relax_num_steps: executes s% use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn = .false."
-evidence = "do_relax_num_steps overrides and restores use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn and limits."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3095,7 +3095,7 @@ mesa_source = "star/private/relax.f90:3367"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_num_steps"
 status = "ported"
 trigger = "In do_relax_num_steps: executes s% max_model_number = max_model_number"
-evidence = "do_relax_num_steps overrides and restores use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn and limits."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3106,7 +3106,7 @@ mesa_source = "star/private/relax.f90:3369"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_num_steps"
 status = "ported"
 trigger = "In do_relax_num_steps: executes s% max_timestep = save_max_timestep"
-evidence = "do_relax_num_steps overrides and restores use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn and limits."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3117,7 +3117,7 @@ mesa_source = "star/private/relax.f90:3370"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_num_steps"
 status = "ported"
 trigger = "In do_relax_num_steps: executes s% max_years_for_timestep = save_max_years_for_timestep"
-evidence = "do_relax_num_steps overrides and restores use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn and limits."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3128,7 +3128,7 @@ mesa_source = "star/private/relax.f90:3371"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_num_steps"
 status = "ported"
 trigger = "In do_relax_num_steps: executes s% use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn = save_use_gradT"
-evidence = "do_relax_num_steps overrides and restores use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn and limits."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3139,7 +3139,7 @@ mesa_source = "star/private/relax.f90:3385"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::RelaxNumSteps::before_evolve"
 status = "ported"
 trigger = "In before_evolve_relax_num_steps: executes s% max_timestep = rpar(1)"
-evidence = "RelaxNumSteps::before_evolve configures relax controls for fixed-step relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3150,7 +3150,7 @@ mesa_source = "star/private/relax.f90:3386"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::RelaxNumSteps::before_evolve"
 status = "ported"
 trigger = "In before_evolve_relax_num_steps: executes s% max_years_for_timestep = s% max_timestep/secyer"
-evidence = "RelaxNumSteps::before_evolve configures relax controls for fixed-step relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3161,7 +3161,7 @@ mesa_source = "star/private/relax.f90:3388"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::RelaxNumSteps::before_evolve"
 status = "ported"
 trigger = "In before_evolve_relax_num_steps: executes s% max_model_number = ipar(1)"
-evidence = "RelaxNumSteps::before_evolve configures relax controls for fixed-step relaxation."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3172,7 +3172,7 @@ mesa_source = "star/private/relax.f90:3467"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_to_radiative_core"
 status = "ported"
 trigger = "In do_relax_to_radiative_core: executes s% max_model_number = max_model_number"
-evidence = "do_relax_to_radiative_core restores max_model_number, max_timestep, and max_years_for_timestep after relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3183,7 +3183,7 @@ mesa_source = "star/private/relax.f90:3469"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_to_radiative_core"
 status = "ported"
 trigger = "In do_relax_to_radiative_core: executes s% max_timestep = save_max_timestep"
-evidence = "do_relax_to_radiative_core restores max_model_number, max_timestep, and max_years_for_timestep after relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 notes = "Restores saved limit; upstream before_evolve leaves 1000-yr cap commented out (#415)."
 
@@ -3195,7 +3195,7 @@ mesa_source = "star/private/relax.f90:3470"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_to_radiative_core"
 status = "ported"
 trigger = "In do_relax_to_radiative_core: executes s% max_years_for_timestep = save_max_years_for_timestep"
-evidence = "do_relax_to_radiative_core restores max_model_number, max_timestep, and max_years_for_timestep after relax."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 notes = "Restores saved limit; upstream before_evolve leaves 1000-yr cap commented out (#415)."
 
@@ -3207,7 +3207,7 @@ mesa_source = "star/private/relax.f90:3583"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_z"
 status = "ported"
 trigger = "In do_relax_Z: executes s% max_model_number = -1111"
-evidence = "do_relax_z overrides and restores initial_z, max_model_number, and max_timestep around Z relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3218,7 +3218,7 @@ mesa_source = "star/private/relax.f90:3584"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_z"
 status = "ported"
 trigger = "In do_relax_Z: executes s% initial_z = z"
-evidence = "do_relax_z overrides and restores initial_z, max_model_number, and max_timestep around Z relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3229,7 +3229,7 @@ mesa_source = "star/private/relax.f90:3589"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_z"
 status = "ported"
 trigger = "In do_relax_Z: executes s% max_model_number = max_model_number"
-evidence = "do_relax_z overrides and restores initial_z, max_model_number, and max_timestep around Z relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3240,7 +3240,7 @@ mesa_source = "star/private/relax.f90:3602"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_z"
 status = "ported"
 trigger = "In before_evolve_relax_Z: executes s% max_model_number = -111"
-evidence = "do_relax_z overrides and restores initial_z, max_model_number, and max_timestep around Z relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3251,7 +3251,7 @@ mesa_source = "star/private/relax.f90:3603"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_z"
 status = "ported"
 trigger = "In before_evolve_relax_Z: executes s% max_timestep = secyer"
-evidence = "do_relax_z overrides and restores initial_z, max_model_number, and max_timestep around Z relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3262,7 +3262,7 @@ mesa_source = "star/private/relax.f90:366"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% max_model_number = num_steps_to_use + s% model_number + 1"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3273,7 +3273,7 @@ mesa_source = "star/private/relax.f90:3698"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxZ::check_model"
 status = "ported"
 trigger = "In relax_Z_check_model: when (klo == 1 .and. khi == s% nz), sets s% initial_z = next_z"
-evidence = "RelaxZ::check_model steps initial_z and max_timestep toward target Z."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3284,7 +3284,7 @@ mesa_source = "star/private/relax.f90:3699"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxZ::check_model"
 status = "ported"
 trigger = "In relax_Z_check_model: executes s% max_timestep = secyer*s% time_step"
-evidence = "RelaxZ::check_model steps initial_z and max_timestep toward target Z."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3295,7 +3295,7 @@ mesa_source = "star/private/relax.f90:370"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% dxdt_nuc_factor = 0"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3306,7 +3306,7 @@ mesa_source = "star/private/relax.f90:372"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% mix_factor = 0"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3317,7 +3317,7 @@ mesa_source = "star/private/relax.f90:374"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% do_element_diffusion = .false."
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3328,7 +3328,7 @@ mesa_source = "star/private/relax.f90:3750"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_y"
 status = "ported"
 trigger = "In do_relax_Y: executes s% max_model_number = -1111"
-evidence = "do_relax_y overrides and restores initial_y, max_model_number, and max_timestep around Y relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3339,7 +3339,7 @@ mesa_source = "star/private/relax.f90:3751"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_y"
 status = "ported"
 trigger = "In do_relax_Y: executes s% initial_y = y"
-evidence = "do_relax_y overrides and restores initial_y, max_model_number, and max_timestep around Y relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3350,7 +3350,7 @@ mesa_source = "star/private/relax.f90:3756"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_y"
 status = "ported"
 trigger = "In do_relax_Y: executes s% max_model_number = max_model_number"
-evidence = "do_relax_y overrides and restores initial_y, max_model_number, and max_timestep around Y relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3361,7 +3361,7 @@ mesa_source = "star/private/relax.f90:376"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% include_composition_in_eps_grav = .false."
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3372,7 +3372,7 @@ mesa_source = "star/private/relax.f90:3769"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_y"
 status = "ported"
 trigger = "In before_evolve_relax_Y: executes s% max_model_number = -111"
-evidence = "do_relax_y overrides and restores initial_y, max_model_number, and max_timestep around Y relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3383,7 +3383,7 @@ mesa_source = "star/private/relax.f90:3770"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_y"
 status = "ported"
 trigger = "In before_evolve_relax_Y: executes s% max_timestep = secyer"
-evidence = "do_relax_y overrides and restores initial_y, max_model_number, and max_timestep around Y relaxation."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3394,7 +3394,7 @@ mesa_source = "star/private/relax.f90:383"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% max_model_number = max_model_number"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3405,7 +3405,7 @@ mesa_source = "star/private/relax.f90:385"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% dxdt_nuc_factor = dxdt_nuc_factor"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3416,7 +3416,7 @@ mesa_source = "star/private/relax.f90:386"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% mix_factor = mix_factor"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3427,7 +3427,7 @@ mesa_source = "star/private/relax.f90:387"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% do_element_diffusion = do_element_diffusion"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3438,7 +3438,7 @@ mesa_source = "star/private/relax.f90:3872"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxY::check_model"
 status = "ported"
 trigger = "In relax_Y_check_model: when (klo == 1 .and. khi == s% nz), sets s% initial_y = next_y"
-evidence = "RelaxY::check_model steps initial_y and max_timestep toward target Y."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3449,7 +3449,7 @@ mesa_source = "star/private/relax.f90:3873"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::RelaxY::check_model"
 status = "ported"
 trigger = "In relax_Y_check_model: executes s% max_timestep = secyer*s% time_step"
-evidence = "RelaxY::check_model steps initial_y and max_timestep toward target Y."
+evidence = "case:binary/double_bh case:star/tzo"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3460,7 +3460,7 @@ mesa_source = "star/private/relax.f90:388"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
 status = "ported"
 trigger = "In do_relax_composition: executes s% include_composition_in_eps_grav = include_composition_in_eps_grav"
-evidence = "do_relax_composition overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, and include_composition_in_eps_grav."
+evidence = "case:star/make_co_wd case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3471,7 +3471,7 @@ mesa_source = "star/private/relax.f90:3880"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::setup_before_relax"
 status = "ported"
 trigger = "In setup_before_relax: executes s% dxdt_nuc_factor = 0"
-evidence = "setup_before_relax resets nuclear burning factor, age/step limits, and invokes turn_off_winds."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3482,7 +3482,7 @@ mesa_source = "star/private/relax.f90:3881"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::setup_before_relax"
 status = "ported"
 trigger = "In setup_before_relax: executes s% max_age = 1d50"
-evidence = "setup_before_relax resets nuclear burning factor, age/step limits, and invokes turn_off_winds."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3493,7 +3493,7 @@ mesa_source = "star/private/relax.f90:3882"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::setup_before_relax"
 status = "ported"
 trigger = "In setup_before_relax: executes s% max_age_in_days = 1d50"
-evidence = "setup_before_relax resets nuclear burning factor, age/step limits, and invokes turn_off_winds."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3504,7 +3504,7 @@ mesa_source = "star/private/relax.f90:3883"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::setup_before_relax"
 status = "ported"
 trigger = "In setup_before_relax: executes s% max_age_in_seconds = 1d50"
-evidence = "setup_before_relax resets nuclear burning factor, age/step limits, and invokes turn_off_winds."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3515,7 +3515,7 @@ mesa_source = "star/private/relax.f90:3884"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::setup_before_relax"
 status = "ported"
 trigger = "In setup_before_relax: executes s% max_timestep_factor = 2"
-evidence = "setup_before_relax resets nuclear burning factor, age/step limits, and invokes turn_off_winds."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3526,7 +3526,7 @@ mesa_source = "star/private/relax.f90:3885"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::setup_before_relax"
 status = "ported"
 trigger = "In setup_before_relax: executes s% max_model_number = -1111"
-evidence = "setup_before_relax resets nuclear burning factor, age/step limits, and invokes turn_off_winds."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3537,7 +3537,7 @@ mesa_source = "star/private/relax.f90:3892"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% mass_change = 0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3548,7 +3548,7 @@ mesa_source = "star/private/relax.f90:3893"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% Reimers_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3559,7 +3559,7 @@ mesa_source = "star/private/relax.f90:3894"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% Blocker_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3570,7 +3570,7 @@ mesa_source = "star/private/relax.f90:3895"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% de_Jager_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3581,7 +3581,7 @@ mesa_source = "star/private/relax.f90:3896"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% van_Loon_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3592,7 +3592,7 @@ mesa_source = "star/private/relax.f90:3897"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% Nieuwenhuijzen_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3603,7 +3603,7 @@ mesa_source = "star/private/relax.f90:3898"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% Vink_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3614,7 +3614,7 @@ mesa_source = "star/private/relax.f90:3899"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% Dutch_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3625,7 +3625,7 @@ mesa_source = "star/private/relax.f90:3900"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% Bjorklund_scaling_factor = 0d0"
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3636,7 +3636,7 @@ mesa_source = "star/private/relax.f90:3901"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::turn_off_winds"
 status = "ported"
 trigger = "In turn_off_winds: executes s% use_other_wind = .false."
-evidence = "turn_off_winds zeros mass_change, all wind scaling factors, and use_other_wind."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3647,7 +3647,7 @@ mesa_source = "star/private/relax.f90:3986"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% do_history_file = .false."
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3658,7 +3658,7 @@ mesa_source = "star/private/relax.f90:3987"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% write_profiles_flag = .false."
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3669,7 +3669,7 @@ mesa_source = "star/private/relax.f90:3988"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% warning_limit_for_max_residual = 1d99"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3680,7 +3680,7 @@ mesa_source = "star/private/relax.f90:3990"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% max_number_retries = s% relax_max_number_retries"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3691,7 +3691,7 @@ mesa_source = "star/private/relax.f90:3991"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% use_gold_tolerances = s% relax_use_gold_tolerances"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3702,7 +3702,7 @@ mesa_source = "star/private/relax.f90:3992"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% steps_before_use_gold_tolerances = -1"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3713,7 +3713,7 @@ mesa_source = "star/private/relax.f90:3993"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% use_gold2_tolerances = .false."
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3724,7 +3724,7 @@ mesa_source = "star/private/relax.f90:3994"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% steps_before_use_gold2_tolerances = -1"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3735,7 +3735,7 @@ mesa_source = "star/private/relax.f90:3996"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% MLT_option = 'Cox'"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3746,7 +3746,7 @@ mesa_source = "star/private/relax.f90:3999-4000"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_solver_iters_timestep_limit /= 0), sets s% solver_iters_timestep_limit = s% relax_solver_iters_timestep_limit"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3757,7 +3757,7 @@ mesa_source = "star/private/relax.f90:4002-4003"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_correction_norm /= 0), sets s% tol_correction_norm = s% relax_tol_correction_norm"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3768,7 +3768,7 @@ mesa_source = "star/private/relax.f90:4004-4005"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_max_correction /= 0), sets s% tol_max_correction = s% relax_tol_max_correction"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3779,7 +3779,7 @@ mesa_source = "star/private/relax.f90:4007-4008"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_iter_for_resid_tol2 /= 0), sets s% iter_for_resid_tol2 = s% relax_iter_for_resid_tol2"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3790,7 +3790,7 @@ mesa_source = "star/private/relax.f90:4009-4010"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_residual_norm1 /= 0), sets s% tol_residual_norm1 = s% relax_tol_residual_norm1"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3801,7 +3801,7 @@ mesa_source = "star/private/relax.f90:4011-4012"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_max_residual1 /= 0), sets s% tol_max_residual1 = s% relax_tol_max_residual1"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3812,7 +3812,7 @@ mesa_source = "star/private/relax.f90:4014-4015"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_iter_for_resid_tol3 /= 0), sets s% iter_for_resid_tol3 = s% relax_iter_for_resid_tol3"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3823,7 +3823,7 @@ mesa_source = "star/private/relax.f90:4016-4017"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_residual_norm2 /= 0), sets s% tol_residual_norm2 = s% relax_tol_residual_norm2"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3834,7 +3834,7 @@ mesa_source = "star/private/relax.f90:4018-4019"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_max_residual2 /= 0), sets s% tol_max_residual2 = s% relax_tol_max_residual2"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3845,7 +3845,7 @@ mesa_source = "star/private/relax.f90:4021-4022"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_residual_norm3 /= 0), sets s% tol_residual_norm3 = s% relax_tol_residual_norm3"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3856,7 +3856,7 @@ mesa_source = "star/private/relax.f90:4023-4024"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_tol_max_residual3 /= 0), sets s% tol_max_residual3 = s% relax_tol_max_residual3"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3867,7 +3867,7 @@ mesa_source = "star/private/relax.f90:4026-4027"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: when (s% relax_maxT_for_gold_tolerances /= 0), sets s% maxT_for_gold_tolerances = s% relax_maxT_for_gold_tolerances"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3878,7 +3878,7 @@ mesa_source = "star/private/relax.f90:4034"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% photo_interval = 0"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3889,7 +3889,7 @@ mesa_source = "star/private/relax.f90:4035"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% profile_interval = 0"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3900,7 +3900,7 @@ mesa_source = "star/private/relax.f90:4036"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::override_controls_for_relax"
 status = "ported"
 trigger = "In do_internal_evolve: executes s% priority_profile_interval = 0"
-evidence = "override_controls_for_relax applies solver/output/gold relaxation overrides (note upstream/SPYRES photo and profile interval clearing)."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3911,7 +3911,7 @@ mesa_source = "star/private/relax.f90:4230"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% warning_limit_for_max_residual = warning_limit_for_max_residual"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3922,7 +3922,7 @@ mesa_source = "star/private/relax.f90:4231"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% do_history_file = do_history_file"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3933,7 +3933,7 @@ mesa_source = "star/private/relax.f90:4232"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% write_profiles_flag = write_profiles_flag"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3944,7 +3944,7 @@ mesa_source = "star/private/relax.f90:4234"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% mass_change = mass_change"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3955,7 +3955,7 @@ mesa_source = "star/private/relax.f90:4235"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% Reimers_scaling_factor = Reimers_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3966,7 +3966,7 @@ mesa_source = "star/private/relax.f90:4236"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% Blocker_scaling_factor = Blocker_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3977,7 +3977,7 @@ mesa_source = "star/private/relax.f90:4237"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% de_Jager_scaling_factor = de_Jager_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3988,7 +3988,7 @@ mesa_source = "star/private/relax.f90:4238"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% van_Loon_scaling_factor = van_Loon_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -3999,7 +3999,7 @@ mesa_source = "star/private/relax.f90:4239"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% Nieuwenhuijzen_scaling_factor = Nieuwenhuijzen_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4010,7 +4010,7 @@ mesa_source = "star/private/relax.f90:4240"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% Vink_scaling_factor = Vink_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4021,7 +4021,7 @@ mesa_source = "star/private/relax.f90:4241"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% Dutch_scaling_factor = Dutch_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4032,7 +4032,7 @@ mesa_source = "star/private/relax.f90:4242"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% Bjorklund_scaling_factor = Bjorklund_scaling_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4043,7 +4043,7 @@ mesa_source = "star/private/relax.f90:4243"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% use_other_wind = use_other_wind"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4054,7 +4054,7 @@ mesa_source = "star/private/relax.f90:4248"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% dxdt_nuc_factor = dxdt_nuc_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4065,7 +4065,7 @@ mesa_source = "star/private/relax.f90:4249"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% max_age = max_age"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4076,7 +4076,7 @@ mesa_source = "star/private/relax.f90:4250"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% max_age_in_days = max_age_in_days"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4087,7 +4087,7 @@ mesa_source = "star/private/relax.f90:4251"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% max_age_in_seconds = max_age_in_seconds"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4098,7 +4098,7 @@ mesa_source = "star/private/relax.f90:4252"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% max_timestep_factor = max_timestep_factor"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4109,7 +4109,7 @@ mesa_source = "star/private/relax.f90:4253"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% varcontrol_target = varcontrol_target"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4120,7 +4120,7 @@ mesa_source = "star/private/relax.f90:4254"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% max_timestep = max_timestep"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4131,7 +4131,7 @@ mesa_source = "star/private/relax.f90:4256"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% photo_interval = photo_interval"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4142,7 +4142,7 @@ mesa_source = "star/private/relax.f90:4257"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% profile_interval = profile_interval"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4153,7 +4153,7 @@ mesa_source = "star/private/relax.f90:4258"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% priority_profile_interval = priority_profile_interval"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4164,7 +4164,7 @@ mesa_source = "star/private/relax.f90:4260"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% max_number_retries = max_number_retries"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4175,7 +4175,7 @@ mesa_source = "star/private/relax.f90:4261"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% MLT_option = MLT_option"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4186,7 +4186,7 @@ mesa_source = "star/private/relax.f90:4263"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% use_gold2_tolerances = use_gold2_tolerances"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4197,7 +4197,7 @@ mesa_source = "star/private/relax.f90:4264"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% steps_before_use_gold2_tolerances = steps_before_use_gold2_tolerances"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4208,7 +4208,7 @@ mesa_source = "star/private/relax.f90:4265"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% use_gold_tolerances = use_gold_tolerances"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4219,7 +4219,7 @@ mesa_source = "star/private/relax.f90:4266"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% steps_before_use_gold_tolerances = steps_before_use_gold_tolerances"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4230,7 +4230,7 @@ mesa_source = "star/private/relax.f90:4267"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% solver_iters_timestep_limit = solver_iters_timestep_limit"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4241,7 +4241,7 @@ mesa_source = "star/private/relax.f90:4268"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_correction_norm = tol_correction_norm"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4252,7 +4252,7 @@ mesa_source = "star/private/relax.f90:4269"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_max_correction = tol_max_correction"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4263,7 +4263,7 @@ mesa_source = "star/private/relax.f90:4270"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% iter_for_resid_tol2 = iter_for_resid_tol2"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4274,7 +4274,7 @@ mesa_source = "star/private/relax.f90:4271"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_residual_norm1 = tol_residual_norm1"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4285,7 +4285,7 @@ mesa_source = "star/private/relax.f90:4272"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_max_residual1 = tol_max_residual1"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4296,7 +4296,7 @@ mesa_source = "star/private/relax.f90:4273"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% iter_for_resid_tol3 = iter_for_resid_tol3"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4307,7 +4307,7 @@ mesa_source = "star/private/relax.f90:4274"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_residual_norm2 = tol_residual_norm2"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4318,7 +4318,7 @@ mesa_source = "star/private/relax.f90:4275"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_max_residual2 = tol_max_residual2"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4329,7 +4329,7 @@ mesa_source = "star/private/relax.f90:4276"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_residual_norm3 = tol_residual_norm3"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4340,7 +4340,7 @@ mesa_source = "star/private/relax.f90:4277"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% tol_max_residual3 = tol_max_residual3"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4351,7 +4351,7 @@ mesa_source = "star/private/relax.f90:4278"
 rust_target = "crates/spyres-star/src/init/relax_driver.rs::SavedStuff::restore"
 status = "ported"
 trigger = "In restore_stuff: executes s% maxT_for_gold_tolerances = maxT_for_gold_tolerances"
-evidence = "SavedStuff::restore restores controls saved before do_internal_evolve."
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4439,7 +4439,7 @@ mesa_source = "star/private/relax.f90:727"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% max_model_number = max_steps_to_use + s% model_number + 1"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4450,7 +4450,7 @@ mesa_source = "star/private/relax.f90:749"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% dxdt_nuc_factor = 0"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4461,7 +4461,7 @@ mesa_source = "star/private/relax.f90:751"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% mix_factor = 0"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4472,7 +4472,7 @@ mesa_source = "star/private/relax.f90:753"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% do_element_diffusion = .false."
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4483,7 +4483,7 @@ mesa_source = "star/private/relax.f90:756"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% max_years_for_timestep = s% job% max_dt_for_relax_entropy"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4494,7 +4494,7 @@ mesa_source = "star/private/relax.f90:759"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% use_other_energy = .true."
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4505,7 +4505,7 @@ mesa_source = "star/private/relax.f90:770"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% max_model_number = max_model_number"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4516,7 +4516,7 @@ mesa_source = "star/private/relax.f90:772"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% dxdt_nuc_factor = dxdt_nuc_factor"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4527,7 +4527,7 @@ mesa_source = "star/private/relax.f90:773"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% mix_factor = mix_factor"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4538,7 +4538,7 @@ mesa_source = "star/private/relax.f90:774"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% do_element_diffusion = do_element_diffusion"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4549,7 +4549,7 @@ mesa_source = "star/private/relax.f90:775"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4560,7 +4560,7 @@ mesa_source = "star/private/relax.f90:776"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
 status = "ported"
 trigger = "In do_relax_entropy: executes s% use_other_energy = use_other_energy"
-evidence = "do_relax_entropy overrides and restores max_model_number, dxdt_nuc_factor, mix_factor, do_element_diffusion, max_years_for_timestep, and use_other_energy."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4571,7 +4571,7 @@ mesa_source = "star/private/relax.f90:981"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
 status = "ported"
 trigger = "In do_relax_angular_momentum: executes s% max_model_number = max_steps_to_use + s% model_number + 1"
-evidence = "SavedScalarRelaxState and do_relax_angular_momentum override and restore relax controls around angular momentum relaxation."
+evidence = "case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4582,7 +4582,7 @@ mesa_source = "star/private/remove_shells.f90:1126"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_remove_surface_prune"
 status = "ported"
 trigger = "In do_remove_surface: executes s% Tsurf_factor = T/T_black_body"
-evidence = "do_remove_surface_prune updates model.controls.misc.tsurf_factor to match new photospheric surface cell."
+evidence = "case:star/make_co_wd"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4593,7 +4593,7 @@ mesa_source = "star/private/remove_shells.f90:1128"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_remove_surface_prune"
 status = "ported"
 trigger = "In do_remove_surface: executes s% Tsurf_factor = 1d0"
-evidence = "do_remove_surface_prune updates model.controls.misc.tsurf_factor to match new photospheric surface cell."
+evidence = "case:star/make_co_wd"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4604,7 +4604,7 @@ mesa_source = "star/private/remove_shells.f90:1285"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% photo_interval = 10000000"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4615,7 +4615,7 @@ mesa_source = "star/private/remove_shells.f90:1297"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% initial_z = 0.02d0"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4626,7 +4626,7 @@ mesa_source = "star/private/remove_shells.f90:1298"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% initial_y = 0.28d0"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4637,7 +4637,7 @@ mesa_source = "star/private/remove_shells.f90:1299"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% initial_mass = s% m(k_remove)/Msun"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4648,7 +4648,7 @@ mesa_source = "star/private/remove_shells.f90:1317"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% non_nuc_neu_factor = 0d0"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4659,7 +4659,7 @@ mesa_source = "star/private/remove_shells.f90:1318"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% eps_nuc_factor = 0d0"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4670,7 +4670,7 @@ mesa_source = "star/private/remove_shells.f90:1321"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% num_trace_history_values = 0"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4681,7 +4681,7 @@ mesa_source = "star/private/remove_shells.f90:1388"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% num_trace_history_values = num_trace_history_values"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4692,7 +4692,7 @@ mesa_source = "star/private/remove_shells.f90:1392"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% non_nuc_neu_factor = non_nuc_neu_factor"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4703,7 +4703,7 @@ mesa_source = "star/private/remove_shells.f90:1393"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% eps_nuc_factor = eps_nuc_factor"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4714,7 +4714,7 @@ mesa_source = "star/private/remove_shells.f90:1395"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% initial_z = initial_z"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4725,7 +4725,7 @@ mesa_source = "star/private/remove_shells.f90:1396"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% initial_y = initial_y"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4736,7 +4736,7 @@ mesa_source = "star/private/remove_shells.f90:1397"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% initial_mass = initial_mass"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4747,7 +4747,7 @@ mesa_source = "star/private/remove_shells.f90:1398"
 rust_target = "crates/spyres-star/src/mesh/remove_surface_cut.rs::do_relax_to_star_cut"
 status = "ported"
 trigger = "In do_relax_to_star_cut: executes s% photo_interval = photo_interval"
-evidence = "do_relax_to_star_cut temporarily sets ZAMS defaults and zeros nuclear/neutrino/trace controls, then restores saved values."
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4758,7 +4758,7 @@ mesa_source = "star/private/rsp.f90:331"
 rust_target = "crates/spyres-star/src/rsp/driver.rs::rsp_finish_load_model"
 status = "ported"
 trigger = "In rsp_setup_part2: executes s% RSP_Psurf = s% Peos(1)*s% set_RSP_Psurf_to_multiple_of_initial_P1"
-evidence = "rsp_finish_load_model sets controls.rsp.psurf when use_other_rsp_build_model and positive multiple are enabled."
+evidence = "case:star/rsp_BEP case:star/rsp_BLAP case:star/rsp_Cepheid"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4769,7 +4769,7 @@ mesa_source = "star/private/rsp.f90:456"
 rust_target = "crates/spyres-star/src/rsp/driver.rs::rsp_one_step_with_extras"
 status = "ported"
 trigger = "In rsp_one_step: executes s% calculate_Brunt_N2 = .true."
-evidence = "rsp_one_step_with_extras sets calculate_brunt_n2 and do_history_file per RSP velocity initialization state."
+evidence = "case:star/rsp_BEP case:star/rsp_BLAP case:star/rsp_Cepheid"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4780,7 +4780,7 @@ mesa_source = "star/private/rsp.f90:483"
 rust_target = "crates/spyres-star/src/rsp/driver.rs::rsp_one_step_with_extras"
 status = "ported"
 trigger = "In rsp_one_step: executes s% do_history_file = s% RSP_have_set_velocities"
-evidence = "rsp_one_step_with_extras sets calculate_brunt_n2 and do_history_file per RSP velocity initialization state."
+evidence = "case:star/rsp_BEP case:star/rsp_BLAP case:star/rsp_Cepheid"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4791,7 +4791,7 @@ mesa_source = "star/private/rsp.f90:517-518"
 rust_target = "crates/spyres-star/src/rsp/driver.rs::rsp_after_step_map"
 status = "ported"
 trigger = "In add_to_map: when (len_trim(s% RSP_map_filename) == 0), sets s% RSP_map_filename = 'map.data'"
-evidence = "rsp_after_step_map fills default RSP_map_filename='map.data' and sets star_history_name = RSP_map_history_filename."
+evidence = "case:star/rsp_Delta_Scuti"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4802,7 +4802,7 @@ mesa_source = "star/private/rsp.f90:535"
 rust_target = "crates/spyres-star/src/rsp/driver.rs::rsp_after_step_map"
 status = "ported"
 trigger = "In add_to_map: executes s% star_history_name = s% RSP_map_history_filename"
-evidence = "rsp_after_step_map fills default RSP_map_filename='map.data' and sets star_history_name = RSP_map_history_filename."
+evidence = "case:star/rsp_Delta_Scuti"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4813,7 +4813,7 @@ mesa_source = "star/private/rsp_step.f90:221"
 rust_target = "crates/spyres-star/src/rsp/hyd.rs::hyd"
 status = "ported"
 trigger = "In HYD: executes s% solver_test_partials_k = 0"
-evidence = "hyd saves and restores controls.solver_test_partials_k when zeroing it during hydro iterations."
+evidence = "case:star/rsp_BEP case:star/rsp_BLAP case:star/rsp_Cepheid"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4824,7 +4824,7 @@ mesa_source = "star/private/rsp_step.f90:292"
 rust_target = "crates/spyres-star/src/rsp/hyd.rs::hyd"
 status = "ported"
 trigger = "In HYD: executes s% solver_test_partials_k = test_partials_k"
-evidence = "hyd saves and restores controls.solver_test_partials_k when zeroing it during hydro iterations."
+evidence = "case:star/rsp_BEP case:star/rsp_BLAP case:star/rsp_Cepheid"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4835,7 +4835,7 @@ mesa_source = "star/private/rsp_step.f90:300"
 rust_target = "crates/spyres-star/src/rsp/hyd.rs::hyd"
 status = "ported"
 trigger = "In HYD: executes s% solver_test_partials_k = test_partials_k"
-evidence = "hyd saves and restores controls.solver_test_partials_k when zeroing it during hydro iterations."
+evidence = "case:star/rsp_BEP case:star/rsp_BLAP case:star/rsp_Cepheid"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4846,7 +4846,7 @@ mesa_source = "star/private/star_solver.f90:694"
 rust_target = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step_body"
 status = "ported"
 trigger = "In set_param_defaults: when (s% corr_param_factor == 0), sets s% corr_param_factor = 10d0"
-evidence = "solve_henyey_step_body replaces zero corr_param_factor and zero jump/scale limits with upstream fallback constants."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4857,7 +4857,7 @@ mesa_source = "star/private/star_solver.f90:695"
 rust_target = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step_body"
 status = "ported"
 trigger = "In set_param_defaults: when (s% scale_max_correction == 0), sets s% scale_max_correction = 1d99"
-evidence = "solve_henyey_step_body replaces zero corr_param_factor and zero jump/scale limits with upstream fallback constants."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4868,7 +4868,7 @@ mesa_source = "star/private/star_solver.f90:696"
 rust_target = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step_body"
 status = "ported"
 trigger = "In set_param_defaults: when (s% corr_norm_jump_limit == 0), sets s% corr_norm_jump_limit = 1d99"
-evidence = "solve_henyey_step_body replaces zero corr_param_factor and zero jump/scale limits with upstream fallback constants."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]
@@ -4879,7 +4879,7 @@ mesa_source = "star/private/star_solver.f90:697"
 rust_target = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step_body"
 status = "ported"
 trigger = "In set_param_defaults: when (s% max_corr_jump_limit == 0), sets s% max_corr_jump_limit = 1d99"
-evidence = "solve_henyey_step_body replaces zero corr_param_factor and zero jump/scale limits with upstream fallback constants."
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 
 [[internal_writes]]

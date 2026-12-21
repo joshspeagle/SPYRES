@@ -62,7 +62,7 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
         'remove_in_issue = "#2004"\n'
         'fragments = ["routines.toml"]\n\n'
         "[fragment_max_warnings]\n"
-        '"routines.toml" = 5\n',
+        '"routines.toml" = 2\n',
     )
 
     dash_dir = root / "benchmarks" / "dashboard"
@@ -238,13 +238,8 @@ def test_real_repo_routines_and_deferred_issues(
     seed_rows = [
         r for r in routine_rows if r.identity_key in check.M0_SEED_IDENTITY_KEYS
     ]
-    assert len(seed_rows) == 1
-    assert seed_rows[0].identity_key == ("routine", "do_evolve_step_part1")
-    scoped_rows = [
-        r
-        for r in routine_rows
-        if r.identity_key not in check.M0_SEED_IDENTITY_KEYS
-    ]
+    assert not seed_rows
+    scoped_rows = routine_rows
     assert len(records) == expected_routines
     assert len(scoped_rows) == expected_routines
     assert loaded.routine_table_count == expected_routines
@@ -289,7 +284,10 @@ def test_real_repo_routines_and_deferred_issues(
     assert "A01:" in kap_get.notes
 
     unported_partials = [
-        r for r in scoped_rows if "unported_branches.toml" in r.evidence
+        r
+        for r in scoped_rows
+        if r.status == schema.MigrationStatus.PARTIAL
+        and not r.notes.startswith("Unwired in SPYRES")
     ]
     assert len(unported_partials) == 7
     for row in unported_partials:
@@ -304,7 +302,10 @@ def test_real_repo_routines_and_deferred_issues(
         r
         for r in scoped_rows
         if "unwired" in r.rust_target.lower()
-        and "unported_branches.toml" not in r.evidence
+        and (
+            r.notes.startswith("Unwired in SPYRES")
+            or r.notes.startswith("Library entry point")
+        )
     ]
     assert len(unwired_rows) == 429
     unwired_partial = [
@@ -522,7 +523,7 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
         'remove_in_issue = "#2004"\n'
         'fragments = ["routines.toml"]\n\n'
         "[fragment_max_warnings]\n"
-        '"routines.toml" = 5\n',
+        '"routines.toml" = 2\n',
     )
     rt_report = check.check_migration_map(
         rt_dir, tmp_path, include_routines=False
