@@ -570,10 +570,10 @@ pub fn eval_model_astero_sample_with_output_root(
                     &model_inertias_alt_up,
                     &all_obs,
                     &all_sig,
-                    surf_dnu_obs,
                     surf_numax_obs,
                     nu_max_uhz,
-                    model_nu_max_sun,
+                    a_div_r,
+                    false,
                 )?;
             }
             if ctrl.save_next_best_at_lower_frequency {
@@ -585,18 +585,42 @@ pub fn eval_model_astero_sample_with_output_root(
                     &model_inertias_alt_down,
                     &all_obs,
                     &all_sig,
-                    surf_dnu_obs,
                     surf_numax_obs,
                     nu_max_uhz,
-                    model_nu_max_sun,
+                    a_div_r,
+                    false,
                 )?;
             }
         } else if !mode_match_failed {
             if ctrl.save_next_best_at_higher_frequency {
-                model_freqs_corr_alt_up[0].clone_from(&model_freqs_corr[0]);
+                model_freqs_corr_alt_up = eval_alt_surface_corr(
+                    ctrl,
+                    &model_freqs,
+                    &model_inertias,
+                    &model_freqs_alt_up,
+                    &model_inertias_alt_up,
+                    &ctrl.freq_target[0],
+                    &ctrl.freq_sigma[0],
+                    surf_numax_obs,
+                    nu_max_uhz,
+                    a_div_r,
+                    true,
+                )?;
             }
             if ctrl.save_next_best_at_lower_frequency {
-                model_freqs_corr_alt_down[0].clone_from(&model_freqs_corr[0]);
+                model_freqs_corr_alt_down = eval_alt_surface_corr(
+                    ctrl,
+                    &model_freqs,
+                    &model_inertias,
+                    &model_freqs_alt_down,
+                    &model_inertias_alt_down,
+                    &ctrl.freq_target[0],
+                    &ctrl.freq_sigma[0],
+                    surf_numax_obs,
+                    nu_max_uhz,
+                    a_div_r,
+                    true,
+                )?;
             }
         }
     }

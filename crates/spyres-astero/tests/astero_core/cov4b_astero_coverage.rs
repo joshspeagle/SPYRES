@@ -592,8 +592,8 @@ fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
         Vec::new(),
     ];
     let i_arr = [vec![1.0e-5; 6], vec![1.0e-5; 5], Vec::new(), Vec::new()];
-    let alt_m = [Vec::new(), vec![1563.0; 5], Vec::new(), Vec::new()];
-    let alt_i = [Vec::new(), vec![1.0e-5; 5], Vec::new(), Vec::new()];
+    let alt_m = [m_arr[0].clone(), vec![1563.0; 5], Vec::new(), Vec::new()];
+    let alt_i = [i_arr[0].clone(), vec![1.0e-5; 5], Vec::new(), Vec::new()];
     eval_alt_surface_corr(
         &sc_ctrl,
         &m_arr,
@@ -602,10 +602,10 @@ fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
         &alt_i,
         &all_obs[..11],
         &all_sig[..11],
-        135.0,
         2000.0,
         2000.0,
-        3090.0,
+        -1.0,
+        false,
     )
     .expect("eval_alt_surface_corr")
 }

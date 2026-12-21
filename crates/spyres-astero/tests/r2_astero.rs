@@ -1646,11 +1646,13 @@ fn check_obs_and_surface_corrections(
         } else {
             in_l.clone()
         };
-        let mut up_arr = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        let mut up_in = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        let mut dn_arr = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        let mut dn_in = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        for l in 0..4 {
+        // Match `gen_astero_r2_oracles.f90:872-879`: l=0 stays equal to
+        // primary; only l=1..3 are shifted.
+        let mut up_arr = mod_arr.clone();
+        let mut up_in = in_arr.clone();
+        let mut dn_arr = mod_arr.clone();
+        let mut dn_in = in_arr.clone();
+        for l in 1..4 {
             up_arr[l] = mod_arr[l].iter().map(|v| v + 2.5).collect();
             up_in[l] = in_arr[l].iter().map(|v| v * 1.1).collect();
             dn_arr[l] = mod_arr[l].iter().map(|v| v - 2.5).collect();
@@ -1664,10 +1666,10 @@ fn check_obs_and_surface_corrections(
             &up_in,
             &cur_all_obs,
             &cur_all_sig,
-            135.0,
             3090.0,
             3090.0,
-            3090.0,
+            surf_out.a_div_r,
+            rad_only,
         )
         .expect("eval_alt_surface_corr up");
         let alt_dn = eval_alt_surface_corr(
@@ -1678,10 +1680,10 @@ fn check_obs_and_surface_corrections(
             &dn_in,
             &cur_all_obs,
             &cur_all_sig,
-            135.0,
             3090.0,
             3090.0,
-            3090.0,
+            surf_out.a_div_r,
+            rad_only,
         )
         .expect("eval_alt_surface_corr down");
 
