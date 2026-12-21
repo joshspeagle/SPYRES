@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Proposed ``hooks.toml`` to ``spyres.extras`` method mapping (``#2003``).
+"""``hooks.toml`` to ``spyres.extras`` method mapping (``#2003``).
 
 Records the 1:1 mapping from every implemented (``ported``, ``partial``, or
 ``inert_unless_enabled``) row in ``benchmarks/migration_map/hooks.toml`` to

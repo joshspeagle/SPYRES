@@ -1,9 +1,9 @@
 # Public Python Extras API (`v0.2.0`, `#2003`)
 
-- **Status:** Draft design note and pure-Python skeleton (pending trait freeze `#1833` and `spyres run` `#1828`; no merge before K3)
+- **Status:** Accepted part 1 (`#2003`; `#1827` `ca227656d` and `#1833` `c197de63c` merged on `main`; follow-up wiring listed in Section 6)
 - **Decision Date:** 2026-12-19 (project lead decision recorded in `#2003`)
-- **Companions:** [Rust Extras Build and Loading Model](rust-extras-loading.md) (`#2002`), [Config Schema v1](config-schema-v1.md) (`#1824`), [Settings & Conflict Contract](settings-contract.md) (`#1810`)
-- **Downstream Work:** `spyres run` (`#1828`), trait freeze (`#1833`), `python_name` enforcement in `spyres map check` (`#2004`)
+- **Companions:** [Rust Extras Build and Loading Model](rust-extras-loading.md) (`#2002`), [Rust Extras API Reference](../reference/rust-extras-api.md) (`#1833`), [Config Schema v1](config-schema-v1.md) (`#1824`), [Settings & Conflict Contract](settings-contract.md) (`#1810`)
+- **Downstream Work:** `spyres run` (`#1828`), `tests/case_extras/` migration onto `spyres.extras`, `hooks.toml` `python_name` population (after `#2056`), and `python_name` enforcement in `spyres map check` (`#2004`)
 
 ---
 
@@ -20,13 +20,13 @@ Per the project lead decision recorded on 2026-12-19 in `#2003`:
 - **Read-only field access:** state reads go through `s.get(name)` / `b.get(name)` by MESA field name, matching the `StarFieldView` and `BinaryFieldView` bindings added under `#1832`. Writes stay on explicit, recorded return dictionaries or control-override paths rather than mutating state fields in place.
 - **Alternative not taken:** a function registry decorator API was considered and not taken.
 
-Per the `V2-M3` (`#1820`) decision recorded on 2026-12-20, `status` in `benchmarks/migration_map/hooks.toml` tracks Rust engine fidelity to MESA `26.4.1`, while Python exposure is tracked only by `python_name`. Populating `python_name` for every implemented (`ported`, `partial`, or `inert_unless_enabled`) row in `hooks.toml` is part of `#2003` and unblocks `#2004` (`spyres map check` enforcement). This draft keeps the proposed mapping inside `src/spyres/extras/registry.py` and Section 3 below without modifying `benchmarks/migration_map/hooks.toml`.
+Per the `V2-M3` (`#1820`) decision recorded on 2026-12-20, `status` in `benchmarks/migration_map/hooks.toml` tracks Rust engine fidelity to MESA `26.4.1`, while Python exposure is tracked only by `python_name`. Populating `python_name` for every implemented (`ported`, `partial`, or `inert_unless_enabled`) row in `hooks.toml` is part of the `#2003` follow-up (after `#2056` lands) and unblocks `#2004` (`spyres map check` enforcement). This PR keeps the mapping inside `src/spyres/extras/registry.py` and Section 3 below without modifying `benchmarks/migration_map/hooks.toml`.
 
 ---
 
 ## 2. Package Layout and Read-Only Field Protocol
 
-The draft pure-Python package imports no `spyres._rust` symbol, so users and documentation tooling can import `spyres.extras` without a compiled extension:
+The pure-Python package imports no `spyres._rust` symbol, so users and documentation tooling can import `spyres.extras` without a compiled extension:
 
 ```text
 src/spyres/extras/
@@ -231,33 +231,34 @@ Every row that already carries a non-empty `python_name` (`56` rows) keeps that 
 
 ---
 
-## 5. Adapter Divergences and Open Questions for `#1833`
+## 5. Settled Decisions and Adapter Reconciliation (`#1833` Merged)
 
-Inspection of `crates/spyres-py` against `src/spyres/migrate/extras_skeleton.py` surfaced eight concrete discrepancies to resolve before freezing traits and adapting `tests/case_extras/`:
+`#1827` (`ca227656d`, `spyres-config/1` intake) and `#1833` (`c197de63c`, frozen `StarExtras`, `BinaryExtras`, and `AsteroCaseHooks` / `AsteroExtras` traits in [Rust Extras API Reference](../reference/rust-extras-api.md)) are merged on `main`.
 
-1. **`other_build_initial_model`:** `PyStarExtrasAdapter` calls `(py_ctx,)` with one `PyRspBuildContext` object (`extras_adapter_trait_py.rs:516-519`), whereas `extras_skeleton.py` documents `(model, bundle)`.
-2. **`other_rsp_build_model`:** `PyStarExtrasAdapter` calls `(py_ctx,)` with one `PyRspBuildContext` object, whereas `extras_skeleton.py` documents `(model, bundle)`.
-3. **`other_rsp_linear_analysis`:** `PyStarExtrasAdapter` calls `(snap, gyre_str, case_dir, log_dir_opt)` (4 arguments), whereas `extras_skeleton.py` documents `(model, chem, log_dir)` (3 arguments).
-4. **`other_wind_msun_yr`:** `PyBinaryExtrasAdapter` calls `(snap, star_idx, ignore_rlof_flag, l1, m1, r1, t1)` (`binary_extras_adapter_py.rs:293-296`), and this live callback has no dedicated `binary:` row in `hooks.toml`.
-5. **`PyAsteroCaseHooksAdapter` signatures:** live adapter calls `extras_controls(snap)`, `set_param(snap, name, val)`, `set_constraint_value(snap, name)`, and `extras_after_evolve(snap)` (and also checks optional `set_rate_factors`, `astero_case_hooks_py.rs:51`), whereas `extras_skeleton.py` emits `(bundle, ctrl)` / `(model, ctrl, name)` shapes.
-6. **Binary lifecycle naming:** `hooks.toml` uses `check_model` and `finish_step` (accepted only under short names in `binary_extras_adapter_py.rs:82-83`), while `extras_binary_startup`, `extras_binary_start_step`, and `extras_binary_after_evolve` carry the `extras_binary_` prefix (adapter accepts both full and short names at lines `47-66`).
-7. **Side-channel handler attributes:** live adapters inspect `extra_iwork`, `extra_work`, `extra_star_history_columns`, `binary_xtra` / `set_binary_xtra`, `wants_star_model`, `supports_photo_xtra`, and `other_torque_calls_star_surface_omega_crit` (`extras_adapter_setup_py.rs:199-230`, `binary_extras_adapter_py.rs:68-87`). Decide whether these become typed base-class methods/attributes or remain internal harness flags.
-8. **Internal bridge rows in `#2004`:** confirm whether the 7 internal binary-to-star bridge rows should carry an explicit marker or exemption when `spyres map check` enforces non-empty `python_name` on implemented hook rows.
+### Settled Post-`#1833` Decisions
 
-Additional open questions for review:
+- **`require_astero_callbacks: bool = True` default in `load_handler`:** matches `PyAsteroCaseHooksAdapter::new`, rejecting `AsteroExtras` subclasses that omit `set_param` or `set_constraint_value` unless a caller explicitly passes `require_astero_callbacks=False` to inspect partial handlers.
+- **Short binary lifecycle names `check_model` and `finish_step`:** kept on `BinaryExtras` to match both `PyBinaryExtrasAdapter` (`binary_extras_adapter_py.rs:82-83`) and existing `benchmarks/migration_map/hooks.toml` entries, while `extras_binary_startup`, `extras_binary_start_step`, and `extras_binary_after_evolve` keep the `extras_binary_` prefix.
 
-- Should `extras_binary_check_model` and `extras_binary_finish_step` keep the short names `check_model` / `finish_step` (matching current `hooks.toml` and `PyBinaryExtrasAdapter`), or standardize on `extras_binary_*` across both Rust and Python at `#1833`?
-- Should `require_astero_callbacks` default to `True` in `load_handler` (matching `PyAsteroCaseHooksAdapter::new`), with `False` allowed only for inspecting partial drafts?
-- Should `other_wind_msun_yr` gain a row or alias note in `hooks.toml` / `BinaryExtras` when `#1833` freezes the trait?
+### Adapter Reconciliation Items for Follow-Up
+
+Cross-checking `crates/spyres-py` against `src/spyres/migrate/extras_skeleton.py` surfaced the remaining divergences to reconcile in the `#2003` follow-up PRs (none require changes to `crates/` in part 1):
+
+1. **`other_build_initial_model`:** `PyStarExtrasAdapter` calls `(py_ctx,)` with one `PyRspBuildContext` object (`extras_adapter_trait_py.rs:516-519`), matching `StarExtras.other_build_initial_model`; `extras_skeleton.py` still documents `(model, bundle)`.
+2. **`other_rsp_build_model`:** `PyStarExtrasAdapter` calls `(py_ctx,)` with one `PyRspBuildContext` object, matching `StarExtras.other_rsp_build_model`; `extras_skeleton.py` still documents `(model, bundle)`.
+3. **`other_rsp_linear_analysis`:** `PyStarExtrasAdapter` calls `(snap, gyre_str, case_dir, log_dir_opt)` (4 arguments), matching `StarExtras.other_rsp_linear_analysis`; `extras_skeleton.py` still documents `(model, chem, log_dir)` (3 arguments).
+4. **`other_wind_msun_yr`:** `PyBinaryExtrasAdapter` calls `(snap, star_idx, ignore_rlof_flag, l1, m1, r1, t1)` (`binary_extras_adapter_py.rs:293-296`), matching `BinaryExtras.other_wind_msun_yr`; this live callback has no dedicated `binary:` row in `hooks.toml`.
+5. **`PyAsteroCaseHooksAdapter` signatures:** live adapter calls `extras_controls(snap)`, `set_param(snap, name, val)`, `set_constraint_value(snap, name)`, and `extras_after_evolve(snap)` (matching `AsteroExtras`, and also checks optional `set_rate_factors`, `astero_case_hooks_py.rs:51`); `extras_skeleton.py` still emits `(bundle, ctrl)` / `(model, ctrl, name)` shapes.
+6. **Side-channel handler attributes:** live adapters inspect `extra_iwork`, `extra_work`, `extra_star_history_columns`, `binary_xtra` / `set_binary_xtra`, `wants_star_model`, `supports_photo_xtra`, and `other_torque_calls_star_surface_omega_crit` (`extras_adapter_setup_py.rs:199-230`, `binary_extras_adapter_py.rs:68-87`). Follow-up work will decide whether to expose these on the base classes or keep them internal to the harness.
+7. **Internal bridge rows in `#2004`:** after `#2056` lands, confirm whether the 7 internal binary-to-star bridge rows carry an explicit exemption when `spyres map check` enforces non-empty `python_name` on implemented hook rows.
 
 ---
 
-## 6. Post-K3 Implementation Plan
+## 6. Remaining `#2003` Follow-Up Scope
 
-Once K3 and the `#1833` trait freeze land:
+With `#1827` (`ca227656d`) and `#1833` (`c197de63c`) merged on `main`, finishing `#2003` requires four follow-up steps outside this T0 PR:
 
-1. **Reconcile signatures:** align `src/spyres/extras/*.py`, `src/spyres/migrate/extras_skeleton.py`, and the `crates/spyres-py` adapters so all three share the Section 5 decisions.
-2. **Wire `spyres run` (`#1828`):** call `spyres.extras.load_handler` when `[extras] language = "python"`, failing loudly on any `ExtrasError` before step 1.
-3. **Adapt all `106` `tests/case_extras/` handlers:** subclass `StarExtras`, `BinaryExtras`, or `AsteroExtras` with unchanged behavior and run the T1 gate plus one full strict campaign against the committed baseline.
-4. **Populate `hooks.toml`:** write the finalized `python_name` values into `benchmarks/migration_map/hooks.toml` and enable `#2004` enforcement.
-5. **Add CI negative control:** assert in the harness/CI gate that a deliberately broken Python handler fails before step 1 rather than silently falling back.
+1. **Wire `spyres run` (`#1828`):** call `spyres.extras.load_handler` when `[extras] language = "python"`, failing loudly on any `ExtrasError` before step 1.
+2. **Migrate `tests/case_extras/`:** subclass `StarExtras`, `BinaryExtras`, or `AsteroExtras` across all `106` handlers with unchanged behavior (and align `src/spyres/migrate/extras_skeleton.py` with Section 5), then run the T1 gate plus one full strict campaign against the committed baseline.
+3. **Populate `hooks.toml` (after `#2056`):** write the finalized `python_name` values into `benchmarks/migration_map/hooks.toml` and enable `#2004` enforcement.
+4. **Add CI negative control:** assert in the harness/CI gate that a deliberately broken Python handler fails before step 1 rather than silently falling back.

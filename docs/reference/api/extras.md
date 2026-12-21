@@ -1,14 +1,14 @@
 # Public Python Extras API (`spyres.extras`)
 
-`spyres.extras` provides the public Python base classes, read-only state-field view protocol, proposed `hooks.toml` method mapping, and validated `pkg.mod:factory` handler loader introduced as a draft skeleton for `#2003`.
+`spyres.extras` provides the public Python base classes, read-only state-field view protocol, `hooks.toml` method mapping, and validated `pkg.mod:factory` handler loader for `#2003`, mirroring the frozen Rust extras traits (`StarExtras`, `BinaryExtras`, `AsteroExtras` / `AsteroCaseHooks`) in [Rust Extras API Reference](../rust-extras-api.md) (`#1833`, `c197de63c`).
 
-The design rationale, proposed 133-row `hooks.toml` mapping, and open reconciliation questions against the live PyO3 adapters are recorded in [Python Extras API (`v0.2.0`, `#2003`)](../../design/python-extras-api.md).
+The design rationale, 133-row `hooks.toml` mapping, settled post-`#1833` decisions, and adapter reconciliation notes are recorded in [Python Extras API (`v0.2.0`, `#2003`)](../../design/python-extras-api.md).
 
 ---
 
 ## Status
 
-This module is currently a pure-Python draft skeleton. Runtime wiring in `spyres run` (`#1828`), adaptation of the `106` `tests/case_extras/` handlers, population of `python_name` in `benchmarks/migration_map/hooks.toml`, and final signature alignment follow the trait freeze (`#1833`).
+`#1827` (`ca227656d`, `spyres-config/1` intake) and `#1833` (`c197de63c`, frozen Rust extras traits) are merged on `main`. This package provides the public pure-Python base classes, `FieldReadable` protocol, `HOOK_REGISTRY`, and validated `load_handler` API. Remaining `#2003` follow-up work covers runtime wiring in `spyres run` (`#1828`), migrating `tests/case_extras/` onto `spyres.extras`, populating `python_name` in `benchmarks/migration_map/hooks.toml` (once `#2056` lands), and adding the negative-control failing-handler gate.
 
 ---
 
@@ -42,6 +42,6 @@ This module is currently a pure-Python draft skeleton. Runtime wiring in `spyres
 
 ---
 
-## Proposed Hook Registry (`spyres.extras.registry`)
+## Hook Registry (`spyres.extras.registry`)
 
 ::: spyres.extras.registry

@@ -5,8 +5,9 @@ Each method corresponds to one user-facing MESA ``26.4.1`` ``star`` hook row
 in ``benchmarks/migration_map/hooks.toml`` (70 methods covering 76 rows; 7
 internal binary-to-star bridge rows are intentionally excluded).
 
-Draft skeleton: exact runtime binding onto ``spyres._rust`` follows the
-``spyres run`` and trait-freeze work (``#1828``, ``#1833``).
+Aligned with the frozen ``StarExtras`` Rust trait (``#1833``, ``c197de63c``)
+and ``spyres-config/1`` intake (``#1827``, ``ca227656d``). Runtime wiring in
+``spyres run`` follows in ``#1828``.
 """
 
 from __future__ import annotations
@@ -343,8 +344,8 @@ class StarExtras:
         """Build a custom initial stellar model.
 
         Args:
-            context: Initial-model build context (pending final unification
-                between ``PyRspBuildContext`` and ``(model, bundle)``).
+            context: ``PyRspBuildContext`` carrying the model and inlist
+                bundle (matching ``PyStarExtrasAdapter``).
 
         Returns:
             Built star model handle, or ``None`` to fall back to stock build.

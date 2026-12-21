@@ -143,6 +143,8 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.harness.known_gaps_gate
 
+::: spyres.testing.harness.run_record_gate
+
 ::: spyres.testing.probes.module_hex_gate
 
 ::: spyres.testing.inventory.taxonomy_types

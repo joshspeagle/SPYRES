@@ -126,7 +126,7 @@ pub fn check_if_want_to_stop_warnings(
         if dir.join("stop_warnings_for_rel_E_err").exists() {
             model.with_internal_controls_diff(
                 "run_star_support:warn_when_large_rel_run_E_err",
-                "star/job/run_star_support.f90",
+                "star/job/run_star_support.f90:1129",
                 |c| c.output.warn_when_large_rel_run_e_err = 1.0e99,
             );
             println!(" turn off warnings for rel_run_E_err");

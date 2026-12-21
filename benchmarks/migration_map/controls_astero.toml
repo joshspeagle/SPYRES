@@ -2069,7 +2069,7 @@ status = "inert_unless_enabled"
 transform = "identity"
 read_when = "search_type == 'scan_grid' (astero/private/astero_run_support.f90:181)"
 evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_scan_grid)"
-issues = []
+issues = ["#1389"]
 
 [[rows]]
 kind = "control"
@@ -2083,7 +2083,7 @@ status = "inert_unless_enabled"
 transform = "identity"
 read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
 evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
-issues = []
+issues = ["#1389"]
 
 [[rows]]
 kind = "control"

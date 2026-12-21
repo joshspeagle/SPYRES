@@ -278,6 +278,45 @@ macro_rules! impl_py_star_model {
                 Ok(())
             }
 
+            /// Apply an audited `CFG-RTW-002` explicit override to a control.
+            #[pyo3(signature = (namelist, key, value, *, actor, reason, subscript=None))]
+            pub fn override_control(
+                &mut self,
+                namelist: &str,
+                key: &str,
+                value: &Bound<'_, PyAny>,
+                actor: &str,
+                reason: &str,
+                subscript: Option<&str>,
+            ) -> PyResult<()> {
+                let pv = crate::star::provenance_py::extract_provenance_value(value)?;
+                self.inner
+                    .override_control(namelist, key, subscript, &pv, actor, reason)
+                    .map_err(|e| {
+                        pyo3::exceptions::PyValueError::new_err(e.to_string())
+                    })
+            }
+
+            /// Return a read-only list of recorded provenance write events.
+            pub fn provenance_write_log<'py>(
+                &self,
+                py: Python<'py>,
+            ) -> PyResult<Vec<Bound<'py, pyo3::types::PyDict>>> {
+                let logs = crate::star::provenance_py::star_model_logs(&self.inner);
+                crate::star::provenance_py::logs_to_py_list(py, &logs)
+            }
+
+            /// Export a deterministic `spyres-run-record/1` JSON string.
+            #[pyo3(signature = (stage_id="stage_1"))]
+            pub fn run_record_json(&self, stage_id: &str) -> String {
+                let logs = crate::star::provenance_py::star_model_logs(&self.inner);
+                crate::star::provenance_py::build_run_record_json(
+                    "star",
+                    stage_id,
+                    &logs,
+                )
+            }
+
             /// Snapshots current state arrays as start-of-step `*_start` values.
             pub fn save_start_values(&mut self) -> PyResult<()> {
                 self.inner.save_start_values().map_err(to_py_err)

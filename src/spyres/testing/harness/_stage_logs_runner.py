@@ -20,6 +20,7 @@ Note: This module deliberately imports only stdlib and ``spyres._rust`` so
 from __future__ import annotations
 
 import hashlib
+import json
 import pathlib
 import re
 import shlex
@@ -29,6 +30,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from spyres import _rust
+from spyres.testing.harness import run_record_gate
 
 _STAGE_LABEL_RE = re.compile(r"[^A-Za-z0-9._-]")
 _LOG_DIR_RE = re.compile(
@@ -746,6 +748,9 @@ def run_star_case_with_stage_logs(
             _clear_stage_profile_files(log_root)
 
     stage_reps: list[dict[str, Any]] = []
+    stage_run_records: list[tuple[str, dict[str, Any]]] = []
+    run_record_path = out_target / "run_record.json"
+    run_record_path.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
         staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
         pre_snap = snapshot_dir_hashes(staged_dir) if keep_artifacts else {}
@@ -776,6 +781,7 @@ def run_star_case_with_stage_logs(
                 keep_artifacts
                 and not inlist_disables_profiles(staged_dir, inlist_name)
             )
+            run_record_path.unlink(missing_ok=True)
             rep = dict(
                 _rust.trace_star_case(
                     str(staged_dir),
@@ -791,6 +797,17 @@ def run_star_case_with_stage_logs(
                 )
             )
             stage_reps.append(rep)
+            label = sanitize_stage_label(inlist_name)
+            snap_dir = stage_logs_root / f"part_{stage_idx:02d}_{label}"
+            if run_record_path.is_file():
+                snap_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(run_record_path, snap_dir / "run_record.json")
+                stage_run_records.append(
+                    (
+                        f"part_{stage_idx:02d}_{label}",
+                        json.loads(run_record_path.read_text(encoding="utf-8")),
+                    )
+                )
 
             out_mod_ok = (not out_mod) or (staged_dir / out_mod).is_file()
             failed = _stage_failed(
@@ -798,8 +815,6 @@ def run_star_case_with_stage_logs(
             )
             written_hist = _find_stage_written_history(out_target, eff_dir)
             if written_hist is not None and written_hist.is_file():
-                label = sanitize_stage_label(inlist_name)
-                snap_dir = stage_logs_root / f"part_{stage_idx:02d}_{label}"
                 snap_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(written_hist, snap_dir / "history.data")
                 map_hist = written_hist.parent / "map_history.data"
@@ -820,6 +835,13 @@ def run_star_case_with_stage_logs(
             copy_generated_artifacts(staged_dir, pre_snap, out_target)
         else:
             copy_generated_nets(staged_dir, pre_nets, out_target)
+
+    if stage_run_records:
+        merged_rr = run_record_gate.merge_stage_run_records(stage_run_records)
+        run_record_path.write_text(
+            json.dumps(merged_rr, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
     return _merge_stage_reports(stage_reps)
 

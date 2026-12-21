@@ -111,6 +111,9 @@ def _temporary_search_paths(
             sys.path.insert(0, resolved)
             added.append(resolved)
     try:
+        # Refresh finder caches so modules created in the same mtime tick
+        # under search_paths are visible immediately.
+        importlib.invalidate_caches()
         yield
     finally:
         for entry in added:

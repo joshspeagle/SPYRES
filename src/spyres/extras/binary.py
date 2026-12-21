@@ -6,8 +6,9 @@ row in ``benchmarks/migration_map/hooks.toml`` (33 methods covering 37 rows,
 including the two ``star:`` aliases for ``extra_binary_history_columns``) plus
 the live ``other_wind_msun_yr`` callback (34 methods total).
 
-Draft skeleton: exact runtime binding onto ``spyres._rust`` follows the
-``spyres run`` and trait-freeze work (``#1828``, ``#1833``).
+Aligned with the frozen ``BinaryExtras`` Rust trait (``#1833``,
+``c197de63c``) and ``spyres-config/1`` intake (``#1827``, ``ca227656d``).
+Runtime wiring in ``spyres run`` follows in ``#1828``.
 """
 
 from __future__ import annotations

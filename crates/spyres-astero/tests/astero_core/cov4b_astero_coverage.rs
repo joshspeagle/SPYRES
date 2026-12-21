@@ -15,7 +15,7 @@ use spyres_adipls::{AmdlAa, StoreAmdlOutput, IAA_ARG};
 use spyres_astero::eval::check_controls::check_search_controls;
 use spyres_astero::eval::mode_scan::{
     apply_surface_corr, eval_alt_surface_corr, match_osc_results_with_alt,
-    scan_bounds_from_targets, SurfaceCorrOutput,
+    scan_bounds_from_targets, AltDirection, SurfaceCorrOutput,
 };
 use spyres_astero::eval::ratios_chi2::{
     eval_astero_chi2, eval_frequency_ratios_r02_with_dnu,
@@ -581,7 +581,10 @@ fn apply_surface_corr_for_scheme(
     Ok((sc, all_mod.len()))
 }
 
-fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
+fn eval_alt_surface_corr_cubic_fixture(
+    dir: &TempDirGuard,
+    direction: AltDirection,
+) -> ([Vec<f64>; 4], [Vec<f64>; 4], f64) {
     let mut sc_ctrl = parsed_search_controls_for_io_tests(dir);
     let (all_obs, all_sig, _, _) = surface_corr_all_mode_inputs(&sc_ctrl);
     sc_ctrl.correction_scheme = String::from("cubic");
@@ -592,22 +595,30 @@ fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
         Vec::new(),
     ];
     let i_arr = [vec![1.0e-5; 6], vec![1.0e-5; 5], Vec::new(), Vec::new()];
-    let alt_m = [Vec::new(), vec![1563.0; 5], Vec::new(), Vec::new()];
-    let alt_i = [Vec::new(), vec![1.0e-5; 5], Vec::new(), Vec::new()];
+    let alt_m = [m_arr[0].clone(), vec![1563.0; 5], Vec::new(), Vec::new()];
+    let alt_i = [i_arr[0].clone(), vec![1.0e-5; 5], Vec::new(), Vec::new()];
+    let mut primary_corr: [Vec<f64>; 4] = Default::default();
+    let mut alt_corr: [Vec<f64>; 4] = Default::default();
+    let mut cubic_a3 = 0.0_f64;
     eval_alt_surface_corr(
         &sc_ctrl,
+        direction,
         &m_arr,
         &i_arr,
         &alt_m,
         &alt_i,
         &all_obs[..11],
         &all_sig[..11],
-        135.0,
         2000.0,
         2000.0,
-        3090.0,
+        -1.0,
+        false,
+        &mut primary_corr,
+        &mut alt_corr,
+        &mut cubic_a3,
     )
-    .expect("eval_alt_surface_corr")
+    .expect("eval_alt_surface_corr");
+    (primary_corr, alt_corr, cubic_a3)
 }
 
 // ---------------------------------------------------------------------------
@@ -1782,11 +1793,44 @@ fn sample_io_round_trip_sorts_samples_by_ascending_chi2() {
     let table_path = dir.path.join("out/simplex_samples.data");
     save_sample_results_to_file(&table_path, &ctrl, &[s1, s2.clone()], 4)
         .expect("save sample table");
-    let read_back =
-        read_samples_from_file(&table_path, &ctrl).expect("read sample table");
+    let saved_txt = fs::read_to_string(&table_path).expect("read saved table");
+    let first_row_num: usize = saved_txt
+        .lines()
+        .nth(6)
+        .expect("first sample row")
+        .split_whitespace()
+        .next()
+        .expect("sample number")
+        .parse()
+        .expect("parse sample number");
+    assert_eq!(first_row_num, 2);
+
+    // Upstream #1389 (`astero/public/astero_def.f90:1596-1606`):
+    // `read1_sample_from_file` omits `sample_chi2(i)`, so self-written tables
+    // fail integer parsing at `model_number`.
+    assert!(read_samples_from_file(&table_path, &ctrl).is_err());
+
+    // A `chi2`-omitted table matching upstream's read layout parses cleanly
+    // with `chi2 == None`.
+    let no_chi2_path = dir.path.join("out/simplex_samples_no_chi2.data");
+    let stripped: String = saved_txt
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| {
+            if idx >= 6 && line.len() >= 52 {
+                format!("{}{}\n", &line[..26], &line[52..])
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    fs::write(&no_chi2_path, stripped).expect("write chi2-omitted table");
+    let read_back = read_samples_from_file(&no_chi2_path, &ctrl)
+        .expect("read chi2-omitted table");
     assert_eq!(read_back.len(), 2);
     assert_eq!(read_back[0].sample_number, 2);
-    assert_rel(read_back[0].chi2, 1.1, 1e-12, "sorted best chi2");
+    assert_eq!(read_back[0].chi2, None);
+    assert_eq!(read_back[1].chi2, None);
     assert_eq!(read_back[0].model_orders[0], s2.model_orders[0]);
 }
 
@@ -2562,13 +2606,25 @@ fn apply_surface_corr_unknown_scheme_returns_error() {
 #[test]
 fn eval_alt_surface_corr_cubic_scheme_preserves_l0_mode_count() {
     let dir = TempDirGuard::new("alt_sc_l0");
-    let alt_out = eval_alt_surface_corr_cubic_fixture(&dir);
-    assert_eq!(alt_out[0].len(), 6);
+    let (_, alt_down, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Down);
+    assert_eq!(alt_down[0].len(), 6);
+    // #1579: cubic alt_up writes primary_corr and leaves alt_corr untouched.
+    let (primary_up, alt_up, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Up);
+    assert_eq!(primary_up[0].len(), 6);
+    assert_eq!(alt_up[0], [] as [f64; 0]);
 }
 
 #[test]
 fn eval_alt_surface_corr_cubic_scheme_preserves_l1_mode_count() {
     let dir = TempDirGuard::new("alt_sc_l1");
-    let alt_out = eval_alt_surface_corr_cubic_fixture(&dir);
-    assert_eq!(alt_out[1].len(), 5);
+    let (_, alt_down, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Down);
+    assert_eq!(alt_down[1].len(), 5);
+    // #1579: cubic alt_up writes primary_corr and leaves alt_corr untouched.
+    let (primary_up, alt_up, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Up);
+    assert_eq!(primary_up[1].len(), 5);
+    assert_eq!(alt_up[1], [] as [f64; 0]);
 }

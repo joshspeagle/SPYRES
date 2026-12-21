@@ -14,6 +14,7 @@ use crate::search::powell_grid::{
     try_bobyqa_mesa_unit_bounds, try_newuoa_minimize,
 };
 use crate::search::run_support_unwired::simplex_inverse;
+use crate::search::sample_io::AsteroSampleFileRow;
 use crate::search::simplex::try_simplex_minimize_with_config_and_op;
 
 /// Grid points of `do_scan_grid` in upstream's visiting order
@@ -142,7 +143,7 @@ fn apply_varied_slice(
 
 pub(crate) fn extract_simplex_restart(
     ctrl: &AsteroSearchControls,
-    samples: &[AsteroSampleResult],
+    samples: &[AsteroSampleFileRow],
 ) -> Result<(Vec<AsteroSampleResult>, Vec<Vec<f64>>, Vec<f64>), StarError> {
     let active = checked_active_search_params(ctrl)?;
     let nvar = active.len();
@@ -158,15 +159,35 @@ pub(crate) fn extract_simplex_restart(
             samples.len()
         )));
     }
+    // Upstream `read1_sample_from_file` omits `sample_chi2(i)`
+    // (`astero/public/astero_def.f90:750,1596-1606`), leaving the pointer
+    // allocated by `realloc_double` uninitialized (`utils/public/utils_lib.f90:142-158`).
+    // `setup_simplex_and_f` immediately reads `sample_chi2` in `qsort`
+    // (`astero/private/astero_run_support.f90:858-874,932`), which has no
+    // defined value to reproduce (`#1389`, `#169`).
+    let mut chi2_vals = Vec::with_capacity(samples.len());
+    for s in samples {
+        let chi2 = s.chi2.ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "restart_simplex_from_file: sample {} has uninitialized \
+                 sample_chi2 after read_samples_from_file because upstream \
+                 read1_sample_from_file omits sample_chi2(i) \
+                 (astero/public/astero_def.f90:750,1596-1606; \
+                 astero/private/astero_run_support.f90:858-874,932; #1389, #169)",
+                s.sample_number
+            ))
+        })?;
+        chi2_vals.push(chi2);
+    }
     let mut order: Vec<usize> = (0..samples.len()).collect();
-    order.sort_by(|&a, &b| samples[a].chi2.total_cmp(&samples[b].chi2));
+    order.sort_by(|&a, &b| chi2_vals[a].total_cmp(&chi2_vals[b]));
     let mut max_sample_num = 0usize;
     let mut vertices = Vec::with_capacity(nvar + 1);
     let mut f_vals = Vec::with_capacity(nvar + 1);
     for &idx in &order[..=nvar] {
         let s = &samples[idx];
         max_sample_num = max_sample_num.max(s.sample_number);
-        f_vals.push(s.chi2);
+        f_vals.push(chi2_vals[idx]);
         let row: Vec<f64> = active
             .iter()
             .map(|(_, name, p)| {
@@ -178,8 +199,57 @@ pub(crate) fn extract_simplex_restart(
     }
     let kept: Vec<AsteroSampleResult> = samples
         .iter()
-        .filter(|s| s.sample_number <= max_sample_num)
-        .cloned()
+        .zip(chi2_vals)
+        .filter(|(s, _)| s.sample_number <= max_sample_num)
+        .map(|(s, chi2)| AsteroSampleResult {
+            sample_number: s.sample_number,
+            params: s.params,
+            model_number: s.model_number,
+            age_yr: s.age_yr,
+            teff: 0.0,
+            logg: 0.0,
+            log_l: 0.0,
+            log_r: 0.0,
+            constraint_values: s.constraint_values,
+            delta_nu_uhz: s.delta_nu_uhz,
+            nu_max_uhz: s.nu_max_uhz,
+            a_div_r: s.a_div_r,
+            correction_r: s.correction_r,
+            chi2,
+            chi2_seismo: s.chi2_seismo,
+            chi2_spectro: s.chi2_spectro,
+            chi2_radial: 0.0,
+            chi2_r010: 0.0,
+            chi2_r02: 0.0,
+            model_freqs: s.model_freqs.clone(),
+            model_freqs_corr: s.model_freqs_corr.clone(),
+            model_inertias: s.model_inertias.clone(),
+            model_orders: s.model_orders.clone(),
+            surf_coef1: s.surf_coef1,
+            surf_coef2: s.surf_coef2,
+            ratios_n: s.ratios_n,
+            ratios_l0_first: s.ratios_l0_first,
+            ratios_l1_first: s.ratios_l1_first,
+            obs_r01: s.obs_r01.clone(),
+            obs_r01_sigmas: s.obs_r01_sigmas.clone(),
+            model_r01: s.model_r01.clone(),
+            obs_r10: s.obs_r10.clone(),
+            obs_r10_sigmas: s.obs_r10_sigmas.clone(),
+            model_r10: s.model_r10.clone(),
+            obs_r02: s.obs_r02.clone(),
+            obs_r02_sigmas: s.obs_r02_sigmas.clone(),
+            model_r02: s.model_r02.clone(),
+            model_freqs_alt_up: Default::default(),
+            model_freqs_corr_alt_up: Default::default(),
+            model_inertias_alt_up: Default::default(),
+            model_orders_alt_up: Default::default(),
+            model_freqs_alt_down: Default::default(),
+            model_freqs_corr_alt_down: Default::default(),
+            model_inertias_alt_down: Default::default(),
+            model_orders_alt_down: Default::default(),
+            op_code: s.op_code,
+            freq_corr_applied: false,
+        })
         .collect();
     Ok((kept, vertices, f_vals))
 }

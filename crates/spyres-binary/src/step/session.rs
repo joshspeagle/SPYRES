@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_schema::provenance::ControlWriteLog;
 use spyres_star::inlist::runner::termination_code_string_okay_opt;
 use spyres_star::io::terminal::HistoryValueSources;
 use spyres_star::state::aux_hooks::{ResultReason, TerminalOutputTarget};
@@ -17,10 +18,12 @@ use spyres_star::{
 use crate::history::columns::resolve_binary_history_columns;
 use crate::history::pgbinary_data::PgbinaryData;
 use crate::history::writer::BinaryLogsWriter;
+use crate::inlist::config_intake::BinaryConfigBundle;
 use crate::inlist::controls::BinaryInlistControls;
 use crate::step::extras::{BinaryExtras, BinaryExtrasAction};
 use crate::system::init::{
     apply_binary_controls_to_star, init_binary_star_component,
+    init_binary_star_component_from_bundle,
 };
 use crate::system::photo_mesa_build::{BinaryPhotoHistory, BinaryStepValues};
 use crate::system::photos::LoadedMesaBinaryPhoto;
@@ -205,6 +208,38 @@ fn after_step_loop_for_stars(bin: &mut BinarySystem) {
     }
 }
 
+/// Collect cloned provenance write logs across `bin.controls`, `bin.donor`,
+/// and (when present) the accretor [`StarModel`].
+#[must_use]
+pub fn collect_binary_provenance_logs(
+    bin: &BinarySystem,
+) -> Vec<(String, ControlWriteLog)> {
+    let mut out = Vec::with_capacity(9);
+    out.push((
+        String::from("binary:controls"),
+        bin.controls.write_log().clone(),
+    ));
+    for (suffix, log) in [
+        ("controls", bin.donor.controls.write_log()),
+        ("job", bin.donor.job.write_log()),
+        ("eos", bin.donor.eos_config.write_log()),
+        ("kap", bin.donor.kap_config.write_log()),
+    ] {
+        out.push((format!("donor:{suffix}"), log.clone()));
+    }
+    if let BinaryCompanion::Star(s2) = &bin.companion {
+        for (suffix, log) in [
+            ("controls", s2.controls.write_log()),
+            ("job", s2.job.write_log()),
+            ("eos", s2.eos_config.write_log()),
+            ("kap", s2.kap_config.write_log()),
+        ] {
+            out.push((format!("accretor:{suffix}"), log.clone()));
+        }
+    }
+    out
+}
+
 /// Canonical coupled binary evolution entry point operating directly on
 /// `case_dir` without test-suite staging or cold-run net guards (`#1841`).
 ///
@@ -218,6 +253,90 @@ pub fn run_binary_case(
     inlist_opts: InlistLoadOptions,
     extras: &mut dyn BinaryExtras,
 ) -> Result<BinaryCaseRunReport, StarError> {
+    let (report, _logs) = run_binary_case_with_logs_and_record(
+        case_dir,
+        max_steps_cap,
+        logs_opts,
+        inlist_opts,
+        extras,
+    )?;
+    Ok(report)
+}
+
+/// Execute [`run_binary_case`] and return the collected provenance write logs
+/// across binary, donor, and optional accretor frozen controls (`#1815`).
+///
+/// # Errors
+/// Propagates inlist loading, component initialization, or coupled evolution
+/// errors.
+pub fn run_binary_case_with_logs_and_record(
+    case_dir: &Path,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    extras: &mut dyn BinaryExtras,
+) -> Result<(BinaryCaseRunReport, Vec<(String, ControlWriteLog)>), StarError> {
+    let bctrl = BinaryInlistControls::from_case_dir_with_options(
+        case_dir,
+        inlist_opts,
+    )?;
+    run_binary_case_inner(
+        case_dir,
+        bctrl,
+        None,
+        max_steps_cap,
+        logs_opts,
+        inlist_opts,
+        extras,
+    )
+}
+
+/// Executes a coupled binary run directly from a resolved [`BinaryConfigBundle`]
+/// using the identical inner loop as [`run_binary_case_with_logs_and_record`],
+/// prepending static load provenance logs onto `bin.controls`, `bin.donor`,
+/// and (when present) the accretor star (`#1827`).
+///
+/// # Errors
+/// Propagates component initialization or coupled evolution errors.
+pub fn run_binary_case_from_config_with_logs_and_record(
+    bundle: &BinaryConfigBundle,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    extras: &mut dyn BinaryExtras,
+) -> Result<(BinaryCaseRunReport, Vec<(String, ControlWriteLog)>), StarError> {
+    let case_dir = bundle.star1.bundle.case_dir.as_path();
+    run_binary_case_inner(
+        case_dir,
+        bundle.controls.get().clone(),
+        Some(bundle),
+        max_steps_cap,
+        logs_opts,
+        InlistLoadOptions::default(),
+        extras,
+    )
+}
+
+fn prepend_star_stage_load_logs(
+    star: &mut StarModel,
+    stage: &spyres_star::inlist::config_intake::StarConfigStage,
+) {
+    star.job.prepend_load_log(stage.job.write_log());
+    star.controls.prepend_load_log(stage.controls.write_log());
+    star.eos_config
+        .prepend_load_log(stage.eos_config.write_log());
+    star.kap_config
+        .prepend_load_log(stage.kap_config.write_log());
+}
+
+fn run_binary_case_inner(
+    case_dir: &Path,
+    bctrl: BinaryInlistControls,
+    config_bundle: Option<&BinaryConfigBundle>,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    extras: &mut dyn BinaryExtras,
+) -> Result<(BinaryCaseRunReport, Vec<(String, ControlWriteLog)>), StarError> {
     extras.set_staged_case_dir(case_dir);
     // One `./binary` process: one rates state for both stars (#1656).
     let rates_run =
@@ -228,10 +347,6 @@ pub fn run_binary_case(
         .and_then(|s| s.to_str())
         .unwrap_or("unknown")
         .to_string();
-    let bctrl = BinaryInlistControls::from_case_dir_with_options(
-        case_dir,
-        inlist_opts,
-    )?;
 
     let have_star_2 = bctrl.evolve_both_stars && !bctrl.model_twins_requested();
     let terminal_target = |idx: usize| {
@@ -240,22 +355,41 @@ pub fn run_binary_case(
             star_id: have_star_2.then_some(idx),
         })
     };
-    let mut donor = init_binary_star_component(
-        case_dir,
-        &bctrl.inlist_names[0],
-        bctrl.m1_msun,
-        inlist_opts,
-    )?;
+    let mut donor = match config_bundle {
+        Some(cfg) => init_binary_star_component_from_bundle(
+            &cfg.star1.bundle,
+            bctrl.m1_msun,
+        )?,
+        None => init_binary_star_component(
+            case_dir,
+            &bctrl.inlist_names[0],
+            bctrl.m1_msun,
+            inlist_opts,
+        )?,
+    };
     donor.aux.step_hist.terminal_output = terminal_target(1);
     let mut bin = if have_star_2 {
         rates_run.begin_star();
         let mut accretor = spyres_star::io::stepdump::with_star_id(2, || {
-            init_binary_star_component(
-                case_dir,
-                &bctrl.inlist_names[1],
-                bctrl.m2_msun,
-                inlist_opts,
-            )
+            match config_bundle {
+                Some(cfg) => {
+                    let s2 = cfg.star2.as_ref().ok_or_else(|| {
+                            StarError::InvalidInput(String::from(
+                                "binary config missing [binary.star2] while have_star_2 is true",
+                            ))
+                        })?;
+                    init_binary_star_component_from_bundle(
+                        &s2.bundle,
+                        bctrl.m2_msun,
+                    )
+                }
+                None => init_binary_star_component(
+                    case_dir,
+                    &bctrl.inlist_names[1],
+                    bctrl.m2_msun,
+                    inlist_opts,
+                ),
+            }
         })?;
         accretor.aux.step_hist.terminal_output = terminal_target(2);
         check_colliding_save_models(&case_name, &donor, Some(&accretor))?;
@@ -282,7 +416,17 @@ pub fn run_binary_case(
         extras,
         t0,
     )?;
-    Ok(report)
+    if let Some(cfg) = config_bundle {
+        bin.controls.prepend_load_log(cfg.controls.write_log());
+        prepend_star_stage_load_logs(&mut bin.donor, &cfg.star1);
+        if let (BinaryCompanion::Star(ref mut s2), Some(ref star2_stage)) =
+            (&mut bin.companion, &cfg.star2)
+        {
+            prepend_star_stage_load_logs(s2, star2_stage);
+        }
+    }
+    let logs = collect_binary_provenance_logs(&bin);
+    Ok((report, logs))
 }
 
 fn check_colliding_save_models(

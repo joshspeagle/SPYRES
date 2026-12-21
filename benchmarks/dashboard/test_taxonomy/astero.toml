@@ -170,3 +170,10 @@ routines = [
   "astero/public/astero_lib.f90::astero_get_kjeldsen_radial_freq_corr",
   "astero/public/astero_lib.f90::astero_interpolate_l0_inertia",
 ]
+
+[[tests]]
+path = "crates/spyres-astero/tests/astero_core/config_intake_k3.rs"
+language = "rust"
+module = "astero"
+kind = "invariant"
+provenance = "Option B spyres-config/1 astero intake covering 0-based nl/freq_target/freq_sigma subscripts, star baseline, and FrozenAsteroControls provenance (#1827)."

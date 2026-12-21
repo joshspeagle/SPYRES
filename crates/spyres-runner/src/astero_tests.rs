@@ -422,14 +422,14 @@ fn test_run_astero_search_case_copies_staged_artifacts_on_error() {
     )
     .expect("astero controls");
 
-    let staging =
-        crate::staging::TempCaseStaging::new(&src_dir).expect("create TempCaseStaging");
+    let staging = crate::staging::TempCaseStaging::new(&src_dir)
+        .expect("create TempCaseStaging");
     let logs_opts = StarLogsOptions {
         output_root: Some(&out_root),
         ..StarLogsOptions::default()
     };
     let mut hook = FailingSetParamHook;
-    let err = super::run_astero_search_case(
+    let err = super::run_astero_search_case_with_run_record(
         &staging,
         "err_case",
         None,

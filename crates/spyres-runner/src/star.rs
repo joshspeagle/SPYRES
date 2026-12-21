@@ -8,19 +8,28 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use spyres_schema::run_record::RunRecord;
 use spyres_star::controls::StarError;
 use spyres_star::init::rn_parser::{parse_rn_stages_with_multi_stars, RnStage};
+use spyres_star::inlist::config_intake::{load_star_config, StarConfigBundle};
+use spyres_star::inlist::config_v1::ConfigLoadOptions;
 use spyres_star::inlist::parser::InlistLoadOptions;
 use spyres_star::inlist::runner::{
-    run_do_one_stage, run_multi_stars_stage, termination_code_string_okay_opt,
-    verify_photo_restart_parity, CaseRunReport, DefaultStarExtras,
-    StageRunReport, StarExtras, StarLogsOptions, StarPhotoRestartReport,
+    run_do_one_stage, run_do_one_stage_from_config_stage,
+    run_multi_stars_stage, run_multi_stars_stage_from_config,
+    termination_code_string_okay_opt, verify_photo_restart_parity,
+    CaseRunReport, DefaultStarExtras, StageRunReport, StarExtras,
+    StarLogsOptions, StarPhotoRestartReport,
 };
 use spyres_star::io::history_cols_legacy::extract_history_row;
 use spyres_star::state::aux_hooks::ResultReason;
 use spyres_star::state::model::StarModel;
 
 use crate::inlist_env::apply_runner_inlist_env;
+use crate::provenance::{
+    build_config_run_record, build_suite_run_record, collect_star_model_logs,
+    maybe_write_run_record,
+};
 use crate::staging::TempCaseStaging;
 
 /// Executes all stages of an upstream MESA `test_suite` case directory
@@ -402,7 +411,8 @@ impl ColdNetsOutputGuard {
         if is_same_dir(&self.case_dir, out_root) {
             return Ok(());
         }
-        let current = read_regular_nets_map(&self.case_dir.join("nets"), false)?;
+        let current =
+            read_regular_nets_map(&self.case_dir.join("nets"), false)?;
         let dst_nets = out_root.join("nets");
         for (name, bytes) in current {
             if self.preexisting.get(&name) == Some(&bytes) {
@@ -577,11 +587,11 @@ pub fn run_test_suite_photo_restart_with_extras(
 }
 
 /// Executes all stages of an upstream MESA `test_suite` case directory with
-/// explicit `logs_opts`, `load_opts`, and caller-supplied [`StarExtras`] hooks.
+/// explicit `logs_opts`, `load_opts`, and caller-supplied [`StarExtras`] hooks,
+/// writing `<output_root>/run_record.json` when `logs_opts.output_root` is set.
 ///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
-#[allow(clippy::too_many_lines)]
 pub fn run_test_suite_case_with_extras(
     orig_case_dir: &Path,
     skip_optional: bool,
@@ -591,6 +601,33 @@ pub fn run_test_suite_case_with_extras(
     load_opts: InlistLoadOptions,
     extras: &mut dyn StarExtras,
 ) -> Result<CaseRunReport, StarError> {
+    let (report, _record) = run_test_suite_case_with_run_record(
+        orig_case_dir,
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts,
+        load_opts,
+        extras,
+    )?;
+    Ok(report)
+}
+
+/// Executes [`run_test_suite_case_with_extras`] and returns the assembled
+/// `spyres-run-record/1` provenance record alongside the [`CaseRunReport`].
+///
+/// # Errors
+/// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
+#[allow(clippy::too_many_lines)]
+pub fn run_test_suite_case_with_run_record(
+    orig_case_dir: &Path,
+    skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    logs_opts: StarLogsOptions<'_>,
+    load_opts: InlistLoadOptions,
+    extras: &mut dyn StarExtras,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
     let load_opts = apply_runner_inlist_env(load_opts)?;
     let t0 = Instant::now();
     let staging = TempCaseStaging::new(orig_case_dir)?;
@@ -611,6 +648,8 @@ pub fn run_test_suite_case_with_extras(
 
     let mut last_stage_model: Option<StarModel> = None;
     let mut stage_reports = Vec::with_capacity(rn_stages.len());
+    let mut provenance_logs = Vec::new();
+    let mut stage_counter = 0_usize;
     let (mut total_steps, mut total_newton, mut total_retries) = (0, 0, 0);
     let mut photo_restart_verified = false;
     let mut terminated_in_init = false;
@@ -637,9 +676,15 @@ pub fn run_test_suite_case_with_extras(
             abnormal_termination = false;
             for o in outcomes {
                 let (rep, model) = (o.report, o.model);
+                stage_counter += 1;
+                provenance_logs.extend(collect_star_model_logs(
+                    &format!("stage_{stage_counter}"),
+                    &model,
+                ));
                 last_stage_terminated_by_extras = o.terminated_by_extras;
                 let stage_abnormal = !o.forced_stop
-                    && model.aux.step_hist.result_reason != ResultReason::Normal;
+                    && model.aux.step_hist.result_reason
+                        != ResultReason::Normal;
                 abnormal_termination |= stage_abnormal;
                 let stage_term_ok = o.forced_stop
                     || termination_code_string_okay_opt(
@@ -739,6 +784,11 @@ pub fn run_test_suite_case_with_extras(
                         && output_mod.as_ref().is_some_and(|out_name| {
                             !case_dir.join(out_name).is_file()
                         });
+                    stage_counter += 1;
+                    provenance_logs.extend(collect_star_model_logs(
+                        &format!("stage_{stage_counter}"),
+                        &model,
+                    ));
                     last_stage_model = Some(model);
                     if abnormal_termination
                         || stage.stage_term_mismatch
@@ -757,7 +807,10 @@ pub fn run_test_suite_case_with_extras(
 
     cold_nets_guard.flush()?;
 
-    finalize_case_run_report(
+    let run_record =
+        build_suite_run_record("star", &case_name, &provenance_logs);
+    maybe_write_run_record(logs_opts.output_root, &run_record)?;
+    let report = finalize_case_run_report(
         case_name,
         t0,
         terminated_in_init,
@@ -771,7 +824,251 @@ pub fn run_test_suite_case_with_extras(
         abnormal_termination,
         verify_restart,
         photo_restart_verified,
-    )
+    )?;
+    Ok((report, run_record))
+}
+
+fn effective_config_opts(
+    cfg_opts: &ConfigLoadOptions,
+) -> Result<ConfigLoadOptions, StarError> {
+    let base_inlist = InlistLoadOptions {
+        allow_unsupported_controls: cfg_opts.allow_unsupported_controls,
+        resolution_factor: cfg_opts.resolution_factor,
+    };
+    let applied = apply_runner_inlist_env(base_inlist)?;
+    let mut out = cfg_opts.clone();
+    out.allow_unsupported_controls = applied.allow_unsupported_controls;
+    out.resolution_factor = applied.resolution_factor;
+    Ok(out)
+}
+
+fn config_base_dir(
+    config_path: &Path,
+    cfg_opts: &ConfigLoadOptions,
+) -> PathBuf {
+    cfg_opts
+        .inputs_base_dir
+        .clone()
+        .or_else(|| {
+            config_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+        })
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn load_staged_star_bundle(
+    config_path: &Path,
+    cfg_opts: &ConfigLoadOptions,
+    staged_dir: &Path,
+) -> Result<StarConfigBundle, StarError> {
+    let mut staged_opts = cfg_opts.clone();
+    staged_opts.inputs_base_dir = Some(staged_dir.to_path_buf());
+    load_star_config(config_path, &staged_opts)
+        .map_err(|e| StarError::InvalidInput(e.to_string()))
+}
+
+/// Executes a single-star, multi-stage, or `multi_stars` run natively from a
+/// `spyres-config/1` TOML file and returns the [`CaseRunReport`] alongside the
+/// assembled `spyres-run-record/1` provenance record (`#1827`).
+///
+/// Fails closed before staging or stepping when `extras.status` marks
+/// unmigrated Fortran extras or when any input SHA-256 or schema check fails.
+///
+/// # Errors
+/// Returns [`StarError`] on config validation, staging, stage execution, or
+/// run-record output failure.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn run_star_config_with_run_record(
+    config_path: &Path,
+    cfg_opts: &ConfigLoadOptions,
+    skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    logs_opts: StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    let eff_opts = effective_config_opts(cfg_opts)?;
+    // Fail closed on unmigrated extras, schema violations, or bad input digests
+    // before touching staging or taking any evolution step.
+    let _validated = load_star_config(config_path, &eff_opts)
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+
+    let orig_base = config_base_dir(config_path, &eff_opts);
+    let t0 = Instant::now();
+    let staging = TempCaseStaging::new(&orig_base)?;
+    let case_dir = staging.staged_dir.as_path();
+    let mut cold_nets_guard =
+        ColdNetsOutputGuard::new(case_dir, logs_opts.output_root)?;
+    let _net_dir_guard =
+        spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
+    prepare_extras_for_case(extras, case_dir, logs_opts);
+    let bundle = load_staged_star_bundle(config_path, &eff_opts, case_dir)?;
+    let case_name = orig_base
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown")
+        .to_string();
+
+    let mut last_stage_model: Option<StarModel> = None;
+    let mut stage_reports = Vec::new();
+    let mut provenance_logs = Vec::new();
+    let mut stage_counter = 0_usize;
+    let (mut total_steps, mut total_newton, mut total_retries) = (0, 0, 0);
+    let mut photo_restart_verified = false;
+    let mut terminated_in_init = false;
+    let mut last_stage_terminated_by_extras = false;
+    let mut all_required_terminations_ok = true;
+    let mut abnormal_termination = false;
+
+    if let Some(ref ms) = bundle.multi_stars {
+        let outcomes = run_multi_stars_stage_from_config(
+            ms,
+            case_dir,
+            &logs_opts,
+            extras,
+            max_steps_per_stage,
+        )?;
+        for o in outcomes {
+            let (rep, model) = (o.report, o.model);
+            stage_counter += 1;
+            provenance_logs.extend(collect_star_model_logs(
+                &format!("stage_{stage_counter}"),
+                &model,
+            ));
+            last_stage_terminated_by_extras = o.terminated_by_extras;
+            let stage_abnormal = !o.forced_stop
+                && model.aux.step_hist.result_reason != ResultReason::Normal;
+            abnormal_termination |= stage_abnormal;
+            let stage_term_ok = o.forced_stop
+                || termination_code_string_okay_opt(
+                    &model.job.required_termination_code_string,
+                    rep.termination_code_opt(),
+                );
+            if !stage_term_ok {
+                all_required_terminations_ok = false;
+            }
+            if verify_restart
+                && !photo_restart_verified
+                && !abnormal_termination
+            {
+                let (c1, c2) =
+                    verify_photo_restart_parity(&model, 1, &*extras)?;
+                photo_restart_verified = c1 == c2;
+            }
+            total_steps += rep.steps_taken;
+            total_newton += rep.total_newton_iterations;
+            total_retries += rep.total_retries;
+            stage_reports.push(rep);
+            last_stage_model = Some(model);
+            let is_capped_smoke = max_steps_per_stage.is_some()
+                && stage_reports
+                    .last()
+                    .is_some_and(|s| s.termination_code == "max_steps_cap");
+            if stage_abnormal || (!stage_term_ok && !is_capped_smoke) {
+                break;
+            }
+        }
+    } else {
+        for stage_cfg in &bundle.stages {
+            if stage_cfg.optional && skip_optional {
+                if let (Some(src_name), Some(dst_name)) = (
+                    stage_cfg.fallback_model.as_deref(),
+                    stage_cfg.output_model.as_deref(),
+                ) {
+                    let (src, dst) =
+                        (case_dir.join(src_name), case_dir.join(dst_name));
+                    if src.is_file() {
+                        fs::copy(&src, &dst).map_err(|e| {
+                            StarError::IoError(format!(
+                                "failed to copy fallback model {} -> {}: {e}",
+                                src.display(),
+                                dst.display()
+                            ))
+                        })?;
+                    }
+                }
+                continue;
+            }
+            let stage = run_do_one_stage_from_config_stage(
+                stage_cfg,
+                max_steps_per_stage,
+                logs_opts,
+                extras,
+                t0,
+            )?;
+            if !stage.required_termination_ok {
+                all_required_terminations_ok = false;
+            }
+            if stage.terminated_in_init {
+                terminated_in_init = true;
+                stage_reports.push(stage.report);
+                break;
+            }
+            last_stage_terminated_by_extras = stage.terminated_by_extras;
+            abnormal_termination = stage.abnormal_termination;
+            if let Some(model) = stage.model {
+                if verify_restart
+                    && !photo_restart_verified
+                    && !abnormal_termination
+                {
+                    let (c1, c2) =
+                        verify_photo_restart_parity(&model, 1, &*extras)?;
+                    photo_restart_verified = c1 == c2;
+                }
+                total_steps += stage.report.steps_taken;
+                total_newton += stage.report.total_newton_iterations;
+                total_retries += stage.report.total_retries;
+                stage_reports.push(stage.report);
+                let capped_missing_handoff = stage.is_capped_smoke
+                    && stage_cfg.output_model.as_deref().is_some_and(
+                        |out_name| !case_dir.join(out_name).is_file(),
+                    );
+                stage_counter += 1;
+                provenance_logs.extend(collect_star_model_logs(
+                    &format!("stage_{stage_counter}"),
+                    &model,
+                ));
+                last_stage_model = Some(model);
+                if abnormal_termination
+                    || stage.stage_term_mismatch
+                    || capped_missing_handoff
+                    || stage.is_stepdump_done
+                {
+                    break;
+                }
+            }
+            if spyres_star::io::stepdump::stage_dump_complete() {
+                break;
+            }
+        }
+    }
+
+    cold_nets_guard.flush()?;
+    let run_record = build_config_run_record(
+        "star",
+        config_path,
+        &bundle.config.config_sha256,
+        &provenance_logs,
+    );
+    maybe_write_run_record(logs_opts.output_root, &run_record)?;
+    let report = finalize_case_run_report(
+        case_name,
+        t0,
+        terminated_in_init,
+        last_stage_model.as_ref(),
+        stage_reports,
+        total_steps,
+        total_newton,
+        total_retries,
+        last_stage_terminated_by_extras,
+        all_required_terminations_ok,
+        abnormal_termination,
+        verify_restart,
+        photo_restart_verified,
+    )?;
+    Ok((report, run_record))
 }
 
 #[cfg(test)]
@@ -961,7 +1258,8 @@ mod tests {
         .expect_err("multi_stars single-photo restart must error");
         let msg = err.to_string();
         assert!(
-            msg.contains("restart_names") && msg.contains("run_multi_stars_stage"),
+            msg.contains("restart_names")
+                && msg.contains("run_multi_stars_stage"),
             "{msg}"
         );
         let _ = fs::remove_dir_all(&root);

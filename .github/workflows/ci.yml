@@ -163,10 +163,37 @@ jobs:
             cargo test ${{ matrix.packages }} --profile ci
           fi
 
+  examples-extras:
+    name: Standalone Rust Extras (examples/extras)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain and data bundles
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          rust-cache-key: examples-extras
+
+      - name: Clippy, rustdoc, and test examples/extras
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-examples
+        run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
+          export SPYRES_HISTORIES_DIR="$HOME/.cache/spyres/mesa_histories"
+          cargo clippy --manifest-path examples/extras/Cargo.toml --all-targets --profile ci -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path examples/extras/Cargo.toml --no-deps
+          cargo test --manifest-path examples/extras/Cargo.toml --profile ci
+
   rust:
     name: Safe Rust Workspace & Golden Oracles
     if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
-    needs: [changes, rust-lint, rust-tests]
+    needs: [changes, rust-lint, rust-tests, examples-extras]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -175,7 +202,7 @@ jobs:
           # "skipped" means the change cannot affect Rust (see `changes`),
           # which is only believed when the selection job itself succeeded.
           test "${{ needs.changes.result }}" = "success"
-          for r in "${{ needs.rust-lint.result }}" "${{ needs.rust-tests.result }}"; do
+          for r in "${{ needs.rust-lint.result }}" "${{ needs.rust-tests.result }}" "${{ needs.examples-extras.result }}"; do
             test "$r" = "success" || test "$r" = "skipped"
           done
 
@@ -785,7 +812,9 @@ jobs:
           if logs_dir.is_dir():
               for p in sorted(logs_dir.rglob("*")):
                   if p.is_file() and (
-                      p.name.endswith(".data") or p.name.endswith(".stepdump")
+                      p.name.endswith(".data")
+                      or p.name.endswith(".stepdump")
+                      or p.name == "run_record.json"
                   ):
                       rel = p.relative_to(logs_dir)
                       lines.append(f"{p.stat().st_size}\t{rel.as_posix()}")
@@ -847,12 +876,21 @@ jobs:
             --harness-json "$OUT_DIR/case_table.json" \
             --markdown-out "$OUT_DIR/known_gaps_gate.md" \
             --json-out "$OUT_DIR/known_gaps_gate.json" || gate_rc=$?
+          python -m spyres.testing.harness.run_record_gate \
+            --shards-dir "${{ runner.temp }}/canary-shards" \
+            --harness-json "$OUT_DIR/case_table.json" \
+            --require-all-measured \
+            --check-zero-unrecorded-writes \
+            --markdown-out "$OUT_DIR/run_record_gate.md" \
+            --json-out "$OUT_DIR/run_record_gate.json" || rr_rc=$?
           {
             cat "$OUT_DIR/case_table.md"
             echo ""
             cat "$OUT_DIR/known_gaps_gate.md"
+            echo ""
+            cat "$OUT_DIR/run_record_gate.md"
           } >> "$GITHUB_STEP_SUMMARY" || true
-          if [ "${merge_rc:-0}" -ne 0 ] || [ "${gate_rc:-0}" -ne 0 ]; then
+          if [ "${merge_rc:-0}" -ne 0 ] || [ "${gate_rc:-0}" -ne 0 ] || [ "${rr_rc:-0}" -ne 0 ]; then
             exit 1
           fi
 

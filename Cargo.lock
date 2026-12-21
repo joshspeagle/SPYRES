@@ -973,6 +973,7 @@ dependencies = [
  "spyres-schema",
  "spyres-turb",
  "spyres-utils",
+ "toml_edit",
 ]
 
 [[package]]

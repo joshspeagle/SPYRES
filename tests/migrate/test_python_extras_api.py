@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit and contract tests for the draft ``spyres.extras`` API (``#2003``)."""
+"""Unit and contract tests for the public ``spyres.extras`` API (``#2003``)."""
 
 from __future__ import annotations
 

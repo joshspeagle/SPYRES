@@ -4,8 +4,9 @@
 Each method corresponds to one user-facing MESA ``26.4.1`` ``astero`` hook
 row in ``benchmarks/migration_map/hooks.toml`` (11 methods covering 13 rows).
 
-Draft skeleton: exact runtime binding onto ``spyres._rust`` follows the
-``spyres run`` and trait-freeze work (``#1828``, ``#1833``).
+Aligned with the frozen ``AsteroCaseHooks`` / ``AsteroExtras`` Rust trait
+(``#1833``, ``c197de63c``) and ``spyres-config/1`` intake (``#1827``,
+``ca227656d``). Runtime wiring in ``spyres run`` follows in ``#1828``.
 """
 
 from __future__ import annotations

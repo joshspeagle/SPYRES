@@ -122,9 +122,10 @@ impl StarExtras for PyStarExtrasAdapter {
                     ))
                 })?;
             if let Ok(d) = res.cast::<PyDict>() {
-                apply_star_updates(model, d).map_err(|e| {
-                    StarError::InvalidInput(format_py_err(py, &e))
-                })?;
+                apply_star_updates(model, d, "extras:extras_controls")
+                    .map_err(|e| {
+                        StarError::InvalidInput(format_py_err(py, &e))
+                    })?;
             } else if !res.is_none() {
                 return Err(StarError::InvalidInput(String::from(
                     "extras_controls: hook must return None or a dict of updates",
@@ -190,9 +191,10 @@ impl StarExtras for PyStarExtrasAdapter {
                     return Ok(Some(req));
                 }
                 if let Ok(d) = res.cast::<PyDict>() {
-                    apply_star_updates(model, d).map_err(|e| {
-                        StarError::InvalidInput(format_py_err(py, &e))
-                    })?;
+                    apply_star_updates(model, d, "extras:extras_startup")
+                        .map_err(|e| {
+                            StarError::InvalidInput(format_py_err(py, &e))
+                        })?;
                 } else if !res.is_none() {
                     return Err(StarError::InvalidInput(String::from(
                         "extras_startup: hook must return None, a dict of updates, or {'ops': [...]}",
@@ -801,9 +803,10 @@ impl StarExtras for PyStarExtrasAdapter {
                     ))
                 })?;
             if let Ok(d) = res.cast::<PyDict>() {
-                apply_star_updates(model, d).map_err(|e| {
-                    StarError::InvalidInput(format_py_err(py, &e))
-                })?;
+                apply_star_updates(model, d, "extras:other_photo_read")
+                    .map_err(|e| {
+                        StarError::InvalidInput(format_py_err(py, &e))
+                    })?;
             } else if !res.is_none() {
                 return Err(StarError::InvalidInput(String::from(
                     "other_photo_read: hook must return None or a dict of updates",

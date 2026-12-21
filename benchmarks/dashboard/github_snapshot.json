@@ -420,49 +420,19 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1906,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-D0: v0.2.0 documentation audit table and nav proposal",
+      "number": 2043,
+      "title": "Draft: standalone examples/extras workspace and V2-X6a RSP Rust handlers",
       "draft": true
     },
     {
-      "number": 1911,
-      "title": "V2-S4: MESA-internal runtime control write catalogue",
+      "number": 2048,
+      "title": "docs(extras): draft public spyres.extras API design note and skeleton",
+      "draft": true
+    },
+    {
+      "number": 2053,
+      "title": "feat(config): native Option B spyres-config/1 intake and 3-suite runner wiring (V2-K3)",
       "draft": false
-    },
-    {
-      "number": 1912,
-      "title": "V2-M2: Migration map column rows (history, profile, binary history, astero)",
-      "draft": false
-    },
-    {
-      "number": 1914,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-K0: Config schema v1 (spyres-config/1) design specification",
-      "draft": false
-    },
-    {
-      "number": 1933,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-S1: Provenance-tracking inlist resolver (#1811)",
-      "draft": true
-    },
-    {
-      "number": 1934,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-XT1: Fortran extras analyzer for run_star_extras and run_binary_extras (#1829)",
-      "draft": true
-    },
-    {
-      "number": 1937,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-S3: Declarative Class 2/3 conflict rules and 106-case triage (#1813)",
-      "draft": true
-    },
-    {
-      "number": 1938,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-M5: Wire migration map routine rows and offline deferred issues (#1822)",
-      "draft": true
-    },
-    {
-      "number": 1940,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-M6: MESA to SPYRES docs tab and spyres map lookup (#1823)",
-      "draft": true
     }
   ],
   "deferred_169": [
@@ -2327,7 +2297,7 @@
       "title": "[Deferred bug] astero: radial-only power_law/sonoi surface corr reads uninitialized Q(1:3,:) and get_cubic_freq_corr_alt_up writes model_freq_corr",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": false,
+      "parity_pending": true,
       "needs_confirmation": false
     },
     {
@@ -6765,10 +6735,19 @@
     {
       "number": 2006,
       "title": "[Parity] Sampled upstream audit of migration-map ported rows (V2-R8)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: tooling",
         "task"
+      ]
+    },
+    {
+      "number": 2035,
+      "title": "[Parity] astero: eval_alt_surface_corr silently falls back to primary modes and omits radial_only",
+      "state": "closed",
+      "labels": [
+        "area: astero",
+        "bug"
       ]
     }
   ],
@@ -6797,11 +6776,6 @@
       "number": 1784,
       "title": "[Parity] star/init: non-restart RSP photo load refused in init_or_update_model (run_star_support.f90:1624)",
       "state": "closed"
-    },
-    {
-      "number": 1815,
-      "title": "[Port] Run-time write recording and frozen resolved controls (V2-S5)",
-      "state": "open"
     },
     {
       "number": 1999,
