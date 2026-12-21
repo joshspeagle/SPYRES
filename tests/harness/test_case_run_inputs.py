@@ -275,3 +275,16 @@ def test_plan_photo_restart_check_harness_only() -> None:
     assert out_off["photo_restart_check"] == "false"
     with pytest.raises(cri.InputError, match="harness"):
         cri.plan(_env(MODE="trace", PHOTO_RESTART_CHECK="true"), REPO_ROOT)
+
+
+def test_plan_via_config_harness_only() -> None:
+    out_default = cri.plan(_env(), REPO_ROOT)
+    assert out_default["via_config"] == "false"
+    out_on = cri.plan(_env(VIA_CONFIG="true"), REPO_ROOT)
+    assert out_on["via_config"] == "true"
+    out_off = cri.plan(_env(VIA_CONFIG="false"), REPO_ROOT)
+    assert out_off["via_config"] == "false"
+    with pytest.raises(cri.InputError, match="bad via_config"):
+        cri.plan(_env(VIA_CONFIG="yes"), REPO_ROOT)
+    with pytest.raises(cri.InputError, match="harness"):
+        cri.plan(_env(MODE="trace", VIA_CONFIG="true"), REPO_ROOT)

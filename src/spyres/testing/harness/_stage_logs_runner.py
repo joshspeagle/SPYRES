@@ -30,7 +30,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from spyres import _rust
-from spyres.testing.harness import run_record_gate
+from spyres.testing.harness import config_stage, run_record_gate
 
 _STAGE_LABEL_RE = re.compile(r"[^A-Za-z0-9._-]")
 _LOG_DIR_RE = re.compile(
@@ -603,6 +603,66 @@ def _snapshot_stage_profile_files(
             shutil.copy2(prof_path, snap_dir / prof_path.name)
 
 
+def _trace_star_once(
+    target_dir: pathlib.Path,
+    out_target: pathlib.Path,
+    *,
+    max_steps: int | None,
+    skip_optional: bool,
+    respect_intervals: bool,
+    write_profiles: bool,
+    is_logs_dir: bool,
+    numerics_mode: str | None,
+    allow_unsupported_controls: bool,
+    extras: Any,
+    via_config: bool,
+    mesa_dir: str | None,
+    extras_handler: str | None,
+) -> dict[str, Any]:
+    if not via_config:
+        return dict(
+            _rust.trace_star_case(
+                str(target_dir),
+                str(out_target),
+                max_steps_per_stage=max_steps,
+                skip_optional=skip_optional,
+                respect_intervals=respect_intervals,
+                write_profiles=write_profiles,
+                is_logs_dir=is_logs_dir,
+                numerics_mode=numerics_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras=extras,
+            )
+        )
+    with tempfile.TemporaryDirectory(prefix="spyres_cfg_") as cfg_tmp:
+        staged = config_stage.stage_case_config(
+            target_dir,
+            pathlib.Path(cfg_tmp),
+            suite="star",
+            mesa_dir=mesa_dir,
+            inputs_base_dir=target_dir,
+            skip_optional=skip_optional,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras_active=extras is not None,
+            extras_handler=extras_handler,
+        )
+        return dict(
+            _rust.trace_star_config(
+                str(staged.config_path),
+                str(out_target),
+                inputs_base_dir=str(staged.inputs_base_dir),
+                max_steps_per_stage=max_steps,
+                skip_optional=skip_optional,
+                respect_intervals=respect_intervals,
+                write_profiles=write_profiles,
+                is_logs_dir=is_logs_dir,
+                numerics_mode=numerics_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras=extras,
+            )
+        )
+
+
 def run_star_case_with_stage_logs(
     case_dir: pathlib.Path,
     out_target: pathlib.Path,
@@ -617,6 +677,9 @@ def run_star_case_with_stage_logs(
     extras: Any = None,
     extras_resolver: Callable[[pathlib.Path], Any] | None = None,
     keep_artifacts: bool = False,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
+    extras_handler: str | None = None,
 ) -> dict[str, Any]:
     """Execute one ``star`` case, snapshotting ``stage_logs/`` and artifacts."""
     eff_extras_single = (
@@ -638,35 +701,37 @@ def run_star_case_with_stage_logs(
                 eff_wp = write_profiles or (
                     not inlist_disables_profiles(staged_dir, default_inlist)
                 )
-                rep = dict(
-                    _rust.trace_star_case(
-                        str(staged_dir),
-                        str(out_target),
-                        max_steps_per_stage=max_steps,
-                        skip_optional=skip_optional,
-                        respect_intervals=respect_intervals,
-                        write_profiles=eff_wp,
-                        is_logs_dir=True,
-                        numerics_mode=numerics_mode,
-                        allow_unsupported_controls=allow_unsupported_controls,
-                        extras=eff_extras_single,
-                    )
+                rep = _trace_star_once(
+                    staged_dir,
+                    out_target,
+                    max_steps=max_steps,
+                    skip_optional=skip_optional,
+                    respect_intervals=respect_intervals,
+                    write_profiles=eff_wp,
+                    is_logs_dir=True,
+                    numerics_mode=numerics_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras=eff_extras_single,
+                    via_config=via_config,
+                    mesa_dir=mesa_dir,
+                    extras_handler=extras_handler,
                 )
                 copy_generated_artifacts(staged_dir, pre_snap, out_target)
                 return rep
-        return dict(
-            _rust.trace_star_case(
-                str(case_dir),
-                str(out_target),
-                max_steps_per_stage=max_steps,
-                skip_optional=skip_optional,
-                respect_intervals=respect_intervals,
-                write_profiles=write_profiles,
-                is_logs_dir=is_logs_dir,
-                numerics_mode=numerics_mode,
-                allow_unsupported_controls=allow_unsupported_controls,
-                extras=eff_extras_single,
-            )
+        return _trace_star_once(
+            case_dir,
+            out_target,
+            max_steps=max_steps,
+            skip_optional=skip_optional,
+            respect_intervals=respect_intervals,
+            write_profiles=write_profiles,
+            is_logs_dir=is_logs_dir,
+            numerics_mode=numerics_mode,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras=eff_extras_single,
+            via_config=via_config,
+            mesa_dir=mesa_dir,
+            extras_handler=extras_handler,
         )
 
     stages = _parse_rn_with_logs_dirs(case_dir, skip_optional)
@@ -701,35 +766,37 @@ def run_star_case_with_stage_logs(
             with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
                 staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
                 pre_snap = snapshot_dir_hashes(staged_dir)
-                rep = dict(
-                    _rust.trace_star_case(
-                        str(staged_dir),
-                        str(out_target),
-                        max_steps_per_stage=max_steps,
-                        skip_optional=skip_optional,
-                        respect_intervals=respect_intervals,
-                        write_profiles=eff_wp,
-                        is_logs_dir=True,
-                        numerics_mode=numerics_mode,
-                        allow_unsupported_controls=allow_unsupported_controls,
-                        extras=eff_extras_single,
-                    )
+                rep = _trace_star_once(
+                    staged_dir,
+                    out_target,
+                    max_steps=max_steps,
+                    skip_optional=skip_optional,
+                    respect_intervals=respect_intervals,
+                    write_profiles=eff_wp,
+                    is_logs_dir=True,
+                    numerics_mode=numerics_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras=eff_extras_single,
+                    via_config=via_config,
+                    mesa_dir=mesa_dir,
+                    extras_handler=extras_handler,
                 )
                 copy_generated_artifacts(staged_dir, pre_snap, out_target)
                 return rep
-        return dict(
-            _rust.trace_star_case(
-                str(case_dir),
-                str(out_target),
-                max_steps_per_stage=max_steps,
-                skip_optional=skip_optional,
-                respect_intervals=respect_intervals,
-                write_profiles=eff_wp,
-                is_logs_dir=is_logs_dir,
-                numerics_mode=numerics_mode,
-                allow_unsupported_controls=allow_unsupported_controls,
-                extras=eff_extras_single,
-            )
+        return _trace_star_once(
+            case_dir,
+            out_target,
+            max_steps=max_steps,
+            skip_optional=skip_optional,
+            respect_intervals=respect_intervals,
+            write_profiles=eff_wp,
+            is_logs_dir=is_logs_dir,
+            numerics_mode=numerics_mode,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras=eff_extras_single,
+            via_config=via_config,
+            mesa_dir=mesa_dir,
+            extras_handler=extras_handler,
         )
 
     out_target.mkdir(parents=True, exist_ok=True)
@@ -782,19 +849,20 @@ def run_star_case_with_stage_logs(
                 and not inlist_disables_profiles(staged_dir, inlist_name)
             )
             run_record_path.unlink(missing_ok=True)
-            rep = dict(
-                _rust.trace_star_case(
-                    str(staged_dir),
-                    str(out_target),
-                    max_steps_per_stage=max_steps,
-                    skip_optional=False,
-                    respect_intervals=respect_intervals,
-                    write_profiles=eff_wp,
-                    is_logs_dir=True,
-                    numerics_mode=numerics_mode,
-                    allow_unsupported_controls=allow_unsupported_controls,
-                    extras=stage_extras,
-                )
+            rep = _trace_star_once(
+                staged_dir,
+                out_target,
+                max_steps=max_steps,
+                skip_optional=False,
+                respect_intervals=respect_intervals,
+                write_profiles=eff_wp,
+                is_logs_dir=True,
+                numerics_mode=numerics_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras=stage_extras,
+                via_config=via_config,
+                mesa_dir=mesa_dir,
+                extras_handler=extras_handler,
             )
             stage_reps.append(rep)
             label = sanitize_stage_label(inlist_name)
@@ -846,6 +914,103 @@ def run_star_case_with_stage_logs(
     return _merge_stage_reports(stage_reps)
 
 
+def run_binary_or_astero_via_config(
+    suite: str,
+    case_dir: pathlib.Path,
+    out_target: pathlib.Path,
+    *,
+    max_steps: int | None = None,
+    skip_optional: bool = True,
+    respect_intervals: bool = False,
+    write_profiles: bool = False,
+    is_logs_dir: bool = True,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras: Any = None,
+    keep_artifacts: bool = False,
+    mesa_dir: str | None = None,
+    extras_handler: str | None = None,
+) -> dict[str, Any]:
+    """Execute ``binary`` or ``astero`` via a staged ``spyres-config/1``.
+
+    Always stages ``binary`` into a writable temp copy because
+    ``run_binary_config_with_run_record`` runs directly inside
+    ``inputs_base_dir`` without internal ``TempCaseStaging``.
+    """
+    if suite not in ("binary", "astero"):
+        raise ValueError(f"unsupported suite {suite!r}")
+    if is_logs_dir:
+        out_target.mkdir(parents=True, exist_ok=True)
+    else:
+        out_target.parent.mkdir(parents=True, exist_ok=True)
+    need_stage = suite == "binary" or (keep_artifacts and is_logs_dir)
+    with tempfile.TemporaryDirectory(prefix="spyres_cfg_") as tmp_dir:
+        tmp_root = pathlib.Path(tmp_dir)
+        stage_root = tmp_root / "case_stage"
+        cfg_root = tmp_root / "cfg"
+        run_dir = (
+            _stage_case_tree(case_dir, stage_root) if need_stage else case_dir
+        )
+        pre_snap = (
+            snapshot_dir_hashes(run_dir)
+            if (keep_artifacts and is_logs_dir)
+            else {}
+        )
+        staged = config_stage.stage_case_config(
+            run_dir,
+            cfg_root,
+            suite=suite,
+            mesa_dir=mesa_dir,
+            inputs_base_dir=run_dir,
+            skip_optional=skip_optional,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras_active=extras is not None,
+            extras_handler=extras_handler,
+        )
+        if suite == "binary":
+            rep = dict(
+                _rust.trace_binary_config(
+                    str(staged.config_path),
+                    str(out_target),
+                    inputs_base_dir=str(staged.inputs_base_dir),
+                    max_steps=max_steps,
+                    respect_intervals=respect_intervals,
+                    is_logs_dir=is_logs_dir,
+                    numerics_mode=numerics_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras=extras,
+                )
+            )
+        else:
+            eff_wp = write_profiles
+            if keep_artifacts and is_logs_dir:
+                inlists = sorted(
+                    p.name for p in run_dir.glob("inlist*") if p.is_file()
+                )
+                disabled = bool(inlists) and all(
+                    inlist_disables_profiles(run_dir, name) for name in inlists
+                )
+                eff_wp = write_profiles or (not disabled)
+            rep = dict(
+                _rust.trace_astero_config(
+                    str(staged.config_path),
+                    str(out_target),
+                    inputs_base_dir=str(staged.inputs_base_dir),
+                    max_steps_per_stage=max_steps,
+                    skip_optional=skip_optional,
+                    respect_intervals=respect_intervals,
+                    write_profiles=eff_wp,
+                    is_logs_dir=is_logs_dir,
+                    numerics_mode=numerics_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras=extras,
+                )
+            )
+        if keep_artifacts and is_logs_dir:
+            copy_generated_artifacts(run_dir, pre_snap, out_target)
+        return rep
+
+
 def run_binary_or_astero_preserving_artifacts(
     suite: str,
     case_dir: pathlib.Path,
@@ -859,8 +1024,28 @@ def run_binary_or_astero_preserving_artifacts(
     numerics_mode: str | None = None,
     allow_unsupported_controls: bool = False,
     extras: Any = None,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
+    extras_handler: str | None = None,
 ) -> dict[str, Any]:
     """Execute ``binary`` or ``astero`` in writable staging and keep outputs."""
+    if via_config:
+        return run_binary_or_astero_via_config(
+            suite,
+            case_dir,
+            out_target,
+            max_steps=max_steps,
+            skip_optional=skip_optional,
+            respect_intervals=respect_intervals,
+            write_profiles=write_profiles,
+            is_logs_dir=is_logs_dir,
+            numerics_mode=numerics_mode,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras=extras,
+            keep_artifacts=True,
+            mesa_dir=mesa_dir,
+            extras_handler=extras_handler,
+        )
     out_target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
         staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))

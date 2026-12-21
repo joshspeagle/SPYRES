@@ -205,12 +205,18 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     if raw_pr not in ("", "true", "false"):
         raise InputError(f"bad photo_restart_check: {raw_pr!r}")
     photo_restart_check = raw_pr == "true"
+    raw_vc = env.get("VIA_CONFIG", "").strip().lower()
+    if raw_vc not in ("", "true", "false"):
+        raise InputError(f"bad via_config: {raw_vc!r}")
+    via_config = raw_vc == "true"
     run_id = env.get("ARTIFACTS_RUN_ID", "").strip()
     if mode != "harness":
         if run_id:
             raise InputError("artifacts_run_id applies to mode=harness only")
         if photo_restart_check:
             raise InputError("photo_restart_check applies to mode=harness only")
+        if via_config:
+            raise InputError("via_config applies to mode=harness only")
         compare_artifacts = False
     else:
         compare_artifacts = raw_ca != "false"
@@ -280,6 +286,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "job_minutes": str(max_job_minutes),
         "compare_artifacts": "true" if compare_artifacts else "false",
         "photo_restart_check": "true" if photo_restart_check else "false",
+        "via_config": "true" if via_config else "false",
         "artifacts_run_id": run_id,
     }
 

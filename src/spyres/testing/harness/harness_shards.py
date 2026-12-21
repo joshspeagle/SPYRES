@@ -42,6 +42,7 @@ RUN_SETTING_KEYS: tuple[str, ...] = (
     "numerics_mode",
     "max_steps",
     "allow_unsupported_controls",
+    "via_config",
     "timeout_sec",
     "short_budget_sec",
     "max_rss_gb",

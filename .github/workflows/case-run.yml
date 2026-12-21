@@ -106,6 +106,14 @@ on:
         required: false
         type: boolean
         default: false
+      via_config:
+        description: >-
+          harness only: convert each case directory to spyres-config/1 in
+          temporary staging and run through trace_*_config (--via-config,
+          default false)
+        required: false
+        type: boolean
+        default: false
       artifacts_run_id:
         description: >-
           compare_artifacts override (optional): id of a mesa-overlay.yml run
@@ -142,6 +150,7 @@ jobs:
       job_minutes: ${{ steps.plan.outputs.job_minutes }}
       compare_artifacts: ${{ steps.plan.outputs.compare_artifacts }}
       photo_restart_check: ${{ steps.plan.outputs.photo_restart_check }}
+      via_config: ${{ steps.plan.outputs.via_config }}
       artifacts_run_id: ${{ steps.plan.outputs.artifacts_run_id }}
     steps:
       - name: Checkout repository
@@ -163,6 +172,7 @@ jobs:
           RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
           COMPARE_ARTIFACTS: ${{ inputs.compare_artifacts }}
           PHOTO_RESTART_CHECK: ${{ inputs.photo_restart_check }}
+          VIA_CONFIG: ${{ inputs.via_config }}
           ARTIFACTS_RUN_ID: ${{ inputs.artifacts_run_id }}
           REPEAT: ${{ inputs.repeat }}
         run: python scripts/ci/case_run_inputs.py plan --github-output "$GITHUB_OUTPUT"
@@ -328,6 +338,7 @@ jobs:
           CASE_ID: ${{ matrix.id }}
           COMPARE_ARTIFACTS: ${{ needs.plan.outputs.compare_artifacts }}
           PHOTO_RESTART_CHECK: ${{ needs.plan.outputs.photo_restart_check }}
+          VIA_CONFIG: ${{ needs.plan.outputs.via_config }}
           REPEAT: ${{ inputs.repeat }}
         run: |
           OUT_DIR="${{ runner.temp }}/case-run"
@@ -342,6 +353,9 @@ jobs:
               fi
               if [ "$PHOTO_RESTART_CHECK" = "true" ]; then
                 ARTIFACT_ARGS="$ARTIFACT_ARGS --photo-restart-check"
+              fi
+              if [ "$VIA_CONFIG" = "true" ]; then
+                ARTIFACT_ARGS="$ARTIFACT_ARGS --via-config"
               fi
               if [ "$COMPARE_ARTIFACTS" = "true" ] || [ "$PHOTO_RESTART_CHECK" = "true" ]; then
                 if [ -n "${SPYRES_ARTIFACTS_DIR:-}" ]; then
