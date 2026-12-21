@@ -15,7 +15,7 @@ use spyres_adipls::{AmdlAa, StoreAmdlOutput, IAA_ARG};
 use spyres_astero::eval::check_controls::check_search_controls;
 use spyres_astero::eval::mode_scan::{
     apply_surface_corr, eval_alt_surface_corr, match_osc_results_with_alt,
-    scan_bounds_from_targets, SurfaceCorrOutput,
+    scan_bounds_from_targets, AltDirection, SurfaceCorrOutput,
 };
 use spyres_astero::eval::ratios_chi2::{
     eval_astero_chi2, eval_frequency_ratios_r02_with_dnu,
@@ -581,7 +581,10 @@ fn apply_surface_corr_for_scheme(
     Ok((sc, all_mod.len()))
 }
 
-fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
+fn eval_alt_surface_corr_cubic_fixture(
+    dir: &TempDirGuard,
+    direction: AltDirection,
+) -> ([Vec<f64>; 4], [Vec<f64>; 4], f64) {
     let mut sc_ctrl = parsed_search_controls_for_io_tests(dir);
     let (all_obs, all_sig, _, _) = surface_corr_all_mode_inputs(&sc_ctrl);
     sc_ctrl.correction_scheme = String::from("cubic");
@@ -592,22 +595,30 @@ fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
         Vec::new(),
     ];
     let i_arr = [vec![1.0e-5; 6], vec![1.0e-5; 5], Vec::new(), Vec::new()];
-    let alt_m = [Vec::new(), vec![1563.0; 5], Vec::new(), Vec::new()];
-    let alt_i = [Vec::new(), vec![1.0e-5; 5], Vec::new(), Vec::new()];
+    let alt_m = [m_arr[0].clone(), vec![1563.0; 5], Vec::new(), Vec::new()];
+    let alt_i = [i_arr[0].clone(), vec![1.0e-5; 5], Vec::new(), Vec::new()];
+    let mut primary_corr: [Vec<f64>; 4] = Default::default();
+    let mut alt_corr: [Vec<f64>; 4] = Default::default();
+    let mut cubic_a3 = 0.0_f64;
     eval_alt_surface_corr(
         &sc_ctrl,
+        direction,
         &m_arr,
         &i_arr,
         &alt_m,
         &alt_i,
         &all_obs[..11],
         &all_sig[..11],
-        135.0,
         2000.0,
         2000.0,
-        3090.0,
+        -1.0,
+        false,
+        &mut primary_corr,
+        &mut alt_corr,
+        &mut cubic_a3,
     )
-    .expect("eval_alt_surface_corr")
+    .expect("eval_alt_surface_corr");
+    (primary_corr, alt_corr, cubic_a3)
 }
 
 // ---------------------------------------------------------------------------
@@ -2562,13 +2573,25 @@ fn apply_surface_corr_unknown_scheme_returns_error() {
 #[test]
 fn eval_alt_surface_corr_cubic_scheme_preserves_l0_mode_count() {
     let dir = TempDirGuard::new("alt_sc_l0");
-    let alt_out = eval_alt_surface_corr_cubic_fixture(&dir);
-    assert_eq!(alt_out[0].len(), 6);
+    let (_, alt_down, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Down);
+    assert_eq!(alt_down[0].len(), 6);
+    // #1579: cubic alt_up writes primary_corr and leaves alt_corr untouched.
+    let (primary_up, alt_up, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Up);
+    assert_eq!(primary_up[0].len(), 6);
+    assert_eq!(alt_up[0], [] as [f64; 0]);
 }
 
 #[test]
 fn eval_alt_surface_corr_cubic_scheme_preserves_l1_mode_count() {
     let dir = TempDirGuard::new("alt_sc_l1");
-    let alt_out = eval_alt_surface_corr_cubic_fixture(&dir);
-    assert_eq!(alt_out[1].len(), 5);
+    let (_, alt_down, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Down);
+    assert_eq!(alt_down[1].len(), 5);
+    // #1579: cubic alt_up writes primary_corr and leaves alt_corr untouched.
+    let (primary_up, alt_up, _) =
+        eval_alt_surface_corr_cubic_fixture(&dir, AltDirection::Up);
+    assert_eq!(primary_up[1].len(), 5);
+    assert_eq!(alt_up[1], [] as [f64; 0]);
 }

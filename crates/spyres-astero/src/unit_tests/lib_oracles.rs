@@ -156,12 +156,29 @@ fn test_fidelity3_radial_only_surface_corr_and_ratio_interpolators() {
         &l0_inertias,
         nu_max,
         1.0,
-    );
+    )
+    .expect("pure l=0 power_law radial_only");
     assert!((a_ro - target_a).abs() < 1.0e-10);
     assert!((b_ro - target_b).abs() < 1.0e-10);
     for (c, o) in corr_ro.iter().zip(&l0_obs) {
         assert!((c - o).abs() < 1.0e-9);
     }
+    let mut nonradial_f = l0_freqs.clone();
+    nonradial_f.push(l0_freqs[0] + 62.0);
+    let mut nonradial_i = l0_inertias.clone();
+    nonradial_i.push(1.0e-7_f64);
+    let pl_err = eval_power_law_corr_radial_only(
+        &l0_obs,
+        &sigmas,
+        &l0_freqs,
+        &l0_inertias,
+        &nonradial_f,
+        &nonradial_i,
+        nu_max,
+        1.0,
+    )
+    .expect_err("non-radial power_law radial_only must error (#1414)");
+    assert!(pl_err.to_string().contains("#1414"), "{pl_err}");
 
     let l1_freqs: Vec<f64> = l0_freqs.iter().map(|&f| f + 62.0).collect();
     let l2_freqs: Vec<f64> = l0_freqs[1..].iter().map(|&f| f - 9.0).collect();
@@ -330,12 +347,29 @@ fn test_eval_sonoi_corr_radial_only_recovers_synthetic_target() {
         &l0_inertias,
         nu_max,
         1.0,
-    );
+    )
+    .expect("pure l=0 sonoi radial_only");
     assert!((s0_ro - target_s0).abs() < 1.0e-10);
     assert!((s1_ro - target_s1).abs() < 1.0e-10);
     for (c, o) in corr_ro.iter().zip(&l0_obs) {
         assert!((c - o).abs() < 1.0e-9);
     }
+    let mut nonradial_f = l0_freqs.clone();
+    nonradial_f.push(l0_freqs[0] + 62.0);
+    let mut nonradial_i = l0_inertias.clone();
+    nonradial_i.push(1.0e-7_f64);
+    let sn_err = eval_sonoi_corr_radial_only(
+        &l0_obs,
+        &sigmas,
+        &l0_freqs,
+        &l0_inertias,
+        &nonradial_f,
+        &nonradial_i,
+        nu_max,
+        1.0,
+    )
+    .expect_err("non-radial sonoi radial_only must error (#1414)");
+    assert!(sn_err.to_string().contains("#1414"), "{sn_err}");
 }
 
 #[test]

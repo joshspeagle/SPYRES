@@ -42,6 +42,7 @@ use spyres_star::{
 use spyres_astero::eval::check_controls::check_search_controls;
 use spyres_astero::eval::mode_scan::{
     apply_surface_corr, eval_alt_surface_corr, match_osc_results_with_alt,
+    AltDirection,
 };
 use spyres_astero::eval::ratios_chi2::{
     eval_astero_chi2, eval_frequency_ratios_r01_r10, eval_frequency_ratios_r02,
@@ -1370,7 +1371,8 @@ fn check_obs_and_surface_corrections(
     let (plr_c, plr_a, plr_b) = eval_power_law_corr_radial_only(
         &obs_l[0], &sig_l[0], &mod_l[0], &in_l[0], &mod_l[0], &in_l[0], 3090.0,
         1.0,
-    );
+    )
+    .expect("eval_power_law_corr_radial_only");
     ledger.assert_f64_bits(
         consumed,
         "power_law_rad_only",
@@ -1417,7 +1419,8 @@ fn check_obs_and_surface_corrections(
     let (snr_c, snr_a, snr_b) = eval_sonoi_corr_radial_only(
         &obs_l[0], &sig_l[0], &mod_l[0], &in_l[0], &mod_l[0], &in_l[0], 3090.0,
         1.0,
-    );
+    )
+    .expect("eval_sonoi_corr_radial_only");
     ledger.assert_f64_bits(
         consumed,
         "sonoi_rad_only",
@@ -1646,44 +1649,108 @@ fn check_obs_and_surface_corrections(
         } else {
             in_l.clone()
         };
-        let mut up_arr = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        let mut up_in = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        let mut dn_arr = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        let mut dn_in = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        for l in 0..4 {
+        // Match the `astero_r2_oracles` generator (`astero_support.f90:161-167`):
+        // l=0 stays equal to primary; only l=1..3 are shifted.
+        let mut up_arr = mod_arr.clone();
+        let mut up_in = in_arr.clone();
+        let mut dn_arr = mod_arr.clone();
+        let mut dn_in = in_arr.clone();
+        for l in 1..4 {
             up_arr[l] = mod_arr[l].iter().map(|v| v + 2.5).collect();
             up_in[l] = in_arr[l].iter().map(|v| v * 1.1).collect();
             dn_arr[l] = mod_arr[l].iter().map(|v| v - 2.5).collect();
             dn_in[l] = in_arr[l].iter().map(|v| v * 0.9).collect();
         }
-        let alt_up = eval_alt_surface_corr(
+        let mut primary_corr: [Vec<f64>; 4] = Default::default();
+        let mut p_off = 0usize;
+        for l in 0..4 {
+            let n = mod_arr[l].len();
+            primary_corr[l] = surf_out.corrected[p_off..p_off + n].to_vec();
+            p_off += n;
+        }
+        let primary_before = primary_corr.clone();
+        // Match `reset_astero_state()` in the oracle generator: alt arrays start zeroed.
+        let mut alt_up: [Vec<f64>; 4] = [
+            vec![0.0; mod_arr[0].len()],
+            vec![0.0; mod_arr[1].len()],
+            vec![0.0; mod_arr[2].len()],
+            vec![0.0; mod_arr[3].len()],
+        ];
+        let mut alt_dn = alt_up.clone();
+        let mut cubic_a3 = 0.0_f64;
+        eval_alt_surface_corr(
             &sc,
+            AltDirection::Up,
             &mod_arr,
             &in_arr,
             &up_arr,
             &up_in,
             &cur_all_obs,
             &cur_all_sig,
-            135.0,
             3090.0,
             3090.0,
-            3090.0,
+            surf_out.a_div_r,
+            rad_only,
+            &mut primary_corr,
+            &mut alt_up,
+            &mut cubic_a3,
         )
         .expect("eval_alt_surface_corr up");
-        let alt_dn = eval_alt_surface_corr(
+        if scheme == "cubic" {
+            // #1579: cubic alt_up overwrites primary_corr and leaves alt_up at 0.0.
+            // For radial-only (`l=0` only), `up_arr[0] == mod_arr[0]` so the
+            // overwritten `primary_corr` matches `primary_before` bit-for-bit.
+            if !rad_only {
+                assert_ne!(primary_corr, primary_before);
+            }
+            assert!(alt_up
+                .iter()
+                .flatten()
+                .all(|v| v.to_bits() == 0.0_f64.to_bits()));
+        }
+        eval_alt_surface_corr(
             &sc,
+            AltDirection::Down,
             &mod_arr,
             &in_arr,
             &dn_arr,
             &dn_in,
             &cur_all_obs,
             &cur_all_sig,
-            135.0,
             3090.0,
             3090.0,
-            3090.0,
+            surf_out.a_div_r,
+            rad_only,
+            &mut primary_corr,
+            &mut alt_dn,
+            &mut cubic_a3,
         )
         .expect("eval_alt_surface_corr down");
+        if scheme == "cubic" {
+            // Mirror `get_freq_corr` re-calling `get_cubic_freq_corr` (`astero_support.f90:1299`).
+            let restored = apply_surface_corr(
+                &sc,
+                &mod_arr[0],
+                &in_arr[0],
+                &cur_all_obs,
+                &cur_all_sig,
+                &cur_all_mod,
+                &cur_all_in,
+                135.0,
+                3090.0,
+                3090.0,
+                3090.0,
+                &mut dnu_dummy,
+            )
+            .expect("restore primary cubic");
+            let mut r_off = 0usize;
+            for l in 0..4 {
+                let n = mod_arr[l].len();
+                primary_corr[l] = restored.corrected[r_off..r_off + n].to_vec();
+                r_off += n;
+            }
+            assert_eq!(primary_corr, primary_before);
+        }
 
         ledger.assert_i32(consumed, &cid, "output", "ierr", "0", 0);
         ledger.assert_f64_bits(
@@ -1713,31 +1780,17 @@ fn check_obs_and_surface_corrections(
                     "output",
                     "corr",
                     &p,
-                    surf_out.corrected[off],
+                    primary_corr[l][i - 1],
                 );
                 if l >= 1 {
-                    if scheme == "cubic" {
-                        // Upstream MESA bug (astero_support.f90:918): get_cubic_freq_corr_alt_up
-                        // writes model_freq_corr instead of model_freq_corr_alt_up, leaving
-                        // model_freq_corr_alt_up at 0.0; Spyres eval_alt_surface_corr computes
-                        // the valid alt_up frequency instead.
-                        let upstream_val = ledger
-                            .take_f64(consumed, &cid, "output", "alt_up", &p);
-                        assert_eq!(upstream_val.to_bits(), 0.0_f64.to_bits());
-                        assert!(
-                            alt_up[l][i - 1].is_finite()
-                                && alt_up[l][i - 1] > 0.0
-                        );
-                    } else {
-                        ledger.assert_f64_bits(
-                            consumed,
-                            &cid,
-                            "output",
-                            "alt_up",
-                            &p,
-                            alt_up[l][i - 1],
-                        );
-                    }
+                    ledger.assert_f64_bits(
+                        consumed,
+                        &cid,
+                        "output",
+                        "alt_up",
+                        &p,
+                        alt_up[l][i - 1],
+                    );
                     ledger.assert_f64_bits(
                         consumed,
                         &cid,
@@ -1750,6 +1803,7 @@ fn check_obs_and_surface_corrections(
                 off += 1;
             }
         }
+        let _ = off;
     }
 }
 
