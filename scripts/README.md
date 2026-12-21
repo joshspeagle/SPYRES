@@ -61,7 +61,8 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
   `diff_mesa_defaults.py`, `extract_internal_writes.py`,
   `mesa_terminations.py`, `pgstar_inventory.py`, `render_extras_status.py`,
   `render_extras_routines.py`, `render_unported_branches.py`,
-  `report_unsupported_controls.py`, `generate_fast_vs_strict_report.py`,
+  `report_unsupported_controls.py`, `triage_settings_conflicts.py`,
+  `generate_fast_vs_strict_report.py`,
   `gyre_adipls_measurement.py`, `run_evolution_profile_26_4_1.py`,
   `render_evolution_profile_report.py`, `_mesa_profile_helpers.py`:
   Deterministic audit and `--check` verification scripts backing `notes/audit/`
