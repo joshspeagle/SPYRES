@@ -34,7 +34,7 @@ print(
 )
 ```
 
-For per-step profiles, strict-vs-fast comparisons, and multi-star scaling results, see [Evolution Profiling](../benchmarks/evolution-profiling.md) and [Kernel Scorecards](../benchmarks/kernel-scorecards.md).
+For live progress metrics and documented numerical tolerances, see the [Progress Dashboard](../benchmarks/progress-dashboard.md) and [Tolerance & Discrepancy Ledger](../benchmarks/tolerance-and-discrepancy-ledger.md).
 
 ## Evaluate Multi-Zone Arrays and Cap CPU Threads
 

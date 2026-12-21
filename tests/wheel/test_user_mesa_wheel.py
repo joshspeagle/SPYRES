@@ -146,7 +146,7 @@ def _verify_wheel_contents(whl_path: pathlib.Path) -> None:
 
     for required_member in (
         "spyres/testing/compare/_artifacts_cli.py",
-        "spyres/testing/compare/golden.py",
+        "spyres/testing/compare/reference_output.py",
         "spyres/testing/harness/_restart_cli.py",
         "spyres/testing/harness/_stage_logs_runner.py",
         "spyres/testing/harness/_trace_types.py",
@@ -232,10 +232,11 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
             "-c",
             "import spyres, spyres._rust, spyres.star, spyres.binary, "
             "spyres.astero\n"
-            "from spyres.testing.compare import golden\n"
-            "assert golden.is_fortran_float_token('1.0D+00')\n"
-            "assert golden.parse_fortran_float('1.0D+00') == 1.0\n"
-            "recs = golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n')\n"
+            "from spyres.testing.compare import reference_output\n"
+            "assert reference_output.is_fortran_float_token('1.0D+00')\n"
+            "assert reference_output.parse_fortran_float('1.0D+00') == 1.0\n"
+            "recs = reference_output.parse_golden_text("
+            "'t T\\n  f(1) 1.0D+00\\n')\n"
             "assert len(recs) == 1 and float(recs[0].values[0]) == 1.0\n"
             "print(spyres.__file__)\n"
             "print(spyres._rust.__file__)\n",

@@ -1,19 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Generates publication-styled Wave 2 diagnostic figures for SPYRES docs.
 
-Produces two 300 dpi PNG figures in `docs/assets/figures/` following the
+Produces a 300 dpi PNG figure in `docs/assets/figures/` following the
 AASTeX publication plot style (Computer Modern typography, inward ticks on all
 four sides, frameless legends, and journal-derived widths):
-1. `colors_kurucz_sed_johnson.png`: Kurucz (2003) 3D cubic Hermite emergent
-   surface flux spectra overlaid with Johnson $UBVRI$ filter curves (left) and
-   synthetic color indices across $T_{\\mathrm{eff}}$ and $[\\mathrm{M/H}]$
-   (right).
-2. `wave2_benchmark_staircase.png`: MESA `26.4.1` Wave 2 runtime comparison at
-   $N_{\\mathrm{zones}} = 1024$ loaded from `benchmarks/raw/26.4.1/` across
-   MESA `26.4.1` / Reference Fortran (`chem_comp` uses a local hoisted loop
-   at Stage 3), Safe Rust, Python/PyO3 (`spyres._rust`), and Python/JAX
-   (`@jax.jit(vmap)`) (left), paired with Fe56-in-He4
-   effective charge profiles (right).
+`colors_kurucz_sed_johnson.png`, showing Kurucz (2003) 3D cubic Hermite
+emergent surface flux spectra overlaid with Johnson $UBVRI$ filter curves
+(left) and synthetic color indices across $T_{\\mathrm{eff}}$ and
+$[\\mathrm{M/H}]$ (right).
 """
 
 from __future__ import annotations
@@ -25,16 +19,13 @@ import numpy as np
 
 try:
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
 
 from spyres import colors as _colors
 from spyres import constants as _const
-from spyres import ionization as _ion
 
 
 def plot_colors_kurucz_sed_johnson(out_dir: pathlib.Path) -> None:
@@ -148,85 +139,3 @@ def plot_colors_kurucz_sed_johnson(out_dir: pathlib.Path) -> None:
     ax[1].set_ylabel(r"Synthetic Color Index [$B - V$ (mag)]")
     ax[1].legend(loc="upper right", fontsize=8.5)
     _style.save_fig(fig, out_dir / "colors_kurucz_sed_johnson.png")
-
-
-def plot_wave2_benchmark_staircase(out_dir: pathlib.Path) -> None:
-    """Plot 4-way Wave 2 runtime comparison and Fe56 ionization curves.
-
-    Args:
-        out_dir: Target directory for `wave2_benchmark_staircase.png`.
-    """
-    _style.configure_brand_style(legend_fontsize=8.0)
-    raw = _raw_bench.load_raw_benchmarks()
-    workloads = ["chem_comp", "ion_fe56", "ion_4d", "colors_sed"]
-    x_pos = np.arange(len(workloads), dtype=np.float64)
-    w_bar = 0.19
-    fortran_4t = np.array(
-        [raw.get("fortran", w, 1024).stage3.median_us for w in workloads]
-    )
-    rust_4t = np.array(
-        [raw.get("rust", w, 1024).stage3.median_us for w in workloads]
-    )
-    pyo3_4t = np.array(
-        [raw.get("python", w, 1024).stage1.median_us for w in workloads]
-    )
-    jax_vmap = np.array(
-        [raw.get("python", w, 1024).stage3.median_us for w in workloads]
-    )
-
-    fig, ax = _style.two_panel_fig(wspace=0.26)
-    bars = (
-        (-1.5, fortran_4t, _style.INK, 0.85, "MESA 26.4.1 / Ref. F90 (4t)"),
-        (-0.5, rust_4t, _style.BRAND, 0.95, "Safe Rust (4t rayon)"),
-        (0.5, pyo3_4t, _style.COOL, 0.90, "PyO3 (4t rayon)"),
-        (1.5, jax_vmap, _style.TIP, 0.85, "JAX (vmap)"),
-    )
-    for mult, arr, col, alp, lbl in bars:
-        ax[0].bar(
-            x_pos + mult * w_bar,
-            np.log10(arr),
-            width=w_bar,
-            color=col,
-            alpha=alp,
-            label=lbl,
-        )
-    ax[0].set_xticks(x_pos)
-    ax[0].set_xticklabels(workloads, fontsize=8.5)
-    ax[0].set_ylim(0.0, 5.25)
-    ax[0].set_xlabel(r"Wave 2 Workload ($N_{\mathrm{zones}} = 1024$)")
-    ax[0].set_ylabel(r"Latency [$\log_{10}(t / \mu\mathrm{s})$]")
-    ax[0].legend(loc="upper left", fontsize=8)
-
-    log10_t = np.linspace(6.0, 8.0, 96, dtype=np.float64)
-    for idx, (lne_val, col, ls) in enumerate(
-        (
-            (24.5, _style.BRAND, "-"),
-            (26.5, _style.COOL, "--"),
-            (28.5, _style.TIP, "-."),
-        )
-    ):
-        lne_arr = np.full_like(log10_t, lne_val)
-        z_out = np.asarray(
-            _ion.eval_charge_of_fe56_in_he4_zones(
-                lne_arr, log10_t, backend="rust"
-            ),
-            dtype=np.float64,
-        )
-        lbl = rf"$\log_{{10}} n_e = {lne_val:.1f}$"
-        ax[1].plot(
-            log10_t,
-            z_out[:, 0],
-            color=col,
-            ls=ls,
-            lw=1.7 - 0.1 * idx,
-            label=lbl,
-        )
-    ax[1].set_xlim(6.0, 8.0)
-    ax[1].set_ylim(14.0, 26.5)
-    ax[1].set_xlabel(r"Temperature [$\log_{10}(T/\mathrm{K})$]")
-    ax[1].set_ylabel(
-        r"Effective Charge "
-        r"[$Z_{\mathrm{eff}}(\mathrm{Fe}^{56}\text{ in }\mathrm{He}^4)$]"
-    )
-    ax[1].legend(loc="lower right", fontsize=8.5)
-    _style.save_fig(fig, out_dir / "wave2_benchmark_staircase.png")

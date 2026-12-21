@@ -16,7 +16,6 @@ import numpy as np
 
 try:
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
     import wave2 as _w2_figs
     import wave3a as _w3a_figs
     import wave3b as _w3b_figs
@@ -26,7 +25,6 @@ except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
     import wave2 as _w2_figs
     import wave3a as _w3a_figs
     import wave3b as _w3b_figs
@@ -49,16 +47,10 @@ def main() -> None:
     plot_neu_regimes(out_dir)
     plot_interp_stencil_accuracy(out_dir)
     plot_turb_mlt_tdc(out_dir)
-    plot_wave1_benchmark_staircase(out_dir)
     _w2_figs.plot_colors_kurucz_sed_johnson(out_dir)
-    _w2_figs.plot_wave2_benchmark_staircase(out_dir)
     _w3a_figs.plot_eos_helm_skye_phase_diagram(out_dir)
-    _w3a_figs.plot_wave3a_benchmark_staircase(out_dir)
     _w3b_figs.plot_wave3b_microphysics_diagnostics(out_dir)
-    _w3b_figs.plot_wave3b_benchmark_staircase(out_dir)
     _w4_figs.plot_wave4_star_structure_evolution(out_dir)
-    _w4_figs.plot_wave4_benchmark_staircase(out_dir)
-    _w5_figs.plot_wave5_benchmark_speedup(out_dir)
     _w5_figs.plot_wave5_astero_echelle_surface_corr(out_dir)
     _w5_figs.plot_wave5_binary_rlof_evolution(out_dir)
 
@@ -347,70 +339,6 @@ def plot_turb_mlt_tdc(out_dir: pathlib.Path) -> None:
     )
     ax[1].legend(loc="upper right")
     _style.save_fig(fig, out_dir / "turb_mlt_tdc_comparison.png")
-
-
-def plot_wave1_benchmark_staircase(out_dir: pathlib.Path) -> None:
-    """Plot the MESA 26.4.1 Wave 1 four-stage comparison at $N_z = 4096$.
-
-    Loads all latencies from `benchmarks/raw/26.4.1/`. On `auto_diff` and
-    `mtx_tridiag`, Stage 3 Fortran loops are local Reference Fortran comparators
-    (MESA `bcyclic` 4t is recorded separately at `790.11 us`).
-
-    Args:
-        out_dir: Target directory for `wave1_benchmark_staircase.png`.
-    """
-    raw = _raw_bench.load_raw_benchmarks()
-    workloads = [
-        "auto_diff",
-        "interp_2d",
-        "neu",
-        "mtx_tridiag",
-        "turb_mlt",
-        "turb_tdc",
-    ]
-    x_pos = np.arange(len(workloads), dtype=np.float64)
-    w_bar = 0.20
-    fortran_4t = np.array(
-        [raw.get("fortran", w, 4096).stage3.median_us for w in workloads]
-    )
-    rust_4t = np.array(
-        [raw.get("rust", w, 4096).stage3.median_us for w in workloads]
-    )
-    pyo3_best = np.array(
-        [raw.get("python", w, 4096).stage1.median_us for w in workloads]
-    )
-    jax_batch = np.array(
-        [raw.get("python", w, 4096).stage3.median_us for w in workloads]
-    )
-
-    import matplotlib.pyplot as plt
-
-    _style.configure_brand_style(legend_fontsize=9.0)
-    fig, ax = plt.subplots(
-        1, 1, figsize=(_style.TEXT_WIDTH, 0.44 * _style.TEXT_WIDTH)
-    )
-    bars = (
-        (-1.5, fortran_4t, _style.INK, 0.85, "MESA 26.4.1 / Ref. F90 (4t)"),
-        (-0.5, rust_4t, _style.BRAND, 0.95, "Safe Rust (4t rayon)"),
-        (0.5, pyo3_best, _style.COOL, 0.90, "Python PyO3 (4t rayon)"),
-        (1.5, jax_batch, _style.TIP, 0.85, "Python JAX (jit + vmap / 4)"),
-    )
-    for mult, arr, col, alp, lbl in bars:
-        ax.bar(
-            x_pos + mult * w_bar,
-            np.log10(arr),
-            width=w_bar,
-            color=col,
-            alpha=alp,
-            label=lbl,
-        )
-    ax.set_xticks(x_pos)
-    ax.set_xticklabels(workloads)
-    ax.set_ylim(0.0, 5.75)
-    ax.set_xlabel(r"Wave 1 Workload ($N_{\mathrm{zones}} = 4096$)")
-    ax.set_ylabel(r"Latency per Star [$\log_{10}(t / \mu\mathrm{s})$]")
-    ax.legend(loc="upper left", ncol=2)
-    _style.save_fig(fig, out_dir / "wave1_benchmark_staircase.png")
 
 
 if __name__ == "__main__":

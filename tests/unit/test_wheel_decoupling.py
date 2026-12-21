@@ -17,9 +17,9 @@ import pytest
 from spyres import cli
 from spyres.testing.compare import (
     declared_artifacts,
-    golden,
     history_compare,
     history_types,
+    reference_output,
 )
 from spyres.testing.harness import (
     _trace_types,
@@ -258,7 +258,7 @@ for cmd, expected_frag in (
 
 def test_parse_golden_text_calls_rust_directly() -> None:
     """parse_golden_text calls spyres._rust.parse_golden_text directly."""
-    records = golden.parse_golden_text("test1 T\n  f(1) 1.0D+00\n")
+    records = reference_output.parse_golden_text("test1 T\n  f(1) 1.0D+00\n")
     assert len(records) == 1
     assert records[0].section == "test1 T"
     assert records[0].label == "f(1)"

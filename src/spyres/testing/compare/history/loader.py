@@ -30,9 +30,9 @@ def _parse_float_token(token: str) -> float:
     try:
         return float(token)
     except ValueError:
-        from spyres.testing.compare import golden
+        from spyres.testing.compare import reference_output
 
-        return golden.parse_fortran_float(token)
+        return reference_output.parse_fortran_float(token)
 
 
 def _load_tsv_history_file(fpath: pathlib.Path) -> _hist_types.FullHistoryTable:

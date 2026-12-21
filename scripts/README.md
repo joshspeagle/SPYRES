@@ -64,7 +64,7 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
   `report_unsupported_controls.py`, `triage_settings_conflicts.py`,
   `generate_fast_vs_strict_report.py`,
   `gyre_adipls_measurement.py`, `run_evolution_profile_26_4_1.py`,
-  `render_evolution_profile_report.py`, `_mesa_profile_helpers.py`:
+  `_mesa_profile_helpers.py`:
   Deterministic audit and `--check` verification scripts backing `notes/audit/`
   and `benchmarks/history_harness/`.
 
@@ -79,7 +79,7 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
   (`src/spyres/testing/dashboard/`), while site status pages render at MkDocs
   build time via `scripts/docs/mkdocs_hooks.py`.
 - `scripts/docs/`: `_common.py`, `mkdocs_hooks.py`, `brand.py`,
-  `check_api_coverage.py`, `raw_benchmarks.py`, `render_benchmark_pages.py`,
+  `check_api_coverage.py`, `raw_benchmarks.py`,
   `render_coverage_map_page.py`, `render_known_gaps_page.py`,
   `render_migration_map_pages.py`, `render_module_scorecard.py`,
   `render_pgstar_coverage.py`, `render_case_status_history.py`, and

@@ -9,9 +9,9 @@ For workflow usage, see [Performance & Numerics](../../guides/performance-and-nu
 ## Quick Usage Example
 
 ```python
-from spyres.testing.compare import golden
+from spyres.testing.compare import reference_output
 
-val = golden.parse_fortran_float("1.98840987D+33")
+val = reference_output.parse_fortran_float("1.98840987D+33")
 print(f"parsed float={val:.6e}")
 ```
 
@@ -19,7 +19,7 @@ print(f"parsed float={val:.6e}")
 
 ## Upstream Reference & Trajectory Harness (`spyres.testing`)
 
-`spyres.testing` parses upstream MESA `<pkg>/test/test_output` reference files (including Fortran `1pe24.16` and missing-`E` three-digit exponents like `1.2345-102`), evaluates along-track history tolerances via `TrackToleranceSpec` (`compare_histories`, used by tolerance metrics and `spyres plot compare`), checks bit-identity and byte-level parity across `LOGS/history.data`, `binary_history.data`, `.mod`, non-history artifacts, and restart outputs via `compare_run_artifacts`, `compare_case_runs`, `compare_restart`, and `spyres diff {mod,history,artifacts,restart}` (where `spyres diff artifacts` applies word masks only when `--masks` is passed), drives `spyres trace` (including `--photo` and arbitrary user case directories), and hosts the maintainer-only (`[dev]`) 106-case MESA `26.4.1` trajectory harness (`case_manifest.toml`, `known_gaps.toml`, `spyres harness`, `spyres dashboard`). The `[dev]` extra only works from a source checkout (`pip install -e '.[dev]'`), because built wheels omit the maintainer-only subpackages (`spyres.bench`, `spyres.testing.dashboard`, `spyres.testing.inventory`, `spyres.testing.probes`) and repository manifests. Each manifest entry declares MESA `26.4.1`'s reference rate-table cache state (`reference_rates_cache`, `"warm"` or `"cold"`, `#1656`), and the harness runs every case inside an isolated run-scoped `SPYRES_RATES_CACHE` directory matching that state without touching the user's persisted cache or retrying when runtime tables are created. For `"warm"`, the harness pre-warms every net the case names into that scoped directory (optionally seeded from an explicit `SPYRES_RATES_CACHE_SEED` or non-default `SPYRES_RATES_CACHE` directory) without evolving a model; `"cold"` and `spyres trace --rates-cache cold` start from an empty scoped directory instead. Every case record states the cache state it started from and any runtime table creations.
+`spyres.testing` parses upstream MESA `<pkg>/test/test_output` reference files (including Fortran `1pe24.16` and missing-`E` three-digit exponents like `1.2345-102`), evaluates along-track history tolerances via `TrackToleranceSpec` (`compare_histories`, used by tolerance metrics and `spyres plot compare`), checks bit-identity and byte-level agreement across `LOGS/history.data`, `binary_history.data`, `.mod`, non-history artifacts, and restart outputs via `compare_run_artifacts`, `compare_case_runs`, `compare_restart`, and `spyres diff {mod,history,artifacts,restart}` (where `spyres diff artifacts` applies word masks only when `--masks` is passed), drives `spyres trace` (including `--photo` and arbitrary user case directories), and hosts the maintainer-only (`[dev]`) 106-case MESA `26.4.1` trajectory harness (`case_manifest.toml`, `known_gaps.toml`, `spyres harness`, `spyres dashboard`). The `[dev]` extra only works from a source checkout (`pip install -e '.[dev]'`), because built wheels omit the maintainer-only subpackages (`spyres.bench`, `spyres.testing.dashboard`, `spyres.testing.inventory`, `spyres.testing.probes`) and repository manifests. Each manifest entry declares MESA `26.4.1`'s reference rate-table cache state (`reference_rates_cache`, `"warm"` or `"cold"`, `#1656`), and the harness runs every case inside an isolated run-scoped `SPYRES_RATES_CACHE` directory matching that state without touching the user's persisted cache or retrying when runtime tables are created. For `"warm"`, the harness pre-warms every net the case names into that scoped directory (optionally seeded from an explicit `SPYRES_RATES_CACHE_SEED` or non-default `SPYRES_RATES_CACHE` directory) without evolving a model; `"cold"` and `spyres trace --rates-cache cold` start from an empty scoped directory instead. Every case record states the cache state it started from and any runtime table creations.
 
 ::: spyres.testing.compare
 
@@ -31,7 +31,7 @@ print(f"parsed float={val:.6e}")
 
 ::: spyres.testing.probes
 
-::: spyres.testing.compare.golden
+::: spyres.testing.compare.reference_output
 
 ::: spyres.testing.harness.case_manifest
 

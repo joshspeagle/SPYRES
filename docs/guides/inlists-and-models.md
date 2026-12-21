@@ -258,4 +258,4 @@ spyres harness merge shard_*.json --markdown-out case_table.md --json-out case_t
 - **Select a preset:** Pass `--preset pr-ci` for CI checks. Use `--preset canary` or `--preset passes` for passing subsets.
 - **Stop runaway cases early:** Pass `--early-stop-on-divergence` to stop divergent `star` runs. Pass `--step-cap-factor` to cap step overruns.
 - **Split long campaigns:** Pass `--shard I/N` across workers and combine results with `spyres harness merge`.
-- **Check exact policy and verdicts:** See [Validation](../how-it-works/validation.md), [Benchmarks Overview](../benchmarks/overview.md), [Known Gaps](../benchmarks/known-gaps.md), and [Case Status History](../benchmarks/case-status-history.md). For divergence debugging, see [Troubleshooting](troubleshooting.md).
+- **Check exact policy and verdicts:** See [Validation](../how-it-works/validation.md), [Progress Dashboard](../benchmarks/progress-dashboard.md), [Known Gaps](../benchmarks/known-gaps.md), and [Case Status History](../benchmarks/case-status-history.md). For divergence debugging, see [Troubleshooting](troubleshooting.md).
