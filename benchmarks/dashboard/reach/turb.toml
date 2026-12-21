@@ -23,8 +23,8 @@ taken_unit = "body_statements"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/turb_r2_oracles/mesa_26_4_1_turb_r2_oracles.tsv"
-reference_sha256 = "ad2042b0d3fa2f7154f4438388a8f29a74d6cdd30b6d1c9582fde0e85b34800d"
-rows = 346
+reference_sha256 = "3ccad44a8b0034dacac1878a7979520649446fdf0e28d10049e8cffbcf657515"
+rows = 350
 rows_differing_under_coverage = []
 
 [[source]]

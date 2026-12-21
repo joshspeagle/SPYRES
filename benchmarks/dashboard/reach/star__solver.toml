@@ -53,8 +53,8 @@ rows_differing_under_coverage = []
 
 [[source]]
 reference = "benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"
-reference_sha256 = "23791c5cd29821c34ac30e4f76816d7881b968437de3398aa57b669551581242"
-rows = 21172
+reference_sha256 = "84a32a15d46e4a5434acb3a1796f473931fb1630379ea2116bd1a7c4a140d406"
+rows = 21648
 rows_differing_under_coverage = []
 
 [[routine]]
@@ -1843,9 +1843,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/kap_support.f90::frac_op_mono"
-case_taken_count = 20
-unreached_count = 0
-unreached = []
+case_taken_count = 21
+unreached_count = 1
+unreached = [160]
 sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 

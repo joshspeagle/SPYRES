@@ -22,15 +22,51 @@ case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64
 taken_unit = "body_statements"
 
 [[source]]
+reference = "benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"
+reference_sha256 = "232c6d6a334d3b0d0e5049fa04e1df4f7e52293172bc7b38e7cc966e2162d2a5"
+rows = 394
+rows_differing_under_coverage = []
+
+[[source]]
+reference = "benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"
+reference_sha256 = "c7e5bf81040f2e502bc15f8a152fc1453b257c167ec2b49aed9ab0bdfb2e9e49"
+rows = 11150
+rows_differing_under_coverage = []
+
+[[source]]
 reference = "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"
-reference_sha256 = "252f6dc9a115d1601bcc7f59575ce81cc83969b1c78cc207bfa999f993be132e"
-rows = 2378
+reference_sha256 = "0fda57555ec45925e05d04c43d0b70deb4a0fc5fa184bdf7c73f4b97c4353752"
+rows = 2842
 rows_differing_under_coverage = []
 
 [[source]]
 reference = "benchmarks/fortran_mesa/gyre_scale_oracles/mesa_26_4_1_gyre_scale.hex"
 reference_sha256 = "bfbdc992ea08083a05d2f8ccb0b3087d2152389f346ddcd6fc0a77ef95265f0d"
 rows = 150
+rows_differing_under_coverage = []
+
+[[source]]
+reference = "benchmarks/fortran_mesa/gyre_special_oracles/mesa_26_4_1_gyre_special.hex"
+reference_sha256 = "a87d65552f6d0a564f2bdeb94b4c58cf4801435a43adb0ee7ceae2d706984172"
+rows = 4915
+rows_differing_under_coverage = []
+
+[[source]]
+reference = "benchmarks/fortran_mesa/gyre_tar_oracles/mesa_26_4_1_gyre_tar.hex"
+reference_sha256 = "e060544d2aca9e528b4965cd2c5111976843a7e9f05e96780eccbcdf0f5a2ab6"
+rows = 279
+rows_differing_under_coverage = []
+
+[[source]]
+reference = "benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"
+reference_sha256 = "a44ea9b723b013eabc06ed3630624fd3da93db9804d96845a00779ee37f98ecd"
+rows = 1304
+rows_differing_under_coverage = []
+
+[[source]]
+reference = "mesa_module_hex:gyre/exact_tested_values.tsv"
+reference_sha256 = "bundle-member"
+rows = 0
 rows_differing_under_coverage = []
 
 [[routine]]
@@ -100,14 +136,6 @@ unmeasured_sources = []
 [[routine]]
 id = "gyre/gyre/src/ad/ad_bvp_m.fypp::wave_t_hom_"
 case_taken_count = 5
-unreached_count = 0
-unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
-unmeasured_sources = []
-
-[[routine]]
-id = "gyre/gyre/src/ad/ad_bvp_m.fypp::wave_t_y_"
-case_taken_count = 7
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
@@ -612,17 +640,17 @@ unmeasured_sources = []
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::abs_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [746, 747, 751]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::cmplx_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [615, 619, 620]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -630,15 +658,15 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::conjg_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::exp_"
 case_taken_count = 4
-unreached_count = 4
-unreached = [766, 768, 769, 773]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -646,23 +674,23 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::exponent_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_c_"
 case_taken_count = 2
-unreached_count = 2
-unreached = [212, 216]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_"
 case_taken_count = 2
-unreached_count = 2
-unreached = [177, 181]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -670,15 +698,15 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_i_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [229, 230, 234]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -686,15 +714,15 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_ix_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::ext_rt_cx_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [578, 579, 583]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -702,7 +730,7 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::fraction_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -710,7 +738,7 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::imag_part_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -764,33 +792,33 @@ unmeasured_sources = []
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::op_divide_cx_cx_"
 case_taken_count = 6
-unreached_count = 6
-unreached = [409, 415, 416, 418, 419, 425]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::op_eq_cx_cx_"
 case_taken_count = 1
-unreached_count = 1
-unreached = [439]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [310, 311, 315]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_cx_"
 case_taken_count = 14
-unreached_count = 14
-unreached = [332, 334, 335, 337, 339, 340, 344, 345, 346, 348, 349, 352, 353, 359]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -798,31 +826,31 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::op_neq_cx_cx_"
 case_taken_count = 1
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::op_plus_cx_cx_"
 case_taken_count = 10
-unreached_count = 10
-unreached = [270, 272, 273, 275, 282, 283, 286, 290, 291, 297]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::op_times_cx_cx_"
 case_taken_count = 7
-unreached_count = 7
-unreached = [376, 378, 382, 383, 385, 386, 392]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::product_"
 case_taken_count = 7
-unreached_count = 7
-unreached = [719, 720, 722, 724, 726, 727, 733]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -830,7 +858,7 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::real_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -838,7 +866,7 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::real_part_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -854,15 +882,15 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::split_"
 case_taken_count = 19
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_complex_m.fypp::sqrt_"
 case_taken_count = 5
-unreached_count = 5
-unreached = [786, 788, 789, 791, 796]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -870,47 +898,47 @@ id = "gyre/gyre/src/ext/ext_complex_m.fypp::valid_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::abs_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [611, 612, 616]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::exp_"
 case_taken_count = 5
-unreached_count = 5
-unreached = [632, 633, 635, 636, 640]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::exponent_"
 case_taken_count = 1
-unreached_count = 1
-unreached = [693]
-sources = []
-unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
+unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::ext_rt_c_"
 case_taken_count = 2
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::ext_rt_r_"
 case_taken_count = 2
-unreached_count = 2
-unreached = [153, 157]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -918,15 +946,15 @@ id = "gyre/gyre/src/ext/ext_real_m.fypp::fraction_"
 case_taken_count = 1
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::max_"
 case_taken_count = 7
-unreached_count = 7
-unreached = [714, 715, 717, 718, 720, 723, 745]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -934,7 +962,7 @@ id = "gyre/gyre/src/ext/ext_real_m.fypp::min_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -956,65 +984,65 @@ unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_divide_rx_rx_"
 case_taken_count = 7
-unreached_count = 7
-unreached = [330, 332, 336, 337, 339, 340, 346]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_eq_rx_rx_"
 case_taken_count = 1
-unreached_count = 1
-unreached = [360]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_ge_rx_rx_"
 case_taken_count = 1
-unreached_count = 1
-unreached = [472]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_gt_rx_rx_"
 case_taken_count = 1
-unreached_count = 1
-unreached = [436]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_le_rx_rx_"
 case_taken_count = 1
-unreached_count = 1
-unreached = [454]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_lt_rx_rx_"
 case_taken_count = 7
-unreached_count = 7
-unreached = [399, 401, 405, 406, 408, 409, 410]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [231, 232, 236]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_rx_"
 case_taken_count = 10
-unreached_count = 10
-unreached = [253, 258, 265, 266, 267, 269, 270, 273, 274, 280]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -1022,39 +1050,39 @@ id = "gyre/gyre/src/ext/ext_real_m.fypp::op_neq_rx_rx_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_plus_rx_rx_"
 case_taken_count = 10
-unreached_count = 10
-unreached = [191, 196, 198, 199, 203, 204, 205, 211, 212, 218]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::op_times_rx_rx_"
 case_taken_count = 6
-unreached_count = 6
-unreached = [297, 303, 304, 306, 307, 313]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::product_"
 case_taken_count = 7
-unreached_count = 7
-unreached = [584, 585, 587, 589, 591, 592, 598]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
 id = "gyre/gyre/src/ext/ext_real_m.fypp::real_"
 case_taken_count = 3
-unreached_count = 3
-unreached = [533, 537, 538]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -1070,7 +1098,7 @@ id = "gyre/gyre/src/ext/ext_real_m.fypp::split_"
 case_taken_count = 3
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex", "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -1078,7 +1106,7 @@ id = "gyre/gyre/src/ext/ext_real_m.fypp::sqrt_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -1086,7 +1114,7 @@ id = "gyre/gyre/src/ext/ext_real_m.fypp::valid_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = []
+sources = ["benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"]
 unmeasured_sources = ["crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"]
 
 [[routine]]
@@ -1396,9 +1424,9 @@ unmeasured_sources = []
 [[routine]]
 id = "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes"
 case_taken_count = 42
-unreached_count = 42
-unreached = [284, 288, 292, 294, 299, 300, 301, 302, 306, 310, 314, 315, 319, 323, 324, 325, 331, 335, 337, 338, 340, 341, 343, 344, 346, 349, 353, 354, 359, 363, 369, 371, 373, 377, 378, 394, 398, 404, 405, 406, 415, 417]
-sources = []
+unreached_count = 6
+unreached = [371, 373, 377, 378, 394, 398]
+sources = ["mesa_module_hex:gyre/exact_tested_values.tsv"]
 unmeasured_sources = ["benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.taps.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.taps.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.taps.tsv", "mesa_histories:runs/astero/astero_gyre/pulse_tap/modes.tsv", "mesa_histories:runs/astero/fast_from_file/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_bcep/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_envelope/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_ms/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_rsg/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_spb/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_wd/pulse_tap/modes.tsv", "mesa_histories:runs/star/rsp_gyre/pulse_tap/modes.tsv"]
 
 [[routine]]
@@ -1420,9 +1448,9 @@ unmeasured_sources = []
 [[routine]]
 id = "gyre/gyre/src/lib/gyre_mesa_m.fypp::init"
 case_taken_count = 12
-unreached_count = 12
-unreached = [90, 92, 96, 98, 99, 100, 101, 102, 103, 104, 106, 110]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:gyre/exact_tested_values.tsv"]
 unmeasured_sources = ["benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.taps.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.taps.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.taps.tsv", "mesa_histories:runs/astero/astero_gyre/pulse_tap/modes.tsv", "mesa_histories:runs/astero/fast_from_file/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_bcep/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_envelope/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_ms/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_rsg/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_spb/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_wd/pulse_tap/modes.tsv", "mesa_histories:runs/star/rsp_gyre/pulse_tap/modes.tsv"]
 
 [[routine]]
@@ -1430,15 +1458,15 @@ id = "gyre/gyre/src/lib/gyre_mesa_m.fypp::read_model"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv", "mesa_module_hex:gyre/exact_tested_values.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model"
 case_taken_count = 3
-unreached_count = 3
-unreached = [232, 234, 238]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:gyre/exact_tested_values.tsv"]
 unmeasured_sources = ["benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.taps.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.taps.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.modes.tsv", "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.taps.tsv", "mesa_histories:runs/astero/astero_gyre/pulse_tap/modes.tsv", "mesa_histories:runs/astero/fast_from_file/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_bcep/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_envelope/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_ms/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_rsg/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_spb/pulse_tap/modes.tsv", "mesa_histories:runs/star/gyre_in_mesa_wd/pulse_tap/modes.tsv", "mesa_histories:runs/star/rsp_gyre/pulse_tap/modes.tsv"]
 
 [[routine]]
@@ -1630,7 +1658,7 @@ id = "gyre/gyre/src/math/special_m.fypp::factorial"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv", "benchmarks/fortran_mesa/gyre_special_oracles/mesa_26_4_1_gyre_special.hex"]
 unmeasured_sources = []
 
 [[routine]]
@@ -1647,6 +1675,86 @@ case_taken_count = 0
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::band_sysmtx_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::det_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::factor_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::resd_vec_hom_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::resd_vec_inhom_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::set_B_i_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::set_B_o_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::set_E_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::soln_vec_hom_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::soln_vec_inhom_${S}$_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"]
 unmeasured_sources = []
 
 [[routine]]
@@ -1836,14 +1944,6 @@ unmeasured_sources = []
 [[routine]]
 id = "gyre/gyre/src/matrix/linalg_m.fypp::sing_decompose_c_"
 case_taken_count = 4
-unreached_count = 0
-unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
-unmeasured_sources = []
-
-[[routine]]
-id = "gyre/gyre/src/matrix/sysmtx_factory_m.fypp::sysmtx_${S}$_"
-case_taken_count = 3
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
@@ -2578,14 +2678,6 @@ sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.
 unmeasured_sources = []
 
 [[routine]]
-id = "gyre/gyre/src/nad/nad_bvp_m.fypp::wave_t_y_"
-case_taken_count = 3
-unreached_count = 0
-unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
-unmeasured_sources = []
-
-[[routine]]
 id = "gyre/gyre/src/nad/nad_diff_m.fypp::build"
 case_taken_count = 9
 unreached_count = 0
@@ -2898,14 +2990,6 @@ sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.
 unmeasured_sources = []
 
 [[routine]]
-id = "gyre/gyre/src/rad/rad_bvp_m.fypp::wave_t_y_"
-case_taken_count = 18
-unreached_count = 0
-unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
-unmeasured_sources = []
-
-[[routine]]
 id = "gyre/gyre/src/rad/rad_diff_m.fypp::build"
 case_taken_count = 2
 unreached_count = 0
@@ -3162,22 +3246,6 @@ sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.
 unmeasured_sources = []
 
 [[routine]]
-id = "gyre/gyre/src/search/prox_search_m.fypp::prox_search_2_"
-case_taken_count = 34
-unreached_count = 3
-unreached = [206, 207, 214]
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
-unmeasured_sources = []
-
-[[routine]]
-id = "gyre/gyre/src/search/prox_search_m.fypp::prox_search_2_::eval_discrim_z_"
-case_taken_count = 8
-unreached_count = 1
-unreached = [306]
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
-unmeasured_sources = []
-
-[[routine]]
 id = "gyre/gyre/src/search/scan_m.fypp::build_scan"
 case_taken_count = 11
 unreached_count = 0
@@ -3194,19 +3262,131 @@ sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.
 unmeasured_sources = []
 
 [[routine]]
-id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Omega_orb"
+id = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_tar_oracles/mesa_26_4_1_gyre_tar.hex"]
 unmeasured_sources = []
 
 [[routine]]
-id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_R_a"
+id = "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_c_"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/gyre_tar_oracles/mesa_26_4_1_gyre_tar.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_r_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tar_oracles/mesa_26_4_1_gyre_tar.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tar/tar_fit_m.fypp::read_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tar_oracles/mesa_26_4_1_gyre_tar.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X::hansen_X_f_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X_RQ"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X_RQ::hansen_X_f_"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_3"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_4"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_E"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Phi_T"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_cbar"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
+unmeasured_sources = []
+
+[[routine]]
+id = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_dPhi_T"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"]
 unmeasured_sources = []
 
 [[routine]]

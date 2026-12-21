@@ -4,8 +4,8 @@
 ! (#1616): reaction arrays and dictionaries, weak tables and their
 ! dictionary, weak_info.list, the extracted REACLIB table with
 ! `compute_rev_ratio` output, and the dictionary lookups of `reaclib_index`
-! and `reaclib_reverse` (weak table data in full for tables 1, 2 and the
-! last two). The run also writes MESA's own rates caches
+! and `reaclib_reverse` (weak table data in full for every weak table).
+! The run also writes MESA's own rates caches
 ! (`jina_reaclib.bin`, `weakreactions.bin`) into <cache dir>.
 ! Usage: gen_rates_state_oracle <out.tsv> <cache dir>, with MESA_DIR naming a
 ! tree whose data/rates_data is the fixture. Doubles are IEEE-754 hex.
@@ -83,9 +83,7 @@ program gen_rates_state_oracle
       associate (t => weak_reactions_tables(i)% t)
          write(u, '(A)') 'weak_axes' // char(9) // itoa(i) // char(9) // hexlist(t% T9s) // &
             char(9) // hexlist(t% lYeRhos)
-         ! Full data(1:4,:,:,:) for the first two and last two tables only;
-         ! data(1,:,:,:) of every table is in MESA's weakreactions.bin.
-         if (i > 2 .and. i < num_weak_reactions - 1) cycle
+         ! Full data(1:4,:,:,:) for every weak table.
          do ii = 1, 3
             do j = 1, t% num_lYeRho
                do k = 1, t% num_T9
