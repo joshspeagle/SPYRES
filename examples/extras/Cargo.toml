@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Standalone worked-example extras workspace (outside root Cargo.toml members;
+# see docs/design/rust-extras-loading.md Section 3).
+
+[workspace]
+resolver = "2"
+members = ["."]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["Josh Speagle <j.speagle@utoronto.ca>"]
+repository = "https://github.com/joshspeagle/SPYRES"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = "deny"
+pedantic = "warn"
+
+[package]
+name = "spyres-examples-extras"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "Standalone worked-example Rust extras handlers for SPYRES test-suite cases."
+
+[dependencies]
+spyres-const = { path = "../../crates/spyres-const" }
+spyres-gyre = { path = "../../crates/spyres-gyre" }
+spyres-interp1d = { path = "../../crates/spyres-interp1d" }
+spyres-math = { path = "../../crates/spyres-math" }
+spyres-star = { path = "../../crates/spyres-star" }
+
+[lints]
+workspace = true
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+# Matches the root workspace CI test profile: release optimisation without LTO.
+[profile.ci]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+[profile.dev]
+opt-level = 2
+
+[profile.test]
+opt-level = 2
