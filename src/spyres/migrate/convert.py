@@ -32,13 +32,18 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import Any, NoReturn
 
-from spyres.migrate import extras_analyzer, extras_skeleton, resolver
+from spyres.data import fetch
+from spyres.migrate import extras_analyzer, extras_skeleton, resolver, store
 
 CONFIG_SCHEMA_TAG = "spyres-config/1"
 PROVENANCE_SCHEMA_TAG = "spyres-provenance/1"
 REPORT_SCHEMA_TAG = "spyres-convert-report/1"
 MESA_RELEASE = "26.4.1"
 TYPE_COLUMN_FOLLOWUP_ISSUE = "#2024"
+DEFAULT_MANIFEST_REL = pathlib.Path(
+    "benchmarks/history_harness/case_manifest.toml"
+)
+DEFAULT_EXPECTED_DEFAULT_REFUSALS = 80
 
 REPORT_STATUSES: tuple[str, ...] = (
     "exact",
@@ -1958,6 +1963,7 @@ def convert_case(
     config_file: str = "spyres.toml",
     repo_root: pathlib.Path | None = None,
     validate: bool = True,
+    migration_map: store.MigrationMap | None = None,
 ) -> ConversionResult:
     """Resolve and convert a MESA 26.4.1 work directory to ``spyres-config/1``.
 
@@ -1971,6 +1977,8 @@ def convert_case(
         config_file: File name recorded in the companion provenance sidecar.
         repo_root: Optional SPYRES repo root for key inventory and map status.
         validate: Raise :class:`ConversionConfigError` if validation fails.
+        migration_map: Optional preloaded :class:`store.MigrationMap` reused
+            across multi-case sweeps.
 
     Returns:
         :class:`ConversionResult` with TOML text, sidecar provenance, and
@@ -2050,6 +2058,7 @@ def convert_case(
                 cdir,
                 mesa_dir=mesa_dir,
                 repo_root=repo_root,
+                migration_map=migration_map,
                 require_template=False,
             )
             if has_extras_src
@@ -2440,6 +2449,271 @@ def convert_case(
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class CaseCheckReport:
+    """Aggregate report produced by ``spyres convert --check-cases``."""
+
+    cases_checked: int
+    default_refusals: int
+    effective_refusals: int
+    allow_unported_extras: bool
+    expected_default_refusals: int | None
+    unclassified_total: int
+    type_unknown_total: int
+    status_totals: dict[str, int]
+    errors: tuple[str, ...]
+
+    @property
+    def ok(self) -> bool:
+        """Return ``True`` when every checked case and gate expectation pass."""
+        return not self.errors
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize sweep counts and errors as JSON-compatible data."""
+        return {
+            "ok": self.ok,
+            "cases_checked": self.cases_checked,
+            "default_refusals": self.default_refusals,
+            "effective_refusals": self.effective_refusals,
+            "allow_unported_extras": self.allow_unported_extras,
+            "expected_default_refusals": self.expected_default_refusals,
+            "unclassified_total": self.unclassified_total,
+            "type_unknown_total": self.type_unknown_total,
+            "status_totals": {
+                k: self.status_totals.get(k, 0) for k in REPORT_STATUSES
+            },
+            "errors": list(self.errors),
+        }
+
+
+def _load_manifest_case_pairs(
+    manifest_path: pathlib.Path,
+) -> list[tuple[str, str]]:
+    if not manifest_path.is_file():
+        raise ValueError(f"manifest file not found: {manifest_path}")
+    try:
+        raw = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(
+            f"cannot parse manifest file {manifest_path}: {exc}"
+        ) from exc
+    cases_raw = raw.get("cases")
+    if not isinstance(cases_raw, list) or not cases_raw:
+        raise ValueError(f"manifest has no [[cases]] entries: {manifest_path}")
+    pairs: list[tuple[str, str]] = []
+    for idx, row in enumerate(cases_raw):
+        if not isinstance(row, Mapping):
+            raise ValueError(f"manifest cases[{idx}] is not a table")
+        suite = str(row.get("suite", "")).strip()
+        case = str(row.get("case", "")).strip()
+        if not suite or not case:
+            raise ValueError(
+                f"manifest cases[{idx}] missing non-empty suite or case"
+            )
+        pairs.append((suite, case))
+    return pairs
+
+
+def _select_check_cases(
+    check_cases: str,
+    manifest_pairs: Sequence[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    spec = check_cases.strip()
+    if not spec:
+        raise ValueError("--check-cases must be 'all' or a case list")
+    if spec == "all":
+        return list(manifest_pairs)
+    available = set(manifest_pairs)
+    selected: list[tuple[str, str]] = []
+    for token in spec.split(","):
+        item = token.strip()
+        if not item:
+            raise ValueError(f"empty entry in --check-cases: {check_cases!r}")
+        suite, sep, case = item.partition("/")
+        if not sep or not suite or not case or "/" in case:
+            raise ValueError(
+                f"invalid case spec {item!r}; expected '<suite>/<case>'"
+            )
+        pair = (suite, case)
+        if pair not in available:
+            raise ValueError(f"unknown case {item!r} not present in manifest")
+        selected.append(pair)
+    return selected
+
+
+def check_manifest_cases(
+    check_cases: str,
+    *,
+    mesa_dir: pathlib.Path | str | None = None,
+    manifest_path: pathlib.Path | None = None,
+    expected_default_refusals: int | None = None,
+    allow_unported_extras: bool = False,
+    keep_pgstar: bool = False,
+    skip_optional: bool = False,
+    repo_root: pathlib.Path | None = None,
+) -> CaseCheckReport:
+    """Sweep manifest cases and fail closed on conversion or status gaps.
+
+    Reuses one preloaded :class:`store.MigrationMap` across all selected cases.
+
+    Args:
+        check_cases: ``"all"`` or comma-separated ``<suite>/<case>`` names.
+        mesa_dir: Optional MESA 26.4.1 root directory (defaults to
+            :func:`spyres.data.fetch.resolve_mesa_test_inputs_dir`).
+        manifest_path: Optional ``case_manifest.toml`` path (defaults to the
+            repository manifest).
+        expected_default_refusals: Expected count of custom-extras refusal
+            cases in default mode. Defaults to ``80`` when ``check_cases`` is
+            ``"all"`` against the default repository manifest.
+        allow_unported_extras: When ``True``, waive custom-extras refusals so
+            the effective refusal count is ``0``.
+        keep_pgstar: Retain GUI plotting tables during conversion.
+        skip_optional: Skip optional ``rn`` stages guarded by
+            ``MESA_SKIP_OPTIONAL``.
+        repo_root: Optional SPYRES repository root.
+
+    Returns:
+        :class:`CaseCheckReport` with totals and any gate errors.
+    """
+    root = (
+        _default_repo_root()
+        if repo_root is None
+        else pathlib.Path(repo_root).resolve()
+    )
+    default_manifest = (root / DEFAULT_MANIFEST_REL).resolve()
+    m_path = (
+        default_manifest
+        if manifest_path is None
+        else pathlib.Path(manifest_path).resolve()
+    )
+    manifest_pairs = _load_manifest_case_pairs(m_path)
+    selected = _select_check_cases(check_cases, manifest_pairs)
+
+    exp_refusals = expected_default_refusals
+    if (
+        exp_refusals is None
+        and not allow_unported_extras
+        and check_cases.strip() == "all"
+        and m_path == default_manifest
+    ):
+        exp_refusals = DEFAULT_EXPECTED_DEFAULT_REFUSALS
+    if exp_refusals is not None and exp_refusals < 0:
+        raise ValueError("--expected-default-refusals must be non-negative")
+
+    mesa_root = (
+        pathlib.Path(mesa_dir).resolve()
+        if mesa_dir is not None
+        else fetch.resolve_mesa_test_inputs_dir()
+    )
+    if not mesa_root.is_dir():
+        raise ValueError(f"MESA directory not found: {mesa_root}")
+
+    map_dir = root / CONTROLS_MAP_DIR_REL
+    mmap: store.MigrationMap | None = None
+    if map_dir.is_dir():
+        mmap = store.load_migration_map(map_dir, repo_root=root)
+
+    status_totals: dict[str, int] = dict.fromkeys(REPORT_STATUSES, 0)
+    unclassified_total = 0
+    type_unknown_total = 0
+    default_refusals = 0
+    cases_checked = 0
+    errors: list[str] = []
+
+    for suite, case in selected:
+        label = f"{suite}/{case}"
+        cdir = mesa_root / suite / "test_suite" / case
+        cases_checked += 1
+        if not cdir.is_dir():
+            errors.append(f"{label}: missing case directory {cdir}")
+            continue
+        try:
+            res = convert_case(
+                cdir,
+                mesa_dir=mesa_root,
+                keep_pgstar=keep_pgstar,
+                suite=suite,
+                skip_optional=skip_optional,
+                repo_root=root,
+                validate=True,
+                migration_map=mmap,
+            )
+        except (
+            resolver.InlistResolutionError,
+            ConversionConfigError,
+            ValueError,
+            OSError,
+        ) as exc:
+            errors.append(f"{label}: {exc}")
+            continue
+
+        for status in REPORT_STATUSES:
+            status_totals[status] += res.report_status_counts.get(status, 0)
+        unclassified_total += res.unclassified_count
+        type_unknown = sum(
+            1 for item in res.items if item.category == "type_unknown"
+        )
+        type_unknown_total += type_unknown
+
+        if res.resolver_errors:
+            errors.append(
+                f"{label}: {len(res.resolver_errors)} resolver error(s)"
+            )
+        if res.validation_errors:
+            errors.append(
+                f"{label}: {len(res.validation_errors)} validation error(s): "
+                f"{'; '.join(res.validation_errors)}"
+            )
+        if res.unclassified_count != 0:
+            errors.append(
+                f"{label}: {res.unclassified_count} unclassified item(s)"
+            )
+        if type_unknown != 0:
+            errors.append(f"{label}: {type_unknown} type_unknown item(s)")
+        if res.extras_refusals:
+            default_refusals += 1
+            for ref in res.extras_refusals:
+                fsrc = str(ref.get("fortran_source", "")).strip()
+                hooks = ref.get("detected_hooks")
+                msg = str(ref.get("message", "")).strip()
+                if (
+                    not fsrc
+                    or not isinstance(hooks, list)
+                    or not hooks
+                    or not msg
+                ):
+                    errors.append(
+                        f"{label}: malformed extras_refusals entry "
+                        "(requires non-empty fortran_source, detected_hooks, "
+                        "and message)"
+                    )
+
+    if (
+        not allow_unported_extras
+        and exp_refusals is not None
+        and default_refusals != exp_refusals
+    ):
+        errors.append(
+            f"default custom-extras refusal count {default_refusals} != "
+            f"expected {exp_refusals}"
+        )
+
+    effective_refusals = 0 if allow_unported_extras else default_refusals
+    return CaseCheckReport(
+        cases_checked=cases_checked,
+        default_refusals=default_refusals,
+        effective_refusals=effective_refusals,
+        allow_unported_extras=allow_unported_extras,
+        expected_default_refusals=(
+            None if allow_unported_extras else exp_refusals
+        ),
+        unclassified_total=unclassified_total,
+        type_unknown_total=type_unknown_total,
+        status_totals=status_totals,
+        errors=tuple(errors),
+    )
+
+
 class _ConvertArgParser(argparse.ArgumentParser):
     """ArgumentParser mapping usage errors on ``spyres convert`` to exit 1."""
 
@@ -2478,8 +2752,43 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
     )
     parser.add_argument(
         "mesa_work_dir",
+        nargs="?",
         type=pathlib.Path,
+        default=None,
         help="MESA 26.4.1 work directory containing rn and/or inlist.",
+    )
+    parser.add_argument(
+        "--check-cases",
+        default=None,
+        metavar="SPEC",
+        help=(
+            "Sweep 'all' manifest cases or a comma-separated list of "
+            "<suite>/<case> names (mutually exclusive with mesa_work_dir)."
+        ),
+    )
+    parser.add_argument(
+        "--manifest",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Optional case_manifest.toml path for --check-cases (defaults to "
+            "benchmarks/history_harness/case_manifest.toml)."
+        ),
+    )
+    parser.add_argument(
+        "--expected-default-refusals",
+        type=int,
+        default=None,
+        help=(
+            "Expected count of custom-extras refusal cases under default mode "
+            "(defaults to 80 for --check-cases all with the default manifest)."
+        ),
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=pathlib.Path,
+        default=None,
+        help="Optional SPYRES repository root for map and manifest lookup.",
     )
     parser.add_argument(
         "--out",
@@ -2572,24 +2881,69 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
     )
     ns = parser.parse_args(raw)
 
+    if ns.mesa_work_dir is None and ns.check_cases is None:
+        parser.error("provide either mesa_work_dir or --check-cases")
+    if ns.mesa_work_dir is not None and ns.check_cases is not None:
+        parser.error("mesa_work_dir and --check-cases are mutually exclusive")
+
+    allow_unported = bool(ns.allow_unported_extras) and not bool(
+        ns.strict_extras
+    )
+    skip_optional = bool(ns.skip_optional) and not bool(ns.no_skip_optional)
+
+    if ns.check_cases is not None:
+        for flag_name, flag_val in (
+            ("--out", ns.out),
+            ("--report-json", ns.report_json),
+            ("--report-md", ns.report_md),
+            ("--emit-stubs", ns.emit_stubs),
+            ("--suite", ns.suite),
+        ):
+            if flag_val is not None:
+                parser.error(f"{flag_name} cannot be used with --check-cases")
+        try:
+            report = check_manifest_cases(
+                ns.check_cases,
+                mesa_dir=ns.mesa_dir,
+                manifest_path=ns.manifest,
+                expected_default_refusals=ns.expected_default_refusals,
+                allow_unported_extras=allow_unported,
+                keep_pgstar=bool(ns.keep_pgstar),
+                skip_optional=skip_optional,
+                repo_root=ns.repo_root,
+            )
+        except (ValueError, OSError, store.MigrationLoadError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if ns.json:
+            print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+        elif report.ok:
+            print(
+                f"Conversion gate OK: {report.cases_checked} case(s) checked, "
+                f"default_refusals={report.default_refusals}, "
+                f"effective_refusals={report.effective_refusals}, "
+                f"unclassified={report.unclassified_total}, "
+                f"type_unknown={report.type_unknown_total}."
+            )
+        for err in report.errors:
+            print(f"error: {err}", file=sys.stderr)
+        return 0 if report.ok else 1
+
     cfg_name = "spyres.toml"
     out_paths: tuple[pathlib.Path, pathlib.Path] | None = None
     if ns.out is not None:
         out_paths = _resolve_output_paths(ns.out.resolve())
         cfg_name = out_paths[0].name
 
-    allow_unported = bool(ns.allow_unported_extras) and not bool(
-        ns.strict_extras
-    )
     try:
         result = convert_case(
             ns.mesa_work_dir,
             mesa_dir=ns.mesa_dir,
             keep_pgstar=bool(ns.keep_pgstar),
             suite=ns.suite,
-            skip_optional=bool(ns.skip_optional)
-            and not bool(ns.no_skip_optional),
+            skip_optional=skip_optional,
             config_file=cfg_name,
+            repo_root=ns.repo_root,
         )
     except (
         resolver.InlistResolutionError,
