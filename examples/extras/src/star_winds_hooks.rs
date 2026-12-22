@@ -14,8 +14,7 @@ use spyres_rates::{
 };
 use spyres_star::inlist::runner::install_star_aux_hooks;
 use spyres_star::io::report::{
-    cached_photosphere_info, center_avg_x_slot, resolve_iso_slot,
-    star_surface_omega_crit, surface_avg_x_by_name,
+    cached_photosphere_info, resolve_iso_slot, star_surface_omega_crit,
 };
 use spyres_star::micro::other_hooks::{
     OtherKapGetArgs, OtherKapGetHook, OtherKapGetResult,
@@ -394,6 +393,15 @@ fn stern51_h_rich(
     dms
 }
 
+/// Returns `s% xa(slot, 1)` (outermost cell `k = 0`) for `iso_name`, matching
+/// `star/private/winds.f90:331-333` and `other_winds.inc:138`.
+fn cell_iso_frac(model: &StarModel, k: usize, slot: usize) -> f64 {
+    if k >= model.nz {
+        return 0.0;
+    }
+    model.cell_xa(k).get(slot).copied().unwrap_or(0.0)
+}
+
 /// Evaluates the Stern51 composite wind in $M_\odot\,\mathrm{yr^{-1}}$
 /// (`other_winds.inc:114-189`).
 ///
@@ -418,9 +426,10 @@ pub fn eval_stern51_wind(
     let z_cno = z_surf - z_fe;
     let h1_slot = resolve_iso_slot(model, "h1").ok().and_then(|(_, s)| s);
     let (xhs, xhc) = if let Some(slot) = h1_slot {
+        // `other_winds.inc:137-140`: `xhs = s% xa(h1, 1)`, `xhc = s% xa(h1, nz)`.
         (
-            surface_avg_x_by_name(model, "h1"),
-            center_avg_x_slot(model, Some(slot))?,
+            cell_iso_frac(model, 0, slot),
+            cell_iso_frac(model, model.nz.saturating_sub(1), slot),
         )
     } else {
         (x_surf, 0.0)
@@ -1220,8 +1229,12 @@ impl StarExtras for OtherPhysicsHooksStarExtras {
                  inlist_other_winds was loaded",
             )));
         }
-        let x_surf = surface_avg_x_by_name(model, "h1");
-        let y_surf = surface_avg_x_by_name(model, "he4");
+        // `star/private/winds.f90:331-333` passes cell-1 (`k = 0`) `h1` and
+        // `he4`, not mass-weighted `surface_avg_x`.
+        let h1_slot = resolve_iso_slot(model, "h1").ok().and_then(|(_, s)| s);
+        let he4_slot = resolve_iso_slot(model, "he4").ok().and_then(|(_, s)| s);
+        let x_surf = h1_slot.map_or(0.0, |s| cell_iso_frac(model, 0, s));
+        let y_surf = he4_slot.map_or(0.0, |s| cell_iso_frac(model, 0, s));
         let zbase = model.controls.zbase;
         // Matches `star/private/winds.f90:336-341` for `Z` passed to `s% other_wind`.
         let z_surf = if zbase >= 0.0 {

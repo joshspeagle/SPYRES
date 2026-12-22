@@ -601,3 +601,61 @@ fn other_physics_hooks_wind_evaluators_and_error_guards() {
     .expect("stern51");
     assert!(stern.is_finite() && stern > 0.0);
 }
+
+#[test]
+fn other_wind_uses_cell_zero_and_center_cell_abundances() {
+    let dir = TempDirGuard::new("other_wind_cell0");
+    write_other_hooks_subinlists(&dir.path);
+    fs::write(
+        dir.path.join("inlist_other_winds"),
+        "&other_winds\n  wind_scheme = 'Kudritzki'\n  \
+         kudritzki_scaling_factor = 1.0d0\n/\n",
+    )
+    .expect("write kudritzki inlist");
+
+    let mut model = model_with_h1_he4(4);
+    model.dq = vec![1.0e-5, 0.49999, 0.49999, 1.0e-5];
+    // Cell 0 has h1=0.70 while interior cell 1 has h1=0.20 so surface_avg_x
+    // differs strongly from s% xa(h1, 1). Cell 3 has h1=0.0 while cell 2 has
+    // h1=0.50 so center_avg_x differs strongly from s% xa(h1, nz).
+    model.xa = vec![0.70, 0.30, 0.20, 0.80, 0.50, 0.50, 0.0, 1.0];
+    model.apply_extras_controls_diff("test", |c| {
+        c.zbase = 0.02;
+    });
+
+    let mut ex = OtherPhysicsHooksStarExtras::new();
+    ex.read_inlist_other_winds(&dir.path).expect("read winds");
+    let l = 1.0e5 * L_SUN;
+    let m = 15.0 * M_SUN;
+    let r = 5.0 * R_SUN;
+    let t = 4.0e4;
+    let got = ex
+        .other_wind(&model, l, m, r, t)
+        .expect("wind")
+        .expect("Some");
+    let expected = eval_kuma_wind(
+        spyres_math::log10(l / L_SUN),
+        spyres_math::log10(t),
+        m / M_SUN,
+        0.70,
+    )
+    .0;
+    assert_eq!(got.to_bits(), expected.to_bits());
+
+    // `eval_stern51_wind` uses cell 0 for `xhs` and cell `nz - 1` (`0.0 < 1e-6`)
+    // for `xhc`, so it takes the cool-H-depleted branch rather than `eval_kuma`.
+    let stern_got = eval_stern51_wind(&model, l, m, r, t, 0.70, 0.02)
+        .expect("stern51 cell0");
+    let z_fe = 0.02_f64 * 0.07;
+    let z_cno = 0.02_f64 - z_fe;
+    let znow_scaled = (0.02_f64
+        * (0.5 * (z_fe / 1.32e-3) + 0.5 * (z_cno / 0.01868)))
+        .clamp(0.0, 1.0);
+    let logmd = 1.24 * spyres_math::log10(l / L_SUN)
+        + 0.16 * spyres_math::log10(m / M_SUN)
+        + 0.81 * spyres_math::log10(r / R_SUN)
+        - 14.016;
+    let stern_expected =
+        spyres_math::exp10(logmd) * spyres_math::pow(znow_scaled / 0.02, 0.69);
+    assert_eq!(stern_got.to_bits(), stern_expected.to_bits());
+}
