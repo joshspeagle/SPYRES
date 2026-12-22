@@ -761,6 +761,13 @@ kind = "invariant"
 provenance = "Bijective catalog cross-checks for all 1079 fields_star.toml and 169 fields.toml rows plus live PyO3 StarFieldView and BinaryFieldView read-only binding checks (#1832)."
 
 [[tests]]
+path = "tests/harness/test_via_config_harness.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Pure-Python SO=0 checks for spyres harness run --via-config staging, active Python handler binding vs unported stub preservation, 3-suite routing, binary staging isolation, shard settings, and workflow wiring (#1843)."
+
+[[tests]]
 path = "tests/migrate/test_python_extras_api.py"
 language = "python"
 module = "tooling"
