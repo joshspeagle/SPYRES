@@ -431,7 +431,10 @@ upstream_path = "adipls/adipack.c/adipls/dump_obs.c.d.f"
 module = "adipls"
 upstream_lines = 93
 upstream_sha256 = "baada9f94866701058771e0fb6592fc9141cae23436988af58dce122b7a3dfca"
-notes = "not ported (#171)"
+spyres_files = ["crates/spyres-adipls/src/driver/io.rs"]
+notes = "Ported as AdiplsSolver::dump_obs_output (crates/spyres-adipls/src/driver/io.rs:597), invoked from label_90 when init_obsrot is true; writes obsrot.out byte-for-byte with MESA 26.4.1 in adipls_program_irotkr_11_matches_mesa_outputs_and_rotker_byte_for_byte (#2101)."
+[files.routine_map]
+"dump_obs" = "crates/spyres-adipls/src/driver/io.rs::AdiplsSolver::dump_obs_output"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/geninh.d.f"

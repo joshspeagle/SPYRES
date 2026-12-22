@@ -454,7 +454,16 @@ upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
 module = "gyre"
 upstream_lines = 1078
 upstream_sha256 = "3362f572392057863451f52bae4a186a1df7e42c79c2a6ed4f02cd9803fc8b1a"
-notes = "not ported (#170)"
+spyres_files = ["crates/spyres-gyre/src/hdf5io.rs"]
+routine_map_partial = ["hdf5io_t_file_", "hdf5io_t_group_", "read_${obj_type}$_${suffix}$_${rank}$_@583", "alloc_read_${obj_type}$_${suffix}$_${rank}$_", "write_${obj_type}$_${suffix}$_${rank}$_@761"]
+notes = "Safe Rust reader/writer subset in crates/spyres-gyre/src/hdf5io.rs (#165: no libhdf5 FFI). Partial mappings: hdf5io_t_file_ omits OPEN_FILE_RW; hdf5io_t_group_ omits file_name/group_name metadata; numeric read_ (@583), alloc_read_ (@714), and numeric write_ (@761) cover scalar I32/F64 attrs and contiguous datasets without deflate comp_level or arbitrary ranks. Character/logical templates (@630, @680, @832, @885), libhdf5 lifecycle wrappers, and 11 query helpers remain N/A (#2101)."
+[files.routine_map]
+"hdf5io_t_file_" = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::open_ro+Hdf5Io::create"
+"hdf5io_t_group_" = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::root_read+Hdf5Io::root_write+GroupRef::group+GroupRef::subgroup"
+"final_" = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::final_"
+"read_${obj_type}$_${suffix}$_${rank}$_@583" = "crates/spyres-gyre/src/hdf5io.rs::GroupRef::read_attr_real+GroupRef::read_attr_int"
+"alloc_read_${obj_type}$_${suffix}$_${rank}$_" = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::alloc_read_dset_r1+GroupRef::alloc_read_dset"
+"write_${obj_type}$_${suffix}$_${rank}$_@761" = "crates/spyres-gyre/src/hdf5io.rs::GroupRef::write_attr_real+GroupRef::write_attr_int+GroupRef::write_dset+GroupRef::write_dset_r+GroupRef::write_dset_int+GroupRef::write_dset_c"
 
 [[files]]
 upstream_path = "gyre/gyre/src/forum/src/lib/kinds_m.fypp"

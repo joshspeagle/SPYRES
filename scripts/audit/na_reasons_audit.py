@@ -57,45 +57,244 @@ CORRECTION_PR_TAGS: dict[RowKey, str] = {
         "",
         None,
     ): "PR1",
+    (
+        "star__init.toml",
+        "star/job/run_star_support.f90",
+        "check_if_want_to_stop_warnings",
+        "",
+        None,
+    ): "PR2",
+    (
+        "star__init.toml",
+        "star/job/run_star_support.f90",
+        "do_report_mass_not_fe56",
+        "",
+        None,
+    ): "PR2",
+    (
+        "star__init.toml",
+        "star/private/init.f90",
+        "check_initials",
+        "model_builder",
+        None,
+    ): "PR2",
+    (
+        "adipls.toml",
+        "adipls/adipack.c/adipls/dump_obs.c.d.f",
+        "dump_obs",
+        "",
+        None,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "hdf5io_t_file_",
+        "",
+        130,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "hdf5io_t_group_",
+        "",
+        186,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "final_",
+        "",
+        228,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "inquire",
+        "",
+        262,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "group_exists",
+        "",
+        286,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "attr_exists",
+        "",
+        318,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "dset_exists",
+        "",
+        338,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "${obj_type}$_names",
+        "",
+        374,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "op_len_",
+        "${obj_type}$_names",
+        418,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "op_name_",
+        "${obj_type}$_names",
+        454,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "attr_names",
+        "",
+        494,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "${obj_type}$_shape",
+        "",
+        540,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "read_${obj_type}$_${suffix}$_${rank}$_",
+        "",
+        583,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "read_${obj_type}$_${suffix}$_${rank}$_",
+        "",
+        630,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "read_${obj_type}$_${suffix}$_${rank}$_",
+        "",
+        680,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "alloc_read_${obj_type}$_${suffix}$_${rank}$_",
+        "",
+        714,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "write_${obj_type}$_${suffix}$_${rank}$_",
+        "",
+        761,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "write_${obj_type}$_${suffix}$_${rank}$_",
+        "",
+        832,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "write_${obj_type}$_${suffix}$_${rank}$_",
+        "",
+        885,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "is_hdf5",
+        "",
+        911,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "open_library_",
+        "",
+        950,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "create_complex_type_",
+        "open_library_",
+        997,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "close_library_",
+        "",
+        1023,
+    ): "PR2",
+    (
+        "gyre.toml",
+        "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp",
+        "obj_name_",
+        "",
+        1052,
+    ): "PR2",
 }
 
 HDF5_IMPL_ROUTES: dict[tuple[str, int | None], str] = {
-    (
-        "hdf5io_t_file_",
-        130,
-    ): "crates/spyres-gyre/src/hdf5io.rs:81-106 (Hdf5Io::open_ro, create)",
+    ("hdf5io_t_file_", 130): (
+        "crates/spyres-gyre/src/hdf5io.rs:81-106 "
+        "(Hdf5Io::open_ro, create; partial)"
+    ),
     ("hdf5io_t_group_", 186): (
         "crates/spyres-gyre/src/hdf5io.rs:134-155,202,249,352 "
-        "(root_read, root_write, group, subgroup)"
+        "(root_read, root_write, group, subgroup; partial)"
     ),
     ("final_", 228): "crates/spyres-gyre/src/hdf5io.rs:108 (Hdf5Io::final_)",
     ("read_${obj_type}$_${suffix}$_${rank}$_", 583): (
         "crates/spyres-gyre/src/hdf5io.rs:166-192 "
-        "(read_attr_real, read_attr_int; partial subset)"
-    ),
-    ("read_${obj_type}$_${suffix}$_${rank}$_", 630): (
-        "crates/spyres-gyre/src/hdf5io.rs:166-192 "
-        "(read_attr_real, read_attr_int; partial subset)"
-    ),
-    ("read_${obj_type}$_${suffix}$_${rank}$_", 680): (
-        "crates/spyres-gyre/src/hdf5io.rs:166-192 "
-        "(read_attr_real, read_attr_int; partial subset)"
+        "(read_attr_real, read_attr_int; partial numeric scalar subset)"
     ),
     ("alloc_read_${obj_type}$_${suffix}$_${rank}$_", 714): (
         "crates/spyres-gyre/src/hdf5io.rs:122,194 "
-        "(alloc_read_dset_r1, alloc_read_dset; partial subset)"
+        "(alloc_read_dset_r1, alloc_read_dset; partial rank-1 subset)"
     ),
     ("write_${obj_type}$_${suffix}$_${rank}$_", 761): (
         "crates/spyres-gyre/src/hdf5io.rs:213-248,303-350 "
-        "(write_attr_*, write_dset*; partial subset)"
+        "(write_attr_*, write_dset*; partial numeric subset)"
+    ),
+}
+HDF5_UNIMPL_TYPES: dict[tuple[str, int | None], str] = {
+    ("read_${obj_type}$_${suffix}$_${rank}$_", 630): (
+        "Character-typed read template (hdf5io_m.fypp:630-674) not implemented "
+        "in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, C128 only)"
+    ),
+    ("read_${obj_type}$_${suffix}$_${rank}$_", 680): (
+        "Logical-typed read template (hdf5io_m.fypp:680-701) not implemented "
+        "in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, C128 only)"
     ),
     ("write_${obj_type}$_${suffix}$_${rank}$_", 832): (
-        "crates/spyres-gyre/src/hdf5io.rs:213-248,303-350 "
-        "(write_attr_*, write_dset*; partial subset)"
+        "Character-typed write template (hdf5io_m.fypp:832-879) not "
+        "implemented in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, "
+        "C128 only)"
     ),
     ("write_${obj_type}$_${suffix}$_${rank}$_", 885): (
-        "crates/spyres-gyre/src/hdf5io.rs:213-248,303-350 "
-        "(write_attr_*, write_dset*; partial subset)"
+        "Logical-typed write template (hdf5io_m.fypp:885-902) not implemented "
+        "in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, C128 only)"
     ),
 }
 HDF5_LIB_LIFECYCLE: frozenset[str] = frozenset(
@@ -284,22 +483,28 @@ def _load_routine_overrides(
         return {}
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     out: dict[tuple[str, str, int | None], dict[str, str]] = {}
-    for item in data.get("routines", []):
-        mesa_ref = str(item.get("mesa_ref", ""))
-        up, _, rest = mesa_ref.partition(":")
-        name = str(item.get("routine", rest.split("-")[0]))
+    for item in data.get("rows", []):
+        mesa_name = str(item.get("mesa_name", ""))
+        up, _, name = mesa_name.partition("::")
+        mesa_source = str(item.get("mesa_source", ""))
+        _, _, src_lines = mesa_source.partition(":")
         first: int | None = None
-        if rest and ":" not in rest:
-            head = rest.split("-", 1)[0]
+        if src_lines:
+            head = src_lines.split("-", 1)[0]
             if head.isdigit():
                 first = int(head)
+        base_name, at, at_line = name.partition("@")
+        if at and at_line.isdigit():
+            first = int(at_line)
         rec = {
             "status": str(item.get("status", "")),
             "rust_target": str(item.get("rust_target", "")),
             "evidence": str(item.get("evidence", "")),
         }
         out[(up, name, first)] = rec
-        out.setdefault((up, name, None), rec)
+        out[(up, base_name, first)] = rec
+        if not at:
+            out.setdefault((up, name, None), rec)
     return out
 
 
@@ -493,6 +698,8 @@ def _classify_full_row(
             impl_key = (fn, first)
             if impl_key in HDF5_IMPL_ROUTES:
                 return ("stale_hdf5io_implemented", HDF5_IMPL_ROUTES[impl_key])
+            if impl_key in HDF5_UNIMPL_TYPES:
+                return ("stale_hdf5io_unimpl_type", HDF5_UNIMPL_TYPES[impl_key])
             if fn in HDF5_LIB_LIFECYCLE:
                 return (
                     "stale_hdf5io_lib_lifecycle",
@@ -998,8 +1205,8 @@ def build_report(
             f"groups at baseline `{short_sha}`; "
             f"`{passing_unsampled} + {passing_sampled} + {failing_total} = "
             f"{len(base_rows)}`).",
-            "- **Open follow-up PRs (`fortran_io`, `dead_code`):** those "
-            "TOML corrections are deferred to PR2 through PR7 and remain "
+            "- **Open follow-up PRs (`dead_code`):** those "
+            "TOML corrections are deferred to PR3 through PR7 and remain "
             "recorded as findings above.",
             "- **Passing-group minor findings** (Section 5) were recorded "
             "without editing those TOML files.",

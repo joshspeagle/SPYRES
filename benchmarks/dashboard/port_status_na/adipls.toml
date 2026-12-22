@@ -58,13 +58,6 @@ category = "fortran_io"
 reason = "Reads 132-character text summary lines from Fortran unit ids and prints them to unit iw."
 
 [[na]]
-upstream_path = "adipls/adipack.c/adipls/dump_obs.c.d.f"
-routine = "dump_obs"
-parent = ""
-category = "fortran_io"
-reason = "Opens Fortran unit 99 and writes formatted common/cobs_param/ (obs_st) summaries to disk; replaced in Rust by AdiplsCallResult::{icobs_st, obs_st}."
-
-[[na]]
 upstream_path = "adipls/adipack.c/adipls/geninh.d.f"
 routine = "eigin4"
 parent = ""

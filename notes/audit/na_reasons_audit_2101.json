@@ -3,13 +3,213 @@
   "baseline_revision": "cb2d2c4c56d968279ac33d44404ce02dad20c710",
   "seed": 2101,
   "population_total": 2012,
-  "current_population_total": 2010,
+  "current_population_total": 2000,
   "sample_total": 252,
   "failing_groups_total": 586,
-  "current_failing_groups_total": 584,
+  "current_failing_groups_total": 574,
   "passing_groups_sampled": 185,
   "passing_groups_unsampled": 1241,
   "corrections_applied": [
+    {
+      "row": "adipls/adipack.c/adipls/dump_obs.c.d.f::dump_obs",
+      "module": "adipls",
+      "old": "not_applicable (fortran_io): Opens Fortran unit 99 and writes formatted common/cobs_param/ (obs_st) summaries to disk; replaced in Rust by AdiplsCallResult::{icobs_st, obs_st}.",
+      "new": "ported -> crates/spyres-adipls/src/driver/io.rs::AdiplsSolver::dump_obs_output",
+      "evidence": "test:spyres-adipls::program::adipls_program_irotkr_11_matches_mesa_outputs_and_rotker_byte_for_byte",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::${obj_type}$_names (L374)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::${obj_type}$_shape (L540)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::alloc_read_${obj_type}$_${suffix}$_${rank}$_ (L714)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "partial -> crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::alloc_read_dset_r1+GroupRef::alloc_read_dset",
+      "evidence": "test:spyres-gyre::hdf5io_files::libhdf5_tar_fit_file_reads_as_h5dump_reports",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::attr_exists (L318)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; called only in standalone gsm_file_m.fypp:249, not on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::attr_names (L494)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::close_library_ (L1023)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): libhdf5 C-library lifecycle wrapper (h5open_f / compound type registration / h5close_f); no counterpart in the pure-Rust HDF5 reader/writer crates/spyres-gyre/src/hdf5io.rs.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::open_library_::create_complex_type_ (L997)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): libhdf5 C-library lifecycle wrapper (h5open_f / compound type registration / h5close_f); no counterpart in the pure-Rust HDF5 reader/writer crates/spyres-gyre/src/hdf5io.rs.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::dset_exists (L338)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::final_ (L228)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "ported -> crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::final_",
+      "evidence": "test:spyres-gyre::hdf5io_files::written_files_read_back_with_the_same_content",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::group_exists (L286)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::hdf5io_t_file_ (L130)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "partial -> crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::open_ro+Hdf5Io::create",
+      "evidence": "test:spyres-gyre::hdf5io_files::libhdf5_tar_fit_file_reads_as_h5dump_reports",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::hdf5io_t_group_ (L186)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "partial -> crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::root_read+Hdf5Io::root_write+GroupRef::group+GroupRef::subgroup",
+      "evidence": "test:spyres-gyre::hdf5io_files::written_files_read_back_with_the_same_content",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::inquire (L262)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::is_hdf5 (L911)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::obj_name_ (L1052)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::${obj_type}$_names::op_len_ (L418)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::${obj_type}$_names::op_name_ (L454)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::open_library_ (L950)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): libhdf5 C-library lifecycle wrapper (h5open_f / compound type registration / h5close_f); no counterpart in the pure-Rust HDF5 reader/writer crates/spyres-gyre/src/hdf5io.rs.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::read_${obj_type}$_${suffix}$_${rank}$_ (L583)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "partial -> crates/spyres-gyre/src/hdf5io.rs::GroupRef::read_attr_real+GroupRef::read_attr_int",
+      "evidence": "test:spyres-gyre::hdf5io_files::libhdf5_tar_fit_file_reads_as_h5dump_reports",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::read_${obj_type}$_${suffix}$_${rank}$_ (L630)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): Character-typed HDF5 attribute/dataset read template (hdf5io_m.fypp:630-674) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::read_${obj_type}$_${suffix}$_${rank}$_ (L680)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): Logical-typed HDF5 attribute/dataset read template (hdf5io_m.fypp:680-701) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::write_${obj_type}$_${suffix}$_${rank}$_ (L761)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "partial -> crates/spyres-gyre/src/hdf5io.rs::GroupRef::write_attr_real+GroupRef::write_attr_int+GroupRef::write_dset+GroupRef::write_dset_r+GroupRef::write_dset_int+GroupRef::write_dset_c",
+      "evidence": "test:spyres-gyre::hdf5io_files::written_files_read_back_with_the_same_content",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::write_${obj_type}$_${suffix}$_${rank}$_ (L832)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): Character-typed HDF5 attribute/dataset write template (hdf5io_m.fypp:832-879) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::write_${obj_type}$_${suffix}$_${rank}$_ (L885)",
+      "module": "gyre",
+      "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
+      "new": "not_applicable (fortran_io): Logical-typed HDF5 attribute/dataset write template (hdf5io_m.fypp:885-902) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR2"
+    },
     {
       "row": "star/public/star_lib.f90::show_log_description",
       "module": "star",
@@ -17,6 +217,30 @@
       "new": "ported -> crates/spyres-star/src/init/job_init.rs::show_log_description",
       "evidence": "case:star/R_CrB_star (8 cases in case_reached.toml)",
       "pr": "PR1"
+    },
+    {
+      "row": "star/job/run_star_support.f90::check_if_want_to_stop_warnings",
+      "module": "star__init",
+      "old": "not_applicable (fortran_io): Opens sentinel file in mesa_dir to suppress Fortran stdout energy-error warnings.",
+      "new": "ported -> crates/spyres-star/src/inlist/runner/helpers.rs::check_if_want_to_stop_warnings",
+      "evidence": "case:astero/astero_adipls (105 cases in case_reached.toml)",
+      "pr": "PR2"
+    },
+    {
+      "row": "star/job/run_star_support.f90::do_report_mass_not_fe56",
+      "module": "star__init",
+      "old": "not_applicable (fortran_io): Diagnostic stdout dump of non-Fe56 shell mass when report_mass_not_fe56 is set.",
+      "new": "partial -> crates/spyres-star/src/init/run_star_support_extra.rs::do_report_mass_not_fe56",
+      "evidence": "",
+      "pr": "PR2"
+    },
+    {
+      "row": "star/private/init.f90::model_builder::check_initials",
+      "module": "star__init",
+      "old": "not_applicable (fortran_io): Diagnostic helper only printing WARNING -- inlist initial_mass/initial_z ignored to Fortran stdout without mutating state or ierr.",
+      "new": "ported -> crates/spyres-star/src/init/job_init.rs::check_initials",
+      "evidence": "case:astero/surface_effects (72 cases in case_reached.toml)",
+      "pr": "PR2"
     },
     {
       "row": "star/private/do_one_utils.f90::do_show_log_description",
@@ -146,8 +370,9 @@
     "fortran_io": {
       "confirmed_na": 112,
       "ported_live": 4,
-      "stale_hdf5io_implemented": 10,
+      "stale_hdf5io_implemented": 6,
       "stale_hdf5io_lib_lifecycle": 3,
+      "stale_hdf5io_unimpl_type": 4,
       "stale_hdf5io_unused_helper": 11
     },
     "dead_code": {
@@ -1089,7 +1314,7 @@
         "first": 583,
         "last": 624,
         "verdict": "FAIL",
-        "evidence": "stale_hdf5io_implemented: crates/spyres-gyre/src/hdf5io.rs:166-192 (read_attr_real, read_attr_int; partial subset)"
+        "evidence": "stale_hdf5io_implemented: crates/spyres-gyre/src/hdf5io.rs:166-192 (read_attr_real, read_attr_int; partial numeric scalar subset)"
       },
       {
         "module": "gyre",
@@ -3337,7 +3562,7 @@
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
         "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:122,194 (alloc_read_dset_r1, alloc_read_dset; partial subset)"
+        "evidence": "crates/spyres-gyre/src/hdf5io.rs:122,194 (alloc_read_dset_r1, alloc_read_dset; partial rank-1 subset)"
       },
       {
         "module_file": "gyre.toml",
@@ -3449,7 +3674,7 @@
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
         "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:81-106 (Hdf5Io::open_ro, create)"
+        "evidence": "crates/spyres-gyre/src/hdf5io.rs:81-106 (Hdf5Io::open_ro, create; partial)"
       },
       {
         "module_file": "gyre.toml",
@@ -3463,7 +3688,7 @@
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
         "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:134-155,202,249,352 (root_read, root_write, group, subgroup)"
+        "evidence": "crates/spyres-gyre/src/hdf5io.rs:134-155,202,249,352 (root_read, root_write, group, subgroup; partial)"
       },
       {
         "module_file": "gyre.toml",
@@ -3561,7 +3786,7 @@
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
         "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:166-192 (read_attr_real, read_attr_int; partial subset)"
+        "evidence": "crates/spyres-gyre/src/hdf5io.rs:166-192 (read_attr_real, read_attr_int; partial numeric scalar subset)"
       },
       {
         "module_file": "gyre.toml",
@@ -3574,8 +3799,8 @@
         "last": 674,
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
-        "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:166-192 (read_attr_real, read_attr_int; partial subset)"
+        "verdict": "stale_hdf5io_unimpl_type",
+        "evidence": "Character-typed read template (hdf5io_m.fypp:630-674) not implemented in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, C128 only)"
       },
       {
         "module_file": "gyre.toml",
@@ -3588,8 +3813,8 @@
         "last": 701,
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
-        "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:166-192 (read_attr_real, read_attr_int; partial subset)"
+        "verdict": "stale_hdf5io_unimpl_type",
+        "evidence": "Logical-typed read template (hdf5io_m.fypp:680-701) not implemented in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, C128 only)"
       },
       {
         "module_file": "gyre.toml",
@@ -3603,7 +3828,7 @@
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
         "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:213-248,303-350 (write_attr_*, write_dset*; partial subset)"
+        "evidence": "crates/spyres-gyre/src/hdf5io.rs:213-248,303-350 (write_attr_*, write_dset*; partial numeric subset)"
       },
       {
         "module_file": "gyre.toml",
@@ -3616,8 +3841,8 @@
         "last": 879,
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
-        "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:213-248,303-350 (write_attr_*, write_dset*; partial subset)"
+        "verdict": "stale_hdf5io_unimpl_type",
+        "evidence": "Character-typed write template (hdf5io_m.fypp:832-879) not implemented in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, C128 only)"
       },
       {
         "module_file": "gyre.toml",
@@ -3630,8 +3855,8 @@
         "last": 902,
         "category": "fortran_io",
         "reason": "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
-        "verdict": "stale_hdf5io_implemented",
-        "evidence": "crates/spyres-gyre/src/hdf5io.rs:213-248,303-350 (write_attr_*, write_dset*; partial subset)"
+        "verdict": "stale_hdf5io_unimpl_type",
+        "evidence": "Logical-typed write template (hdf5io_m.fypp:885-902) not implemented in crates/spyres-gyre/src/hdf5io.rs (Data has I32, F64, C128 only)"
       },
       {
         "module_file": "gyre.toml",

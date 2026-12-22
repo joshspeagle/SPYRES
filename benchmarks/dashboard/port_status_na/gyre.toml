@@ -3344,39 +3344,12 @@ reason = "Sets or restores the Fortran IEEE halting modes (overflow, divide-by-z
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
-routine = "hdf5io_t_file_"
-parent = ""
-first = 130
-last = 182
-category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
-
-[[na]]
-upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
-routine = "hdf5io_t_group_"
-parent = ""
-first = 186
-last = 224
-category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
-
-[[na]]
-upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
-routine = "final_"
-parent = ""
-first = 228
-last = 258
-category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
-
-[[na]]
-upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
 routine = "inquire"
 parent = ""
 first = 262
 last = 282
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3385,7 +3358,7 @@ parent = ""
 first = 286
 last = 314
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3394,7 +3367,7 @@ parent = ""
 first = 318
 last = 334
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; called only in standalone gsm_file_m.fypp:249, not on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3403,7 +3376,7 @@ parent = ""
 first = 338
 last = 368
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3412,7 +3385,7 @@ parent = ""
 first = 374
 last = 488
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3421,7 +3394,7 @@ parent = "${obj_type}$_names"
 first = 418
 last = 450
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3430,7 +3403,7 @@ parent = "${obj_type}$_names"
 first = 454
 last = 486
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3439,7 +3412,7 @@ parent = ""
 first = 494
 last = 534
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3448,16 +3421,7 @@ parent = ""
 first = 540
 last = 572
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
-
-[[na]]
-upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
-routine = "read_${obj_type}$_${suffix}$_${rank}$_"
-parent = ""
-first = 583
-last = 624
-category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3466,7 +3430,7 @@ parent = ""
 first = 630
 last = 674
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "Character-typed HDF5 attribute/dataset read template (hdf5io_m.fypp:630-674) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3475,25 +3439,7 @@ parent = ""
 first = 680
 last = 701
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
-
-[[na]]
-upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
-routine = "alloc_read_${obj_type}$_${suffix}$_${rank}$_"
-parent = ""
-first = 714
-last = 747
-category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
-
-[[na]]
-upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
-routine = "write_${obj_type}$_${suffix}$_${rank}$_"
-parent = ""
-first = 761
-last = 826
-category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "Logical-typed HDF5 attribute/dataset read template (hdf5io_m.fypp:680-701) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3502,7 +3448,7 @@ parent = ""
 first = 832
 last = 879
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "Character-typed HDF5 attribute/dataset write template (hdf5io_m.fypp:832-879) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3511,7 +3457,7 @@ parent = ""
 first = 885
 last = 902
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "Logical-typed HDF5 attribute/dataset write template (hdf5io_m.fypp:885-902) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3520,7 +3466,7 @@ parent = ""
 first = 911
 last = 946
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3529,7 +3475,7 @@ parent = ""
 first = 950
 last = 1019
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "libhdf5 C-library lifecycle wrapper (h5open_f / compound type registration / h5close_f); no counterpart in the pure-Rust HDF5 reader/writer crates/spyres-gyre/src/hdf5io.rs."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3538,7 +3484,7 @@ parent = "open_library_"
 first = 997
 last = 1017
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "libhdf5 C-library lifecycle wrapper (h5open_f / compound type registration / h5close_f); no counterpart in the pure-Rust HDF5 reader/writer crates/spyres-gyre/src/hdf5io.rs."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3547,7 +3493,7 @@ parent = ""
 first = 1023
 last = 1048
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "libhdf5 C-library lifecycle wrapper (h5open_f / compound type registration / h5close_f); no counterpart in the pure-Rust HDF5 reader/writer crates/spyres-gyre/src/hdf5io.rs."
 
 [[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp"
@@ -3556,7 +3502,7 @@ parent = ""
 first = 1052
 last = 1076
 category = "fortran_io"
-reason = "HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B)."
+reason = "HDF5 metadata/query helper not implemented in crates/spyres-gyre/src/hdf5io.rs; no callers from cheb_fit_m, tar_fit_m, or any linked target on the gyre_mesa_m path."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tide/tidal_resp_m.fypp"
