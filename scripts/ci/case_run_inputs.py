@@ -3,7 +3,7 @@
 """Validate the inputs of the ``case-run`` workflow and resolve step dumps.
 
 The workflow's free-text inputs reach this script only through environment
-variables or arguments, never through shell interpolation. Two subcommands:
+variables or arguments, never through shell interpolation. Subcommands:
 
 ``plan``
     Reads ``CASES``, ``MODE``, ``WINDOW``, ``TIMEOUT_SEC``, ``MAX_RSS_GB``,
@@ -16,6 +16,13 @@ variables or arguments, never through shell interpolation. Two subcommands:
     Prints the path of the MESA step dump that ``spyres trace --compare``
     should read for one case, from the ``mesa_stepdumps`` bundle or, with a
     window, from the ``mesa_stepdump_windows`` bundle.
+
+``window-args``
+    Prints the ``spyres trace`` options selecting one mid-run window.
+
+``check-verdict``
+    Validates ``case_table.json`` from a ``harness`` job, prints one concise
+    summary line per case, and exits ``0`` only when every verdict passes.
 """
 
 from __future__ import annotations
@@ -54,6 +61,10 @@ _WINDOW_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 # <case>_s<stage>_k<occurrence>_m<first model>_n<models>; the case name may
 # itself contain underscores, so the four trailing fields anchor the match.
 _WINDOW_FIELDS_RE = re.compile(r"_s(\d+)_k(\d+)_m(\d+)_n(\d+)")
+# Declared non-bit-identical verdicts emitted by `_case_verdict.py`:
+# `tolerance pass (<issue>)` (:879) and `declared gap (<issue>)`
+# (:749, :760, :814, :849, :892, :944).
+_DECLARED_VERDICT_RE = re.compile(r"(?:tolerance pass|declared gap) \([^()]+\)")
 
 
 class InputError(ValueError):
@@ -371,8 +382,151 @@ def window_trace_args(window: str) -> list[str]:
     return args
 
 
+def is_passing_verdict(
+    verdict: str, *, allow_history_only: bool = False
+) -> bool:
+    """Returns whether one harness verdict counts as passing in ``case-run``.
+
+    Args:
+        verdict: The ``verdict`` string from a ``case_table.json`` row.
+        allow_history_only: Permit ``"pass (history only)"`` (used only when
+            ``compare_artifacts`` is explicitly disabled).
+    """
+    if verdict == "pass":
+        return True
+    if allow_history_only and verdict == "pass (history only)":
+        return True
+    return _DECLARED_VERDICT_RE.fullmatch(verdict) is not None
+
+
+def _format_artifact_counts(row: Mapping[str, object]) -> str:
+    raw = row.get("artifacts_comparison")
+    if not isinstance(raw, Mapping):
+        return "n/a"
+    status = raw.get("status")
+    if status == "no_reference":
+        run_files = raw.get("total_run_files")
+        if isinstance(run_files, int) and not isinstance(run_files, bool):
+            return f"no_ref (run={run_files})"
+        return "no_ref"
+    vals: list[int] = []
+    for key in (
+        "identical_files",
+        "total_ref_files",
+        "differing_files",
+        "missing_run_files",
+        "extra_run_files",
+    ):
+        v = raw.get(key)
+        if not isinstance(v, int) or isinstance(v, bool):
+            return "n/a"
+        vals.append(v)
+    identical, total_ref, diff, miss, extra = vals
+    if diff == 0 and miss == 0 and extra == 0 and identical == total_ref:
+        return f"{identical}/{total_ref} identical"
+    return (
+        f"{identical}/{total_ref} identical "
+        f"(diff={diff} miss={miss} extra={extra})"
+    )
+
+
+def check_verdict(
+    case_table_path: pathlib.Path, *, allow_history_only: bool = False
+) -> tuple[bool, list[str]]:
+    """Checks ``case_table.json`` verdicts and formats concise summary lines.
+
+    Args:
+        case_table_path: Path to ``case_table.json``.
+        allow_history_only: Permit ``"pass (history only)"`` when artifact
+            comparison was explicitly disabled.
+
+    Returns:
+        Tuple ``(all_ok, summary_lines)``. ``all_ok`` is ``True`` only when
+        ``case_table.json`` parses cleanly, contains a non-empty ``cases``
+        list, and every row carries a passing or declared tolerance/known-gap
+        verdict.
+    """
+    if not case_table_path.is_file():
+        return (
+            False,
+            [
+                f"- verdict check failed: missing case_table.json at "
+                f"{case_table_path}"
+            ],
+        )
+    try:
+        data: object = json.loads(case_table_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return (
+            False,
+            [
+                f"- verdict check failed: invalid JSON in "
+                f"{case_table_path}: {exc}"
+            ],
+        )
+    if not isinstance(data, Mapping):
+        return (
+            False,
+            ["- verdict check failed: case_table.json root is not an object"],
+        )
+    cases = data.get("cases")
+    if not isinstance(cases, list) or not cases:
+        return (
+            False,
+            [
+                "- verdict check failed: case_table.json has missing or empty "
+                "'cases' list"
+            ],
+        )
+    all_ok = True
+    lines: list[str] = []
+    for idx, row in enumerate(cases):
+        if not isinstance(row, Mapping):
+            all_ok = False
+            lines.append(
+                f"- verdict check failed: case row {idx} is not an object"
+            )
+            continue
+        suite = row.get("suite")
+        case = row.get("case")
+        verdict = row.get("verdict")
+        if (
+            not isinstance(suite, str)
+            or not suite
+            or not isinstance(case, str)
+            or not case
+            or not isinstance(verdict, str)
+            or not verdict
+        ):
+            all_ok = False
+            lines.append(
+                f"- verdict check failed: case row {idx} missing "
+                "suite/case/verdict"
+            )
+            continue
+        steps_pair = row.get("steps_pair")
+        if isinstance(steps_pair, str) and steps_pair:
+            steps = steps_pair
+        elif isinstance(row.get("steps"), int) and not isinstance(
+            row.get("steps"), bool
+        ):
+            steps = str(row["steps"])
+        else:
+            steps = "n/a"
+        artifacts = _format_artifact_counts(row)
+        lines.append(
+            f"- {suite}/{case}: verdict={verdict} | steps={steps} "
+            f"| artifacts={artifacts}"
+        )
+        if not is_passing_verdict(
+            verdict, allow_history_only=allow_history_only
+        ):
+            all_ok = False
+    return all_ok, lines
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Runs the ``plan`` or ``dump`` subcommand."""
+    """Runs ``plan``, ``dump``, ``window-args``, or ``check-verdict``."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_plan = sub.add_parser("plan")
@@ -384,11 +538,25 @@ def main(argv: list[str] | None = None) -> int:
     p_dump.add_argument("--mesa-dir", type=pathlib.Path, required=True)
     p_args = sub.add_parser("window-args")
     p_args.add_argument("--window", default="")
+    p_verdict = sub.add_parser("check-verdict")
+    p_verdict.add_argument("--case-table", type=pathlib.Path, required=True)
+    p_verdict.add_argument("--summary-out", type=pathlib.Path, default=None)
+    p_verdict.add_argument("--allow-history-only", action="store_true")
     ns = parser.parse_args(argv)
     root = pathlib.Path.cwd()
     try:
         if ns.cmd == "window-args":
             print(" ".join(window_trace_args(ns.window)))
+        elif ns.cmd == "check-verdict":
+            ok, lines = check_verdict(
+                ns.case_table, allow_history_only=ns.allow_history_only
+            )
+            text = "\n".join(lines) + "\n"
+            sys.stdout.write(text)
+            if ns.summary_out is not None:
+                with ns.summary_out.open("a", encoding="utf-8") as fh:
+                    fh.write(text)
+            return 0 if ok else 1
         elif ns.cmd == "plan":
             outputs = plan(os.environ, root)
             with ns.github_output.open("a", encoding="utf-8") as fh:

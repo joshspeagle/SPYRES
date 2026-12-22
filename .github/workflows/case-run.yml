@@ -490,12 +490,31 @@ jobs:
               ;;
           esac
           cat "$LOG"
+          VERDICT_SUMMARY=""
+          if [ "$MODE" = "harness" ]; then
+            VERDICT_ARGS=()
+            if [ "$COMPARE_ARTIFACTS" != "true" ] && [ "$SPYRES_RUN" != "true" ]; then
+              VERDICT_ARGS+=(--allow-history-only)
+            fi
+            VERDICT_STATUS=0
+            VERDICT_SUMMARY=$(python scripts/ci/case_run_inputs.py check-verdict \
+              --case-table "$OUT_DIR/case_table.json" \
+              "${VERDICT_ARGS[@]}") || VERDICT_STATUS=$?
+            printf '%s\n' "$VERDICT_SUMMARY"
+            if [ "$STATUS" -eq 0 ] && [ "$VERDICT_STATUS" -ne 0 ]; then
+              STATUS=1
+            fi
+          fi
           {
             echo "## $MODE $SUITE/$CASE"
             echo ""
             case "$MODE" in
               harness)
                 echo "Exit status: $STATUS"
+                if [ -n "$VERDICT_SUMMARY" ]; then
+                  echo ""
+                  printf '%s\n' "$VERDICT_SUMMARY"
+                fi
                 echo ""
                 cat "$OUT_DIR/case_table.md" 2>/dev/null || tail -n 20 "$LOG"
                 ;;
