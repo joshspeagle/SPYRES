@@ -12,6 +12,7 @@ import tomllib
 import pytest
 
 from spyres import cli
+from spyres.extras.registry import HOOK_REGISTRY
 from spyres.migrate import check, schema, store
 
 pytestmark = pytest.mark.invariant
@@ -589,3 +590,32 @@ def test_hooks_coverage_and_optional_full_mesa_sync() -> None:
             assert not missing_bin, (
                 f"binary_data.inc hooks absent: {missing_bin}"
             )
+
+
+def test_hooks_toml_python_name_matches_hook_registry() -> None:
+    """Every ``hooks.toml`` row matches ``HOOK_REGISTRY``."""
+    raw = tomllib.loads(HOOKS_TOML_PATH.read_text(encoding="utf-8"))
+    rows: list[dict[str, object]] = raw["rows"]
+    implemented_statuses = frozenset(
+        {"ported", "partial", "inert_unless_enabled"}
+    )
+    seen_implemented: set[str] = set()
+    for row in rows:
+        mesa_name = str(row["mesa_name"])
+        status = str(row.get("status", ""))
+        py_name = str(row.get("python_name", ""))
+        if status in implemented_statuses:
+            seen_implemented.add(mesa_name)
+            assert mesa_name in HOOK_REGISTRY, (
+                f"missing HOOK_REGISTRY entry for {mesa_name}"
+            )
+            _, expected = HOOK_REGISTRY[mesa_name]
+            assert py_name == expected, (
+                f"{mesa_name}: python_name {py_name!r} != {expected!r}"
+            )
+        else:
+            assert py_name == "", (
+                f"{mesa_name} ({status}): expected empty python_name, "
+                f"got {py_name!r}"
+            )
+    assert seen_implemented == set(HOOK_REGISTRY.keys())

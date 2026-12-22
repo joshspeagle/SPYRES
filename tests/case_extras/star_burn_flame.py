@@ -19,12 +19,14 @@ from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import require_field
 
 _DBL_HUGE = sys.float_info.max
 
 
-class CepheidBlueLoopStarExtras:
+class CepheidBlueLoopStarExtras(StarExtras):
     """Instability-strip 3rd-crossing detector from
     `star/test_suite/5M_cepheid_blue_loop/src/run_star_extras.f90:38-318`.
     """
@@ -65,7 +67,7 @@ class CepheidBlueLoopStarExtras:
             )
         return list(self._stored_iwork)
 
-    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, restart: bool) -> None:
         """Reset crossing flags or unpack `s% extra_iwork` on restart
         (`:57-73, 233-318`).
         """
@@ -74,7 +76,7 @@ class CepheidBlueLoopStarExtras:
             self._have_crossed_blue_edge = False
             self._stored_iwork = None
             return
-        raw_iwork = state["extra_iwork"]
+        raw_iwork = require_field(state, "extra_iwork")
         if len(raw_iwork) < 2:
             raise ValueError(
                 "5M_cepheid_blue_loop: extras_startup(restart=True) requires "
@@ -85,16 +87,16 @@ class CepheidBlueLoopStarExtras:
         self._have_crossed_blue_edge = iwork[1] != 0
         self._stored_iwork = list(iwork)
 
-    def extras_check_model(self, state: dict[str, Any]) -> str:
+    def extras_check_model(self, state: FieldReadable) -> str:
         """Terminate on entering the 3rd blue-edge crossing (`:89-152`)."""
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         log_t1, log_l1 = float(x_ctrl[1]), float(x_ctrl[2])
         log_t2, log_l2 = float(x_ctrl[3]), float(x_ctrl[4])
         log_t3, log_l3 = float(x_ctrl[5]), float(x_ctrl[6])
         log_t4, log_l4 = float(x_ctrl[7]), float(x_ctrl[8])
-        log_t = _rust.log10(float(state["teff"]))
-        log_l = _rust.log10(float(state["surface_l_lsun"]))
-        _ = int(state["model_number"])
+        log_t = _rust.log10(float(require_field(state, "teff")))
+        log_l = _rust.log10(float(require_field(state, "surface_l_lsun")))
+        _ = int(require_field(state, "model_number"))
 
         if log_l3 - log_l4 > 0.0:
             red_log_t = log_t4 + (log_l - log_l4) * (log_t3 - log_t4) / (
@@ -119,7 +121,7 @@ class CepheidBlueLoopStarExtras:
             return "terminate"
         return "keep_going"
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """`store_extra_info` (`:214`): `move_flg` stores each flag as 1 or
         0 (`:258-259, 305-316`); then keep going."""
         self._stored_iwork = [
@@ -129,25 +131,25 @@ class CepheidBlueLoopStarExtras:
         return "keep_going"
 
 
-def has_ignited(state: dict[str, Any], k: int) -> bool:
+def has_ignited(state: FieldReadable, k: int) -> bool:
     """Test carbon-flame ignition at 0-based cell `k`
     (`star/test_suite/cburn_inward/src/run_star_extras.f90:229-255`).
     """
-    co_core_mass = float(state["co_core_mass"])
+    co_core_mass = float(require_field(state, "co_core_mass"))
     if co_core_mass <= 0.0:
         return False
-    if float(state["m"][k]) / constants.MSUN >= co_core_mass:
+    if float(require_field(state, "m")[k]) / constants.MSUN >= co_core_mass:
         return False
-    if float(state["net_nuclear_energy"][k]) < 0.0:
+    if float(require_field(state, "net_nuclear_energy")[k]) < 0.0:
         return False
-    ne_abun = float(state["xa_ne20"][k])
-    na_abun = float(state["xa_na23"][k])
-    mg_abun = float(state["xa_mg24"][k])
-    he_abun = float(state["xa_he4"][k])
+    ne_abun = float(require_field(state, "xa_ne20")[k])
+    na_abun = float(require_field(state, "xa_na23")[k])
+    mg_abun = float(require_field(state, "xa_mg24")[k])
+    he_abun = float(require_field(state, "xa_he4")[k])
     return bool(ne_abun > na_abun and na_abun > mg_abun and he_abun < 1.0e-8)
 
 
-class CburnInwardStarExtras:
+class CburnInwardStarExtras(StarExtras):
     """Inward carbon-flame tracker from
     `star/test_suite/cburn_inward/src/run_star_extras.f90:39-288`.
     """
@@ -165,10 +167,10 @@ class CburnInwardStarExtras:
     }
 
     def other_photo_read(
-        self, state: dict[str, Any], records: list[bytes]
+        self, state: FieldReadable, records: list[bytes]
     ) -> dict[str, Any] | None:
         """Restore ignition and flame trackers in part 2 (`:257-271`)."""
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 2:
             (
                 self._ign_mass,
@@ -184,9 +186,9 @@ class CburnInwardStarExtras:
             )
         return None
 
-    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, state: FieldReadable) -> list[bytes]:
         """`extras_photo_write`: the ignition and flame values in part 2."""
-        if int(state["x_integer_ctrl"][0]) != 2:
+        if int(require_field(state, "x_integer_ctrl")[0]) != 2:
             return []
         return [
             _helpers.unformatted_record(
@@ -206,7 +208,7 @@ class CburnInwardStarExtras:
         self._flame_mass = -1.0
         self.testhub_extras: dict[str, float] = {}
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, restart: bool) -> None:
         """Reset ignition trackers when not restarting (`:62-77`)."""
         if not restart:
             self._ign_mass = -1.0
@@ -214,21 +216,25 @@ class CburnInwardStarExtras:
             self._ign_co_core_mass = -1.0
             self._flame_mass = -1.0
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_finish_step(self, state: FieldReadable) -> str | dict[str, str]:
         """Track inward flame mass and stop at half `ign_mass` (`:181-226`)."""
-        if int(state["x_integer_ctrl"][0]) == 2:
-            nz = int(state["nz"])
+        if int(require_field(state, "x_integer_ctrl")[0]) == 2:
+            nz = int(require_field(state, "nz"))
             flame_cell = -1
             for k in range(nz - 1, -1, -1):
                 if has_ignited(state, k):
                     flame_cell = k
                     break
             if flame_cell >= 0:
-                m_flame = float(state["m"][flame_cell])
+                m_flame = float(require_field(state, "m")[flame_cell])
                 if self._ign_mass < 0.0:
                     self._ign_mass = m_flame
-                    self._ign_density = float(state["rho"][flame_cell])
-                    self._ign_co_core_mass = float(state["co_core_mass"])
+                    self._ign_density = float(
+                        require_field(state, "rho")[flame_cell]
+                    )
+                    self._ign_co_core_mass = float(
+                        require_field(state, "co_core_mass")
+                    )
                 self._flame_mass = m_flame
                 if self._ign_mass > 0.0 and m_flame < 0.5 * self._ign_mass:
                     # `s% termination_code = t_extras_finish_step`
@@ -241,7 +247,7 @@ class CburnInwardStarExtras:
         return "keep_going"
 
     def extra_history_columns(
-        self, _state: dict[str, Any]
+        self, _state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return the 4 flame-ignition history columns (`:122-150`)."""
         return [
@@ -251,9 +257,9 @@ class CburnInwardStarExtras:
             ("flame_mass", self._flame_mass / constants.MSUN),
         ]
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Populate `testhub_extras` in part 2 (`:80-107`)."""
-        if int(state["x_integer_ctrl"][0]) == 2:
+        if int(require_field(state, "x_integer_ctrl")[0]) == 2:
             self.testhub_extras = {
                 "ign_mass": self._ign_mass / constants.MSUN,
                 "ign_log_density": _rust.safe_log10(self._ign_density),
@@ -284,7 +290,7 @@ def flame_properties(
     return float(r_arr[kmax]), max(0.0, rtop - rbot)
 
 
-class ConductiveFlameStarExtras:
+class ConductiveFlameStarExtras(StarExtras):
     """Conductive deflagration-wave tracker from
     `star/test_suite/conductive_flame/src/run_star_extras.f90:39-542`.
     """
@@ -313,7 +319,7 @@ class ConductiveFlameStarExtras:
         self.testhub_extras: dict[str, float] = {}
         self.within_tolerance: bool | None = None
 
-    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, _state: FieldReadable) -> list[bytes]:
         """`extras_photo_write` (`:194-198`): the pinned surface and the
         flame's reference position and time."""
         return [
@@ -328,7 +334,7 @@ class ConductiveFlameStarExtras:
         ]
 
     def other_photo_read(
-        self, _state: dict[str, Any], records: list[bytes]
+        self, _state: FieldReadable, records: list[bytes]
     ) -> dict[str, Any] | None:
         """Restore pinned surface state and flame anchors (`:185-191`)."""
         (
@@ -339,7 +345,7 @@ class ConductiveFlameStarExtras:
         ) = _helpers.unpack_photo_records("conductive_flame", records, "<4d")
         return None
 
-    def extras_controls(self, _state: dict[str, Any]) -> None:
+    def extras_controls(self, _state: FieldReadable) -> None:
         """Register the hooks (`:201-238`). Upstream only sets procedure
         pointers here; `use_other_surface_PT` and
         `use_other_build_initial_model` come from the inlist
@@ -431,7 +437,7 @@ class ConductiveFlameStarExtras:
         )
 
     def other_surface_pt(
-        self, _state: dict[str, Any], _skip_partials: bool
+        self, _state: FieldReadable, _skip_partials: bool
     ) -> dict[str, float]:
         """`constant_surface_PT`: fixed surface `(lnT, lnP)` from
         `build_isothermal_ball` and zero partials (`:152-182`).
@@ -449,36 +455,38 @@ class ConductiveFlameStarExtras:
             "dlnP_dlnkap": 0.0,
         }
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, restart: bool) -> None:
         """Reset flame anchors when not restarting (`:244-257`)."""
         if not restart:
             self._flame_r0 = -1.0
             self._flame_t0 = -1.0
 
     def extra_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return `r_flame` and `l_flame` history columns (`:313-347`)."""
-        nz = int(state["nz"])
-        pos, width = flame_properties(state["eps_nuc"][:nz], state["r"][:nz])
+        nz = int(require_field(state, "nz"))
+        pos, width = flame_properties(
+            require_field(state, "eps_nuc")[:nz], require_field(state, "r")[:nz]
+        )
         return [("r_flame", pos), ("l_flame", width)]
 
     def extra_history_header_items(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return `x_ctrl(1)..x_ctrl(5)` history header items (`:389-425`)."""
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         return [(f"x_ctrl({i + 1})", float(x_ctrl[i])) for i in range(5)]
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_finish_step(self, state: FieldReadable) -> str | dict[str, str]:
         """Record 30% anchor and stop at 50% domain radius (`:459-496`)."""
-        nz = int(state["nz"])
-        r_arr = state["r"][:nz]
-        pos, _ = flame_properties(state["eps_nuc"][:nz], r_arr)
+        nz = int(require_field(state, "nz"))
+        r_arr = require_field(state, "r")[:nz]
+        pos, _ = flame_properties(require_field(state, "eps_nuc")[:nz], r_arr)
         r_surf = float(r_arr[0])
         if self._flame_r0 < 0.0 and pos > 0.3 * r_surf:
             self._flame_r0 = pos
-            self._flame_t0 = float(state["star_age"])
+            self._flame_t0 = float(require_field(state, "star_age"))
         if pos > 0.5 * r_surf:
             # `s% termination_code = t_xtra1`, `termination_code_str(t_xtra1)`
             # (`:488-489`).
@@ -489,14 +497,18 @@ class ConductiveFlameStarExtras:
             }
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Evaluate flame speed and 10% target tolerances (`:499-542`)."""
-        nz = int(state["nz"])
-        pos, width = flame_properties(state["eps_nuc"][:nz], state["r"][:nz])
-        dt_sec = (float(state["star_age"]) - self._flame_t0) * constants.SECYER
+        nz = int(require_field(state, "nz"))
+        pos, width = flame_properties(
+            require_field(state, "eps_nuc")[:nz], require_field(state, "r")[:nz]
+        )
+        dt_sec = (
+            float(require_field(state, "star_age")) - self._flame_t0
+        ) * constants.SECYER
         speed = _helpers.fdiv(pos - self._flame_r0, dt_sec)
         self.testhub_extras = {"flame_speed": speed, "flame_width": width}
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         exp_speed = float(x_ctrl[8])
         exp_width = float(x_ctrl[9])
         self.within_tolerance = not (
@@ -505,46 +517,52 @@ class ConductiveFlameStarExtras:
         )
 
 
-def _cell_eos_energy_diff(state: dict[str, Any], k: int) -> tuple[float, float]:
+def _cell_eos_energy_diff(state: FieldReadable, k: int) -> tuple[float, float]:
     """Compute `(dedt_minus_rse, rse_term)` in $\\mathrm{erg\\,g^{-1}}$
     (`star/test_suite/carbon_kh/src/run_star_extras.f90:215-220, 246-249`).
     """
-    de = float(state["energy"][k]) - float(state["energy_start"][k])
+    de = float(require_field(state, "energy")[k]) - float(
+        require_field(state, "energy_start")[k]
+    )
     term_t = (
         0.5
         * (
-            float(state["t_start"][k]) * float(state["cv_start"][k])
-            + float(state["t"][k]) * float(state["cv"][k])
+            float(require_field(state, "t_start")[k])
+            * float(require_field(state, "cv_start")[k])
+            + float(require_field(state, "t")[k])
+            * float(require_field(state, "cv")[k])
         )
-        * float(state["dxh_lnt"][k])
+        * float(require_field(state, "dxh_lnt")[k])
     )
     term_rho = (
         0.5
         * (
-            float(state["rho_start"][k]) * float(state["de_drho_start"][k])
-            + float(state["rho"][k]) * float(state["de_drho"][k])
+            float(require_field(state, "rho_start")[k])
+            * float(require_field(state, "de_drho_start")[k])
+            + float(require_field(state, "rho")[k])
+            * float(require_field(state, "de_drho")[k])
         )
-        * float(state["dxh_lnd"][k])
+        * float(require_field(state, "dxh_lnd")[k])
     )
     return (de - term_t) - term_rho, -term_t - term_rho
 
 
-def in_eos_blend(state: dict[str, Any], k: int) -> bool:
+def in_eos_blend(state: FieldReadable, k: int) -> bool:
     """Test whether 0-based cell `k` lies in an EOS blend
     (`star/test_suite/carbon_kh/src/run_star_extras.f90:262-274`).
     """
     fracs = (
-        float(state["eos_frac_opal_scvh"][k]),
-        float(state["eos_frac_helm"][k]),
-        float(state["eos_frac_skye"][k]),
-        float(state["eos_frac_pc"][k]),
-        float(state["eos_frac_cms"][k]),
-        float(state["eos_frac_free_eos"][k]),
+        float(require_field(state, "eos_frac_opal_scvh")[k]),
+        float(require_field(state, "eos_frac_helm")[k]),
+        float(require_field(state, "eos_frac_skye")[k]),
+        float(require_field(state, "eos_frac_pc")[k]),
+        float(require_field(state, "eos_frac_cms")[k]),
+        float(require_field(state, "eos_frac_free_eos")[k]),
     )
     return any(0.0 < val < 1.0 for val in fracs)
 
 
-class CarbonKhStarExtras:
+class CarbonKhStarExtras(StarExtras):
     """Kelvin-Helmholtz EOS-blend energy residual tracker from
     `star/test_suite/carbon_kh/src/run_star_extras.f90:40-275`.
     """
@@ -570,7 +588,7 @@ class CarbonKhStarExtras:
         self._e_eos_err_step_blend = 0.0
         self._e_eos_err_run_blend = 0.0
 
-    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, _state: FieldReadable) -> list[bytes]:
         """`extras_photo_write` (`:50-55`): the six energy-error sums."""
         return [
             _helpers.unformatted_record(
@@ -586,7 +604,7 @@ class CarbonKhStarExtras:
         ]
 
     def other_photo_read(
-        self, _state: dict[str, Any], records: list[bytes]
+        self, _state: FieldReadable, records: list[bytes]
     ) -> dict[str, Any] | None:
         """Restore the six energy-error sums (`:40-47`)."""
         (
@@ -599,7 +617,7 @@ class CarbonKhStarExtras:
         ) = _helpers.unpack_photo_records("carbon_kh", records, "<6d")
         return None
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, restart: bool) -> None:
         """Zero accumulators when not restarting (`:82-102`)."""
         if not restart:
             self._e_res_err_step = 0.0
@@ -609,15 +627,15 @@ class CarbonKhStarExtras:
             self._e_eos_err_step_blend = 0.0
             self._e_eos_err_run_blend = 0.0
 
-    def extras_start_step(self, _state: dict[str, Any]) -> str:
+    def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`extras_start_step = 0`, `:117-126`)."""
         return "keep_going"
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str:
+    def extras_finish_step(self, state: FieldReadable) -> str:
         """Accumulate step and cumulative EOS energy errors (`:227-259`)."""
-        nz = int(state["nz"])
-        ergs_error = state["ergs_error"]
-        dm = state["dm"]
+        nz = int(require_field(state, "nz"))
+        ergs_error = require_field(state, "ergs_error")
+        dm = require_field(state, "dm")
         e_res = 0.0
         e_eos = 0.0
         e_eos_blend = 0.0
@@ -637,10 +655,10 @@ class CarbonKhStarExtras:
         return "keep_going"
 
     def extra_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return the 6 relative EOS/residual history columns (`:141-181`)."""
-        e_end = float(state["total_energy_end"])
+        e_end = float(require_field(state, "total_energy_end"))
         return [
             ("rel_e_res_err_step", _helpers.fdiv(self._e_res_err_step, e_end)),
             ("rel_e_res_err_run", _helpers.fdiv(self._e_res_err_run, e_end)),
@@ -657,13 +675,18 @@ class CarbonKhStarExtras:
         ]
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return the 4 EOS-fraction and energy profile columns (`:184-223`)."""
-        nz = int(state["nz"])
-        dt = float(state["dt"])
-        helm = [float(state["eos_frac_helm"][k]) for k in range(nz)]
-        free_eos = [float(state["eos_frac_free_eos"][k]) for k in range(nz)]
+        nz = int(require_field(state, "nz"))
+        dt = float(require_field(state, "dt"))
+        helm = [
+            float(require_field(state, "eos_frac_helm")[k]) for k in range(nz)
+        ]
+        free_eos = [
+            float(require_field(state, "eos_frac_free_eos")[k])
+            for k in range(nz)
+        ]
         eps_eos: list[float] = []
         rse_grav: list[float] = []
         for k in range(nz):
@@ -678,15 +701,15 @@ class CarbonKhStarExtras:
         ]
 
 
-def gamma1_integral(state: dict[str, Any]) -> float:
+def gamma1_integral(state: FieldReadable) -> float:
     """Compute pressure-weighted $\\Gamma_1 - 4/3$ integral
     (`star/test_suite/pisn/src/run_star_extras.f90:161-177`).
     """
-    nz = int(state["nz"])
-    peos = state["peos"]
-    dm = state["dm"]
-    rho = state["rho"]
-    gamma1 = state["gamma1"]
+    nz = int(require_field(state, "nz"))
+    peos = require_field(state, "peos")
+    dm = require_field(state, "dm")
+    rho = require_field(state, "rho")
+    gamma1 = require_field(state, "gamma1")
     integral_norm = 0.0
     gamma1_int = 0.0
     four_thirds = 4.0 / 3.0
@@ -705,7 +728,7 @@ def gamma1_integral(state: dict[str, Any]) -> float:
     return gamma1_int / max(1.0e-99, integral_norm)
 
 
-class PisnStarExtras:
+class PisnStarExtras(StarExtras):
     """Pair-instability pressure-weighted $\\langle\\Gamma_1 - 4/3\\rangle$ and
     unbinding hooks from `star/test_suite/pisn/src/run_star_extras.f90:30-272`.
     """
@@ -729,10 +752,10 @@ class PisnStarExtras:
     }
 
     def other_photo_read(
-        self, state: dict[str, Any], records: list[bytes]
+        self, state: FieldReadable, records: list[bytes]
     ) -> dict[str, Any] | None:
         """Restore `gamma1_cntr_pulse_start` in part 7 (`:241-255`)."""
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 7:
             (self._gamma1_cntr_pulse_start,) = _helpers.unpack_photo_records(
                 "pisn part 7", records, "<d"
@@ -741,9 +764,9 @@ class PisnStarExtras:
             _helpers.unpack_photo_records(f"pisn part {part}", records, None)
         return None
 
-    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, state: FieldReadable) -> list[bytes]:
         """`extras_photo_write`: `gamma1_cntr_pulse_start` in part 7."""
-        if int(state["x_integer_ctrl"][0]) != 7:
+        if int(require_field(state, "x_integer_ctrl")[0]) != 7:
             return []
         return [
             _helpers.unformatted_record([float(self._gamma1_cntr_pulse_start)])
@@ -753,42 +776,45 @@ class PisnStarExtras:
         self._gamma1_cntr_pulse_start = _DBL_HUGE
         self.testhub_extras: dict[str, float] = {}
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Require `other_remove_surface` when enabled (`:40-62`)."""
-        if bool(state["use_other_remove_surface"]):
+        if bool(require_field(state, "use_other_remove_surface")):
             raise NotImplementedError(
                 "pisn: extras_controls registers other_remove_surface (:56), "
                 "which spyres-star StarExtras does not expose (#153)"
             )
 
-    def other_remove_surface(self, state: dict[str, Any]) -> None:
+    def other_remove_surface(self, state: FieldReadable) -> None:
         """Guard `remove_ejecta_one_cell_per_step` surface cut (`:65-77`)."""
-        if float(state["star_ejecta_mass"]) > 0.1 * constants.MSUN:
+        if (
+            float(require_field(state, "star_ejecta_mass"))
+            > 0.1 * constants.MSUN
+        ):
             raise NotImplementedError(
                 "pisn: remove_ejecta_one_cell_per_step (:65-77) calls "
                 "star_remove_surface_at_cell_k, which spyres-star does not "
                 "implement (#153)"
             )
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, restart: bool) -> None:
         """Reset `gamma1_cntr_pulse_start` when not restarting (`:80-94`)."""
         if not restart:
             self._gamma1_cntr_pulse_start = _DBL_HUGE
 
     def extra_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return `integral_gamma1` history column (`:132-158`)."""
         return [("integral_gamma1", gamma1_integral(state))]
 
-    def extras_start_step(self, _state: dict[str, Any]) -> str:
+    def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:207-210`)."""
         return "keep_going"
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_finish_step(self, state: FieldReadable) -> str | dict[str, str]:
         """Stop when `total_energy > 0` and capture pulse onset (`:213-238`)."""
         result: str | dict[str, str] = "keep_going"
-        if float(state["total_energy"]) > 0.0:
+        if float(require_field(state, "total_energy")) > 0.0:
             # `termination_code_str(t_xtra1)`, `s% termination_code = t_xtra1`
             # (`:225-229`; `#579`).
             result = {
@@ -796,26 +822,26 @@ class PisnStarExtras:
                 "termination_code_slot": "t_xtra1",
                 "termination_code_str": "Star is unbound",
             }
-        if int(state["x_integer_ctrl"][0]) == 7:
+        if int(require_field(state, "x_integer_ctrl")[0]) == 7:
             if (
                 self._gamma1_cntr_pulse_start > 1.0e50
                 and gamma1_integral(state) < 0.0
             ):
-                nz = int(state["nz"])
+                nz = int(require_field(state, "nz"))
                 self._gamma1_cntr_pulse_start = float(
-                    state["gamma1"][nz - 1]
+                    require_field(state, "gamma1")[nz - 1]
                 ) - (4.0 / 3.0)
         return result
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Record `gamma1_cntr_pulse_start` in part 7 (`:97-117`)."""
-        if int(state["x_integer_ctrl"][0]) == 7:
+        if int(require_field(state, "x_integer_ctrl")[0]) == 7:
             self.testhub_extras["gamma1_cntr_pulse_start"] = (
                 self._gamma1_cntr_pulse_start
             )
 
 
-class AdjustNetStarExtras:
+class AdjustNetStarExtras(StarExtras):
     """Post-evolution network species recorder from
     `star/test_suite/adjust_net/src/run_star_extras.f90:38-172`.
     """
@@ -827,9 +853,11 @@ class AdjustNetStarExtras:
     def __init__(self) -> None:
         self.testhub_extras: dict[str, float] = {}
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Record `num_isos = s% species` when `x_integer_ctrl(1) == 2`
         (`:69-92`).
         """
-        if int(state["x_integer_ctrl"][0]) == 2:
-            self.testhub_extras["num_isos"] = float(int(state["species"]))
+        if int(require_field(state, "x_integer_ctrl")[0]) == 2:
+            self.testhub_extras["num_isos"] = float(
+                int(require_field(state, "species"))
+            )

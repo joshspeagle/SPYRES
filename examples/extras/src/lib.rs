@@ -9,6 +9,9 @@ pub mod rsp_format;
 pub mod rsp_gyre;
 pub mod rsp_period_limit;
 pub mod star;
+pub mod star_agb_hb;
+pub mod star_atm_pulse;
+pub mod star_burn_flame;
 pub mod star_ccsn_iip;
 pub mod star_core_collapse;
 pub mod star_ppisn;
@@ -51,6 +54,24 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::wd_acc_small_dm",
     "examples_extras::star::wd_aic",
     "examples_extras::star::zams_to_cc_80",
+    "examples_extras::star::1.4M_ms_op_mono",
+    "examples_extras::star::check_pulse_atm",
+    "examples_extras::star::gyre_in_mesa_bcep",
+    "examples_extras::star::gyre_in_mesa_envelope",
+    "examples_extras::star::gyre_in_mesa_ms",
+    "examples_extras::star::gyre_in_mesa_rsg",
+    "examples_extras::star::gyre_in_mesa_spb",
+    "examples_extras::star::gyre_in_mesa_wd",
+    "examples_extras::star::R_CrB_star",
+    "examples_extras::star::c13_pocket",
+    "examples_extras::star::hb_2M",
+    "examples_extras::star::low_z",
+    "examples_extras::star::5M_cepheid_blue_loop",
+    "examples_extras::star::adjust_net",
+    "examples_extras::star::carbon_kh",
+    "examples_extras::star::cburn_inward",
+    "examples_extras::star::conductive_flame",
+    "examples_extras::star::pisn",
 ];
 
 /// Static registry of `BinaryExtras` handlers linked into this binary.
@@ -347,6 +368,50 @@ pub fn dispatch_star_handler(
         "examples_extras::star::wd_aic" => Ok(Box::new(star::wd_aic::extras())),
         "examples_extras::star::zams_to_cc_80" => {
             Ok(Box::new(star::zams_to_cc_80::extras()))
+        }
+        "examples_extras::star::1.4M_ms_op_mono" => {
+            Ok(Box::new(star_atm_pulse::ms_op_mono_extras()))
+        }
+        "examples_extras::star::check_pulse_atm" => {
+            Ok(Box::new(star_atm_pulse::check_pulse_atm_extras()))
+        }
+        "examples_extras::star::gyre_in_mesa_bcep"
+        | "examples_extras::star::gyre_in_mesa_envelope"
+        | "examples_extras::star::gyre_in_mesa_ms"
+        | "examples_extras::star::gyre_in_mesa_rsg"
+        | "examples_extras::star::gyre_in_mesa_spb"
+        | "examples_extras::star::gyre_in_mesa_wd" => {
+            Ok(Box::new(star_atm_pulse::gyre_in_mesa_extras()))
+        }
+        "examples_extras::star::R_CrB_star" => {
+            Ok(Box::new(star_agb_hb::r_crb_star_extras()))
+        }
+        "examples_extras::star::c13_pocket" => {
+            Ok(Box::new(star_agb_hb::c13_pocket_extras()))
+        }
+        "examples_extras::star::hb_2M" => {
+            Ok(Box::new(star_agb_hb::hb_2m_extras()))
+        }
+        "examples_extras::star::low_z" => {
+            Ok(Box::new(star_agb_hb::low_z_extras()))
+        }
+        "examples_extras::star::5M_cepheid_blue_loop" => {
+            Ok(Box::new(star_burn_flame::cepheid_blue_loop_extras()))
+        }
+        "examples_extras::star::adjust_net" => {
+            Ok(Box::new(star_burn_flame::adjust_net_extras()))
+        }
+        "examples_extras::star::carbon_kh" => {
+            Ok(Box::new(star_burn_flame::carbon_kh_extras()))
+        }
+        "examples_extras::star::cburn_inward" => {
+            Ok(Box::new(star_burn_flame::cburn_inward_extras()))
+        }
+        "examples_extras::star::conductive_flame" => {
+            Ok(Box::new(star_burn_flame::conductive_flame_extras()))
+        }
+        "examples_extras::star::pisn" => {
+            Ok(Box::new(star_burn_flame::pisn_extras()))
         }
         other => Err(DispatchError::UnknownHandler {
             config_path: req.config_path.to_owned(),

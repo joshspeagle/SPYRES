@@ -3,6 +3,7 @@
 //! MESA log tracers) and the 6-line MESA ASCII log reader (`#143`, `#163`).
 
 use std::collections::HashSet;
+use std::fs;
 use std::path::Path;
 
 use numpy::PyArray1;
@@ -12,17 +13,23 @@ use pyo3::types::{PyDict, PyList};
 use spyres_astero::AsteroCaseHooks;
 use spyres_binary::BinaryLogsOptions;
 use spyres_runner::{
+    run_astero_config_with_run_record,
     run_astero_test_suite_case_with_case_hooks,
-    run_astero_test_suite_case_with_hooks, run_binary_test_suite_case_with_extras,
+    run_astero_test_suite_case_with_hooks, run_binary_config_with_run_record,
+    run_binary_test_suite_case_with_extras,
     run_binary_test_suite_photo_restart_with_extras,
-    run_test_suite_case_with_extras, run_test_suite_photo_restart_with_extras,
+    run_star_config_with_run_record, run_test_suite_case_with_extras,
+    run_test_suite_photo_restart_with_extras,
 };
+use spyres_schema::run_record::RunRecord;
 use spyres_star::inlist::runner::StarLogsOptions;
 use spyres_star::io::log_reader::{read_mesa_log_file, MesaHeaderValue};
-use spyres_star::InlistLoadOptions;
+use spyres_star::{ConfigLoadOptions, InlistLoadOptions};
 
 use crate::binary_astero::binary_extras_adapter_py::run_with_binary_extras;
-use crate::star::extras_adapter_setup_py::run_with_star_extras;
+use crate::star::extras_adapter_setup_py::{
+    hook_is_active, run_with_star_extras,
+};
 use crate::star::star_e2e_py::{
     binary_report_to_pydict, case_report_to_pydict,
 };
@@ -355,7 +362,7 @@ pub fn trace_astero_case<'py>(
     // a case with `astero_just_call_my_extras_check_model` supplies star
     // extras instead (`extras_check_model` and the other hooks).
     let is_case_hooks = match &extras {
-        Some(obj) => obj.bind(py).hasattr("set_param")?,
+        Some(obj) => hook_is_active(obj.bind(py), "set_param")?,
         None => true,
     };
     if !is_case_hooks {
@@ -447,13 +454,283 @@ pub fn mesa_read_log_file<'py>(
     Ok(out)
 }
 
+fn attach_run_record_json(
+    out: &Bound<'_, PyDict>,
+    record: &RunRecord,
+) -> PyResult<()> {
+    let json_text = record.to_json_pretty();
+    if let Ok(raw_path) = std::env::var("SPYRES_RUN_RECORD_PATH") {
+        let trimmed = raw_path.trim();
+        if !trimmed.is_empty() {
+            let path = Path::new(trimmed);
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent).map_err(|e| {
+                        PyValueError::new_err(format!(
+                            "failed to create run record directory '{}': {e}",
+                            parent.display()
+                        ))
+                    })?;
+                }
+            }
+            fs::write(path, &json_text).map_err(|e| {
+                PyValueError::new_err(format!(
+                    "failed to write run record '{}': {e}",
+                    path.display()
+                ))
+            })?;
+        }
+    }
+    out.set_item("run_record_json", json_text)?;
+    Ok(())
+}
+
+/// Executes a `spyres-config/1` star case while streaming incremental
+/// MESA-format `LOGS/history.data` (and optional profiles) and returning
+/// `run_record_json` with `input.kind == "spyres_config_v1"`.
+#[pyfunction]
+#[pyo3(signature = (
+    config_path,
+    out_target,
+    inputs_base_dir=None,
+    max_steps_per_stage=None,
+    skip_optional=true,
+    respect_intervals=false,
+    write_profiles=false,
+    is_logs_dir=true,
+    numerics_mode=None,
+    allow_unsupported_controls=false,
+    extras=None,
+    verify_input_files=true
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn trace_star_config<'py>(
+    py: Python<'py>,
+    config_path: &str,
+    out_target: &str,
+    inputs_base_dir: Option<&str>,
+    max_steps_per_stage: Option<usize>,
+    skip_optional: bool,
+    respect_intervals: bool,
+    write_profiles: bool,
+    is_logs_dir: bool,
+    numerics_mode: Option<&str>,
+    allow_unsupported_controls: bool,
+    extras: Option<Py<PyAny>>,
+    verify_input_files: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mode = parse_opt_mode(numerics_mode)?;
+    let cfg_opts = ConfigLoadOptions {
+        inputs_base_dir: inputs_base_dir.map(Path::new).map(Path::to_path_buf),
+        verify_input_files,
+        allow_unsupported_controls,
+        resolution_factor: None,
+        audit_allow_unported_extras: false,
+    };
+    let opts = StarLogsOptions::from_target(
+        Path::new(out_target),
+        is_logs_dir,
+        respect_intervals,
+        write_profiles,
+    );
+    let (rep, record) = run_with_star_extras(py, extras, |ex| {
+        run_in_opt_mode(mode, || {
+            run_star_config_with_run_record(
+                Path::new(config_path),
+                &cfg_opts,
+                skip_optional,
+                max_steps_per_stage,
+                false,
+                opts,
+                ex,
+            )
+        })
+    })?;
+    let out = case_report_to_pydict(py, &rep)?;
+    attach_run_record_json(&out, &record)?;
+    Ok(out)
+}
+
+/// Executes a `spyres-config/1` binary case while streaming incremental
+/// MESA-format `binary_history.data` and component `LOGS1/`/`LOGS2/` and
+/// returning `run_record_json` with `input.kind == "spyres_config_v1"`.
+#[pyfunction]
+#[pyo3(signature = (
+    config_path,
+    out_target,
+    inputs_base_dir=None,
+    max_steps=None,
+    respect_intervals=false,
+    is_logs_dir=true,
+    numerics_mode=None,
+    allow_unsupported_controls=false,
+    extras=None,
+    verify_input_files=true
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn trace_binary_config<'py>(
+    py: Python<'py>,
+    config_path: &str,
+    out_target: &str,
+    inputs_base_dir: Option<&str>,
+    max_steps: Option<usize>,
+    respect_intervals: bool,
+    is_logs_dir: bool,
+    numerics_mode: Option<&str>,
+    allow_unsupported_controls: bool,
+    extras: Option<Py<PyAny>>,
+    verify_input_files: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mode = parse_opt_mode(numerics_mode)?;
+    let cfg_opts = ConfigLoadOptions {
+        inputs_base_dir: inputs_base_dir.map(Path::new).map(Path::to_path_buf),
+        verify_input_files,
+        allow_unsupported_controls,
+        resolution_factor: None,
+        audit_allow_unported_extras: false,
+    };
+    let out_p = Path::new(out_target);
+    let hist_override = (!respect_intervals).then_some(1);
+    let opts = if is_logs_dir {
+        BinaryLogsOptions {
+            output_root: Some(out_p),
+            explicit_binary_history_file: None,
+            history_interval_override: hist_override,
+            write_star_logs: true,
+        }
+    } else {
+        BinaryLogsOptions {
+            output_root: None,
+            explicit_binary_history_file: Some(out_p),
+            history_interval_override: hist_override,
+            write_star_logs: false,
+        }
+    };
+    let (rep, record) = run_with_binary_extras(py, extras, |ex| {
+        run_in_opt_mode(mode, || {
+            run_binary_config_with_run_record(
+                Path::new(config_path),
+                &cfg_opts,
+                max_steps,
+                opts,
+                ex,
+            )
+        })
+    })?;
+    let out = binary_report_to_pydict(py, &rep)?;
+    attach_run_record_json(&out, &record)?;
+    Ok(out)
+}
+
+/// Executes a `spyres-config/1` astero case while streaming incremental
+/// MESA-format `LOGS/history.data` and asteroseismic tables and returning
+/// `run_record_json` with `input.kind == "spyres_config_v1"`.
+#[pyfunction]
+#[pyo3(signature = (
+    config_path,
+    out_target,
+    inputs_base_dir=None,
+    max_steps_per_stage=None,
+    skip_optional=true,
+    respect_intervals=false,
+    write_profiles=false,
+    is_logs_dir=true,
+    numerics_mode=None,
+    allow_unsupported_controls=false,
+    extras=None,
+    verify_input_files=true
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn trace_astero_config<'py>(
+    py: Python<'py>,
+    config_path: &str,
+    out_target: &str,
+    inputs_base_dir: Option<&str>,
+    max_steps_per_stage: Option<usize>,
+    skip_optional: bool,
+    respect_intervals: bool,
+    write_profiles: bool,
+    is_logs_dir: bool,
+    numerics_mode: Option<&str>,
+    allow_unsupported_controls: bool,
+    extras: Option<Py<PyAny>>,
+    verify_input_files: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mode = parse_opt_mode(numerics_mode)?;
+    let cfg_opts = ConfigLoadOptions {
+        inputs_base_dir: inputs_base_dir.map(Path::new).map(Path::to_path_buf),
+        verify_input_files,
+        allow_unsupported_controls,
+        resolution_factor: None,
+        audit_allow_unported_extras: false,
+    };
+    let is_case_hooks = match &extras {
+        Some(obj) => hook_is_active(obj.bind(py), "set_param")?,
+        None => true,
+    };
+    let (rep, record) = if is_case_hooks {
+        let mut set_param =
+            crate::binary_astero::astero_case_hooks_py::adapter_from_extras(
+                py, extras,
+            )?;
+        py.detach(|| {
+            run_in_opt_mode(mode, || {
+                let opts = StarLogsOptions::from_target(
+                    Path::new(out_target),
+                    is_logs_dir,
+                    respect_intervals,
+                    write_profiles,
+                );
+                run_astero_config_with_run_record(
+                    Path::new(config_path),
+                    &cfg_opts,
+                    skip_optional,
+                    max_steps_per_stage,
+                    false,
+                    opts,
+                    set_param.as_mut().map(|a| a as &mut dyn AsteroCaseHooks),
+                    None,
+                )
+            })
+        })
+        .map_err(to_py_err)?
+    } else {
+        run_with_star_extras(py, extras, |ex| {
+            run_in_opt_mode(mode, || {
+                let opts = StarLogsOptions::from_target(
+                    Path::new(out_target),
+                    is_logs_dir,
+                    respect_intervals,
+                    write_profiles,
+                );
+                run_astero_config_with_run_record(
+                    Path::new(config_path),
+                    &cfg_opts,
+                    skip_optional,
+                    max_steps_per_stage,
+                    false,
+                    opts,
+                    None,
+                    Some(ex),
+                )
+            })
+        })?
+    };
+    let out = case_report_to_pydict(py, &rep)?;
+    attach_run_record_json(&out, &record)?;
+    Ok(out)
+}
+
 /// Registers incremental tracer and MESA log-reader functions on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(trace_star_case, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_star_config, m)?)?;
     m.add_function(wrap_pyfunction!(trace_star_photo_restart, m)?)?;
     m.add_function(wrap_pyfunction!(trace_binary_case, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_binary_config, m)?)?;
     m.add_function(wrap_pyfunction!(trace_binary_photo_restart, m)?)?;
     m.add_function(wrap_pyfunction!(trace_astero_case, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_astero_config, m)?)?;
     m.add_function(wrap_pyfunction!(mesa_read_log_file, m)?)?;
     Ok(())
 }

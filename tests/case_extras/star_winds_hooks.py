@@ -13,10 +13,13 @@ from __future__ import annotations
 import math
 import pathlib
 import re
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import get_field, require_field
 
 _NML_KV_RE = re.compile(r"^([A-Za-z_]\w*)(?:\((\d+)\))?\s*=\s*(.+)$")
 _NUM_OVERSHOOT_PARAM_SETS = 16
@@ -380,7 +383,7 @@ def _stern51_h_rich(
 
 
 def eval_stern51_wind(
-    state: dict[str, Any],
+    state: FieldReadable,
     l_cgs: float,
     m_cgs: float,
     r_cgs: float,
@@ -389,14 +392,14 @@ def eval_stern51_wind(
     z_surf: float,
 ) -> float:
     """Evaluate Stern51 composite wind (`:114-189` of `other_winds`)."""
-    zbase = float(state["zbase"])
+    zbase = float(require_field(state, "zbase"))
     if zbase < 0.0:
         raise ValueError("must set Zbase to use stern51 wind")
     z_fe = zbase * 0.07
     z_cno = z_surf - z_fe
-    if bool(state["has_h1_iso"]):
-        xhs = float(state["surface_h1"])
-        xhc = float(state["center_h1"])
+    if bool(require_field(state, "has_h1_iso")):
+        xhs = float(require_field(state, "surface_h1"))
+        xhc = float(require_field(state, "center_h1"))
     else:
         xhs = x_surf
         xhc = 0.0
@@ -488,7 +491,7 @@ def _check_change_timestep_limit(
     return "keep_going", 0.0 if ratio <= 1.0 else ratio
 
 
-class OtherPhysicsHooksStarExtras:
+class OtherPhysicsHooksStarExtras(StarExtras):
     """Physics-hook test harness from
     `star/test_suite/other_physics_hooks/src/run_star_extras.f90:45-435` and
     its included `other_winds`, `overshoot_dbl_exp`, `timestep_limit`, and
@@ -708,7 +711,7 @@ class OtherPhysicsHooksStarExtras:
                 )
         self._loaded_xtrans = True
 
-    def extras_controls(self, state: dict[str, Any]) -> dict[str, bool]:
+    def extras_controls(self, state: FieldReadable) -> dict[str, bool]:
         """Read the sub-inlists and enable the hooks (`:45-92`).
 
         `star/test_suite/other_physics_hooks/src/timestep_limit/timestep_limit_extras_controls.inc:1`
@@ -722,7 +725,7 @@ class OtherPhysicsHooksStarExtras:
         `my_other_pressure` does. The EOS and gap hooks of `:65-78` are inert
         (class docstring).
         """
-        case_dir = str(state.get("case_dir", "")).strip()
+        case_dir = str(get_field(state, "case_dir", "")).strip()
         if case_dir:
             self.read_inlist_overshoot_dbl_exp(case_dir)
             self.read_inlist_other_timestep_limit(case_dir)
@@ -790,18 +793,20 @@ class OtherPhysicsHooksStarExtras:
         return raw_rate
 
     def other_overshooting_scheme(
-        self, state: dict[str, Any], i_bdy: int, j_param: int
+        self, state: FieldReadable, i_bdy: int, j_param: int
     ) -> tuple[int, int, list[float], list[float]]:
         """Evaluate Battino+ (2016) double-exponential overshooting
         (`:35-207` of `overshoot_dbl_exp.inc`).
         """
-        if not self._loaded_overshoot and state.get("case_dir"):
-            self.read_inlist_overshoot_dbl_exp(str(state["case_dir"]))
-        f = float(state["overshoot_f"][j_param])
-        f0 = float(state["overshoot_f0"][j_param])
+        if not self._loaded_overshoot and get_field(state, "case_dir"):
+            self.read_inlist_overshoot_dbl_exp(
+                str(require_field(state, "case_dir"))
+            )
+        f = float(require_field(state, "overshoot_f")[j_param])
+        f0 = float(require_field(state, "overshoot_f0")[j_param])
         f2 = self.overshoot_f2[j_param]
-        d0 = float(state["overshoot_d0"][j_param])
-        delta0 = float(state["overshoot_delta0"][j_param])
+        d0 = float(require_field(state, "overshoot_d0")[j_param])
+        delta0 = float(require_field(state, "overshoot_delta0")[j_param])
         d2 = self.overshoot_d2[j_param]
         if f <= 0.0 or f0 <= 0.0 or f2 <= 0.0:
             raise ValueError(
@@ -815,9 +820,9 @@ class OtherPhysicsHooksStarExtras:
             raise ValueError(
                 "for double exponential overshooting, must set D2 > 0"
             )
-        star_mass = float(state["star_mass"])
-        m_on = float(state["overshoot_mass_full_on"][j_param])
-        m_off = float(state["overshoot_mass_full_off"][j_param])
+        star_mass = float(require_field(state, "star_mass"))
+        m_on = float(require_field(state, "overshoot_mass_full_on")[j_param])
+        m_off = float(require_field(state, "overshoot_mass_full_off")[j_param])
         if star_mass < m_on:
             if star_mass > m_off:
                 w = (star_mass - m_off) / (m_on - m_off)
@@ -826,8 +831,8 @@ class OtherPhysicsHooksStarExtras:
             else:
                 f, f0, f2 = 0.0, 0.0, 0.0
 
-        hp_cb = float(state["conv_bdy_hp"][i_bdy])
-        eval_ob = state.get("eval_over_bdy_params")
+        hp_cb = float(require_field(state, "conv_bdy_hp")[i_bdy])
+        eval_ob = get_field(state, "eval_over_bdy_params")
         if callable(eval_ob):
             k_ob_val, r_ob_val, d_ob_val, vc_ob_val = eval_ob(i_bdy, f0)
             k_ob = int(k_ob_val)
@@ -835,10 +840,10 @@ class OtherPhysicsHooksStarExtras:
             d_ob = float(d_ob_val)
             vc_ob = float(vc_ob_val)
         else:
-            k_ob = int(state["over_bdy_k"][i_bdy])
-            r_ob = float(state["over_bdy_r"][i_bdy])
-            d_ob = float(state["over_bdy_d"][i_bdy])
-            vc_ob = float(state["over_bdy_vc"][i_bdy])
+            k_ob = int(require_field(state, "over_bdy_k")[i_bdy])
+            r_ob = float(require_field(state, "over_bdy_r")[i_bdy])
+            d_ob = float(require_field(state, "over_bdy_d")[i_bdy])
+            vc_ob = float(require_field(state, "over_bdy_vc")[i_bdy])
 
         d_start = d0 + delta0 * d_ob
         if f2 > 0.0 and d2 > 0.0 and d2 < d_start:
@@ -846,13 +851,13 @@ class OtherPhysicsHooksStarExtras:
         else:
             dr2 = math.inf
 
-        nz = int(state["nz"])
-        outward = bool(state["top_conv_bdy"][i_bdy])
+        nz = int(require_field(state, "nz"))
+        outward = bool(require_field(state, "top_conv_bdy")[i_bdy])
         k_a, k_b, dk = (k_ob, 0, -1) if outward else (k_ob + 1, nz - 1, 1)
         d_arr = [0.0] * nz
         vc_arr = [0.0] * nz
-        d_min = float(state["overshoot_d_min"])
-        r_arr = state["r"]
+        d_min = float(require_field(state, "overshoot_d_min"))
+        r_arr = require_field(state, "r")
         k = k_a
         while (k >= k_b) if dk < 0 else (k <= k_b):
             r_k = float(r_arr[k])
@@ -879,33 +884,35 @@ class OtherPhysicsHooksStarExtras:
 
     def other_timestep_limit(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         skip_hard_limit: bool,
         _dt: float,
     ) -> dict[str, Any]:
         """Evaluate `set_other_timestep_limit` (`:42-182`)."""
-        if not self._loaded_timestep_limit and state.get("case_dir"):
-            self.read_inlist_other_timestep_limit(str(state["case_dir"]))
-        model_number = int(state["model_number"])
+        if not self._loaded_timestep_limit and get_field(state, "case_dir"):
+            self.read_inlist_other_timestep_limit(
+                str(require_field(state, "case_dir"))
+            )
+        model_number = int(require_field(state, "model_number"))
         if model_number < 29 or model_number > 42:
             return {"action": "keep_going", "dt_limit_ratio": 0.0}
 
         dt_limit_ratio = 0.0
-        if int(state["num_retries"]) == 0:
+        if int(require_field(state, "num_retries")) == 0:
             return {"action": "retry", "dt_limit_ratio": dt_limit_ratio}
-        if bool(state.get("rotation_flag", False)):
+        if bool(get_field(state, "rotation_flag", False)):
             action, dt_limit_ratio = _check_integer_timestep_limit(
                 self.rotation_steps_limit,
                 self.rotation_steps_hard_limit,
-                int(state["num_rotation_solver_steps"]),
+                int(require_field(state, "num_rotation_solver_steps")),
                 skip_hard_limit,
                 dt_limit_ratio,
             )
             if action != "keep_going":
                 return {"action": action, "dt_limit_ratio": dt_limit_ratio}
 
-        mdot = float(state["mstar_dot"])
-        mdot_old = float(state["mstar_dot_old"])
+        mdot = float(require_field(state, "mstar_dot"))
+        mdot_old = float(require_field(state, "mstar_dot_old"))
         denom = (
             self.delta_mdot_atol * constants.MSUN / constants.SECYER
             + self.delta_mdot_rtol * max(abs(mdot), abs(mdot_old))
@@ -922,9 +929,9 @@ class OtherPhysicsHooksStarExtras:
                 ratio = delta_mdot / self.delta_mdot_limit
                 dt_limit_ratio = 0.0 if ratio <= 1.0 else ratio
 
-        nz = int(state["nz"])
-        lnt = state["lnt"]
-        lnt_start = state["lnt_start"]
+        nz = int(require_field(state, "nz"))
+        lnt = require_field(state, "lnt")
+        lnt_start = require_field(state, "lnt_start")
         lim_lnt = constants.LN10 * self.delta_lg_t_limit_min_lg_t
         max_dlnt = 0.0
         found_cell = False
@@ -941,7 +948,7 @@ class OtherPhysicsHooksStarExtras:
                 max_dlnt / constants.LN10,
                 self.delta_lg_t_limit,
                 self.delta_lg_t_hard_limit,
-                float(state.get("time_delta_coeff", 1.0)),
+                float(get_field(state, "time_delta_coeff", 1.0)),
                 skip_hard_limit,
                 dt_limit_ratio,
             )
@@ -952,29 +959,31 @@ class OtherPhysicsHooksStarExtras:
 
     def other_mesh_delta_coeff_factor(
         self,
-        state: dict[str, Any],
-        _factor: list[float] | None = None,
+        state: FieldReadable,
+        _factor: Sequence[float] | None = None,
     ) -> list[float] | None:
         """Evaluate `other_mesh_delta_coeff_factor` (`:37-106` of
         `xtrans_mesh_factor`).
         """
-        if not self._loaded_xtrans and state.get("case_dir"):
-            self.read_inlist_xtrans_mesh_factor(str(state["case_dir"]))
-        model_number = int(state["model_number"])
+        if not self._loaded_xtrans and get_field(state, "case_dir"):
+            self.read_inlist_xtrans_mesh_factor(
+                str(require_field(state, "case_dir"))
+            )
+        model_number = int(require_field(state, "model_number"))
         if model_number < 20 or model_number > 40:
             return None
-        nz = int(state["nz"])
+        nz = int(require_field(state, "nz"))
         out = [0.75] * nz
         if (
             self.xtra_coef_above_xtrans >= 1.0
             and self.xtra_coef_below_xtrans >= 1.0
         ):
             return out
-        xa = state["xa"]
-        peos = state["peos"]
-        rho = state["rho"]
-        grav = state["grav"]
-        r_arr = state["r"]
+        xa = require_field(state, "xa")
+        peos = require_field(state, "peos")
+        rho = require_field(state, "rho")
+        grav = require_field(state, "grav")
+        r_arr = require_field(state, "r")
         _apply_xtrans_pass(
             out,
             xa,
@@ -1002,14 +1011,14 @@ class OtherPhysicsHooksStarExtras:
         return out
 
     def other_mesh_functions(
-        self, _state: dict[str, Any]
+        self, _state: FieldReadable
     ) -> list[tuple[str, bool, list[float]]]:
         """Match `null_how_many_other_mesh_fcns = 0` (`inlist:61`)."""
         return []
 
     def other_wind(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         l_surf: float,
         m_surf: float,
         r_surf: float,
@@ -1019,11 +1028,11 @@ class OtherPhysicsHooksStarExtras:
         (`star/test_suite/other_physics_hooks/src/other_winds/other_winds.inc:36-67`).
         """
         if not self._loaded_inlist:
-            self.read_inlist_other_winds(str(state["case_dir"]))
-        _ = int(state["model_number"])
-        x_surf = float(state["surface_h1"])
-        y_surf = float(state["surface_he4"])
-        zbase = float(state["zbase"])
+            self.read_inlist_other_winds(str(require_field(state, "case_dir")))
+        _ = int(require_field(state, "model_number"))
+        x_surf = float(require_field(state, "surface_h1"))
+        y_surf = float(require_field(state, "surface_he4"))
+        zbase = float(require_field(state, "zbase"))
         # Matches star/private/winds.f90:336-341 for Z passed to s% other_wind.
         z_surf = zbase if zbase >= 0.0 else 1.0 - (x_surf + y_surf)
         if self.wind_scheme == "Stern51":
@@ -1080,7 +1089,7 @@ def _distribute_dipole_torque(
     return extra_jdot
 
 
-class MagneticBrakingStarExtras:
+class MagneticBrakingStarExtras(StarExtras):
     """Ud-Doula et al. (2008) dipole magnetic-braking torque and spindown limit
     from `star/test_suite/magnetic_braking/src/run_star_extras.f90:38-305`.
     """
@@ -1103,33 +1112,35 @@ class MagneticBrakingStarExtras:
         self._j_tot = 0.0
         self.spindown_ok: bool | None = None
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Accept `use_other_timestep_limit` (`:38-57`)."""
-        _ = bool(state["use_other_timestep_limit"])
+        _ = bool(require_field(state, "use_other_timestep_limit"))
 
-    def other_torque(self, state: dict[str, Any]) -> list[float]:
+    def other_torque(self, state: FieldReadable) -> list[float]:
         """Compute `extra_jdot` `(nz,)` in $\\mathrm{cm^2\\,s^{-2}}$
         (`:60-171`).
         """
-        nz = int(state["nz"])
-        bfield = float(state["x_ctrl"][0])
-        v_rot = float(state["v_rot_avg_surf"])
-        j_rot = state["j_rot"]
-        dm_bar = state["dm_bar"]
+        nz = int(require_field(state, "nz"))
+        bfield = float(require_field(state, "x_ctrl")[0])
+        v_rot = float(require_field(state, "v_rot_avg_surf"))
+        j_rot = require_field(state, "j_rot")
+        dm_bar = require_field(state, "dm_bar")
         j_tot = 0.0
         for k in range(nz):
             j_tot += float(j_rot[k]) * float(dm_bar[k])
         self._j_tot = j_tot
 
         extra_jdot = [0.0] * nz
-        mstar_dot = float(state["mstar_dot"])
+        mstar_dot = float(require_field(state, "mstar_dot"))
         if mstar_dot != 0.0 and j_tot > 1.0e50 and v_rot > 0.8e5:
-            _ = bool(state["x_logical_ctrl"][0])
-            r_phot_cm = float(state["photosphere_r"]) * constants.RSUN
+            _ = bool(require_field(state, "x_logical_ctrl")[0])
+            r_phot_cm = (
+                float(require_field(state, "photosphere_r")) * constants.RSUN
+            )
             vinf = 1.92 * math.sqrt(
                 2.0
                 * constants.STANDARD_CGRAV
-                * float(state["mstar"])
+                * float(require_field(state, "mstar"))
                 / r_phot_cm
             )
             eta = ((r_phot_cm * bfield) * (r_phot_cm * bfield)) / (
@@ -1138,18 +1149,18 @@ class MagneticBrakingStarExtras:
             j_dot = (
                 (2.0 / 3.0)
                 * mstar_dot
-                * float(state["omega_avg_surf"])
+                * float(require_field(state, "omega_avg_surf"))
                 * (r_phot_cm * r_phot_cm)
                 * eta
             )
-            dt = float(state["dt"])
+            dt = float(require_field(state, "dt"))
             self._t_spindown = abs(_helpers.fdiv(j_tot, j_dot))
             return _distribute_dipole_torque(nz, j_dot, dt, j_rot, dm_bar)
         return extra_jdot
 
     def other_timestep_limit(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         _skip_hard_limit: bool = False,
         _dt: float = 0.0,
     ) -> dict[str, Any]:
@@ -1157,22 +1168,22 @@ class MagneticBrakingStarExtras:
         dt_limit_ratio = 0.0
         if (
             self._j_tot > 1.0e50
-            and float(state["v_rot_avg_surf"]) > 0.8e5
+            and float(require_field(state, "v_rot_avg_surf")) > 0.8e5
             and self._t_spindown > 0.0
         ):
             dt_limit_ratio = (
-                float(state["x_ctrl"][1])
-                * float(state["dt"])
+                float(require_field(state, "x_ctrl")[1])
+                * float(require_field(state, "dt"))
                 / self._t_spindown
             )
         return {"action": "keep_going", "dt_limit_ratio": dt_limit_ratio}
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `zbar_div_abar` profile column (`:239-267`)."""
         return _helpers.zbar_div_abar_profile_column(state)
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Record final surface rotation velocity check (`:186-201`)."""
-        self.spindown_ok = float(state["v_rot_avg_surf"]) < 1.0e5
+        self.spindown_ok = float(require_field(state, "v_rot_avg_surf")) < 1.0e5

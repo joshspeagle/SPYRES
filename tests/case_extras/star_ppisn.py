@@ -16,8 +16,9 @@ from typing import Any, ClassVar
 
 from spyres import _rust, constants
 from spyres import math as fm_math
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
-from tests.case_extras._helpers import fortran_sum
+from tests.case_extras._helpers import fortran_sum, get_field, require_field
 
 _LOG_TERM_POWER: float = 5.626
 
@@ -137,7 +138,7 @@ _IX_STEPS_SINCE_RELAX = 2
 _IX_STEPS_SINCE_HYDRO_ON = 3
 
 
-class PpisnStarExtras:
+class PpisnStarExtras(StarExtras):
     """Brott et al. (2011) wind (`Z_solar = 0.0142`), `mstar_dot` 5%-per-step
     damper, 22-column ejecta/core history, and pulse-relaxation hooks from
     `star/test_suite/ppisn/src/run_star_extras.f90:38-1381`.
@@ -186,11 +187,11 @@ class PpisnStarExtras:
         self.ctrl_params: dict[str, float] = {}
         self._step: dict[str, Any] = {}
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Cache `x_ctrl(1:17)` and guard `other_kap_get` / `other_eval_fp_ft`
         (`:108-168`).
         """
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         self.ctrl_params = {
             "min_gamma_sub_43_for_hydro": float(x_ctrl[0]),
             "max_v_for_pulse": float(x_ctrl[1]),
@@ -210,16 +211,20 @@ class PpisnStarExtras:
             "loglneu_for_v_flag": float(x_ctrl[15]),
             "vsurf_for_fixed_bc": float(x_ctrl[16]),
             "delta_lgrho_cntr_hard_limit": float(
-                state["delta_lgrho_cntr_hard_limit"]
+                require_field(state, "delta_lgrho_cntr_hard_limit")
             ),
             "dt_div_min_dr_div_cs_limit": float(
-                state["dt_div_min_dr_div_cs_limit"]
+                require_field(state, "dt_div_min_dr_div_cs_limit")
             ),
         }
-        self.num_steps_before_relax = int(state["x_integer_ctrl"][0])
-        self.stop_100d_after_pulse = bool(state["x_logical_ctrl"][0])
-        self.in_inlist_pulses = bool(state["x_logical_ctrl"][1])
-        if bool(state["use_other_eval_fp_ft"]):
+        self.num_steps_before_relax = int(
+            require_field(state, "x_integer_ctrl")[0]
+        )
+        self.stop_100d_after_pulse = bool(
+            require_field(state, "x_logical_ctrl")[0]
+        )
+        self.in_inlist_pulses = bool(require_field(state, "x_logical_ctrl")[1])
+        if bool(require_field(state, "use_other_eval_fp_ft")):
             raise NotImplementedError(
                 "ppisn: extras_controls registers s% other_eval_fp_ft => "
                 "my_other_eval_fp_ft (:135, 335-406), which spyres-star "
@@ -228,7 +233,7 @@ class PpisnStarExtras:
 
     def other_wind(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         l_surf: float,
         m_surf: float,
         r_surf: float,
@@ -243,9 +248,9 @@ class PpisnStarExtras:
         m1 = float(m_surf)
         r1 = float(r_surf)
         t1 = float(t_surf)
-        xs = float(state["surface_h1"])
-        _ = float(state["surface_he4"])
-        z_div_z_solar = float(state["zbase"]) / 0.0142
+        xs = float(require_field(state, "surface_h1"))
+        _ = float(require_field(state, "surface_he4"))
+        z_div_z_solar = float(require_field(state, "zbase")) / 0.0142
         log_z = _rust.log10(z_div_z_solar)
         teff_jump = 1.0e3 * (61.2 + 2.59 * (-13.636 + 0.889 * log_z))
 
@@ -317,28 +322,28 @@ class PpisnStarExtras:
         return alfa_hi * vink_wind + (1.0 - alfa_hi) * hamann_wind
 
     def other_adjust_mdot(
-        self, state: dict[str, Any], current_mdot: float
+        self, state: FieldReadable, current_mdot: float
     ) -> float:
         r"""Clamp `mstar_dot` within $\pm 5\%$ of `mstar_dot_old` when
         `generations > 2` (`:316-333`).
         """
         mdot = float(current_mdot)
-        if int(state["generations"]) > 2:
-            mdot_old = float(state["mstar_dot_old"])
+        if int(require_field(state, "generations")) > 2:
+            mdot_old = float(require_field(state, "mstar_dot_old"))
             if abs(mdot) > 1.05 * abs(mdot_old):
                 return 1.05 * mdot_old
             if abs(mdot) < 0.95 * abs(mdot_old):
                 return 0.95 * mdot_old
         return mdot
 
-    def _sync_from_state(self, state: dict[str, Any]) -> None:
-        ix = state.get("ixtra")
+    def _sync_from_state(self, state: FieldReadable) -> None:
+        ix = get_field(state, "ixtra")
         if ix is not None and len(ix) >= 4:
             self.ix_steps_met_relax_cond = int(ix[_IX_STEPS_MET_RELAX_COND])
             self.ix_num_relaxations = int(ix[_IX_NUM_RELAXATIONS])
             self.ix_steps_since_relax = int(ix[_IX_STEPS_SINCE_RELAX])
             self.ix_steps_since_hydro_on = int(ix[_IX_STEPS_SINCE_HYDRO_ON])
-        x = state.get("xtra")
+        x = get_field(state, "xtra")
         if x is not None and len(x) >= 8:
             self.x_time_start_pulse = float(x[_X_TIME_START_PULSE])
             self.x_dyn_time = float(x[_X_DYN_TIME])
@@ -347,7 +352,7 @@ class PpisnStarExtras:
                 x[_X_TIME_SINCE_FIRST_GAMMA_ZERO]
             )
             self.x_star_age_at_relax = float(x[_X_STAR_AGE_AT_RELAX])
-        lx = state.get("lxtra")
+        lx = get_field(state, "lxtra")
         if lx is not None and len(lx) >= 5:
             self.lx_hydro_on = bool(lx[_LX_HYDRO_ON])
             self.lx_hydro_has_been_on = bool(lx[_LX_HYDRO_HAS_BEEN_ON])
@@ -357,10 +362,10 @@ class PpisnStarExtras:
             )
             self.lx_he_zams = bool(lx[_LX_HE_ZAMS])
 
-    def _xtra_payload(self, state: dict[str, Any]) -> dict[str, Any]:
-        ixtra = [int(v) for v in state.get("ixtra", [0] * 30)]
-        xtra = [float(v) for v in state.get("xtra", [0.0] * 30)]
-        lxtra = [bool(v) for v in state.get("lxtra", [False] * 30)]
+    def _xtra_payload(self, state: FieldReadable) -> dict[str, Any]:
+        ixtra = [int(v) for v in get_field(state, "ixtra", [0] * 30)]
+        xtra = [float(v) for v in get_field(state, "xtra", [0.0] * 30)]
+        lxtra = [bool(v) for v in get_field(state, "lxtra", [False] * 30)]
         ixtra[_IX_STEPS_MET_RELAX_COND] = self.ix_steps_met_relax_cond
         ixtra[_IX_NUM_RELAXATIONS] = self.ix_num_relaxations
         ixtra[_IX_STEPS_SINCE_RELAX] = self.ix_steps_since_relax
@@ -379,11 +384,11 @@ class PpisnStarExtras:
         lxtra[_LX_HE_ZAMS] = self.lx_he_zams
         return {"ixtra": ixtra, "xtra": xtra, "lxtra": lxtra}
 
-    def _xtra_upd(self, state: dict[str, Any]) -> dict[str, Any]:
+    def _xtra_upd(self, state: FieldReadable) -> dict[str, Any]:
         return {"op": "updates", "updates": self._xtra_payload(state)}
 
     def extras_startup(
-        self, state: dict[str, Any], restart: bool
+        self, state: FieldReadable, restart: bool
     ) -> dict[str, Any] | None:
         """Reset `lxtra`/`xtra`/`ixtra` on cold start or re-read hydro
         inlists on restart (`:495-542`).
@@ -430,34 +435,34 @@ class PpisnStarExtras:
         self.x_star_age_at_relax = -1.0
         return self._xtra_payload(state)
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:559-570`)."""
         return "keep_going"
 
     def extra_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Evaluate all 22 extra history columns (`:573-738`)."""
-        nz = int(state["nz"])
-        u_flag = bool(state["u_flag"])
-        rot_flag = bool(state["rotation_flag"])
-        r_arr = state["r"]
-        q_arr = state["q"]
-        m_arr = state["m"]
-        x_arr = state["x"]
-        y_arr = state["y"]
-        cgrav = state["cgrav"]
-        dm_arr = state["dm"]
-        dm_bar = state["dm_bar"]
-        energy = state["energy"]
+        nz = int(require_field(state, "nz"))
+        u_flag = bool(require_field(state, "u_flag"))
+        rot_flag = bool(require_field(state, "rotation_flag"))
+        r_arr = require_field(state, "r")
+        q_arr = require_field(state, "q")
+        m_arr = require_field(state, "m")
+        x_arr = require_field(state, "x")
+        y_arr = require_field(state, "y")
+        cgrav = require_field(state, "cgrav")
+        dm_arr = require_field(state, "dm")
+        dm_bar = require_field(state, "dm_bar")
+        energy = require_field(state, "energy")
         rsun = constants.RSUN
         msun = constants.MSUN
 
-        u_arr = state["u"] if u_flag else ()
+        u_arr = require_field(state, "u") if u_flag else ()
         max_vel = max(float(u_arr[k]) for k in range(nz)) if u_flag else 0.0
         min_vel = min(float(u_arr[k]) for k in range(nz)) if u_flag else 0.0
-        ix_arr = state.get("ixtra")
-        x_arr_xtra = state.get("xtra")
+        ix_arr = get_field(state, "ixtra")
+        x_arr_xtra = get_field(state, "xtra")
         relax_count = (
             int(ix_arr[_IX_NUM_RELAXATIONS])
             if ix_arr is not None and len(ix_arr) > _IX_NUM_RELAXATIONS
@@ -515,7 +520,7 @@ class PpisnStarExtras:
             total_j = 0.0
             total_j_bel = 0.0
         else:
-            j_rot = state["j_rot"]
+            j_rot = require_field(state, "j_rot")
             # `dot_product`
             # (`star/test_suite/ppisn/src/run_star_extras.f90:705-706`)
             # accumulates left to right; Python's builtin `sum` is
@@ -586,20 +591,20 @@ class PpisnStarExtras:
         ]
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Evaluate 8 (`u_flag=True`) or 1 (`u_flag=False`) profile columns
         (`:741-811`).
         """
-        nz = int(state["nz"])
-        u_flag = bool(state["u_flag"])
-        rot_flag = bool(state["rotation_flag"])
-        m_arr = state["m"]
+        nz = int(require_field(state, "nz"))
+        u_flag = bool(require_field(state, "u_flag"))
+        rot_flag = bool(require_field(state, "rotation_flag"))
+        m_arr = require_field(state, "m")
         spin = [0.0] * nz
         j_inside = 0.0
         if rot_flag:
-            j_rot = state["j_rot"]
-            dm_bar = state["dm_bar"]
+            j_rot = require_field(state, "j_rot")
+            dm_bar = require_field(state, "dm_bar")
             for k in range(nz - 1, -1, -1):
                 j_inside += float(j_rot[k]) * float(dm_bar[k])
                 m_k = float(m_arr[k])
@@ -610,13 +615,13 @@ class PpisnStarExtras:
         if not u_flag:
             return [("spin_parameter", spin)]
 
-        cgrav = state["cgrav"]
-        r_arr = state["r"]
-        u_arr = state["u"]
-        t_arr = state["t"]
-        mu_arr = state["mu"]
-        rho_arr = state["rho"]
-        mlt_vc = state["mlt_vc"]
+        cgrav = require_field(state, "cgrav")
+        r_arr = require_field(state, "r")
+        u_arr = require_field(state, "u")
+        t_arr = require_field(state, "t")
+        mu_arr = require_field(state, "mu")
+        rho_arr = require_field(state, "rho")
+        mlt_vc = require_field(state, "mlt_vc")
         vesc = [0.0] * nz
         v_div_vesc = [0.0] * nz
         grav_e = [0.0] * nz
@@ -663,7 +668,7 @@ class PpisnStarExtras:
     # kept in `self._step`. Terminal `write(*,*)` lines and the `pg%`
     # interval writes (`pgstar` only) are not reproduced.
 
-    def extras_start_step(self, state: dict[str, Any]) -> dict[str, Any]:
+    def extras_start_step(self, state: FieldReadable) -> dict[str, Any]:
         """`:827-858`: turn the hook flag on, `star_set_power_info`, and the
         uniform-omega relax at helium ZAMS.
         """
@@ -678,19 +683,19 @@ class PpisnStarExtras:
         if (
             not self.in_inlist_pulses
             and not self.lx_he_zams
-            and bool(state["change_rotation_flag"])
-            and bool(state["new_rotation_flag"])
+            and bool(require_field(state, "change_rotation_flag"))
+            and bool(require_field(state, "new_rotation_flag"))
         ):
             lburn_div_lsurf = abs(
-                float(state["power_nuc_burn"])
+                float(require_field(state, "power_nuc_burn"))
                 * constants.LSUN
-                / float(state["l"][0])
+                / float(require_field(state, "l")[0])
             )
             if lburn_div_lsurf > 0.0 and (
                 abs(_rust.log10(lburn_div_lsurf)) < 0.01
                 and (
-                    float(state["star_age"]) > 1.0e3
-                    or float(state["center_he4"]) < 0.98
+                    float(require_field(state, "star_age")) > 1.0e3
+                    or float(require_field(state, "center_he4")) < 0.98
                 )
             ):
                 ops += [
@@ -699,10 +704,10 @@ class PpisnStarExtras:
                         "op": "relax_uniform_omega",
                         "kind_of_relax": 1,
                         "target_value": float(
-                            state["new_omega_div_omega_crit"]
+                            require_field(state, "new_omega_div_omega_crit")
                         ),
                         "num_steps_to_relax_rotation": int(
-                            state["num_steps_to_relax_rotation"]
+                            require_field(state, "num_steps_to_relax_rotation")
                         ),
                         "relax_omega_max_yrs_dt": 1.0,
                     },
@@ -714,7 +719,7 @@ class PpisnStarExtras:
         return self._start_step_main(state, ops)
 
     def _start_step_main(
-        self, state: dict[str, Any], ops: list[dict[str, Any]] | None = None
+        self, state: FieldReadable, ops: list[dict[str, Any]] | None = None
     ) -> dict[str, Any]:
         """`:860-1103`: energy-error reset, ejecta boundary, relax checks and
         the relax to a lower mass.
@@ -724,10 +729,14 @@ class PpisnStarExtras:
             ops.append(
                 _upd(cumulative_energy_error=0.0, cumulative_extra_heating=0.0)
             )
-        nz = int(state["nz"])
-        u_flag = bool(state["u_flag"])
-        cgrav, m, r = state["cgrav"], state["m"], state["r"]
-        u = state["u"] if u_flag else ()
+        nz = int(require_field(state, "nz"))
+        u_flag = bool(require_field(state, "u_flag"))
+        cgrav, m, r = (
+            require_field(state, "cgrav"),
+            require_field(state, "m"),
+            require_field(state, "r"),
+        )
+        u = require_field(state, "u") if u_flag else ()
 
         def v_esc(k1: int) -> float:
             i = k1 - 1
@@ -753,17 +762,25 @@ class PpisnStarExtras:
         return self._start_step_gamma(state, ops, just_did_relax=False)
 
     def _pulse_block(
-        self, state: dict[str, Any], k: int, ops: list[dict[str, Any]]
+        self, state: FieldReadable, k: int, ops: list[dict[str, Any]]
     ) -> dict[str, Any] | None:
         """`:895-1030`: energy and escape velocity of the outer layers, the
         relax conditions and the start of the relax. Returns the result of
         the step when it relaxes or terminates, otherwise `None`.
         """
         p = self.ctrl_params
-        nz = int(state["nz"])
-        cgrav, m, r = state["cgrav"], state["m"], state["r"]
-        u, dm, energy = state["u"], state["dm"], state["energy"]
-        q, csound = state["q"], state["csound"]
+        nz = int(require_field(state, "nz"))
+        cgrav, m, r = (
+            require_field(state, "cgrav"),
+            require_field(state, "m"),
+            require_field(state, "r"),
+        )
+        u, dm, energy = (
+            require_field(state, "u"),
+            require_field(state, "dm"),
+            require_field(state, "energy"),
+        )
+        q, csound = require_field(state, "q"), require_field(state, "csound")
 
         def g(i: int) -> float:
             return float(cgrav[i])
@@ -804,11 +821,11 @@ class PpisnStarExtras:
         self._step = {"k": k}
 
         gamma1_integral = compute_gamma1_integral(
-            state["pgas"][k - 1 :],
-            state["prad"][k - 1 :],
+            require_field(state, "pgas")[k - 1 :],
+            require_field(state, "prad")[k - 1 :],
             dm[k - 1 :],
-            state["rho"][k - 1 :],
-            state["gamma1"][k - 1 :],
+            require_field(state, "rho")[k - 1 :],
+            require_field(state, "gamma1")[k - 1 :],
         )
         self.x_gamma_int_bound = gamma1_integral
 
@@ -844,15 +861,15 @@ class PpisnStarExtras:
             if (
                 self.lx_hydro_on
                 and self.x_time_start_pulse > 0.0
-                and float(state["time"])
+                and float(require_field(state, "time"))
                 > self.x_time_start_pulse
                 + self.x_dyn_time * p["num_dyn_ts_for_relax"]
                 and max_v / 1.0e5 < p["max_v_for_relax"]
                 and max_mach < p["max_machn_for_relax"]
                 and gamma1_integral > p["min_gamma_sub_43_for_hydro"]
-                and _rust.log10(float(state["power_neutrinos"]))
+                and _rust.log10(float(require_field(state, "power_neutrinos")))
                 < p["max_lneu_for_relax"]
-                and _rust.log10(float(state["power_nuc_burn"]))
+                and _rust.log10(float(require_field(state, "power_nuc_burn")))
                 < p["max_lnuc_for_relax"]
                 and energy_removed_layers > 0.0
             ):
@@ -882,7 +899,7 @@ class PpisnStarExtras:
         ):
             n = self.ix_num_relaxations + 1
             self.ix_num_relaxations = n
-            self.x_star_age_at_relax = float(state["star_age"])
+            self.x_star_age_at_relax = float(require_field(state, "star_age"))
             ops.append(self._xtra_upd(state))
             ops.append(
                 {
@@ -894,13 +911,17 @@ class PpisnStarExtras:
             self.lx_have_saved_gamma_prof = False
             self.ix_steps_since_relax = 0
             self._step.update(
-                max_center_cell_dq=float(state["max_center_cell_dq"]),
-                dt=float(state["dt"]),
-                dt_next=float(state["dt_next"]),
+                max_center_cell_dq=float(
+                    require_field(state, "max_center_cell_dq")
+                ),
+                dt=float(require_field(state, "dt")),
+                dt_next=float(require_field(state, "dt_next")),
             )
             ops += [
                 self._xtra_upd(state),
-                _upd(max_center_cell_dq=float(state["dq"][nz - 1])),
+                _upd(
+                    max_center_cell_dq=float(require_field(state, "dq")[nz - 1])
+                ),
                 {"op": "read_controls", "filename": "inlist_hydro_off"},
                 {"op": "set_u_flag", "value": False},
             ]
@@ -964,7 +985,7 @@ class PpisnStarExtras:
 
     def _start_step_gamma(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         ops: list[dict[str, Any]],
         *,
         just_did_relax: bool,
@@ -974,11 +995,11 @@ class PpisnStarExtras:
         """
         p = self.ctrl_params
         gamma1_integral = compute_gamma1_integral(
-            state["pgas"],
-            state["prad"],
-            state["dm"],
-            state["rho"],
-            state["gamma1"],
+            require_field(state, "pgas"),
+            require_field(state, "prad"),
+            require_field(state, "dm"),
+            require_field(state, "rho"),
+            require_field(state, "gamma1"),
         )
         if self.x_gamma_int_bound == -1.0:
             self.x_gamma_int_bound = gamma1_integral
@@ -1008,8 +1029,8 @@ class PpisnStarExtras:
                 {"op": "read_controls", "filename": "inlist_hydro_on"},
                 {"op": "read_controls", "filename": "inlist_after_first_pulse"},
                 _upd(
-                    dt_next=min(1.0e2, float(state["dt_next"])),
-                    dt=min(1.0e2, float(state["dt"])),
+                    dt_next=min(1.0e2, float(require_field(state, "dt_next"))),
+                    dt=min(1.0e2, float(require_field(state, "dt"))),
                     was_in_implicit_wind_limit=False,
                 ),
                 {
@@ -1027,7 +1048,9 @@ class PpisnStarExtras:
                 # not reproduced: `new_generation` copies `xh` to `xh_old`
                 # in the coming step's `prepare_for_new_step`
                 # (`star/private/evolve.f90:1895`) before the step reads it.
-                _upd(xh_u=[0.0] * int(state["nz"]), generations=1),
+                _upd(
+                    xh_u=[0.0] * int(require_field(state, "nz")), generations=1
+                ),
             ]
             self.lx_hydro_on = True
             self.lx_hydro_has_been_on = True
@@ -1038,15 +1061,19 @@ class PpisnStarExtras:
         return self._start_step_end(state, ops)
 
     def _start_step_end(
-        self, state: dict[str, Any], ops: list[dict[str, Any]] | None = None
+        self, state: FieldReadable, ops: list[dict[str, Any]] | None = None
     ) -> dict[str, Any]:
         """`:1172-1227`: pulse onset, `v_flag` after a relax, and the closing
         `my_before_struct_burn_mix`.
         """
         ops = [] if ops is None else ops
         p = self.ctrl_params
-        nz = int(state["nz"])
-        q, m, r = state["q"], state["m"], state["r"]
+        nz = int(require_field(state, "nz"))
+        q, m, r = (
+            require_field(state, "q"),
+            require_field(state, "m"),
+            require_field(state, "r"),
+        )
         gamma1_integral = self._step["gamma1_integral"]
         k0 = nz + 1
         for kk in range(1, nz + 1):
@@ -1054,17 +1081,23 @@ class PpisnStarExtras:
                 k0 = kk
                 break
         if self.lx_hydro_on and self.x_time_start_pulse < 0.0:
-            xh_u = state["xh_u"]
+            xh_u = require_field(state, "xh_u")
             max_u = max(
                 (abs(float(xh_u[i])) for i in range(k0 - 1, nz)),
                 default=-sys.float_info.max,
             )
             if max_u / 1.0e5 > p["max_v_for_pulse"] or gamma1_integral < 1.0e-3:
                 core_mass = float(m[0])
-                if float(state["co_core_mass"]) > 0.0:
-                    core_mass = float(state["co_core_mass"]) * constants.MSUN
-                elif float(state["he_core_mass"]) > 0.0:
-                    core_mass = float(state["he_core_mass"]) * constants.MSUN
+                if float(require_field(state, "co_core_mass")) > 0.0:
+                    core_mass = (
+                        float(require_field(state, "co_core_mass"))
+                        * constants.MSUN
+                    )
+                elif float(require_field(state, "he_core_mass")) > 0.0:
+                    core_mass = (
+                        float(require_field(state, "he_core_mass"))
+                        * constants.MSUN
+                    )
                 k = nz + 1
                 for kk in range(1, nz + 1):
                     if float(m[kk - 1]) / core_mass < p["q_for_dyn_ts"]:
@@ -1082,23 +1115,25 @@ class PpisnStarExtras:
                     / (4.0 / 3.0 * math.pi * (r_k * r_k * r_k))
                     * constants.STANDARD_CGRAV
                 )
-                self.x_time_start_pulse = float(state["time"])
+                self.x_time_start_pulse = float(require_field(state, "time"))
                 self.x_dyn_time = tdyn
-        t_center = float(state["t"][nz - 1])
+        t_center = float(require_field(state, "t")[nz - 1])
         if (
             (
                 p["logt_for_v_flag"] < _rust.log10(t_center)
                 or p["loglneu_for_v_flag"]
-                < _rust.safe_log10(float(state["power_neutrinos"]))
+                < _rust.safe_log10(
+                    float(require_field(state, "power_neutrinos"))
+                )
             )
-            and not bool(state["u_flag"])
-            and not bool(state["v_flag"])
+            and not bool(require_field(state, "u_flag"))
+            and not bool(require_field(state, "v_flag"))
         ):
             ops += [
                 {"op": "set_v_flag", "value": True},
                 _upd(
-                    dt_next=min(1.0e2, float(state["dt_next"])),
-                    dt=min(1.0e2, float(state["dt"])),
+                    dt_next=min(1.0e2, float(require_field(state, "dt_next"))),
+                    dt=min(1.0e2, float(require_field(state, "dt"))),
                 ),
             ]
         # `call my_before_struct_burn_mix(s% id, s% dt, extras_start_step)`
@@ -1110,13 +1145,13 @@ class PpisnStarExtras:
     # -- my_before_struct_burn_mix (`:1229-1334`) --------------------------
 
     def other_before_struct_burn_mix(
-        self, state: dict[str, Any], dt: float
+        self, state: FieldReadable, dt: float
     ) -> dict[str, Any]:
         """`my_before_struct_burn_mix` before each solve (`:1229-1334`)."""
         return {"ops": self._before_struct_burn_mix_ops(state)}
 
     def _before_struct_burn_mix_ops(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[dict[str, Any]]:
         """`my_before_struct_burn_mix` as ops (`:1229-1334`).
 
@@ -1126,17 +1161,19 @@ class PpisnStarExtras:
         snapshot taken before the calls.
         """
         p = self.ctrl_params
-        nz = int(state["nz"])
+        nz = int(require_field(state, "nz"))
         vsurf = 1.0e5 * p["vsurf_for_fixed_bc"]
         ops: list[dict[str, Any]] = []
-        if bool(state["u_flag"]):
+        if bool(require_field(state, "u_flag")):
             upd: dict[str, Any] = {}
             ops.append({"op": "read_controls", "filename": "inlist_hydro_on"})
             if self.x_time_start_pulse > 0.0:
                 upd["max_timestep"] = 1.0e99
             else:
                 upd["max_timestep"] = p["max_dt_before_pulse"]
-            xh_u = [min(float(x), vsurf) for x in state["xh_u"][:nz]]
+            xh_u = [
+                min(float(x), vsurf) for x in require_field(state, "xh_u")[:nz]
+            ]
             upd["xh_u"] = xh_u
             if xh_u[0] >= vsurf:
                 upd.update(
@@ -1158,7 +1195,7 @@ class PpisnStarExtras:
         # `dot_product(dm, eps_nuc_categories(iphoto,:))/Lsun` is
         # `L_by_category(iphoto)` (`star/private/report.f90:64`; `iphoto` = 21,
         # `chem/public/chem_def.f90:439`).
-        power_photo = float(state["l_by_category"][20])
+        power_photo = float(require_field(state, "l_by_category")[20])
         lg_photo = _rust.safe_log10(abs(power_photo))
         upd2: dict[str, Any] = {}
         lim = p["delta_lglnuc_limit"]
@@ -1193,9 +1230,9 @@ class PpisnStarExtras:
                 )
         if (
             self.ix_steps_since_relax < 50
-            or _rust.safe_log10(float(state["power_neutrinos"]))
+            or _rust.safe_log10(float(require_field(state, "power_neutrinos")))
             > p["max_lneu_for_mass_loss"]
-            or bool(state["u_flag"])
+            or bool(require_field(state, "u_flag"))
         ):
             upd2.update(use_other_wind=False, was_in_implicit_wind_limit=False)
         else:
@@ -1203,7 +1240,7 @@ class PpisnStarExtras:
         # `maxval(s% T(1:s% nz)) > 9.8d0` compares a temperature in K with
         # what reads as a log10 threshold, so it is always true for a star;
         # reproduced as written (deferred #952).
-        if max(float(t) for t in state["t"][:nz]) > 9.8:
+        if max(float(t) for t in require_field(state, "t")[:nz]) > 9.8:
             upd2["delta_lgrho_cntr_hard_limit"] = -1.0
         else:
             upd2["delta_lgrho_cntr_hard_limit"] = p[
@@ -1269,14 +1306,15 @@ class PpisnStarExtras:
 
     # -- extras_finish_step (`:1342-1379`) ----------------------------------
 
-    def extras_finish_step(self, state: dict[str, Any]) -> Any:
+    def extras_finish_step(self, state: FieldReadable) -> Any:
         """Pulse and relax counters, and the test's termination 100 days
         after the first relax (`:1342-1379`).
         """
         self._sync_from_state(state)
         if self.lx_have_reached_gamma_limit:
             self.x_time_since_first_gamma_zero = (
-                self.x_time_since_first_gamma_zero + float(state["dt"])
+                self.x_time_since_first_gamma_zero
+                + float(require_field(state, "dt"))
             )
         self.ix_steps_since_relax += 1
         self.ix_steps_since_hydro_on += 1
@@ -1284,7 +1322,8 @@ class PpisnStarExtras:
         if (
             self.ix_num_relaxations == 1
             and self.stop_100d_after_pulse
-            and float(state["star_age"]) - self.x_star_age_at_relax
+            and float(require_field(state, "star_age"))
+            - self.x_star_age_at_relax
             > 100.0 / constants.DAYYER
         ):
             return {

@@ -14,9 +14,11 @@ from typing import Any
 import pytest
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable
 from spyres.testing.harness import harness_runner, runner_paths
 from tests import case_extras
 from tests.case_extras import astero_extras, star_extras
+from tests.case_extras._helpers import require_field
 
 _EXPECTED_UNPORTED_STAR: dict[str, type[Any]] = {}
 
@@ -42,9 +44,10 @@ class _RecordingMakeSdbExtras(star_extras.MakeSdbStarExtras):
         self._did_retry = False
 
     def extras_check_model(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, dict[str, float]]:
-        x_ctrl = list(state["x_ctrl"])
+        assert isinstance(state, dict)
+        x_ctrl = list(require_field(state, "x_ctrl"))
         if self._mode == "retry_then_shutoff" and not self._did_retry:
             # Force h_lower_limit > star_mass - he_core_mass on attempt 1 so
             # MakeSdbStarExtras returns "retry", then step into shutoff window.
