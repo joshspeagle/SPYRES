@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Deterministic generators and ``--check`` drift gate for migration maps.
 
-Regenerates repo-derived columns (currently ``rust_target`` symbol locations)
-and, when ``--mesa-dir`` is supplied, checks/refreshes MESA ``26.4.1``
-``mesa_source`` references, declared control ``fortran_type`` annotations
-(from declaring ``.inc`` / ``*_def.f90`` / ``*_ctrls_io.f90`` sources,
-``#2024``), and ``internal_writes.toml`` site coverage (reusing
+Regenerates repo-derived columns (``rust_target`` symbol locations, canonical
+``python_name`` for implemented controls and XT4-readable fields, non-runtime
+test evidence, ``all_columns_oracle`` matches, and ``internal_writes.toml``
+gcov census evidence) and, when ``--mesa-dir`` is supplied, also
+checks/refreshes MESA ``26.4.1`` ``mesa_source`` references, declared control
+``fortran_type`` annotations (from declaring ``.inc`` / ``*_def.f90`` /
+``*_ctrls_io.f90`` sources, ``#2024``), K2/gcov/column-list ``evidence``
+tokens, and ``internal_writes.toml`` site coverage (reusing
 ``scripts/audit/extract_internal_writes.py``). Hand-edited fields (``status``,
-``transform``, ``issues``, ``notes``, ``read_when``, ``evidence``, and, until
-``M7b`` ``#2004`` / ``#1832`` / ``#2003``, ``python_name``) as well as fragment
-headers, comments, key order, and blank lines are preserved byte-for-byte.
+``transform``, ``issues``, ``notes``, ``read_when``, and ``hooks.toml``
+``python_name`` pending ``#2003``) as well as fragment headers, comments, key
+order, and blank lines are preserved byte-for-byte.
 """
 
 from __future__ import annotations
@@ -36,6 +39,92 @@ DEFAULT_NAMELIST_KEYS_REL: pathlib.Path = (
     / "data"
     / "mesa_26_4_1_namelist_keys.txt"
 )
+NONRUNTIME_TEST_REL: pathlib.Path = (
+    pathlib.Path("tests") / "migrate" / "test_migration_map_nonruntime.py"
+)
+ALL_COLUMNS_ORACLE_SUMMARY_REL: pathlib.Path = (
+    pathlib.Path("benchmarks")
+    / "fortran_mesa"
+    / "all_columns_oracle"
+    / "comparison_summary.json"
+)
+STAR_FIELD_ACCESSOR_REL: pathlib.Path = (
+    pathlib.Path("crates")
+    / "spyres-star"
+    / "src"
+    / "state"
+    / "field_accessor.rs"
+)
+BINARY_FIELD_ACCESSOR_REL: pathlib.Path = (
+    pathlib.Path("crates")
+    / "spyres-binary"
+    / "src"
+    / "system"
+    / "field_accessor.rs"
+)
+CASE_MANIFEST_REL: pathlib.Path = (
+    pathlib.Path("benchmarks") / "history_harness" / "case_manifest.toml"
+)
+ROUTINE_INVENTORY_REL: pathlib.Path = (
+    pathlib.Path("benchmarks") / "dashboard" / "routine_inventory.json"
+)
+MAX_CASE_EVIDENCE_TOKENS: int = 3
+IMPLEMENTED_STATUSES: frozenset[str] = frozenset(
+    {"ported", "partial", "inert_unless_enabled"}
+)
+OPTIONAL_EVIDENCE_STATUSES: frozenset[str] = frozenset(
+    {"unimplemented", "deferred"}
+)
+NONRUNTIME_EVIDENCE: Mapping[str, str] = {
+    "headless_plotting": (
+        "test:tests/migrate/test_migration_map_nonruntime.py::"
+        "test_headless_plotting_rows_accepted_with_no_runtime_effect"
+    ),
+    "unused": (
+        "test:tests/migrate/test_migration_map_nonruntime.py::"
+        "test_unused_rows_accepted_with_no_runtime_effect"
+    ),
+    "not_applicable": (
+        "test:tests/migrate/test_migration_map_nonruntime.py::"
+        "test_not_applicable_rows_accepted_with_no_runtime_effect"
+    ),
+}
+_KNOWN_NAMELISTS: frozenset[str] = frozenset(
+    {
+        "controls",
+        "star_job",
+        "eos",
+        "kap",
+        "colors",
+        "binary_controls",
+        "binary_job",
+        "astero_search_controls",
+        "pgstar",
+        "pgbinary",
+        "astero_pgstar_controls",
+    }
+)
+_FIELD_DESCRIPTOR_RE: re.Pattern[str] = re.compile(
+    r"FieldDescriptor\s*\{(.*?)\}",
+    re.DOTALL,
+)
+_FIELD_NAME_RE: re.Pattern[str] = re.compile(r'mesa_name:\s*"([^"]+)"')
+_FIELD_READABLE_RE: re.Pattern[str] = re.compile(r"readable:\s*(true|false)")
+_COL_INCLUDE_RE: re.Pattern[str] = re.compile(
+    r"include\s+'([^']+)'|include\s+\"([^\"]+)\"",
+    re.IGNORECASE,
+)
+_DEREF_IDENT_RE: re.Pattern[str] = re.compile(
+    r"\b([A-Za-z_][A-Za-z0-9_]*)\s*%\s*"
+    r"(?:(job)\s*%\s*)?([A-Za-z_][A-Za-z0-9_]*)",
+    re.IGNORECASE,
+)
+_BARE_IDENT_RE: re.Pattern[str] = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
+_ALL_COLUMNS_PREFIX_MAP: Mapping[str, str] = {
+    "history:cz_log_xa": "cz_log_h1",
+    "history:cz_top_log_xa": "cz_top_log_h1",
+    "history:max_eps_nuc_log_xa": "max_eps_nuc_log_h1",
+}
 
 HAND_EDITED_FIELDS: frozenset[str] = frozenset(
     {
@@ -44,8 +133,6 @@ HAND_EDITED_FIELDS: frozenset[str] = frozenset(
         "issues",
         "notes",
         "read_when",
-        "evidence",
-        "python_name",
     }
 )
 
@@ -1063,10 +1150,10 @@ def _entry_display_id(spec: FragmentSpec, entry: Mapping[str, Any]) -> str:
 def _patch_fragment_lines(
     original_text: str,
     table_name: str,
-    updates_by_index: Mapping[int, Mapping[str, str]],
+    updates_by_index: Mapping[int, Mapping[str, str | list[str]]],
     inserts_by_index: Mapping[int, Mapping[str, str]] | None = None,
 ) -> str:
-    """Replace or insert generated basic-string lines in targeted blocks."""
+    """Replace or insert generated basic-string or list lines in blocks."""
     has_inserts = bool(inserts_by_index)
     if not updates_by_index and not has_inserts:
         return original_text
@@ -1270,6 +1357,668 @@ def _load_namelist_fortran_types(
     return frozen
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class CaseReachedIndex:
+    """Line-span gcov census index mapping MESA routines to strict cases."""
+
+    cases: tuple[str, ...]
+    file_spans: Mapping[str, tuple[tuple[int, int, int], ...]]
+
+    def mask_for_line(self, rel_path: str, line: int) -> int:
+        """Return the case bitmask of the tightest routine enclosing line."""
+        spans = self.file_spans.get(rel_path)
+        if not spans:
+            return 0
+        best_len: int | None = None
+        best_mask = 0
+        for first, last, mask in spans:
+            if first <= line <= last:
+                span_len = last - first
+                if best_len is None or span_len < best_len:
+                    best_len = span_len
+                    best_mask = mask
+        return best_mask
+
+    def cases_for_mask(
+        self, mask: int, *, limit: int = MAX_CASE_EVIDENCE_TOKENS
+    ) -> tuple[str, ...]:
+        """Return up to ``limit`` sorted ``case:<id>`` tokens for ``mask``."""
+        if not mask or not self.cases:
+            return ()
+        hits = sorted(
+            f"case:{self.cases[idx]}"
+            for idx in range(len(self.cases))
+            if (mask >> idx) & 1
+        )
+        return tuple(hits[:limit])
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class EvidenceContext:
+    """Precomputed mechanical evidence and ``python_name`` lookup tables."""
+
+    valid_cases: frozenset[str] | None
+    has_nonruntime_test: bool
+    has_unevidenced_ratchet: bool
+    unevidenced_issue: str
+    star_field_readable: Mapping[str, bool]
+    binary_field_readable: Mapping[str, bool]
+    all_columns_matches: frozenset[str]
+    case_reached: CaseReachedIndex | None
+    k2_control_cases: Mapping[tuple[str, str], tuple[str, ...]]
+    column_list_cases: Mapping[str, tuple[str, ...]]
+    gcov_control_cases: Mapping[tuple[str, str], tuple[str, ...]]
+    gcov_star_field_cases: Mapping[str, tuple[str, ...]]
+    gcov_binary_field_cases: Mapping[str, tuple[str, ...]]
+    gcov_hook_cases: Mapping[str, tuple[str, ...]]
+
+
+def _parse_field_catalog_readability(rs_path: pathlib.Path) -> dict[str, bool]:
+    if not rs_path.is_file():
+        return {}
+    try:
+        text = rs_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    out: dict[str, bool] = {}
+    for match in _FIELD_DESCRIPTOR_RE.finditer(text):
+        body = match.group(1)
+        name_m = _FIELD_NAME_RE.search(body)
+        read_m = _FIELD_READABLE_RE.search(body)
+        if name_m is not None and read_m is not None:
+            out[name_m.group(1).lower()] = read_m.group(1) == "true"
+    return out
+
+
+def _load_all_columns_oracle_matches(repo_root: pathlib.Path) -> frozenset[str]:
+    summary_path = repo_root / ALL_COLUMNS_ORACLE_SUMMARY_REL
+    if not summary_path.is_file():
+        return frozenset()
+    try:
+        data = json.loads(summary_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return frozenset()
+    matched = data.get("matched_columns", ())
+    if not isinstance(matched, list):
+        return frozenset()
+    return frozenset(str(name) for name in matched if isinstance(name, str))
+
+
+def _inventory_canonical_id(
+    row: Sequence[Any], all_rows: Sequence[Sequence[Any]]
+) -> str:
+    name = str(row[0])
+    parent = str(row[2])
+    base = f"{parent}::{name}" if parent else name
+    if name:
+        name_low = name.lower()
+        parent_low = parent.lower()
+        if parent:
+            hits = sum(
+                1
+                for other in all_rows
+                if str(other[0]).lower() == name_low
+                and str(other[2]).lower() == parent_low
+            )
+        else:
+            hits = sum(
+                1 for other in all_rows if str(other[0]).lower() == name_low
+            )
+        if hits == 1:
+            return base
+    return f"{base}@{int(row[3])}"
+
+
+def _load_case_reached_index(
+    repo_root: pathlib.Path,
+) -> CaseReachedIndex | None:
+    inv_path = repo_root / ROUTINE_INVENTORY_REL
+    if not inv_path.is_file():
+        return None
+    try:
+        from spyres.testing.inventory import _case_reached, routine_inventory
+
+        cr_data = _case_reached.load(repo_root)
+        if cr_data.get("state") != "current":
+            return None
+        cr_cases = tuple(str(c) for c in cr_data["cases"])
+        cr_masks: dict[str, int] = dict(cr_data["masks"])
+        inv = routine_inventory.load_inventory(inv_path)
+    except (
+        ImportError,
+        OSError,
+        ValueError,
+        KeyError,
+        tomllib.TOMLDecodeError,
+    ):
+        return None
+    file_spans: dict[str, tuple[tuple[int, int, int], ...]] = {}
+    for up, rec in inv.get("files", {}).items():
+        rows = rec.get("routines", ())
+        spans: list[tuple[int, int, int]] = []
+        for row in rows:
+            rname = str(row[0])
+            cid = _inventory_canonical_id(row, rows)
+            mask = (
+                cr_masks.get(f"{up}:{cid}")
+                or cr_masks.get(f"{up}:{rname}")
+                or 0
+            )
+            spans.append((int(row[3]), int(row[4]), mask))
+        file_spans[str(up)] = tuple(spans)
+    return CaseReachedIndex(cases=cr_cases, file_spans=file_spans)
+
+
+def _walk_config_controls(
+    section: str,
+    table: Mapping[str, Any],
+    cid: str,
+    out: dict[tuple[str, str], set[str]],
+) -> None:
+    sec_low = section.lower()
+    if sec_low in {"run", "inputs", "extras", "outputs", "columns"}:
+        return
+    if sec_low in _KNOWN_NAMELISTS:
+        for key, val in table.items():
+            if isinstance(val, Mapping):
+                continue
+            bare = key.split("(", 1)[0].strip().lower()
+            if bare:
+                out.setdefault((sec_low, bare), set()).add(cid)
+        return
+    for sub_key, sub_val in table.items():
+        if isinstance(sub_val, Mapping):
+            _walk_config_controls(str(sub_key), sub_val, cid, out)
+
+
+def _load_k2_control_cases(
+    repo_root: pathlib.Path,
+    mesa_dir: pathlib.Path,
+) -> dict[tuple[str, str], tuple[str, ...]]:
+    manifest_path = repo_root / CASE_MANIFEST_REL
+    if not manifest_path.is_file():
+        return {}
+    try:
+        from spyres.migrate import convert, store
+
+        manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+        mm = store.load_migration_map(
+            repo_root / "benchmarks" / "migration_map",
+            include_routines=False,
+        )
+    except (ImportError, OSError, ValueError, tomllib.TOMLDecodeError):
+        return {}
+    hits: dict[tuple[str, str], set[str]] = {}
+    for case in manifest.get("cases", ()):
+        if not isinstance(case, Mapping):
+            continue
+        suite = str(case.get("suite", "")).strip()
+        cname = str(case.get("case", "")).strip()
+        if not suite or not cname:
+            continue
+        cdir = mesa_dir / suite / "test_suite" / cname
+        if not cdir.is_dir():
+            continue
+        cid = f"{suite}/{cname}"
+        try:
+            res = convert.convert_case(
+                cdir,
+                mesa_dir=mesa_dir,
+                repo_root=repo_root,
+                suite=suite,
+                validate=False,
+                migration_map=mm,
+            )
+        except Exception:
+            continue
+        for sec, val in res.parsed_config.items():
+            if isinstance(val, Mapping):
+                _walk_config_controls(str(sec), val, cid, hits)
+    return {
+        key: tuple(f"case:{c}" for c in sorted(vals)[:MAX_CASE_EVIDENCE_TOKENS])
+        for key, vals in hits.items()
+    }
+
+
+def _expand_column_list(
+    path: pathlib.Path,
+    seen: set[pathlib.Path],
+    depth: int = 0,
+) -> list[str]:
+    if depth > 6 or not path.is_file():
+        return []
+    resolved = path.resolve()
+    if resolved in seen:
+        return []
+    seen.add(resolved)
+    out: list[str] = []
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        code = raw.split("!", 1)[0].strip()
+        if not code:
+            continue
+        inc_m = _COL_INCLUDE_RE.match(code)
+        if inc_m is not None:
+            inc = inc_m.group(1) or inc_m.group(2)
+            out.append("include")
+            if inc:
+                out.extend(
+                    _expand_column_list(path.parent / inc, seen, depth + 1)
+                )
+            continue
+        out.append(code.split()[0].lower())
+    return out
+
+
+def _load_column_list_cases(
+    repo_root: pathlib.Path,
+    mesa_dir: pathlib.Path,
+) -> dict[str, tuple[str, ...]]:
+    manifest_path = repo_root / CASE_MANIFEST_REL
+    if not manifest_path.is_file():
+        return {}
+    try:
+        manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    def_hist = _expand_column_list(
+        mesa_dir / "star" / "defaults" / "history_columns.list", set()
+    )
+    def_prof = _expand_column_list(
+        mesa_dir / "star" / "defaults" / "profile_columns.list", set()
+    )
+    def_bin = _expand_column_list(
+        mesa_dir / "binary" / "defaults" / "binary_history_columns.list", set()
+    )
+    hits: dict[str, set[str]] = {}
+    for case in manifest.get("cases", ()):
+        if not isinstance(case, Mapping):
+            continue
+        suite = str(case.get("suite", "")).strip()
+        cname = str(case.get("case", "")).strip()
+        if not suite or not cname:
+            continue
+        cdir = mesa_dir / suite / "test_suite" / cname
+        cid = f"{suite}/{cname}"
+        if suite in {"star", "astero"}:
+            hp = cdir / "history_columns.list"
+            cols = _expand_column_list(hp, set()) if hp.is_file() else def_hist
+            for col in cols:
+                hits.setdefault(f"history:{col}", set()).add(cid)
+            pp = cdir / "profile_columns.list"
+            cols = _expand_column_list(pp, set()) if pp.is_file() else def_prof
+            for col in cols:
+                hits.setdefault(f"profile:{col}", set()).add(cid)
+        elif suite == "binary":
+            bp = cdir / "binary_history_columns.list"
+            cols = _expand_column_list(bp, set()) if bp.is_file() else def_bin
+            for col in cols:
+                hits.setdefault(f"binary_history:{col}", set()).add(cid)
+    return {
+        key: tuple(f"case:{c}" for c in sorted(vals)[:MAX_CASE_EVIDENCE_TOKENS])
+        for key, vals in hits.items()
+    }
+
+
+def _scan_gcov_ident_cases(
+    map_dir: pathlib.Path,
+    mesa_dir: pathlib.Path,
+    cr_index: CaseReachedIndex | None,
+) -> tuple[
+    dict[tuple[str, str], tuple[str, ...]],
+    dict[str, tuple[str, ...]],
+    dict[str, tuple[str, ...]],
+    dict[str, tuple[str, ...]],
+]:
+    if cr_index is None:
+        return ({}, {}, {}, {})
+    ctrls_by_nl: dict[str, set[str]] = collections.defaultdict(set)
+    for fn in sorted(map_dir.glob("controls*.toml")):
+        try:
+            data = tomllib.loads(fn.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        for row in data.get("rows", ()):
+            if (
+                isinstance(row, Mapping)
+                and str(row.get("status", "")) in IMPLEMENTED_STATUSES
+            ):
+                nl = str(row.get("namelist", "")).strip().lower()
+                nm = str(row.get("mesa_name", "")).strip().lower()
+                if nl and nm:
+                    ctrls_by_nl[nl].add(nm)
+    star_ctrls = ctrls_by_nl.get("controls", set()) | ctrls_by_nl.get(
+        "star_job", set()
+    )
+    bin_ctrls = ctrls_by_nl.get("binary_controls", set()) | ctrls_by_nl.get(
+        "binary_job", set()
+    )
+    mod_ctrls: dict[str, dict[str, set[str]]] = {
+        "eos": {"eos": ctrls_by_nl.get("eos", set())},
+        "kap": {"kap": ctrls_by_nl.get("kap", set())},
+        "colors": {"colors": ctrls_by_nl.get("colors", set())},
+        "astero": {
+            "astero_search_controls": ctrls_by_nl.get(
+                "astero_search_controls", set()
+            )
+        },
+    }
+    fstar_low: set[str] = set()
+    fstar_path = map_dir / "fields_star.toml"
+    if fstar_path.is_file():
+        for row in tomllib.loads(fstar_path.read_text(encoding="utf-8")).get(
+            "rows", ()
+        ):
+            if str(row.get("status", "")) in IMPLEMENTED_STATUSES:
+                fstar_low.add(
+                    str(row.get("mesa_name", "")).split(":", 1)[-1].lower()
+                )
+    fbin_low: set[str] = set()
+    fbin_path = map_dir / "fields.toml"
+    if fbin_path.is_file():
+        for row in tomllib.loads(fbin_path.read_text(encoding="utf-8")).get(
+            "rows", ()
+        ):
+            nm = str(row.get("mesa_name", ""))
+            if (
+                str(row.get("status", "")) in IMPLEMENTED_STATUSES
+                and nm != "star_age"
+            ):
+                fbin_low.add(nm.split(":", 1)[-1].lower())
+    hook_low: set[str] = set()
+    hooks_path = map_dir / "hooks.toml"
+    if hooks_path.is_file():
+        for row in tomllib.loads(hooks_path.read_text(encoding="utf-8")).get(
+            "rows", ()
+        ):
+            if str(row.get("status", "")) in IMPLEMENTED_STATUSES:
+                hook_low.add(
+                    str(row.get("mesa_name", "")).split(":", 1)[-1].lower()
+                )
+
+    ctrl_masks: dict[tuple[str, str], int] = collections.defaultdict(int)
+    fstar_masks: dict[str, int] = collections.defaultdict(int)
+    fbin_masks: dict[str, int] = collections.defaultdict(int)
+    hook_masks: dict[str, int] = collections.defaultdict(int)
+
+    for up, spans in cr_index.file_spans.items():
+        reached = [(a, b, m) for a, b, m in spans if m]
+        if not reached:
+            continue
+        fpath = mesa_dir / up
+        if not fpath.is_file():
+            continue
+        lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
+        mod = up.split("/", 1)[0]
+        local_nl_sets = mod_ctrls.get(mod, {})
+        for a, b, mask in reached:
+            for ln in lines[max(0, a - 1) : b]:
+                code = _strip_fortran_comment(ln)
+                if not code:
+                    continue
+                for m_obj in _DEREF_IDENT_RE.finditer(code):
+                    recv = m_obj.group(1).lower()
+                    is_job = m_obj.group(2) is not None
+                    ident = m_obj.group(3).lower()
+                    if recv == "s":
+                        if is_job:
+                            if ident in ctrls_by_nl.get("star_job", ()):
+                                ctrl_masks[("star_job", ident)] |= mask
+                        else:
+                            if ident in star_ctrls:
+                                for nl in ("controls", "star_job"):
+                                    if ident in ctrls_by_nl.get(nl, ()):
+                                        ctrl_masks[(nl, ident)] |= mask
+                            if ident in fstar_low and mod in {
+                                "star",
+                                "astero",
+                                "binary",
+                            }:
+                                fstar_masks[ident] |= mask
+                            if ident in hook_low:
+                                hook_masks[ident] |= mask
+                    elif recv == "b" and mod == "binary":
+                        if is_job:
+                            if ident in ctrls_by_nl.get("binary_job", ()):
+                                ctrl_masks[("binary_job", ident)] |= mask
+                        else:
+                            if ident in bin_ctrls:
+                                for nl in ("binary_controls", "binary_job"):
+                                    if ident in ctrls_by_nl.get(nl, ()):
+                                        ctrl_masks[(nl, ident)] |= mask
+                            if ident in fbin_low:
+                                fbin_masks[ident] |= mask
+                            if ident in hook_low:
+                                hook_masks[ident] |= mask
+                    elif local_nl_sets:
+                        for nl, names in local_nl_sets.items():
+                            if ident in names:
+                                ctrl_masks[(nl, ident)] |= mask
+                if local_nl_sets or mod == "astero":
+                    for ident in _BARE_IDENT_RE.findall(code):
+                        il = ident.lower()
+                        for nl, names in local_nl_sets.items():
+                            if il in names:
+                                ctrl_masks[(nl, il)] |= mask
+                        if il in hook_low:
+                            hook_masks[il] |= mask
+
+    return (
+        {k: cr_index.cases_for_mask(m) for k, m in ctrl_masks.items() if m},
+        {k: cr_index.cases_for_mask(m) for k, m in fstar_masks.items() if m},
+        {k: cr_index.cases_for_mask(m) for k, m in fbin_masks.items() if m},
+        {k: cr_index.cases_for_mask(m) for k, m in hook_masks.items() if m},
+    )
+
+
+def _build_evidence_context(
+    map_dir: pathlib.Path,
+    repo_root: pathlib.Path,
+    mesa_dir: pathlib.Path | None,
+) -> EvidenceContext:
+    valid_cases, _ = check.load_case_manifest_ids(repo_root)
+    has_nonruntime = (repo_root / NONRUNTIME_TEST_REL).is_file()
+    ratchet_path = map_dir.parent / check.DEFAULT_UNEVIDENCED_RATCHET_NAME
+    has_ratchet = ratchet_path.is_file()
+    ratchet_issue = check.DEFAULT_UNEVIDENCED_ISSUE
+    if has_ratchet:
+        loaded_r, _ = check.load_unevidenced_ratchet(ratchet_path)
+        if loaded_r is not None:
+            ratchet_issue = loaded_r.tracking_issue
+    star_readable = _parse_field_catalog_readability(
+        repo_root / STAR_FIELD_ACCESSOR_REL
+    )
+    bin_readable = _parse_field_catalog_readability(
+        repo_root / BINARY_FIELD_ACCESSOR_REL
+    )
+    all_col_matches = _load_all_columns_oracle_matches(repo_root)
+    cr_index = _load_case_reached_index(repo_root)
+    if mesa_dir is not None:
+        k2_ctrls = _load_k2_control_cases(repo_root, mesa_dir)
+        col_cases = _load_column_list_cases(repo_root, mesa_dir)
+        g_ctrls, g_fstar, g_fbin, g_hooks = _scan_gcov_ident_cases(
+            map_dir, mesa_dir, cr_index
+        )
+    else:
+        k2_ctrls = {}
+        col_cases = {}
+        g_ctrls = {}
+        g_fstar = {}
+        g_fbin = {}
+        g_hooks = {}
+    return EvidenceContext(
+        valid_cases=valid_cases,
+        has_nonruntime_test=has_nonruntime,
+        has_unevidenced_ratchet=has_ratchet,
+        unevidenced_issue=ratchet_issue,
+        star_field_readable=star_readable,
+        binary_field_readable=bin_readable,
+        all_columns_matches=all_col_matches,
+        case_reached=cr_index,
+        k2_control_cases=k2_ctrls,
+        column_list_cases=col_cases,
+        gcov_control_cases=g_ctrls,
+        gcov_star_field_cases=g_fstar,
+        gcov_binary_field_cases=g_fbin,
+        gcov_hook_cases=g_hooks,
+    )
+
+
+def _conforming_tokens(
+    raw_evidence: str,
+    valid_cases: frozenset[str] | None,
+) -> tuple[list[str], list[str]]:
+    case_toks: list[str] = []
+    other_toks: list[str] = []
+    for tok in raw_evidence.split():
+        if (
+            schema.find_source_path_evidence(tok, valid_cases=valid_cases)
+            is None
+        ):
+            if tok.startswith("case:") or (
+                "/" in tok
+                and not tok.startswith(("oracle:", "test:"))
+                and not tok.endswith(".py")
+            ):
+                norm = tok if tok.startswith("case:") else f"case:{tok}"
+                case_toks.append(norm)
+            else:
+                other_toks.append(tok)
+    return (case_toks, other_toks)
+
+
+def _derive_python_name(
+    spec: FragmentSpec,
+    entry: Mapping[str, Any],
+    ev_ctx: EvidenceContext,
+) -> str | None:
+    status = str(entry.get("status", ""))
+    mesa_name = str(entry.get("mesa_name", ""))
+    if spec.category == "control":
+        nl = str(entry.get("namelist", "")).strip().lower()
+        if not nl:
+            return None
+        if status in IMPLEMENTED_STATUSES:
+            return f"{nl}.{mesa_name.lower()}"
+        return ""
+    if spec.category == "field":
+        if spec.filename == "fields_star.toml" or mesa_name.startswith("star:"):
+            cat = ev_ctx.star_field_readable
+        else:
+            cat = ev_ctx.binary_field_readable
+        if not cat:
+            return None
+        if status not in IMPLEMENTED_STATUSES:
+            return ""
+        readable = cat.get(mesa_name.lower())
+        if readable is True:
+            return mesa_name.split(":", 1)[-1]
+        if readable is False:
+            return ""
+        return None
+    # hooks.toml python_name stays pending #2003.
+    return None
+
+
+def _derive_evidence(
+    spec: FragmentSpec,
+    entry: Mapping[str, Any],
+    ev_ctx: EvidenceContext,
+    *,
+    has_mesa_dir: bool,
+) -> str | None:
+    status = str(entry.get("status", ""))
+    raw_ev = str(entry.get("evidence", ""))
+    mesa_name = str(entry.get("mesa_name", ""))
+    if status in NONRUNTIME_EVIDENCE:
+        if ev_ctx.has_nonruntime_test:
+            return NONRUNTIME_EVIDENCE[status]
+        return None
+    existing_cases, existing_other = _conforming_tokens(
+        raw_ev, ev_ctx.valid_cases
+    )
+    if status in OPTIONAL_EVIDENCE_STATUSES:
+        merged = (
+            sorted(set(existing_other))
+            + sorted(set(existing_cases))[:MAX_CASE_EVIDENCE_TOKENS]
+        )
+        return " ".join(merged)
+    if status not in IMPLEMENTED_STATUSES:
+        return None
+
+    derived_other: list[str] = []
+    derived_cases: list[str] = []
+    if spec.category == "internal_write":
+        raw_ms = str(entry.get("mesa_source", ""))
+        if ev_ctx.case_reached is not None and raw_ms:
+            try:
+                parsed_ms = schema.parse_mesa_source(raw_ms)
+                mask = ev_ctx.case_reached.mask_for_line(
+                    parsed_ms.path, parsed_ms.line_start
+                )
+                derived_cases = list(ev_ctx.case_reached.cases_for_mask(mask))
+            except ValueError:
+                pass
+    elif spec.category == "column":
+        if mesa_name in ev_ctx.all_columns_matches:
+            derived_other.append("oracle:all_columns_oracle")
+        if has_mesa_dir:
+            col_key = mesa_name.lower()
+            derived_cases = list(ev_ctx.column_list_cases.get(col_key, ()))
+    elif spec.category == "control" and has_mesa_dir:
+        nl = str(entry.get("namelist", "")).strip().lower()
+        key = (nl, mesa_name.lower())
+        if key in ev_ctx.k2_control_cases:
+            derived_cases = list(ev_ctx.k2_control_cases[key])
+        elif existing_cases:
+            derived_cases = existing_cases
+        elif key in ev_ctx.gcov_control_cases:
+            derived_cases = list(ev_ctx.gcov_control_cases[key])
+    elif spec.category == "field" and has_mesa_dir:
+        bare = mesa_name.split(":", 1)[-1].lower()
+        if spec.filename == "fields_star.toml" or mesa_name.startswith("star:"):
+            derived_cases = list(ev_ctx.gcov_star_field_cases.get(bare, ()))
+        else:
+            derived_cases = list(ev_ctx.gcov_binary_field_cases.get(bare, ()))
+    elif spec.category == "hook" and has_mesa_dir:
+        bare = mesa_name.split(":", 1)[-1].lower()
+        derived_cases = list(ev_ctx.gcov_hook_cases.get(bare, ()))
+
+    other_final = sorted(set(existing_other) | set(derived_other))
+    if spec.category == "control" and has_mesa_dir:
+        nl = str(entry.get("namelist", "")).strip().lower()
+        key = (nl, mesa_name.lower())
+        if key in ev_ctx.k2_control_cases:
+            case_final = list(ev_ctx.k2_control_cases[key])[
+                :MAX_CASE_EVIDENCE_TOKENS
+            ]
+        else:
+            case_final = sorted(set(existing_cases) | set(derived_cases))[
+                :MAX_CASE_EVIDENCE_TOKENS
+            ]
+    else:
+        case_final = sorted(set(existing_cases) | set(derived_cases))[
+            :MAX_CASE_EVIDENCE_TOKENS
+        ]
+    combined = [*other_final, *case_final]
+    if not combined:
+        if ev_ctx.has_unevidenced_ratchet:
+            return ""
+        return None
+    return " ".join(combined)
+
+
+def _entry_identity_key(
+    spec: FragmentSpec, entry: Mapping[str, Any]
+) -> tuple[str, ...] | str:
+    if spec.category == "internal_write":
+        return str(entry.get("site_id", "")).lower()
+    name = str(entry.get("mesa_name", "")).lower()
+    if spec.category == "control":
+        nl = str(entry.get("namelist", "")).lower()
+        return (spec.category, nl, name)
+    return (spec.category, name)
+
+
 def regenerate_fragment(
     frag_path: pathlib.Path,
     spec: FragmentSpec,
@@ -1286,6 +2035,7 @@ def regenerate_fragment(
     namelist_types_cache: (
         dict[str, dict[str, tuple[str, ...]] | None] | None
     ) = None,
+    evidence_context: EvidenceContext | None = None,
 ) -> FragmentDiff:
     """Regenerate generated columns of one fragment, preserving hand edits.
 
@@ -1319,7 +2069,7 @@ def regenerate_fragment(
         )
 
     changes: list[FieldChange] = []
-    updates_by_index: dict[int, dict[str, str]] = {}
+    updates_by_index: dict[int, dict[str, str | list[str]]] = {}
     inserts_by_index: dict[int, dict[str, str]] = {}
     types_cache = (
         namelist_types_cache if namelist_types_cache is not None else {}
@@ -1333,7 +2083,7 @@ def regenerate_fragment(
             continue
         entry_id = _entry_display_id(spec, entry)
         origin = f"{spec.filename}#{spec.table_name}[{idx}] ({entry_id})"
-        row_updates: dict[str, str] = {}
+        row_updates: dict[str, str | list[str]] = {}
 
         mesa_name = str(entry.get("mesa_name", ""))
         transform = str(entry.get("transform", ""))
@@ -1427,6 +2177,78 @@ def regenerate_fragment(
                                     field="fortran_type",
                                     old_value=raw_ft,
                                     new_value=derived_ft,
+                                )
+                            )
+
+        if evidence_context is not None:
+            ident_key = _entry_identity_key(spec, entry)
+            if ident_key not in check.M0_SEED_IDENTITY_KEYS:
+                if "python_name" in entry:
+                    new_py = _derive_python_name(spec, entry, evidence_context)
+                    raw_py = str(entry.get("python_name", ""))
+                    if new_py is not None and new_py != raw_py:
+                        row_updates["python_name"] = new_py
+                        changes.append(
+                            FieldChange(
+                                fragment=spec.filename,
+                                entry_id=entry_id,
+                                field="python_name",
+                                old_value=raw_py,
+                                new_value=new_py,
+                            )
+                        )
+                if "evidence" in entry:
+                    new_ev = _derive_evidence(
+                        spec,
+                        entry,
+                        evidence_context,
+                        has_mesa_dir=(resolved_mesa is not None),
+                    )
+                    raw_ev = str(entry.get("evidence", ""))
+                    final_ev = new_ev if new_ev is not None else raw_ev
+                    if new_ev is not None and new_ev != raw_ev:
+                        row_updates["evidence"] = new_ev
+                        changes.append(
+                            FieldChange(
+                                fragment=spec.filename,
+                                entry_id=entry_id,
+                                field="evidence",
+                                old_value=raw_ev,
+                                new_value=new_ev,
+                            )
+                        )
+                    if (
+                        evidence_context.has_unevidenced_ratchet
+                        and "issues" in entry
+                        and isinstance(entry["issues"], list)
+                    ):
+                        raw_issues = [str(x) for x in entry["issues"]]
+                        track = evidence_context.unevidenced_issue
+                        status_val = str(entry.get("status", ""))
+                        need_track = not final_ev.strip() and status_val in {
+                            s.value for s in schema.EVIDENCE_REQUIRED_STATUSES
+                        }
+                        if need_track:
+                            new_issues = (
+                                raw_issues
+                                if track in raw_issues
+                                else [*raw_issues, track]
+                            )
+                        else:
+                            new_issues = [x for x in raw_issues if x != track]
+                        if new_issues != raw_issues:
+                            row_updates["issues"] = new_issues
+                            changes.append(
+                                FieldChange(
+                                    fragment=spec.filename,
+                                    entry_id=entry_id,
+                                    field="issues",
+                                    old_value=json.dumps(
+                                        raw_issues, ensure_ascii=False
+                                    ),
+                                    new_value=json.dumps(
+                                        new_issues, ensure_ascii=False
+                                    ),
                                 )
                             )
 
@@ -1805,6 +2627,9 @@ def regenerate_migration_map(
 
     rust_index = build_rust_symbol_index(resolved_root)
     chem_categories = _load_chem_category_names(resolved_root)
+    evidence_context = _build_evidence_context(
+        resolved_map, resolved_root, resolved_mesa
+    )
     mesa_lines_cache: dict[str, list[str] | None] = {}
     bundled_counts_cache: list[dict[str, int] | None] = [None]
     namelist_types_cache: dict[str, dict[str, tuple[str, ...]] | None] = {}
@@ -1840,6 +2665,7 @@ def regenerate_migration_map(
             errors=errors,
             chem_categories=chem_categories,
             namelist_types_cache=namelist_types_cache,
+            evidence_context=evidence_context,
         )
         fragments_checked.append(diff.filename)
         if not diff.unchanged:

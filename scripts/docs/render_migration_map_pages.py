@@ -593,7 +593,7 @@ def render_index_markdown(
             "",
             "The canonical machine-readable TOML fragments live under "
             "`benchmarks/migration_map/` in the repository. Validate fragments "
-            "and transitional allowlist warning counts locally with "
+            "and unevidenced `#2058` ratchet counts locally with "
             "`spyres map check`, or search entries with `spyres map lookup` "
             "(which exits `1` on zero matches or errors and prints an "
             "`Ambiguous query` header when multiple rows match):",
