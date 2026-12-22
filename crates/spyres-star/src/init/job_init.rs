@@ -356,8 +356,12 @@ pub(crate) fn run_model_builder_set_net(
     // `read_model.f90:366-381`, `init_model.f90:193-199`).
     shell.species = spec.pre_species;
     (shell.mstar, shell.xmstar, shell.m_center) = spec.masses;
-    shell.replace_eos_config_pre_freeze(spec.eos_config);
-    shell.replace_kap_config_pre_freeze(spec.kap_config);
+    shell.set_initial_eos_kap(
+        "stage_1",
+        &spec.bundle.entry_inlist,
+        &spec.eos_config,
+        spec.kap_config,
+    );
     shell.controls_namelist = Some(controls_namelist_from_bundle(spec.bundle));
     if let Some(rr) = spec.rates_run {
         shell.rates_run = rr;
@@ -482,7 +486,14 @@ pub fn init_model_from_zams_seed(
     seed: StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<StarModel, StarError> {
-    match init_or_update_model_impl(bundle, Some(seed), extras, true, None)? {
+    match init_or_update_model_impl(
+        bundle,
+        Some(seed),
+        extras,
+        true,
+        None,
+        "stage_1",
+    )? {
         InitModelOutcome::Model(m) => Ok(*m),
         InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
             format!("stage terminated during initialization: {reason}"),
@@ -548,6 +559,23 @@ pub(crate) fn init_or_update_model_from_bundle_outcome(
         extras,
         false,
         Some(crate::init::restart::RESTART_PHOTO_NAME),
+        "stage_1",
+    )
+}
+
+pub(crate) fn init_or_update_model_from_bundle_outcome_with_stage_id(
+    bundle: &InlistBundle,
+    existing_model: Option<StarModel>,
+    extras: &mut dyn StarExtras,
+    stage_id: &str,
+) -> Result<InitModelOutcome, StarError> {
+    init_or_update_model_impl(
+        bundle,
+        existing_model,
+        extras,
+        false,
+        Some(crate::init::restart::RESTART_PHOTO_NAME),
+        stage_id,
     )
 }
 
@@ -571,6 +599,7 @@ pub(crate) fn start_run1_star_outcome(
         extras,
         false,
         okay_to_restart.then_some(restart_filename),
+        "stage_1",
     )
 }
 
@@ -592,6 +621,7 @@ fn init_or_update_model_impl(
     extras: &mut dyn StarExtras,
     existing_is_zams_seed: bool,
     restart_filename: Option<&str>,
+    stage_id: &str,
 ) -> Result<InitModelOutcome, StarError> {
     init_or_update_model_impl_inner(
         bundle,
@@ -599,6 +629,7 @@ fn init_or_update_model_impl(
         extras,
         existing_is_zams_seed,
         restart_filename,
+        stage_id,
     )
 }
 
@@ -857,6 +888,7 @@ fn init_or_update_model_impl_inner(
     extras: &mut dyn StarExtras,
     existing_is_zams_seed: bool,
     restart_filename: Option<&str>,
+    stage_id: &str,
 ) -> Result<InitModelOutcome, StarError> {
     let _net_dir_guard = NetSearchDirGuard::new(&bundle.case_dir);
     // `extras_controls` runs after `star_setup` reads the inlists and before
@@ -872,8 +904,12 @@ fn init_or_update_model_impl_inner(
             bundle.job.clone(),
             bundle.controls.clone(),
         );
-        shell.replace_eos_config_pre_freeze(bundle.eos_config);
-        shell.replace_kap_config_pre_freeze(bundle.kap_config.clone());
+        shell.set_initial_eos_kap(
+            stage_id,
+            &bundle.entry_inlist,
+            &bundle.eos_config,
+            bundle.kap_config.clone(),
+        );
         // `star_setup` populates `&controls` namelist state before
         // `extras_controls` (`star/job/run_star_support.f90:382-383, 419-421`,
         // `star/private/ctrls_io.f90:595-611`).
@@ -995,6 +1031,7 @@ fn init_or_update_model_impl_inner(
             &mut existing_model,
             &hooks,
             extras,
+            stage_id,
         )?
     };
     match rsp_outcome {
@@ -1150,8 +1187,16 @@ fn init_or_update_model_impl_inner(
         controls = net_shell.controls.get().clone();
         job = net_shell.job.get().clone();
         initial_y = controls.initial_y;
-        prev.replace_controls_pre_freeze(controls.clone());
-        prev.replace_job_pre_freeze(job.clone());
+        prev.with_internal_controls_diff(
+            "init:net_shell",
+            "star/private/init.f90:950-959",
+            |c| *c = controls.clone(),
+        );
+        prev.with_internal_job_diff(
+            "init:net_shell",
+            "star/private/init.f90:950-959",
+            |j| *j = job.clone(),
+        );
         apply_model_builder_net_state(&mut prev, net_shell);
         prev
     } else if job.load_saved_model {
@@ -1410,8 +1455,6 @@ fn init_or_update_model_impl_inner(
     // Preserve active model state across stages / `.mod` loads unless overridden
     // (a restart star already has the run's controls and `&star_job` with the
     // photo's values on them, `read_star_photo`, which it keeps).
-    let restart_settings =
-        builder_restart.then(|| (model.controls.clone(), model.job.clone()));
     let preserved_net = model.job.net_name.clone();
     // The model's own flags, as `read_model.f90:344-353` takes them from
     // the file; the `&star_job` changes are applied below.
@@ -1433,50 +1476,101 @@ fn init_or_update_model_impl_inner(
         model.controls.initial_z,
     );
 
-    let mut next_job = job.clone();
-    next_job.net_name = preserved_net;
-    let mut next_controls = controls;
-    (
-        next_controls.v_flag,
-        next_controls.u_flag,
-        next_controls.rotation_flag,
-        next_controls.rti_flag,
-        next_controls.d_omega_flag,
-        next_controls.am_nu_rot_flag,
-        next_controls.rsp_flag,
-        next_controls.rsp2_flag,
-    ) = preserved_flags;
-    (next_controls.initial_mass, next_controls.initial_z) =
-        (preserved_m, preserved_z);
-    // The model's `tau_factor` (as saved in a `.mod` file) replaces the
-    // inlist value unless the inlist just set it
-    // (`star/private/read_model.f90:307-315`), and likewise for
-    // `Tsurf_factor` (`:317-325`) and `opacity_factor` (`:327-335`).
-    reconcile_saved_scaling_factor(
-        &mut next_controls.tau_factor,
-        preserved_tau,
-        job.set_to_this_tau_factor,
-    );
-    reconcile_saved_scaling_factor(
-        &mut next_controls.misc.tsurf_factor,
-        preserved_tsurf_factor,
-        job.set_to_this_tsurf_factor,
-    );
-    reconcile_saved_scaling_factor(
-        &mut next_controls.opacity_factor,
-        preserved_opacity_factor,
-        job.relax_to_this_opacity_factor,
-    );
-    next_controls.initial_y = initial_y;
-    if let Some((c, j)) = restart_settings {
-        model.replace_controls_pre_freeze(c.into_parts().0);
-        model.replace_job_pre_freeze(j.into_parts().0);
+    if builder_restart {
+        model.with_internal_eos_config_diff(
+            "init:restart_eos_config",
+            "star/private/init.f90:839-846",
+            |e| *e = bundle.eos_config,
+        );
+        model.with_internal_kap_config_diff(
+            "init:restart_kap_config",
+            "star/private/init.f90:839-846",
+            |k| k.clone_from(&bundle.kap_config),
+        );
     } else {
-        model.replace_controls_pre_freeze(next_controls);
-        model.replace_job_pre_freeze(next_job);
+        let set_tau = job.set_to_this_tau_factor;
+        let set_tsurf = job.set_to_this_tsurf_factor;
+        let relax_opac = job.relax_to_this_opacity_factor;
+        model.freeze_stage_baseline(
+            stage_id,
+            &bundle.entry_inlist,
+            controls,
+            job.clone(),
+            &bundle.eos_config,
+            bundle.kap_config.clone(),
+        );
+        model.with_internal_job_diff(
+            "read_model:net_name",
+            "star/private/read_model.f90:381",
+            |j| j.net_name = preserved_net,
+        );
+        model.with_internal_controls_diff(
+            "read_model:saved_flags",
+            "star/private/read_model.f90:344-353",
+            |c| {
+                (
+                    c.v_flag,
+                    c.u_flag,
+                    c.rotation_flag,
+                    c.rti_flag,
+                    c.d_omega_flag,
+                    c.am_nu_rot_flag,
+                    c.rsp_flag,
+                    c.rsp2_flag,
+                ) = preserved_flags;
+            },
+        );
+        model.with_internal_controls_diff(
+            "read_model:initial_mass_z",
+            "star/private/read_model.f90:366",
+            |c| {
+                c.initial_mass = preserved_m;
+                c.initial_z = preserved_z;
+            },
+        );
+        // The model's `tau_factor` (as saved in a `.mod` file) replaces the
+        // inlist value unless the inlist just set it
+        // (`star/private/read_model.f90:307-315`), and likewise for
+        // `Tsurf_factor` (`:317-325`) and `opacity_factor` (`:327-335`).
+        model.with_internal_controls_diff(
+            "read_model:tau_factor",
+            "star/private/read_model.f90:307-315",
+            |c| {
+                reconcile_saved_scaling_factor(
+                    &mut c.tau_factor,
+                    preserved_tau,
+                    set_tau,
+                );
+            },
+        );
+        model.with_internal_controls_diff(
+            "read_model:Tsurf_factor",
+            "star/private/read_model.f90:323",
+            |c| {
+                reconcile_saved_scaling_factor(
+                    &mut c.misc.tsurf_factor,
+                    preserved_tsurf_factor,
+                    set_tsurf,
+                );
+            },
+        );
+        model.with_internal_controls_diff(
+            "read_model:opacity_factor",
+            "star/private/read_model.f90:333",
+            |c| {
+                reconcile_saved_scaling_factor(
+                    &mut c.opacity_factor,
+                    preserved_opacity_factor,
+                    relax_opac,
+                );
+            },
+        );
+        model.with_internal_controls_diff(
+            "init:initial_y",
+            "star/private/init.f90:891-894",
+            |c| c.initial_y = initial_y,
+        );
     }
-    model.replace_eos_config_pre_freeze(bundle.eos_config);
-    model.replace_kap_config_pre_freeze(bundle.kap_config.clone());
     // Preserve `&controls` namelist state across `do_load1_star` (including
     // `star_load_restart_photo`) so `star_read_controls` succeeds inside
     // `do_star_job_controls_after` and `extras_startup`

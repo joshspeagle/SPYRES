@@ -275,11 +275,11 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
         "floor_factor={floor_factor}"
     );
 
-    model.replace_controls_pre_freeze(StarControls {
+    model.restore_controls_snapshot("stage_1", "test_setup", Some(StarControls {
         initial_mass: 1.0,
         zbase: 0.02,
         ..StarControls::default()
-    });
+    }), None, None, None);
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     model.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut model);

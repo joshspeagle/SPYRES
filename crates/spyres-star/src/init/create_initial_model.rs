@@ -363,8 +363,12 @@ pub fn star_for_other_build_initial_model(
     job.net_name = net_name;
     let initial_mass = controls.initial_mass;
     let mut model = StarModel::new(0, net.chem_id.clone(), job, controls);
-    model.replace_eos_config_pre_freeze(eos_cfg);
-    model.replace_kap_config_pre_freeze(kap_cfg);
+    model.set_initial_eos_kap(
+        "stage_1",
+        "create_initial_model",
+        &eos_cfg,
+        kap_cfg,
+    );
     // `init.f90:941-943`.
     model.mstar = initial_mass * MSUN;
     model.m_center = model.mstar - model.xmstar;
@@ -553,8 +557,12 @@ pub fn build_initial_model_with_configs(
     let cs = cs0;
     let nz = cs.rg.len() - 1; // skip center point
     let mut model = StarModel::new(nz, chem_id, job, controls);
-    model.replace_eos_config_pre_freeze(eos_cfg);
-    model.replace_kap_config_pre_freeze(kap_cfg);
+    model.set_initial_eos_kap(
+        "stage_1",
+        "create_initial_model",
+        &eos_cfg,
+        kap_cfg,
+    );
     model.m_center = 0.0;
     model.l_center = 0.0;
     model.r_center = 0.0;

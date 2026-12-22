@@ -144,8 +144,14 @@ impl PyStarLibModel {
             search_dir.map(Path::new),
         )
         .map_err(sp)?;
-        model.replace_eos_config_pre_freeze(*src.eos_config);
-        model.replace_kap_config_pre_freeze((*src.kap_config).clone());
+        model.restore_controls_snapshot(
+            "stage_1",
+            "spyres_py:star_new_model_for_build",
+            None,
+            None,
+            Some(*src.eos_config),
+            Some((*src.kap_config).clone()),
+        );
         Ok(Self { model })
     }
 

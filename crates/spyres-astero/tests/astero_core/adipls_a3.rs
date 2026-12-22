@@ -471,8 +471,8 @@ fn load_and_hydrate_mod(case_dir: &Path, mod_path: &Path) -> StarModel {
     let mut model =
         read_mod_str_with_dir(&text, controls, bundle.job, Some(case_dir))
             .expect("read_mod_str_with_dir");
-    model.replace_eos_config_pre_freeze(bundle.eos_config);
-    model.replace_kap_config_pre_freeze(bundle.kap_config);
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(bundle.eos_config), None);
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(bundle.kap_config));
     set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
     model
 }

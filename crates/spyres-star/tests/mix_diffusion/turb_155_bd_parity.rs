@@ -139,13 +139,13 @@ fn build_bd_k375_k376_model() -> StarModel {
         StarJobControls::default(),
         controls,
     );
-    model.replace_kap_config_pre_freeze(KapConfig {
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(KapConfig {
         zbase: 0.0001,
         kap_option: KapOption::Gs98,
         kap_co_option: KapCoOption::Gs98Co,
         kap_low_t_option: KapLowTOption::LowTFreedman11,
         ..KapConfig::default()
-    });
+    }));
     model.tau_base = 2.0 / 3.0;
     model.mstar = 1.9892e31;
     model.xmstar = model.mstar;

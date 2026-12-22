@@ -168,7 +168,7 @@ def parse_upkeep_table(
     pkg_to_page: dict[str, str] = {}
 
     for line in text.splitlines():
-        if not line.startswith("| `spyres-"):
+        if not line.startswith(("| `spyres-", "| (Python")):
             continue
         cols = [col.strip() for col in line.strip("|").split("|")]
         if len(cols) < 5:

@@ -587,12 +587,68 @@ impl<T> FrozenControls<T> {
     }
 
     /// Wrap a resolved control struct with an empty log scoped to `stage_id`.
+    ///
+    /// Intended for tests inside this workspace; production code uses
+    /// [`Self::freeze`], [`Self::freeze_initial`], or
+    /// [`Self::restore_snapshot`].
     #[must_use]
     pub fn freeze_default(inner: T, stage_id: impl Into<String>) -> Self {
         Self {
             inner,
             write_log: ControlWriteLog::new(stage_id),
         }
+    }
+
+    /// Wrap a resolved control struct with an initial baseline provenance
+    /// event carrying `stage_id`, `namelist`, and `input_source`.
+    #[must_use]
+    pub fn freeze_initial(
+        inner: T,
+        stage_id: impl Into<String>,
+        namelist: &str,
+        input_source: &str,
+    ) -> Self {
+        let mut write_log = ControlWriteLog::new(stage_id);
+        write_log.record_write(WriteRecord {
+            kind: WriteKind::StageDefault,
+            namelist,
+            key: "__freeze_initial__",
+            subscript: None,
+            old_value: None,
+            value: ProvenanceValue::String(input_source.to_owned()),
+            model_number: None,
+            source: SourceLocation::new(input_source, None, namelist),
+            reason: Some("initial_freeze"),
+            actor: Some("freeze_initial"),
+            site_id: None,
+        });
+        Self { inner, write_log }
+    }
+
+    /// Wrap a control struct restored from a snapshot or restart photo,
+    /// recording a `"restore"` baseline event carrying `snapshot_source`.
+    #[must_use]
+    pub fn restore_snapshot(
+        inner: T,
+        stage_id: impl Into<String>,
+        namelist: &str,
+        snapshot_source: &str,
+    ) -> Self {
+        let mut write_log = ControlWriteLog::new(stage_id);
+        write_log.record_write(WriteRecord {
+            kind: WriteKind::StageDefault,
+            namelist,
+            key: "__restore_snapshot__",
+            subscript: None,
+            old_value: None,
+            value: ProvenanceValue::String(snapshot_source.to_owned()),
+            model_number: None,
+            source: SourceLocation::new(snapshot_source, None, namelist),
+            reason: Some("restore"),
+            actor: Some("restore_snapshot"),
+            site_id: None,
+        });
+        Self { inner, write_log }
     }
 
     /// Return a read-only reference to the wrapped controls.

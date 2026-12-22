@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Standalone Rust extras workspace (#1833), kept outside root Cargo.toml.
+# Standalone Rust extras workspace (#1833, #1834), kept outside root Cargo.toml.
 
 [workspace]
 resolver = "2"
@@ -18,12 +18,14 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
-description = "Standalone user-style Rust extras workspace and static dispatch runner for SPYRES (#1833)."
+description = "Standalone user-style Rust extras workspace and static dispatch runner for SPYRES (#1833, #1834)."
 
 [dependencies]
 spyres-astero = { path = "../../crates/spyres-astero" }
 spyres-binary = { path = "../../crates/spyres-binary" }
 spyres-const = { path = "../../crates/spyres-const" }
+spyres-gyre = { path = "../../crates/spyres-gyre" }
+spyres-interp1d = { path = "../../crates/spyres-interp1d" }
 spyres-math = { path = "../../crates/spyres-math" }
 spyres-runner = { path = "../../crates/spyres-runner" }
 spyres-star = { path = "../../crates/spyres-star" }

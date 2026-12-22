@@ -427,7 +427,7 @@ fn assert_upstream_colors_case(
     }
     assert!(bundle.controls.colors.use_colors);
     let mut m = solar_surface_model(bundle.controls.colors.clone());
-    m.replace_job_pre_freeze(bundle.job.clone());
+    m.restore_controls_snapshot("stage_1", "test_setup", None, Some(bundle.job.clone()), None, None);
     let resolved = resolve_star_history_columns(&m, Some(case_dir))
         .expect("resolve upstream colors columns");
     let resolved_names: Vec<String> = resolved

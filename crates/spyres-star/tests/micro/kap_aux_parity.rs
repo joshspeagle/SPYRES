@@ -70,7 +70,7 @@ fn verify_case_oracles(
             ["h1", "he3", "he4", "c12", "n14", "o16", "ne20", "mg24"],
             "{case_label}: unexpected basic.net species order"
         );
-        model.replace_kap_config_pre_freeze(kap_config);
+        model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(kap_config));
 
         for (k, row) in oracles.iter().enumerate() {
             model.lnd[k] = f64::from_bits(row.lnd_bits);

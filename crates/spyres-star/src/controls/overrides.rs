@@ -7116,24 +7116,111 @@ impl StarModel {
         self.kap_config.write_log()
     }
 
-    /// Replace `self.controls` during pre-load construction or snapshot reload.
-    pub fn replace_controls_pre_freeze(&mut self, controls: StarControls) {
-        self.controls = FrozenControls::freeze_default(controls, "stage_1");
+    /// Replace selected frozen control structs from a snapshot, photo, or
+    /// replay source, recording a `"restore"` baseline event on each updated
+    /// write log.
+    pub fn restore_controls_snapshot(
+        &mut self,
+        stage_id: &str,
+        snapshot_source: &str,
+        controls: Option<StarControls>,
+        job: Option<StarJobControls>,
+        eos_config: Option<EosConfig>,
+        kap_config: Option<KapConfig>,
+    ) {
+        if let Some(c) = controls {
+            self.controls = FrozenControls::restore_snapshot(
+                c,
+                stage_id,
+                "controls",
+                snapshot_source,
+            );
+        }
+        if let Some(j) = job {
+            self.job = FrozenControls::restore_snapshot(
+                j,
+                stage_id,
+                "star_job",
+                snapshot_source,
+            );
+        }
+        if let Some(e) = eos_config {
+            self.eos_config = FrozenControls::restore_snapshot(
+                e,
+                stage_id,
+                "eos",
+                snapshot_source,
+            );
+        }
+        if let Some(k) = kap_config {
+            self.kap_config = FrozenControls::restore_snapshot(
+                k,
+                stage_id,
+                "kap",
+                snapshot_source,
+            );
+        }
     }
 
-    /// Replace `self.job` during pre-load construction or snapshot reload.
-    pub fn replace_job_pre_freeze(&mut self, job: StarJobControls) {
-        self.job = FrozenControls::freeze_default(job, "stage_1");
+    /// Initialize `eos_config` and `kap_config` on a freshly built model from
+    /// the active stage's input source.
+    pub(crate) fn set_initial_eos_kap(
+        &mut self,
+        stage_id: &str,
+        input_source: &str,
+        eos_config: &EosConfig,
+        kap_config: KapConfig,
+    ) {
+        self.eos_config = FrozenControls::freeze_initial(
+            *eos_config,
+            stage_id,
+            "eos",
+            input_source,
+        );
+        self.kap_config = FrozenControls::freeze_initial(
+            kap_config,
+            stage_id,
+            "kap",
+            input_source,
+        );
     }
 
-    /// Replace `self.eos_config` during pre-load construction or reload.
-    pub fn replace_eos_config_pre_freeze(&mut self, eos_config: EosConfig) {
-        self.eos_config = FrozenControls::freeze_default(eos_config, "stage_1");
-    }
-
-    /// Replace `self.kap_config` during pre-load construction or reload.
-    pub fn replace_kap_config_pre_freeze(&mut self, kap_config: KapConfig) {
-        self.kap_config = FrozenControls::freeze_default(kap_config, "stage_1");
+    /// Freeze a new stage's inlist-loaded baseline controls tagged with
+    /// `stage_id` before applying carried or reconciled writes through the
+    /// recorded `with_internal_*_diff` path.
+    pub(crate) fn freeze_stage_baseline(
+        &mut self,
+        stage_id: &str,
+        input_source: &str,
+        controls: StarControls,
+        job: StarJobControls,
+        eos_config: &EosConfig,
+        kap_config: KapConfig,
+    ) {
+        self.controls = FrozenControls::freeze_initial(
+            controls,
+            stage_id,
+            "controls",
+            input_source,
+        );
+        self.job = FrozenControls::freeze_initial(
+            job,
+            stage_id,
+            "star_job",
+            input_source,
+        );
+        self.eos_config = FrozenControls::freeze_initial(
+            *eos_config,
+            stage_id,
+            "eos",
+            input_source,
+        );
+        self.kap_config = FrozenControls::freeze_initial(
+            kap_config,
+            stage_id,
+            "kap",
+            input_source,
+        );
     }
 
     fn apply_single_key_with_kind(
@@ -7964,10 +8051,14 @@ mod tests {
         ));
 
         assert_eq!(model.controls.initial_z.to_bits(), z0);
-        assert_eq!(model.controls_write_log().events(), []);
-        assert_eq!(model.job_write_log().events(), []);
-        assert_eq!(model.eos_write_log().events(), []);
-        assert_eq!(model.kap_write_log().events(), []);
+        assert_eq!(model.controls_write_log().events().len(), 1);
+        assert_eq!(model.job_write_log().events().len(), 1);
+        assert_eq!(model.eos_write_log().events().len(), 1);
+        assert_eq!(model.kap_write_log().events().len(), 1);
+        assert_eq!(
+            model.controls_write_log().events()[0].key,
+            "__freeze_initial__"
+        );
     }
 
     #[test]
@@ -7985,13 +8076,13 @@ mod tests {
             .expect("seed -0.0");
         assert_eq!(n0, 1);
 
-        // Equal `-0.0` bits produce zero events.
+        // Equal `-0.0` bits produce zero additional events.
         model.with_internal_controls_diff(
             "test:site:bits",
             "spyres:test_internal_write",
             |c| c.initial_z = neg_zero,
         );
-        assert_eq!(model.controls_write_log().events().len(), 1);
+        assert_eq!(model.controls_write_log().events().len(), 2);
 
         // `-0.0 -> +0.0` records a sign-bit change.
         model.with_internal_controls_diff(
@@ -8017,13 +8108,14 @@ mod tests {
         );
 
         let ev = model.controls_write_log().events();
-        assert_eq!(ev.len(), 4);
-        assert_eq!(ev[0].kind, WriteKind::ExplicitOverride);
-        assert_eq!(ev[1].kind, WriteKind::MesaInternalWrite);
-        assert_eq!(ev[1].old_value, Some(ProvenanceValue::float(neg_zero)));
-        assert_eq!(ev[1].value, ProvenanceValue::float(pos_zero));
-        assert_eq!(ev[2].value, ProvenanceValue::float(nan_a));
-        assert_eq!(ev[3].value, ProvenanceValue::float(nan_b));
+        assert_eq!(ev.len(), 5);
+        assert_eq!(ev[0].kind, WriteKind::StageDefault);
+        assert_eq!(ev[1].kind, WriteKind::ExplicitOverride);
+        assert_eq!(ev[2].kind, WriteKind::MesaInternalWrite);
+        assert_eq!(ev[2].old_value, Some(ProvenanceValue::float(neg_zero)));
+        assert_eq!(ev[2].value, ProvenanceValue::float(pos_zero));
+        assert_eq!(ev[3].value, ProvenanceValue::float(nan_a));
+        assert_eq!(ev[4].value, ProvenanceValue::float(nan_b));
 
         let notes = model.controls_write_log().internal_write_notes();
         assert_eq!(notes.len(), 1);
@@ -8045,7 +8137,7 @@ mod tests {
                 "set eos_ctrl slot 3",
             )
             .expect("override eos_ctrl(3)");
-        let eos_ev = &model.eos_write_log().events()[0];
+        let eos_ev = &model.eos_write_log().events()[1];
         assert_eq!(eos_ev.namelist, "eos");
         assert_eq!(eos_ev.key, "eos_ctrl");
         assert_eq!(eos_ev.subscript.as_deref(), Some("3"));
@@ -8060,7 +8152,7 @@ mod tests {
                 "extras:kap_hook",
             )
             .expect("extras kap_character_ctrl(2)");
-        let kap_ev = &model.kap_write_log().events()[0];
+        let kap_ev = &model.kap_write_log().events()[1];
         assert_eq!(kap_ev.namelist, "kap");
         assert_eq!(kap_ev.key, "kap_character_ctrl");
         assert_eq!(kap_ev.subscript.as_deref(), Some("2"));
@@ -8070,7 +8162,7 @@ mod tests {
             c.x_ctrl[0] = 7.5;
         });
         assert_eq!(sj_n, 1);
-        let sj_ev = &model.controls_write_log().events()[0];
+        let sj_ev = &model.controls_write_log().events()[1];
         assert_eq!(sj_ev.key, "x_ctrl");
         assert_eq!(sj_ev.subscript.as_deref(), Some("1"));
         assert_eq!(sj_ev.kind, WriteKind::StarJobAction);
@@ -8079,7 +8171,7 @@ mod tests {
             j.save_model_when_terminate = true;
         });
         assert_eq!(j_n, 1);
-        let j_ev = &model.job_write_log().events()[0];
+        let j_ev = &model.job_write_log().events()[1];
         assert_eq!(j_ev.namelist, "star_job");
         assert_eq!(j_ev.key, "save_model_when_terminate");
         assert_eq!(j_ev.kind, WriteKind::ExtrasHook);

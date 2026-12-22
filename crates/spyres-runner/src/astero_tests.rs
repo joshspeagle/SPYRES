@@ -136,6 +136,7 @@ fn test_finalize_astero_case_report_preserves_stage_model_numbers() {
         best_termination: Some(String::from("xtra1")),
         last_termination: String::from("xtra1"),
         last_model: None,
+        astero_write_log: None,
     };
 
     let case_rep = finalize_astero_case_report(
@@ -210,6 +211,7 @@ fn test_finalize_astero_case_report_preserves_multitrack_stages() {
         best_termination: Some(String::from("chi2_search_limit2")),
         last_termination: String::from("chi2_search_limit2"),
         last_model: None,
+        astero_write_log: None,
     };
 
     let case_rep = finalize_astero_case_report(
@@ -252,6 +254,7 @@ fn test_finalize_astero_case_report_empty_track_stages_uses_measured_iters() {
         best_termination: Some(String::from("xtra1")),
         last_termination: String::from("xtra1"),
         last_model: None,
+        astero_write_log: None,
     };
 
     let case_rep = finalize_astero_case_report(
@@ -352,6 +355,7 @@ fn test_finalize_empty_track_stages_keeps_has_termination_code_false() {
         best_termination: Some(String::from("chi2_search_limit2")),
         last_termination: String::from("chi2_search_limit2"),
         last_model: None,
+        astero_write_log: None,
     };
     let case_rep = finalize_astero_case_report(
         "empty_tracks_fallback",

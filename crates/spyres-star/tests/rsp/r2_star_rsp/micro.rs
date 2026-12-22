@@ -57,11 +57,11 @@ fn make_o18_model(nz: usize, rsp_cfg: RspConfig) -> (StarModel, RspChemCache) {
     let mut model =
         StarModel::new(nz, net.chem_id.clone(), job.clone(), ctrl.clone());
     model.tau_base = 2.0 / 3.0;
-    model.replace_eos_config_pre_freeze(EosConfig::default());
-    model.replace_kap_config_pre_freeze(KapConfig {
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(KapConfig {
         zbase: 0.007,
         ..KapConfig::default()
-    });
+    }));
     model.cgrav.fill(spyres_const::STANDARD_CGRAV);
     let chem =
         RspChemCache::from_controls(&model.chem_id, &job, &ctrl).expect("chem");

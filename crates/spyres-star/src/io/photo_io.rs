@@ -233,8 +233,14 @@ pub fn read_photo_bytes_with_extras<
         controls.max_years_for_timestep =
             model.aux.step_hist.astero_revised_max_yr_dt;
     }
-    model.replace_controls_pre_freeze(controls);
-    model.replace_job_pre_freeze(job);
+    model.restore_controls_snapshot(
+        "stage_1",
+        "photo_in:read_photo_bytes",
+        Some(controls),
+        Some(job),
+        None,
+        None,
+    );
     // `star/private/photo_in.f90:174, 291`.
     if model.dt_next <= 0.0 {
         model.dt_next = model.aux.step_hist.dt_next_unclipped;
