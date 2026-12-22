@@ -976,3 +976,54 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
           path: ${{ runner.temp }}/canary-prefix/
+
+  # T1 CLI ./re restart acceptance check (#586): compares strict SPYRES
+  # single- and double-interrupt ./re runs byte-for-byte against committed
+  # MESA 26.4.1 ./re outputs under benchmarks/fortran_mesa/cli_restart_oracles/.
+  # Kept out of every-push T0; runs automatically on train-* PRs and tier=t1
+  # manual dispatches, plus nightly in campaign.yml.
+  cli-restart:
+    name: CLI ./re Restart vs MESA 26.4.1 Oracles
+    needs: changes
+    if: >-
+      needs.changes.outputs.engine_runs == 'true' &&
+      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up SPYRES (release)
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          pip-spec: '-e ".[test,dev]"'
+          release: "true"
+
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
+      - name: Run scripts/ci/check_spyres_restart.py
+        run: |
+          set -euo pipefail
+          OUT_DIR="${{ runner.temp }}/cli-restart"
+          mkdir -p "$OUT_DIR"
+          python scripts/ci/check_spyres_restart.py --mesa-dir "$MESA_DIR" \
+            2>&1 | tee "$OUT_DIR/check_spyres_restart.log"
+          {
+            echo "### CLI \`./re\` Restart vs MESA \`26.4.1\` Oracles"
+            echo ""
+            echo '```text'
+            grep -E '^(verified|PASS) ' "$OUT_DIR/check_spyres_restart.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CLI restart oracle check log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-restart-oracle-check
+          retention-days: 30
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/cli-restart/

@@ -34,6 +34,23 @@ pub(crate) fn compute_rl_and_gaps(
     )
 }
 
+/// Photo-loaded `b% *_old` orbital fields needed by `binary_pick_next_timestep`
+/// on the first step after resuming a photo written on a terminating step
+/// (where `binary_finish_step` was skipped before `do_saves_for_binary`).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct BinaryPhotoOldTimestep {
+    /// `b% angular_momentum_j_old` loaded from the photo (`o[3]`).
+    pub angular_momentum_j_old: f64,
+    /// `b% separation_old` loaded from the photo (`o[5]`).
+    pub separation_old: f64,
+    /// `b% eccentricity_old` loaded from the photo (`o[7]`).
+    pub eccentricity_old: f64,
+    /// `[rl_relative_gap_old(1), rl_relative_gap_old(2)]` (`[o[9], o[11]]`).
+    pub rl_relative_gap_old_by_star: [f64; 2],
+    /// `[m_old(1), m_old(2)]` (`[o[21], o[23]]`).
+    pub m_old_by_star: [f64; 2],
+}
+
 /// Companion representation in a coupled [`BinarySystem`].
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum BinaryCompanion {
@@ -219,6 +236,12 @@ pub struct BinarySystem {
     /// before the first step (`binarydata_init`).
     #[serde(default)]
     pub env_old_by_star: [f64; 2],
+    /// Snapshot of `b% *_old` orbital values loaded from a MESA binary photo
+    /// for the first resumed step's `binary_pick_next_timestep` call
+    /// (`binary/private/binary_timestep.f90:129-158, 240-265`). Cleared by
+    /// `binary_finish_step` on the first non-terminating accepted step.
+    #[serde(skip, default)]
+    pub(crate) photo_restart_old_ts: Option<BinaryPhotoOldTimestep>,
     /// `b% ixtra_old`, `b% xtra_old`, and `b% lxtra_old`, stored by
     /// `binary_finish_step` (`binary/private/binary_evolve.f90:566-568`) and
     /// restored into `ixtra`/`xtra`/`lxtra` by `binary_set_current_to_old` on

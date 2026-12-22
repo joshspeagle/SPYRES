@@ -13,8 +13,9 @@ use pyo3::types::PyDict;
 use spyres_astero::AsteroCaseHooks;
 use spyres_binary::BinaryLogsOptions;
 use spyres_runner::{
-    run_astero_config_with_run_record, run_binary_config_with_run_record,
-    run_star_config_with_run_record,
+    run_astero_config_with_run_record,
+    run_binary_config_with_restart_and_run_record,
+    run_star_config_with_restart_and_run_record,
 };
 use spyres_schema::run_record::RunRecord;
 use spyres_star::inlist::config_v1::ConfigLoadOptions;
@@ -73,8 +74,11 @@ fn attach_run_record(
     numerics_mode=None,
     allow_unsupported_controls=false,
     inputs_base_dir=None,
+    restart_photo=None,
+    restart_stage=None,
     extras=None
 ))]
+#[allow(clippy::too_many_arguments)]
 pub fn run_star_config<'py>(
     py: Python<'py>,
     config_path: &str,
@@ -86,6 +90,8 @@ pub fn run_star_config<'py>(
     numerics_mode: Option<&str>,
     allow_unsupported_controls: bool,
     inputs_base_dir: Option<&str>,
+    restart_photo: Option<&str>,
+    restart_stage: Option<&str>,
     extras: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
@@ -101,12 +107,14 @@ pub fn run_star_config<'py>(
     });
     let (rep, record) = run_with_star_extras(py, extras, |ex| {
         run_in_opt_mode(mode, || {
-            run_star_config_with_run_record(
+            run_star_config_with_restart_and_run_record(
                 Path::new(config_path),
                 &cfg_opts,
                 skip_optional,
                 max_steps_per_stage,
                 false,
+                restart_photo.map(Path::new),
+                restart_stage,
                 logs_opts,
                 ex,
             )
@@ -129,8 +137,10 @@ pub fn run_star_config<'py>(
     numerics_mode=None,
     allow_unsupported_controls=false,
     inputs_base_dir=None,
+    restart_photo=None,
     extras=None
 ))]
+#[allow(clippy::too_many_arguments)]
 pub fn run_binary_config<'py>(
     py: Python<'py>,
     config_path: &str,
@@ -140,6 +150,7 @@ pub fn run_binary_config<'py>(
     numerics_mode: Option<&str>,
     allow_unsupported_controls: bool,
     inputs_base_dir: Option<&str>,
+    restart_photo: Option<&str>,
     extras: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
@@ -156,10 +167,11 @@ pub fn run_binary_config<'py>(
     });
     let (rep, record) = run_with_binary_extras(py, extras, |ex| {
         run_in_opt_mode(mode, || {
-            run_binary_config_with_run_record(
+            run_binary_config_with_restart_and_run_record(
                 Path::new(config_path),
                 &cfg_opts,
                 max_steps,
+                restart_photo.map(Path::new),
                 logs_opts,
                 ex,
             )
