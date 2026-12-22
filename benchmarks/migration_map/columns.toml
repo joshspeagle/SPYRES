@@ -10007,7 +10007,7 @@ status = "ported"
 transform = "identity"
 evidence = "oracle:all_columns_oracle"
 issues = ["#2061"]
-notes = "Evaluates dxh_v / dt / g_eff when v_flag = .true. (0 ULPs across zones 1, 161, 321, 481, 641 of wd_stable_h_burn model 3), returns 0.0 when v_flag = .false. and zero_when_allocate = .true. (0 ULPs across all 5 sampled zones of 1.5M_with_diffusion model 3), and fails closed citing #2061 when v_flag = .false. and zero_when_allocate = .false. (where MESA reads uninitialized s% dxh_v heap memory at star/private/alloc.f90:600,1754)."
+notes = "Evaluates dxh_v / dt / g_eff matching star/private/profile_getval.f90:1197-1198 for both v_flag = .true. (0 ULPs across zones 1, 161, 321, 481, 641 of wd_stable_h_burn model 3) and v_flag = .false. with zero_when_allocate = .true. (using dxh_v = 0.0 so truncated fp_rot < 1 yields NaN as upstream and fp_rot = 1 yields +0.0; 0 ULPs across all 5 sampled zones of 1.5M_with_diffusion model 3); fails closed citing #2061 when v_flag = .false. and zero_when_allocate = .false. (where MESA reads uninitialized s% dxh_v heap memory at star/private/alloc.f90:600,1754)."
 
 [[rows]]
 kind = "column"

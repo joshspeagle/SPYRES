@@ -721,3 +721,44 @@ fn test_extra_diffusion_factor_errors_when_aux_array_unset() {
     )
     .is_err());
 }
+
+#[test]
+fn test_grav_eff_zero_when_allocate_with_fp_rot_below_one_returns_nan() {
+    let mut model = s3_profile_eval_test_model();
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = false;
+            ctl_mut.mix_wind.zero_when_allocate = true;
+            ctl_mut.rotation_flag = true;
+        })
+        .unwrap();
+    model.dt = 10.0;
+    model.aux.fp_rot = vec![0.9; model.nz];
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    let val = eval_float("grav_eff", &model, &ctx, &pfx, 0);
+    assert!(
+        val.is_nan(),
+        "expected NaN for truncated fp_rot < 1, got {val}"
+    );
+}
+
+#[test]
+fn test_grav_eff_zero_when_allocate_with_fp_rot_one_returns_pos_zero() {
+    let mut model = s3_profile_eval_test_model();
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = false;
+            ctl_mut.mix_wind.zero_when_allocate = true;
+            ctl_mut.rotation_flag = true;
+        })
+        .unwrap();
+    model.dt = 10.0;
+    model.aux.fp_rot = vec![1.0; model.nz];
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    let val = eval_float("grav_eff", &model, &ctx, &pfx, 0);
+    assert_eq!(
+        val.to_bits(),
+        0.0_f64.to_bits(),
+        "expected +0.0, got {val}"
+    );
+}

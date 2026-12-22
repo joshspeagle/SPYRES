@@ -2037,21 +2037,21 @@ pub(crate) fn eval_profile_scalar(
                      (star/private/alloc.f90:600,1754; deferred bug #2061)",
                 )));
             }
-            if model.controls.v_flag {
-                let fp_int =
-                    (if_rot(model, &model.aux.fp_rot, k, 1.0)? as i64) as f64;
-                let g_eff = fp_int * model.cgrav[k] * model.m[k]
-                    / (model.r[k] * model.r[k]);
-                let dxh_v = model
+            let fp_int =
+                (if_rot(model, &model.aux.fp_rot, k, 1.0)? as i64) as f64;
+            let g_eff = fp_int * model.cgrav[k] * model.m[k]
+                / (model.r[k] * model.r[k]);
+            let dxh_v = if model.controls.v_flag {
+                model
                     .aux
                     .dxh_v
                     .get(k)
                     .copied()
-                    .ok_or_else(|| unset_at("dxh_v", k))?;
-                MesaCellValue::Float(dxh_v / model.dt / g_eff)
+                    .ok_or_else(|| unset_at("dxh_v", k))?
             } else {
-                MesaCellValue::Float(0.0)
-            }
+                0.0
+            };
+            MesaCellValue::Float(dxh_v / model.dt / g_eff)
         }
         "dvdt_dPdm" => MesaCellValue::Float(if k > 0 {
             -FOUR_PI
