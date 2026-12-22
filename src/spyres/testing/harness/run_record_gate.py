@@ -49,6 +49,11 @@ RUN_RECORD_KEYS: frozenset[str] = frozenset(
         "provenance",
     }
 )
+OPTIONAL_RUN_RECORD_KEYS: frozenset[str] = frozenset({"extras"})
+_ALLOWED_EXTRAS_LANGUAGES: frozenset[str] = frozenset(
+    {"rust", "python", "none"}
+)
+_EXTRAS_KEYS: frozenset[str] = frozenset({"language", "handler"})
 _ALLOWED_POLICY_MODES: frozenset[str] = frozenset({"warn", "strict"})
 _ALLOWED_OVERRIDE_RULES: frozenset[str] = frozenset(
     {"CFG-RTW-001", "CFG-RTW-002"}
@@ -257,13 +262,56 @@ def _append_finding_dedup_notes(
     target.append(finding)
 
 
+def _validate_extras_block(
+    extras: Any,
+    label: str,
+    errs: list[str],
+) -> dict[str, str | None] | None:
+    if not isinstance(extras, Mapping):
+        errs.append(f"{label}: 'extras' must be a JSON object")
+        return None
+    keys = set(extras.keys())
+    if keys != _EXTRAS_KEYS:
+        missing = sorted(_EXTRAS_KEYS - keys)
+        extra = sorted(keys - _EXTRAS_KEYS)
+        errs.append(
+            f"{label}: 'extras' must have keys ['handler', 'language'] "
+            f"(missing={missing}, unexpected={extra})"
+        )
+        return None
+    lang = extras.get("language")
+    if not isinstance(lang, str) or lang not in _ALLOWED_EXTRAS_LANGUAGES:
+        errs.append(
+            f"{label}: extras.language must be 'rust', 'python', or 'none', "
+            f"got {lang!r}"
+        )
+        return None
+    handler = extras.get("handler")
+    if lang == "none":
+        if handler is not None:
+            errs.append(
+                f"{label}: extras.handler must be null when "
+                f"extras.language == 'none', got {handler!r}"
+            )
+            return None
+        return {"language": "none", "handler": None}
+    if not isinstance(handler, str) or not handler.strip():
+        errs.append(
+            f"{label}: extras.handler must be a non-empty string when "
+            f"extras.language == {lang!r}, got {handler!r}"
+        )
+        return None
+    return {"language": lang, "handler": handler}
+
+
 def merge_stage_run_records(
     records: Sequence[tuple[str, Mapping[str, Any]]],
 ) -> dict[str, Any]:
     """Merge per-stage ``spyres-run-record/1`` dicts into one combined record.
 
-    Preserves the exact 15 top-level keys defined by
-    ``src/spyres/migrate/policy.py``, re-tags per-stage entries with 1-based
+    Preserves the 15 required top-level keys defined by
+    ``src/spyres/migrate/policy.py`` (plus optional ``extras`` when supplied on
+    every stage with identical values), re-tags per-stage entries with 1-based
     ``stage_{stage_idx}``, renumbers provenance history sequences
     monotonically, deduplicates intra-stage ``CFG-RTW-003`` notes consistently
     across warning lists, and recomputes ``config_digest_sha256`` over the
@@ -277,7 +325,8 @@ def merge_stage_run_records(
         Combined ``spyres-run-record/1`` dictionary with sorted keys.
 
     Raises:
-        ValueError: If ``records`` is empty or any entry is not a mapping.
+        ValueError: If ``records`` is empty, any entry is not a mapping, or
+            per-stage ``extras`` blocks are invalid or disagree.
     """
     if not records:
         raise ValueError("no stage run records to merge")
@@ -300,6 +349,8 @@ def merge_stage_run_records(
     spyres_version = "0.2.0"
     mesa_release = "26.4.1"
     next_seq = 1
+    merged_extras: dict[str, str | None] | None = None
+    missing_stage_extras = False
 
     for stage_idx, (label, rec) in enumerate(records, start=1):
         if not isinstance(rec, Mapping):
@@ -307,6 +358,32 @@ def merge_stage_run_records(
                 f"stage {stage_idx} ({label!r}) run record must be a mapping"
             )
         stage_tag = f"stage_{stage_idx}"
+        if "extras" in rec:
+            extras_errs: list[str] = []
+            norm_extras = _validate_extras_block(
+                rec["extras"], f"stage {stage_idx} ({label!r})", extras_errs
+            )
+            if extras_errs or norm_extras is None:
+                raise ValueError("; ".join(extras_errs))
+            if missing_stage_extras:
+                raise ValueError(
+                    f"stage {stage_idx} ({label!r}) sets 'extras' "
+                    f"({norm_extras!r}) while an earlier stage omitted it"
+                )
+            if merged_extras is None:
+                merged_extras = norm_extras
+            elif merged_extras != norm_extras:
+                raise ValueError(
+                    f"stage {stage_idx} ({label!r}) extras {norm_extras!r} "
+                    f"disagrees with earlier stage extras {merged_extras!r}"
+                )
+        else:
+            if merged_extras is not None:
+                raise ValueError(
+                    f"stage {stage_idx} ({label!r}) omits 'extras' while an "
+                    f"earlier stage set {merged_extras!r}"
+                )
+            missing_stage_extras = True
         if stage_idx == 1:
             raw_ver = rec.get("spyres_version")
             if isinstance(raw_ver, str) and raw_ver:
@@ -423,6 +500,9 @@ def merge_stage_run_records(
     merged: dict[str, Any] = {
         "config_digest_sha256": digest,
         "errors": errors,
+        **(
+            {"extras": dict(merged_extras)} if merged_extras is not None else {}
+        ),
         "inputs": inputs,
         "internal_write_notes": internal_write_notes,
         "mesa_release": mesa_release,
@@ -552,11 +632,13 @@ def validate_run_record(
 
     keys = set(payload.keys())
     missing = sorted(RUN_RECORD_KEYS - keys)
-    extra = sorted(keys - RUN_RECORD_KEYS)
+    extra = sorted(keys - RUN_RECORD_KEYS - OPTIONAL_RUN_RECORD_KEYS)
     if missing:
         errs.append(f"{label}: missing top-level key(s): {missing}")
     if extra:
         errs.append(f"{label}: unexpected top-level key(s): {extra}")
+    if "extras" in payload:
+        _validate_extras_block(payload["extras"], label, errs)
 
     if payload.get("schema") != RUN_RECORD_SCHEMA:
         errs.append(
@@ -1184,6 +1266,7 @@ def verify_run_record_gate(
     run_block = table.get("run")
     missing_shards: tuple[int, ...] = ()
     untested_cases: tuple[str, ...] = ()
+    rust_extras_mode = False
     if isinstance(run_block, Mapping):
         raw_ms = run_block.get("missing_shards", ())
         if isinstance(raw_ms, list):
@@ -1191,15 +1274,20 @@ def verify_run_record_gate(
         raw_ut = run_block.get("untested_cases", ())
         if isinstance(raw_ut, list):
             untested_cases = tuple(str(x) for x in raw_ut)
+        rust_extras_mode = run_block.get("rust_extras") is True
     partial_shards = bool(missing_shards or untested_cases)
 
     measured_keys: list[tuple[str, str]] = []
+    row_extras_by_key: dict[tuple[str, str], Any] = {}
     for row in table.get("cases", ()):
         if isinstance(row, Mapping) and row.get("executed"):
             suite = str(row.get("suite", "")).strip()
             case = str(row.get("case", "")).strip()
             if suite and case:
-                measured_keys.append((suite, case))
+                key = (suite, case)
+                measured_keys.append(key)
+                if "extras" in row:
+                    row_extras_by_key[key] = row["extras"]
     measured_keys = sorted(set(measured_keys))
 
     discovered, dup_problems = discover_shard_run_records(shards_dir)
@@ -1242,6 +1330,41 @@ def verify_run_record_gate(
         if errs:
             invalid_records.extend(errs)
             continue
+        norm_rr_extras: dict[str, str | None] | None = None
+        if "extras" in payload:
+            rr_ext_errs: list[str] = []
+            norm_rr_extras = _validate_extras_block(
+                payload["extras"], label, rr_ext_errs
+            )
+        if rust_extras_mode:
+            if norm_rr_extras is None:
+                invalid_records.append(
+                    f"{label}: missing required 'extras' block for "
+                    "rust_extras run"
+                )
+                continue
+            if norm_rr_extras["language"] not in ("rust", "none"):
+                invalid_records.append(
+                    f"{label}: rust_extras run forbids "
+                    f"extras.language={norm_rr_extras['language']!r}"
+                )
+                continue
+        if (suite, case) in row_extras_by_key:
+            row_ext_errs: list[str] = []
+            norm_row_extras = _validate_extras_block(
+                row_extras_by_key[(suite, case)],
+                f"{label} (case row)",
+                row_ext_errs,
+            )
+            if row_ext_errs or norm_row_extras is None:
+                invalid_records.extend(row_ext_errs)
+                continue
+            if norm_rr_extras is not None and norm_rr_extras != norm_row_extras:
+                invalid_records.append(
+                    f"{label}: run_record extras {norm_rr_extras!r} != "
+                    f"case row extras {norm_row_extras!r}"
+                )
+                continue
         validated_cases += 1
         s_bucket = by_suite.setdefault(
             suite,

@@ -11,7 +11,6 @@ from collections.abc import Mapping
 
 from spyres.migrate import schema, store
 
-DEFAULT_EVIDENCE_ALLOWLIST_NAME: str = "migration_map_evidence_allowlist.toml"
 DEFAULT_UNEVIDENCED_RATCHET_NAME: str = "migration_map_unevidenced_ratchet.toml"
 DEFAULT_UNEVIDENCED_ISSUE: str = "#2058"
 DEFAULT_CASE_MANIFEST_RELPATH: pathlib.Path = (
@@ -42,14 +41,6 @@ M0_SEED_IDENTITY_KEYS: frozenset[tuple[str, ...]] = frozenset(
     }
 )
 
-_ALLOWLIST_ALLOWED_KEYS: frozenset[str] = frozenset(
-    {
-        "schema_version",
-        "remove_in_issue",
-        "fragments",
-        "fragment_max_warnings",
-    }
-)
 _RATCHET_ALLOWED_KEYS: frozenset[str] = frozenset(
     {
         "schema_version",
@@ -129,8 +120,9 @@ class ValidationReport:
         counts_by_status: Row counts keyed by :class:`schema.MigrationStatus`.
         errors: Deterministic tuple of actionable validation errors.
         warnings: Deterministic tuple of transitional validation warnings.
-        warnings_by_fragment: Per-fragment allowlisted warning counts keyed by
-            fragment filename.
+        warnings_by_fragment: Per-fragment warning counts (retained as empty
+            dict for JSON compatibility after retiring the transitional
+            allowlist).
     """
 
     ok: bool
@@ -221,22 +213,6 @@ def _is_declared_rust_item(stripped: str, name: str) -> bool:
         )
         is not None
     )
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class EvidenceAllowlist:
-    """Transitional evidence allowlist with per-fragment ceilings.
-
-    Attributes:
-        fragments: Set of allowlisted fragment filenames.
-        fragment_max_warnings: Exact warning ceiling keyed by fragment
-            filename (absent until the owning Wave 1 PR records it).
-        remove_in_issue: Tracker issue responsible for deleting this allowlist.
-    """
-
-    fragments: frozenset[str]
-    fragment_max_warnings: Mapping[str, int]
-    remove_in_issue: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -612,210 +588,6 @@ def load_case_manifest_ids(
     return (frozenset(ids), errors)
 
 
-def _is_valid_allowlist_fragment_name(name: object) -> bool:
-    return (
-        isinstance(name, str)
-        and name.endswith(".toml")
-        and "/" not in name
-        and "\\" not in name
-        and ".." not in name
-        and schema.is_safe_relpath(name)
-    )
-
-
-def parse_evidence_allowlist_text(
-    text: str,
-    *,
-    origin: str,
-) -> tuple[EvidenceAllowlist | None, list[str]]:
-    """Parse and validate transitional evidence allowlist TOML text.
-
-    Args:
-        text: Raw TOML content of ``migration_map_evidence_allowlist.toml``.
-        origin: Diagnostic prefix (typically the filename).
-
-    Returns:
-        Tuple ``(allowlist, errors)`` with parsed fragment list, per-fragment
-        ceilings, and any validation diagnostics encountered.
-    """
-    errors: list[str] = []
-    try:
-        raw = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as exc:
-        return (
-            None,
-            [f"{origin}: failed to read/parse evidence allowlist: {exc}"],
-        )
-
-    extra = sorted(set(raw) - _ALLOWLIST_ALLOWED_KEYS)
-    if extra:
-        errors.append(f"{origin}: unknown top-level key(s): {extra}")
-
-    ver = raw.get("schema_version")
-    if "schema_version" not in raw:
-        errors.append(f"{origin}: missing required 'schema_version'")
-    elif type(ver) is not int or ver != schema.SCHEMA_VERSION:
-        errors.append(
-            f"{origin}: 'schema_version' must equal "
-            f"{schema.SCHEMA_VERSION}, got {ver!r}"
-        )
-
-    remove_in_issue = ""
-    if "remove_in_issue" in raw:
-        rem = raw["remove_in_issue"]
-        if not isinstance(rem, str):
-            errors.append(f"{origin}: 'remove_in_issue' must be str")
-        else:
-            try:
-                remove_in_issue = schema.validate_issue_ref(rem)
-            except ValueError as exc:
-                errors.append(f"{origin}: {exc}")
-
-    frags_raw = raw.get("fragments")
-    seen_frags: set[str] = set()
-    frags_is_list = isinstance(frags_raw, list)
-    if "fragments" not in raw:
-        errors.append(f"{origin}: missing required 'fragments'")
-    elif not isinstance(frags_raw, list):
-        errors.append(f"{origin}: 'fragments' must be a list of filenames")
-    else:
-        for item in frags_raw:
-            if not _is_valid_allowlist_fragment_name(item):
-                errors.append(
-                    f"{origin}: invalid allowlisted fragment filename {item!r}"
-                )
-                continue
-            assert isinstance(item, str)
-            if item in seen_frags:
-                errors.append(
-                    f"{origin}: duplicate allowlisted fragment {item!r}"
-                )
-                continue
-            seen_frags.add(item)
-
-    frag_caps_raw = raw.get("fragment_max_warnings")
-    frag_caps: dict[str, int] = {}
-    caps_is_mapping = isinstance(frag_caps_raw, Mapping)
-    if "fragment_max_warnings" not in raw:
-        errors.append(f"{origin}: missing required 'fragment_max_warnings'")
-    elif not isinstance(frag_caps_raw, Mapping):
-        errors.append(f"{origin}: 'fragment_max_warnings' must be a TOML table")
-    else:
-        for item, cap in frag_caps_raw.items():
-            if not _is_valid_allowlist_fragment_name(item):
-                errors.append(
-                    f"{origin}: invalid allowlisted fragment filename {item!r}"
-                )
-                continue
-            assert isinstance(item, str)
-            if frags_is_list and item not in seen_frags:
-                errors.append(
-                    f"{origin}: ceiling declared for unlisted fragment {item!r}"
-                )
-                continue
-            if type(cap) is not int or cap < 0:
-                errors.append(
-                    f"{origin}: ceiling for {item!r} must be a non-negative "
-                    "integer"
-                )
-                continue
-            frag_caps[item] = cap
-
-    if not frags_is_list or not caps_is_mapping:
-        return (None, errors)
-    return (
-        EvidenceAllowlist(
-            fragments=frozenset(seen_frags),
-            fragment_max_warnings=frag_caps,
-            remove_in_issue=remove_in_issue,
-        ),
-        errors,
-    )
-
-
-def load_evidence_allowlist(
-    path: pathlib.Path,
-) -> tuple[EvidenceAllowlist | None, list[str]]:
-    """Load and validate a transitional evidence allowlist file.
-
-    Args:
-        path: Path to ``migration_map_evidence_allowlist.toml``.
-
-    Returns:
-        Tuple ``(allowlist, errors)`` with parsed fragment list, per-fragment
-        ceilings, and any validation diagnostics encountered.
-    """
-    if not path.is_file():
-        return (None, [f"evidence allowlist is not a file: {path}"])
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        return (
-            None,
-            [f"{path.name}: failed to read/parse evidence allowlist: {exc}"],
-        )
-    return parse_evidence_allowlist_text(text, origin=path.name)
-
-
-def check_allowlist_ratchet(
-    base: EvidenceAllowlist | None,
-    current: EvidenceAllowlist | None,
-) -> list[str]:
-    """Ensure transitional allowlist fragment ceilings never increase.
-
-    Deleting the allowlist (``current is None``) is allowed. When ``base`` is
-    ``None`` it is treated as an empty allowlist (never skipped). A ceiling
-    absent in ``base`` may be added once for an allowlisted fragment; once
-    present it may only be lowered (or dropped together with the fragment from
-    ``fragments``).
-
-    Args:
-        base: Baseline allowlist from the base revision, if present.
-        current: Candidate allowlist from the working tree, if present.
-
-    Returns:
-        List of violation messages (empty when monotonic).
-    """
-    if current is None:
-        return []
-    effective_base = (
-        base
-        if base is not None
-        else EvidenceAllowlist(fragments=frozenset(), fragment_max_warnings={})
-    )
-    errors: list[str] = []
-    if effective_base.fragments:
-        for frag in sorted(current.fragments - effective_base.fragments):
-            errors.append(
-                f"new allowlisted fragment {frag!r} added; allowlist may only "
-                "shrink"
-            )
-    for frag, cap in sorted(current.fragment_max_warnings.items()):
-        if frag not in current.fragments:
-            errors.append(
-                f"ceiling declared for non-allowlisted fragment {frag!r}"
-            )
-        elif frag in effective_base.fragment_max_warnings:
-            base_cap = effective_base.fragment_max_warnings[frag]
-            if cap > base_cap:
-                errors.append(
-                    f"allowlist ceiling for {frag!r} increased from {base_cap} "
-                    f"to {cap}; warning ceiling may only go down"
-                )
-    for frag in sorted(effective_base.fragment_max_warnings):
-        if (
-            frag in current.fragments
-            and frag not in current.fragment_max_warnings
-        ):
-            base_cap = effective_base.fragment_max_warnings[frag]
-            errors.append(
-                f"allowlist ceiling for {frag!r} (was {base_cap}) was removed "
-                f"while fragment remains in 'fragments'; lower it to 0 or "
-                f"remove {frag!r} from 'fragments'"
-            )
-    return errors
-
-
 def parse_unevidenced_ratchet_text(
     text: str,
     *,
@@ -1009,7 +781,6 @@ def check_migration_map(
     mesa_dir: pathlib.Path | None = None,
     include_routines: bool = True,
     github_snapshot: pathlib.Path | None = None,
-    evidence_allowlist: pathlib.Path | None = None,
     unevidenced_ratchet: pathlib.Path | None = None,
 ) -> ValidationReport:
     """Validate migration-map fragments against schema and repository sources.
@@ -1023,8 +794,6 @@ def check_migration_map(
             entries built from ``benchmarks/dashboard/``.
         github_snapshot: Optional path to an offline GitHub snapshot JSON file
             (defaults to ``benchmarks/dashboard/github_snapshot.json``).
-        evidence_allowlist: Deprecated unused option retained for CLI/API
-            compatibility after retiring ``migration_map_evidence_allowlist``.
         unevidenced_ratchet: Optional path to an unevidenced ratchet TOML file
             (defaults to ``map_dir.parent /
             migration_map_unevidenced_ratchet.toml`` if present).
@@ -1033,10 +802,8 @@ def check_migration_map(
         :class:`ValidationReport` summarizing pass/fail status, counts, and
         all collected errors and unevidenced ratchet counts.
     """
-    del evidence_allowlist
     errors: list[str] = []
     warnings: list[str] = []
-    warnings_by_fragment: dict[str, int] = {}
     unevidenced_counts: dict[str, int] = {}
     if not repo_root.is_dir():
         errors.append(f"repository root is not a directory: {repo_root}")
@@ -1207,6 +974,6 @@ def check_migration_map(
         deferred_issue_count=loaded.deferred_issue_count,
         github_snapshot=loaded.github_snapshot,
         warnings=tuple(warnings),
-        warnings_by_fragment=dict(sorted(warnings_by_fragment.items())),
+        warnings_by_fragment={},
         unevidenced_by_kind_status=dict(sorted(unevidenced_counts.items())),
     )

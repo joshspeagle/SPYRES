@@ -148,6 +148,14 @@ spyres map check --no-routines
 spyres map check --warning-counts
 ```
 
+`--warning-counts` prints the exact per-bucket (`"<kind>:<status>"`) counts of
+unevidenced rows (`evidence = ""` citing `#2058`) that
+`benchmarks/migration_map_unevidenced_ratchet.toml` holds at exact,
+downward-only ceilings (see Section 5 above). Both increases (`actual >
+ceiling`) and unratcheted decreases (`actual < ceiling`), as well as any
+undeclared bucket with `actual > 0`, fail `spyres map check`. Lower a bucket's
+ceiling in the same pull request that adds evidence for those rows.
+
 Exit status is `0` when all fragments pass and `1` (with diagnostics on
 `stderr`) on any schema, duplicate, grammar, or target resolution failure.
 

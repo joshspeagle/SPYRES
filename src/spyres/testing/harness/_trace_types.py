@@ -168,6 +168,11 @@ class TraceRunOutcome:
             (``#1656``): ``"warm"`` or ``"warm after pre-warm, N created"``
             (with ``"; M created at runtime"`` when evolution added tables), or
             ``"cold"`` (with ``"; M created at runtime"``); empty when unknown.
+        extras_language: Extras runtime language recorded for the run
+            (``"rust"``, ``"python"``, ``"none"``, or ``""`` when unknown).
+        extras_handler: Handler key executed (for example
+            ``"examples_extras::star::rsp_BEP"``), or ``None`` when
+            ``extras_language == "none"`` or unknown.
     """
 
     suite: str
@@ -195,6 +200,8 @@ class TraceRunOutcome:
     stdout_text: str | None = None
     numerics_mode: str = "unknown"
     rates_cache_state: str = ""
+    extras_language: str = ""
+    extras_handler: str | None = None
 
     @property
     def final_stage_reached(self) -> bool:
