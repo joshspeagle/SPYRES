@@ -37,8 +37,9 @@ enter `crates/spyres-*`.
   with all three optional outputs disabled.
 - `src/star.rs`: per-case constructors for the ten RSP and multi-star handlers
   ported from `tests/case_extras/rsp_extras.py`.
-- `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
-  handlers and running dispatched star cases.
+- `src/main.rs`: CLI binary (`spyres-examples-extras`) supporting
+  `--list-handlers`, `--list-handlers-json`, and running dispatched `star`,
+  `binary`, and `astero` cases for the `--rust-extras` harness mode (`#1835`).
 - `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
   `LOGS/history.data` byte-for-byte against stored MESA `26.4.1` output on every
   line outside the five toolchain-provenance strings on header line 3
@@ -48,11 +49,12 @@ enter `crates/spyres-*`.
 - `tests/star_post_rot_tests.rs`: Unit and dispatch tests for the ten
   `star_post_checks` and `star_rot_mix_checks` handlers.
 
-## Linked `StarExtras` Handlers (21)
+## Linked `StarExtras` Handlers (22)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::T_tau_gradr` | `TTauGradrExtras` (alias) | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |

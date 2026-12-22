@@ -206,6 +206,25 @@ commands = []
 notes = "Captured from modified star/test_suite/4M_pre_ms_to_wd per README.md."
 
 [[suites]]
+id = "all_columns_oracle"
+kind = "suite"
+description = "Bounded 3-model MESA 26.4.1 reference outputs for the 606 previously unexercised history, profile, and binary_history columns (#2004)."
+workdir = "."
+covered_subdirs = ["all_columns_oracle"]
+modules = [
+  "star",
+  "binary",
+]
+recipe = "benchmarks/fortran_mesa/recipes/all_columns_oracle.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 scripts/mesa_reference/capture_all_columns_oracle.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch-dir \"${SCRATCH_DIR}\" --out-dir \"${OUT_DIR:-benchmarks/fortran_mesa/all_columns_oracle}\"",
+]
+
+[[suites]]
 id = "astero_r2_oracles"
 kind = "driver"
 description = "IEEE-754 hex oracles for astero/{public,private} modules against libastero.a and libadipls.a."
