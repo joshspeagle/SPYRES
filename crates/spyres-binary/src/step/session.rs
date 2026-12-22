@@ -26,7 +26,7 @@ use crate::system::init::{
     init_binary_star_component_from_bundle,
 };
 use crate::system::photo_mesa_build::{BinaryPhotoHistory, BinaryStepValues};
-use crate::system::photos::LoadedMesaBinaryPhoto;
+use crate::system::photos::{load_mesa_binary_photo, LoadedMesaBinaryPhoto};
 use crate::system::system::{BinaryCompanion, BinarySystem};
 
 /// Telemetry report for a coupled binary evolution run.
@@ -449,6 +449,30 @@ fn check_colliding_save_models(
     Ok(())
 }
 
+fn same_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+fn copy_if_different(src: &Path, dst: &Path) -> Result<(), StarError> {
+    if same_path(src, dst) {
+        return Ok(());
+    }
+    fs::copy(src, dst).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to copy {} -> {}: {e}",
+            src.display(),
+            dst.display()
+        ))
+    })?;
+    Ok(())
+}
+
 fn stage_and_load_binary_star_photo(
     case_dir: &Path,
     photo_dir: &Path,
@@ -481,13 +505,7 @@ fn stage_and_load_binary_star_photo(
         ))
     })?;
     let dst = dst_dir.join(&photo_leaf);
-    fs::copy(&src, &dst).map_err(|e| {
-        StarError::IoError(format!(
-            "failed to stage star photo {} -> {}: {e}",
-            src.display(),
-            dst.display()
-        ))
-    })?;
+    copy_if_different(&src, &dst)?;
     bundle.controls.initial_mass = mass_msun;
     let mut star_extras = DefaultStarExtras;
     let mut star = if star_idx == 2 {
@@ -504,6 +522,207 @@ fn stage_and_load_binary_star_photo(
     star.aux.step_hist.terminal_output = terminal_target;
     apply_binary_controls_to_star(&mut star, photo_digits);
     Ok(star)
+}
+
+fn stage_and_load_binary_star_photo_from_bundle(
+    case_dir: &Path,
+    photo_dir: &Path,
+    star_idx: usize,
+    photo_stem: &str,
+    star_stage: &spyres_star::inlist::config_intake::StarConfigStage,
+    mass_msun: f64,
+    photo_digits: usize,
+    terminal_target: Option<TerminalOutputTarget>,
+) -> Result<StarModel, StarError> {
+    let photo_leaf = format!("{star_idx}_{photo_stem}");
+    let src = photo_dir.join(&photo_leaf);
+    if !src.is_file() {
+        return Err(StarError::IoError(format!(
+            "missing binary star photo {}",
+            src.display()
+        )));
+    }
+    let mut bundle = star_stage.bundle.clone();
+    let dst_dir = case_dir.join(bundle.controls.output.photo_directory.trim());
+    fs::create_dir_all(&dst_dir).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to create staged star photo dir {}: {e}",
+            dst_dir.display()
+        ))
+    })?;
+    let dst = dst_dir.join(&photo_leaf);
+    copy_if_different(&src, &dst)?;
+    bundle.controls.initial_mass = mass_msun;
+    let mut star_extras = DefaultStarExtras;
+    let mut star = if star_idx == 2 {
+        spyres_star::io::stepdump::with_star_id(2, || {
+            init_model_from_restart_photo(
+                &bundle,
+                &photo_leaf,
+                &mut star_extras,
+            )
+        })?
+    } else {
+        init_model_from_restart_photo(&bundle, &photo_leaf, &mut star_extras)?
+    };
+    star.aux.step_hist.terminal_output = terminal_target;
+    apply_binary_controls_to_star(&mut star, photo_digits);
+    Ok(star)
+}
+
+/// Restarts a coupled binary run directly from a resolved [`BinaryConfigBundle`]
+/// and a MESA `b_<photo>` checkpoint file (`binary/work/re:1-31`,
+/// `binary/private/run_binary_support.f90:114-126`), appending to existing
+/// `binary_history.data` and component `LOGS*/` files when present.
+///
+/// # Errors
+/// Propagates photo validation/staging errors, non-default `BinaryXtra`
+/// guard failures, missing `[binary.star2]` when `have_star_2` is set, or
+/// coupled evolution errors.
+pub fn run_binary_case_from_config_photo_restart_with_logs_and_record(
+    bundle: &BinaryConfigBundle,
+    photo_path: &Path,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    extras: &mut dyn BinaryExtras,
+) -> Result<(BinaryCaseRunReport, Vec<(String, ControlWriteLog)>), StarError> {
+    if !photo_path.is_file() {
+        return Err(StarError::IoError(format!(
+            "binary restart photo {} does not exist",
+            photo_path.display()
+        )));
+    }
+    let fname =
+        photo_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "invalid binary photo path {}",
+                    photo_path.display()
+                ))
+            })?;
+    let photo_stem = fname.strip_prefix("b_").ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "binary restart photo {} must be named b_<photo>",
+            photo_path.display()
+        ))
+    })?;
+    let photo_dir = photo_path.parent().ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "binary restart photo {} has no parent directory",
+            photo_path.display()
+        ))
+    })?;
+    let loaded = load_mesa_binary_photo(photo_path)?;
+    if (loaded.cur_xtra.is_non_default() || loaded.old_xtra.is_non_default())
+        && !extras.supports_set_binary_xtra()
+    {
+        return Err(StarError::InvalidInput(format!(
+            "binary photo {} has non-default ixtra/xtra/lxtra words and extras \
+             does not implement set_binary_xtra",
+            photo_path.display()
+        )));
+    }
+
+    let case_dir = bundle.star1.bundle.case_dir.as_path();
+    let _net_dir_guard =
+        spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
+    extras.set_staged_case_dir(case_dir);
+    let rates_run =
+        spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
+    let t0 = Instant::now();
+    let case_name = case_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown")
+        .to_string();
+    let bctrl = bundle.controls.get().clone();
+    let b_dst_dir = case_dir.join(bctrl.photo_directory.trim());
+    fs::create_dir_all(&b_dst_dir).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to create staged binary photo dir {}: {e}",
+            b_dst_dir.display()
+        ))
+    })?;
+    copy_if_different(photo_path, &b_dst_dir.join(fname))?;
+
+    let terminal_target = |idx: usize| {
+        logs_opts.output_root.map(|root| TerminalOutputTarget {
+            root: root.to_path_buf(),
+            star_id: bctrl.evolve_both_stars.then_some(idx),
+        })
+    };
+    let s1 = if loaded.photo.have_star[0] {
+        Some(Box::new(stage_and_load_binary_star_photo_from_bundle(
+            case_dir,
+            photo_dir,
+            1,
+            photo_stem,
+            &bundle.star1,
+            bctrl.m1_msun,
+            bctrl.photo_digits,
+            terminal_target(1),
+        )?))
+    } else {
+        None
+    };
+    let s2 = if loaded.photo.have_star[1] {
+        let star2_stage = bundle.star2.as_ref().ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "binary config missing [binary.star2] while photo has have_star_2 = true",
+            ))
+        })?;
+        rates_run.begin_star();
+        Some(Box::new(stage_and_load_binary_star_photo_from_bundle(
+            case_dir,
+            photo_dir,
+            2,
+            photo_stem,
+            star2_stage,
+            bctrl.m2_msun,
+            bctrl.photo_digits,
+            terminal_target(2),
+        )?))
+    } else {
+        None
+    };
+    if let (Some(ref st1), Some(ref st2)) = (&s1, &s2) {
+        check_colliding_save_models(&case_name, st1, Some(st2))?;
+    }
+
+    let (mut bin, finish_old) =
+        BinarySystem::from_mesa_binary_photo_with_extras(
+            &loaded,
+            (s1, s2),
+            bctrl,
+            extras,
+        )?;
+    let photo_model_number = bin.model_number;
+    bin.xtra_old = loaded.old_xtra.clone();
+    let (report, _, _, _, _) = run_binary_evolve_session(
+        case_dir,
+        &case_name,
+        &mut bin,
+        finish_old,
+        Some(&loaded.photo_history),
+        true,
+        None,
+        photo_model_number,
+        max_steps_cap,
+        logs_opts,
+        extras,
+        t0,
+    )?;
+    bin.controls.prepend_load_log(bundle.controls.write_log());
+    prepend_star_stage_load_logs(&mut bin.donor, &bundle.star1);
+    if let (BinaryCompanion::Star(ref mut s2), Some(ref star2_stage)) =
+        (&mut bin.companion, &bundle.star2)
+    {
+        prepend_star_stage_load_logs(s2, star2_stage);
+    }
+    let logs = collect_binary_provenance_logs(&bin);
+    Ok((report, logs))
 }
 
 /// Canonical coupled binary photo-restart entry point operating on an

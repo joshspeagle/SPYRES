@@ -140,6 +140,10 @@ pub struct IncrementalBinaryHistoryWriter {
     writer: Option<BufWriter<File>>,
     rows_written: usize,
     last_model_number: Option<usize>,
+    /// `b% open_new_history_file` (`binary/private/binary_evolve.f90:53, 64`;
+    /// `binary/private/binary_history.f90:247-255`): `true` on fresh runs,
+    /// `false` on restart so an existing `binary_history.data` is appended to.
+    open_new_history_file: bool,
 }
 
 impl IncrementalBinaryHistoryWriter {
@@ -154,7 +158,14 @@ impl IncrementalBinaryHistoryWriter {
             writer: None,
             rows_written: 0,
             last_model_number: None,
+            open_new_history_file: true,
         }
+    }
+
+    /// Sets `b% open_new_history_file` (`binary/private/binary_evolve.f90:64`,
+    /// `binary/private/binary_history.f90:248-255`).
+    pub fn set_open_new_history_file(&mut self, open_new: bool) {
+        self.open_new_history_file = open_new;
     }
 
     /// Removes any pre-existing file at `self.path` before step 1.
@@ -176,10 +187,11 @@ impl IncrementalBinaryHistoryWriter {
     }
 
     /// Whether the header is still to be written, i.e. whether the next row
-    /// starts the log (`i0 == 1`, `binary_history.f90:243-262`).
+    /// starts the log (`i0 == 1`, `binary/private/binary_history.f90:247-263`).
     #[must_use]
-    pub const fn header_pending(&self) -> bool {
+    pub fn header_pending(&self) -> bool {
         self.writer.is_none()
+            && (self.open_new_history_file || !self.path.is_file())
     }
 
     /// Sets the `extra_binary_history_header_items` written in the header
@@ -226,45 +238,67 @@ impl IncrementalBinaryHistoryWriter {
             );
             return Ok(());
         }
+        // `binary/private/binary_history.f90:247-255`: check whether the file
+        // exists before each write so a removed file gets a fresh header.
+        if self.writer.is_some() && !self.path.is_file() {
+            self.writer = None;
+        }
         if self.writer.is_none() {
-            if let Some(parent) =
-                self.path.parent().filter(|p| !p.as_os_str().is_empty())
-            {
-                fs::create_dir_all(parent).map_err(|e| {
+            if self.open_new_history_file || !self.path.is_file() {
+                if let Some(parent) =
+                    self.path.parent().filter(|p| !p.as_os_str().is_empty())
+                {
+                    fs::create_dir_all(parent).map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed to create binary log directory {}: {e}",
+                            parent.display()
+                        ))
+                    })?;
+                }
+                let f = OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(&self.path)
+                    .map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed to open {}: {e}",
+                            self.path.display()
+                        ))
+                    })?;
+                let mut bw = BufWriter::new(f);
+                let extra_names: Vec<&str> =
+                    extra_cols.iter().map(|(k, _)| k.as_str()).collect();
+                let hdr = format_binary_history_file_header_with_extra(
+                    sys,
+                    &self.specs,
+                    &extra_names,
+                    &self.extra_header_items,
+                    &self.formats,
+                );
+                bw.write_all(hdr.as_bytes()).map_err(|e| {
                     StarError::IoError(format!(
-                        "failed to create binary log directory {}: {e}",
-                        parent.display()
-                    ))
-                })?;
-            }
-            let f = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&self.path)
-                .map_err(|e| {
-                    StarError::IoError(format!(
-                        "failed to open {}: {e}",
+                        "failed to write header {}: {e}",
                         self.path.display()
                     ))
                 })?;
-            let mut bw = BufWriter::new(f);
-            let extra_names: Vec<&str> =
-                extra_cols.iter().map(|(k, _)| k.as_str()).collect();
-            let hdr = format_binary_history_file_header_with_extra(
-                sys,
-                &self.specs,
-                &extra_names,
-                &self.extra_header_items,
-                &self.formats,
-            );
-            bw.write_all(hdr.as_bytes()).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to write header {}: {e}",
-                    self.path.display()
-                ))
-            })?;
-            self.writer = Some(bw);
+                self.open_new_history_file = false;
+                self.writer = Some(bw);
+            } else {
+                // `binary/private/binary_history.f90:252-255`: `i0 = 3`,
+                // append to existing file without rewriting the header.
+                let f = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&self.path)
+                    .map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed to open {} for appending: {e}",
+                            self.path.display()
+                        ))
+                    })?;
+                self.writer = Some(BufWriter::new(f));
+            }
         }
 
         for (name, val) in extra_cols {
@@ -393,7 +427,13 @@ impl BinaryLogsWriter {
             IncrementalBinaryHistoryWriter::new(bin_path, binary_specs.clone());
         binary_writer
             .set_formats(BinaryHistoryFormats::from_controls(&sys.controls)?);
-        binary_writer.clear_stale_file()?;
+        // `binary/private/binary_evolve.f90:53, 64` and
+        // `binary/private/binary_history.f90:247-255`: preserve an existing
+        // `binary_history.data` on restart so rows append without a new header.
+        binary_writer.set_open_new_history_file(!is_restart);
+        if !is_restart {
+            binary_writer.clear_stale_file()?;
+        }
 
         let mut star_writers = [None, None];
         if write_star_logs {
@@ -708,5 +748,90 @@ impl BinaryLogsWriter {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::columns::default_binary_history_specs;
+    use spyres_star::{load_zams_model, StarControls, StarJobControls};
+
+    fn make_test_binary() -> BinarySystem {
+        let mut s1 = load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS");
+        spyres_star::io::report::set_phot_info(&mut s1);
+        BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0)
+    }
+
+    fn scratch_hist_path(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_bin_hist_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.join("binary_history.data")
+    }
+
+    #[test]
+    fn restart_appends_existing_binary_history_without_duplicate_header() {
+        let path = scratch_hist_path("append_existing");
+        let mut bin = make_test_binary();
+        let specs = default_binary_history_specs();
+
+        let mut w1 =
+            IncrementalBinaryHistoryWriter::new(path.clone(), specs.clone());
+        bin.model_number = 1;
+        assert!(w1.header_pending());
+        w1.write_step(&bin).unwrap();
+        bin.model_number = 2;
+        w1.write_step(&bin).unwrap();
+        drop(w1);
+
+        let initial_lines = fs::read_to_string(&path).unwrap().lines().count();
+        assert_eq!(initial_lines, 8); // 6-line header + 2 rows
+
+        let mut w2 = IncrementalBinaryHistoryWriter::new(path.clone(), specs);
+        w2.set_open_new_history_file(false);
+        assert!(!w2.header_pending());
+        bin.model_number = 3;
+        w2.write_step(&bin).unwrap();
+        drop(w2);
+
+        let content = fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = content.lines().collect();
+        assert_eq!(lines.len(), 9);
+        assert_eq!(
+            content.matches("version_number").count(),
+            1,
+            "restart must not duplicate the 6-line header"
+        );
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn restart_writes_header_when_binary_history_file_is_absent() {
+        let path = scratch_hist_path("absent_file");
+        let mut bin = make_test_binary();
+        let specs = default_binary_history_specs();
+
+        let mut w = IncrementalBinaryHistoryWriter::new(path.clone(), specs);
+        w.set_open_new_history_file(false);
+        assert!(w.header_pending());
+        bin.model_number = 5;
+        w.write_step(&bin).unwrap();
+        drop(w);
+
+        let content = fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = content.lines().collect();
+        assert_eq!(lines.len(), 7); // 6-line header + 1 row
+        assert_eq!(content.matches("version_number").count(), 1);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 }

@@ -506,6 +506,25 @@ OMP_NUM_THREADS = "1"
 OPENBLAS_NUM_THREADS = "1"
 
 [[suites]]
+id = "cli_restart_oracles"
+kind = "suite"
+description = "Real MESA 26.4.1 ./re single- and double-interrupt restart outputs across star/make_brown_dwarf, star/make_planets, and binary/jdot_gr_check with SHA-256 manifest."
+workdir = "benchmarks/fortran_mesa/cli_restart_oracles"
+covered_subdirs = ["cli_restart_oracles"]
+modules = ["star", "binary"]
+recipe = "benchmarks/fortran_mesa/recipes/cli_restart_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "bash run_cli_restart_oracles.sh",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
 id = "colors_history_oracle"
 kind = "driver"
 description = "MESA 26.4.1 Colors History Reference Oracle (`#1036`)"

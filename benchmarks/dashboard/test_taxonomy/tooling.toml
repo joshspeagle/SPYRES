@@ -788,3 +788,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "User-facing spyres run CLI tests covering zero spyres.testing imports, Fortran stub and missing Rust handler refusals, Python pkg.mod:factory loading and adapter proxying, raw work-dir conversion, policy enforcement, and runner dispatch (#1828)."
 
+[[tests]]
+path = "tests/migrate/test_spyres_run_restart.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit and hermetic restart tests for spyres run --restart and spyres trace --restart covering photo discovery, companion validation, astero refusal, single/double interrupt self-consistency, and committed MESA 26.4.1 ./re oracle manifest SHA-256 verification (#586)."
+

@@ -39,9 +39,11 @@ __all__ = [
     "run_case_with_diagnostic",
     "run_photo_restart_case",
     "run_photo_restart_inprocess",
+    "run_restart_inprocess",
     "run_trace_inprocess",
     "run_traced_case",
     "run_traced_photo_restart",
+    "run_traced_restart",
 ]
 
 
@@ -2310,6 +2312,212 @@ def run_traced_photo_restart(
         else:
             state = "cold"
         outcome = once(scoped_cache, root / "trace.jsonl")
+        created = _created_cacheable_tables(root / "trace.jsonl")
+        if created > 0:
+            state += f"; {created} created at runtime"
+    return dataclasses.replace(outcome, rates_cache_state=state)
+
+
+def run_restart_inprocess(
+    suite: str,
+    case_dir: pathlib.Path,
+    photo_path: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    restart_stage: str | None = None,
+    max_steps: int | None = None,
+    skip_optional: bool = True,
+    respect_intervals: bool = True,
+    write_profiles: bool = True,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras_factory: str | None = None,
+    extras: Any = None,
+) -> dict[str, Any]:
+    """Invoke ``trace_{star,binary}_restart`` preserving existing ``LOGS/``."""
+    if max_steps is not None and max_steps < 0:
+        raise ValueError(f"max_steps must be non-negative, got {max_steps}")
+    eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    resolved_extras = extras
+    if resolved_extras is None and extras_factory:
+        factory = runner_paths.load_extras_factory(extras_factory)
+        if factory is not None:
+            resolved_extras = factory(suite, case_dir)
+    if suite == "star":
+        return dict(
+            _rust.trace_star_restart(
+                str(case_dir),
+                str(photo_path),
+                str(out_dir),
+                max_steps=max_steps,
+                skip_optional=skip_optional,
+                respect_intervals=respect_intervals,
+                write_profiles=write_profiles,
+                numerics_mode=eff_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras=resolved_extras,
+                restart_stage=restart_stage,
+            )
+        )
+    if suite == "binary":
+        return dict(
+            _rust.trace_binary_restart(
+                str(case_dir),
+                str(photo_path),
+                str(out_dir),
+                max_steps=max_steps,
+                respect_intervals=respect_intervals,
+                numerics_mode=eff_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras=resolved_extras,
+            )
+        )
+    raise ValueError(f"./re restart is not supported for suite {suite!r}")
+
+
+def run_traced_restart(
+    suite: str,
+    case_dir: pathlib.Path,
+    photo_path: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    restart_stage: str | None = None,
+    max_steps: int | None = None,
+    skip_optional: bool = True,
+    respect_intervals: bool = True,
+    write_profiles: bool = True,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras_factory: str | None = None,
+    rates_cache: str = "warm",
+) -> _trace_types.TraceRunOutcome:
+    """Execute one ``./re`` restart preserving and appending to ``LOGS/``."""
+    if suite not in ("star", "binary"):
+        raise ValueError(f"./re restart is not supported for suite {suite!r}")
+    if max_steps is not None and max_steps < 0:
+        raise ValueError(f"max_steps must be non-negative, got {max_steps}")
+    if rates_cache not in ("warm", "cold"):
+        raise ValueError(f"rates_cache must be warm or cold, got {rates_cache}")
+    eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
+    case_name = case_dir.name
+    seed_dir = _resolve_warm_seed_dir() if rates_cache == "warm" else None
+    with tempfile.TemporaryDirectory(prefix="spyres_rates_cache_") as tmp:
+        root = pathlib.Path(tmp)
+        scoped_cache = root / "cache"
+        scoped_cache.mkdir()
+        if rates_cache == "warm":
+            state = _prewarm_rates_cache(
+                case_dir,
+                root / "prewarm.jsonl",
+                scoped_cache,
+                seed_dir=seed_dir,
+            )
+        else:
+            state = "cold"
+        t0 = time.monotonic()
+        with _rates_cache_env(scoped_cache, root / "trace.jsonl"):
+            try:
+                rep = run_restart_inprocess(
+                    suite,
+                    case_dir,
+                    photo_path,
+                    out_dir,
+                    restart_stage=restart_stage,
+                    max_steps=max_steps,
+                    skip_optional=skip_optional,
+                    respect_intervals=respect_intervals,
+                    write_profiles=write_profiles,
+                    numerics_mode=eff_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras_factory=extras_factory,
+                )
+                wall = time.monotonic() - t0
+                hist = (
+                    pathlib.Path(str(rep["history_path"]))
+                    if rep.get("history_path")
+                    else runner_paths.locate_written_history(
+                        suite, out_dir, True
+                    )
+                )
+                _, hist_retries, hist_iters, hist_mean_iters = (
+                    runner_paths._extract_run_history_telemetry(hist, suite)
+                )
+                passed = bool(rep.get("passed", False))
+                term = str(rep.get("termination_code", ""))
+                capped_ok = max_steps is not None and term in (
+                    "max_steps_cap",
+                    "MaxStepsCap",
+                )
+                rep_retries = int(
+                    rep.get("total_retries", rep.get("binary_retries", 0))
+                )
+                if (
+                    suite == "binary"
+                    and rep_retries == 0
+                    and hist_retries is not None
+                ):
+                    rep_retries = hist_retries
+                err_msg = str(
+                    rep.get("error_message") or rep.get("error") or ""
+                )
+                status = (
+                    str(
+                        rep.get("status")
+                        or ("ok" if (passed or capped_ok) else "error")
+                    )
+                    if not err_msg
+                    else "error"
+                )
+                if not (passed or capped_ok) and status == "ok":
+                    status = "error"
+                outcome = _trace_types.TraceRunOutcome(
+                    suite=suite,
+                    case=case_name,
+                    status=status,
+                    termination_code=term,
+                    steps=int(rep.get("total_steps", 0)),
+                    retries=rep_retries,
+                    wall_time_sec=wall,
+                    peak_rss_gb=runner_paths.proc_rss_gb(os.getpid()),
+                    history_path=hist,
+                    error_message=err_msg,
+                    iters=hist_iters,
+                    mean_iters=hist_mean_iters,
+                    numerics_mode=eff_mode,
+                )
+            except BaseException as err:
+                if isinstance(
+                    err, (KeyboardInterrupt, SystemExit, GeneratorExit)
+                ):
+                    raise
+                wall = time.monotonic() - t0
+                hist = runner_paths.locate_written_history(suite, out_dir, True)
+                hist_rows, hist_retries, hist_iters, hist_mean_iters = (
+                    runner_paths._extract_run_history_telemetry(hist, suite)
+                )
+                outcome = _trace_types.TraceRunOutcome(
+                    suite=suite,
+                    case=case_name,
+                    status="error",
+                    termination_code="",
+                    steps=hist_rows,
+                    retries=hist_retries or 0,
+                    wall_time_sec=wall,
+                    peak_rss_gb=runner_paths.proc_rss_gb(os.getpid()),
+                    history_path=hist,
+                    error_message=str(err),
+                    n_controls_ignored=(
+                        _trace_types.count_unsupported_controls(str(err))
+                        if _trace_types.is_unsupported_controls_rejection(
+                            str(err)
+                        )
+                        else 0
+                    ),
+                    iters=hist_iters,
+                    mean_iters=hist_mean_iters,
+                    numerics_mode=eff_mode,
+                )
         created = _created_cacheable_tables(root / "trace.jsonl")
         if created > 0:
             state += f"; {created} created at runtime"

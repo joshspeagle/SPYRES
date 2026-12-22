@@ -675,14 +675,22 @@ impl BinarySystem {
                 // `binary_evolve_step` / `CE_binary_evolve_step` when
                 // `part2` returned `redo`.
                 let dt_used = donor_conv.as_ref().map_or(dt_star_try, |c| c.dt);
+                let (ts_m_old, ts_j_old, ts_a_old, ts_e_old, ts_gap_old) =
+                    self.timestep_old_values(
+                        [m_d_old, m_a_old],
+                        j_old,
+                        a_old,
+                        e_old,
+                        gap_old,
+                    );
                 let ts_ctrl = self.build_ts_ctrl(
                     dt_used,
                     [m_d_old, m_a_old],
-                    [m_d_old, m_a_old],
-                    j_old,
-                    a_old,
-                    e_old,
-                    gap_old,
+                    ts_m_old,
+                    ts_j_old,
+                    ts_a_old,
+                    ts_e_old,
+                    ts_gap_old,
                     env_d_old,
                     doing_first_model_of_run,
                 );
@@ -972,14 +980,16 @@ impl BinarySystem {
             (m_d_new, m_a_new, am_rem_a)
         };
 
+        let (ts_m_old, ts_j_old, ts_a_old, ts_e_old, ts_gap_old) = self
+            .timestep_old_values([m_d_old, m_a_old], j_old, a_old, e_old, gap_old);
         let ts_ctrl = self.build_ts_ctrl(
             dt_used,
             [m_d_new, m_a_new],
-            [m_d_old, m_a_old],
-            j_old,
-            a_old,
-            e_old,
-            gap_old,
+            ts_m_old,
+            ts_j_old,
+            ts_a_old,
+            ts_e_old,
+            ts_gap_old,
             env_d_old,
             doing_first_model_of_run,
         );
@@ -1005,6 +1015,32 @@ impl BinarySystem {
             acc_conv,
             saved_acc,
         })
+    }
+
+    pub(crate) fn timestep_old_values(
+        &self,
+        m_old: [f64; 2],
+        j_old: f64,
+        a_old: f64,
+        e_old: f64,
+        gap_old: [f64; 2],
+    ) -> ([f64; 2], f64, f64, f64, [f64; 2]) {
+        if let Some(po) = self.photo_restart_old_ts {
+            let d_idx = self.donor_i - 1;
+            let a_idx = 1 - d_idx;
+            (
+                [po.m_old_by_star[d_idx], po.m_old_by_star[a_idx]],
+                po.angular_momentum_j_old,
+                po.separation_old,
+                po.eccentricity_old,
+                [
+                    po.rl_relative_gap_old_by_star[d_idx],
+                    po.rl_relative_gap_old_by_star[a_idx],
+                ],
+            )
+        } else {
+            (m_old, j_old, a_old, e_old, gap_old)
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1088,6 +1124,7 @@ impl BinarySystem {
             // 530-531, 566-568`) runs only when the step result is keep_going
             // (`run_binary_support.f90:657`).
             self.env_old_by_star = self.env_by_star;
+            self.photo_restart_old_ts = None;
             self.xtra_old = extras.binary_xtra();
             self.change_factor = update_change_factor_after_step(
                 self.doing_first_model_of_run,

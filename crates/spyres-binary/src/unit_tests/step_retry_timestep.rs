@@ -595,3 +595,38 @@ fn test_1733_append_to_star_history_does_not_mark_binary_values_evaluated_until_
         .expect("record step 5");
     assert!(writer.binary_history_values_evaluated());
 }
+
+#[test]
+fn test_photo_restart_old_ts_overrides_timestep_old_values_and_clears_on_finish()
+{
+    use crate::step::extras::DefaultBinaryExtras;
+    use crate::system::system::BinaryPhotoOldTimestep;
+
+    let mut sys = point_mass_test_system(0);
+    sys.donor_i = 2;
+    sys.photo_restart_old_ts = Some(BinaryPhotoOldTimestep {
+        angular_momentum_j_old: 1.25e52,
+        separation_old: 3.5e11,
+        eccentricity_old: 0.12,
+        rl_relative_gap_old_by_star: [-0.2, -0.4],
+        m_old_by_star: [1.1, 2.2],
+    });
+    let (m_old, j_old, a_old, e_old, gap_old) =
+        sys.timestep_old_values([9.0, 8.0], 9.9e52, 9.9e11, 0.99, [-0.9, -0.8]);
+    assert_eq!(m_old, [2.2, 1.1]);
+    assert_eq!(j_old, 1.25e52);
+    assert_eq!(a_old, 3.5e11);
+    assert_eq!(e_old, 0.12);
+    assert_eq!(gap_old, [-0.4, -0.2]);
+
+    // Non-terminating finish_accepted_step mimics binary_finish_step and clears it.
+    let mut extras = DefaultBinaryExtras;
+    let _ = sys
+        .finish_accepted_step(0.0, &mut extras)
+        .expect("finish_accepted_step");
+    assert!(sys.photo_restart_old_ts.is_none());
+
+    let fallback =
+        sys.timestep_old_values([9.0, 8.0], 9.9e52, 9.9e11, 0.99, [-0.9, -0.8]);
+    assert_eq!(fallback, ([9.0, 8.0], 9.9e52, 9.9e11, 0.99, [-0.9, -0.8]));
+}

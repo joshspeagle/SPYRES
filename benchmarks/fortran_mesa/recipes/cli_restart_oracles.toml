@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe for CLI ./re restart outputs (#586).
+
+schema_version = 1
+
+[recipe]
+id = "cli_restart_oracles"
+kind = "suite"
+description = "Real MESA 26.4.1 ./re single- and double-interrupt restart outputs across star/make_brown_dwarf (x100 and x100/x200), star/make_planets (stage 1 x050, stage 3 x100, and stage 3 x050/x100), and binary/jdot_gr_check (x050 and x050/x100), plus a SHA-256 manifest recording provenance and uncommitted profile*.data checksums."
+modules = ["star", "binary"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/cli_restart_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/cli_restart_oracles/run_cli_restart_oracles.sh",
+]
+upstream_inputs = [
+  "binary/test_suite/jdot_gr_check/inlist",
+  "binary/test_suite/jdot_gr_check/inlist1",
+  "binary/test_suite/jdot_gr_check/inlist2",
+  "binary/test_suite/jdot_gr_check/inlist_project",
+  "binary/test_suite/jdot_gr_check/re",
+  "binary/test_suite/jdot_gr_check/rn",
+  "star/test_suite/make_brown_dwarf/inlist_make_brown_dwarf",
+  "star/test_suite/make_brown_dwarf/inlist_make_brown_dwarf_header",
+  "star/test_suite/make_brown_dwarf/re",
+  "star/test_suite/make_brown_dwarf/rn",
+  "star/test_suite/make_planets/inlist_core",
+  "star/test_suite/make_planets/inlist_core_header",
+  "star/test_suite/make_planets/inlist_create",
+  "star/test_suite/make_planets/inlist_create_header",
+  "star/test_suite/make_planets/inlist_evolve",
+  "star/test_suite/make_planets/inlist_evolve_header",
+  "star/test_suite/make_planets/re",
+  "star/test_suite/make_planets/rn",
+]
+commands = [
+  "bash run_cli_restart_oracles.sh",
+]
+outputs = [
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re1/LOGS1/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re1/LOGS1/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re1/binary_history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re1/final.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re2/LOGS1/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re2/LOGS1/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re2/binary_history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/jdot_gr_check_re2/final.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_brown_dwarf_re1/LOGS/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_brown_dwarf_re1/LOGS/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_brown_dwarf_re1/final.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_brown_dwarf_re2/LOGS/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_brown_dwarf_re2/LOGS/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_brown_dwarf_re2/final.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage1_re1/LOGS/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage1_re1/LOGS/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage1_re1/planet_evolve_1.0_MJ_10.0_ME_2.0_RJ.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage1_re1/stage1/LOGS/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage1_re1/stage1/LOGS/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage1_re1/stage1/planet_create_0.9685_MJ_2.0_RJ.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage3_re1/LOGS/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage3_re1/LOGS/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage3_re1/planet_evolve_1.0_MJ_10.0_ME_2.0_RJ.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage3_re2/LOGS/history.data",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage3_re2/LOGS/profiles.index",
+  "benchmarks/fortran_mesa/cli_restart_oracles/make_planets_stage3_re2/planet_evolve_1.0_MJ_10.0_ME_2.0_RJ.mod",
+  "benchmarks/fortran_mesa/cli_restart_oracles/mesa_26_4_1_cli_restart_manifest.tsv",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
