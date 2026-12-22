@@ -956,7 +956,7 @@ def test_internal_write_lookup_searches_fields_and_filters_by_kind(
         'site_id = "demo_mod:initial_mass:l42"\n'
         'namelist = "controls"\n'
         'mesa_name = "initial_mass"\n'
-        'mesa_source = "star/private/demo_mod.f90:42"\n'
+        'mesa_source = "star/private/init.f90:42"\n'
         'rust_target = "crates/spyres-star/src/controls.rs::'
         'star_evolve_step_part1"\n'
         'status = "ported"\n'
@@ -968,7 +968,7 @@ def test_internal_write_lookup_searches_fields_and_filters_by_kind(
         'site_id = "demo_ast:save_mode_filename:l99"\n'
         'namelist = "astero_search_controls"\n'
         'mesa_name = "save_mode_filename"\n'
-        'mesa_source = "astero/private/demo_ast.f90:99"\n'
+        'mesa_source = "astero/private/adipls_support.f90:99"\n'
         'rust_target = ""\n'
         'status = "unimplemented"\n'
         'trigger = "when saving mode output"\n'
@@ -986,8 +986,8 @@ def test_internal_write_lookup_searches_fields_and_filters_by_kind(
     assert "controls::initial_mass" in keys.primary
     assert "controls.initial_mass" in keys.primary
     assert "controls" in keys.secondary
-    assert "star/private/demo_mod.f90:42" in keys.secondary
-    assert "star/private/demo_mod.f90" in keys.secondary
+    assert "star/private/init.f90:42" in keys.secondary
+    assert "star/private/init.f90" in keys.secondary
     assert "star_evolve_step_part1" in keys.secondary
     assert "#1815" in keys.secondary
 
@@ -1080,7 +1080,7 @@ def test_internal_write_lookup_searches_fields_and_filters_by_kind(
         "demo_mod:initial_mass:l42",
         "initial_mass",
         "controls",
-        "star/private/demo_mod.f90:42",
+        "star/private/init.f90:42",
         "star_evolve_step_part1",
         "adjusting starting mass",
     ):
