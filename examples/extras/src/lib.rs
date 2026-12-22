@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod astero_extras;
+pub mod binary_extras;
 pub mod rsp_check_2nd_crossing;
 pub mod rsp_format;
 pub mod rsp_gyre;
@@ -95,10 +97,25 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
 ];
 
 /// Static registry of `BinaryExtras` handlers linked into this binary.
-pub const LINKED_BINARY_HANDLERS: &[&str] = &[];
+pub const LINKED_BINARY_HANDLERS: &[&str] = &[
+    "examples_extras::binary::double_bh",
+    "examples_extras::binary::jdot_gr_check",
+    "examples_extras::binary::jdot_ls_check",
+    "examples_extras::binary::jdot_ml_check",
+    "examples_extras::binary::wind_fed_bhhmxb",
+];
 
 /// Static registry of `AsteroExtras` (`AsteroCaseHooks`) handlers linked here.
-pub const LINKED_ASTERO_HANDLERS: &[&str] = &[];
+pub const LINKED_ASTERO_HANDLERS: &[&str] = &[
+    "examples_extras::astero::astero_adipls",
+    "examples_extras::astero::astero_gyre",
+    "examples_extras::astero::example_astero",
+    "examples_extras::astero::fast_from_file",
+    "examples_extras::astero::fast_newuoa",
+    "examples_extras::astero::fast_scan_grid",
+    "examples_extras::astero::fast_simplex",
+    "examples_extras::astero::surface_effects",
+];
 
 /// Minimal no-op [`AsteroExtras`] implementation used for API-freeze checks.
 #[derive(Debug, Default, Clone, Copy)]
@@ -515,15 +532,32 @@ pub fn dispatch_binary_handler(
     let Some(handler) = check_common_gates(req, LINKED_BINARY_HANDLERS)? else {
         return Ok(Box::new(DefaultBinaryExtras));
     };
-    Err(DispatchError::UnknownHandler {
-        config_path: req.config_path.to_owned(),
-        table_name: req.table_name.to_owned(),
-        handler,
-        linked: LINKED_BINARY_HANDLERS
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect(),
-    })
+    match handler.as_str() {
+        "examples_extras::binary::double_bh" => {
+            Ok(Box::new(binary_extras::DoubleBhBinaryExtras::new()))
+        }
+        "examples_extras::binary::jdot_gr_check" => {
+            Ok(Box::new(binary_extras::JdotGrCheckBinaryExtras::new()))
+        }
+        "examples_extras::binary::jdot_ls_check" => {
+            Ok(Box::new(binary_extras::JdotLsCheckBinaryExtras::new()))
+        }
+        "examples_extras::binary::jdot_ml_check" => {
+            Ok(Box::new(binary_extras::JdotMlCheckBinaryExtras::new()))
+        }
+        "examples_extras::binary::wind_fed_bhhmxb" => {
+            Ok(Box::new(binary_extras::WindFedBhHmxbBinaryExtras::new()))
+        }
+        other => Err(DispatchError::UnknownHandler {
+            config_path: req.config_path.to_owned(),
+            table_name: req.table_name.to_owned(),
+            handler: other.to_owned(),
+            linked: LINKED_BINARY_HANDLERS
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+        }),
+    }
 }
 
 /// Statically dispatches an [`AsteroExtras`] handler or fails closed.
@@ -534,18 +568,107 @@ pub fn dispatch_binary_handler(
 pub fn dispatch_astero_handler(
     req: &ExtrasDispatchRequest<'_>,
 ) -> Result<Option<Box<dyn AsteroExtras>>, DispatchError> {
+    dispatch_astero_handler_inner(req, None)
+}
+
+/// Statically dispatches an [`AsteroExtras`] handler, forwarding `case_dir`
+/// to cases that read auxiliary files during `extras_startup`.
+///
+/// # Errors
+/// Returns [`DispatchError`] on stub status, Python language requests, missing
+/// or unknown handlers, or unknown languages.
+pub fn dispatch_astero_handler_with_case_dir(
+    req: &ExtrasDispatchRequest<'_>,
+    case_dir: &std::path::Path,
+) -> Result<Option<Box<dyn AsteroExtras>>, DispatchError> {
+    dispatch_astero_handler_inner(req, Some(case_dir))
+}
+
+fn dispatch_astero_handler_inner(
+    req: &ExtrasDispatchRequest<'_>,
+    case_dir: Option<&std::path::Path>,
+) -> Result<Option<Box<dyn AsteroExtras>>, DispatchError> {
     let Some(handler) = check_common_gates(req, LINKED_ASTERO_HANDLERS)? else {
         return Ok(None);
     };
-    Err(DispatchError::UnknownHandler {
-        config_path: req.config_path.to_owned(),
-        table_name: req.table_name.to_owned(),
-        handler,
-        linked: LINKED_ASTERO_HANDLERS
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect(),
-    })
+    match handler.as_str() {
+        "examples_extras::astero::astero_adipls" => {
+            let mut ex = astero_extras::AsteroAdiplsExtras::new();
+            if let Some(dir) = case_dir {
+                ex.set_case_dir(dir);
+            }
+            Ok(Some(Box::new(ex)))
+        }
+        "examples_extras::astero::astero_gyre" => {
+            let mut ex = astero_extras::AsteroGyreExtras::new();
+            if let Some(dir) = case_dir {
+                ex.set_case_dir(dir);
+            }
+            Ok(Some(Box::new(ex)))
+        }
+        "examples_extras::astero::example_astero" => {
+            Ok(Some(Box::new(astero_extras::ExampleAsteroExtras::new())))
+        }
+        "examples_extras::astero::fast_from_file" => Ok(Some(Box::new(
+            astero_extras::FastFromFileAsteroExtras::new(),
+        ))),
+        "examples_extras::astero::fast_newuoa" => {
+            Ok(Some(Box::new(astero_extras::SearchAsteroExtras::new())))
+        }
+        "examples_extras::astero::fast_scan_grid"
+        | "examples_extras::astero::fast_simplex" => Ok(Some(Box::new(
+            astero_extras::SampleFilesAsteroExtras::new(),
+        ))),
+        "examples_extras::astero::surface_effects" => {
+            let mut ex = astero_extras::SurfaceEffectsExtras::new();
+            if let Some(dir) = case_dir {
+                ex.set_case_dir(dir);
+            }
+            Ok(Some(Box::new(ex)))
+        }
+        other => Err(DispatchError::UnknownHandler {
+            config_path: req.config_path.to_owned(),
+            table_name: req.table_name.to_owned(),
+            handler: other.to_owned(),
+            linked: LINKED_ASTERO_HANDLERS
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+        }),
+    }
+}
+
+/// Returns the [`StarExtras`] implementation for linked astero cases whose
+/// `astero_just_call_my_extras_check_model` path delegates directly to
+/// `StarExtras` callbacks (`astero_adipls`, `astero_gyre`, `surface_effects`),
+/// or `None` for pure search cases.
+///
+/// # Errors
+/// Returns an error string when `key` is not in [`LINKED_ASTERO_HANDLERS`].
+pub fn dispatch_astero_star_extras(
+    key: &str,
+) -> Result<Option<Box<dyn StarExtras>>, String> {
+    match key {
+        "examples_extras::astero::astero_adipls" => {
+            Ok(Some(Box::new(astero_extras::AsteroAdiplsExtras::new())))
+        }
+        "examples_extras::astero::astero_gyre" => {
+            Ok(Some(Box::new(astero_extras::AsteroGyreExtras::new())))
+        }
+        "examples_extras::astero::surface_effects" => {
+            Ok(Some(Box::new(astero_extras::SurfaceEffectsExtras::new())))
+        }
+        "examples_extras::astero::example_astero"
+        | "examples_extras::astero::fast_from_file"
+        | "examples_extras::astero::fast_newuoa"
+        | "examples_extras::astero::fast_scan_grid"
+        | "examples_extras::astero::fast_simplex" => Ok(None),
+        other => Err(format!(
+            "unknown Rust astero extras handler '{other}'; linked handlers: \
+             [{}]",
+            LINKED_ASTERO_HANDLERS.join(", ")
+        )),
+    }
 }
 
 /// Smoke helper ensuring [`AsteroConfigBundle`] is re-exported cleanly at the

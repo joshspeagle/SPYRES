@@ -20,8 +20,9 @@ use spyres_examples_extras::rsp_gyre::{
 };
 use spyres_examples_extras::rsp_period_limit::RspPeriodLimitExtras;
 use spyres_examples_extras::{
-    dispatch_star_handler, DispatchError, ExtrasDispatchRequest,
-    LINKED_STAR_HANDLERS,
+    dispatch_astero_handler, dispatch_binary_handler, dispatch_star_handler,
+    DispatchError, ExtrasDispatchRequest, LINKED_ASTERO_HANDLERS,
+    LINKED_BINARY_HANDLERS, LINKED_STAR_HANDLERS,
 };
 use spyres_star::rsp::eos_kap::RspChemCache;
 use spyres_star::{
@@ -119,6 +120,21 @@ fn dispatch_resolves_all_linked_star_handlers() {
         let handler =
             dispatch_star_handler(&dispatch_req("rust", Some(key), None));
         assert!(handler.is_ok(), "expected handler for '{key}'");
+    }
+    assert_eq!(LINKED_BINARY_HANDLERS.len(), 5);
+    for &key in LINKED_BINARY_HANDLERS {
+        let handler =
+            dispatch_binary_handler(&dispatch_req("rust", Some(key), None));
+        assert!(handler.is_ok(), "expected binary handler for '{key}'");
+    }
+    assert_eq!(LINKED_ASTERO_HANDLERS.len(), 8);
+    for &key in LINKED_ASTERO_HANDLERS {
+        let handler =
+            dispatch_astero_handler(&dispatch_req("rust", Some(key), None));
+        assert!(
+            matches!(handler, Ok(Some(_))),
+            "expected astero handler for '{key}'"
+        );
     }
 }
 
