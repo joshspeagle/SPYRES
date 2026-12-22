@@ -8887,25 +8887,25 @@ notes = "Parsed and held as Vec<ProfileColumnSpec> by StarLogsWriter / profile w
 kind = "field"
 mesa_name = "star:profile_extra"
 mesa_source = "star_data/public/star_data_def.f90:96"
-rust_target = "crates/spyres-star/src/io/profile/eval.rs::ProfileEvalExtras::profile_extra"
-python_name = ""
-status = "partial"
-transform = "field:ProfileEvalExtras::profile_extra"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
-issues = ["#1832", "#2009"]
-notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
+rust_target = "crates/spyres-star/src/state/hydro_state.rs::HydroAuxState::profile_extra"
+python_name = "profile_extra"
+status = "ported"
+transform = "field:aux.profile_extra"
+evidence = "test:spyres-py::star::extras_tests::new_other_hooks_py_tests::py_apply_star_updates_sets_profile_extra_and_rejects_invalid_inputs test:spyres-star::controls_io::field_accessor_xt4::star_get_field_reads_profile_extra_and_profile_extra_name test:spyres-star::unit_tests::io_logs_writer::test_2009_profile_extra_model_storage_names_errors_and_resize case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+issues = []
+notes = "Stored lazily on HydroAuxState::profile_extra (up to max_num_profile_extras = 100); unset slots remain empty and error loudly in profile_getval_extra.rs (#169, #2009)."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:profile_extra_name"
 mesa_source = "star_data/public/star_data_def.f90:97"
-rust_target = "crates/spyres-star/src/io/profile/eval.rs::ProfileEvalExtras::profile_extra_names"
-python_name = ""
-status = "partial"
-transform = "rename:ProfileEvalExtras::profile_extra_names"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
-issues = ["#1832", "#2009"]
-notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
+rust_target = "crates/spyres-star/src/state/hydro_state.rs::HydroAuxState::profile_extra_name"
+python_name = "profile_extra_name"
+status = "ported"
+transform = "rename:aux.profile_extra_name"
+evidence = "test:spyres-py::star::extras_tests::new_other_hooks_py_tests::py_apply_star_updates_sets_profile_extra_and_rejects_invalid_inputs test:spyres-star::controls_io::field_accessor_xt4::star_get_field_reads_profile_extra_and_profile_extra_name test:spyres-star::unit_tests::io_logs_writer::test_2009_profile_extra_model_storage_names_errors_and_resize case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+issues = []
+notes = "Stored lazily on HydroAuxState::profile_extra_name (up to max_num_profile_extras = 100); empty/unset entries fall back to profile_extra_<N> (star/private/init.f90:396-405; #2009)."
 
 [[rows]]
 kind = "field"

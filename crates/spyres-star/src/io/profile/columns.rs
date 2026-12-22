@@ -34,7 +34,7 @@ tri_alpha
 ";
 
 /// Maximum `extra <N>` slot supported by `do1_profile_spec`
-/// (`max_num_profile_extras = 100` in `star_data/public/star_data_def.inc:367`).
+/// (`max_num_profile_extras = 100` in `star_data/public/star_data_def.inc:384`).
 pub const MAX_NUM_PROFILE_EXTRAS: usize = 100;
 
 /// Nuclide-indexed profile column family resolved by `do1_profile_spec::do1_nuclide`
