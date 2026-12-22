@@ -1840,15 +1840,22 @@ pub(crate) fn eval_profile_scalar(
         "gradr_div_grada" => MesaCellValue::Float(
             model.gradr[k] / model.aux.mixing.grada_face[k],
         ),
-        "QQ" => MesaCellValue::Float(
+        "QQ" => MesaCellValue::Float(if model.controls.rsp_flag {
             model
                 .aux
                 .rsp
                 .qq_rsp
                 .get(k)
                 .copied()
-                .ok_or_else(|| unset_at("qq_rsp", k))?,
-        ),
+                .ok_or_else(|| unset_at("qq_rsp", k))?
+        } else {
+            model
+                .aux
+                .qq
+                .get(k)
+                .copied()
+                .ok_or_else(|| unset_at("qq", k))?
+        }),
         // `s% phase(k) = res(i_phase)` (`star/private/micro.f90:485`).
         "eos_phase" => MesaCellValue::Float(model.eos_res[k][I_PHASE]),
         "latent_ddlnT" => MesaCellValue::Float(
@@ -2021,16 +2028,29 @@ pub(crate) fn eval_profile_scalar(
             -model.cgrav[k] * model.m[k] / (model.r[k] * model.r[k]),
         ),
         "grav_eff" => {
+            if !model.controls.v_flag
+                && !model.controls.mix_wind.zero_when_allocate
+            {
+                return Err(StarError::InvalidInput(String::from(
+                    "profile:grav_eff reads uninitialized s% dxh_v when \
+                     v_flag = .false. and zero_when_allocate = .false. \
+                     (star/private/alloc.f90:600,1754; deferred bug #2061)",
+                )));
+            }
             let fp_int =
                 (if_rot(model, &model.aux.fp_rot, k, 1.0)? as i64) as f64;
             let g_eff = fp_int * model.cgrav[k] * model.m[k]
                 / (model.r[k] * model.r[k]);
-            let dxh_v = model
-                .aux
-                .dxh_v
-                .get(k)
-                .copied()
-                .ok_or_else(|| unset_at("dxh_v", k))?;
+            let dxh_v = if model.controls.v_flag {
+                model
+                    .aux
+                    .dxh_v
+                    .get(k)
+                    .copied()
+                    .ok_or_else(|| unset_at("dxh_v", k))?
+            } else {
+                0.0
+            };
             MesaCellValue::Float(dxh_v / model.dt / g_eff)
         }
         "dvdt_dPdm" => MesaCellValue::Float(if k > 0 {
