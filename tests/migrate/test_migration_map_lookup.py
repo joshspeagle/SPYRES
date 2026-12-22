@@ -648,6 +648,8 @@ def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
         "mesa-to-spyres/fields.json",
         "mesa-to-spyres/routines.md",
         "mesa-to-spyres/routines.json",
+        "mesa-to-spyres/internal-writes.md",
+        "mesa-to-spyres/internal-writes.json",
     }
     assert set(small_files) == expected_uris
 
@@ -682,9 +684,19 @@ def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
     assert "| Category | Entries | Measured | Not Measured |" in index_md
     assert "#2058" in index_md
     assert "#2072" in index_md
-    assert "not yet indexed" in index_md
+    assert "not yet indexed" not in index_md
+    assert "internal-writes.md" in index_md
+    assert "internal-writes.json" in index_md
+    assert "--kind internal_write" in index_md
     assert "spyres map check" in index_md
-    for slug in ("controls", "columns", "hooks", "fields", "routines"):
+    for slug in (
+        "controls",
+        "columns",
+        "hooks",
+        "fields",
+        "routines",
+        "internal-writes",
+    ):
         page_md = small_files[f"mesa-to-spyres/{slug}.md"]
         assert (
             "| Status | Entries | Measured | Not Measured | Share | Meaning |"
@@ -695,6 +707,7 @@ def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
             "ported; measured only where evidence names a case, oracle or test"
             in page_md
         )
+        assert "Internal Writes" in page_md
 
     for uri, text in small_files.items():
         assert "\u2014" not in text, uri
@@ -865,6 +878,8 @@ def test_mkdocs_hooks_exposes_generated_mesa_to_spyres_files(
         "mesa-to-spyres/controls.json",
         "mesa-to-spyres/routines.md",
         "mesa-to-spyres/routines.json",
+        "mesa-to-spyres/internal-writes.md",
+        "mesa-to-spyres/internal-writes.json",
     ):
         assert expected_uri in generated
 
@@ -879,6 +894,8 @@ def test_mkdocs_hooks_exposes_generated_mesa_to_spyres_files(
     out_uris = {f.src_uri for f in out_files}
     assert "mesa-to-spyres/index.md" in out_uris
     assert "mesa-to-spyres/routines.json" in out_uris
+    assert "mesa-to-spyres/internal-writes.md" in out_uris
+    assert "mesa-to-spyres/internal-writes.json" in out_uris
 
 
 def test_mkdocs_nav_places_mesa_to_spyres_after_how_it_works_untracked() -> (
@@ -910,6 +927,7 @@ def test_mkdocs_nav_places_mesa_to_spyres_after_how_it_works_untracked() -> (
         {"Hooks": "mesa-to-spyres/hooks.md"},
         {"State Fields": "mesa-to-spyres/fields.md"},
         {"Routines": "mesa-to-spyres/routines.md"},
+        {"Internal Writes": "mesa-to-spyres/internal-writes.md"},
     ]
 
     assert "javascripts/migration-map.js" in raw_yml
@@ -924,3 +942,305 @@ def test_mkdocs_nav_places_mesa_to_spyres_after_how_it_works_untracked() -> (
         check=True,
     )
     assert proc.stdout.strip() == ""
+
+
+def test_internal_write_lookup_searches_fields_and_filters_by_kind(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``spyres map lookup`` indexes and filters ``internal_writes.toml``."""
+    map_dir = _seed_fragment_repo(tmp_path)
+    (map_dir / "internal_writes.toml").write_text(
+        "schema_version = 1\n\n"
+        "[[internal_writes]]\n"
+        'site_id = "demo_mod:initial_mass:l42"\n'
+        'namelist = "controls"\n'
+        'mesa_name = "initial_mass"\n'
+        'mesa_source = "star/private/demo_mod.f90:42"\n'
+        'rust_target = "crates/spyres-star/src/controls.rs::'
+        'star_evolve_step_part1"\n'
+        'status = "ported"\n'
+        'trigger = "when adjusting starting mass during demo setup"\n'
+        'evidence = "case:star/1.3M_ms_high_Z"\n'
+        'issues = ["#1815"]\n'
+        'notes = "runtime adjustment note"\n\n'
+        "[[internal_writes]]\n"
+        'site_id = "demo_ast:save_mode_filename:l99"\n'
+        'namelist = "astero_search_controls"\n'
+        'mesa_name = "save_mode_filename"\n'
+        'mesa_source = "astero/private/demo_ast.f90:99"\n'
+        'rust_target = ""\n'
+        'status = "unimplemented"\n'
+        'trigger = "when saving mode output"\n'
+        'evidence = ""\n'
+        'issues = ["#1704"]\n',
+        encoding="utf-8",
+    )
+    loaded = store.load_migration_map(
+        map_dir, repo_root=tmp_path, include_routines=False
+    )
+    iw_entry = loaded.internal_writes[0]
+    keys = lookup.entry_search_keys(iw_entry)
+    assert "demo_mod:initial_mass:l42" in keys.primary
+    assert "initial_mass" in keys.primary
+    assert "controls::initial_mass" in keys.primary
+    assert "controls.initial_mass" in keys.primary
+    assert "controls" in keys.secondary
+    assert "star/private/demo_mod.f90:42" in keys.secondary
+    assert "star/private/demo_mod.f90" in keys.secondary
+    assert "star_evolve_step_part1" in keys.secondary
+    assert "#1815" in keys.secondary
+
+    assert [
+        e.site_id
+        for e in lookup.lookup_internal_writes(
+            loaded.internal_writes, "demo_mod:initial_mass:l42", exact=True
+        )
+    ] == ["demo_mod:initial_mass:l42"]
+    assert lookup.lookup_internal_writes(loaded.internal_writes, "   ") == ()
+    assert (
+        lookup.lookup_internal_writes(loaded.internal_writes, "mass", limit=0)
+        == ()
+    )
+    assert [
+        e.site_id
+        for e in lookup.lookup_internal_writes(
+            loaded.internal_writes,
+            "save_mode_filename",
+            status="unimplemented",
+        )
+    ] == ["demo_ast:save_mode_filename:l99"]
+    with pytest.raises(ValueError, match="non-negative"):
+        lookup.lookup_internal_writes(loaded.internal_writes, "mass", limit=-1)
+    with pytest.raises(ValueError):
+        lookup.lookup_internal_writes(
+            loaded.internal_writes, "mass", status="bogus"
+        )
+    with pytest.raises(ValueError, match="valid lookup kind"):
+        lookup.build_lookup_report(
+            loaded.entries,
+            loaded.entry_origins,
+            "mass",
+            internal_writes=loaded.internal_writes,
+            kind="bogus",
+        )
+
+    # Combined CLI lookup returns both control and internal_write matches.
+    rc_both = cli.main(
+        [
+            "map",
+            "lookup",
+            "initial_mass",
+            "--exact",
+            "--json",
+            "--no-routines",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+        ]
+    )
+    cap_both = capsys.readouterr()
+    assert rc_both == 0, cap_both.err
+    payload_both = json.loads(cap_both.out)
+    assert payload_both["count"] == 2
+    assert [m["kind"] for m in payload_both["matches"]] == [
+        "control",
+        "internal_write",
+    ]
+    assert payload_both["matches"][1]["site_id"] == "demo_mod:initial_mass:l42"
+    assert (
+        payload_both["matches"][1]["origin"]
+        == "internal_writes.toml#internal_writes[0]"
+    )
+
+    # Filtering by --kind control excludes internal writes.
+    rc_ctrl = cli.main(
+        [
+            "map",
+            "lookup",
+            "initial_mass",
+            "--kind",
+            "control",
+            "--exact",
+            "--json",
+            "--no-routines",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+        ]
+    )
+    cap_ctrl = capsys.readouterr()
+    assert rc_ctrl == 0, cap_ctrl.err
+    assert json.loads(cap_ctrl.out)["count"] == 1
+
+    # Search by site_id, mesa_name, namelist, mesa_source, rust_target, trigger.
+    for query in (
+        "demo_mod:initial_mass:l42",
+        "initial_mass",
+        "controls",
+        "star/private/demo_mod.f90:42",
+        "star_evolve_step_part1",
+        "adjusting starting mass",
+    ):
+        rc_iw = cli.main(
+            [
+                "map",
+                "lookup",
+                query,
+                "--kind",
+                "internal_write",
+                "--no-routines",
+                "--map-dir",
+                str(map_dir),
+                "--repo-root",
+                str(tmp_path),
+            ]
+        )
+        cap_iw = capsys.readouterr()
+        assert rc_iw == 0, f"{query}: {cap_iw.err}\n{cap_iw.out}"
+        assert "internal_write" in cap_iw.out
+        assert "demo_mod:initial_mass:l42" in cap_iw.out
+        assert "Trigger:" in cap_iw.out
+        assert "internal_writes.toml#internal_writes[0]" in cap_iw.out
+
+
+def test_real_repo_lookup_and_renderer_index_internal_writes(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real repo lookup and MkDocs payloads index all internal_writes rows."""
+
+    def _forbid(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("Network or subprocess calls forbidden")
+
+    monkeypatch.setattr(urllib.request, "urlopen", _forbid)
+    monkeypatch.setattr(subprocess, "run", _forbid)
+
+    loaded = store.load_migration_map(REAL_MAP_DIR)
+    expected_iw = len(loaded.internal_writes)
+    assert expected_iw >= 100
+
+    rc_site = cli.main(
+        [
+            "map",
+            "lookup",
+            "adipls_support:save_mode_filename:l183",
+            "--exact",
+            "--json",
+            "--map-dir",
+            str(REAL_MAP_DIR),
+            "--repo-root",
+            str(REPO_ROOT),
+        ]
+    )
+    cap_site = capsys.readouterr()
+    assert rc_site == 0, cap_site.err
+    site_payload = json.loads(cap_site.out)
+    assert site_payload["count"] == 1
+    row = site_payload["matches"][0]
+    assert row["kind"] == "internal_write"
+    assert row["namelist"] == "astero_search_controls"
+    assert row["mesa_name"] == "save_mode_filename"
+    assert row["mesa_source"] == "astero/private/adipls_support.f90:183"
+    assert "resolve_mode_save_path" in row["rust_target"]
+
+    rc_name = cli.main(
+        [
+            "map",
+            "lookup",
+            "max_years_for_timestep",
+            "--kind",
+            "internal_write",
+            "--exact",
+            "--json",
+            "--map-dir",
+            str(REAL_MAP_DIR),
+            "--repo-root",
+            str(REPO_ROOT),
+        ]
+    )
+    cap_name = capsys.readouterr()
+    assert rc_name == 0, cap_name.err
+    name_payload = json.loads(cap_name.out)
+    expected_max_yr = sum(
+        1
+        for iw in loaded.internal_writes
+        if iw.mesa_name.lower() == "max_years_for_timestep"
+    )
+    assert name_payload["count"] == expected_max_yr
+
+    rc_unimpl = cli.main(
+        [
+            "map",
+            "lookup",
+            "fill_arrays_with_nans",
+            "--kind",
+            "internal_write",
+            "--status",
+            "unimplemented",
+            "--json",
+            "--map-dir",
+            str(REAL_MAP_DIR),
+            "--repo-root",
+            str(REPO_ROOT),
+        ]
+    )
+    cap_unimpl = capsys.readouterr()
+    assert rc_unimpl == 0, cap_unimpl.err
+    unimpl_payload = json.loads(cap_unimpl.out)
+    assert unimpl_payload["count"] == 1
+    assert (
+        unimpl_payload["matches"][0]["site_id"]
+        == "run_star_support:fill_arrays_with_nans:l3629"
+    )
+    assert "#1704" in unimpl_payload["matches"][0]["issues"]
+
+    renderer = _load_script_module("render_migration_map_pages", RENDERER_PATH)
+    real_files = renderer.render_migration_map_site_files(REPO_ROOT)
+    iw_payload = json.loads(real_files["mesa-to-spyres/internal-writes.json"])
+    assert iw_payload["kind"] == "internal_write"
+    assert iw_payload["total"] == expected_iw
+    assert len(iw_payload["rows"]) == expected_iw
+    assert (
+        iw_payload["measured_count"] + iw_payload["not_measured_count"]
+        == expected_iw
+    )
+    assert sum(iw_payload["status_counts"].values()) == expected_iw
+    assert iw_payload["namelists"]
+    assert iw_payload["packages"] == ["astero", "binary", "star"]
+    sample_row = next(
+        r
+        for r in iw_payload["rows"]
+        if r["site_id"] == "adipls_support:save_mode_filename:l183"
+    )
+    assert sample_row["transform"] == sample_row["site_id"]
+    assert sample_row["read_when"] == sample_row["trigger"]
+    assert sample_row["evidence_measured"] is True
+
+    summary = json.loads(real_files["mesa-to-spyres/summary.json"])
+    assert summary["internal_write_count"] == expected_iw
+    assert (
+        summary["internal_writes_measured_count"]
+        == (iw_payload["measured_count"])
+    )
+    assert (
+        summary["internal_writes_not_measured_count"]
+        == (iw_payload["not_measured_count"])
+    )
+    assert (
+        summary["internal_writes_status_counts"] == iw_payload["status_counts"]
+    )
+
+    iw_md = real_files["mesa-to-spyres/internal-writes.md"]
+    assert 'data-map-kind="internal_write"' in iw_md
+    assert 'data-map-json="internal-writes.json"' in iw_md
+    assert f"{expected_iw:,}" in iw_md
+    assert "not measured (#2058)" in iw_md
+
+    index_md = real_files["mesa-to-spyres/index.md"]
+    assert "not yet indexed" not in index_md
+    assert f"`{expected_iw:,}` catalogued sites" in index_md
+    assert "internal-writes.md" in index_md
+    assert "internal-writes.json" in index_md

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Render dynamic MkDocs pages and JSON payloads for MESA to SPYRES maps.
 
-Generates ``mesa-to-spyres/{index,controls,columns,hooks,fields,routines}.md``
-and ``mesa-to-spyres/{summary,controls,columns,hooks,fields,routines}.json``
-in memory at site build time via ``scripts/docs/mkdocs_hooks.py`` (``#1823``).
-Nothing rendered here is committed to git.
+Generates ``mesa-to-spyres/{index,controls,columns,hooks,fields,routines,
+internal-writes}.md`` and ``mesa-to-spyres/{summary,controls,columns,hooks,
+fields,routines,internal-writes}.json`` in memory at site build time via
+``scripts/docs/mkdocs_hooks.py`` (``#1823``, ``#2072``). Nothing rendered here
+is committed to git.
 """
 
 from __future__ import annotations
@@ -27,6 +28,11 @@ except ModuleNotFoundError:  # pragma: no cover
 SITE_PREFIX = "mesa-to-spyres"
 INDEX_URI = f"{SITE_PREFIX}/index.md"
 SUMMARY_JSON_URI = f"{SITE_PREFIX}/summary.json"
+INTERNAL_WRITES_KIND = "internal_write"
+INTERNAL_WRITES_SLUG = "internal-writes"
+INTERNAL_WRITES_NAV_TITLE = "Internal Writes"
+INTERNAL_WRITES_PAGE_URI = f"{SITE_PREFIX}/{INTERNAL_WRITES_SLUG}.md"
+INTERNAL_WRITES_JSON_URI = f"{SITE_PREFIX}/{INTERNAL_WRITES_SLUG}.json"
 ISSUE_BASE_URL = f"{_common.REPO_URL}/issues"
 
 GENERATED_COMMENT = _common.generated_comment(
@@ -72,7 +78,6 @@ STATUS_DESCRIPTIONS: dict[schema.MigrationStatus, str] = {
 
 UNMEASURED_MARKER: str = "not measured (#2058)"
 PENDING_EVIDENCE_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2058"
-INTERNAL_WRITES_INDEX_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2072"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -176,7 +181,7 @@ def _sorted_entries(
 
 
 def is_evidence_measured(
-    entry: schema.MigrationEntry,
+    entry: schema.MigrationEntry | schema.InternalWriteEntry,
     *,
     valid_cases: frozenset[str] | None = None,
 ) -> bool:
@@ -209,7 +214,7 @@ def is_evidence_measured(
 
 
 def _status_counts(
-    entries: Sequence[schema.MigrationEntry],
+    entries: Sequence[schema.MigrationEntry | schema.InternalWriteEntry],
 ) -> dict[str, int]:
     counts = collections.Counter(e.status.value for e in entries)
     return {
@@ -218,7 +223,7 @@ def _status_counts(
 
 
 def _status_evidence_split(
-    entries: Sequence[schema.MigrationEntry],
+    entries: Sequence[schema.MigrationEntry | schema.InternalWriteEntry],
     *,
     valid_cases: frozenset[str] | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
@@ -303,6 +308,87 @@ def render_kind_json(
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
+def _sorted_internal_writes(
+    internal_writes: Sequence[schema.InternalWriteEntry],
+) -> list[schema.InternalWriteEntry]:
+    return sorted(
+        internal_writes,
+        key=lambda iw: (
+            iw.namelist.lower(),
+            iw.mesa_name.lower(),
+            iw.site_id.lower(),
+        ),
+    )
+
+
+def render_internal_writes_json(
+    internal_writes: Sequence[schema.InternalWriteEntry],
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> str:
+    """Render deterministic compact JSON for ``internal_writes.toml``.
+
+    Args:
+        internal_writes: Runtime internal-write catalogue entries.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
+
+    Returns:
+        Compact UTF-8 JSON string ending with a newline.
+    """
+    ordered = _sorted_internal_writes(internal_writes)
+    namelists = sorted({iw.namelist for iw in ordered if iw.namelist})
+    packages = sorted(
+        {
+            iw.mesa_source.split("/", 1)[0]
+            for iw in ordered
+            if "/" in iw.mesa_source
+        }
+    )
+    meas_by_status, unmeas_by_status = _status_evidence_split(
+        ordered, valid_cases=valid_cases
+    )
+    meas_total = sum(meas_by_status.values())
+    unmeas_total = sum(unmeas_by_status.values())
+    payload = {
+        "schema_version": schema.SCHEMA_VERSION,
+        "kind": INTERNAL_WRITES_KIND,
+        "total": len(ordered),
+        "measured_count": meas_total,
+        "not_measured_count": unmeas_total,
+        "status_counts": _status_counts(ordered),
+        "measured_by_status": meas_by_status,
+        "not_measured_by_status": unmeas_by_status,
+        "namelists": namelists,
+        "packages": packages,
+        "rows": [
+            {
+                "kind": INTERNAL_WRITES_KIND,
+                "site_id": iw.site_id,
+                "namelist": iw.namelist,
+                "mesa_name": iw.mesa_name,
+                "mesa_source": iw.mesa_source,
+                "rust_target": iw.rust_target,
+                "python_name": "",
+                "status": iw.status.value,
+                "transform": iw.site_id,
+                "trigger": iw.trigger,
+                "read_when": iw.trigger,
+                "evidence": iw.evidence,
+                "evidence_measured": (
+                    measured_flag := is_evidence_measured(
+                        iw, valid_cases=valid_cases
+                    )
+                ),
+                "evidence_marker": "" if measured_flag else UNMEASURED_MARKER,
+                "issues": list(iw.issues),
+                "notes": iw.notes,
+            }
+            for iw in ordered
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def render_summary_json(
     migration_map: store.MigrationMap,
     *,
@@ -338,12 +424,23 @@ def render_summary_json(
         migration_map.entries,
         valid_cases=valid_cases,
     )
+    iw_meas, iw_unmeas = _status_evidence_split(
+        migration_map.internal_writes,
+        valid_cases=valid_cases,
+    )
     payload = {
         "schema_version": migration_map.schema_version,
         "total_entries": len(migration_map.entries),
         "measured_count": sum(meas_all.values()),
         "not_measured_count": sum(unmeas_all.values()),
         "internal_write_count": len(migration_map.internal_writes),
+        "internal_writes_measured_count": sum(iw_meas.values()),
+        "internal_writes_not_measured_count": sum(iw_unmeas.values()),
+        "internal_writes_status_counts": _status_counts(
+            migration_map.internal_writes
+        ),
+        "internal_writes_measured_by_status": iw_meas,
+        "internal_writes_not_measured_by_status": iw_unmeas,
         "routine_table_count": migration_map.routine_table_count,
         "routine_override_count": migration_map.routine_override_count,
         "deferred_issue_count": migration_map.deferred_issue_count,
@@ -360,23 +457,31 @@ def render_summary_json(
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
 
-def render_kind_markdown(
-    kind: schema.EntryKind,
-    entries: Sequence[schema.MigrationEntry],
+def _section_nav_links(active_slug: str) -> str:
+    links = ["[Overview](index.md)"]
+    for other in KIND_SPECS:
+        if other.slug == active_slug:
+            links.append(f"**{other.nav_title}**")
+        else:
+            links.append(f"[{other.nav_title}]({other.slug}.md)")
+    if active_slug == INTERNAL_WRITES_SLUG:
+        links.append(f"**{INTERNAL_WRITES_NAV_TITLE}**")
+    else:
+        links.append(
+            f"[{INTERNAL_WRITES_NAV_TITLE}]({INTERNAL_WRITES_SLUG}.md)"
+        )
+    return " | ".join(links)
+
+
+def _render_category_markdown(
     *,
+    kind_value: str,
+    slug: str,
+    page_title: str,
+    description: str,
+    entries: Sequence[schema.MigrationEntry | schema.InternalWriteEntry],
     valid_cases: frozenset[str] | None = None,
 ) -> str:
-    """Render the searchable Markdown page for one migration-map kind.
-
-    Args:
-        kind: Canonical entry kind to render.
-        entries: Entries belonging to ``kind``.
-        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
-
-    Returns:
-        Deterministic Markdown document ending with a newline.
-    """
-    spec = _SPEC_BY_KIND[kind]
     total = len(entries)
     counts = _status_counts(entries)
     meas_by_status, unmeas_by_status = _status_evidence_split(
@@ -384,24 +489,14 @@ def render_kind_markdown(
     )
     meas_total = sum(meas_by_status.values())
     unmeas_total = sum(unmeas_by_status.values())
-    json_filename = f"{spec.slug}.json"
-    nav_links = " | ".join(
-        [
-            "[Overview](index.md)",
-            *(
-                f"**{other.nav_title}**"
-                if other.kind == kind
-                else f"[{other.nav_title}]({other.slug}.md)"
-                for other in KIND_SPECS
-            ),
-        ]
-    )
+    json_filename = f"{slug}.json"
+    nav_links = _section_nav_links(slug)
 
     lines: list[str] = [
         GENERATED_COMMENT,
-        f"# {spec.page_title}",
+        f"# {page_title}",
         "",
-        spec.description,
+        description,
         "",
         f"Sections: {nav_links}",
         "",
@@ -419,7 +514,7 @@ def render_kind_markdown(
         "## Interactive Search & Filter",
         "",
         (
-            f'<div class="spyres-map-explorer" data-map-kind="{kind.value}" '
+            f'<div class="spyres-map-explorer" data-map-kind="{kind_value}" '
             f'data-map-json="{json_filename}" '
             f'data-issue-base="{ISSUE_BASE_URL}" markdown="1">'
         ),
@@ -429,7 +524,7 @@ def render_kind_markdown(
             f"(<span data-map-total>{total:,}</span> entries; "
             f"{meas_total:,} measured, {unmeas_total:,} {UNMEASURED_MARKER}). "
             f"Terminal lookup: <code>spyres map lookup &lt;query&gt; "
-            f"--kind {kind.value}</code></p>"
+            f"--kind {kind_value}</code></p>"
         ),
         '<div class="spyres-map-mount" data-map-mount>',
         (
@@ -463,6 +558,63 @@ def render_kind_markdown(
     return "\n".join(lines)
 
 
+def render_kind_markdown(
+    kind: schema.EntryKind,
+    entries: Sequence[schema.MigrationEntry],
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> str:
+    """Render the searchable Markdown page for one migration-map kind.
+
+    Args:
+        kind: Canonical entry kind to render.
+        entries: Entries belonging to ``kind``.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
+
+    Returns:
+        Deterministic Markdown document ending with a newline.
+    """
+    spec = _SPEC_BY_KIND[kind]
+    return _render_category_markdown(
+        kind_value=kind.value,
+        slug=spec.slug,
+        page_title=spec.page_title,
+        description=spec.description,
+        entries=entries,
+        valid_cases=valid_cases,
+    )
+
+
+def render_internal_writes_markdown(
+    internal_writes: Sequence[schema.InternalWriteEntry],
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> str:
+    """Render the searchable Markdown page for ``internal_writes.toml``.
+
+    Args:
+        internal_writes: Runtime internal-write catalogue entries.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
+
+    Returns:
+        Deterministic Markdown document ending with a newline.
+    """
+    return _render_category_markdown(
+        kind_value=INTERNAL_WRITES_KIND,
+        slug=INTERNAL_WRITES_SLUG,
+        page_title="MESA to SPYRES: Internal Writes",
+        description=(
+            "Runtime control write sites catalogued in "
+            "`benchmarks/migration_map/internal_writes.toml` where MESA "
+            "`26.4.1` mutates namelist parameters after load (`#1814`, "
+            "`#1815`, `#2072`). Each row records `site_id`, owning namelist, "
+            "trigger condition, Rust target, evidence, and linked issues."
+        ),
+        entries=internal_writes,
+        valid_cases=valid_cases,
+    )
+
+
 def render_index_markdown(
     migration_map: store.MigrationMap,
     *,
@@ -479,6 +631,11 @@ def render_index_markdown(
     """
     total = len(migration_map.entries)
     iw_count = len(migration_map.internal_writes)
+    iw_meas_by_status, iw_unmeas_by_status = _status_evidence_split(
+        migration_map.internal_writes, valid_cases=valid_cases
+    )
+    iw_meas = sum(iw_meas_by_status.values())
+    iw_unmeas = sum(iw_unmeas_by_status.values())
     lines: list[str] = [
         GENERATED_COMMENT,
         "# MESA `26.4.1` to SPYRES Migration Map",
@@ -572,11 +729,13 @@ def render_index_markdown(
                 "open deferred-register issues attached)."
             ),
             (
-                f"- **Runtime internal writes**: `{iw_count:,}` catalogued "
-                "sites in `benchmarks/migration_map/internal_writes.toml` "
-                "(not yet indexed in `spyres map lookup` or these interactive "
-                f"tables; tracked under "
-                f"[#2072]({INTERNAL_WRITES_INDEX_ISSUE_URL}))."
+                f"- **Runtime internal writes**: [`{iw_count:,}` catalogued "
+                f"sites]({INTERNAL_WRITES_SLUG}.md) in "
+                "`benchmarks/migration_map/internal_writes.toml` "
+                f"({iw_meas:,} measured, {iw_unmeas:,} {UNMEASURED_MARKER}; "
+                "indexed in `spyres map lookup --kind internal_write` and "
+                f"[{INTERNAL_WRITES_SLUG}.json]({INTERNAL_WRITES_SLUG}.json), "
+                "`#2072`)."
             ),
             "",
             "## Status Definitions",
@@ -604,6 +763,7 @@ def render_index_markdown(
             "spyres map lookup log_L --kind column --exact",
             "spyres map lookup Zbase --kind control --exact",
             "spyres map lookup do_evolve_step_part1 --kind routine --json",
+            "spyres map lookup save_mode_filename --kind internal_write",
             "spyres map lookup StarControls::initial_mass --status ported",
             "```",
             "",
@@ -664,6 +824,12 @@ def render_migration_map_files(
         files[kind_json_uri(spec.kind)] = render_kind_json(
             spec.kind, kind_entries, valid_cases=valid_cases
         )
+    files[INTERNAL_WRITES_PAGE_URI] = render_internal_writes_markdown(
+        migration_map.internal_writes, valid_cases=valid_cases
+    )
+    files[INTERNAL_WRITES_JSON_URI] = render_internal_writes_json(
+        migration_map.internal_writes, valid_cases=valid_cases
+    )
     return files
 
 
