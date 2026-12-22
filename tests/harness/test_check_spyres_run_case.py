@@ -364,3 +364,36 @@ def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
     md = (out_dir / "case_table.md").read_text("utf-8")
     assert "## `spyres run` Check" in md
     assert "negative control" in md.lower()
+
+
+def test_run_check_uses_mesa_dir_not_spyres_data_dir(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Case input resolution reads MESA_DIR and ignores SPYRES_DATA_DIR."""
+    mod = _load_script_module()
+    data_dir = tmp_path / "data"
+    mesa_dir = tmp_path / "mesa_test_inputs"
+    case_dir = mesa_dir / "star" / "test_suite" / "make_planets"
+    case_dir.mkdir(parents=True)
+    data_dir.mkdir(parents=True)
+    monkeypatch.setenv("SPYRES_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("MESA_DIR", str(mesa_dir))
+
+    seen: dict[str, Any] = {}
+    real_resolve = mod._resolve_case_dir
+
+    def _capture_resolve(
+        suite: str, case: str, resolved_mesa_dir: pathlib.Path | None
+    ) -> pathlib.Path:
+        seen["mesa_dir"] = resolved_mesa_dir
+        raise FileNotFoundError(f"stop after capture: {suite}/{case}")
+
+    monkeypatch.setattr(mod, "_resolve_case_dir", _capture_resolve)
+    with pytest.raises(FileNotFoundError, match="stop after capture"):
+        mod.run_check("star", "make_planets", tmp_path / "out")
+
+    assert seen["mesa_dir"] == mesa_dir
+    assert real_resolve("star", "make_planets", None) == case_dir
+    monkeypatch.delenv("MESA_DIR")
+    assert real_resolve("star", "make_planets", None) == case_dir

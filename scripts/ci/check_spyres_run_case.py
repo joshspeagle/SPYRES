@@ -554,7 +554,7 @@ def _resolve_case_dir(
         raise FileNotFoundError(
             f"case directory not found: {candidate} "
             "(run 'spyres data fetch --include-test-inputs' or set "
-            "SPYRES_DATA_DIR)"
+            "MESA_DIR)"
         )
     return candidate
 
@@ -593,8 +593,8 @@ def run_check(
         mesa_dir
         if mesa_dir is not None
         else (
-            pathlib.Path(os.environ["SPYRES_DATA_DIR"])
-            if os.environ.get("SPYRES_DATA_DIR", "").strip()
+            pathlib.Path(os.environ["MESA_DIR"])
+            if os.environ.get("MESA_DIR", "").strip()
             else None
         )
     )
