@@ -300,24 +300,58 @@ fn stock_twenty_five_cases_require_no_custom_handler() {
     if let Ok(mesa_dir) = std::env::var("MESA_DIR") {
         let mesa_path = PathBuf::from(mesa_dir);
         if mesa_path.join("star").join("test_suite").is_dir() {
+            // Use stdlib-only Python so this test works in the Rust CI job
+            // where `install-python-pkg` is false and `spyres` / `jax` are absent.
+            let py_script = r#"
+import ast, hashlib, pathlib, re, sys
+repo = pathlib.Path(sys.argv[1])
+mesa = pathlib.Path(sys.argv[2])
+init_path = repo / "tests" / "case_extras" / "__init__.py"
+tree = ast.parse(init_path.read_text(encoding="utf-8"), filename=str(init_path))
+stock = None
+for node in tree.body:
+    target = None
+    value = None
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        target, value = node.target.id, node.value
+    elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        target, value = node.targets[0].id, node.value
+    if target == "STOCK_EXTRAS_DIGESTS" and isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "frozenset" and len(value.args) == 1:
+        stock = frozenset(ast.literal_eval(value.args[0]))
+        break
+assert stock is not None and len(stock) == 8, stock
+inc_re = re.compile(r'include\s+[\'"]([^\'"]+)[\'"]', re.IGNORECASE)
+def digest(case_dir):
+    src_dir = case_dir / "src"
+    texts = []
+    for rel in ("run_star_extras.f90", "run_binary_extras.f90"):
+        target = src_dir / rel
+        if not target.is_file():
+            texts.append("")
+            continue
+        raw = target.read_text(encoding="utf-8", errors="replace")
+        parts = [raw]
+        for inc_name in inc_re.findall(raw):
+            inc_path = src_dir / inc_name
+            if inc_path.is_file():
+                parts.append(inc_path.read_text(encoding="utf-8", errors="replace"))
+        joined = "\n".join(parts)
+        lines = [line.split("!", 1)[0].strip().lower() for line in joined.splitlines()]
+        norm = re.sub(r"\s+", " ", " ".join(line for line in lines if line))
+        texts.append(norm)
+    return hashlib.sha256("\x00".join(texts).encode("utf-8")).hexdigest()
+hits = sorted(
+    f"{s}/{c.name}"
+    for s in ("star", "binary", "astero")
+    for c in (mesa / s / "test_suite").iterdir()
+    if c.is_dir() and (c / "src").is_dir() and digest(c) in stock
+)
+assert len(hits) == 25, (len(hits), hits)
+print(len(hits))
+"#;
             let py_out = Command::new("python3")
-                .env("PYTHONPATH", repo_root.join("src"))
                 .arg("-c")
-                .arg(
-                    "import pathlib, sys; \
-                     from spyres.testing.harness.rust_extras_runner import \
-                     extras_source_digest, load_stock_extras_digests; \
-                     repo = pathlib.Path(sys.argv[1]); \
-                     mesa = pathlib.Path(sys.argv[2]); \
-                     stock = load_stock_extras_digests(repo); \
-                     assert len(stock) == 8, len(stock); \
-                     hits = sorted(f'{s}/{c.name}' for s in ('star','binary','astero') \
-                       for c in (mesa/s/'test_suite').iterdir() \
-                       if c.is_dir() and (c/'src').is_dir() \
-                       and extras_source_digest(c) in stock); \
-                     assert len(hits) == 25, (len(hits), hits); \
-                     print(len(hits))",
-                )
+                .arg(py_script)
                 .arg(&repo_root)
                 .arg(&mesa_path)
                 .output()
