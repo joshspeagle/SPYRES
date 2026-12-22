@@ -47,10 +47,21 @@ enter `crates/spyres-*`.
   `tests/case_extras/astero_extras.py` (`astero_adipls`, `astero_gyre`,
   `example_astero`, `fast_from_file`, `fast_newuoa`, `fast_scan_grid`,
   `fast_simplex`, `surface_effects`).
-- `src/star.rs`: per-case constructors for the twenty `star/*` handlers
-  ported from `tests/case_extras/rsp_extras.py`,
-  `tests/case_extras/star_ns_wd_simplex.py`, and
-  `tests/case_extras/star_mixing_init.py`.
+- `src/star_relax_hydro.rs`: Safe Rust ports of
+  `star/relax_composition_j_entropy`, `star/accreted_material_j`,
+  `star/make_sdb`, `star/conserve_angular_momentum`, and `star/hse_riemann`
+  from `tests/case_extras/star_relax_hydro.py`.
+- `src/star_winds_hooks.rs`: Safe Rust ports of `star/other_physics_hooks`
+  (including `other_winds`, double-exponential overshooting,
+  `other_timestep_limit`, `xtrans_mesh_factor`, and `other_kap_get` /
+  `other_screening` / `other_rate_get` handles) and `star/magnetic_braking`
+  from `tests/case_extras/star_winds_hooks.py`.
+- `src/star_extras_cases.rs`: Safe Rust port of `star/check_redo` from
+  `tests/case_extras/star_extras.py`.
+- `src/star.rs`: per-case constructors for the twenty-eight `star/*` handlers
+  ported from `tests/case_extras/rsp_extras.py`, `star_relax_hydro.py`,
+  `star_winds_hooks.py`, `star_extras.py`, `star_ns_wd_simplex.py`, and
+  `star_mixing_init.py`.
 - `src/star_ns_wd_simplex.rs`: `NeutronStarEnvStarExtras`,
   `WdCool06MStarExtras`, `WdNovaBurstStarExtras`, `PreMs1MToWdStarExtras`, and
   `SimplexSolarCalibrationStarExtras`.
@@ -66,6 +77,9 @@ enter `crates/spyres-*`.
 - `tests/extras_tests.rs`: Dispatch, formatting, hook, and failure-path tests
   for `LINKED_STAR_HANDLERS`, `LINKED_BINARY_HANDLERS`,
   `LINKED_ASTERO_HANDLERS`, and the ten RSP and multi-star handlers.
+- `tests/star_relax_winds_tests.rs`: Behavior and failure-path tests for the
+  eight relaxation, angular-momentum, sdB, Riemann-shock, wind/hook, magnetic
+  braking, and redo handlers.
 - `tests/star_ns_wd_mix_tests.rs`: Dispatch and unit tests for the ten
   `star_ns_wd_simplex` and `star_mixing_init` handlers.
 - `tests/binary_astero_tests.rs`: Dispatch, `--list-handlers-json`, hook,
@@ -77,18 +91,26 @@ enter `crates/spyres-*`.
 - `tests/star_agb_burn_tests.rs`: Unit, photo round-trip, and dispatch tests
   for the ten `star_agb_hb` and `star_burn_flame` handlers.
 
-## Linked `StarExtras` Handlers (40)
+## Linked `StarExtras` Handlers (48)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::1M_pre_ms_to_wd` | `PreMs1MToWdStarExtras` | no | no | no | `extras_controls`, `other_mesh_delta_coeff_factor` |
 | `examples_extras::star::T_tau_gradr` | `TTauGradrExtras` (alias) | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::accreted_material_j` | `AccretedMaterialJStarExtras` | no | no | no | `extras_controls`, `other_adjust_mdot`, `extras_check_model`, `apply_extras_controls_diff` |
+| `examples_extras::star::check_redo` | `CheckRedoStarExtras` | no | no | no | `extras_startup`, `extras_check_model`, `extras_finish_step` |
+| `examples_extras::star::conserve_angular_momentum` | `ConserveAngularMomentumStarExtras` | no | no | no | `extras_controls`, `extras_check_model`, `extras_after_evolve` |
 | `examples_extras::star::extended_convective_penetration` | `ExtendedConvectivePenetrationStarExtras` | no | no | no | `extras_controls`, `other_adjust_mlt_gradt_fraction`, `other_overshooting_scheme`, `extras_after_evolve` |
+| `examples_extras::star::hse_riemann` | `HseRiemannStarExtras` | no | no | no | `extras_finish_step`, `extras_after_evolve` (`compute_pmax_history_columns`) |
+| `examples_extras::star::magnetic_braking` | `MagneticBrakingStarExtras` | no | no | no | `extras_controls`, `apply_other_torque`, `other_timestep_limit`, `extra_profile_columns`, `extras_after_evolve` |
 | `examples_extras::star::make_env` | `MakeEnvStarExtras` | no | no | no | `extras_controls` (`star_lib` envelope builder writing `start.mod`) |
+| `examples_extras::star::make_sdb` | `MakeSdbStarExtras` | no | no | no | `extras_startup`, `extras_check_model`, `apply_extras_controls_diff` |
 | `examples_extras::star::ns_c` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
 | `examples_extras::star::ns_h` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
 | `examples_extras::star::ns_he` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
+| `examples_extras::star::other_physics_hooks` | `OtherPhysicsHooksStarExtras` | no | no | no | `extras_controls`, `other_kap_get`, `other_screening`, `other_rate_get`, `other_overshooting_scheme`, `other_mesh_delta_coeff_factor`, `other_timestep_limit`, `other_wind`, `apply_extras_controls_diff` |
+| `examples_extras::star::relax_composition_j_entropy` | `RelaxCompositionJEntropyStarExtras` | no | no | no | `extras_controls`, `extras_check_model`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |
@@ -196,21 +218,41 @@ The remaining three binary cases (`evolve_both_stars`, `star_plus_point_mass`,
 6. `RspPeriodLimitExtras::extras_start_step` requires `set_staged_case_dir`
    before writing `x_character_ctrl(10)` and fails with
    `ExtrasDirective::Error` rather than silently skipping the write.
-7. `GyreInMesaStarExtras` and `CheckPulseAtmStarExtras` likewise rely on
-   `set_staged_case_dir` (invoked by `spyres_runner::star`, not by
-   `spyres_star::run_do_one_stage`) and fail loudly if unset.
-8. `GyreInMesaStarExtras` returns `ExtrasDirective::Error` when
-   `x_logical_ctrl(2)` requests eigenfunction output (`#170`), matching the
-   Python handler.
-9. `CheckPulseAtmStarExtras` uses the upstream defaults `keep_surface_point_for_pulse_data = false`
-   and `atm_build_tau_outer = 1.0e-3`, matching `tests/case_extras/star_atm_pulse.py`.
-10. `RCrBStarExtras::extras_after_evolve` requires `set_staged_case_dir` when
+7. `RelaxCompositionJEntropyStarExtras` requires `set_staged_case_dir` to load
+   `initial_mass.dat` / `target_vals.dat` in part 2 (`extras_controls`) and to
+   write the five relaxation `.dat` files in part 1 (`extras_finish_step`);
+   it fails loudly if `set_staged_case_dir` was never called.
+8. `OtherPhysicsHooksStarExtras` requires `set_staged_case_dir` before
+   `extras_controls` to read the four sub-inlists (`inlist_other_winds`,
+   `inlist_overshoot_dbl_exp`, `inlist_other_timestep_limit`,
+   `inlist_xtrans_mesh_factor`). `other_wind` fails loudly if
+   `inlist_other_winds` was never loaded.
+9. `ExtrasDirective::Terminate` carries only a reason string, so
+   `AccretedMaterialJStarExtras` encodes the upstream `termination_code` slot
+   name (`xa_central_lower_limit` or `extras_check_model`) directly in that
+   string and prints the prose message on `stderr`.
+10. `MagneticBrakingStarExtras` overrides `StarExtras::apply_other_torque`
+    instead of `other_torque` so it can call
+    `spyres_star::io::report::star_surface_omega_crit` and cache `j_tot` and
+    `t_spindown` for `other_timestep_limit`.
+11. `OtherPhysicsHooksStarExtras` uses `spyres-rates` directly inside
+    `examples/extras/Cargo.toml` to implement `OtherScreening` and
+    `OtherRateGet` without modifying `crates/`.
+12. `GyreInMesaStarExtras` and `CheckPulseAtmStarExtras` likewise rely on
+    `set_staged_case_dir` (invoked by `spyres_runner::star`, not by
+    `spyres_star::run_do_one_stage`) and fail loudly if unset.
+13. `GyreInMesaStarExtras` returns `ExtrasDirective::Error` when
+    `x_logical_ctrl(2)` requests eigenfunction output (`#170`), matching the
+    Python handler.
+14. `CheckPulseAtmStarExtras` uses the upstream defaults `keep_surface_point_for_pulse_data = false`
+    and `atm_build_tau_outer = 1.0e-3`, matching `tests/case_extras/star_atm_pulse.py`.
+15. `RCrBStarExtras::extras_after_evolve` requires `set_staged_case_dir` when
     `x_logical_ctrl(1)` is true and fails with `StarError::InvalidInput` if
     unset.
-11. `PisnStarExtras` rejects `use_other_remove_surface = true` and
+16. `PisnStarExtras` rejects `use_other_remove_surface = true` and
     `get_ejecta_mass(model) > 0.1 * MSUN` inside `other_remove_surface` because
     `star_remove_surface_at_cell_k` is not yet implemented (`#153`).
-12. `C13PocketStarExtras`, `CburnInwardStarExtras`, `ConductiveFlameStarExtras`,
+17. `C13PocketStarExtras`, `CburnInwardStarExtras`, `ConductiveFlameStarExtras`,
     and `PisnStarExtras` emit their upstream termination strings via
     `ExtrasDirective::Terminate(String)` (no separate `t_xtra1` slot field on
     `ExtrasDirective`).
@@ -239,7 +281,7 @@ The remaining three binary cases (`evolve_both_stars`, `star_plus_point_mass`,
 ## Commands
 
 ```bash
-cargo fmt --manifest-path examples/extras/Cargo.toml --all -- --check
+rustfmt --edition 2021 --config-path rustfmt.toml --check examples/extras/src/*.rs examples/extras/tests/*.rs
 cargo clippy --manifest-path examples/extras/Cargo.toml --all-targets --profile ci -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path examples/extras/Cargo.toml --no-deps
 cargo test --manifest-path examples/extras/Cargo.toml --profile ci
