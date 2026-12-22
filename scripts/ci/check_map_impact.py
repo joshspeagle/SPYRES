@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fail-closed CI check for the ``Map-Impact:`` pull-request trailer (#1837).
 
-Validates that pull requests touching migration-map files, library crate
-sources, or Python package sources declare an accurate ``Map-Impact:`` trailer
-consistent with the changed file list.
+Validates that pull requests touching migration-map files, routine-map
+dashboard inputs, library crate sources, or Python package sources declare an
+accurate ``Map-Impact:`` trailer consistent with the changed file list.
 
 Usage:
     python3 scripts/ci/check_map_impact.py --paths-file changed.txt \\
@@ -28,6 +28,10 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MAP_DIR_REL = "benchmarks/migration_map"
 ALLOWLIST_REL = "benchmarks/migration_map_evidence_allowlist.toml"
 RATCHET_REL = "benchmarks/migration_map_unevidenced_ratchet.toml"
+ROUTINE_INVENTORY_REL = "benchmarks/dashboard/routine_inventory.json"
+PORT_STATUS_NA_PREFIX = "benchmarks/dashboard/port_status_na/"
+PORT_MANIFEST_PREFIX = "benchmarks/dashboard/port_manifest/"
+ROUTINES_MAP_REL = "benchmarks/migration_map/routines.toml"
 MIGRATE_DIR_PREFIX = "src/spyres/migrate/"
 SPYRES_PY_PREFIX = "src/spyres/"
 AGGREGATE_TARGETS: frozenset[str] = frozenset(
@@ -86,17 +90,33 @@ def is_map_fragment_or_allowlist(path: str) -> bool:
     ) or norm in {ALLOWLIST_REL, RATCHET_REL}
 
 
+def is_routine_map_input(path: str) -> bool:
+    """Return ``True`` for routine-map dashboard input files.
+
+    Matches ``benchmarks/dashboard/routine_inventory.json``,
+    ``benchmarks/dashboard/port_status_na/**``, and
+    ``benchmarks/dashboard/port_manifest/**``.
+    """
+    norm = normalize_repo_path(path)
+    return norm == ROUTINE_INVENTORY_REL or norm.startswith(
+        (PORT_STATUS_NA_PREFIX, PORT_MANIFEST_PREFIX)
+    )
+
+
 def is_map_impact_trigger(path: str) -> bool:
     """Return ``True`` when a changed path requires a ``Map-Impact:`` trailer.
 
     Triggers on ``benchmarks/migration_map/**``,
     ``benchmarks/migration_map_unevidenced_ratchet.toml``,
     ``benchmarks/migration_map_evidence_allowlist.toml``,
+    ``benchmarks/dashboard/routine_inventory.json``,
+    ``benchmarks/dashboard/port_status_na/**``,
+    ``benchmarks/dashboard/port_manifest/**``,
     ``crates/<crate>/src/**`` (excluding ``crates/<crate>/tests/**``), and
     ``src/spyres/**``.
     """
     norm = normalize_repo_path(path)
-    if is_map_path(norm):
+    if is_map_path(norm) or is_routine_map_input(norm):
         return True
     if norm.startswith(SPYRES_PY_PREFIX):
         return True
@@ -368,6 +388,12 @@ def check_map_impact(
     changed_map_toml = sorted(
         {p for p in norm_paths if is_map_fragment_or_allowlist(p)}
     )
+    changed_routine_inputs = sorted(
+        {p for p in norm_paths if is_routine_map_input(p)}
+    )
+    changed_none_blockers = sorted(
+        set(changed_map_all) | set(changed_routine_inputs)
+    )
     has_migrate_change = any(
         p.startswith(MIGRATE_DIR_PREFIX) for p in norm_paths
     )
@@ -387,21 +413,23 @@ def check_map_impact(
                         f"{value!r}",
                     ),
                 )
-        if changed_map_all:
+        if changed_none_blockers:
             return CheckResult(
                 ok=False,
                 triggered=True,
                 message="Map-Impact 'none' contradicts changed map files.",
                 errors=(
-                    "Map-Impact: declares 'none' but migration-map file(s) "
-                    f"changed: {', '.join(changed_map_all)}",
+                    "Map-Impact: declares 'none' but migration-map or "
+                    "routine-map input file(s) changed: "
+                    f"{', '.join(changed_none_blockers)}",
                 ),
             )
         return CheckResult(
             ok=True,
             triggered=True,
             message=(
-                "Map-Impact: none accepted (no migration-map files changed)."
+                "Map-Impact: none accepted (no migration-map or routine-map "
+                "input files changed)."
             ),
         )
 
@@ -461,6 +489,21 @@ def check_map_impact(
                 covered_map_files.update(changed_map_toml)
             continue
 
+        if target_lower == "routines":
+            matched_routines = [
+                p
+                for p in (ROUTINES_MAP_REL, *changed_routine_inputs)
+                if p in changed_map_all or p in changed_routine_inputs
+            ]
+            if not matched_routines:
+                errors.append(
+                    f"Map-Impact names {ROUTINES_MAP_REL} but neither it nor "
+                    "any routine-map input changed in this PR"
+                )
+            else:
+                covered_map_files.update(matched_routines)
+            continue
+
         if any(ch in _GLOB_CHARS for ch in target_norm):
             matched_changed = _match_glob_target(
                 target_norm, changed_map_all, all_map_files
@@ -500,11 +543,12 @@ def check_map_impact(
         if is_map_fragment_or_allowlist(resolved):
             covered_map_files.add(resolved)
 
-    uncovered = sorted(set(changed_map_toml) - covered_map_files)
+    required_map_files = set(changed_map_toml) | set(changed_routine_inputs)
+    uncovered = sorted(required_map_files - covered_map_files)
     if uncovered:
         errors.append(
-            "Changed migration-map file(s) not covered by Map-Impact: "
-            f"{', '.join(uncovered)}"
+            "Changed migration-map or routine-map input file(s) not covered "
+            f"by Map-Impact: {', '.join(uncovered)}"
         )
 
     if errors:

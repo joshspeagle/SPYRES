@@ -57,10 +57,16 @@ def _make_repo(tmp_path: pathlib.Path) -> pathlib.Path:
         ("benchmarks/migration_map/README.md", True),
         ("benchmarks/migration_map_evidence_allowlist.toml", True),
         ("benchmarks/migration_map_unevidenced_ratchet.toml", True),
+        ("benchmarks/dashboard/routine_inventory.json", True),
+        ("benchmarks/dashboard/port_status_na/stella.toml", True),
+        ("benchmarks/dashboard/port_manifest/adipls.toml", True),
         ("crates/spyres-star/src/lib.rs", True),
         ("crates/spyres-star/src/controls/mod.rs", True),
         ("src/spyres/migrate/cli.py", True),
         ("src/spyres/cli.py", True),
+        ("benchmarks/dashboard/port_status_na.toml", False),
+        ("benchmarks/dashboard/port_manifest.toml", False),
+        ("benchmarks/dashboard/coverage_summary.json", False),
         ("crates/spyres-star/tests/foo.rs", False),
         ("crates/spyres-star/Cargo.toml", False),
         ("docs/guides/inlists-and-models.md", False),
@@ -71,7 +77,7 @@ def _make_repo(tmp_path: pathlib.Path) -> pathlib.Path:
 def test_is_map_impact_trigger_matches_expected_paths(
     path: str, expected: bool
 ) -> None:
-    """Only map, allowlist, crate src/, and src/spyres/ paths trigger."""
+    """Only map, routine inputs, crate src/, and src/spyres/ paths trigger."""
     mod = _load_script()
     assert mod.is_map_impact_trigger(path) is expected
 
@@ -293,6 +299,145 @@ def test_fragment_targets_fail_closed_on_uncovered_unmodified_or_unknown(
         res = mod.check_map_impact(paths, body, repo_root=repo)
         assert not res.ok
         assert needle in " ".join(res.errors), res.errors
+
+
+def test_routine_map_inputs_trigger_reject_none_and_accept_routines_target(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Routine-map inputs trigger, reject none forms, and match routines:."""
+    mod = _load_script()
+    repo = _make_repo(tmp_path)
+    routine_inputs = [
+        "benchmarks/dashboard/routine_inventory.json",
+        "benchmarks/dashboard/port_status_na/stella.toml",
+        "benchmarks/dashboard/port_manifest/adipls.toml",
+    ]
+
+    for path in routine_inputs:
+        missing = mod.check_map_impact([path], "", repo_root=repo)
+        assert not missing.ok and missing.triggered
+
+        for none_body in (
+            "Map-Impact: none",
+            "Map-Impact: none (docs)",
+            "Map-Impact: none: unrelated",
+            "Map-Impact: none - refactor",
+        ):
+            res_none = mod.check_map_impact([path], none_body, repo_root=repo)
+            assert not res_none.ok and res_none.triggered
+            assert path in " ".join(res_none.errors)
+
+        res_ok = mod.check_map_impact(
+            [path],
+            "Map-Impact: routines: refresh routine input",
+            repo_root=repo,
+        )
+        assert res_ok.ok, f"expected pass for {path}: {res_ok.errors}"
+
+        # Explicit routines.toml still requires routines.toml itself.
+        res_toml = mod.check_map_impact(
+            [path],
+            "Map-Impact: routines.toml: refresh routine input",
+            repo_root=repo,
+        )
+        assert not res_toml.ok
+        assert "did not change" in " ".join(res_toml.errors)
+
+        # Aggregate migration_map target does not cover dashboard inputs.
+        res_agg = mod.check_map_impact(
+            [path],
+            "Map-Impact: migration_map: refresh",
+            repo_root=repo,
+        )
+        assert not res_agg.ok
+
+    res_all_none = mod.check_map_impact(
+        routine_inputs,
+        "Map-Impact: none",
+        repo_root=repo,
+    )
+    assert not res_all_none.ok
+    joined_err = " ".join(res_all_none.errors)
+    for path in routine_inputs:
+        assert path in joined_err
+
+    res_all_ok = mod.check_map_impact(
+        routine_inputs,
+        "Map-Impact: routines: reclassify stella and refresh inventory",
+        repo_root=repo,
+    )
+    assert res_all_ok.ok, res_all_ok.errors
+    assert "3 map file(s) covered" in res_all_ok.message
+
+    # Mixed routine-input and fragment diffs require both clauses.
+    mixed = [
+        "benchmarks/dashboard/port_status_na/stella.toml",
+        "benchmarks/migration_map/controls.toml",
+    ]
+    res_controls_only = mod.check_map_impact(
+        mixed,
+        "Map-Impact: controls: update row",
+        repo_root=repo,
+    )
+    assert not res_controls_only.ok
+    assert "not covered" in " ".join(res_controls_only.errors)
+    assert "port_status_na/stella.toml" in " ".join(res_controls_only.errors)
+
+    res_routines_only = mod.check_map_impact(
+        mixed,
+        "Map-Impact: routines: reclassify stella",
+        repo_root=repo,
+    )
+    assert not res_routines_only.ok
+    assert "not covered" in " ".join(res_routines_only.errors)
+    assert "controls.toml" in " ".join(res_routines_only.errors)
+
+    assert mod.check_map_impact(
+        mixed,
+        "Map-Impact: routines: reclassify stella; controls: update row",
+        repo_root=repo,
+    ).ok
+
+    # Existing routines.toml behavior stays intact, and unrelated code fails.
+    assert mod.check_map_impact(
+        ["benchmarks/migration_map/routines.toml"],
+        "Map-Impact: routines: update routine row",
+        repo_root=repo,
+    ).ok
+    assert mod.check_map_impact(
+        [
+            "benchmarks/dashboard/routine_inventory.json",
+            "benchmarks/migration_map/routines.toml",
+        ],
+        "Map-Impact: routines: sync inventory and map",
+        repo_root=repo,
+    ).ok
+    assert mod.check_map_impact(
+        ["benchmarks/dashboard/routine_inventory.json"],
+        "Map-Impact: Routines: sync inventory",
+        repo_root=repo,
+    ).ok
+    res_nested = mod.check_map_impact(
+        ["benchmarks/dashboard/port_status_na/sub/extra.md"],
+        "Map-Impact: routines: update nested note",
+        repo_root=repo,
+    )
+    assert res_nested.ok, res_nested.errors
+    res_unmodified = mod.check_map_impact(
+        ["src/spyres/cli.py"],
+        "Map-Impact: routines: no routine diff",
+        repo_root=repo,
+    )
+    assert not res_unmodified.ok
+    assert "neither it nor any routine-map input changed" in " ".join(
+        res_unmodified.errors
+    )
+    res_other_dashboard = mod.check_map_impact(
+        ["benchmarks/dashboard/coverage_summary.json"],
+        "",
+        repo_root=repo,
+    )
+    assert res_other_dashboard.ok and not res_other_dashboard.triggered
 
 
 def test_converter_and_extras_targets_require_migrate_diff(
