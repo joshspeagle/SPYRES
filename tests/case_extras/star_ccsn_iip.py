@@ -17,8 +17,9 @@ from typing import Any, ClassVar
 
 from spyres import constants
 from spyres.chem import catalog as chem_catalog
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers, star_ccsn_stella, star_core_collapse
-from tests.case_extras._helpers import fortran_sum
+from tests.case_extras._helpers import fortran_sum, get_field, require_field
 
 _H1_LIMIT: float = 0.1
 # Uninitialized Fortran `real(dp)` scalars start as gfortran `-finit-real=snan`
@@ -249,11 +250,11 @@ def do_boxcar_mixing(
                 break
 
 
-def species_major_xa(state: dict[str, Any]) -> list[list[float]]:
+def species_major_xa(state: FieldReadable) -> list[list[float]]:
     """Return the snapshot's `xa` `(nz, species)` as `(species, nz)` lists."""
-    xa_zone = state["xa"]
-    nz = int(state["nz"])
-    species = int(state["species"])
+    xa_zone = require_field(state, "xa")
+    nz = int(require_field(state, "nz"))
+    species = int(require_field(state, "species"))
     return [[float(xa_zone[k][j]) for k in range(nz)] for j in range(species)]
 
 
@@ -265,7 +266,7 @@ def zone_major_xa(xa: list[list[float]]) -> list[list[float]]:
 
 
 def call_set_nico_mass(
-    state: dict[str, Any],
+    state: FieldReadable,
     xa: list[list[float]],
     new_ni: float,
     final_call: bool,
@@ -275,21 +276,23 @@ def call_set_nico_mass(
     species-major `xa` with the star's slots, masses and controls
     (`:193-381`).
     """
-    x_ctrl = state["x_ctrl"]
+    x_ctrl = require_field(state, "x_ctrl")
     return set_nico_mass_arrays(
         xa,
-        state["dm"],
-        state["m"],
-        i_o16_1=int(state["net_iso_o16"]),
-        i_ni56_1=int(state["net_iso_ni56"]),
-        i_co56_1=int(state["net_iso_co56"]),
+        require_field(state, "dm"),
+        require_field(state, "m"),
+        i_o16_1=int(require_field(state, "net_iso_o16")),
+        i_ni56_1=int(require_field(state, "net_iso_ni56")),
+        i_co56_1=int(require_field(state, "net_iso_co56")),
         new_ni=new_ni,
-        m_center=float(state["m_center"]),
-        he_core_mass=float(state["he_core_mass"]),
+        m_center=float(require_field(state, "m_center")),
+        he_core_mass=float(require_field(state, "he_core_mass")),
         x_ni_mass_start=float(x_ctrl[34]),
         x_ni_mass_end=float(x_ctrl[35]),
-        u_flag=bool(state["u_flag"]),
-        u_arr=state["u"] if bool(state["u_flag"]) else None,
+        u_flag=bool(require_field(state, "u_flag")),
+        u_arr=require_field(state, "u")
+        if bool(require_field(state, "u_flag"))
+        else None,
         min_cntr_u=float(x_ctrl[36]),
         final_call=final_call,
         stella_skip_inner_dm=float(stella_params["stella_skip_inner_dm"]),
@@ -299,13 +302,13 @@ def call_set_nico_mass(
     )
 
 
-def enable_magnetar(state: dict[str, Any]) -> None:
+def enable_magnetar(state: FieldReadable) -> None:
     """Guard magnetar injection (`:1038-1065`; deferred upstream bug `#245`).
 
     Upstream declares an uninitialized local `real(dp) :: age_days` at `:1040`
     and branches on it at `:1050-1062` whenever `x_ctrl(55) > 0`.
     """
-    l_center = float(state["x_ctrl"][54])
+    l_center = float(require_field(state, "x_ctrl")[54])
     if l_center <= 0.0:
         return
     raise RuntimeError(
@@ -314,22 +317,22 @@ def enable_magnetar(state: dict[str, Any]) -> None:
     )
 
 
-def compute_adjusted_v_center(state: dict[str, Any]) -> float:
+def compute_adjusted_v_center(state: FieldReadable) -> float:
     r"""Evaluate `adjust_v_center` in $\mathrm{cm\,s^{-1}}$ (`:928-938`)."""
-    nz = int(state["nz"])
-    v_c = float(state["v_center"])
-    r_c = float(state["r_center"])
-    dt = float(state["dt"])
-    v_c = v_c - float(state["cgrav"][nz - 1]) * float(state["m_center"]) / (
-        r_c * r_c
-    )
-    v_c = max(v_c, -float(state["x_ctrl"][0]) * constants.CLIGHT)
-    if r_c + v_c * dt < float(state["center_r_lower_limit"]):
-        v_c = (float(state["center_r_lower_limit"]) - r_c) / dt
+    nz = int(require_field(state, "nz"))
+    v_c = float(require_field(state, "v_center"))
+    r_c = float(require_field(state, "r_center"))
+    dt = float(require_field(state, "dt"))
+    v_c = v_c - float(require_field(state, "cgrav")[nz - 1]) * float(
+        require_field(state, "m_center")
+    ) / (r_c * r_c)
+    v_c = max(v_c, -float(require_field(state, "x_ctrl")[0]) * constants.CLIGHT)
+    if r_c + v_c * dt < float(require_field(state, "center_r_lower_limit")):
+        v_c = (float(require_field(state, "center_r_lower_limit")) - r_c) / dt
     return v_c
 
 
-class CcsnIIpStarExtras:
+class CcsnIIpStarExtras(StarExtras):
     r"""Type II-P CCSN shock progression, low-density wind, $^{56}\mathrm{Ni}$
     mass rescaling, RTI mixing check, and STELLA export hooks from
     `star/test_suite/ccsn_IIp/src/run_star_extras.f90:31-1065` and
@@ -358,7 +361,7 @@ class CcsnIIpStarExtras:
     }
 
     def other_photo_read(
-        self, state: dict[str, Any], records: list[bytes]
+        self, state: FieldReadable, records: list[bytes]
     ) -> None:
         """Restore shock bounds and initial state (`:1002-1021`)."""
         if len(records) != 2:
@@ -390,14 +393,14 @@ class CcsnIIpStarExtras:
             inlist_part,
             self.max_mass_h,
         ) = struct.unpack("<2did", records[1])
-        expected_part = int(state["x_integer_ctrl"][0])
+        expected_part = int(require_field(state, "x_integer_ctrl")[0])
         if int(inlist_part) != expected_part:
             raise ValueError(
                 f"ccsn_IIp: photo was saved for inlist part {inlist_part}, "
                 f"expected {expected_part}"
             )
 
-    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, state: FieldReadable) -> list[bytes]:
         """`extras_photo_write`: two records, the second with the inlist
         part `x_integer_ctrl(I_INLIST_PART)`."""
         return [
@@ -414,7 +417,7 @@ class CcsnIIpStarExtras:
                 [
                     float(self.start_m),
                     float(self.stop_m),
-                    int(state["x_integer_ctrl"][0]),
+                    int(require_field(state, "x_integer_ctrl")[0]),
                     float(self.max_mass_h),
                 ]
             ),
@@ -455,7 +458,7 @@ class CcsnIIpStarExtras:
         """
         star_ccsn_stella.read_inlist_stella_into(case_dir, self.stella_params)
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Reset per-stage Fortran module state and read `inlist_stella`
         (`:95, 105-132`).
         """
@@ -465,15 +468,15 @@ class CcsnIIpStarExtras:
         self.start_m = _INIT_REAL_SNAN
         self.stop_m = _INIT_REAL_SNAN
         self.max_mass_h = -1.0
-        self.read_inlist_stella(str(state["case_dir"]))
+        self.read_inlist_stella(str(require_field(state, "case_dir")))
 
-    def other_alpha_mlt(self, state: dict[str, Any]) -> list[float] | None:
+    def other_alpha_mlt(self, state: FieldReadable) -> list[float] | None:
         """Set per-cell `alpha_mlt(1:nz)` via H1 mass fraction (`:138-161`)."""
         return star_core_collapse.compute_alpha_mlt_vector(state)
 
     def other_wind(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         _l_surf: float,
         _m_surf: float,
         _r_surf: float,
@@ -482,12 +485,12 @@ class CcsnIIpStarExtras:
         r"""Evaluate `low_density_wind_routine` in $M_\odot\,\mathrm{yr^{-1}}$
         (`:164-190`).
         """
-        i_lnd = int(state["i_lnd"])
+        i_lnd = int(require_field(state, "i_lnd"))
         if i_lnd <= 0:
             return 0.0
-        nz = int(state["nz"])
-        lnd = state["lnd"]
-        dm = state["dm"]
+        nz = int(require_field(state, "nz"))
+        lnd = require_field(state, "lnd")
+        dm = require_field(state, "dm")
         lnd_limit = constants.LN10 * (-14.5)
         msum = 0.0
         for k in range(nz):
@@ -496,11 +499,13 @@ class CcsnIIpStarExtras:
             msum += float(dm[k])
         if msum == 0.0:
             return 0.0
-        return (msum / constants.MSUN) / (float(state["dt"]) / constants.SECYER)
+        return (msum / constants.MSUN) / (
+            float(require_field(state, "dt")) / constants.SECYER
+        )
 
     def find_stop_m(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         xa: list[list[float]] | None = None,
     ) -> tuple[float, float]:
         r"""Compute `(start_m, stop_m)` in $M_\odot$ for shock parts `1..5`
@@ -515,8 +520,8 @@ class CcsnIIpStarExtras:
         def xa_row(name: str) -> Any:
             # `s% xa(net_iso(i<name>), :)` (`:406-408`).
             if xa is None:
-                return state[f"xa_{name}"]
-            net_iso = state["net_iso"]
+                return require_field(state, f"xa_{name}")
+            net_iso = require_field(state, "net_iso")
             if isinstance(net_iso, dict):
                 slot = int(net_iso.get(name, 0))
             else:
@@ -526,17 +531,17 @@ class CcsnIIpStarExtras:
                 raise KeyError(f"ccsn_IIp: find_stop_m: {name} not in net")
             return xa[slot - 1]
 
-        nz = int(state["nz"])
+        nz = int(require_field(state, "nz"))
         msun = constants.MSUN
-        m_center = float(state["m_center"])
-        star_mass = float(state["star_mass"])
-        m_arr = state["m"]
-        x_ctrl = state["x_ctrl"]
-        part = int(state["x_integer_ctrl"][0])
+        m_center = float(require_field(state, "m_center"))
+        star_mass = float(require_field(state, "star_mass"))
+        m_arr = require_field(state, "m")
+        x_ctrl = require_field(state, "x_ctrl")
+        part = int(require_field(state, "x_integer_ctrl")[0])
 
-        start_m = float(state["shock_mass"])
+        start_m = float(require_field(state, "shock_mass"))
         if start_m == 0.0:
-            u_arr = state["u"]
+            u_arr = require_field(state, "u")
             k_max = max(range(nz), key=lambda idx: float(u_arr[idx]))
             start_m = float(m_arr[k_max]) / msun
             if start_m >= 2.0 * m_center / msun:
@@ -610,15 +615,15 @@ class CcsnIIpStarExtras:
             raise RuntimeError("extras_startup: start_m > stop_m")
         return start_m, stop_m
 
-    def check_rti(self, state: dict[str, Any]) -> float:
+    def check_rti(self, state: FieldReadable) -> float:
         """Evaluate `check_rti` (`:764-789`), reproducing double `net_iso` at
         `:775` (`#246`, `#169`).
         """
-        nz = int(state["nz"])
-        species = int(state["species"])
-        net_iso = state["net_iso"]
-        m_arr = state["m"]
-        xa_matrix = state["xa"]
+        nz = int(require_field(state, "nz"))
+        species = int(require_field(state, "species"))
+        net_iso = require_field(state, "net_iso")
+        m_arr = require_field(state, "m")
+        xa_matrix = require_field(state, "xa")
 
         def net_iso_of(chem_id: int) -> int:
             # `s% net_iso(chem_id)`: the snapshot gives `net_iso` as a dict of
@@ -664,36 +669,38 @@ class CcsnIIpStarExtras:
         return h1_mass
 
     def extras_startup(
-        self, state: dict[str, Any], restart: bool
+        self, state: FieldReadable, restart: bool
     ) -> dict[str, Any] | None:
         """Initialize stage state or apply restart checks (`:383-546`)."""
         if (
-            int(state["net_iso_o16"]) <= 0
-            or int(state["net_iso_he4"]) <= 0
-            or int(state["net_iso_h1"]) <= 0
+            int(require_field(state, "net_iso_o16")) <= 0
+            or int(require_field(state, "net_iso_he4")) <= 0
+            or int(require_field(state, "net_iso_h1")) <= 0
         ):
             raise RuntimeError("missing o16, he4, or h1")
-        if float(state["logrho_min_opal_scvh_limit"]) > -12.0:
+        if float(require_field(state, "logrho_min_opal_scvh_limit")) > -12.0:
             raise RuntimeError(
                 "extras_startup: logRho_min_OPAL_SCVH_limit > -12"
             )
 
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         updates: dict[str, Any] = {}
         if not restart:
             self.initial_nico = 0.0
             self.stop_m = 0.0
-            self.initial_m_center = float(state["m_center"])
-            self.initial_mass = float(state["star_mass"])
-            self.initial_time = float(state["time"])
-            self.initial_he_core_mass = float(state["he_core_mass"])
+            self.initial_m_center = float(require_field(state, "m_center"))
+            self.initial_mass = float(require_field(state, "star_mass"))
+            self.initial_time = float(require_field(state, "time"))
+            self.initial_he_core_mass = float(
+                require_field(state, "he_core_mass")
+            )
             self.max_mass_h = -1.0
 
-            part = int(state["x_integer_ctrl"][0])
+            part = int(require_field(state, "x_integer_ctrl")[0])
             if part == -3:
                 if float(
-                    state["total_mass_for_inject_extra_ergs_sec"]
-                ) > 0.0 and bool(state["v_flag"]):
+                    require_field(state, "total_mass_for_inject_extra_ergs_sec")
+                ) > 0.0 and bool(require_field(state, "v_flag")):
                     raise NotImplementedError(
                         "ccsn_IIp: extras_startup part -3 zeros "
                         "s% v(1:nz) (:430-435), which StarExtras updates do "
@@ -702,9 +709,9 @@ class CcsnIIpStarExtras:
                 return None
 
             if part == 4:
-                nz = int(state["nz"])
-                xa_h1 = state["xa_h1"]
-                m_arr = state["m"]
+                nz = int(require_field(state, "nz"))
+                xa_h1 = require_field(state, "xa_h1")
+                m_arr = require_field(state, "m")
                 for k in range(nz):
                     if float(xa_h1[k]) < _H1_LIMIT:
                         self.max_mass_h = float(m_arr[k])
@@ -717,9 +724,11 @@ class CcsnIIpStarExtras:
                     "ccsn_IIp: add_csm (:616-733) requires in-place "
                     "hydro/EOS cell reconstruction (#154)"
                 )
-            x_integer_ctrl = state["x_integer_ctrl"]
-            m_center_msun = float(state["m_center"]) / constants.MSUN
-            he_core_mass = float(state["he_core_mass"])
+            x_integer_ctrl = require_field(state, "x_integer_ctrl")
+            m_center_msun = (
+                float(require_field(state, "m_center")) / constants.MSUN
+            )
+            he_core_mass = float(require_field(state, "he_core_mass"))
             xa: list[list[float]] | None = None
 
             def smooth(
@@ -737,8 +746,8 @@ class CcsnIIpStarExtras:
                         xa = species_major_xa(state)
                     do_boxcar_mixing(
                         xa,
-                        state["m"],
-                        state["dm"],
+                        require_field(state, "m"),
+                        require_field(state, "dm"),
                         float(x_ctrl[i_start]) + m_center_msun,
                         float(x_ctrl[i_end]) + he_core_mass,
                         float(x_ctrl[i_box]),
@@ -749,8 +758,8 @@ class CcsnIIpStarExtras:
             # `set_nico_mass(s, ni56, co56, x_ctrl(X_NI_MASS), .false., ...)`
             # (`:462-468`).
             if (
-                int(state["net_iso_ni56"]) > 0
-                and int(state["net_iso_co56"]) > 0
+                int(require_field(state, "net_iso_ni56")) > 0
+                and int(require_field(state, "net_iso_co56")) > 0
             ):
                 xni56 = 0.0
                 if float(x_ctrl[11]) > 0.0:
@@ -772,7 +781,8 @@ class CcsnIIpStarExtras:
         below_surf = float(x_ctrl[15])
         if below_surf > 0.0:
             self.stop_m = min(
-                self.stop_m, float(state["star_mass"]) - below_surf
+                self.stop_m,
+                float(require_field(state, "star_mass")) - below_surf,
             )
         if self.start_m > self.stop_m and self.stop_m > 0.0:
             raise RuntimeError("extras_startup: start_m > stop_m")
@@ -783,20 +793,20 @@ class CcsnIIpStarExtras:
             updates["x_ctrl"] = new_x_ctrl
         return updates or None
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:796-806`)."""
         return "keep_going"
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `du` zero-column in shock part 3 (`:834-873`)."""
-        if int(state["x_integer_ctrl"][0]) == 3:
-            return [("du", [0.0] * int(state["nz"]))]
+        if int(require_field(state, "x_integer_ctrl")[0]) == 3:
+            return [("du", [0.0] * int(require_field(state, "nz")))]
         return []
 
     def extras_start_step(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, dict[str, Any]]:
         """Run the step-start control changes of `extras_start_step`
         (`:877-948`): the part-1 `max_timestep` release, `turn_off_rti`,
@@ -804,16 +814,16 @@ class CcsnIIpStarExtras:
         as updates applied before the step.
         """
         updates: dict[str, Any] = {}
-        part = int(state["x_integer_ctrl"][0])
-        if part == 1 and int(state["model_number"]) >= 1000:
+        part = int(require_field(state, "x_integer_ctrl")[0])
+        if part == 1 and int(require_field(state, "model_number")) >= 1000:
             # `s% max_timestep = 0  ! turn off limit` (`:891-892`).
             updates["max_timestep"] = 0.0
-        x_ctrl = state["x_ctrl"]
-        age_days = float(state["star_age"]) * 365.25
+        x_ctrl = require_field(state, "x_ctrl")
+        age_days = float(require_field(state, "star_age")) * 365.25
         if (
             float(x_ctrl[13]) > 0.0
             and age_days >= float(x_ctrl[13])
-            and float(state["rti_c"]) > 0.0
+            and float(require_field(state, "rti_c")) > 0.0
         ):
             # `turn_off_rti` (`:896-899, 914-925`).
             updates.update(
@@ -833,29 +843,32 @@ class CcsnIIpStarExtras:
             # `delta_lgL` limits, as upstream does (deferred #949).
             updates["delta_lgl_limit"] = float(x_ctrl[32])
             updates["delta_lgl_hard_limit"] = float(x_ctrl[33])
-        if bool(state["x_logical_ctrl"][0]) and float(state["dt"]) > 0.0:
+        if (
+            bool(require_field(state, "x_logical_ctrl")[0])
+            and float(require_field(state, "dt")) > 0.0
+        ):
             # `adjust_v_center` (`:907-909, 928-938`).
             updates["v_center"] = compute_adjusted_v_center(state)
         if updates:
             return ("keep_going", updates)
         return "keep_going"
 
-    def write_stella_data(self, state: dict[str, Any]) -> None:
+    def write_stella_data(self, state: FieldReadable) -> None:
         """Write `<fname>.hyd` and `<fname>.abn`
         (`star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`).
         """
         star_ccsn_stella.write_stella_data(state, self.stella_params)
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, Any]:
+    def extras_finish_step(self, state: FieldReadable) -> str | dict[str, Any]:
         """Stop when `shock_mass >= x_ctrl(2)` and guard `restore_nico_mass` /
         STELLA output (`:952-1000`).
         """
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         stop_m_target = float(x_ctrl[1])
         if stop_m_target <= 0.0:
             return "keep_going"
         result: str | dict[str, Any] = "keep_going"
-        if float(state["shock_mass"]) >= stop_m_target:
+        if float(require_field(state, "shock_mass")) >= stop_m_target:
             # `s% termination_code = t_extras_finish_step` (`:970-971`).
             result = {
                 "action": "terminate",
@@ -864,8 +877,8 @@ class CcsnIIpStarExtras:
             }
             # `restore_nico_mass` (`:972, 986-997`).
             if (
-                int(state["net_iso_ni56"]) > 0
-                and int(state["net_iso_co56"]) > 0
+                int(require_field(state, "net_iso_ni56")) > 0
+                and int(require_field(state, "net_iso_co56")) > 0
                 and float(x_ctrl[11]) > 0.0
             ):
                 xa = species_major_xa(state)
@@ -875,13 +888,13 @@ class CcsnIIpStarExtras:
                 result["updates"] = {"xa": zone_major_xa(xa)}
         # `write_stella_data` at `save_stella_data_for_model_number` in part 5
         # (`:978-982`).
-        if int(state["x_integer_ctrl"][0]) == 5 and int(
-            state.get("model_number", -1)
+        if int(require_field(state, "x_integer_ctrl")[0]) == 5 and int(
+            get_field(state, "model_number", -1)
         ) == int(self.stella_params["save_stella_data_for_model_number"]):
             self.write_stella_data(state)
         return result
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Run part-5 `write_stella_data` and part-4 `check_rti` (`:738-792`).
 
         Part-5 `write_stella_data` (`:748-752`,
@@ -891,10 +904,10 @@ class CcsnIIpStarExtras:
         checks (`star/test_suite/ccsn_IIp/src/stella/stella.inc:406-409,
         434-437, 440-444, 453-456, 513-516, 541-544, 640-642`).
         """
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 5 and bool(
             self.stella_params["save_stella_data_when_terminate"]
         ):
             self.write_stella_data(state)
-        if part == 4 and bool(state["rti_flag"]):
+        if part == 4 and bool(require_field(state, "rti_flag")):
             self.check_rti(state)

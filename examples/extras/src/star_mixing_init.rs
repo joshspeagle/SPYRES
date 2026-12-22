@@ -465,6 +465,9 @@ impl EnvCell {
             s.ln_t[k] = log_t * LN10;
             s.rho[k] = exp10(log_rho);
             s.t[k] = t_00;
+            // Matches `s% rho_start(k) = s% rho(k)` (`make_env` `:479`), read
+            // by `face_dv_and_energy` during `star_set_mlt_vars`.
+            s.aux.rho_start[k] = s.rho[k];
             star_lib::star_do_eos_for_cell(s, k)?;
             star_lib::star_do_kap_for_cell(s, k)?;
 
@@ -679,6 +682,8 @@ pub fn create_env(
             "make_env get_atm: s% opacity(1) = {opacity1}"
         )));
     }
+    // Matches `s% opacity_start(1) = s% opacity(1)` (`make_env` `:414`).
+    s.aux.opacity_start_surf = opacity1;
     let final_surf_pt = star_lib::star_get_surf_pt(&mut s, true, true, true)?;
     let t_surf_final = exp(final_surf_pt.ln_t);
     let p_surf_final = exp(final_surf_pt.ln_p);

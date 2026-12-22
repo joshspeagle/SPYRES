@@ -106,10 +106,27 @@ on:
         required: false
         type: boolean
         default: false
+      via_config:
+        description: >-
+          harness only: convert each case directory to spyres-config/1 in
+          temporary staging and run through trace_*_config (--via-config,
+          default false)
+        required: false
+        type: boolean
+        default: false
       rust_extras:
         description: >-
           harness only: build spyres-examples-extras and execute cases with
           --rust-extras (fail closed on unported custom cases, default false)
+        required: false
+        type: boolean
+        default: false
+      spyres_run:
+        description: >-
+          harness only: convert each case directory to spyres-config/1 and
+          execute through the `spyres run` CLI, comparing
+          LOGS/artifacts/run_record.json against MESA 26.4.1 via
+          `scripts/ci/check_spyres_run_case.py` (default false)
         required: false
         type: boolean
         default: false
@@ -149,7 +166,9 @@ jobs:
       job_minutes: ${{ steps.plan.outputs.job_minutes }}
       compare_artifacts: ${{ steps.plan.outputs.compare_artifacts }}
       photo_restart_check: ${{ steps.plan.outputs.photo_restart_check }}
+      via_config: ${{ steps.plan.outputs.via_config }}
       rust_extras: ${{ steps.plan.outputs.rust_extras }}
+      spyres_run: ${{ steps.plan.outputs.spyres_run }}
       artifacts_run_id: ${{ steps.plan.outputs.artifacts_run_id }}
     steps:
       - name: Checkout repository
@@ -171,7 +190,9 @@ jobs:
           RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
           COMPARE_ARTIFACTS: ${{ inputs.compare_artifacts }}
           PHOTO_RESTART_CHECK: ${{ inputs.photo_restart_check }}
+          VIA_CONFIG: ${{ inputs.via_config }}
           RUST_EXTRAS: ${{ inputs.rust_extras }}
+          SPYRES_RUN: ${{ inputs.spyres_run }}
           ARTIFACTS_RUN_ID: ${{ inputs.artifacts_run_id }}
           REPEAT: ${{ inputs.repeat }}
         run: python scripts/ci/case_run_inputs.py plan --github-output "$GITHUB_OUTPUT"
@@ -361,7 +382,9 @@ jobs:
           CASE_ID: ${{ matrix.id }}
           COMPARE_ARTIFACTS: ${{ needs.plan.outputs.compare_artifacts }}
           PHOTO_RESTART_CHECK: ${{ needs.plan.outputs.photo_restart_check }}
+          VIA_CONFIG: ${{ needs.plan.outputs.via_config }}
           RUST_EXTRAS: ${{ needs.plan.outputs.rust_extras }}
+          SPYRES_RUN: ${{ needs.plan.outputs.spyres_run }}
           REPEAT: ${{ inputs.repeat }}
         run: |
           OUT_DIR="${{ runner.temp }}/case-run"
@@ -370,37 +393,51 @@ jobs:
           STATUS=0
           case "$MODE" in
             harness)
-              ARTIFACT_ARGS=""
-              if [ "$COMPARE_ARTIFACTS" = "true" ]; then
-                ARTIFACT_ARGS="--compare-artifacts"
-              fi
-              if [ "$PHOTO_RESTART_CHECK" = "true" ]; then
-                ARTIFACT_ARGS="$ARTIFACT_ARGS --photo-restart-check"
-              fi
-              if [ "$COMPARE_ARTIFACTS" = "true" ] || [ "$PHOTO_RESTART_CHECK" = "true" ]; then
-                if [ -n "${SPYRES_ARTIFACTS_DIR:-}" ]; then
-                  ARTIFACT_ARGS="$ARTIFACT_ARGS --artifacts-ref-dir $SPYRES_ARTIFACTS_DIR"
+              if [ "$SPYRES_RUN" = "true" ]; then
+                python scripts/ci/check_spyres_run_case.py \
+                  --suite "$SUITE" \
+                  --case "$CASE" \
+                  --out-dir "$OUT_DIR" \
+                  --timeout-sec "$TIMEOUT_SEC" \
+                  --max-rss-gb "$MAX_RSS_GB" \
+                  --artifacts-ref-dir "${SPYRES_ARTIFACTS_DIR:-}" \
+                  > "$LOG" 2>&1 || STATUS=$?
+              else
+                ARTIFACT_ARGS=""
+                if [ "$COMPARE_ARTIFACTS" = "true" ]; then
+                  ARTIFACT_ARGS="--compare-artifacts"
                 fi
+                if [ "$PHOTO_RESTART_CHECK" = "true" ]; then
+                  ARTIFACT_ARGS="$ARTIFACT_ARGS --photo-restart-check"
+                fi
+                if [ "$VIA_CONFIG" = "true" ]; then
+                  ARTIFACT_ARGS="$ARTIFACT_ARGS --via-config"
+                fi
+                if [ "$COMPARE_ARTIFACTS" = "true" ] || [ "$PHOTO_RESTART_CHECK" = "true" ]; then
+                  if [ -n "${SPYRES_ARTIFACTS_DIR:-}" ]; then
+                    ARTIFACT_ARGS="$ARTIFACT_ARGS --artifacts-ref-dir $SPYRES_ARTIFACTS_DIR"
+                  fi
+                fi
+                RUST_EXTRAS_ARGS=()
+                if [ "$RUST_EXTRAS" = "true" ]; then
+                  RUST_EXTRAS_ARGS=(--rust-extras --rust-extras-bin "${{ runner.temp }}/rust-extras/spyres-examples-extras")
+                fi
+                # shellcheck disable=SC2086
+                spyres harness run \
+                  --cases "$SUITE/$CASE" \
+                  --numerics-mode strict \
+                  --enforce-step-counts \
+                  --jobs 1 \
+                  --timeout-sec "$TIMEOUT_SEC" \
+                  --max-rss-gb "$MAX_RSS_GB" \
+                  --case-rss-ceilings \
+                  --work-dir "$OUT_DIR/logs" \
+                  --markdown-out "$OUT_DIR/case_table.md" \
+                  --json-out "$OUT_DIR/case_table.json" \
+                  $ARTIFACT_ARGS \
+                  "${RUST_EXTRAS_ARGS[@]}" \
+                  > "$LOG" 2>&1 || STATUS=$?
               fi
-              RUST_EXTRAS_ARGS=()
-              if [ "$RUST_EXTRAS" = "true" ]; then
-                RUST_EXTRAS_ARGS=(--rust-extras --rust-extras-bin "${{ runner.temp }}/rust-extras/spyres-examples-extras")
-              fi
-              # shellcheck disable=SC2086
-              spyres harness run \
-                --cases "$SUITE/$CASE" \
-                --numerics-mode strict \
-                --enforce-step-counts \
-                --jobs 1 \
-                --timeout-sec "$TIMEOUT_SEC" \
-                --max-rss-gb "$MAX_RSS_GB" \
-                --case-rss-ceilings \
-                --work-dir "$OUT_DIR/logs" \
-                --markdown-out "$OUT_DIR/case_table.md" \
-                --json-out "$OUT_DIR/case_table.json" \
-                $ARTIFACT_ARGS \
-                "${RUST_EXTRAS_ARGS[@]}" \
-                > "$LOG" 2>&1 || STATUS=$?
               ;;
             trace)
               INTERVAL_ARGS=""

@@ -26,6 +26,7 @@ spyres-atm = { path = "../../crates/spyres-atm" }
 spyres-binary = { path = "../../crates/spyres-binary" }
 spyres-chem = { path = "../../crates/spyres-chem" }
 spyres-const = { path = "../../crates/spyres-const" }
+spyres-eos = { path = "../../crates/spyres-eos" }
 spyres-gyre = { path = "../../crates/spyres-gyre" }
 spyres-interp1d = { path = "../../crates/spyres-interp1d" }
 spyres-math = { path = "../../crates/spyres-math" }

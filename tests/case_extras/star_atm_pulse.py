@@ -20,7 +20,9 @@ import pathlib
 from typing import Any, ClassVar
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import require_field
 
 
 def eval_t_tau_q(name: str, tau: float) -> float:
@@ -111,15 +113,15 @@ def cycle_atm_t_tau_opacity(name: str) -> str:
 
 
 def _t_check_profile_column(
-    state: dict[str, Any],
+    state: FieldReadable,
 ) -> list[tuple[str, list[float]]]:
     r"""Compute `T_check` profile column `(nz,)` in $\mathrm{K}$ (`:187-205` of
     `T_tau_gradr` and `:264-282` of `check_pulse_atm`).
     """
-    nz = int(state["nz"])
-    teff = float(state["teff"])
-    rel = str(state["atm_t_tau_relation"])
-    tau = state["tau"]
+    nz = int(require_field(state, "nz"))
+    teff = float(require_field(state, "teff"))
+    rel = str(require_field(state, "atm_t_tau_relation"))
+    tau = require_field(state, "tau")
     vals: list[float] = []
     for k in range(nz):
         tau_k = float(tau[k])
@@ -144,7 +146,7 @@ def _fortran_e(x: float, width: int, digits: int) -> str:
     return body.rjust(width)
 
 
-class GyreInMesaStarExtras:
+class GyreInMesaStarExtras(StarExtras):
     """`GYRE`-in-MESA driver shared by the 6 `gyre_in_mesa_*` cases
     (`star/test_suite/gyre_in_mesa_ms/src/run_star_extras.f90:65-143` and
     `star/job/gyre_in_mesa_extras_finish_step.inc:14-178`), over GYRE's MESA
@@ -182,30 +184,32 @@ class GyreInMesaStarExtras:
         self.calls: list[tuple[int, list[tuple[int, tuple[float, float]]]]]
         self.calls = []
 
-    def extras_startup(self, state: dict[str, Any], _restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, _restart: bool) -> None:
         """`init('gyre.in')` and the `set_constant` calls (`:65-96`); the
         `test_suite_startup` call is output only."""
-        if bool(state["create_pre_main_sequence_model"]):
+        if bool(require_field(state, "create_pre_main_sequence_model")):
             return
-        case_dir = pathlib.Path(str(state["case_dir"]))
+        case_dir = pathlib.Path(str(require_field(state, "case_dir")))
         self.gyre = _rust.GyreMesa(str(case_dir / "gyre.in"))
         mesa_dir = (os.environ.get("MESA_DIR") or "").strip() or "mesa"
         self.gyre.set_mesa_constants(mesa_dir)
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str:
+    def extras_finish_step(self, state: FieldReadable) -> str:
         """`extras_finish_step` (`:102-121`) and
         `gyre_in_mesa_extras_finish_step`
         (`star/job/gyre_in_mesa_extras_finish_step.inc:14-178`)."""
-        if bool(state["create_pre_main_sequence_model"]):
+        if bool(require_field(state, "create_pre_main_sequence_model")):
             return "keep_going"
-        x_int = state["x_integer_ctrl"]
-        x_ctrl = state["x_ctrl"]
-        x_log = state["x_logical_ctrl"]
+        x_int = require_field(state, "x_integer_ctrl")
+        x_ctrl = require_field(state, "x_ctrl")
+        x_log = require_field(state, "x_logical_ctrl")
         step_interval = int(x_int[0])
         mode_l = int(x_int[2])
         growth_lim = float(x_ctrl[1])
-        model_number = int(state["model_number"])
-        if bool(state["need_to_save_profiles_now"]) and bool(x_log[0]):
+        model_number = int(require_field(state, "model_number"))
+        if bool(require_field(state, "need_to_save_profiles_now")) and bool(
+            x_log[0]
+        ):
             call_gyre = True
         elif step_interval > 0:
             call_gyre = (model_number % step_interval) == 0
@@ -221,7 +225,9 @@ class GyreInMesaStarExtras:
             )
         # star_get_pulse_data(s%id, 'GYRE', .FALSE., .FALSE., .FALSE., ...)
         # and set_model(global_data, point_data, s%gyre_data_schema) (:51-57)
-        self.gyre.set_model(state["star_model"], False, False, False)
+        self.gyre.set_model(
+            require_field(state, "star_model"), False, False, False
+        )
         if growth_lim > 0.0:
             print(
                 f"{'model':>8}{'order':>8}{'freq (Hz)':>20}{'P (sec)':>20}"
@@ -248,7 +254,7 @@ class GyreInMesaStarExtras:
 
     def _process_mode(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         model_number: int,
         n_pg: int,
         freq: float,
@@ -256,9 +262,9 @@ class GyreInMesaStarExtras:
     ) -> None:
         """Report and store one mode (`process_mode_`, `:98-176`); `freq`
         and `growth` are the real and imaginary parts of `md%freq('HZ')`."""
-        freq_target = float(state["x_ctrl"][0])
-        growth_lim = float(state["x_ctrl"][1])
-        write_flag = bool(state["x_logical_ctrl"][1])
+        freq_target = float(require_field(state, "x_ctrl")[0])
+        growth_lim = float(require_field(state, "x_ctrl")[1])
+        write_flag = bool(require_field(state, "x_logical_ctrl")[1])
         pi = constants.PI
         freq_okay = abs(freq - freq_target) < freq_target * 3e-2
         period = 0.0
@@ -299,15 +305,15 @@ class GyreInMesaStarExtras:
                 "which the GyreMesa binding does not expose yet (#170)"
             )
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """`extras_after_evolve` (`:125-143`): `final()` releases GYRE's
         state; `test_suite_after_evolve` is output only."""
-        if bool(state["create_pre_main_sequence_model"]):
+        if bool(require_field(state, "create_pre_main_sequence_model")):
             return
         self.gyre = None
 
 
-class TTauGradrStarExtras:
+class TTauGradrStarExtras(StarExtras):
     r"""Radiative-gradient $T(\tau)$ RMS check and relation cycler from
     `star/test_suite/T_tau_gradr/src/run_star_extras.f90:39-247`.
     """
@@ -325,24 +331,24 @@ class TTauGradrStarExtras:
         self.failed = False
         self.last_t_rms: float | None = None
 
-    def extras_startup(self, _state: dict[str, Any], _restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, _restart: bool) -> None:
         """Reset `failed` flag (`:58-70`)."""
         self.failed = False
 
-    def extras_start_step(self, _state: dict[str, Any]) -> str:
+    def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:88-96`)."""
         return "keep_going"
 
-    def compute_t_rms(self, state: dict[str, Any]) -> float:
+    def compute_t_rms(self, state: FieldReadable) -> float:
         r"""Compute outer-zone RMS temperature residual in $\mathrm{K}$
         (`:113-126`).
         """
-        nz = int(state["nz"])
-        dq = state["dq"]
-        lnt = state["lnt"]
-        tau = state["tau"]
-        teff = float(state["teff"])
-        rel = str(state["atm_t_tau_relation"])
+        nz = int(require_field(state, "nz"))
+        dq = require_field(state, "dq")
+        lnt = require_field(state, "lnt")
+        tau = require_field(state, "tau")
+        teff = float(require_field(state, "teff"))
+        rel = str(require_field(state, "atm_t_tau_relation"))
         t_rms = 0.0
         n = 0
         for k in range(1, nz):
@@ -364,37 +370,37 @@ class TTauGradrStarExtras:
         return math.sqrt(_helpers.fdiv(t_rms, float(n)))
 
     def extras_check_model(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, dict[str, Any]]:
         """Evaluate `T_rms` against `x_ctrl(1)` and cycle `atm_T_tau_relation`
         every 10 models (`:100-149`).
         """
         t_rms = self.compute_t_rms(state)
         self.last_t_rms = t_rms
-        if t_rms > float(state["x_ctrl"][0]):
+        if t_rms > float(require_field(state, "x_ctrl")[0]):
             self.failed = True
-        if int(state["model_number"]) % 10 == 0:
+        if int(require_field(state, "model_number")) % 10 == 0:
             next_rel = cycle_atm_t_tau_relation(
-                str(state["atm_t_tau_relation"])
+                str(require_field(state, "atm_t_tau_relation"))
             )
             return ("keep_going", {"atm_t_tau_relation": next_rel})
         return "keep_going"
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `T_check` profile column (`:187-205`)."""
         return _t_check_profile_column(state)
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:209-217`)."""
         return "keep_going"
 
-    def extras_after_evolve(self, _state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, _state: FieldReadable) -> None:
         """Complete post-evolution hook (`:73-85`)."""
 
 
-class CheckPulseAtmStarExtras:
+class CheckPulseAtmStarExtras(StarExtras):
     r"""FGONG exported atmosphere $T(\tau)$ RMS check and control cycler from
     `star/test_suite/check_pulse_atm/src/run_star_extras.f90:39-324`.
     """
@@ -416,11 +422,11 @@ class CheckPulseAtmStarExtras:
         self.failed = False
         self.last_t_rms: float | None = None
 
-    def extras_startup(self, _state: dict[str, Any], _restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, _restart: bool) -> None:
         """Reset `failed` flag (`:58-70`)."""
         self.failed = False
 
-    def extras_start_step(self, _state: dict[str, Any]) -> str:
+    def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:88-96`)."""
         return "keep_going"
 
@@ -473,7 +479,7 @@ class CheckPulseAtmStarExtras:
         return res
 
     def extras_check_model(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, dict[str, Any]]:
         r"""Every 5 models export the model as FGONG, check its atmosphere
         $T(\tau)$ against `x_ctrl(1)` and cycle `atm_T_tau_relation`; every
@@ -488,10 +494,10 @@ class CheckPulseAtmStarExtras:
         Returns:
             `"keep_going"`, with the cycled controls on export steps.
         """
-        model_number = int(state["model_number"])
+        model_number = int(require_field(state, "model_number"))
         changes: dict[str, Any] = {}
         if model_number % 5 == 0:
-            rel = str(state["atm_t_tau_relation"])
+            rel = str(require_field(state, "atm_t_tau_relation"))
             # `star_export_pulse_data(id, 'FGONG', filename,
             # s% add_center_point_to_pulse_data,
             # s% keep_surface_point_for_pulse_data,
@@ -499,50 +505,54 @@ class CheckPulseAtmStarExtras:
             # `keep_surface_point_for_pulse_data` is not a SPYRES control,
             # so it has its default `.false.`
             # (`star/defaults/controls.defaults:602`).
-            fgong_text = state["star_model"].fgong_pulse_text(
-                bool(state["add_center_point_to_pulse_data"]),
+            fgong_text = require_field(state, "star_model").fgong_pulse_text(
+                bool(require_field(state, "add_center_point_to_pulse_data")),
                 False,
-                bool(state["add_atmosphere_to_pulse_data"]),
+                bool(require_field(state, "add_atmosphere_to_pulse_data")),
             )
             # Upstream writes the export to `check.fgong` in the run
             # directory and reads it back (`:111, 122-137`); the file stays
             # there after the run.
-            (pathlib.Path(str(state["case_dir"])) / "check.fgong").write_text(
-                fgong_text, encoding="utf-8"
-            )
+            (
+                pathlib.Path(str(require_field(state, "case_dir")))
+                / "check.fgong"
+            ).write_text(fgong_text, encoding="utf-8")
             # `tau = s% atm_build_tau_outer` (`:170`), not a SPYRES
             # control: its default `1d-3`
             # (`star/defaults/controls.defaults:4741`).
             t_rms = self.compute_fgong_t_rms(
-                fgong_text, 1.0e-3, rel, float(state["x_ctrl"][0])
+                fgong_text,
+                1.0e-3,
+                rel,
+                float(require_field(state, "x_ctrl")[0]),
             )
-            if t_rms > float(state["x_ctrl"][0]):
+            if t_rms > float(require_field(state, "x_ctrl")[0]):
                 print(
                     "T_rms larger than target: ",
                     rel,
                     t_rms,
-                    float(state["x_ctrl"][0]),
+                    float(require_field(state, "x_ctrl")[0]),
                 )
             changes["atm_t_tau_relation"] = cycle_atm_t_tau_relation(rel)
         if model_number % 20 == 0:
             changes["atm_t_tau_opacity"] = cycle_atm_t_tau_opacity(
-                str(state["atm_t_tau_opacity"])
+                str(require_field(state, "atm_t_tau_opacity"))
             )
         if changes:
             return ("keep_going", changes)
         return "keep_going"
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `T_check` profile column (`:264-282`)."""
         return _t_check_profile_column(state)
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:286-294`)."""
         return "keep_going"
 
-    def extras_after_evolve(self, _state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, _state: FieldReadable) -> None:
         """Report the check result (`:73-85`)."""
         if not self.failed:
             print("all values are within tolerance")
@@ -567,7 +577,7 @@ def _parse_fgong_tokens(body: str, count: int) -> list[float]:
     return vals
 
 
-class MsOpMonoStarExtras:
+class MsOpMonoStarExtras(StarExtras):
     """OP monochromatic opacity data-path check and partial-derivative profile
     columns
     (`star/test_suite/1.4M_ms_op_mono/src/run_star_extras.f90:38-202`).
@@ -583,9 +593,9 @@ class MsOpMonoStarExtras:
         "how_many_extra_profile_columns": "extra_profile_columns",
     }
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Verify `op_mono_data_path/a06.140` exists on disk (`:38-75`)."""
-        op_path = str(state["op_mono_data_path"]).strip()
+        op_path = str(require_field(state, "op_mono_data_path")).strip()
         if not op_path:
             raise RuntimeError("1.4M_ms_op_mono: op_mono_data_path is empty")
         a06_file = pathlib.Path(op_path) / "a06.140"
@@ -595,29 +605,29 @@ class MsOpMonoStarExtras:
                 f'"{a06_file}" does not exist'
             )
 
-    def extras_start_step(self, _state: dict[str, Any]) -> str:
+    def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:106-114`)."""
         return "keep_going"
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:118-126`)."""
         return "keep_going"
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `dlnkap_dlnd` and `dlnkap_dlnT` `(nz,)` (`:164-189`)."""
-        nz = int(state["nz"])
-        op = state["opacity"]
-        dlnd = state["d_opacity_dlnd"]
-        dlnt = state["d_opacity_dlnt"]
+        nz = int(require_field(state, "nz"))
+        op = require_field(state, "opacity")
+        dlnd = require_field(state, "d_opacity_dlnd")
+        dlnt = require_field(state, "d_opacity_dlnt")
         col_d = [_helpers.fdiv(float(dlnd[k]), float(op[k])) for k in range(nz)]
         col_t = [_helpers.fdiv(float(dlnt[k]), float(op[k])) for k in range(nz)]
         return [("dlnkap_dlnd", col_d), ("dlnkap_dlnT", col_t)]
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:193-201`)."""
         return "keep_going"
 
-    def extras_after_evolve(self, _state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, _state: FieldReadable) -> None:
         """Complete post-evolution hook (`:90-103`)."""

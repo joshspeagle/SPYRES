@@ -939,6 +939,27 @@ def _summarize_stderr(err_text: str, limit: int = 500) -> str:
     return last[: limit - 3] + "..." if len(last) > limit else last
 
 
+def _attach_extras_to_run_record(
+    run_record_path: pathlib.Path,
+    language: str,
+    handler: str | None,
+) -> str:
+    if not run_record_path.is_file():
+        return ""
+    try:
+        payload = json.loads(run_record_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return f"failed to parse run_record.json: {exc}"
+    if not isinstance(payload, dict):
+        return "run_record.json root value must be an object"
+    payload["extras"] = {"language": language, "handler": handler}
+    run_record_path.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return ""
+
+
 def _validate_written_run_record(
     run_record_path: pathlib.Path,
     label: str,
@@ -1120,6 +1141,8 @@ def _error_outcome(
     hist: pathlib.Path | None = None,
     peak_rss_gb: float = 0.0,
     stdout_text: str = "",
+    extras_language: str = "",
+    extras_handler: str | None = None,
 ) -> _trace_types.TraceRunOutcome:
     hist_rows, hist_retries, hist_iters, hist_mean_iters = _history_telemetry(
         hist, suite
@@ -1144,6 +1167,8 @@ def _error_outcome(
         mean_iters=hist_mean_iters,
         stdout_text=stdout_text,
         numerics_mode=numerics_mode,
+        extras_language=extras_language,
+        extras_handler=extras_handler,
     )
 
 
@@ -1159,6 +1184,8 @@ def _outcome_from_payload(
     numerics_mode: str,
     stages_total: int,
     stage_reached: int | None,
+    extras_language: str = "",
+    extras_handler: str | None = None,
 ) -> _trace_types.TraceRunOutcome:
     _, hist_retries, hist_iters, hist_mean_iters = _history_telemetry(
         hist, suite
@@ -1198,6 +1225,8 @@ def _outcome_from_payload(
         star1_retries=_opt_int(payload.get("star1_retries")),
         stage_counters=_trace_types.counters_from_report(payload),
         numerics_mode=numerics_mode,
+        extras_language=extras_language,
+        extras_handler=extras_handler,
     )
 
 
@@ -1344,6 +1373,8 @@ def _run_multistage_star(
                     stage_reached=stage_reached,
                     stdout_text="".join(stdout_parts),
                     numerics_mode=numerics_mode,
+                    extras_language=language,
+                    extras_handler=handler,
                 )
             if retcode != 0 or not payload:
                 msg = (
@@ -1358,8 +1389,26 @@ def _run_multistage_star(
                     hist=_locate_history("star", out_target, True),
                     peak_rss_gb=peak_rss,
                     stdout_text="".join(stdout_parts),
+                    extras_language=language,
+                    extras_handler=handler,
                 )
             if stage_rr.is_file():
+                attach_err = _attach_extras_to_run_record(
+                    stage_rr, language, handler
+                )
+                if attach_err:
+                    return _error_outcome(
+                        "star",
+                        case_name,
+                        time.monotonic() - t0,
+                        f"star/{case_name}:part_{stage_idx:02d}: {attach_err}",
+                        numerics_mode,
+                        hist=_locate_history("star", out_target, True),
+                        peak_rss_gb=peak_rss,
+                        stdout_text="".join(stdout_parts),
+                        extras_language=language,
+                        extras_handler=handler,
+                    )
                 if validate_run_record:
                     rr_err = _validate_written_run_record(
                         stage_rr, f"star/{case_name}:part_{stage_idx:02d}"
@@ -1374,6 +1423,8 @@ def _run_multistage_star(
                             hist=_locate_history("star", out_target, True),
                             peak_rss_gb=peak_rss,
                             stdout_text="".join(stdout_parts),
+                            extras_language=language,
+                            extras_handler=handler,
                         )
                 stage_run_records.append(
                     (
@@ -1427,6 +1478,8 @@ def _run_multistage_star(
         numerics_mode=numerics_mode,
         stages_total=stages_total,
         stage_reached=stage_reached,
+        extras_language=language,
+        extras_handler=handler,
     )
 
 
@@ -1635,6 +1688,8 @@ def run_rust_extras_case(
             mean_iters=mean_iters,
             stdout_text=stdout_text,
             numerics_mode=numerics_mode,
+            extras_language=language,
+            extras_handler=handler,
         )
     if retcode != 0 or not payload:
         msg = _summarize_stderr(err_text) if err_text else f"exit={retcode}"
@@ -1647,7 +1702,26 @@ def run_rust_extras_case(
             hist=hist,
             peak_rss_gb=peak_rss,
             stdout_text=stdout_text,
+            extras_language=language,
+            extras_handler=handler,
         )
+    if run_record_path is not None and run_record_path.is_file():
+        attach_err = _attach_extras_to_run_record(
+            run_record_path, language, handler
+        )
+        if attach_err:
+            return _error_outcome(
+                suite,
+                case_name,
+                wall,
+                f"{suite}/{case_name}: {attach_err}",
+                numerics_mode,
+                hist=hist,
+                peak_rss_gb=peak_rss,
+                stdout_text=stdout_text,
+                extras_language=language,
+                extras_handler=handler,
+            )
     if validate_run_record and run_record_path is not None:
         rr_err = _validate_written_run_record(
             run_record_path, f"{suite}/{case_name}"
@@ -1662,6 +1736,8 @@ def run_rust_extras_case(
                 hist=hist,
                 peak_rss_gb=peak_rss,
                 stdout_text=stdout_text,
+                extras_language=language,
+                extras_handler=handler,
             )
     n_rep_stages = len(payload.get("stages", ()))
     eff_stages_total = star_stages_total if suite == "star" else 0
@@ -1677,4 +1753,6 @@ def run_rust_extras_case(
         numerics_mode=numerics_mode,
         stages_total=eff_stages_total,
         stage_reached=eff_stage_reached,
+        extras_language=language,
+        extras_handler=handler,
     )

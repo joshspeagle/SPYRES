@@ -7,7 +7,34 @@ from __future__ import annotations
 
 import math
 import struct
-from typing import Any
+from typing import Any, cast
+
+from spyres.extras.types import FieldReadable
+
+
+def require_field(model: FieldReadable, key: str) -> Any:
+    """Read ``key`` from ``model``, raising ``KeyError`` if absent.
+
+    Uses subscript access when available (preserving ``dict`` and
+    ``PreLoadStarState`` ``KeyError`` semantics) and falls back to
+    ``FieldReadable.get`` for read-only field views.
+    """
+    if hasattr(model, "__getitem__"):
+        return cast(Any, model)[key]
+    return model.get(key)
+
+
+def get_field(model: FieldReadable, key: str, default: Any = None) -> Any:
+    """Read ``key`` from ``model``, returning ``default`` if absent."""
+    if hasattr(model, "__getitem__"):
+        try:
+            return cast(Any, model)[key]
+        except KeyError:
+            return default
+    try:
+        return model.get(key)
+    except KeyError:
+        return default
 
 
 def fortran_sum(values: Any) -> float:
@@ -46,7 +73,7 @@ def fdiv(num: float, den: float) -> float:
 
 
 def zbar_div_abar_profile_column(
-    state: dict[str, Any],
+    state: FieldReadable,
 ) -> list[tuple[str, list[float]]]:
     """Compute the `zbar_div_abar` profile column `(nz,)` (dimensionless).
 
@@ -64,9 +91,9 @@ def zbar_div_abar_profile_column(
         Single-element list `[("zbar_div_abar", vals)]` with `vals` of shape
         `(nz,)`.
     """
-    nz = int(state["nz"])
-    zbar = state["zbar"]
-    abar = state["abar"]
+    nz = int(require_field(state, "nz"))
+    zbar = require_field(state, "zbar")
+    abar = require_field(state, "abar")
     vals = [fdiv(float(zbar[k]), float(abar[k])) for k in range(nz)]
     return [("zbar_div_abar", vals)]
 

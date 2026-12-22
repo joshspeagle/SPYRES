@@ -2,6 +2,14 @@
 //! Batch 4: `adjust_xyz`, `adjust_net`, and `extend_net` 0-ULP oracles (#1590).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+fn next_temp_suffix() -> String {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{}_{seq}", std::process::id())
+}
 
 use spyres_chem::NuclideCatalog;
 use spyres_const::LN10;
@@ -198,7 +206,7 @@ fn adjust_xyz_composition_and_mixing_0ulp() {
     let parsed_xa =
         parse_xa_str(&model, "uniform_xa.txt", xa_text).expect("parse_xa_str");
     let xa_tmp: PathBuf = std::env::temp_dir()
-        .join(format!("spyres_r2_uniform_xa_{}.txt", std::process::id()));
+        .join(format!("spyres_r2_uniform_xa_{}.txt", next_temp_suffix()));
     std::fs::write(&xa_tmp, xa_text).expect("write temp uniform_xa");
     let read_back = read_xa(&model, &xa_tmp).expect("read_xa");
     assert_eq!(parsed_xa, read_back);
@@ -327,7 +335,7 @@ fn adjust_net_and_extend_net_0ulp() {
     assert_eq!(model.job.net_name.trim(), sm[0][3], "NET_SM net_name");
 
     let tmp_dir = std::env::temp_dir()
-        .join(format!("spyres_r2_adj_net_{}", std::process::id()));
+        .join(format!("spyres_r2_adj_net_{}", next_temp_suffix()));
     let _ = std::fs::create_dir_all(&tmp_dir);
     model.override_job_with("test:adjust_xyz_net", "test setup", |__cfg| {
         __cfg.min_x_for_keep = 1.0e-5;
@@ -384,7 +392,7 @@ fn adjust_net_and_extend_net_0ulp() {
     ext_model.ln_t[nzc] = 8.5 * LN10;
     ext_model.lnd[nzc] = 8.6 * LN10;
     let ext_dir = std::env::temp_dir()
-        .join(format!("spyres_r2_ext_net_{}", std::process::id()));
+        .join(format!("spyres_r2_ext_net_{}", next_temp_suffix()));
     let _ = std::fs::create_dir_all(&ext_dir);
     let changed1 = extend_net(&mut ext_model, &ext_dir).expect("extend_net 1");
     assert!(changed1, "expected transition to co_burn.net");

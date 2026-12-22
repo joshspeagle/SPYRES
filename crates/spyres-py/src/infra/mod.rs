@@ -26,6 +26,8 @@ pub mod math_vec_audit_py;
 /// Level-2 exact-hex test-suite probe for `num`.
 #[cfg(feature = "dev-probes")]
 pub mod num_hex_probe_py;
+/// PyO3 bindings for native `spyres-config/1` execution (`spyres run`).
+pub mod run_config_py;
 /// Tier A (`spyres-schema`) bindings for `.defaults`, columns, and namelists.
 pub mod schema_parse_py;
 /// Level-2 exact-hex test-suite probe for `star`.
@@ -44,6 +46,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     utils_parse_py::register(m)?;
     schema_parse_py::register(m)?;
     data_py::register(m)?;
+    run_config_py::register(m)?;
     #[cfg(feature = "dev-probes")]
     gyre_adipls_hex_probe_py::register(m)?;
     #[cfg(feature = "dev-probes")]

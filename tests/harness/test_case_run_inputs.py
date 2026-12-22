@@ -9,6 +9,7 @@ import pathlib
 import types
 
 import pytest
+import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 KNOWN = {("star", "1.3M_ms_high_Z"), ("star", "ns_h"), ("binary", "x")}
@@ -277,6 +278,19 @@ def test_plan_photo_restart_check_harness_only() -> None:
         cri.plan(_env(MODE="trace", PHOTO_RESTART_CHECK="true"), REPO_ROOT)
 
 
+def test_plan_via_config_harness_only() -> None:
+    out_default = cri.plan(_env(), REPO_ROOT)
+    assert out_default["via_config"] == "false"
+    out_on = cri.plan(_env(VIA_CONFIG="true"), REPO_ROOT)
+    assert out_on["via_config"] == "true"
+    out_off = cri.plan(_env(VIA_CONFIG="false"), REPO_ROOT)
+    assert out_off["via_config"] == "false"
+    with pytest.raises(cri.InputError, match="bad via_config"):
+        cri.plan(_env(VIA_CONFIG="yes"), REPO_ROOT)
+    with pytest.raises(cri.InputError, match="harness"):
+        cri.plan(_env(MODE="trace", VIA_CONFIG="true"), REPO_ROOT)
+
+
 def test_plan_rust_extras_harness_only_and_validates_booleans() -> None:
     out_default = cri.plan(_env(), REPO_ROOT)
     assert out_default["rust_extras"] == "false"
@@ -289,3 +303,49 @@ def test_plan_rust_extras_harness_only_and_validates_booleans() -> None:
     for mode in ("trace", "compare", "determinism"):
         with pytest.raises(cri.InputError, match="harness"):
             cri.plan(_env(MODE=mode, RUST_EXTRAS="true"), REPO_ROOT)
+    with pytest.raises(cri.InputError, match="cannot be combined"):
+        cri.plan(_env(VIA_CONFIG="true", RUST_EXTRAS="true"), REPO_ROOT)
+
+
+def test_plan_spyres_run_harness_only_and_mutually_exclusive() -> None:
+    """``spyres_run`` is harness-only and excludes other execution modes."""
+    out_default = cri.plan(_env(), REPO_ROOT)
+    assert out_default["spyres_run"] == "false"
+    out_on = cri.plan(_env(SPYRES_RUN="true"), REPO_ROOT)
+    assert out_on["spyres_run"] == "true"
+    out_off = cri.plan(_env(SPYRES_RUN="false"), REPO_ROOT)
+    assert out_off["spyres_run"] == "false"
+    with pytest.raises(cri.InputError, match="bad spyres_run"):
+        cri.plan(_env(SPYRES_RUN="maybe"), REPO_ROOT)
+    for mode in ("trace", "compare", "determinism"):
+        with pytest.raises(cri.InputError, match="harness"):
+            cri.plan(_env(MODE=mode, SPYRES_RUN="true"), REPO_ROOT)
+    with pytest.raises(cri.InputError, match="cannot be combined"):
+        cri.plan(_env(SPYRES_RUN="true", VIA_CONFIG="true"), REPO_ROOT)
+    with pytest.raises(cri.InputError, match="cannot be combined"):
+        cri.plan(_env(SPYRES_RUN="true", RUST_EXTRAS="true"), REPO_ROOT)
+
+
+def test_case_run_workflow_declares_spyres_run_input() -> None:
+    """``case-run.yml`` parses cleanly and wires ``spyres_run`` end to end."""
+    wf_path = REPO_ROOT / ".github" / "workflows" / "case-run.yml"
+    wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    # PyYAML 1.1 parses top-level `on` as boolean True.
+    triggers = wf.get("on", wf.get(True))
+    sr_input = triggers["workflow_dispatch"]["inputs"]["spyres_run"]
+    assert sr_input["type"] == "boolean"
+    assert sr_input["default"] is False
+    plan_job = wf["jobs"]["plan"]
+    assert plan_job["outputs"]["spyres_run"] == (
+        "${{ steps.plan.outputs.spyres_run }}"
+    )
+    plan_step = next(s for s in plan_job["steps"] if s.get("id") == "plan")
+    assert plan_step["env"]["SPYRES_RUN"] == "${{ inputs.spyres_run }}"
+    run_step = next(
+        s for s in wf["jobs"]["case"]["steps"] if s.get("id") == "run"
+    )
+    assert (
+        run_step["env"]["SPYRES_RUN"] == "${{ needs.plan.outputs.spyres_run }}"
+    )
+    assert "scripts/ci/check_spyres_run_case.py" in run_step["run"]
+    assert 'if [ "$SPYRES_RUN" = "true" ]; then' in run_step["run"]

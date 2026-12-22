@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Public ``AsteroExtras`` base class for asteroseismic search Python hooks.
 
-Each method corresponds to one user-facing MESA ``26.4.1`` ``astero`` hook
-row in ``benchmarks/migration_map/hooks.toml`` (11 methods covering 13 rows).
+Inherits :class:`~spyres.extras.star.StarExtras` so star lifecycle hooks
+(``extras_controls``, ``extras_startup``, ``extras_check_model``,
+``extras_finish_step``, ``extras_after_evolve``, ``extra_history_columns``,
+``extra_profile_columns``) come from one base class, and defines only the
+four astero-specific callbacks (11 mapped methods covering 13 ``astero`` rows
+in ``benchmarks/migration_map/hooks.toml``).
 
 Aligned with the frozen ``AsteroCaseHooks`` / ``AsteroExtras`` Rust trait
 (``#1833``, ``c197de63c``) and ``spyres-config/1`` intake (``#1827``,
@@ -11,21 +15,19 @@ Aligned with the frozen ``AsteroCaseHooks`` / ``AsteroExtras`` Rust trait
 
 from __future__ import annotations
 
-from spyres.extras.types import (
-    AfterEvolveResult,
-    ControlUpdates,
-    FieldReadable,
-    HistoryColumn,
-    ProfileColumn,
-    StarDirective,
-)
+from spyres.extras.star import StarExtras
+from spyres.extras.types import ControlUpdates, FieldReadable
 
 
-class AsteroExtras:
-    """Base class for user-defined Python asteroseismic search callbacks.
+class AsteroExtras(StarExtras):
+    """Base class for user-defined Python asteroseismic callbacks.
 
-    Subclasses must override :meth:`set_param` and
-    :meth:`set_constraint_value` (matching ``PyAsteroCaseHooksAdapter``).
+    Inherits all :class:`~spyres.extras.star.StarExtras` hooks for
+    single-star runs launched by astero
+    (``astero_just_call_my_extras_check_model = .true.``) and adds the
+    astero-specific callbacks. Search-mode subclasses must override
+    :meth:`set_param` and :meth:`set_constraint_value` (matching
+    ``PyAsteroCaseHooksAdapter``).
     """
 
     def set_param(
@@ -70,55 +72,6 @@ class AsteroExtras:
             "AsteroExtras.set_constraint_value must be overridden "
             f"(got {name!r})"
         )
-
-    def extras_controls(self, model: FieldReadable) -> ControlUpdates:
-        """Apply control setup before each track in an asteroseismic search."""
-        del model
-        return None
-
-    def extras_startup(
-        self, model: FieldReadable, restart: bool
-    ) -> ControlUpdates:
-        """Run once at the start of each search track."""
-        del model, restart
-        return None
-
-    def extras_check_model(self, model: FieldReadable) -> StarDirective:
-        """Inspect a trial converged model during a search track."""
-        del model
-        return None
-
-    def extras_finish_step(self, model: FieldReadable) -> StarDirective:
-        """Inspect an accepted step during a search track."""
-        del model
-        return None
-
-    def extras_after_evolve(self, model: FieldReadable) -> AfterEvolveResult:
-        """Run after a search track ends and optionally return termination."""
-        del model
-        return None
-
-    def extra_history_columns(
-        self, model: FieldReadable
-    ) -> list[HistoryColumn]:
-        """Return custom scalar history columns for each track.
-
-        Combines MESA ``how_many_extra_history_columns`` and
-        ``data_for_extra_history_columns``.
-        """
-        del model
-        return []
-
-    def extra_profile_columns(
-        self, model: FieldReadable
-    ) -> list[ProfileColumn] | None:
-        """Return custom per-zone profile columns for each track.
-
-        Combines MESA ``how_many_extra_profile_columns`` and
-        ``data_for_extra_profile_columns``.
-        """
-        del model
-        return None
 
     def other_adipls_mode_info(self, model: FieldReadable) -> object | None:
         """Customize ADIPLS mode information handling (partial, ``#2010``)."""

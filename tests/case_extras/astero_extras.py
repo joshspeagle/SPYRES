@@ -21,12 +21,14 @@ import numpy as np
 from numpy.typing import NDArray
 
 from spyres import _rust, constants
+from spyres.extras import AsteroExtras, FieldReadable
+from tests.case_extras._helpers import require_field
 
 _SET_PARAM_RE = re.compile(r"subroutine set_param\(.*?end subroutine set_param")
 
 
 def _search_set_param(
-    snap: dict[str, Any], name: str, val: float
+    snap: FieldReadable, name: str, val: float
 ) -> dict[str, Any]:
     """`set_param` cases shared by every search case.
 
@@ -44,24 +46,26 @@ def _search_set_param(
         upd["relax_initial_mass"] = True
         upd["initial_mass"] = val
     elif name == "initial_Y":
-        he3 = snap["Y_frac_he3"] * val
+        he3 = require_field(snap, "Y_frac_he3") * val
         upd["initial_he3"] = he3
         upd["initial_he4"] = val - he3
         upd["set_uniform_initial_composition"] = True
     elif name == "initial_FeH":
         # (Z/X) = (Z/X)sun * 10^[Fe/H]
-        z_div_x = snap["Z_div_X_solar"] * _rust.exp10(val)
-        if snap["Y_depends_on_Z"]:
-            dydz, y0 = snap["dYdZ"], snap["Y0"]
+        z_div_x = require_field(snap, "Z_div_X_solar") * _rust.exp10(val)
+        if require_field(snap, "Y_depends_on_Z"):
+            dydz, y0 = require_field(snap, "dYdZ"), require_field(snap, "Y0")
             c = 1.0 + z_div_x * (1.0 + dydz)
             x = (1.0 - y0) / c
             y = (y0 + z_div_x * (dydz + y0)) / c
-            he3 = snap["Y_frac_he3"] * y
+            he3 = require_field(snap, "Y_frac_he3") * y
             upd["initial_he3"] = he3
             upd["initial_he4"] = y - he3
         else:
             # Y from the initial_he3 an earlier initial_Y set.
-            y = snap["initial_he3"] / snap["Y_frac_he3"]
+            y = require_field(snap, "initial_he3") / require_field(
+                snap, "Y_frac_he3"
+            )
             x = (1.0 - y) / (1.0 + z_div_x)
         upd["initial_h1"] = x
         upd["initial_h2"] = 0.0
@@ -75,7 +79,7 @@ def _search_set_param(
             upd["overshoot_zone_loc(1)"] = "any"
             upd["overshoot_bdy_loc(1)"] = "any"
             upd["overshoot_f(1)"] = val
-            upd["overshoot_f0(1)"] = snap["f0_ov_div_f_ov"] * val
+            upd["overshoot_f0(1)"] = require_field(snap, "f0_ov_div_f_ov") * val
         else:
             upd["overshoot_scheme(1)"] = ""
             upd["overshoot_zone_type(1)"] = ""
@@ -96,7 +100,7 @@ STAR_GET_HISTORY_OUTPUT = "star_get_history_output"
 _CONVECTIVE_MIXING = 1
 
 
-def _search_set_constraint_value(snap: dict[str, Any], name: str) -> Any:
+def _search_set_constraint_value(snap: FieldReadable, name: str) -> Any:
     """`set_constraint_value`, byte-identical in the five search cases.
 
     `astero/test_suite/fast_newuoa/src/run_star_extras.f90:58-112`, also
@@ -112,17 +116,21 @@ def _search_set_constraint_value(snap: dict[str, Any], name: str) -> Any:
             (`intent(out)`) unset, which has no defined value
             (`#169`, deferred #438).
     """
-    x = max(snap["surface_h1"], 1.0e-10)
-    y = snap["surface_he3"] + snap["surface_he4"]
+    x = max(require_field(snap, "surface_h1"), 1.0e-10)
+    y = require_field(snap, "surface_he3") + require_field(snap, "surface_he4")
     z = max(1.0e-99, min(1.0, 1 - x - y))
     if name == "M_H":
-        return _rust.log10(z / x / snap["Z_div_X_solar"])
+        return _rust.log10(z / x / require_field(snap, "Z_div_X_solar"))
     if name == "surface_Z_div_X":
         return z / x
     if name == "surface_He":
         return y
     if name == "Rcz":
-        mixing_type, r, rsun = snap["mixing_type"], snap["r"], snap["Rsun"]
+        mixing_type, r, rsun = (
+            require_field(snap, "mixing_type"),
+            require_field(snap, "r"),
+            require_field(snap, "Rsun"),
+        )
         # `do i = 1, s% nz-1`: locate the bottom of the solar convective zone.
         for i in range(len(r) - 1):
             if (
@@ -139,7 +147,7 @@ def _search_set_constraint_value(snap: dict[str, Any], name: str) -> Any:
     return STAR_GET_HISTORY_OUTPUT
 
 
-class SearchAsteroExtras:
+class SearchAsteroExtras(AsteroExtras):
     """`set_param` and `set_constraint_value` of `fast_newuoa`,
     `example_astero`, `fast_scan_grid` and `fast_simplex` (see
     `_search_set_param` and `_search_set_constraint_value`).
@@ -153,12 +161,12 @@ class SearchAsteroExtras:
         self.unported_routines = unported_routines
 
     def set_param(
-        self, snap: dict[str, Any], name: str, val: float
+        self, snap: FieldReadable, name: str, val: float
     ) -> dict[str, Any]:
         """Return the assignments `set_param(name, val)` makes."""
         return _search_set_param(snap, name, val)
 
-    def set_constraint_value(self, snap: dict[str, Any], name: str) -> Any:
+    def set_constraint_value(self, snap: FieldReadable, name: str) -> Any:
         """Return `set_constraint_value(name)`."""
         return _search_set_constraint_value(snap, name)
 
@@ -186,9 +194,7 @@ class ExampleAsteroExtras(SearchAsteroExtras):
         self.termination_code_str: str | None = None
         self.testhub_extras: dict[str, float] = {}
 
-    def extras_after_evolve(
-        self, snap: dict[str, Any]
-    ) -> dict[str, str] | None:
+    def extras_after_evolve(self, snap: FieldReadable) -> dict[str, str] | None:
         """Check `best_chi2` bounds and set `t_xtra1` on `(1, 15)`.
 
         Args:
@@ -201,7 +207,7 @@ class ExampleAsteroExtras(SearchAsteroExtras):
             after logging the diagnostic branch and recording
             `testhub_extras["chi2"] = best_chi2`.
         """
-        best_chi2 = float(snap["best_chi2"])
+        best_chi2 = float(require_field(snap, "best_chi2"))
         self.best_chi2 = best_chi2
         self.testhub_extras = {"chi2": best_chi2}
         self.termination_code_str = None
@@ -247,7 +253,7 @@ def _fortran_i_n_n(value: int, width: int) -> str:
     return text.zfill(width)
 
 
-def _move_best_model_files(snap: dict[str, Any]) -> None:
+def _move_best_model_files(snap: FieldReadable) -> None:
     """Move the track's `best_model_*` files to the next sample's names.
 
     `extras_after_evolve` of `fast_from_file` (`:214-253`), `fast_scan_grid`
@@ -264,17 +270,21 @@ def _move_best_model_files(snap: dict[str, Any]) -> None:
             incremented), `num_digits`, `sample_results_prefix` and
             `best_model_{fgong,gyre,profile,save_model}_filename`.
     """
-    results_dir = str(snap["astero_results_directory"]).rstrip()
-    next_number = int(snap["next_sample_number"])
-    num_string = _fortran_i_n_n(next_number, int(snap["num_digits"]))
-    basename = str(snap["sample_results_prefix"]).rstrip() + num_string
+    results_dir = str(require_field(snap, "astero_results_directory")).rstrip()
+    next_number = int(require_field(snap, "next_sample_number"))
+    num_string = _fortran_i_n_n(
+        next_number, int(require_field(snap, "num_digits"))
+    )
+    basename = (
+        str(require_field(snap, "sample_results_prefix")).rstrip() + num_string
+    )
     for key, extension in (
         ("best_model_fgong_filename", ".fgong"),
         ("best_model_gyre_filename", ".gyre"),
         ("best_model_profile_filename", ".profile"),
         ("best_model_save_model_filename", ".mod"),
     ):
-        src = f"{results_dir}/{str(snap[key]).rstrip()}"
+        src = f"{results_dir}/{str(require_field(snap, key)).rstrip()}"
         tgt = f"{results_dir}/{basename}{extension}"
         # The file is absent when the sample quit early on a bad
         # chi-squared, so upstream skips errors (`skip_errors=.true.`).
@@ -297,7 +307,7 @@ class SampleFilesAsteroExtras(SearchAsteroExtras):
         "extras_after_evolve": "extras_after_evolve",
     }
 
-    def extras_after_evolve(self, snap: dict[str, Any]) -> None:
+    def extras_after_evolve(self, snap: FieldReadable) -> None:
         """Move `best_model_*` files to the next sample's file names."""
         _move_best_model_files(snap)
 
@@ -312,7 +322,7 @@ class UnportedAfterEvolveFastFromFileExtras(SearchAsteroExtras):
     """
 
     def set_param(
-        self, snap: dict[str, Any], name: str, val: float
+        self, snap: FieldReadable, name: str, val: float
     ) -> dict[str, Any]:
         """Return the assignments `set_param(name, val)` makes."""
         if name == "semiconv":
@@ -341,12 +351,12 @@ class FastFromFileAsteroExtras(UnportedAfterEvolveFastFromFileExtras):
         "set_param": "set_param",
     }
 
-    def extras_after_evolve(self, snap: dict[str, Any]) -> None:
+    def extras_after_evolve(self, snap: FieldReadable) -> None:
         """Move `best_model_*` files to the next sample's file names."""
         _move_best_model_files(snap)
 
 
-class EmptySetParamAsteroExtras:
+class EmptySetParamAsteroExtras(AsteroExtras):
     """Fallback `set_param` and `set_constraint_value` handler for unported
     non-search astero cases.
 
@@ -371,13 +381,13 @@ class EmptySetParamAsteroExtras:
         self.unported_routines = unported_routines
 
     def set_param(
-        self, snap: dict[str, Any], name: str, val: float
+        self, snap: FieldReadable, name: str, val: float
     ) -> dict[str, Any]:
         """Return the assignments `set_param(name, val)` makes: none."""
         del snap, name, val
         return {}
 
-    def set_constraint_value(self, snap: dict[str, Any], name: str) -> Any:
+    def set_constraint_value(self, snap: FieldReadable, name: str) -> Any:
         """Return `set_constraint_value(name)`: always the history column."""
         del snap, name
         return STAR_GET_HISTORY_OUTPUT
@@ -499,7 +509,7 @@ _ASTERO_GYRE_DIGESTS: dict[str, str] = {
 }
 
 
-class AsteroGyreExtras:
+class AsteroGyreExtras(AsteroExtras):
     """`astero_gyre`'s `run_star_extras.f90` (`:103-228`), over astero's GYRE
     interface (`_rust.AsteroGyre`, `astero/private/gyre_support.f90`).
 
@@ -540,25 +550,31 @@ class AsteroGyreExtras:
             tuple[int, list[tuple[int, int, int, float, float, float]]]
         ] = []
 
-    def extras_startup(self, state: dict[str, Any], _restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, _restart: bool) -> None:
         """`init_gyre(gyre_input_file)` for the run
         (`astero_run_support.f90:109-115`); the case's `extras_startup`
         (`:103-112`) only calls the output-only `test_suite_startup`."""
         mesa_dir = os.environ.get("MESA_DIR", "") or "mesa"
-        self.gyre = _rust.AsteroGyre(str(state["case_dir"]), mesa_dir)
+        self.gyre = _rust.AsteroGyre(
+            str(require_field(state, "case_dir")), mesa_dir
+        )
 
     def _get_gyre_frequency_info(
-        self, state: dict[str, Any], check_match: bool
+        self, state: FieldReadable, check_match: bool
     ) -> bool:
         """`get_gyre_frequency_info(s, check_match, okay, ierr)`
         (`:183-228`)."""
         okay = False
         l_to_match = 0
         order_to_match = 4
-        self.expected_freq = float(state["x_ctrl"][0])
-        results = self.gyre.get_modes(state["star_model"], l_to_match, True)
+        self.expected_freq = float(require_field(state, "x_ctrl")[0])
+        results = self.gyre.get_modes(
+            require_field(state, "star_model"), l_to_match, True
+        )
         self.last_results = list(results)
-        self.calls.append((int(state["model_number"]), list(results)))
+        self.calls.append(
+            (int(require_field(state, "model_number")), list(results))
+        )
         print()
         print(
             f"{'el':>8}{'order':>8}{'freq (microHz)':>20}"
@@ -580,19 +596,19 @@ class AsteroGyreExtras:
                 )
         return okay
 
-    def extras_check_model(self, state: dict[str, Any]) -> str:
+    def extras_check_model(self, state: FieldReadable) -> str:
         """`extras_check_model` (`:148-180`): GYRE every 50 models."""
-        if float(state["x_ctrl"][0]) > 0.0:
-            if int(state["model_number"]) % 50 != 0:
+        if float(require_field(state, "x_ctrl")[0]) > 0.0:
+            if int(require_field(state, "model_number")) % 50 != 0:
                 return "keep_going"
             print("get gyre frequency info")
             self._get_gyre_frequency_info(state, False)
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """`extras_after_evolve` (`:115-144`): final match against
         `x_ctrl(1)`; `test_suite_after_evolve` is output only."""
-        if float(state["x_ctrl"][0]) > 0.0:
+        if float(require_field(state, "x_ctrl")[0]) > 0.0:
             okay = self._get_gyre_frequency_info(state, True)
             word = "got ok match" if okay else "ERROR: bad match"
             print(
@@ -631,7 +647,7 @@ _ASTERO_ADIPLS_DIGESTS: dict[str, str] = {
 }
 
 
-class AsteroAdiplsExtras:
+class AsteroAdiplsExtras(AsteroExtras):
     """`astero_adipls`'s `run_star_extras.f90` (`:99-282`), over astero's
     ADIPLS interface (`_rust.AsteroAdipls`,
     `astero/private/adipls_support.f90`).
@@ -675,26 +691,26 @@ class AsteroAdiplsExtras:
             tuple[int, list[tuple[int, int, int, float, float, float]]]
         ] = []
 
-    def extras_startup(self, state: dict[str, Any], _restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, _restart: bool) -> None:
         """`run_adipls(s, first_time=.true., ...)` for the run
         (`astero_run_support.f90:117-124`); the case's `extras_startup`
         (`:111-120`) only calls the output-only `test_suite_startup`."""
-        self.adipls = _rust.AsteroAdipls(str(state["case_dir"]))
+        self.adipls = _rust.AsteroAdipls(str(require_field(state, "case_dir")))
 
     def _get_adipls_frequency_info(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         store_for_adipls: bool,
         l_to_match: int,
         order_to_match: int,
         expected_freq: float,
     ) -> tuple[float, bool]:
         """`get_adipls_frequency_info(...)` (`:215-281`)."""
-        r_cm = constants.RSUN * float(state["photosphere_r"])
-        g_cgs = float(state["cgrav"][0])
-        m_g = constants.MSUN * float(state["star_mass"])
+        r_cm = constants.RSUN * float(require_field(state, "photosphere_r"))
+        g_cgs = float(require_field(state, "cgrav")[0])
+        m_g = constants.MSUN * float(require_field(state, "star_mass"))
         results = self.adipls.get_one_el_info(
-            state["star_model"],
+            require_field(state, "star_model"),
             l_to_match,
             50.0,
             1000.0,
@@ -709,7 +725,9 @@ class AsteroAdiplsExtras:
             store_for_adipls,
         )
         self.last_results = list(results)
-        self.calls.append((int(state["model_number"]), list(results)))
+        self.calls.append(
+            (int(require_field(state, "model_number")), list(results))
+        )
         print()
         print(f"{'el':>8}{'order':>8}{'freq (microHz)':>20}{'inertia':>20}")
         okay = expected_freq <= 0.0
@@ -723,10 +741,10 @@ class AsteroAdiplsExtras:
                 okay = abs(freq - expected_freq) < (expected_freq * 3.0e-2)
         return freq, okay
 
-    def extras_check_model(self, state: dict[str, Any]) -> str:
+    def extras_check_model(self, state: FieldReadable) -> str:
         """`extras_check_model` (`:170-212`): ADIPLS every 50 models."""
-        if float(state["x_ctrl"][0]) > 0.0:
-            if int(state["model_number"]) % 50 != 0:
+        if float(require_field(state, "x_ctrl")[0]) > 0.0:
+            if int(require_field(state, "model_number")) % 50 != 0:
                 return "keep_going"
             self._get_adipls_frequency_info(
                 state,
@@ -737,11 +755,11 @@ class AsteroAdiplsExtras:
             )
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """`extras_after_evolve` (`:123-166`): final match against
         `x_ctrl(1)`; `test_suite_after_evolve` is output only."""
-        if float(state["x_ctrl"][0]) > 0.0:
-            self.expected_freq = float(state["x_ctrl"][0])
+        if float(require_field(state, "x_ctrl")[0]) > 0.0:
+            self.expected_freq = float(require_field(state, "x_ctrl")[0])
             freq, okay = self._get_adipls_frequency_info(
                 state,
                 store_for_adipls=True,
@@ -858,7 +876,7 @@ def _check_positive(name: str, val: float) -> bool:
     return True
 
 
-class SurfaceEffectsExtras:
+class SurfaceEffectsExtras(AsteroExtras):
     """`astero/test_suite/surface_effects/src/run_star_extras.f90:103-360`
     over Safe Rust `AsteroAdipls` and surface corrections (`#569`).
 
@@ -907,9 +925,9 @@ class SurfaceEffectsExtras:
         self.solar_results: dict[str, float] = {}
         self.okay = False
 
-    def extras_startup(self, state: dict[str, Any], _restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, _restart: bool) -> None:
         """Initialize controls, ADIPLS solver, and `src/targets.inc`."""
-        case_dir = pathlib.Path(str(state["case_dir"]))
+        case_dir = pathlib.Path(str(require_field(state, "case_dir")))
         self.ctrl = _rust.astero_parse_search_controls(str(case_dir))
         self.adipls = _rust.AsteroAdipls(str(case_dir))
         self.targets = _parse_targets_inc(case_dir / "src" / "targets.inc")
@@ -921,7 +939,7 @@ class SurfaceEffectsExtras:
         self.solar_results = {}
         self.okay = False
 
-    def extras_check_model(self, state: dict[str, Any]) -> str:
+    def extras_check_model(self, state: FieldReadable) -> str:
         """Upstream `extras_check_model` (`:334-360`): always `keep_going`."""
         del state
         return "keep_going"
@@ -1346,7 +1364,7 @@ class SurfaceEffectsExtras:
         }
         return okay
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Extract `l = 0..3` modes, write `freqs.dat`, and check fits.
 
         Upstream `test_suite_after_evolve` (`:286`) is testhub/timing output
@@ -1381,9 +1399,11 @@ class SurfaceEffectsExtras:
         self.raw_modes = {}
         self.matched_modes = {}
         self.delta_nu_model = 0.0
-        self._extract_and_match_modes(state["star_model"], l0_orders)
+        self._extract_and_match_modes(
+            require_field(state, "star_model"), l0_orders
+        )
 
-        case_dir = pathlib.Path(str(state["case_dir"]))
+        case_dir = pathlib.Path(str(require_field(state, "case_dir")))
         self.freqs_dat_path = self._write_freqs_dat(case_dir)
 
         freq_target: list[list[float]] = self.ctrl["freq_target"]
