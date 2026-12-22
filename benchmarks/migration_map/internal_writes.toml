@@ -894,6 +894,7 @@ status = "ported"
 trigger = "In relax_Tsurf_factor: executes s% Tsurf_factor = next"
 evidence = "test:spyres-star::r2_star_init::set_flags_relax::run_star_support_and_relax_drivers_0ulp"
 issues = ["#1815"]
+notes = "Asserts tsurf.to_bits() against RSS_AFTER Tsurf_factor at crates/spyres-star/tests/init_relax/r2_star_init/set_flags_relax.rs:354-358."
 
 [[internal_writes]]
 site_id = "run_star_support:warn_when_large_rel_run_e_err:l1129"
@@ -2065,6 +2066,7 @@ status = "ported"
 trigger = "In relax_Tsurf_factor_check_model: executes s% Tsurf_factor = next"
 evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
 issues = ["#1815"]
+notes = "Asserts model.controls.misc.tsurf_factor at crates/spyres-star/src/init/relax_extra.rs:1735-1737."
 
 [[internal_writes]]
 site_id = "relax:max_timestep:l1738"
@@ -2076,6 +2078,7 @@ status = "ported"
 trigger = "In relax_Tsurf_factor_check_model: executes s% max_timestep = secyer*s% time_step"
 evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
 issues = ["#1815"]
+notes = "Asserts model.controls.ts_stop.max_timestep.to_bits() at crates/spyres-star/src/init/relax_extra.rs:1739-1742."
 
 [[internal_writes]]
 site_id = "relax:varcontrol_target:l176"
@@ -3044,6 +3047,7 @@ status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_surface_cell_dq = new_value"
 evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_max_surf_dq_multiplier_reaches_target"
 issues = ["#1815"]
+notes = "Asserts model.controls.mix_wind.max_surface_cell_dq at crates/spyres-star/tests/init_relax/cov4a2_job_init_photo_and_relax.rs:1177-1179."
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3276"
@@ -4895,4 +4899,5 @@ trigger = "In set_dir_for_logs_and_profiles: executes s% log_directory = dir_nam
 # call chain: star_core_r2_matches_mesa_26_4_1_hex_oracles_at_zero_ulp -> verify_star_lib -> set_dir_for_logs_and_profiles
 evidence = "test:spyres-star::r2_star_core::star_core_r2_matches_mesa_26_4_1_hex_oracles_at_zero_ulp"
 issues = ["#1815"]
+notes = "Asserts m.controls.output.log_directory against sl_basic_1/log_dir at crates/spyres-star/tests/core/r2_star_core.rs:1366."
 
