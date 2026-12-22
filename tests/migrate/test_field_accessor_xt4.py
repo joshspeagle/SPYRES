@@ -176,8 +176,14 @@ def test_star_and_binary_field_views_live_pyo3() -> None:
         view.get("star:pg")
     with pytest.raises(ValueError, match="#1698"):
         view.get("star:mass_correction_start")
-    with pytest.raises(ValueError, match="#2009"):
-        view.get("star:profile_extra")
+    profile_extra = view.get("star:profile_extra")
+    assert isinstance(profile_extra, np.ndarray)
+    assert profile_extra.shape == (int(view.get("nz")), 0)
+    assert profile_extra.flags.writeable is False
+    profile_extra_names = view.get("star:profile_extra_name")
+    assert isinstance(profile_extra_names, tuple)
+    assert len(profile_extra_names) == 100
+    assert profile_extra_names[0] == "profile_extra_1"
 
     bin_sys = _rust.RustBinarySystem.new_point_mass(model, 1.4, 2.0)
     bview = rust.BinaryFieldView(bin_sys)

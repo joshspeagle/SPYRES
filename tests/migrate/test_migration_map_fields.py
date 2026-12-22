@@ -376,11 +376,12 @@ def test_field_rows_reflect_spyres_py_exposure() -> None:
         assert "StepHistoryScalars::" in row.rust_target, (key, row.rust_target)
         assert not row.issues, (key, row.issues)
 
-    profile_extra_partial = (
+    profile_extra_ported = (
         "star:profile_extra",
         "star:profile_extra_name",
     )
-    for key in profile_extra_partial:
+    for key in profile_extra_ported:
         row = by_name[key]
-        assert row.status == migrate_schema.MigrationStatus.PARTIAL, key
-        assert row.issues == ("#1832", "#2009"), (key, row.issues)
+        assert row.status == migrate_schema.MigrationStatus.PORTED, key
+        assert "HydroAuxState::" in row.rust_target, (key, row.rust_target)
+        assert not row.issues, (key, row.issues)

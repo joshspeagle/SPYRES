@@ -1039,6 +1039,18 @@ pub struct HydroAuxState {
     /// from the continued model.
     #[serde(skip)]
     pub net_search_dir: Option<std::path::PathBuf>,
+    /// Developer debugging profile columns `s% profile_extra(nz, 1..=100)`
+    /// (`star_data/public/star_data_def.f90:96`, `max_num_profile_extras = 100`
+    /// at `star_data/public/star_data_def.inc:384`). Stored lazily per
+    /// 1-based slot so unset runs allocate nothing and unset slots remain empty
+    /// (`#169`, `#2009`).
+    #[serde(skip)]
+    pub profile_extra: Vec<Vec<f64>>,
+    /// Column names `s% profile_extra_name(1..=100)`
+    /// (`star_data/public/star_data_def.f90:97`, initialized to
+    /// `profile_extra_<N>` at `star/private/init.f90:396-405`).
+    #[serde(skip)]
+    pub profile_extra_name: Vec<String>,
 }
 
 impl HydroAuxState {
@@ -1308,6 +1320,8 @@ impl HydroAuxState {
             burn_zone_mass_non_rsp_computed: false,
             rate_factors: None,
             net_search_dir: None,
+            profile_extra: Vec::new(),
+            profile_extra_name: Vec::new(),
         }
     }
 
@@ -1447,6 +1461,11 @@ impl HydroAuxState {
         self.burn_num_iters.resize(nz, 0);
         self.fixed_gradr_sticky.resize(nz, false);
         self.xa_removed.resize(species, 0.0);
+        for col in &mut self.profile_extra {
+            if !col.is_empty() {
+                col.resize(nz, 0.0);
+            }
+        }
         self.mixing.resize(nz);
         self.rsp.resize(nz);
     }
@@ -1638,5 +1657,68 @@ impl super::model::StarModel {
             .map(Vec::as_slice)
             .collect();
         (names, vals)
+    }
+
+    /// Sets 1-based `s% profile_extra(:, slot_1based)` (`1..=100`) on `self`
+    /// (`star_data/public/star_data_def.f90:96`,
+    /// `star_data/public/star_data_def.inc:384`).
+    ///
+    /// Untouched slots remain empty so reading an unset `extra N` column
+    /// still returns an explicit error (`#169`, `#2009`).
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError::InvalidInput`] if `slot_1based`
+    /// is outside `1..=MAX_NUM_PROFILE_EXTRAS` or `vals.len() != self.nz`.
+    pub fn set_profile_extra(
+        &mut self,
+        slot_1based: usize,
+        vals: Vec<f64>,
+    ) -> Result<(), crate::controls::StarError> {
+        let max_slots = crate::io::profile::columns::MAX_NUM_PROFILE_EXTRAS;
+        if slot_1based == 0 || slot_1based > max_slots {
+            return Err(crate::controls::StarError::InvalidInput(format!(
+                "set_profile_extra: slot {slot_1based} is outside 1..={max_slots} \
+                 (star_data/public/star_data_def.inc:384)"
+            )));
+        }
+        if vals.len() != self.nz {
+            return Err(crate::controls::StarError::InvalidInput(format!(
+                "set_profile_extra: slot {slot_1based} has {} zones, expected {}",
+                vals.len(),
+                self.nz
+            )));
+        }
+        if self.aux.profile_extra.len() < slot_1based {
+            self.aux.profile_extra.resize_with(slot_1based, Vec::new);
+        }
+        self.aux.profile_extra[slot_1based - 1] = vals;
+        Ok(())
+    }
+
+    /// Sets 1-based `s% profile_extra_name(slot_1based)` (`1..=100`) on `self`
+    /// (`star_data/public/star_data_def.f90:97`).
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError::InvalidInput`] if `slot_1based`
+    /// is outside `1..=MAX_NUM_PROFILE_EXTRAS`.
+    pub fn set_profile_extra_name(
+        &mut self,
+        slot_1based: usize,
+        name: String,
+    ) -> Result<(), crate::controls::StarError> {
+        let max_slots = crate::io::profile::columns::MAX_NUM_PROFILE_EXTRAS;
+        if slot_1based == 0 || slot_1based > max_slots {
+            return Err(crate::controls::StarError::InvalidInput(format!(
+                "set_profile_extra_name: slot {slot_1based} is outside 1..={max_slots} \
+                 (star_data/public/star_data_def.inc:384)"
+            )));
+        }
+        if self.aux.profile_extra_name.len() < slot_1based {
+            self.aux
+                .profile_extra_name
+                .resize_with(slot_1based, String::new);
+        }
+        self.aux.profile_extra_name[slot_1based - 1] = name;
+        Ok(())
     }
 }

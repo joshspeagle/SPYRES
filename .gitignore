@@ -51,6 +51,12 @@ photos/
 LOGS/
 !benchmarks/fortran_mesa/cli_restart_oracles/**/LOGS/
 !benchmarks/fortran_mesa/cli_restart_oracles/**/LOGS/**
+!benchmarks/fortran_mesa/stock_work_oracles/**/LOGS/
+!benchmarks/fortran_mesa/stock_work_oracles/**/LOGS/**
+!benchmarks/fortran_mesa/stock_work_oracles/**/LOGS1/
+!benchmarks/fortran_mesa/stock_work_oracles/**/LOGS1/**
+!benchmarks/fortran_mesa/stock_work_oracles/**/photos/
+!benchmarks/fortran_mesa/stock_work_oracles/**/photos/**
 
 # OS, Editor & Local Scratch Files
 .DS_Store

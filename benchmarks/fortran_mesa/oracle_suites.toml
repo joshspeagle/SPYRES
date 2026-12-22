@@ -2613,6 +2613,25 @@ commands = [
 notes = "Builds overlay via build_overlay.sh and runs selected test cases."
 
 [[suites]]
+id = "stock_work_oracles"
+kind = "suite"
+description = "Stock MESA 26.4.1 work templates: star/work (uncapped), binary/work (capped at 1000 binary models: stock template sets no termination), and astero/work (uncapped) with SHA-256 manifest."
+workdir = "benchmarks/fortran_mesa/stock_work_oracles"
+covered_subdirs = ["stock_work_oracles"]
+modules = ["star", "binary", "astero"]
+recipe = "benchmarks/fortran_mesa/recipes/stock_work_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "bash run_stock_work_oracles.sh",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
 id = "terminal_log_oracles"
 kind = "suite"
 description = "extra_terminal_output_file (log1) written by MESA 26.4.1 for binary/jdot_ls_check: terminal headers and summaries (star/private/do_one_utils.f90:58-536) and profile save lines (star/private/profile.f90:671-716), inclu..."

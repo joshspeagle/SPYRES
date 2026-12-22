@@ -464,3 +464,105 @@ fn test_1923_rsp_after_step_map_respects_pgstar_flag_extra_profile_cols() {
         "expected formatted 42.5 row in map.data, got:\n{map_text}"
     );
 }
+
+#[test]
+fn test_2009_profile_extra_model_storage_names_errors_and_resize() {
+    use crate::io::profile::columns::ProfileColumnSpec;
+    use crate::io::profile::eval::ProfileEvalExtras;
+    use crate::io::profile::writer::format_star_profile_text;
+    use crate::io::profile_getval_extra::{
+        do_get_data_for_profile_columns_with_extras, get_profile_val,
+        EXTRA_OFFSET,
+    };
+
+    let mut model = crate::load_zams_model(
+        crate::StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            ..crate::StarControls::default()
+        },
+        crate::StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    crate::set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    let _ = crate::io::report::set_phot_info(&mut model);
+    model.aux.center_degeneracy = Some(0.0);
+    let nz = model.nz;
+    let default_specs = [ProfileColumnSpec::Scalar("zone")];
+    let base_text = format_star_profile_text(&model, &default_specs);
+
+    // Bounds and length errors fail loudly.
+    assert!(model.set_profile_extra(0, vec![0.0; nz]).is_err());
+    assert!(model.set_profile_extra(101, vec![0.0; nz]).is_err());
+    assert!(model.set_profile_extra(1, vec![0.0; nz + 1]).is_err());
+    assert!(model
+        .set_profile_extra_name(0, String::from("bad"))
+        .is_err());
+    assert!(model
+        .set_profile_extra_name(101, String::from("bad"))
+        .is_err());
+
+    // Unset slot errors loudly even with model storage allocated.
+    let col1: Vec<f64> = (0..nz).map(|k| 100.0 + k as f64).collect();
+    model
+        .set_profile_extra(1, col1.clone())
+        .expect("set slot 1");
+    model
+        .set_profile_extra_name(1, String::from("dbg_slot1"))
+        .expect("set name 1");
+    let unset_err = do_get_data_for_profile_columns_with_extras(
+        &model,
+        &[ProfileColumnSpec::Extra(2)],
+        &[],
+        &ProfileEvalExtras::default(),
+    )
+    .expect_err("unset slot 2 must fail");
+    assert!(unset_err.to_string().contains("extra 2"));
+
+    // Default profile evaluation stays bit-identical when no extra N is asked.
+    let after_text = format_star_profile_text(&model, &default_specs);
+    assert_eq!(after_text, base_text);
+
+    // Custom name on slot 1, default fallback profile_extra_3 on slot 3.
+    let col3: Vec<f64> = (0..nz).map(|k| -5.0 - k as f64).collect();
+    model
+        .set_profile_extra(3, col3.clone())
+        .expect("set slot 3");
+    let data = do_get_data_for_profile_columns_with_extras(
+        &model,
+        &[ProfileColumnSpec::Extra(1), ProfileColumnSpec::Extra(3)],
+        &[],
+        &ProfileEvalExtras::default(),
+    )
+    .expect("extra 1 and extra 3 data");
+    assert_eq!(data.names, vec!["dbg_slot1", "profile_extra_3"]);
+    assert_eq!(data.vals[0][0].to_bits(), col1[0].to_bits());
+    assert_eq!(data.vals[1][nz - 1].to_bits(), col3[nz - 1].to_bits());
+
+    let val1 = get_profile_val(
+        &model,
+        EXTRA_OFFSET + 1,
+        1,
+        &ProfileEvalExtras::default(),
+        &[],
+    )
+    .expect("get_profile_val extra 1");
+    assert_eq!(val1.to_bits(), col1[0].to_bits());
+    assert!(get_profile_val(
+        &model,
+        EXTRA_OFFSET + 2,
+        1,
+        &ProfileEvalExtras::default(),
+        &[],
+    )
+    .is_err());
+
+    // Resizing keeps populated slots resized and leaves unset slot 2 empty.
+    let new_nz = nz + 2;
+    model.aux.resize(new_nz, model.species);
+    assert_eq!(model.aux.profile_extra[0].len(), new_nz);
+    assert_eq!(model.aux.profile_extra[1], [] as [f64; 0]);
+    assert_eq!(model.aux.profile_extra[2].len(), new_nz);
+    assert_eq!(model.aux.profile_extra[0][0].to_bits(), col1[0].to_bits());
+}

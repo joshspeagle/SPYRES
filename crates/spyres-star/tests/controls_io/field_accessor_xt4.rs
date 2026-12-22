@@ -226,22 +226,6 @@ fn star_get_field_reports_unavailable_and_unmapped_explicitly() {
         }
     }
 
-    let partial = model
-        .get_field("star:profile_extra")
-        .expect_err("partial non-resident field must error");
-    match partial {
-        FieldLookupError::Unavailable {
-            status, issues, ..
-        } => {
-            assert_eq!(status, "partial");
-            assert!(issues.contains(&"#1832"));
-            assert!(issues.contains(&"#2009"));
-        }
-        other @ FieldLookupError::Unmapped { .. } => {
-            panic!("expected Unavailable for partial field: {other:?}")
-        }
-    }
-
     let pg = model.get_field("pg").expect_err("pg must error");
     assert!(matches!(
         pg,
@@ -267,4 +251,76 @@ fn star_get_field_reports_unavailable_and_unmapped_explicitly() {
         unmapped,
         FieldLookupError::Unmapped { suite: "star", .. }
     ));
+}
+
+#[test]
+fn star_get_field_reads_profile_extra_and_profile_extra_name() {
+    let mut model = build_synthetic_star();
+    match model
+        .get_field("star:profile_extra")
+        .expect("empty profile_extra")
+    {
+        StarFieldValue::F64Matrix { rows, cols, data } => {
+            assert_eq!(rows, model.nz);
+            assert_eq!(cols, 0);
+            assert_eq!(data, [] as [f64; 0]);
+        }
+        other => {
+            panic!("expected empty F64Matrix for profile_extra: {other:?}")
+        }
+    }
+    match model
+        .get_field("star:profile_extra_name")
+        .expect("default profile_extra_name")
+    {
+        StarFieldValue::StrVec(names) => {
+            assert_eq!(names.len(), 100);
+            assert_eq!(names[0], "profile_extra_1");
+            assert_eq!(names[99], "profile_extra_100");
+        }
+        other => panic!("expected StrVec for profile_extra_name: {other:?}"),
+    }
+    model
+        .set_profile_extra(2, vec![7.0; model.nz])
+        .expect("set slot 2");
+    let sparse_err = model
+        .get_field("star:profile_extra")
+        .expect_err("sparse unset slot 1 must error loudly");
+    assert!(matches!(
+        sparse_err,
+        FieldLookupError::Unavailable {
+            name: "star:profile_extra",
+            status: "ported",
+            ..
+        }
+    ));
+    model
+        .set_profile_extra(1, vec![3.0; model.nz])
+        .expect("set slot 1");
+    model
+        .set_profile_extra_name(1, String::from("debug_one"))
+        .expect("set name 1");
+    match model
+        .get_field("star:profile_extra")
+        .expect("dense profile_extra")
+    {
+        StarFieldValue::F64Matrix { rows, cols, data } => {
+            assert_eq!((rows, cols, data.len()), (model.nz, 2, model.nz * 2));
+            assert_eq!(data[0].to_bits(), 3.0_f64.to_bits());
+            assert_eq!(data[1].to_bits(), 7.0_f64.to_bits());
+        }
+        other => {
+            panic!("expected 2-col F64Matrix for profile_extra: {other:?}")
+        }
+    }
+    match model
+        .get_field("star:profile_extra_name")
+        .expect("updated profile_extra_name")
+    {
+        StarFieldValue::StrVec(names) => {
+            assert_eq!(names[0], "debug_one");
+            assert_eq!(names[1], "profile_extra_2");
+        }
+        other => panic!("expected StrVec for profile_extra_name: {other:?}"),
+    }
 }

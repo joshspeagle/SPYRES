@@ -123,6 +123,8 @@ def _valid_row(
     issues: list[str] | None = None,
     read_when: str | None = None,
     notes: str | None = None,
+    plot_support: str | None = None,
+    plot_option: str | None = None,
 ) -> str:
     lines = ["[[rows]]", f'kind = "{kind}"']
     if namelist is not None:
@@ -143,6 +145,10 @@ def _valid_row(
         lines.append(f'read_when = "{read_when}"')
     if notes is not None:
         lines.append(f'notes = "{notes}"')
+    if plot_support is not None:
+        lines.append(f'plot_support = "{plot_support}"')
+    if plot_option is not None:
+        lines.append(f'plot_option = "{plot_option}"')
     return "\n".join(lines) + "\n"
 
 
@@ -174,6 +180,10 @@ def _seed_synthetic_all_kinds(map_dir: pathlib.Path) -> None:
                 mesa_source="star/defaults/pgstar.defaults:10",
                 rust_target="",
                 status="headless_plotting",
+                plot_support="approximated",
+                plot_option=(
+                    "spyres.plotting.pgstar.case:enabled_panels:grid1_win_flag"
+                ),
                 transform="none",
                 evidence="test:spyres-schema::pgstar_headless_omitted",
             ),

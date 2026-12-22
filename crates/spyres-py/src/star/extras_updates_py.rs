@@ -4,7 +4,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBool, PyDict};
 use spyres_star::controls::star_job::StarJobControls;
 use spyres_star::controls::StarControls;
 use spyres_star::StarModel;
@@ -19,6 +19,77 @@ fn copy_prefix_slice<T: Clone>(dst: &mut [T], src: &[T]) {
     dst[..n].clone_from_slice(&src[..n]);
 }
 
+fn apply_profile_extra_update(
+    model: &mut StarModel,
+    key: &str,
+    val: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let parse_slot = |k_obj: &Bound<'_, PyAny>, ctx: &str| -> PyResult<usize> {
+        if k_obj.is_instance_of::<PyBool>() {
+            return Err(PyValueError::new_err(format!(
+                "{ctx} slot key must be int, got bool"
+            )));
+        }
+        k_obj.extract().map_err(|_| {
+            PyValueError::new_err(format!(
+                "{ctx} slot key must be a 1-based integer"
+            ))
+        })
+    };
+    match key {
+        "profile_extra" => {
+            let d = val.cast::<PyDict>().map_err(|_| {
+                PyValueError::new_err(
+                    "profile_extra update must be a dict mapping 1-based slot int to sequence of floats",
+                )
+            })?;
+            for (k_obj, v_obj) in d.iter() {
+                let slot = parse_slot(&k_obj, "profile_extra")?;
+                if v_obj.is_instance_of::<PyDict>() {
+                    return Err(PyValueError::new_err(
+                        "profile_extra slot values must be a sequence of finite floats",
+                    ));
+                }
+                let mut vals = Vec::with_capacity(model.nz);
+                for item in v_obj.try_iter()? {
+                    let item = item?;
+                    if item.is_instance_of::<PyBool>() {
+                        return Err(PyValueError::new_err(
+                            "profile_extra values must be finite floats, got bool",
+                        ));
+                    }
+                    let f: f64 = item.extract()?;
+                    if !f.is_finite() {
+                        return Err(PyValueError::new_err(format!(
+                            "profile_extra slot {slot} contains non-finite value {f}"
+                        )));
+                    }
+                    vals.push(f);
+                }
+                model
+                    .set_profile_extra(slot, vals)
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            }
+        }
+        "profile_extra_name" => {
+            let d = val.cast::<PyDict>().map_err(|_| {
+                PyValueError::new_err(
+                    "profile_extra_name update must be a dict mapping 1-based slot int to str",
+                )
+            })?;
+            for (k_obj, v_obj) in d.iter() {
+                let slot = parse_slot(&k_obj, "profile_extra_name")?;
+                let name: String = v_obj.extract()?;
+                model
+                    .set_profile_extra_name(slot, name)
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 fn apply_user_ctrl_update(
     model: &mut StarModel,
     controls: &mut StarControls,
@@ -26,6 +97,9 @@ fn apply_user_ctrl_update(
     key: &str,
     val: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
+    if apply_profile_extra_update(model, key, val)? {
+        return Ok(true);
+    }
     match key {
         "x_ctrl" => {
             let xs: Vec<f64> = val.extract()?;
