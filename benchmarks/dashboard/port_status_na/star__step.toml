@@ -80,13 +80,6 @@ reason = "dbg-gated diagnostic stdout dumper contained inside get_timescale."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
-routine = "do_show_log_description"
-parent = ""
-category = "terminal_output"
-reason = "Prints explanatory terminal column descriptions to Fortran stdout."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
 routine = "model_is_okay"
 parent = ""
 category = "dead_code"
