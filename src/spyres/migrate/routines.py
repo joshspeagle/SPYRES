@@ -26,6 +26,13 @@ DEFAULT_GITHUB_SNAPSHOT_REL: pathlib.Path = (
 DEFAULT_UNWIRED_AUDIT_REL: pathlib.Path = (
     pathlib.Path("benchmarks") / "migration_map_unwired_audit.toml"
 )
+NONRUNTIME_NOT_APPLICABLE_TEST: str = (
+    "test:tests/migrate/test_migration_map_nonruntime.py::"
+    "test_not_applicable_rows_accepted_with_no_runtime_effect"
+)
+UNEVIDENCED_TRACKING_ISSUE: str = "#2058"
+MAX_CASE_EVIDENCE_TOKENS: int = 3
+_ORACLE_CLAIMS_CACHE: dict[tuple[Any, ...], dict[str, tuple[str, ...]]] = {}
 _INVENTORY_REL: pathlib.Path = (
     pathlib.Path("benchmarks") / "dashboard" / "routine_inventory.json"
 )
@@ -487,6 +494,161 @@ def _merge_issue_tags(
     return tuple(merged)
 
 
+def oracle_id_from_reference(reference: str) -> str:
+    """Derive a schema-conforming ``oracle:<id>`` token from a reference.
+
+    Args:
+        reference: Provenance-checked ``[[tests.oracles]]`` reference string.
+
+    Returns:
+        Canonical ``oracle:<id>`` string matching ``schema._ORACLE_ID_RE``.
+    """
+    ref = reference.strip()
+    if ref.startswith("benchmarks/fortran_mesa/"):
+        parts = ref.split("/")
+        slug = parts[2] if len(parts) >= 3 else pathlib.PurePosixPath(ref).stem
+    elif ref.startswith("mesa_module_hex:"):
+        mod = ref.split(":", 1)[1].split("/", 1)[0]
+        slug = f"module_hex_{mod}"
+    elif ref.startswith("mesa_histories:"):
+        slug = "mesa_histories"
+    elif ref.startswith("mesa_pulse_export:"):
+        slug = "mesa_pulse_export"
+    elif ref.startswith("mesa_test_inputs:"):
+        mod = ref.split(":", 1)[1].split("/", 1)[0]
+        slug = f"mesa_test_inputs_{mod}"
+    elif ref.startswith("tests/fixtures/golden/"):
+        parts = ref.split("/")
+        mod = parts[3] if len(parts) >= 4 else "fixture"
+        stem = pathlib.PurePosixPath(ref).stem
+        slug = f"golden_{mod}_{stem}"
+    elif ref.startswith("crates/") and "/tests/data/" in ref:
+        slug = pathlib.PurePosixPath(ref).stem
+    else:
+        raw_stem = re.sub(r"\.[A-Za-z0-9]+$", "", ref)
+        slug = raw_stem.replace(":", "_").replace("/", "_")
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "_", slug).strip("._-")
+    if not clean or not clean[0].isalnum():
+        clean = f"ref_{clean}" if clean else "unknown"
+    return f"oracle:{clean}"
+
+
+def _mask_to_case_tokens(
+    cases: Sequence[str],
+    mask: int,
+    *,
+    limit: int = MAX_CASE_EVIDENCE_TOKENS,
+) -> tuple[str, ...]:
+    if not mask or not cases:
+        return ()
+    hits = sorted(
+        f"case:{cases[idx]}" for idx in range(len(cases)) if (mask >> idx) & 1
+    )
+    return tuple(hits[:limit])
+
+
+def _oracle_claims_cache_key(
+    repo_root: pathlib.Path,
+    tax_dir: pathlib.Path,
+    manifest: Any,
+) -> tuple[Any, ...]:
+    recipes_dir = repo_root / "benchmarks" / "fortran_mesa" / "recipes"
+    tax_sig = tuple(
+        (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+        for p in sorted(tax_dir.glob("*.toml"))
+    )
+    recipes_sig = (
+        tuple(
+            (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+            for p in sorted(recipes_dir.glob("*.toml"))
+        )
+        if recipes_dir.is_dir()
+        else ()
+    )
+    manifest_sig = tuple(
+        (
+            getattr(e, "upstream_path", ""),
+            tuple(tuple(pair) for pair in getattr(e, "routine_map", ())),
+        )
+        for e in getattr(manifest, "entries", ())
+    )
+    return (str(repo_root.resolve()), tax_sig, recipes_sig, manifest_sig)
+
+
+def _collect_routine_evidence_sources(
+    repo_root: pathlib.Path,
+    manifest: Any,
+    *,
+    routine_table_mod: Any,
+) -> tuple[dict[str, tuple[str, ...]], list[str], dict[str, int]]:
+    frozen_oracles: dict[str, tuple[str, ...]] = {}
+    tax_dir = repo_root / "benchmarks" / "dashboard" / "test_taxonomy"
+    if tax_dir.is_dir():
+        use_cache = (
+            getattr(routine_table_mod, "__name__", "")
+            == "spyres.testing.inventory.routine_table"
+        )
+        cache_key: tuple[Any, ...] | None = None
+        if use_cache:
+            try:
+                cache_key = _oracle_claims_cache_key(
+                    repo_root, tax_dir, manifest
+                )
+            except OSError:
+                cache_key = None
+        if cache_key is not None and cache_key in _ORACLE_CLAIMS_CACHE:
+            frozen_oracles = _ORACLE_CLAIMS_CACHE[cache_key]
+        else:
+            oracles_by_routine: dict[str, set[str]] = {}
+            try:
+                claims = routine_table_mod.oracle_claims(repo_root, manifest)
+            except (OSError, ValueError):
+                claims = ()
+            for claim in claims:
+                if not getattr(claim, "failures", ()):
+                    tok = oracle_id_from_reference(str(claim.reference))
+                    oracles_by_routine.setdefault(
+                        str(claim.routine), set()
+                    ).add(tok)
+            frozen_oracles = {
+                key: tuple(sorted(vals))
+                for key, vals in oracles_by_routine.items()
+            }
+            if cache_key is not None:
+                _ORACLE_CLAIMS_CACHE[cache_key] = frozen_oracles
+    cr_cases: list[str] = []
+    cr_masks: dict[str, int] = {}
+    try:
+        from spyres.testing.inventory import _case_reached
+
+        cr_data = _case_reached.load(repo_root)
+        if cr_data.get("state") == "current":
+            cr_cases = list(cr_data.get("cases", ()))
+            cr_masks = dict(cr_data.get("masks", {}))
+    except (
+        ImportError,
+        OSError,
+        ValueError,
+        KeyError,
+        tomllib.TOMLDecodeError,
+    ):
+        pass
+    return (frozen_oracles, cr_cases, cr_masks)
+
+
+def _format_routine_evidence(
+    oracle_tokens: Sequence[str],
+    case_tokens: Sequence[str],
+) -> str:
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for tok in (*sorted(set(oracle_tokens)), *case_tokens):
+        if tok and tok not in seen:
+            seen.add(tok)
+            tokens.append(tok)
+    return " ".join(tokens)
+
+
 def _load_unwired_audit(
     repo_root: pathlib.Path,
 ) -> tuple[dict[str, tuple[str, str, str]], list[str]]:
@@ -536,6 +698,7 @@ def _record_to_entry(
     *,
     deferred_tags: tuple[str, ...],
     unwired_info: tuple[str, str, str] | None = None,
+    derived_evidence: str = "",
 ) -> schema.MigrationEntry:
     mesa_name = f"{rec.upstream_path}::{rec.canonical_id}"
     mesa_source = (
@@ -547,40 +710,40 @@ def _record_to_entry(
     if rec.level == "full":
         rust_target = _normalize_rust_target(rec.rust_target)
         transform = _derive_transform(rec.routine, rust_target)
-        evidence = _rust_file_from_target(rust_target)
+        evidence = derived_evidence
+        extra_issues: tuple[str, ...] = (
+            () if derived_evidence else (UNEVIDENCED_TRACKING_ISSUE,)
+        )
         if unwired_info is not None:
             cls, call_path, issue = unwired_info
             if cls == "engine_called":
                 status = schema.MigrationStatus.PARTIAL
-                issues = _merge_issue_tags((issue,), deferred_tags)
+                issues = _merge_issue_tags(
+                    (issue, *extra_issues), deferred_tags
+                )
                 notes = (
                     f"Unwired in SPYRES; MESA 26.4.1 engine calls via "
                     f"{call_path}."
                 )
             else:
                 status = schema.MigrationStatus.PORTED
-                issues = _merge_issue_tags((), deferred_tags)
+                issues = _merge_issue_tags(extra_issues, deferred_tags)
                 notes = (
                     "Library entry point (not called by MESA 26.4.1 engine; "
                     "unwired standalone port)."
                 )
         else:
             status = schema.MigrationStatus.PORTED
-            issues = _merge_issue_tags((), deferred_tags)
+            issues = _merge_issue_tags(extra_issues, deferred_tags)
             notes = ""
     elif rec.level == "partial":
         status = schema.MigrationStatus.PARTIAL
         rust_target = _normalize_rust_target(rec.rust_target)
         transform = _derive_transform(rec.routine, rust_target)
-        rust_file = _rust_file_from_target(rust_target)
-        if rec.unported_issues:
-            evidence = (
-                f"{rust_file}; benchmarks/dashboard/unported_branches.toml"
-            )
-            base_issues: tuple[str, ...] = rec.unported_issues
-        else:
-            evidence = f"{rust_file}; benchmarks/dashboard/port_manifest/"
-            base_issues = ()
+        evidence = derived_evidence
+        base_issues = rec.unported_issues if rec.unported_issues else ()
+        if not derived_evidence:
+            base_issues = (*base_issues, UNEVIDENCED_TRACKING_ISSUE)
         issues = _merge_issue_tags(base_issues, deferred_tags)
         reasons = tuple(getattr(rec, "unported_reasons", ()))
         if reasons:
@@ -591,10 +754,7 @@ def _record_to_entry(
         status = schema.MigrationStatus.DEFERRED
         rust_target = ""
         transform = ""
-        evidence = (
-            "benchmarks/dashboard/port_manifest/ "
-            f"(deferred_scope module {rec.module})"
-        )
+        evidence = ""
         scope_issue = rec.deferred_scope_issue or "#172"
         issues = _merge_issue_tags((scope_issue,), deferred_tags)
         notes = f"Deferred post-v0.1.0 module scope ({rec.module})."
@@ -602,18 +762,14 @@ def _record_to_entry(
         status = schema.MigrationStatus.NOT_APPLICABLE
         rust_target = ""
         transform = ""
-        clean_reason = " ".join(rec.na_reason.split())
-        evidence = (
-            f"benchmarks/dashboard/port_status_na/ ({rec.na_category}): "
-            f"{clean_reason}"
-        )
+        evidence = NONRUNTIME_NOT_APPLICABLE_TEST
         issues = _merge_issue_tags((), deferred_tags)
         notes = f"N/A category: {rec.na_category}"
     else:
         status = schema.MigrationStatus.UNIMPLEMENTED
         rust_target = ""
         transform = ""
-        evidence = "benchmarks/dashboard/routine_inventory.json"
+        evidence = ""
         base_unmapped = () if deferred_tags else ("#140",)
         issues = _merge_issue_tags(base_unmapped, deferred_tags)
         notes = "Unmapped routine in routine_table."
@@ -816,6 +972,11 @@ def load_routine_entries(
     matched_by_routine = match_deferred_issues_to_routines(
         open_issues, inv_files
     )
+    oracles_by_routine, cr_cases, cr_masks = _collect_routine_evidence_sources(
+        repo_root,
+        manifest,
+        routine_table_mod=routine_table,
+    )
 
     entries: list[schema.MigrationEntry] = []
     origins: dict[tuple[str, ...], str] = {}
@@ -836,10 +997,19 @@ def load_routine_entries(
                     f"classification in {DEFAULT_UNWIRED_AUDIT_REL}"
                 )
                 continue
+        derived_evidence = ""
+        if rec.level in {"full", "partial"}:
+            o_toks = oracles_by_routine.get(mesa_name, ())
+            k1 = f"{rec.upstream_path}:{rec.canonical_id}"
+            k2 = f"{rec.upstream_path}:{rec.routine}"
+            mask = cr_masks.get(k1) or cr_masks.get(k2) or 0
+            c_toks = _mask_to_case_tokens(cr_cases, mask)
+            derived_evidence = _format_routine_evidence(o_toks, c_toks)
         entry = _record_to_entry(
             rec,
             deferred_tags=deferred_tags,
             unwired_info=unwired_info,
+            derived_evidence=derived_evidence,
         )
         origin = (
             f"routines.toml#routine_table:{rec.upstream_path}::"

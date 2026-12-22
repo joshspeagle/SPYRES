@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 SCHEMA_VERSION: int = 1
+UNEVIDENCED_TRACKING_ISSUE: str = "#2058"
 
 
 class EntryKind(enum.StrEnum):
@@ -743,10 +744,13 @@ def _validate_issues_field(
             continue
         seen_issues.add(clean)
         validated.append(clean)
+    substantive_issues = [
+        tag for tag in validated if tag != UNEVIDENCED_TRACKING_ISSUE
+    ]
     if (
         status is not None
         and status in ISSUES_REQUIRED_STATUSES
-        and not validated
+        and not substantive_issues
     ):
         errors.append(
             f"{origin}: status {status.value!r} requires at least one issue"
@@ -896,20 +900,25 @@ def parse_row_mapping(
         origin=origin,
         errors=errors,
     )
-    _validate_status_text_field(
-        raw,
-        "evidence",
-        evidence,
-        status,
-        EVIDENCE_REQUIRED_STATUSES,
-        origin=origin,
-        errors=errors,
+    issues = _validate_issues_field(raw, status, origin=origin, errors=errors)
+    tracked_empty = (
+        evidence == ""
+        and issues is not None
+        and UNEVIDENCED_TRACKING_ISSUE in issues
     )
+    if not tracked_empty:
+        _validate_status_text_field(
+            raw,
+            "evidence",
+            evidence,
+            status,
+            EVIDENCE_REQUIRED_STATUSES,
+            origin=origin,
+            errors=errors,
+        )
     for opt_name, opt_val in (("read_when", read_when), ("notes", notes)):
         if opt_val and not opt_val.strip():
             errors.append(f"{origin}: {opt_name!r} must not be whitespace-only")
-
-    issues = _validate_issues_field(raw, status, origin=origin, errors=errors)
     if (
         errors
         or kind is None
@@ -1015,19 +1024,24 @@ def parse_internal_write_mapping(
         origin=origin,
         errors=errors,
     )
-    _validate_status_text_field(
-        raw,
-        "evidence",
-        evidence,
-        status,
-        EVIDENCE_REQUIRED_STATUSES,
-        origin=origin,
-        errors=errors,
+    issues = _validate_issues_field(raw, status, origin=origin, errors=errors)
+    tracked_empty = (
+        evidence == ""
+        and issues is not None
+        and UNEVIDENCED_TRACKING_ISSUE in issues
     )
+    if not tracked_empty:
+        _validate_status_text_field(
+            raw,
+            "evidence",
+            evidence,
+            status,
+            EVIDENCE_REQUIRED_STATUSES,
+            origin=origin,
+            errors=errors,
+        )
     if notes and not notes.strip():
         errors.append(f"{origin}: 'notes' must not be whitespace-only")
-
-    issues = _validate_issues_field(raw, status, origin=origin, errors=errors)
     if (
         errors
         or status is None

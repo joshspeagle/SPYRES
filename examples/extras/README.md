@@ -45,7 +45,9 @@ enter `crates/spyres-*`.
 - `src/star.rs`: per-case constructors for the RSP, multi-star, core-collapse,
   CCSN, PPISN, and white-dwarf handlers ported from `tests/case_extras/`.
 - `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
-  handlers and running dispatched star cases.
+  handlers (`--list-handlers`, `--list-handlers-json`) and running dispatched
+  `star`, `binary`, and `astero` cases for the harness (`--case-dir`,
+  `--output-dir` / `--out-target`, `--run-record-path`, `--report-json`).
 - `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
   `LOGS/history.data` byte-for-byte against stored MESA `26.4.1` output on every
   line outside the five toolchain-provenance strings on header line 3
@@ -55,11 +57,12 @@ enter `crates/spyres-*`.
 - `tests/star_ccsn_wd_tests.rs`: Unit and failure-path tests for the eleven
   core-collapse, `ccsn_IIp`, `ppisn`, and white-dwarf handlers.
 
-## Linked `StarExtras` Handlers (22)
+## Linked `StarExtras` Handlers (23)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::T_tau_gradr` | `TTauGradrExtras` (alias) | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::12M_pre_ms_to_core_collapse` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
 | `examples_extras::star::20M_pre_ms_to_core_collapse` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
 | `examples_extras::star::ccsn_IIp` | `CcsnIIpExtras` | no | no | no | `other_wind`, `other_photo_write`/`read`, `extras_startup`, `extras_finish_step`, STELLA writer |

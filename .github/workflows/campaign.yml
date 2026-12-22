@@ -46,6 +46,13 @@ on:
         type: boolean
         required: false
         default: false
+      rust_extras:
+        description: >-
+          Build spyres-examples-extras and run full-harness shards with
+          --rust-extras (fail closed on unported custom cases, default false)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   actions: read
@@ -199,6 +206,7 @@ jobs:
       max_rss_gb: ${{ inputs.max_rss_gb || '5.5' }}
       step_cap_factor: ${{ inputs.step_cap_factor || '1.5' }}
       fallback_timeout_sec: ${{ inputs.fallback_timeout_sec || '3000' }}
+      rust_extras: ${{ inputs.rust_extras || false }}
 
   full-history-harness-retry-plan:
     name: Find Shards That Failed Before Their First Case
@@ -256,6 +264,7 @@ jobs:
       max_rss_gb: ${{ inputs.max_rss_gb || '5.5' }}
       step_cap_factor: ${{ inputs.step_cap_factor || '1.5' }}
       fallback_timeout_sec: ${{ inputs.fallback_timeout_sec || '3000' }}
+      rust_extras: ${{ inputs.rust_extras || false }}
 
   full-history-harness:
     name: Full 106-Case Strict History Harness Campaign (merge and gate)

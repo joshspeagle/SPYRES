@@ -31,6 +31,7 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
     "examples_extras::star::12M_pre_ms_to_core_collapse",
     "examples_extras::star::20M_pre_ms_to_core_collapse",
+    "examples_extras::star::T_tau_gradr",
     "examples_extras::star::ccsn_IIp",
     "examples_extras::star::make_co_wd",
     "examples_extras::star::make_o_ne_wd",
@@ -284,7 +285,8 @@ pub fn dispatch_star_handler(
         return Ok(Box::new(DefaultStarExtras));
     };
     match handler.as_str() {
-        "examples_extras::TTauGradrExtras" => {
+        "examples_extras::TTauGradrExtras"
+        | "examples_extras::star::T_tau_gradr" => {
             Ok(Box::new(TTauGradrExtras::default()))
         }
         "examples_extras::star::12M_pre_ms_to_core_collapse" => {
