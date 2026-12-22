@@ -118,6 +118,7 @@ def test_docs_api_coverage_report_lists_all_api_pages(
         "docs/reference/api/astero.md",
         "docs/reference/api/binary.md",
         "docs/reference/api/eos.md",
+        "docs/reference/api/extras.md",
         "docs/reference/api/index.md",
         "docs/reference/api/internal-testing-bench.md",
         "docs/reference/api/io-plotting.md",

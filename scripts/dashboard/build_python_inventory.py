@@ -3,7 +3,8 @@
 """Generate or check the Python and JAX port inventory (`P1.5`).
 
 Maps every public function and class in ``src/spyres/<pkg>/`` (excluding
-``testing/``, ``plotting/``, and ``migrate/``) to the Rust item it mirrors
+``testing/``, ``plotting/``, ``migrate/``, and ``extras/``) to the Rust item
+it mirrors
 across
 ``crates/spyres-*``, classifies each Python symbol by execution kind
 (``pure-python mirror``, ``PyO3 wrapper``, ``JAX kernel``,
@@ -37,7 +38,7 @@ JSON_RELPATH = pathlib.Path("notes") / "audit" / "python_inventory.json"
 MD_RELPATH = pathlib.Path("notes") / "audit" / "python_inventory.md"
 
 EXCLUDED_PY_SUBPACKAGES: frozenset[str] = frozenset(
-    {"testing", "plotting", "migrate"}
+    {"testing", "plotting", "migrate", "extras"}
 )
 EXCLUDED_CRATES: frozenset[str] = frozenset(
     {"spyres-py", "spyres-testing", "spyres-crlibm-sys"}
@@ -1648,9 +1649,9 @@ def build_inventory(repo_root: pathlib.Path) -> dict[str, Any]:
         "header": {
             "generator": "scripts/dashboard/build_python_inventory.py",
             "scope": (
-                "src/spyres/<pkg>/ excluding testing/, plotting/, and "
-                "migrate/; public Rust items across crates/spyres-* excluding "
-                "spyres-py, spyres-testing, spyres-crlibm-sys, "
+                "src/spyres/<pkg>/ excluding testing/, plotting/, migrate/, "
+                "and extras/; public Rust items across crates/spyres-* "
+                "excluding spyres-py, spyres-testing, spyres-crlibm-sys, "
                 "and binaries"
             ),
             "staleness_rule": (
@@ -1685,8 +1686,8 @@ def render_outputs(repo_root: pathlib.Path) -> dict[pathlib.Path, str]:
         "(P1.5). Do not edit by hand. -->",
         "",
         "Scope: "
-        "`src/spyres/<pkg>/` (excluding `testing/`, `plotting/`, and "
-        "`migrate/`) and "
+        "`src/spyres/<pkg>/` (excluding `testing/`, `plotting/`, `migrate/`, "
+        "and `extras/`) and "
         "externally-reachable top-level public Rust items across library "
         "crates.",
         "",

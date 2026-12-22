@@ -53,6 +53,7 @@ EXPECTED_API_PAGES: tuple[str, ...] = (
     "nuclear.md",
     "numerics.md",
     "io-plotting.md",
+    "extras.md",
     "internal-testing-bench.md",
 )
 
@@ -164,7 +165,7 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
 
 
 def test_api_reference_covers_all_public_submodules() -> None:
-    """All 10 API pages and ::: directives must import and cover src/."""
+    """All 11 API pages and ::: directives must import and cover src/."""
     api_dir = DOCS_DIR / "reference" / "api"
     for page_name in EXPECTED_API_PAGES:
         assert (api_dir / page_name).is_file(), f"Missing API page: {page_name}"
