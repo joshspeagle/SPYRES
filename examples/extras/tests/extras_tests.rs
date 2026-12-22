@@ -84,10 +84,16 @@ fn dispatch_req<'a>(
 
 #[test]
 fn dispatch_resolves_all_linked_star_handlers() {
-    assert_eq!(LINKED_STAR_HANDLERS.len(), 40);
+    assert_eq!(LINKED_STAR_HANDLERS.len(), 58);
     let rsp_keys = [
         "examples_extras::TTauGradrExtras",
+        "examples_extras::star::1M_pre_ms_to_wd",
         "examples_extras::star::T_tau_gradr",
+        "examples_extras::star::extended_convective_penetration",
+        "examples_extras::star::make_env",
+        "examples_extras::star::ns_c",
+        "examples_extras::star::ns_h",
+        "examples_extras::star::ns_he",
         "examples_extras::star::rsp_BEP",
         "examples_extras::star::rsp_BLAP",
         "examples_extras::star::rsp_Cepheid",
@@ -97,7 +103,11 @@ fn dispatch_resolves_all_linked_star_handlers() {
         "examples_extras::star::rsp_check_2nd_crossing",
         "examples_extras::star::rsp_gyre",
         "examples_extras::star::rsp_save_and_load_file",
+        "examples_extras::star::simplex_solar_calibration",
         "examples_extras::star::twin_studies",
+        "examples_extras::star::tzo",
+        "examples_extras::star::wd_cool_0.6M",
+        "examples_extras::star::wd_nova_burst",
     ];
     for key in rsp_keys {
         assert!(
