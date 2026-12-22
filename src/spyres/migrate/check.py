@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import ast
+import collections
 import dataclasses
 import pathlib
 import re
@@ -716,6 +718,319 @@ def check_unevidenced_ratchet(
     return errors
 
 
+_RUST_TEST_ATTR_RE: re.Pattern[str] = re.compile(
+    r"#\[\s*(?:tokio::)?test(?:\([^\)]*\))?\s*\]"
+)
+_RUST_MOD_OPEN_RE: re.Pattern[str] = re.compile(r"\bmod\s+([A-Za-z_]\w*)\s*\{")
+_RUST_PATH_MOD_RE: re.Pattern[str] = re.compile(
+    r'#\[\s*path\s*=\s*"([^"]+)"\s*\]'
+    r"(?:\s*(?:#\[[^\]]*\]|pub(?:\([^)]*\))?))*"
+    r"\s*mod\s+([A-Za-z_]\w*)\s*;"
+)
+_RUST_FN_DEF_RE: re.Pattern[str] = re.compile(
+    r"\bfn\s+([A-Za-z_]\w*)\s*(?:<[^>{]*>)?\s*\("
+)
+_PARAMETRIZE_SUFFIX_RE: re.Pattern[str] = re.compile(r"\[.*\]$")
+
+
+def _rust_strip_comments_keep_strings(text: str) -> str:
+    """Replace Rust comments with spaces while keeping string literals."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            end = text.find("\n", i + 2)
+            if end == -1:
+                out.append(" " * (n - i))
+                break
+            out.append(" " * (end - i))
+            i = end
+        elif ch == "/" and nxt == "*":
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if j + 1 < n and text[j] == "/" and text[j + 1] == "*":
+                    depth += 1
+                    j += 2
+                elif j + 1 < n and text[j] == "*" and text[j + 1] == "/":
+                    depth -= 1
+                    j += 2
+                else:
+                    if text[j] == "\n":
+                        out.append("\n")
+                    j += 1
+            i = j
+        elif ch == '"':
+            j = i + 1
+            while j < n:
+                if text[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if text[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            out.append(text[i:j])
+            i = j
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _rust_mod_spans(clean: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    for match in _RUST_MOD_OPEN_RE.finditer(clean):
+        brace_idx = clean.find("{", match.end() - 1)
+        if brace_idx == -1:
+            continue
+        depth = 0
+        end = len(clean) - 1
+        for i in range(brace_idx, len(clean)):
+            if clean[i] == "{":
+                depth += 1
+            elif clean[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = i
+                    break
+        spans.append((match.start(), end, match.group(1)))
+    return spans
+
+
+def _rust_rel_to_mod_parts(rel_parts: tuple[str, ...]) -> tuple[str, ...]:
+    if not rel_parts:
+        return ()
+    last = rel_parts[-1]
+    if last in {"lib.rs", "main.rs"}:
+        return rel_parts[:-1]
+    if last == "mod.rs":
+        return rel_parts[:-1]
+    return (*rel_parts[:-1], last[:-3])
+
+
+def _extract_rust_tests_from_source(
+    clean_no_str: str,
+) -> list[tuple[tuple[str, ...], str]]:
+    """Return ``(enclosing_mod_names, fn_name)`` for every ``#[test]`` fn."""
+    mod_spans = _rust_mod_spans(clean_no_str)
+    attr_ends = [m.end() for m in _RUST_TEST_ATTR_RE.finditer(clean_no_str)]
+    if not attr_ends:
+        return []
+    found: list[tuple[tuple[str, ...], str]] = []
+    for fn_match in _RUST_FN_DEF_RE.finditer(clean_no_str):
+        fn_name = fn_match.group(1)
+        fn_start = fn_match.start()
+        brace = clean_no_str.find("{", fn_match.end())
+        semi = clean_no_str.find(";", fn_match.end())
+        if brace == -1 or (semi != -1 and semi < brace):
+            continue
+        is_test = False
+        for attr_end in attr_ends:
+            if attr_end > fn_start:
+                break
+            gap = clean_no_str[attr_end:fn_start]
+            if (
+                len(gap) <= 400
+                and "}" not in gap
+                and ";" not in gap
+                and _RUST_FN_DEF_RE.search(gap) is None
+            ):
+                is_test = True
+                break
+        if not is_test:
+            continue
+        enclosing = tuple(
+            name for start, end, name in mod_spans if start < fn_start < end
+        )
+        found.append((enclosing, fn_name))
+    return found
+
+
+def _index_crate_tests(
+    crate_dir: pathlib.Path,
+) -> tuple[frozenset[tuple[str, ...]], Mapping[str, tuple[str, ...]]]:
+    """Index all ``#[test]`` module paths under ``crate_dir/{src,tests}``."""
+    resolved_crate = crate_dir.resolve()
+    paths: set[tuple[str, ...]] = set()
+    by_leaf: dict[str, list[str]] = collections.defaultdict(list)
+    file_tests: dict[pathlib.Path, list[tuple[tuple[str, ...], str]]] = {}
+    path_mounts: dict[pathlib.Path, list[tuple[str, ...]]] = (
+        collections.defaultdict(list)
+    )
+    file_bases: list[tuple[pathlib.Path, str, tuple[str, ...]]] = []
+
+    for root_name in ("src", "tests"):
+        sub_dir = crate_dir / root_name
+        if not sub_dir.is_dir():
+            continue
+        for rs_file in sorted(sub_dir.rglob("*.rs")):
+            resolved_rs = rs_file.resolve()
+            rel_parts = rs_file.relative_to(sub_dir).parts
+            base_mods = _rust_rel_to_mod_parts(rel_parts)
+            try:
+                raw = rs_file.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            comment_stripped = _rust_strip_comments_keep_strings(raw)
+            clean_no_str = strip_rust_comments_and_strings(raw)
+            mod_spans = _rust_mod_spans(clean_no_str)
+            tests = _extract_rust_tests_from_source(clean_no_str)
+            file_tests[resolved_rs] = tests
+            file_bases.append((resolved_rs, root_name, base_mods))
+            for pm in _RUST_PATH_MOD_RE.finditer(comment_stripped):
+                target_rel = pm.group(1)
+                mod_name = pm.group(2)
+                target = (rs_file.parent / target_rel).resolve()
+                if not target.is_relative_to(resolved_crate):
+                    continue
+                enclosing = tuple(
+                    name
+                    for start, end, name in mod_spans
+                    if start < pm.start() < end
+                )
+                mounted = (*base_mods, *enclosing, mod_name)
+                path_mounts[target].append(mounted)
+
+    def _record(parts: tuple[str, ...]) -> None:
+        paths.add(parts)
+        rendered = "::".join(parts)
+        leaf_list = by_leaf[parts[-1]]
+        if rendered not in leaf_list:
+            leaf_list.append(rendered)
+
+    for resolved_rs, root_name, base_mods in file_bases:
+        tests = file_tests.get(resolved_rs, [])
+        if not tests:
+            continue
+        mounts = path_mounts.get(resolved_rs, ())
+        if mounts:
+            for mounted in mounts:
+                for enclosing, fn_name in tests:
+                    _record((*mounted, *enclosing, fn_name))
+            continue
+        for enclosing, fn_name in tests:
+            _record((*base_mods, *enclosing, fn_name))
+            if root_name == "tests" and base_mods:
+                # Cargo integration-test binaries omit the leading `tests/<dir>`
+                # prefix in `--list` output, and nested test files may also be
+                # cited by file stem (`test:spyres_star::<stem>::<fn>`).
+                if len(base_mods) >= 2:
+                    _record((*base_mods[1:], *enclosing, fn_name))
+                    _record((base_mods[-1], *enclosing, fn_name))
+                else:
+                    _record((*enclosing, fn_name))
+
+    hints = {leaf: tuple(sorted(opts)) for leaf, opts in by_leaf.items()}
+    return (frozenset(paths), hints)
+
+
+def _check_python_test_token(
+    tok: str,
+    *,
+    origin: str,
+    repo_root: pathlib.Path,
+    resolved_root: pathlib.Path,
+    py_ast_cache: dict[str, ast.Module | None],
+    errors: list[str],
+) -> None:
+    body = tok[5:] if tok.startswith("test:") else tok
+    rel_file, node_path = body.split("::", 1)
+    if rel_file not in py_ast_cache:
+        candidate = (repo_root / rel_file).resolve()
+        if (
+            not candidate.is_relative_to(resolved_root)
+            or not candidate.is_file()
+        ):
+            py_ast_cache[rel_file] = None
+        else:
+            try:
+                tree = ast.parse(
+                    candidate.read_text(encoding="utf-8"),
+                    filename=rel_file,
+                )
+            except (OSError, UnicodeDecodeError, SyntaxError):
+                tree = None
+            py_ast_cache[rel_file] = tree
+    tree = py_ast_cache[rel_file]
+    if tree is None:
+        errors.append(
+            f"{origin}: test evidence {tok!r} file does not exist or failed "
+            f"to parse ({rel_file})"
+        )
+        return
+    parts = [
+        _PARAMETRIZE_SUFFIX_RE.sub("", part) for part in node_path.split("::")
+    ]
+    cur_body: list[ast.stmt] = list(tree.body)
+    for idx, part in enumerate(parts):
+        is_last = idx == len(parts) - 1
+        found_next: list[ast.stmt] | None = None
+        for stmt in cur_body:
+            if not is_last and isinstance(stmt, ast.ClassDef):
+                if stmt.name == part:
+                    found_next = list(stmt.body)
+                    break
+            elif is_last and isinstance(
+                stmt, (ast.FunctionDef, ast.AsyncFunctionDef)
+            ):
+                if stmt.name == part:
+                    found_next = []
+                    break
+        if found_next is None:
+            errors.append(
+                f"{origin}: test evidence {tok!r} not found "
+                f"({rel_file}::{'::'.join(parts)})"
+            )
+            return
+        cur_body = found_next
+
+
+def _check_rust_test_token(
+    tok: str,
+    *,
+    origin: str,
+    repo_root: pathlib.Path,
+    crate_test_cache: dict[
+        str,
+        tuple[frozenset[tuple[str, ...]], Mapping[str, tuple[str, ...]]] | None,
+    ],
+    errors: list[str],
+) -> None:
+    crate_tok, rest = tok[5:].split("::", 1)
+    pkg_name = crate_tok.replace("_", "-")
+    if pkg_name not in crate_test_cache:
+        crate_dir = repo_root / "crates" / pkg_name
+        if not crate_dir.is_dir():
+            crate_test_cache[pkg_name] = None
+        else:
+            crate_test_cache[pkg_name] = _index_crate_tests(crate_dir)
+    indexed = crate_test_cache[pkg_name]
+    if indexed is None:
+        errors.append(
+            f"{origin}: test evidence {tok!r} crate directory "
+            f"'crates/{pkg_name}' does not exist"
+        )
+        return
+    test_paths, by_leaf = indexed
+    parts = tuple(rest.split("::"))
+    if parts in test_paths:
+        return
+    hints = by_leaf.get(parts[-1], ())
+    hint_text = (
+        f" (found: {', '.join(f'test:{pkg_name}::{h}' for h in hints[:2])})"
+        if hints
+        else ""
+    )
+    errors.append(
+        f"{origin}: test evidence {tok!r} not found under "
+        f"crates/{pkg_name}/{hint_text}"
+    )
+
+
 def _check_evidence(
     raw_evidence: str,
     *,
@@ -725,6 +1040,14 @@ def _check_evidence(
     issues: tuple[str, ...],
     valid_cases: frozenset[str] | None,
     ratchet: UnevidencedRatchet | None,
+    repo_root: pathlib.Path | None = None,
+    resolved_root: pathlib.Path | None = None,
+    py_ast_cache: dict[str, ast.Module | None] | None = None,
+    crate_test_cache: dict[
+        str,
+        tuple[frozenset[tuple[str, ...]], Mapping[str, tuple[str, ...]]] | None,
+    ]
+    | None = None,
     errors: list[str],
     unevidenced_counts: dict[str, int],
 ) -> None:
@@ -743,6 +1066,30 @@ def _check_evidence(
                 f"{origin}: evidence must be a case, oracle, or test id, "
                 f"never a source path or free text: {raw_evidence!r} ({reason})"
             )
+        elif (
+            repo_root is not None
+            and resolved_root is not None
+            and py_ast_cache is not None
+            and crate_test_cache is not None
+        ):
+            for tok in raw_evidence.strip().split():
+                if tok.startswith(("test:tests/", "tests/")):
+                    _check_python_test_token(
+                        tok,
+                        origin=origin,
+                        repo_root=repo_root,
+                        resolved_root=resolved_root,
+                        py_ast_cache=py_ast_cache,
+                        errors=errors,
+                    )
+                elif tok.startswith("test:"):
+                    _check_rust_test_token(
+                        tok,
+                        origin=origin,
+                        repo_root=repo_root,
+                        crate_test_cache=crate_test_cache,
+                        errors=errors,
+                    )
         if tracking_issue and tracking_issue in issues:
             errors.append(
                 f"{origin}: row has non-empty evidence and must not cite "
@@ -854,6 +1201,11 @@ def check_migration_map(
 
     resolved_root = repo_root.resolve()
     rust_cache: dict[str, tuple[int, str] | None] = {}
+    py_ast_cache: dict[str, ast.Module | None] = {}
+    crate_test_cache: dict[
+        str,
+        tuple[frozenset[tuple[str, ...]], Mapping[str, tuple[str, ...]]] | None,
+    ] = {}
     mesa_cache: dict[str, int | None] = {}
     manifest_lines_cache: list[dict[str, int] | None] = [None]
     resolved_mesa = mesa_dir.resolve() if mesa_dir is not None else None
@@ -880,6 +1232,10 @@ def check_migration_map(
             issues=entry.issues,
             valid_cases=valid_cases,
             ratchet=ratchet,
+            repo_root=repo_root,
+            resolved_root=resolved_root,
+            py_ast_cache=py_ast_cache,
+            crate_test_cache=crate_test_cache,
             errors=errors,
             unevidenced_counts=unevidenced_counts,
         )
@@ -917,6 +1273,10 @@ def check_migration_map(
             issues=iw.issues,
             valid_cases=valid_cases,
             ratchet=ratchet,
+            repo_root=repo_root,
+            resolved_root=resolved_root,
+            py_ast_cache=py_ast_cache,
+            crate_test_cache=crate_test_cache,
             errors=errors,
             unevidenced_counts=unevidenced_counts,
         )

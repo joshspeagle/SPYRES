@@ -57,6 +57,11 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
         '[[cases]]\nsuite = "star"\ncase = "demo"\n',
     )
     _write(
+        root / "tests" / "migrate" / "test_migration_map_nonruntime.py",
+        "def test_not_applicable_rows_accepted_with_no_runtime_effect():\n"
+        "    pass\n",
+    )
+    _write(
         root / "benchmarks" / "migration_map_unevidenced_ratchet.toml",
         "schema_version = 1\n"
         'tracking_issue = "#2058"\n\n'
@@ -243,7 +248,7 @@ def test_real_repo_routines_and_deferred_issues(
     assert len(records) == expected_routines
     assert len(scoped_rows) == expected_routines
     assert loaded.routine_table_count == expected_routines
-    assert loaded.routine_override_count == 326
+    assert loaded.routine_override_count == 307
     assert loaded.deferred_issue_count >= 21
 
     # Explicit override in routines.toml is preserved over port_manifest.

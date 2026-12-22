@@ -44,17 +44,6 @@ issues = []
 
 [[rows]]
 kind = "routine"
-mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::close_file"
-mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:491-506"
-rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::close_file"
-python_name = ""
-status = "ported"
-transform = "rename:AdiplsIo::close_file"
-evidence = "test:spyres-adipls::cov3c_adipls_coverage::adipls_io_close_unlisted_unit_returns_invalid_model"
-issues = []
-
-[[rows]]
-kind = "routine"
 mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::dmpfil"
 mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:456-478"
 rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::dmpfil"
@@ -75,6 +64,7 @@ transform = "rename:Cofile::newfil"
 evidence = "test:spyres-adipls::ofiles_units::cofile_lookups_follow_ofiles"
 issues = []
 
+# call chain: adipls_io_dmpfil_lists_registered_units -> run_adipls_io_tracking -> openfs
 [[rows]]
 kind = "routine"
 mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::openfs"
@@ -83,7 +73,7 @@ rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openfs"
 python_name = ""
 status = "ported"
 transform = "rename:AdiplsIo::openfs"
-evidence = "test:spyres-adipls::cov3c_adipls_coverage::adipls_io_openfs_overflow_past_99_returns_error"
+evidence = "test:spyres-adipls::cov3c_adipls_coverage::adipls_io_dmpfil_lists_registered_units"
 issues = []
 
 [[rows]]
@@ -97,6 +87,7 @@ transform = "rename:Cofile::opnfil"
 evidence = "test:spyres-adipls::ofiles_units::cofile_lookups_follow_ofiles"
 issues = []
 
+# call chain: test_adipls_a3_captures_parity_pipeline -> verify_surface_effects_captures -> eval_model_astero_sample_with_output_root
 [[rows]]
 kind = "routine"
 mesa_name = "astero/private/extras_support.f90::get_all_el_info"
@@ -119,6 +110,7 @@ transform = "identity"
 evidence = "test:spyres-astero::unit_tests::lib_oracles::spcout_adi_gyre_mode_info_and_inlist_depth_and_unit_bobyqa_work"
 issues = []
 
+# call chain: write_and_read_search_results_table_preserves_step_type_and_ratios -> read_samples_from_file -> split_sample_row_tokens
 [[rows]]
 kind = "routine"
 mesa_name = "astero/public/astero_def.f90::read1_sample_from_file"
@@ -127,7 +119,7 @@ rust_target = "crates/spyres-astero/src/search/sample_io.rs::read_samples_from_f
 python_name = ""
 status = "ported"
 transform = "split:read_samples_from_file+split_sample_row_tokens"
-evidence = "test:spyres-astero::cov4b_astero_coverage::read_samples_from_file_missing_path_returns_error"
+evidence = "test:spyres-astero::unit_tests::search_sample_io::write_and_read_search_results_table_preserves_step_type_and_ratios"
 issues = []
 
 [[rows]]
@@ -138,7 +130,7 @@ rust_target = "crates/spyres-astero/src/search/sample_io.rs::read_samples_from_f
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-astero::cov4b_astero_coverage::read_samples_from_file_missing_path_returns_error"
+evidence = "test:spyres-astero::unit_tests::search_sample_io::write_and_read_search_results_table_preserves_step_type_and_ratios"
 issues = []
 
 [[rows]]
@@ -317,28 +309,7 @@ transform = "identity"
 evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
 issues = []
 
-[[rows]]
-kind = "routine"
-mesa_name = "binary/private/binary_photos.f90::binary_load_photo"
-mesa_source = "binary/private/binary_photos.f90:163-196"
-rust_target = "crates/spyres-binary/src/system/photos.rs::binary_load_photo+binary_load_photo_with_other"
-python_name = ""
-status = "ported"
-transform = "split:binary_load_photo+binary_load_photo_with_other"
-evidence = "test:spyres-binary::system::photos::tests::mesa_binary_photo_load_restores_xtra_donor_swap_and_rejects_other_records"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "binary/work/src/binary_run.f90::binary_run"
-mesa_source = "binary/work/src/binary_run.f90:1-9"
-rust_target = "crates/spyres-binary/src/work/binary_run.rs::binary_run"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-binary::work::binary_run::tests::smoke_binary_run_rejects_missing_dir"
-issues = []
-
+# call chain: binary_r2_full_tsv_0ulp_parity -> verify_io_photos_def_support_other -> data_for_extra_binary_history_columns
 [[rows]]
 kind = "routine"
 mesa_name = "binary/work/src/run_binary_extras.f90::data_for_extra_binary_history_columns"
@@ -361,6 +332,7 @@ transform = "identity"
 evidence = "test:spyres-binary::work::run_binary_extras::tests::smoke_run_binary_extras_template"
 issues = []
 
+# call chain: binary_r2_full_tsv_0ulp_parity -> verify_io_photos_def_support_other -> extras_binary_after_evolve
 [[rows]]
 kind = "routine"
 mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_after_evolve"
@@ -372,6 +344,7 @@ transform = "identity"
 evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
 issues = []
 
+# call chain: binary_r2_full_tsv_0ulp_parity -> verify_io_photos_def_support_other -> extras_binary_check_model
 [[rows]]
 kind = "routine"
 mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_check_model"
@@ -394,6 +367,7 @@ transform = "identity"
 evidence = "test:spyres-binary::work::run_binary_extras::tests::smoke_run_binary_extras_template"
 issues = []
 
+# call chain: binary_r2_full_tsv_0ulp_parity -> verify_io_photos_def_support_other -> extras_binary_finish_step
 [[rows]]
 kind = "routine"
 mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_finish_step"
@@ -416,6 +390,7 @@ transform = "identity"
 evidence = "test:spyres-binary::work::run_binary_extras::tests::smoke_run_binary_extras_template"
 issues = []
 
+# call chain: binary_r2_full_tsv_0ulp_parity -> verify_io_photos_def_support_other -> extras_binary_startup
 [[rows]]
 kind = "routine"
 mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_startup"
@@ -427,6 +402,7 @@ transform = "identity"
 evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
 issues = []
 
+# call chain: binary_r2_full_tsv_0ulp_parity -> verify_io_photos_def_support_other -> how_many_extra_binary_history_columns
 [[rows]]
 kind = "routine"
 mesa_name = "binary/work/src/run_binary_extras.f90::how_many_extra_binary_history_columns"
@@ -462,17 +438,6 @@ issues = []
 
 [[rows]]
 kind = "routine"
-mesa_name = "eos/private/ideal.f90::get_ideal_alfa"
-mesa_source = "eos/private/ideal.f90:34-48"
-rust_target = "crates/spyres-eos/src/ideal.rs::get_ideal_alfa"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-eos::parity_1254_oracles::test_all_264_oracle_rows_consumed"
-issues = ["#1273"]
-
-[[rows]]
-kind = "routine"
 mesa_name = "gyre/gyre/src/forum/src/lib/order_m.fypp::locate_uniform_${suffix}$_"
 mesa_source = "gyre/gyre/src/forum/src/lib/order_m.fypp:509-550"
 rust_target = "crates/spyres-gyre/src/forum.rs::locate_uniform"
@@ -482,6 +447,7 @@ transform = "rename:locate_uniform"
 evidence = "test:spyres-gyre::unit_tests::math_smoke::locate_uniform_brackets_the_point_on_a_uniform_grid"
 issues = []
 
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> unique_indices
 [[rows]]
 kind = "routine"
 mesa_name = "gyre/gyre/src/forum/src/lib/order_m.fypp::unique_indices_${suffix}$_"
@@ -515,6 +481,7 @@ transform = "rename:BandSysmtx::get_row"
 evidence = "test:spyres-gyre::band_sysmtx::tests::rows_land_on_their_band_positions_and_zero_the_rest"
 issues = []
 
+# call chain: inhomogeneous_solution_satisfies_the_scaled_system -> factor -> scale_rows
 [[rows]]
 kind = "routine"
 mesa_name = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::scale_rows_${S}$_"
@@ -601,17 +568,6 @@ python_name = ""
 status = "ported"
 transform = "rename:bracket_search"
 evidence = "test:spyres-gyre::direct_submodule_apis_match_mesa_bit_for_bit"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::contour_map_t_"
-mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:69-105"
-rust_target = "crates/spyres-gyre/src/contour_map_m.rs::ContourMap::new"
-python_name = ""
-status = "ported"
-transform = "rename:ContourMap::new"
-evidence = "test:spyres-gyre::unit_tests::contour::a_map_of_the_wrong_size_fails_check_bounds"
 issues = []
 
 [[rows]]
@@ -735,6 +691,7 @@ transform = "identity"
 evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::orbit_quad_of_constant_is_two_pi_over_two_times_pi"
 issues = []
 
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> tidal_omega_orb
 [[rows]]
 kind = "routine"
 mesa_name = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Omega_orb"
@@ -746,6 +703,7 @@ transform = "identity"
 evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
 issues = []
 
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> tidal_r_a
 [[rows]]
 kind = "routine"
 mesa_name = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_R_a"
@@ -757,17 +715,7 @@ transform = "identity"
 evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
 issues = []
 
-[[rows]]
-kind = "routine"
-mesa_name = "interp_2d/private/bicub_sg.f::bcspeval"
-mesa_source = "interp_2d/private/bicub_sg.f:37-150"
-rust_target = "crates/spyres-interp2d/src/exact/bicub_sg.rs::bcspeval"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-interp2d::exact_bicub_invariants::unset_hint_at_interior_knot_is_an_explicit_error"
-issues = []
-
+# call chain: test_mesa_26_4_1_interp_2d_r2_oracles_exact -> verify_renka -> interp_cs2grd
 [[rows]]
 kind = "routine"
 mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_CS2GRD_sg"
@@ -779,6 +727,7 @@ transform = "rename:interp_cs2grd"
 evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
 issues = []
 
+# call chain: test_mesa_26_4_1_interp_2d_r2_oracles_exact -> verify_renka -> interp_cs2val
 [[rows]]
 kind = "routine"
 mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_CS2VAL_sg"
@@ -790,6 +739,7 @@ transform = "rename:interp_cs2val"
 evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
 issues = []
 
+# call chain: test_mesa_26_4_1_interp_2d_r2_oracles_exact -> verify_renka -> interp_cshep2
 [[rows]]
 kind = "routine"
 mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_CSHEP2_sg"
@@ -801,6 +751,7 @@ transform = "rename:interp_cshep2"
 evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
 issues = []
 
+# call chain: test_mesa_26_4_1_interp_2d_r2_oracles_exact -> verify_akima -> interp_rgbi3p
 [[rows]]
 kind = "routine"
 mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_RGBI3P_sg"
@@ -812,6 +763,7 @@ transform = "rename:interp_rgbi3p"
 evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
 issues = []
 
+# call chain: test_mesa_26_4_1_interp_2d_r2_oracles_exact -> verify_akima -> interp_rgsf3p
 [[rows]]
 kind = "routine"
 mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_RGSF3P_sg"
@@ -845,61 +797,6 @@ transform = "identity"
 evidence = "test:spyres-ionization::unwired_api::tests::test_create_table_plot_files_invokes_callback"
 issues = []
 notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
-
-[[rows]]
-kind = "routine"
-mesa_name = "kap/private/op_eval_mombarg.f90::compute_gamma_grid"
-mesa_source = "kap/private/op_eval_mombarg.f90:304-410"
-rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_gamma_grid"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "kap/private/op_eval_mombarg.f90::compute_grad"
-mesa_source = "kap/private/op_eval_mombarg.f90:45-300"
-rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "kap/private/op_eval_mombarg.f90::compute_grad_fast"
-mesa_source = "kap/private/op_eval_mombarg.f90:414-630"
-rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad_fast"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "kap/public/kap_lib.f90::call_compute_gamma_grid_mombarg"
-mesa_source = "kap/public/kap_lib.f90:751-766"
-rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_gamma_grid_mombarg"
-python_name = ""
-status = "ported"
-transform = "rename:MombargGradState::call_compute_gamma_grid_mombarg"
-evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "kap/public/kap_lib.f90::call_compute_grad_mombarg"
-mesa_source = "kap/public/kap_lib.f90:712-749"
-rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_grad_mombarg"
-python_name = ""
-status = "ported"
-transform = "rename:MombargGradState::call_compute_grad_mombarg"
-evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
-issues = []
 
 [[rows]]
 kind = "routine"
@@ -1079,28 +976,6 @@ issues = []
 
 [[rows]]
 kind = "routine"
-mesa_name = "mtx/private/mtx_support.f90::do_row_sparse_0_based_to_dense"
-mesa_source = "mtx/private/mtx_support.f90:428-447"
-rust_target = "crates/spyres-mtx/src/sparse.rs::row_sparse_0_based_to_dense"
-python_name = ""
-status = "ported"
-transform = "rename:row_sparse_0_based_to_dense"
-evidence = "test:spyres-mtx::mtx_core::test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "mtx/public/mtx_formats.dek::row_sparse_0_based_to_dense"
-mesa_source = "mtx/public/mtx_formats.dek:122-131"
-rust_target = "crates/spyres-mtx/src/sparse.rs::row_sparse_0_based_to_dense"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-mtx::mtx_core::test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors"
-issues = []
-
-[[rows]]
-kind = "routine"
 mesa_name = "net/private/net_burn_const_density.f90::burn_const_density_1_zone"
 mesa_source = "net/private/net_burn_const_density.f90:74-500"
 rust_target = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
@@ -1143,6 +1018,7 @@ transform = "rename:burn_1_zone_const_density"
 evidence = "test:spyres-net::burn_161_upstream_derived::burn_1_zone_const_density_all_nets_mesa_26_4_1_parity"
 issues = []
 
+# call chain: net_r2_oracles_bit_exact_and_complete -> verify_approx21 -> parse_from_name -> add_reaction_by_name
 [[rows]]
 kind = "routine"
 mesa_name = "net/private/net_initialize.f90::do_read_net_file::add_reaction_for_this_handle"
@@ -1397,6 +1273,7 @@ transform = "identity"
 evidence = "test:spyres-star::state::star_job_inc::tests::gyre_in_mesa_extras_finish_and_velocities_smoke"
 issues = []
 
+# call chain: gyre_in_mesa_extras_finish_and_velocities_smoke -> gyre_in_mesa_extras_set_velocities -> gyre_vel_process_mode
 [[rows]]
 kind = "routine"
 mesa_name = "star/job/gyre_in_mesa_extras_set_velocities.inc::gyre_in_mesa_extras_set_velocities::process_mode_"
@@ -1465,17 +1342,6 @@ issues = []
 
 [[rows]]
 kind = "routine"
-mesa_name = "star/job/run_star_support.f90::create_merger_model"
-mesa_source = "star/job/run_star_support.f90:1708-1801"
-rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::create_merger_model+create_merger_model_from_models"
-python_name = ""
-status = "ported"
-transform = "split:create_merger_model+create_merger_model_from_models"
-evidence = "test:spyres-star::init::run_star_support_extra::tests::merger_rejects_nan_entropy_clears_rotation_and_surface_bounds_check"
-issues = ["#1430"]
-
-[[rows]]
-kind = "routine"
 mesa_name = "star/job/run_star_support.f90::read_items"
 mesa_source = "star/job/run_star_support.f90:1321-1417"
 rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::read_items+read_items_str"
@@ -1485,6 +1351,7 @@ transform = "split:read_items+read_items_str"
 evidence = "test:spyres-star::init::run_star_support_extra::tests::tsurf_stop_read_items_resolve_and_multiply_smoke"
 issues = []
 
+# call chain: tsurf_stop_read_items_resolve_and_multiply_smoke -> read_items_str -> do_read_items
 [[rows]]
 kind = "routine"
 mesa_name = "star/job/run_star_support.f90::read_items::do_read_items"
@@ -1837,6 +1704,7 @@ transform = "identity"
 evidence = "test:spyres-star::init::adjust_xyz_extra::tests::ag89_read_xa_and_uniform_xa_from_file_smoke"
 issues = []
 
+# call chain: ag89_read_xa_and_uniform_xa_from_file_smoke -> set_uniform_xa_from_file -> set_uniform_xa_from_file_doit
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/adjust_xyz.f90::set_uniform_xa_from_file::doit"
@@ -1903,7 +1771,7 @@ rust_target = "crates/spyres-star/src/diffusion/procs.rs::smooth_x"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::elem_diff_156::test_diffusion_parity_guards_diagnostics_and_mombarg_wiring"
+evidence = "test:spyres-star::cov4a2_diffusion_procs::smooth_x_multi_species_conserves_species_mass"
 issues = []
 
 [[rows]]
@@ -1994,6 +1862,7 @@ transform = "identity"
 evidence = "test:spyres-star::r2_star_solver::r2_tdc_viscosity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2"
@@ -2005,6 +1874,7 @@ transform = "identity"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::check_new_lnR"
@@ -2016,6 +1886,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::find_xm_anchor"
@@ -2027,6 +1898,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::get_PT_surf"
@@ -2038,6 +1910,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::interpolate1_cell_val"
@@ -2049,6 +1922,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::interpolate1_face_val"
@@ -2060,6 +1934,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::interpolate1_xa"
@@ -2071,6 +1946,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::rescale_xa"
@@ -2082,6 +1958,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::revise_lnT_for_QHSE"
@@ -2104,6 +1981,7 @@ transform = "rename:eval_rsp2_hp_face_zone"
 evidence = "test:spyres-star::pown_grouping_581c::rsp2_eqns_eval_hp_face_zone_matches_set_hp_face"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::set_new_lnd"
@@ -2115,6 +1993,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::set_xm_new"
@@ -2126,6 +2005,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::set_xm_old"
@@ -2137,6 +2017,7 @@ transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
 issues = []
 
+# call chain: test_rsp2_remesh_ledoux_pii_and_lr_parity -> remeshed_rsp2_zams -> remesh_for_rsp2
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::setvars"
@@ -2146,17 +2027,6 @@ python_name = ""
 status = "ported"
 transform = "rename:remesh_for_rsp2"
 evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "star/private/init.f90::create_RSP2_model"
-mesa_source = "star/private/init.f90:808-815"
-rust_target = "crates/spyres-star/src/init/init_extra.rs::create_rsp2_model"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-star::init::init_extra::tests::doing_restart_and_create_rsp2_model_behave_per_upstream"
 issues = []
 
 [[rows]]
@@ -2200,7 +2070,7 @@ rust_target = "crates/spyres-star/src/mesh/remap.rs::do_interp_cell_val"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::cov4a2_mesh_remap_grad::do_interp_cell_val_duplicate_midpoints_returns_invalid_input"
+evidence = "test:spyres-star::cov4a2_mesh_remap_grad::do_interp_cell_val_linear_profile_reproduces_target_midpoints"
 issues = []
 
 [[rows]]
@@ -2288,19 +2158,8 @@ rust_target = "crates/spyres-star/src/io/photo_mesa_in.rs::read_star_photo"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::photo_restart_read_1024::read_star_photo_refuses_other_star_def_version"
+evidence = "test:spyres-star::io::photo_io::tests::photo_in_out_preserves_rotation_flags_forced_factors_and_revised_net"
 issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "star/private/pulse_gr1d.f90::write_gr1d_data"
-mesa_source = "star/private/pulse_gr1d.f90:133-180"
-rust_target = "crates/spyres-star/src/pulse/gr1d.rs::write_gr1d_data_strict"
-python_name = ""
-status = "ported"
-transform = "rename:write_gr1d_data_strict"
-evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch"
-issues = ["#525"]
 
 [[rows]]
 kind = "routine"
@@ -2788,17 +2647,6 @@ issues = []
 
 [[rows]]
 kind = "routine"
-mesa_name = "star/private/rsp_eval_eos_and_kap.f90::get_surf_P_T_kap"
-mesa_source = "star/private/rsp_eval_eos_and_kap.f90:801-828"
-rust_target = "crates/spyres-star/src/rsp/eos_inv.rs::get_surf_p_t_kap"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-star::unit_tests::rsp_eos_inv::get_surf_p_t_kap_errors_on_undefined_upstream_teff"
-issues = []
-
-[[rows]]
-kind = "routine"
 mesa_name = "star/private/rsp_eval_eos_and_kap.f90::update_eos_and_kap"
 mesa_source = "star/private/rsp_eval_eos_and_kap.f90:831-846"
 rust_target = "crates/spyres-star/src/rsp/eos_kap.rs::eval_mesa_eos_and_kap"
@@ -2820,6 +2668,7 @@ evidence = "test:spyres-star::rsp::unwired::tests::smoke_calc_fr_and_d_prad_dm_f
 issues = []
 notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
 
+# call chain: column_shift_helpers_for_rti_w_div_wc_rsp_and_rsp2 -> set_rsp2_flag_remove1 -> set_rsp2_flag_del
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/set_flags.f90::set_RSP2_flag::del"
@@ -2831,6 +2680,7 @@ transform = "rename:set_rsp2_flag_del"
 evidence = "test:spyres-star::init::set_flags_extra::tests::column_shift_helpers_for_rti_w_div_wc_rsp_and_rsp2"
 issues = []
 
+# call chain: column_shift_helpers_for_rti_w_div_wc_rsp_and_rsp2 -> set_rsp2_flag_insert1 -> set_rsp2_flag_insert
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/set_flags.f90::set_RSP2_flag::insert"
@@ -2853,6 +2703,7 @@ transform = "split:set_tdc_to_rsp2_mesh+set_tdc_to_rsp2_mesh_with_remesh"
 evidence = "test:spyres-star::init::set_flags_extra::tests::set_j_rot_flag_round_trips_and_guards_tdc_remesh"
 issues = []
 
+# call chain: set_flags_and_layout_0ulp -> init_or_update_model_from_bundle -> do_star_job_rotation_flags -> set_am_nu_rot_flag
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/set_flags.f90::set_am_nu_rot_flag"
@@ -2861,7 +2712,7 @@ rust_target = "crates/spyres-star/src/init/job_flags.rs::set_am_nu_rot_flag"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::init::job_flags::tests::j_rot_flag_needs_w_div_wc_with_rotation_or_change_j_rot_flag"
+evidence = "test:spyres-star::r2_star_init::set_flags_relax::set_flags_and_layout_0ulp"
 issues = []
 
 [[rows]]
@@ -2905,7 +2756,7 @@ rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::find_cell_for_mas
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_find_cell_for_mass_empty_model_returns_error"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_find_cell_for_mass_interior_mass_locates_matching_zone"
 issues = []
 
 [[rows]]
@@ -3228,6 +3079,7 @@ transform = "split:change_model_network_with_adjust+change_model_network"
 evidence = "test:spyres-star::change_net_parity::test_change_model_network_basic_to_o18_ne22_high_z_exact_hex_parity"
 issues = []
 
+# call chain: check_limits_matches_mesa -> run_check_limits -> do_check_limits
 [[rows]]
 kind = "routine"
 mesa_name = "star/public/star_lib.f90::star_check_limits"
@@ -3237,17 +3089,6 @@ python_name = ""
 status = "ported"
 transform = "split:do_check_limits+eval_check_limits_core"
 evidence = "test:spyres-star::r2_star_step::check_limits_matches_mesa"
-issues = []
-
-[[rows]]
-kind = "routine"
-mesa_name = "star/public/star_lib.f90::star_create_RSP2_model"
-mesa_source = "star/public/star_lib.f90:3168-3173"
-rust_target = "crates/spyres-star/src/state/star_lib_ext.rs::star_create_rsp2_model"
-python_name = ""
-status = "ported"
-transform = "identity"
-evidence = "test:spyres-star::state::star_lib_ext::tests::relax_and_remove_shells_guard_smoke"
 issues = []
 
 [[rows]]
@@ -3338,6 +3179,7 @@ transform = "identity"
 evidence = "test:spyres-star::hist_prof_152::star_lib_history_and_profile_queries_forward_like_upstream"
 issues = []
 
+# call chain: r2_star_io_report_and_boundaries -> check_report_cores_and_at_q -> get_info_at_q
 [[rows]]
 kind = "routine"
 mesa_name = "star/public/star_lib.f90::star_info_at_q"
@@ -3395,17 +3237,6 @@ issues = []
 
 [[rows]]
 kind = "routine"
-mesa_name = "star/public/star_lib.f90::star_relax_composition"
-mesa_source = "star/public/star_lib.f90:1408-1425"
-rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
-python_name = ""
-status = "ported"
-transform = "rename:do_relax_composition"
-evidence = "test:spyres-star::init::run_star_support_extra::tests::merger_rejects_nan_entropy_clears_rotation_and_surface_bounds_check"
-issues = []
-
-[[rows]]
-kind = "routine"
 mesa_name = "star/public/star_lib.f90::star_relax_entropy"
 mesa_source = "star/public/star_lib.f90:1444-1459"
 rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
@@ -3415,6 +3246,7 @@ transform = "rename:do_relax_entropy"
 evidence = "test:spyres-star::unit_tests::time_primary::relax_entropy_with_time_zeroed_advances_star_age_from_zero_and_restores_the_clock"
 issues = []
 
+# call chain: rsp_relax_num_steps_matches_mesa_26_4_1_oracle_0ulp -> cached_relax_num_steps -> do_relax_num_steps
 [[rows]]
 kind = "routine"
 mesa_name = "star/public/star_lib.f90::star_relax_num_steps"
@@ -3481,6 +3313,7 @@ transform = "identity"
 evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_set_abundance_ratio_whole_star_updates_species_ratio"
 issues = []
 
+# call chain: set_flags_and_layout_0ulp -> init_or_update_model_from_bundle -> do_star_job_rotation_flags -> set_am_nu_rot_flag
 [[rows]]
 kind = "routine"
 mesa_name = "star/public/star_lib.f90::star_set_am_nu_rot_flag"
@@ -3489,7 +3322,7 @@ rust_target = "crates/spyres-star/src/init/job_flags.rs::set_am_nu_rot_flag"
 python_name = ""
 status = "ported"
 transform = "rename:set_am_nu_rot_flag"
-evidence = "test:spyres-star::init::job_flags::tests::j_rot_flag_needs_w_div_wc_with_rotation_or_change_j_rot_flag"
+evidence = "test:spyres-star::r2_star_init::set_flags_relax::set_flags_and_layout_0ulp"
 issues = []
 
 [[rows]]
