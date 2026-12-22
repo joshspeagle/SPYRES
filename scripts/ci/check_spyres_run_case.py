@@ -103,6 +103,9 @@ def resolve_handler_spec(
     arguments. Falls back to generating a temporary zero-arg wrapper module in
     ``staging_dir`` for parameterized handlers (such as RSP cases).
     """
+    repo_str = str(repo_root.resolve())
+    if repo_str not in sys.path:
+        sys.path.insert(0, repo_str)
     from tests import case_extras
 
     handler = case_extras.resolve_case_extras(suite, case_dir)
@@ -397,7 +400,9 @@ def _build_trace_outcome(
         status="ok" if ok else "error",
         termination_code=str(report.get("termination_code", "")),
         steps=int(report.get("total_steps", 0)),
-        retries=int(report.get("total_retries", 0)),
+        retries=int(
+            report.get("total_retries", report.get("binary_retries", 0))
+        ),
         wall_time_sec=elapsed_sec,
         peak_rss_gb=0.0,
         history_path=hist_path,
@@ -613,24 +618,30 @@ def run_check(
 
     env = dict(os.environ)
     src_dir = str(eff_repo_root / "src")
+    repo_dir = str(eff_repo_root)
     prev_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = f"{src_dir}:{prev_pp}" if prev_pp else src_dir
+    pp_parts = [src_dir, repo_dir]
+    if prev_pp:
+        pp_parts.append(prev_pp)
+    env["PYTHONPATH"] = os.pathsep.join(pp_parts)
 
     with tempfile.TemporaryDirectory(prefix="spyres_run_chk_") as tmp_raw:
         staging_dir = pathlib.Path(tmp_raw)
+        staged_case_dir = staging_dir / case
+        shutil.copytree(case_dir, staged_case_dir, symlinks=True)
         resolved = resolve_handler_spec(
             suite,
-            case_dir,
+            staged_case_dir,
             staging_dir,
             repo_root=eff_repo_root,
         )
         expected_extras = _expected_extras_block(resolved)
         staged = config_stage.stage_case_config(
-            case_dir,
-            staging_dir,
+            staged_case_dir,
+            staged_case_dir,
             suite=suite,
             mesa_dir=eff_mesa_dir,
-            inputs_base_dir=case_dir,
+            inputs_base_dir=staged_case_dir,
             skip_optional=True,
             extras_active=resolved.active,
             extras_handler=resolved.spec,

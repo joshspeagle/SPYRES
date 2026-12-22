@@ -200,7 +200,12 @@ def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
     )
     case_dir = tmp_path / "case_src"
     case_dir.mkdir()
+    (case_dir / "history_columns.list").write_text(
+        "model_number\n", encoding="utf-8"
+    )
     out_dir = tmp_path / "out"
+    seen_stage: dict[str, Any] = {}
+    seen_env_pp: list[str] = []
 
     monkeypatch.setattr(mod, "_resolve_case_dir", lambda *a, **kw: case_dir)
     monkeypatch.setattr(
@@ -216,7 +221,10 @@ def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
         dst: pathlib.Path,
         **kwargs: Any,
     ) -> config_stage.StagedConfig:
-        del src, kwargs
+        seen_stage["src"] = src
+        seen_stage["dst"] = dst
+        seen_stage["inputs_base_dir"] = kwargs.get("inputs_base_dir")
+        seen_stage["has_hist_cols"] = (dst / "history_columns.list").is_file()
         dst.mkdir(parents=True, exist_ok=True)
         cfg = dst / "spyres.toml"
         prov = dst / "spyres.provenance.toml"
@@ -230,7 +238,7 @@ def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
         return config_stage.StagedConfig(
             config_path=cfg,
             provenance_path=prov,
-            inputs_base_dir=case_dir,
+            inputs_base_dir=dst,
             config_sha256="0" * 64,
             extras_activated=False,
             extras_status=None,
@@ -242,7 +250,9 @@ def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
         cmd: list[str],
         **kwargs: Any,
     ) -> subprocess.CompletedProcess[str]:
-        del kwargs
+        env_arg = kwargs.get("env")
+        if isinstance(env_arg, dict):
+            seen_env_pp.append(env_arg.get("PYTHONPATH", ""))
         out_idx = cmd.index("--out") + 1
         target_out = pathlib.Path(cmd[out_idx])
         if "negative_control" in str(target_out):
@@ -347,6 +357,16 @@ def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
 
     rc = mod.run_check("star", "make_planets", out_dir, repo_root=REPO_ROOT)
     assert rc == 0
+    assert seen_stage["src"] == seen_stage["dst"]
+    assert seen_stage["inputs_base_dir"] == seen_stage["dst"]
+    assert seen_stage["dst"].name == "make_planets"
+    assert seen_stage["has_hist_cols"] is True
+    assert seen_env_pp
+    for pp in seen_env_pp:
+        parts = pp.split(":")
+        assert str(REPO_ROOT / "src") in parts
+        assert str(REPO_ROOT) in parts
+        assert parts.index(str(REPO_ROOT / "src")) < parts.index(str(REPO_ROOT))
     assert (out_dir / "case_table.json").is_file()
     assert (out_dir / "case_table.md").is_file()
     assert (
@@ -397,3 +417,64 @@ def test_run_check_uses_mesa_dir_not_spyres_data_dir(
     assert real_resolve("star", "make_planets", None) == case_dir
     monkeypatch.delenv("MESA_DIR")
     assert real_resolve("star", "make_planets", None) == case_dir
+
+
+def test_resolve_handler_spec_adds_repo_root_to_sys_path(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """resolve_handler_spec inserts repo_root so tests.case_extras imports."""
+    mod = _load_script_module()
+    fake_repo = tmp_path / "fake_repo"
+    tests_pkg = fake_repo / "tests"
+    tests_pkg.mkdir(parents=True)
+    (tests_pkg / "__init__.py").write_text("", encoding="utf-8")
+    (tests_pkg / "case_extras.py").write_text(
+        "def resolve_case_extras(suite, case_dir):\n"
+        "    del suite, case_dir\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    cdir = tmp_path / "make_planets"
+    cdir.mkdir()
+    monkeypatch.delitem(sys.modules, "tests.case_extras", raising=False)
+    monkeypatch.delitem(sys.modules, "tests", raising=False)
+    monkeypatch.setattr(
+        sys, "path", [p for p in sys.path if p != str(fake_repo.resolve())]
+    )
+
+    res = mod.resolve_handler_spec(
+        "star", cdir, tmp_path / "stage", repo_root=fake_repo
+    )
+    assert res.active is False
+    assert str(fake_repo.resolve()) in sys.path
+
+
+def test_build_trace_outcome_uses_binary_retries_fallback(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Binary reports supply binary_retries rather than total_retries."""
+    mod = _load_script_module()
+    outcome = mod._build_trace_outcome(
+        "binary",
+        "jdot_gr_check",
+        {
+            "passed": True,
+            "termination_code": "extras_binary_check_model",
+            "total_steps": 5,
+            "binary_retries": 7,
+        },
+        work_dir=tmp_path,
+        returncode=0,
+        elapsed_sec=0.2,
+        stdout_text="",
+        stderr_text="",
+        expected_extras={
+            "language": "python",
+            "handler": (
+                "tests.case_extras.binary_extras:JdotGrCheckBinaryExtras"
+            ),
+        },
+    )
+    assert outcome.retries == 7
+    assert outcome.steps == 5
