@@ -118,7 +118,7 @@ pub fn double_bh_brott_wind_msun_yr(
     } else {
         let alfa_hi = if xs > 0.7 {
             1.0
-        } else if xs > 0.4 {
+        } else if xs > 0.4 && xs < 0.7 {
             (xs - 0.4) / 0.3
         } else {
             0.0
@@ -226,13 +226,15 @@ impl BinaryExtras for DoubleBhBinaryExtras {
                     ) {
                         return BinaryExtrasAction::Error(err.to_string());
                     }
-                    if let Some(s1_mut) = bin.star_mut(1) {
-                        s1_mut.apply_extras_controls_diff(
-                            "extras:double_bh",
-                            |c| {
-                                c.mix_wind.delta_mdot_hard_limit = -1.0;
-                            },
-                        );
+                    for star_idx in [1, 2] {
+                        if let Some(star_mut) = bin.star_mut(star_idx) {
+                            star_mut.apply_extras_controls_diff(
+                                "extras:double_bh",
+                                |c| {
+                                    c.mix_wind.delta_mdot_hard_limit = -1.0;
+                                },
+                            );
+                        }
                     }
                 }
                 bin.set_ignore_rlof_flag(false);

@@ -412,6 +412,70 @@ fn double_bh_covers_wind_audited_writes_and_termination_branches() {
 }
 
 #[test]
+fn double_bh_xs_boundary_uses_hamann_and_overflow_updates_both_stars() {
+    let s1 = synthetic_star(4, 0.7, 0.28, 0.0);
+    let s2 = synthetic_star(4, 0.7, 0.28, 0.0);
+    // At exact Xs == 0.7 above Teff_jump, upstream leaves alfa = 0 (Hamann).
+    let w_edge = double_bh_brott_wind_msun_yr(
+        &s1,
+        false,
+        1.0e5 * L_SUN,
+        30.0 * M_SUN,
+        10.0 * RSUN,
+        4.0e4,
+    );
+    let expected_hamann =
+        -spyres_math::exp10(-11.95 + 1.5 * 5.0 - 2.85 * 0.7) / 10.0;
+    assert!(
+        (w_edge - expected_hamann).abs() < 1.0e-15 * expected_hamann.abs(),
+        "expected Hamann wind {expected_hamann} at xs=0.7, got {w_edge}"
+    );
+    let s1_high_x = synthetic_star(4, 0.71, 0.27, 0.0);
+    let w_vink = double_bh_brott_wind_msun_yr(
+        &s1_high_x,
+        false,
+        1.0e5 * L_SUN,
+        30.0 * M_SUN,
+        10.0 * RSUN,
+        4.0e4,
+    );
+    assert!((w_vink - w_edge).abs() > 1.0e-8);
+
+    let mut bin = synthetic_binary_two_stars(s1, s2, 50.0);
+    let mut extras = DoubleBhBinaryExtras::new();
+    bin.set_ignore_rlof_flag(true);
+    bin.rl_relative_gap = [0.1, -0.2];
+    bin.donor.eps_nuc = vec![bin.donor.lum[0] / (bin.donor.dm[0] * 4.0); 4];
+    for idx in [1, 2] {
+        bin.star_mut(idx)
+            .expect("star present")
+            .apply_extras_controls_diff("test:double_bh", |c| {
+                c.mix_wind.delta_mdot_hard_limit = 0.5;
+            });
+    }
+    let before_s1 = bin.donor.controls.write_log().events().len();
+    let before_s2 = bin
+        .star_slot_ref(2)
+        .expect("s2 present")
+        .controls
+        .write_log()
+        .events()
+        .len();
+    assert_eq!(extras.finish_step(&mut bin), BinaryExtrasAction::KeepGoing);
+    assert!(
+        (bin.donor.controls.mix_wind.delta_mdot_hard_limit - (-1.0)).abs()
+            < 1.0e-15
+    );
+    let s2_after = bin.star_slot_ref(2).expect("s2 present");
+    assert!(
+        (s2_after.controls.mix_wind.delta_mdot_hard_limit - (-1.0)).abs()
+            < 1.0e-15
+    );
+    assert!(bin.donor.controls.write_log().events().len() > before_s1);
+    assert!(s2_after.controls.write_log().events().len() > before_s2);
+}
+
+#[test]
 fn jdot_and_wind_fed_binary_handlers_match_formulas_and_xtra() {
     let s1 = synthetic_star(4, 0.7, 0.28, 0.0);
     let s2 = synthetic_star(4, 0.7, 0.28, 0.0);

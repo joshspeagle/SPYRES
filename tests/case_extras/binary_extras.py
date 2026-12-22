@@ -11,6 +11,8 @@ import struct
 from typing import Any, ClassVar
 
 from spyres import _rust, constants
+from spyres.extras import BinaryExtras, FieldReadable
+from tests.case_extras._helpers import require_field
 
 _BROTT_WIND_RE = re.compile(r"s%\s*other_wind\s*=>\s*brott_wind\b")
 _DOUBLE_BH_FINISH_RE = re.compile(r"terminate due to overflow of l2 at zams")
@@ -45,7 +47,7 @@ def _fdiv(num: float, den: float) -> float:
         return math.copysign(math.inf, num) * math.copysign(1.0, den)
 
 
-class DoubleBhBinaryExtras:
+class DoubleBhBinaryExtras(BinaryExtras):
     """Brott et al. (2011) massive-star wind and evolutionary phase-transition
     logic from `binary/test_suite/double_bh/src/run_binary_extras.f90:161-259`
     and `binary/test_suite/double_bh/src/run_star_extras.f90:55-206`.
@@ -62,7 +64,7 @@ class DoubleBhBinaryExtras:
 
     def other_wind_msun_yr(
         self,
-        star_state: dict[str, Any],
+        star_state: FieldReadable,
         _star_idx: int,
         ignore_rlof_flag: bool,
         l_surf: float,
@@ -97,9 +99,9 @@ class DoubleBhBinaryExtras:
         r1 = float(r_surf)
         t1 = float(t_surf)
         # :85 (`Ys`, :86, is read upstream but never used)
-        xs = float(star_state["surface_h1"])
+        xs = float(require_field(star_state, "surface_h1"))
         # :88, :90
-        z_div_z_solar = float(star_state["zbase"]) / 0.017
+        z_div_z_solar = float(require_field(star_state, "zbase")) / 0.017
         log_z = _rust.log10(z_div_z_solar)
         teff_jump = 1.0e3 * (61.2 + 2.59 * (-13.636 + 0.889 * log_z))
 
@@ -185,13 +187,13 @@ class DoubleBhBinaryExtras:
         return -w
 
     def finish_step(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, str] | dict[str, Any]:
         """Port of `extras_binary_finish_step`
         (`binary/test_suite/double_bh/src/run_binary_extras.f90:161-259`).
         """
         updates: dict[str, Any] = {}
-        ignore_rlof = bool(state["ignore_rlof_flag"])
+        ignore_rlof = bool(require_field(state, "ignore_rlof_flag"))
         if ignore_rlof:
             # :171-173 and :196-198:
             # abs(log10(abs(b% s1% L_nuc_burn_total * Lsun / b% s1% L(1))))
@@ -199,16 +201,16 @@ class DoubleBhBinaryExtras:
                 _rust.log10(
                     abs(
                         _fdiv(
-                            float(state["s1_l_nuc_burn_total"])
+                            float(require_field(state, "s1_l_nuc_burn_total"))
                             * constants.LSUN,
-                            float(state["s1_l_surf"]),
+                            float(require_field(state, "s1_l_surf")),
                         )
                     )
                 )
             )
-            s1_age = float(state["s1_star_age"])
+            s1_age = float(require_field(state, "s1_star_age"))
             if thermal < 0.005 and s1_age > 1.0e2:
-                gap1 = float(state["rl_relative_gap"][0])
+                gap1 = float(require_field(state, "rl_relative_gap")[0])
                 if gap1 > 0.320819224:
                     # :177-180
                     return (
@@ -225,24 +227,27 @@ class DoubleBhBinaryExtras:
             elif thermal > 0.005 or s1_age < 1.0e2:
                 # :199-204
                 updates["period_eccentricity"] = (
-                    float(state["initial_period_in_days"]) * constants.SECDAY,
+                    float(require_field(state, "initial_period_in_days"))
+                    * constants.SECDAY,
                     0.0,
                 )
 
         # :207-221. Upstream reads `b% s1` and `b% s2` unconditionally; a
         # star the snapshot does not carry raises `KeyError`.
-        if float(state["s1_center_h1"]) > 1.0e-3:
+        if float(require_field(state, "s1_center_h1")) > 1.0e-3:
             if (
-                float(state["s1_center_he4"]) - float(state["s1_surface_he4"])
+                float(require_field(state, "s1_center_he4"))
+                - float(require_field(state, "s1_surface_he4"))
                 > 0.2
             ):
                 return (
                     "terminate",
                     "Terminate due to primary not evolving homogeneously",
                 )
-        if float(state["s2_center_h1"]) > 1.0e-3:
+        if float(require_field(state, "s2_center_h1")) > 1.0e-3:
             if (
-                float(state["s2_center_he4"]) - float(state["s2_surface_he4"])
+                float(require_field(state, "s2_center_he4"))
+                - float(require_field(state, "s2_surface_he4"))
                 > 0.2
             ):
                 return (
@@ -251,19 +256,23 @@ class DoubleBhBinaryExtras:
                 )
 
         # :225-240
-        pm_i = int(state["point_mass_i"])
+        pm_i = int(require_field(state, "point_mass_i"))
         if pm_i == 0:
-            if float(state["s1_center_he4"]) < 1.0e-5:
+            if float(require_field(state, "s1_center_he4")) < 1.0e-5:
                 pm_i = 1
                 updates["point_mass_i"] = 1
-                updates["eq_initial_bh_mass"] = float(state["m"][0])
-            elif float(state["s2_center_he4"]) < 1.0e-5:
+                updates["eq_initial_bh_mass"] = float(
+                    require_field(state, "m")[0]
+                )
+            elif float(require_field(state, "s2_center_he4")) < 1.0e-5:
                 pm_i = 2
                 updates["point_mass_i"] = 2
-                updates["eq_initial_bh_mass"] = float(state["m"][1])
+                updates["eq_initial_bh_mass"] = float(
+                    require_field(state, "m")[1]
+                )
         # :242-255
         if pm_i == 1:
-            if float(state["s2_center_he4"]) < 1.0e-5:
+            if float(require_field(state, "s2_center_he4")) < 1.0e-5:
                 if updates:
                     return {
                         "action": "terminate",
@@ -272,7 +281,7 @@ class DoubleBhBinaryExtras:
                     }
                 return ("terminate", "Terminate due to helium depletion")
         elif pm_i == 2:
-            if float(state["s1_center_he4"]) < 1.0e-5:
+            if float(require_field(state, "s1_center_he4")) < 1.0e-5:
                 if updates:
                     return {
                         "action": "terminate",
@@ -286,7 +295,7 @@ class DoubleBhBinaryExtras:
         return "keep_going"
 
 
-class JdotGrCheckBinaryExtras:
+class JdotGrCheckBinaryExtras(BinaryExtras):
     """Peters (1964) gravitational-wave inspiral check
     (`binary/test_suite/jdot_gr_check/src/run_binary_extras.f90:99-169`).
 
@@ -307,15 +316,15 @@ class JdotGrCheckBinaryExtras:
         self._separation_error = 0.0
 
     def extra_binary_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Port of `data_for_extra_binary_history_columns` (:99-120)."""
         g = constants.STANDARD_CGRAV
         msun = constants.MSUN
         c = constants.CLIGHT
         rsun = constants.RSUN
-        m1 = float(state["m1"])
-        m2 = float(state["m2"])
+        m1 = float(require_field(state, "m1"))
+        m2 = float(require_field(state, "m2"))
         # :116; pow3 and pow5 are repeated products
         # (`math/private/math_pown.f90:89,109`).
         beta = (
@@ -329,18 +338,22 @@ class JdotGrCheckBinaryExtras:
             / (c * c * c * c * c)
         )
         # :117-118
-        a0 = float(state["initial_separation_in_rsuns"]) * rsun
+        a0 = float(require_field(state, "initial_separation_in_rsuns")) * rsun
         expected = (
             _rust.pow(
                 a0 * a0 * a0 * a0
-                - 4 * beta * float(state["s1_star_age"]) * constants.SECYER,
+                - 4
+                * beta
+                * float(require_field(state, "s1_star_age"))
+                * constants.SECYER,
                 0.25,
             )
             / rsun
         )
         # :119
         self._separation_error = _fdiv(
-            expected - float(state["separation"]) / rsun, expected
+            expected - float(require_field(state, "separation")) / rsun,
+            expected,
         )
         return [("expected_separation", expected)]
 
@@ -363,9 +376,9 @@ class JdotGrCheckBinaryExtras:
         """
         self._separation_error = xtra[0]
 
-    def check_model(self, state: dict[str, Any]) -> str | tuple[str, str]:
+    def check_model(self, state: FieldReadable) -> str | tuple[str, str]:
         """Port of `extras_binary_check_model` (:151-169)."""
-        if float(state["s1_mstar_dot"]) != 0:
+        if float(require_field(state, "s1_mstar_dot")) != 0:
             return ("terminate", "terminate due to beginning of RLO")
         if abs(self._separation_error) > 1.0e-2:
             return (
@@ -375,7 +388,7 @@ class JdotGrCheckBinaryExtras:
         return "keep_going"
 
 
-class JdotMlCheckBinaryExtras:
+class JdotMlCheckBinaryExtras(BinaryExtras):
     """Tauris & van den Heuvel orbital separation check
     (`binary/test_suite/jdot_ml_check/src/run_binary_extras.f90:99-178`).
 
@@ -393,17 +406,22 @@ class JdotMlCheckBinaryExtras:
         self._separation_error = 0.0
 
     def extra_binary_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Port of `data_for_extra_binary_history_columns` (:99-132)."""
         # :117-124
-        a0 = float(state["initial_separation_in_rsuns"])
-        q = _fdiv(float(state["m"][0]), float(state["m"][1]))
-        q0 = _fdiv(float(state["m1"]), float(state["m2"]))
-        alpha = float(state["mass_transfer_alpha"])
-        beta = float(state["mass_transfer_beta"])
-        delta = float(state["mass_transfer_delta"])
-        gamma = float(state["mass_transfer_gamma"])
+        a0 = float(require_field(state, "initial_separation_in_rsuns"))
+        q = _fdiv(
+            float(require_field(state, "m")[0]),
+            float(require_field(state, "m")[1]),
+        )
+        q0 = _fdiv(
+            float(require_field(state, "m1")), float(require_field(state, "m2"))
+        )
+        alpha = float(require_field(state, "mass_transfer_alpha"))
+        beta = float(require_field(state, "mass_transfer_beta"))
+        delta = float(require_field(state, "mass_transfer_delta"))
+        gamma = float(require_field(state, "mass_transfer_gamma"))
         epsilon = 1 - alpha - beta - delta
         # :125-129 (`**2` is a product in compiled Fortran)
         expected = (
@@ -429,7 +447,9 @@ class JdotMlCheckBinaryExtras:
         )
         # :130
         self._separation_error = _fdiv(
-            expected - float(state["separation"]) / constants.RSUN, expected
+            expected
+            - float(require_field(state, "separation")) / constants.RSUN,
+            expected,
         )
         return [("expected_separation", expected)]
 
@@ -452,7 +472,7 @@ class JdotMlCheckBinaryExtras:
         """
         self._separation_error = xtra[0]
 
-    def check_model(self, _state: dict[str, Any]) -> str | tuple[str, str]:
+    def check_model(self, _state: FieldReadable) -> str | tuple[str, str]:
         """Port of `extras_binary_check_model` (:163-178)."""
         if abs(self._separation_error) > 1.0e-4:
             return (
@@ -462,7 +482,7 @@ class JdotMlCheckBinaryExtras:
         return "keep_going"
 
 
-class JdotLsCheckBinaryExtras:
+class JdotLsCheckBinaryExtras(BinaryExtras):
     """Tidal spin-orbit synchronization star history columns from
     `binary/test_suite/jdot_ls_check/src/run_star_extras.f90:82-117` and
     `binary/test_suite/jdot_ls_check/src/run_binary_extras.f90:36-184`.
@@ -490,7 +510,7 @@ class JdotLsCheckBinaryExtras:
         ]
 
 
-class WindFedBhHmxbBinaryExtras:
+class WindFedBhHmxbBinaryExtras(BinaryExtras):
     """Eddington wind-accretion and system mass-budget checks from
     `binary/test_suite/wind_fed_bhhmxb/src/run_binary_extras.f90:30-248`.
     """
@@ -532,7 +552,7 @@ class WindFedBhHmxbBinaryExtras:
         self.lx_tested_sub_edd = lxtra[1]
 
     def extras_binary_startup(
-        self, _state: dict[str, Any], restart: bool
+        self, _state: FieldReadable, restart: bool
     ) -> str:
         """Reset `lx_tested_super_edd` and `lx_tested_sub_edd` when not
         restarting (`:119-136`).
@@ -542,27 +562,29 @@ class WindFedBhHmxbBinaryExtras:
             self.lx_tested_sub_edd = False
         return "keep_going"
 
-    def finish_step(self, state: dict[str, Any]) -> str:
+    def finish_step(self, state: FieldReadable) -> str:
         """Verify BH Eddington cap, radiation mass loss, and donor wind budget
         (`:167-227`).
         """
-        comp_mdot_2 = float(state["component_mdot"][1])
-        mdot_edd = float(state["mdot_edd"])
-        mdot_edd_eta = float(state["mdot_edd_eta"])
+        comp_mdot_2 = float(require_field(state, "component_mdot")[1])
+        mdot_edd = float(require_field(state, "mdot_edd"))
+        mdot_edd_eta = float(require_field(state, "mdot_edd_eta"))
         if (
             comp_mdot_2
             > mdot_edd * (1.0 - mdot_edd_eta) * _REAL4_1_PLUS_1E_MINUS_10
         ):
             raise RuntimeError("ERROR: BH is accreting above Eddington")
 
-        d_i = int(state["donor_i"])
+        d_i = int(require_field(state, "donor_i"))
         d_idx = d_i - 1
-        mdot_wind_xfer_d = float(state["mdot_wind_transfer"][d_idx])
+        mdot_wind_xfer_d = float(
+            require_field(state, "mdot_wind_transfer")[d_idx]
+        )
         actual_mtransfer = mdot_wind_xfer_d + float(
-            state["step_mtransfer_rate"]
+            require_field(state, "step_mtransfer_rate")
         )
         c2 = constants.CLIGHT * constants.CLIGHT
-        acc_lum = float(state["accretion_luminosity"])
+        acc_lum = float(require_field(state, "accretion_luminosity"))
         if -actual_mtransfer > mdot_edd:
             expected_mdot_system = actual_mtransfer + mdot_edd - acc_lum / c2
             self.lx_tested_super_edd = True
@@ -572,19 +594,25 @@ class WindFedBhHmxbBinaryExtras:
 
         frac_error = abs(
             _fdiv(
-                float(state["mdot_system_transfer"][1]) - expected_mdot_system,
+                float(require_field(state, "mdot_system_transfer")[1])
+                - expected_mdot_system,
                 expected_mdot_system,
             )
         )
-        if frac_error > _REAL4_1E_MINUS_15 and int(state["model_number"]) > 1:
+        if (
+            frac_error > _REAL4_1E_MINUS_15
+            and int(require_field(state, "model_number")) > 1
+        ):
             raise RuntimeError(
                 "ERROR: mass lost from the vicinity of the BH is incorrect"
             )
 
-        donor_wind_mdot = float(state[f"s{d_i}_mstar_dot"]) - float(
-            state["mtransfer_rate"]
+        donor_wind_mdot = float(
+            require_field(state, f"s{d_i}_mstar_dot")
+        ) - float(require_field(state, "mtransfer_rate"))
+        wind_xfer_frac = float(
+            require_field(state, "wind_xfer_fraction")[d_idx]
         )
-        wind_xfer_frac = float(state["wind_xfer_fraction"][d_idx])
         frac_error = abs(
             _fdiv(
                 mdot_wind_xfer_d - donor_wind_mdot * wind_xfer_frac,
@@ -599,7 +627,8 @@ class WindFedBhHmxbBinaryExtras:
         expected_mdot_wind = donor_wind_mdot * (1.0 - wind_xfer_frac)
         frac_error = abs(
             _fdiv(
-                float(state["mdot_system_wind"][0]) - expected_mdot_wind,
+                float(require_field(state, "mdot_system_wind")[0])
+                - expected_mdot_wind,
                 expected_mdot_wind,
             )
         )
@@ -610,7 +639,7 @@ class WindFedBhHmxbBinaryExtras:
             )
         return "keep_going"
 
-    def extras_binary_after_evolve(self, _state: dict[str, Any]) -> None:
+    def extras_binary_after_evolve(self, _state: FieldReadable) -> None:
         """Record whether both sub- and super-Eddington phases occurred
         (`:229-248`).
         """

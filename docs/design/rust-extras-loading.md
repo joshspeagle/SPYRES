@@ -32,7 +32,7 @@ This model preserves static type checking on `StarExtras`, `BinaryExtras`, and `
 A user extras project is a standard Cargo binary crate that pins a release tag of `https://github.com/joshspeagle/SPYRES` (for example `v0.2.0` once tagged; the current release tag format is `v0.1.0`). Dependencies use explicit git coordinates rather than crates.io versions:
 
 ```toml
-# Cargo.toml (user extras project; illustrative layout pending #1833 and #1828)
+# Cargo.toml (user extras project; #1833 merged at c197de63c; illustrative layout pending #1828 and the v0.2.0 tag)
 [package]
 name = "my_project"
 version = "0.1.0"

@@ -18,6 +18,7 @@ import pytest
 from spyres import _rust, constants
 from spyres import math as fm_math
 from spyres.data import fetch as fm_fetch
+from spyres.extras.types import FieldReadable
 from spyres.testing.harness import case_manifest, harness_runner, runner_paths
 from tests import case_extras
 from tests.case_extras import (
@@ -28,6 +29,7 @@ from tests.case_extras import (
     star_ppisn,
     star_rot_mix_checks,
 )
+from tests.case_extras._helpers import require_field
 
 BATCH3_STAR_CASES: tuple[tuple[str, type[Any]], ...] = (
     (
@@ -1555,25 +1557,29 @@ def test_simplex_extras_py_roundtrip_and_strict_5step_trace(
     class _RecordingSimplexExtras(
         star_ns_wd_simplex.SimplexSolarCalibrationStarExtras
     ):
-        def extras_controls(self, state: dict[str, Any]) -> dict[str, Any]:
+        def extras_controls(self, state: FieldReadable) -> dict[str, Any]:
             up = super().extras_controls(state)
             captured["controls_updates"] = dict(up)
             return up
 
         def extras_finish_step(
-            self, state: dict[str, Any]
+            self, state: FieldReadable
         ) -> str | tuple[str, dict[str, Any]]:
             captured["last_step"] = {
-                "model_number": state["model_number"],
-                "max_years_for_timestep": state["max_years_for_timestep"],
-                "reduction_factor_for_max_timestep": state[
-                    "reduction_factor_for_max_timestep"
-                ],
-                "surface_he3": state["surface_he3"],
-                "log_surface_luminosity": state["log_surface_luminosity"],
-                "power_nuc_burn": state["power_nuc_burn"],
-                "l_phot": state["l_phot"],
-                "photosphere_r": state["photosphere_r"],
+                "model_number": require_field(state, "model_number"),
+                "max_years_for_timestep": require_field(
+                    state, "max_years_for_timestep"
+                ),
+                "reduction_factor_for_max_timestep": require_field(
+                    state, "reduction_factor_for_max_timestep"
+                ),
+                "surface_he3": require_field(state, "surface_he3"),
+                "log_surface_luminosity": require_field(
+                    state, "log_surface_luminosity"
+                ),
+                "power_nuc_burn": require_field(state, "power_nuc_burn"),
+                "l_phot": require_field(state, "l_phot"),
+                "photosphere_r": require_field(state, "photosphere_r"),
             }
             return super().extras_finish_step(state)
 

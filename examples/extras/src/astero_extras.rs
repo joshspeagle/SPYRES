@@ -380,11 +380,15 @@ fn check_mode_match(
     results: &[OscResult],
     order_to_match: i32,
     expected_freq: f64,
+    stop_on_okay: bool,
 ) -> (f64, bool) {
     let mut actual = 0.0;
     let mut okay = expected_freq <= 0.0;
     for mode in results {
-        if expected_freq > 0.0 && mode.order == order_to_match && !okay {
+        if expected_freq > 0.0
+            && mode.order == order_to_match
+            && (!stop_on_okay || !okay)
+        {
             actual = mode.cyclic_freq;
             okay = (actual - expected_freq).abs() < expected_freq * 3.0e-2;
         }
@@ -462,7 +466,7 @@ impl AsteroGyreExtras {
             model.controls.x_ctrl.first().copied().unwrap_or(0.0);
         let results = gyre.get_modes(model, 0, true)?;
         let (actual, ok) = if check_match {
-            check_mode_match(&results, 4, self.expected_freq)
+            check_mode_match(&results, 4, self.expected_freq, true)
         } else {
             (self.actual_freq, false)
         };
@@ -616,7 +620,7 @@ impl AsteroAdiplsExtras {
             true, 0, 1.0,
         )?;
         let (freq, ok) =
-            check_mode_match(&results, order_to_match, expected_freq);
+            check_mode_match(&results, order_to_match, expected_freq, false);
         self.calls.push((model.model_number, results.clone()));
         self.last_results = results;
         Ok((freq, ok))
@@ -1329,5 +1333,35 @@ impl StarExtras for SurfaceEffectsExtras {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         self.run_after_evolve(model)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode(order: i32, cyclic_freq: f64) -> OscResult {
+        OscResult {
+            el: 0,
+            order,
+            em: 0,
+            inertia: 1.0e-7,
+            cyclic_freq,
+            growth_rate: 0.0,
+        }
+    }
+
+    #[test]
+    fn check_mode_match_respects_gyre_first_ok_vs_adipls_last_match() {
+        let modes = [mode(4, 100.0), mode(4, 120.0)];
+        // `astero_gyre` stops updating once `okay` becomes true.
+        let (gyre_freq, gyre_ok) = check_mode_match(&modes, 4, 100.0, true);
+        assert_eq!((gyre_freq, gyre_ok), (100.0, true));
+        // `astero_adipls` updates on every matching mode so the last one wins.
+        let (adipls_freq, adipls_ok) =
+            check_mode_match(&modes, 4, 100.0, false);
+        assert_eq!((adipls_freq, adipls_ok), (120.0, false));
+        // When expected_freq <= 0, no mode is inspected and okay stays true.
+        assert_eq!(check_mode_match(&modes, 4, -1.0, false), (0.0, true));
     }
 }

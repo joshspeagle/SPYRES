@@ -166,12 +166,28 @@ pub fn run_binary_config_with_run_record(
     let case_dir = bundle.star1.bundle.case_dir.as_path();
     let mut cold_nets_guard =
         ColdNetsOutputGuard::new(case_dir, logs_opts.output_root)?;
-    let (report, logs) = run_binary_case_from_config_with_logs_and_record(
+    let pre_snapshot = logs_opts
+        .output_root
+        .map(|_| crate::astero::snapshot_staged_files(case_dir))
+        .transpose()?;
+    let exec_result = run_binary_case_from_config_with_logs_and_record(
         &bundle,
         max_steps_cap,
         logs_opts,
         extras,
-    )?;
+    );
+    if let (Some(out_root), Some(pre_snap)) =
+        (logs_opts.output_root, pre_snapshot.as_ref())
+    {
+        if let Err(copy_err) = crate::astero::copy_generated_staged_artifacts(
+            case_dir, pre_snap, out_root,
+        ) {
+            if exec_result.is_ok() {
+                return Err(copy_err);
+            }
+        }
+    }
+    let (report, logs) = exec_result?;
     cold_nets_guard.flush()?;
     let run_record = build_config_run_record(
         "binary",

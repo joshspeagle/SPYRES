@@ -87,6 +87,8 @@ class CaseHarnessRecord:
     )
     numerics_mode: str = "unknown"
     rates_cache_state: str = ""
+    extras_language: str = ""
+    extras_handler: str | None = None
 
     @property
     def artifacts_byte_identical(self) -> bool | None:
