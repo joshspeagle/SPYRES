@@ -35,6 +35,7 @@ pgo-data/
 *.mod
 !tests/fixtures/**/*.mod
 !benchmarks/history_harness/regenerated_inputs/**/*.mod
+!benchmarks/fortran_mesa/cli_restart_oracles/**/*.mod
 *.h5
 !crates/spyres-hdf5/tests/data/*.h5
 !crates/spyres-gyre/tests/data/tar_fit.m+1.k+0.h5
@@ -48,6 +49,8 @@ pgo-data/
 *.tgz
 photos/
 LOGS/
+!benchmarks/fortran_mesa/cli_restart_oracles/**/LOGS/
+!benchmarks/fortran_mesa/cli_restart_oracles/**/LOGS/**
 
 # OS, Editor & Local Scratch Files
 .DS_Store

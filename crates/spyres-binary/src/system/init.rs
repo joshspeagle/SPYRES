@@ -475,6 +475,7 @@ impl BinarySystem {
             change_factor: controls.initial_change_factor,
             env_by_star: [0.0; 2],
             env_old_by_star: [0.0; 2],
+            photo_restart_old_ts: None,
             xtra_old: crate::system::photo_mesa_build::BinaryXtra::default(),
             implicit_function_lo_hi: [None; 2],
             controls: FrozenControls::freeze_initial(
@@ -908,6 +909,15 @@ impl BinarySystem {
             other_tides: BinaryTidesOtherHandle::default(),
             ce,
             history_column_specs: None,
+            photo_restart_old_ts: Some(
+                crate::system::system::BinaryPhotoOldTimestep {
+                    angular_momentum_j_old: o[3],
+                    separation_old: o[5],
+                    eccentricity_old: o[7],
+                    rl_relative_gap_old_by_star: [o[9], o[11]],
+                    m_old_by_star: [o[21], o[23]],
+                },
+            ),
             xtra_old: loaded.old_xtra.clone(),
         };
         sys.refresh_tidal_deformation_hooks(false)?;

@@ -36,6 +36,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, TextIO
 
+from spyres._restart import resolve_restart_photo
 from spyres.extras.loader import (
     SUITE_BASE_CLASSES,
     ExtrasError,
@@ -921,6 +922,26 @@ def _import_rust_module() -> Any:
         ) from exc
 
 
+def _extract_photo_directory(
+    config_data: Mapping[str, Any],
+    run_suite: str,
+) -> str:
+    """Return configured ``photo_directory`` from a ``spyres-config/1`` doc."""
+    if run_suite == "binary":
+        tbl = config_data.get("binary_controls")
+        if isinstance(tbl, Mapping):
+            val = tbl.get("photo_directory")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        return "photos"
+    tbl = config_data.get("controls")
+    if isinstance(tbl, Mapping):
+        val = tbl.get("photo_directory")
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return "photos"
+
+
 def run_config(
     target: pathlib.Path | str,
     *,
@@ -936,6 +957,8 @@ def run_config(
     mesa_dir: pathlib.Path | str | None = None,
     extras_paths: Sequence[pathlib.Path | str] = (),
     threads: int | None = None,
+    restart: pathlib.Path | str | None = None,
+    restart_stage: str | None = None,
     strict_config: bool = False,
     strict_notes: bool = False,
     quiet_warnings: bool = False,
@@ -961,6 +984,10 @@ def run_config(
         mesa_dir: Optional MESA ``26.4.1`` root when auto-converting.
         extras_paths: Extra module search paths for Python ``pkg.mod:factory``.
         threads: Optional worker thread count override (``RAYON_NUM_THREADS``).
+        restart: Optional ``./re`` photo path/name (``""`` picks the latest
+            photo in ``photo_directory``, or ``restart_photo`` / ``.restart``).
+        restart_stage: Optional explicit stage name or 1-based index for
+            multi-stage ``star`` restarts.
         strict_config: Fail with exit code ``1`` on unacknowledged ``warn``.
         strict_notes: Fail with exit code ``1`` on unacknowledged ``note``.
         quiet_warnings: Suppress the stderr warning summary (record unchanged).
@@ -979,6 +1006,8 @@ def run_config(
     target_path = pathlib.Path(target)
     if max_steps is not None and max_steps < 1:
         raise RunConfigError(f"max_steps must be >= 1, got {max_steps}.")
+    if restart_stage is not None and restart is None:
+        raise RunConfigError("--restart-stage requires --restart.")
 
     need_temp = (
         out_path is None
@@ -1025,9 +1054,36 @@ def run_config(
             os.environ["RAYON_NUM_THREADS"] = str(eff_threads)
 
         resolved.output_dir.mkdir(parents=True, exist_ok=True)
+        resolved_restart_photo: pathlib.Path | None = None
+        if restart is not None:
+            if run_suite not in ("star", "rsp", "binary"):
+                raise RunConfigError(
+                    f"--restart is not supported for suite {run_suite!r}."
+                )
+            if restart_stage is not None and run_suite not in ("star", "rsp"):
+                raise RunConfigError(
+                    "--restart-stage is only supported for 'star' and 'rsp' "
+                    "runs."
+                )
+            photo_dir_name = _extract_photo_directory(config_data, run_suite)
+            try:
+                resolved_restart_photo = resolve_restart_photo(
+                    run_suite,
+                    str(restart),
+                    output_dir=resolved.output_dir,
+                    inputs_base_dir=resolved.inputs_base_dir,
+                    photo_directory=photo_dir_name,
+                )
+            except (FileNotFoundError, ValueError) as exc:
+                raise RunConfigError(str(exc)) from exc
         rust = _import_rust_module()
         extras_obj = (
             loaded_extras.handler if loaded_extras is not None else None
+        )
+        restart_photo_arg = (
+            str(resolved_restart_photo)
+            if resolved_restart_photo is not None
+            else None
         )
         try:
             if run_suite in ("star", "rsp"):
@@ -1041,6 +1097,8 @@ def run_config(
                     numerics_mode=eff_mode,
                     allow_unsupported_controls=allow_unsupported_controls,
                     inputs_base_dir=str(resolved.inputs_base_dir),
+                    restart_photo=restart_photo_arg,
+                    restart_stage=restart_stage,
                     extras=extras_obj,
                 )
             elif run_suite == "binary":
@@ -1052,6 +1110,7 @@ def run_config(
                     numerics_mode=eff_mode,
                     allow_unsupported_controls=allow_unsupported_controls,
                     inputs_base_dir=str(resolved.inputs_base_dir),
+                    restart_photo=restart_photo_arg,
                     extras=extras_obj,
                 )
             else:
@@ -1076,6 +1135,10 @@ def run_config(
         report["output_dir"] = str(resolved.output_dir)
         report["converted"] = resolved.converted
         report["numerics_mode"] = eff_mode
+        if resolved_restart_photo is not None:
+            report["restart_photo"] = str(resolved_restart_photo)
+        if restart_stage is not None:
+            report["restart_stage"] = restart_stage
 
         raw_record_json = report.pop("run_record_json", None)
         record_path_str = report.get("run_record_path")
@@ -1216,6 +1279,27 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Override [run].threads via RAYON_NUM_THREADS.",
     )
     parser.add_argument(
+        "--restart",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="PHOTO",
+        help=(
+            "Continue from a saved photo (MESA ./re semantics). Omit PHOTO "
+            "to select the latest photo in photo_directory (or restart_photo "
+            "/ .restart)."
+        ),
+    )
+    parser.add_argument(
+        "--restart-stage",
+        default=None,
+        metavar="STAGE",
+        help=(
+            "With --restart on a multi-stage star config: stage name or "
+            "1-based index to resume."
+        ),
+    )
+    parser.add_argument(
         "--strict-config",
         action="store_true",
         help="Exit 1 on any unacknowledged warn-severity finding.",
@@ -1275,6 +1359,8 @@ def main(argv: list[str] | None = None) -> int:
             mesa_dir=ns.mesa_dir,
             extras_paths=ns.extras_path,
             threads=ns.threads,
+            restart=ns.restart,
+            restart_stage=ns.restart_stage,
             strict_config=bool(ns.strict_config),
             strict_notes=bool(ns.strict_notes),
             quiet_warnings=bool(ns.quiet_warnings),
@@ -1297,6 +1383,8 @@ def main(argv: list[str] | None = None) -> int:
             f"passed={report.get('passed')}, "
             f"output={report.get('output_dir')}"
         )
+        if report.get("restart_photo"):
+            print(f"restarted from: {report['restart_photo']}")
         if rec_path:
             print(f"run record: {rec_path}")
     return exit_code

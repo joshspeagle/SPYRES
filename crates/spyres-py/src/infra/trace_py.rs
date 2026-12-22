@@ -18,8 +18,9 @@ use spyres_runner::{
     run_astero_test_suite_case_with_hooks, run_binary_config_with_run_record,
     run_binary_test_suite_case_with_extras,
     run_binary_test_suite_photo_restart_with_extras,
-    run_star_config_with_run_record, run_test_suite_case_with_extras,
-    run_test_suite_photo_restart_with_extras,
+    run_binary_test_suite_restart_with_extras, run_star_config_with_run_record,
+    run_test_suite_case_with_extras, run_test_suite_photo_restart_with_extras,
+    run_test_suite_restart_with_extras,
 };
 use spyres_schema::run_record::RunRecord;
 use spyres_star::inlist::runner::StarLogsOptions;
@@ -724,14 +725,152 @@ pub fn trace_astero_config<'py>(
     Ok(out)
 }
 
+/// Restarts a star case directory from `photo_path` using `./re` semantics
+/// (resuming in `restart_stage` or the active stage, continuing through later
+/// stages, preserving existing `LOGS/`, and persisting new artifacts under
+/// `out_target`).
+#[pyfunction]
+#[pyo3(signature = (
+    case_dir,
+    photo_path,
+    out_target,
+    max_steps=None,
+    skip_optional=true,
+    respect_intervals=true,
+    write_profiles=true,
+    numerics_mode=None,
+    allow_unsupported_controls=false,
+    extras=None,
+    restart_stage=None
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn trace_star_restart<'py>(
+    py: Python<'py>,
+    case_dir: &str,
+    photo_path: &str,
+    out_target: &str,
+    max_steps: Option<usize>,
+    skip_optional: bool,
+    respect_intervals: bool,
+    write_profiles: bool,
+    numerics_mode: Option<&str>,
+    allow_unsupported_controls: bool,
+    extras: Option<Py<PyAny>>,
+    restart_stage: Option<&str>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mode = parse_opt_mode(numerics_mode)?;
+    let load_opts = InlistLoadOptions {
+        allow_unsupported_controls,
+        resolution_factor: None,
+    };
+    let opts = StarLogsOptions::from_target(
+        Path::new(out_target),
+        true,
+        respect_intervals,
+        write_profiles,
+    );
+    let rep = run_with_star_extras(py, extras, |ex| {
+        run_in_opt_mode(mode, || {
+            run_test_suite_restart_with_extras(
+                Path::new(case_dir),
+                Path::new(photo_path),
+                restart_stage,
+                skip_optional,
+                max_steps,
+                opts,
+                load_opts,
+                ex,
+            )
+        })
+    })?;
+    let out = case_report_to_pydict(py, &rep.report)?;
+    out.set_item("photo_model_number", rep.photo_model_number)?;
+    out.set_item(
+        "history_path",
+        rep.history_path.map(|p| p.display().to_string()),
+    )?;
+    Ok(out)
+}
+
+/// Restarts a coupled binary case directory from `photo_path` (`b_<stem>`)
+/// using `./re` semantics (preserving existing `binary_history.data` and
+/// component `LOGS*/` for append and persisting new artifacts under
+/// `out_target`).
+#[pyfunction]
+#[pyo3(signature = (
+    case_dir,
+    photo_path,
+    out_target,
+    max_steps=None,
+    respect_intervals=true,
+    numerics_mode=None,
+    allow_unsupported_controls=false,
+    extras=None
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn trace_binary_restart<'py>(
+    py: Python<'py>,
+    case_dir: &str,
+    photo_path: &str,
+    out_target: &str,
+    max_steps: Option<usize>,
+    respect_intervals: bool,
+    numerics_mode: Option<&str>,
+    allow_unsupported_controls: bool,
+    extras: Option<Py<PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mode = parse_opt_mode(numerics_mode)?;
+    let load_opts = InlistLoadOptions {
+        allow_unsupported_controls,
+        resolution_factor: None,
+    };
+    let opts = BinaryLogsOptions {
+        output_root: Some(Path::new(out_target)),
+        explicit_binary_history_file: None,
+        history_interval_override: (!respect_intervals).then_some(1),
+        write_star_logs: true,
+    };
+    let rep = run_with_binary_extras(py, extras, |ex| {
+        run_in_opt_mode(mode, || {
+            run_binary_test_suite_restart_with_extras(
+                Path::new(case_dir),
+                Path::new(photo_path),
+                max_steps,
+                opts,
+                load_opts,
+                ex,
+            )
+        })
+    })?;
+    let out = binary_report_to_pydict(py, &rep.report)?;
+    out.set_item("photo_model_number", rep.photo_model_number)?;
+    out.set_item("star1_photo_model_number", rep.star1_photo_model_number)?;
+    out.set_item("star2_photo_model_number", rep.star2_photo_model_number)?;
+    out.set_item(
+        "history_path",
+        rep.history_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "star1_history_path",
+        rep.star1_history_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "star2_history_path",
+        rep.star2_history_path.map(|p| p.display().to_string()),
+    )?;
+    Ok(out)
+}
+
 /// Registers incremental tracer and MESA log-reader functions on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(trace_star_case, m)?)?;
     m.add_function(wrap_pyfunction!(trace_star_config, m)?)?;
     m.add_function(wrap_pyfunction!(trace_star_photo_restart, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_star_restart, m)?)?;
     m.add_function(wrap_pyfunction!(trace_binary_case, m)?)?;
     m.add_function(wrap_pyfunction!(trace_binary_config, m)?)?;
     m.add_function(wrap_pyfunction!(trace_binary_photo_restart, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_binary_restart, m)?)?;
     m.add_function(wrap_pyfunction!(trace_astero_case, m)?)?;
     m.add_function(wrap_pyfunction!(trace_astero_config, m)?)?;
     m.add_function(wrap_pyfunction!(mesa_read_log_file, m)?)?;
