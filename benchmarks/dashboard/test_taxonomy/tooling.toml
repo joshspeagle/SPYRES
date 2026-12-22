@@ -768,9 +768,30 @@ kind = "invariant"
 provenance = "Pure-Python SO=0 checks for spyres harness run --via-config staging, active Python handler binding vs unported stub preservation, 3-suite routing, binary staging isolation, shard settings, and workflow wiring (#1843)."
 
 [[tests]]
+path = "tests/harness/test_check_spyres_run_case.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Pure-Python SO=0 unit tests for scripts/ci/check_spyres_run_case.py covering handler-spec resolution, broken-handler negative control, run-record extras checking, and case_table output rendering (#1828)."
+
+[[tests]]
 path = "tests/migrate/test_python_extras_api.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Public spyres.extras base classes, FieldReadable protocol, hooks.toml 133-row HOOK_REGISTRY alignment, pkg.mod:factory load_handler error modes, and negative-control tests (#2003)."
+
+[[tests]]
+path = "tests/migrate/test_spyres_run.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "User-facing spyres run CLI tests covering zero spyres.testing imports, Fortran stub and missing Rust handler refusals, Python pkg.mod:factory loading and adapter proxying, raw work-dir conversion, policy enforcement, and runner dispatch (#1828)."
+
+[[tests]]
+path = "tests/migrate/test_spyres_run_restart.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit and hermetic restart tests for spyres run --restart and spyres trace --restart covering photo discovery, companion validation, astero refusal, single/double interrupt self-consistency, and committed MESA 26.4.1 ./re oracle manifest SHA-256 verification (#586)."
 

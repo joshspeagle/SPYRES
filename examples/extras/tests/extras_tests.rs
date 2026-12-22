@@ -20,8 +20,9 @@ use spyres_examples_extras::rsp_gyre::{
 };
 use spyres_examples_extras::rsp_period_limit::RspPeriodLimitExtras;
 use spyres_examples_extras::{
-    dispatch_star_handler, DispatchError, ExtrasDispatchRequest,
-    LINKED_STAR_HANDLERS,
+    dispatch_astero_handler, dispatch_binary_handler, dispatch_star_handler,
+    DispatchError, ExtrasDispatchRequest, LINKED_ASTERO_HANDLERS,
+    LINKED_BINARY_HANDLERS, LINKED_STAR_HANDLERS,
 };
 use spyres_star::rsp::eos_kap::RspChemCache;
 use spyres_star::{
@@ -84,10 +85,16 @@ fn dispatch_req<'a>(
 
 #[test]
 fn dispatch_resolves_all_linked_star_handlers() {
-    assert_eq!(LINKED_STAR_HANDLERS.len(), 41);
+    assert_eq!(LINKED_STAR_HANDLERS.len(), 69);
     let rsp_keys = [
         "examples_extras::TTauGradrExtras",
+        "examples_extras::star::1M_pre_ms_to_wd",
         "examples_extras::star::T_tau_gradr",
+        "examples_extras::star::extended_convective_penetration",
+        "examples_extras::star::make_env",
+        "examples_extras::star::ns_c",
+        "examples_extras::star::ns_h",
+        "examples_extras::star::ns_he",
         "examples_extras::star::rsp_BEP",
         "examples_extras::star::rsp_BLAP",
         "examples_extras::star::rsp_Cepheid",
@@ -97,7 +104,11 @@ fn dispatch_resolves_all_linked_star_handlers() {
         "examples_extras::star::rsp_check_2nd_crossing",
         "examples_extras::star::rsp_gyre",
         "examples_extras::star::rsp_save_and_load_file",
+        "examples_extras::star::simplex_solar_calibration",
         "examples_extras::star::twin_studies",
+        "examples_extras::star::tzo",
+        "examples_extras::star::wd_cool_0.6M",
+        "examples_extras::star::wd_nova_burst",
     ];
     for key in rsp_keys {
         assert!(
@@ -109,6 +120,21 @@ fn dispatch_resolves_all_linked_star_handlers() {
         let handler =
             dispatch_star_handler(&dispatch_req("rust", Some(key), None));
         assert!(handler.is_ok(), "expected handler for '{key}'");
+    }
+    assert_eq!(LINKED_BINARY_HANDLERS.len(), 5);
+    for &key in LINKED_BINARY_HANDLERS {
+        let handler =
+            dispatch_binary_handler(&dispatch_req("rust", Some(key), None));
+        assert!(handler.is_ok(), "expected binary handler for '{key}'");
+    }
+    assert_eq!(LINKED_ASTERO_HANDLERS.len(), 8);
+    for &key in LINKED_ASTERO_HANDLERS {
+        let handler =
+            dispatch_astero_handler(&dispatch_req("rust", Some(key), None));
+        assert!(
+            matches!(handler, Ok(Some(_))),
+            "expected astero handler for '{key}'"
+        );
     }
 }
 

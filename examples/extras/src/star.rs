@@ -2,6 +2,106 @@
 //! Per-case constructors for the `star/*` handlers ported from
 //! `tests/case_extras/` (`#1834`).
 
+/// `star/accreted_material_j` handler (`other_adjust_mdot`,
+/// `extras_check_model`, `extras_controls`).
+pub mod accreted_material_j {
+    use crate::star_relax_hydro::AccretedMaterialJStarExtras;
+
+    /// Constructs the `star/accreted_material_j` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub const fn extras() -> AccretedMaterialJStarExtras {
+        AccretedMaterialJStarExtras::new()
+    }
+}
+
+/// `star/check_redo` handler (`extras_startup`, `extras_check_model`,
+/// `extras_finish_step`).
+pub mod check_redo {
+    use crate::star_extras_cases::CheckRedoStarExtras;
+
+    /// Constructs the `star/check_redo` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> CheckRedoStarExtras {
+        CheckRedoStarExtras::new()
+    }
+}
+
+/// `star/conserve_angular_momentum` handler (`extras_controls`,
+/// `extras_check_model`, `extras_after_evolve`).
+pub mod conserve_angular_momentum {
+    use crate::star_relax_hydro::ConserveAngularMomentumStarExtras;
+
+    /// Constructs the `star/conserve_angular_momentum`
+    /// [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> ConserveAngularMomentumStarExtras {
+        ConserveAngularMomentumStarExtras::new()
+    }
+}
+
+/// `star/hse_riemann` handler (`extras_finish_step`, `extras_after_evolve`).
+pub mod hse_riemann {
+    use crate::star_relax_hydro::HseRiemannStarExtras;
+
+    /// Constructs the `star/hse_riemann` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> HseRiemannStarExtras {
+        HseRiemannStarExtras::new()
+    }
+}
+
+/// `star/magnetic_braking` handler (`apply_other_torque`,
+/// `other_timestep_limit`, `extra_profile_columns`, `extras_after_evolve`).
+pub mod magnetic_braking {
+    use crate::star_winds_hooks::MagneticBrakingStarExtras;
+
+    /// Constructs the `star/magnetic_braking` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub const fn extras() -> MagneticBrakingStarExtras {
+        MagneticBrakingStarExtras::new()
+    }
+}
+
+/// `star/make_sdb` handler (`extras_startup`, `extras_check_model`).
+pub mod make_sdb {
+    use crate::star_relax_hydro::MakeSdbStarExtras;
+
+    /// Constructs the `star/make_sdb` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> MakeSdbStarExtras {
+        MakeSdbStarExtras::new()
+    }
+}
+
+/// `star/other_physics_hooks` handler (`other_kap_get`, `other_screening`,
+/// `other_rate_get`, `other_overshooting_scheme`,
+/// `other_mesh_delta_coeff_factor`, `other_timestep_limit`, `other_wind`).
+pub mod other_physics_hooks {
+    use crate::star_winds_hooks::OtherPhysicsHooksStarExtras;
+
+    /// Constructs the `star/other_physics_hooks` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub const fn extras() -> OtherPhysicsHooksStarExtras {
+        OtherPhysicsHooksStarExtras::new()
+    }
+}
+
+/// `star/relax_composition_j_entropy` handler (`extras_controls`,
+/// `extras_check_model`, `extras_finish_step`).
+pub mod relax_composition_j_entropy {
+    use crate::star_relax_hydro::RelaxCompositionJEntropyStarExtras;
+
+    /// Constructs the `star/relax_composition_j_entropy`
+    /// [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> RelaxCompositionJEntropyStarExtras {
+        RelaxCompositionJEntropyStarExtras::new()
+    }
+}
+
 /// `star/rsp_BEP` handler (`emit_eight_history_columns = true`,
 /// `write_lina_file = true`, `emit_sign_lc = true`).
 pub mod rsp_bep {
@@ -254,5 +354,123 @@ pub mod zams_to_cc_80 {
     #[must_use]
     pub const fn extras() -> CoreCollapseFeInfallExtras {
         CoreCollapseFeInfallExtras::pre_ms_20m()
+    }
+}
+
+/// `star/1M_pre_ms_to_wd` handler (`other_mesh_delta_coeff_factor` and
+/// `inlist_xtra_coeff_os`).
+pub mod pre_ms_1m_to_wd {
+    use crate::star_ns_wd_simplex::PreMs1MToWdStarExtras;
+
+    /// Constructs the `star/1M_pre_ms_to_wd` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub fn extras() -> PreMs1MToWdStarExtras {
+        PreMs1MToWdStarExtras::new()
+    }
+}
+
+/// `star/extended_convective_penetration` handler (Michielsen et al. 2019
+/// convective penetration and Peclet `gradT` blend).
+pub mod extended_convective_penetration {
+    use crate::star_mixing_init::ExtendedConvectivePenetrationStarExtras;
+
+    /// Constructs the `star/extended_convective_penetration`
+    /// [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub fn extras() -> ExtendedConvectivePenetrationStarExtras {
+        ExtendedConvectivePenetrationStarExtras::new()
+    }
+}
+
+/// `star/make_env` handler (static envelope builder via `star_lib`).
+pub mod make_env {
+    use crate::star_mixing_init::MakeEnvStarExtras;
+
+    /// Constructs the `star/make_env` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> MakeEnvStarExtras {
+        MakeEnvStarExtras::new()
+    }
+}
+
+/// `star/ns_c` handler (TOV `other_cgrav`).
+pub mod ns_c {
+    use crate::star_ns_wd_simplex::NeutronStarEnvStarExtras;
+
+    /// Constructs the `star/ns_c` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> NeutronStarEnvStarExtras {
+        NeutronStarEnvStarExtras::new()
+    }
+}
+
+/// `star/ns_h` handler (TOV `other_cgrav`).
+pub mod ns_h {
+    use crate::star_ns_wd_simplex::NeutronStarEnvStarExtras;
+
+    /// Constructs the `star/ns_h` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> NeutronStarEnvStarExtras {
+        NeutronStarEnvStarExtras::new()
+    }
+}
+
+/// `star/ns_he` handler (TOV `other_cgrav`).
+pub mod ns_he {
+    use crate::star_ns_wd_simplex::NeutronStarEnvStarExtras;
+
+    /// Constructs the `star/ns_he` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> NeutronStarEnvStarExtras {
+        NeutronStarEnvStarExtras::new()
+    }
+}
+
+/// `star/simplex_solar_calibration` handler (single-sample solar calibration
+/// and `gradr_grada_function` mesh weight).
+pub mod simplex_solar_calibration {
+    use crate::star_ns_wd_simplex::SimplexSolarCalibrationStarExtras;
+
+    /// Constructs the `star/simplex_solar_calibration`
+    /// [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub fn extras() -> SimplexSolarCalibrationStarExtras {
+        SimplexSolarCalibrationStarExtras::new()
+    }
+}
+
+/// `star/tzo` handler (TOV `other_cgrav` and part-4 core accretion).
+pub mod tzo {
+    use crate::star_mixing_init::TzoStarExtras;
+
+    /// Constructs the `star/tzo` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> TzoStarExtras {
+        TzoStarExtras::new()
+    }
+}
+
+/// `star/wd_cool_0.6M` handler (`zbar_div_abar` and `eosPC_fraction` profile
+/// columns).
+pub mod wd_cool_0_6m {
+    use crate::star_ns_wd_simplex::WdCool06MStarExtras;
+
+    /// Constructs the `star/wd_cool_0.6M` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> WdCool06MStarExtras {
+        WdCool06MStarExtras::new()
+    }
+}
+
+/// `star/wd_nova_burst` handler (nova burst counter, photo record I/O, and
+/// `zbar_div_abar` profile column).
+pub mod wd_nova_burst {
+    use crate::star_ns_wd_simplex::WdNovaBurstStarExtras;
+
+    /// Constructs the `star/wd_nova_burst` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> WdNovaBurstStarExtras {
+        WdNovaBurstStarExtras::new()
     }
 }

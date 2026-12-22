@@ -687,6 +687,52 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/fortran-check/
 
+  cli-restart:
+    name: CLI ./re Restart vs MESA 26.4.1 Oracles
+    needs: decide
+    if: >-
+      needs.decide.outputs.run == 'true' && !inputs.harness_only &&
+      !inputs.rust_ignored_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up SPYRES (release)
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          pip-spec: '-e ".[test,dev]"'
+          release: "true"
+
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
+      - name: Run scripts/ci/check_spyres_restart.py
+        run: |
+          set -euo pipefail
+          OUT_DIR="${{ runner.temp }}/cli-restart"
+          mkdir -p "$OUT_DIR"
+          python scripts/ci/check_spyres_restart.py --mesa-dir "$MESA_DIR" \
+            2>&1 | tee "$OUT_DIR/check_spyres_restart.log"
+          {
+            echo "### CLI \`./re\` Restart vs MESA \`26.4.1\` Oracles"
+            echo ""
+            echo '```text'
+            grep -E '^(verified|PASS) ' "$OUT_DIR/check_spyres_restart.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CLI restart oracle check log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: campaign-cli-restart-check
+          retention-days: 30
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/cli-restart/
+
   campaign-report:
     name: Campaign Summary & Regression Alerting
     needs:
@@ -697,6 +743,7 @@ jobs:
       - strict-determinism-uncapped
       - strict-determinism-cross-arch
       - fortran-harness-check
+      - cli-restart
       - decide
     if: always() && needs.decide.outputs.run == 'true'
     runs-on: ubuntu-latest
@@ -721,6 +768,7 @@ jobs:
             echo "| \`strict-determinism-uncapped\` | \`${{ needs.strict-determinism-uncapped.result }}\` |"
             echo "| \`strict-determinism-cross-arch\` | \`${{ needs.strict-determinism-cross-arch.result }}\` |"
             echo "| \`fortran-harness-check\` | \`${{ needs.fortran-harness-check.result }}\` |"
+            echo "| \`cli-restart\` | \`${{ needs.cli-restart.result }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Ask for a rebaseline when the campaign only found improvements
@@ -764,7 +812,8 @@ jobs:
             needs.rust-ignored-campaign.result != 'success' ||
             needs.strict-determinism-uncapped.result != 'success' ||
             needs.strict-determinism-cross-arch.result != 'success' ||
-            needs.fortran-harness-check.result != 'success'
+            needs.fortran-harness-check.result != 'success' ||
+            needs.cli-restart.result != 'success'
           )
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -781,6 +830,7 @@ jobs:
           - \`strict-determinism-uncapped\`: \`${{ needs.strict-determinism-uncapped.result }}\`
           - \`strict-determinism-cross-arch\`: \`${{ needs.strict-determinism-cross-arch.result }}\`
           - \`fortran-harness-check\`: \`${{ needs.fortran-harness-check.result }}\`
+          - \`cli-restart\`: \`${{ needs.cli-restart.result }}\`
 
           ---
           _Automated report from Scheduled Verification Campaign._
