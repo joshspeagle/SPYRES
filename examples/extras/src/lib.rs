@@ -9,6 +9,10 @@ pub mod rsp_format;
 pub mod rsp_gyre;
 pub mod rsp_period_limit;
 pub mod star;
+pub mod star_ccsn_iip;
+pub mod star_core_collapse;
+pub mod star_ppisn;
+pub mod star_wd_hooks;
 pub mod t_tau_gradr;
 pub mod twin_studies;
 
@@ -25,6 +29,13 @@ pub use t_tau_gradr::TTauGradrExtras;
 /// Static registry of `StarExtras` handlers linked into this binary.
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
+    "examples_extras::star::12M_pre_ms_to_core_collapse",
+    "examples_extras::star::20M_pre_ms_to_core_collapse",
+    "examples_extras::star::ccsn_IIp",
+    "examples_extras::star::make_co_wd",
+    "examples_extras::star::make_o_ne_wd",
+    "examples_extras::star::make_pre_ccsn_13bvn",
+    "examples_extras::star::ppisn",
     "examples_extras::star::rsp_BEP",
     "examples_extras::star::rsp_BLAP",
     "examples_extras::star::rsp_Cepheid",
@@ -34,7 +45,11 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::rsp_check_2nd_crossing",
     "examples_extras::star::rsp_gyre",
     "examples_extras::star::rsp_save_and_load_file",
+    "examples_extras::star::split_burn_big_net",
     "examples_extras::star::twin_studies",
+    "examples_extras::star::wd_acc_small_dm",
+    "examples_extras::star::wd_aic",
+    "examples_extras::star::zams_to_cc_80",
 ];
 
 /// Static registry of `BinaryExtras` handlers linked into this binary.
@@ -272,6 +287,25 @@ pub fn dispatch_star_handler(
         "examples_extras::TTauGradrExtras" => {
             Ok(Box::new(TTauGradrExtras::default()))
         }
+        "examples_extras::star::12M_pre_ms_to_core_collapse" => {
+            Ok(Box::new(star::pre_ms_12m_core_collapse::extras()))
+        }
+        "examples_extras::star::20M_pre_ms_to_core_collapse" => {
+            Ok(Box::new(star::pre_ms_20m_core_collapse::extras()))
+        }
+        "examples_extras::star::ccsn_IIp" => {
+            Ok(Box::new(star::ccsn_iip::extras()))
+        }
+        "examples_extras::star::make_co_wd" => {
+            Ok(Box::new(star::make_co_wd::extras()))
+        }
+        "examples_extras::star::make_o_ne_wd" => {
+            Ok(Box::new(star::make_o_ne_wd::extras()))
+        }
+        "examples_extras::star::make_pre_ccsn_13bvn" => {
+            Ok(Box::new(star::make_pre_ccsn_13bvn::extras()))
+        }
+        "examples_extras::star::ppisn" => Ok(Box::new(star::ppisn::extras())),
         "examples_extras::star::rsp_BEP" => {
             Ok(Box::new(star::rsp_bep::extras()))
         }
@@ -299,8 +333,18 @@ pub fn dispatch_star_handler(
         "examples_extras::star::rsp_save_and_load_file" => {
             Ok(Box::new(star::rsp_save_and_load_file::extras()))
         }
+        "examples_extras::star::split_burn_big_net" => {
+            Ok(Box::new(star::split_burn_big_net::extras()))
+        }
         "examples_extras::star::twin_studies" => {
             Ok(Box::new(star::twin_studies::extras()))
+        }
+        "examples_extras::star::wd_acc_small_dm" => {
+            Ok(Box::new(star::wd_acc_small_dm::extras()))
+        }
+        "examples_extras::star::wd_aic" => Ok(Box::new(star::wd_aic::extras())),
+        "examples_extras::star::zams_to_cc_80" => {
+            Ok(Box::new(star::zams_to_cc_80::extras()))
         }
         other => Err(DispatchError::UnknownHandler {
             config_path: req.config_path.to_owned(),

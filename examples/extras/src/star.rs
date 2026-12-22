@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Per-case constructors for the ten `star/*` handlers ported from
-//! `tests/case_extras/rsp_extras.py` (`#1834`).
+//! Per-case constructors for the `star/*` handlers ported from
+//! `tests/case_extras/` (`#1834`).
 
 /// `star/rsp_BEP` handler (`emit_eight_history_columns = true`,
 /// `write_lina_file = true`, `emit_sign_lc = true`).
@@ -124,5 +124,135 @@ pub mod twin_studies {
     #[must_use]
     pub const fn extras() -> TwinStudiesExtras {
         TwinStudiesExtras::new()
+    }
+}
+
+/// `star/12M_pre_ms_to_core_collapse` handler (`cc_part = 6`).
+pub mod pre_ms_12m_core_collapse {
+    use crate::star_core_collapse::CoreCollapseFeInfallExtras;
+
+    /// Constructs the `star/12M_pre_ms_to_core_collapse`
+    /// [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> CoreCollapseFeInfallExtras {
+        CoreCollapseFeInfallExtras::pre_ms_12m()
+    }
+}
+
+/// `star/20M_pre_ms_to_core_collapse` handler (`cc_part = 7`).
+pub mod pre_ms_20m_core_collapse {
+    use crate::star_core_collapse::CoreCollapseFeInfallExtras;
+
+    /// Constructs the `star/20M_pre_ms_to_core_collapse`
+    /// [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> CoreCollapseFeInfallExtras {
+        CoreCollapseFeInfallExtras::pre_ms_20m()
+    }
+}
+
+/// `star/ccsn_IIp` handler (`other_wind`, `other_photo_write`/`read`, STELLA
+/// writer, and deferred upstream checks).
+pub mod ccsn_iip {
+    use crate::star_ccsn_iip::CcsnIIpExtras;
+
+    /// Constructs the `star/ccsn_IIp` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub fn extras() -> CcsnIIpExtras {
+        CcsnIIpExtras::new()
+    }
+}
+
+/// `star/make_co_wd` handler (carbon-ignition termination and diffusion toggle).
+pub mod make_co_wd {
+    use crate::star_wd_hooks::MakeCoWdExtras;
+
+    /// Constructs the `star/make_co_wd` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> MakeCoWdExtras {
+        MakeCoWdExtras::new()
+    }
+}
+
+/// `star/make_o_ne_wd` handler (`part == 2` termination hook).
+pub mod make_o_ne_wd {
+    use crate::star_wd_hooks::MakeONeWdExtras;
+
+    /// Constructs the `star/make_o_ne_wd` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> MakeONeWdExtras {
+        MakeONeWdExtras::new()
+    }
+}
+
+/// `star/make_pre_ccsn_13bvn` handler (drag columns, `alpha_mlt`, and
+/// envelope-removal `mass_change` schedule).
+pub mod make_pre_ccsn_13bvn {
+    use crate::star_core_collapse::MakePreCcsn13bvnExtras;
+
+    /// Constructs the `star/make_pre_ccsn_13bvn` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub const fn extras() -> MakePreCcsn13bvnExtras {
+        MakePreCcsn13bvnExtras::new()
+    }
+}
+
+/// `star/ppisn` handler (Brott wind, `mstar_dot` limiter, opacity escape hook,
+/// 22-column history, and pulse-relaxation hooks).
+pub mod ppisn {
+    use crate::star_ppisn::PpisnExtras;
+
+    /// Constructs the `star/ppisn` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub fn extras() -> PpisnExtras {
+        PpisnExtras::new()
+    }
+}
+
+/// `star/split_burn_big_net` handler (`num_iters` history column).
+pub mod split_burn_big_net {
+    use crate::star_core_collapse::SplitBurnBigNetExtras;
+
+    /// Constructs the `star/split_burn_big_net` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub const fn extras() -> SplitBurnBigNetExtras {
+        SplitBurnBigNetExtras::new()
+    }
+}
+
+/// `star/wd_acc_small_dm` handler (accretion tracking and photo round-trip).
+pub mod wd_acc_small_dm {
+    use crate::star_wd_hooks::WdAccSmallDmExtras;
+
+    /// Constructs the `star/wd_acc_small_dm` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub const fn extras() -> WdAccSmallDmExtras {
+        WdAccSmallDmExtras::new()
+    }
+}
+
+/// `star/wd_aic` handler (central abundance termination branches).
+pub mod wd_aic {
+    use crate::star_wd_hooks::WdAicExtras;
+
+    /// Constructs the `star/wd_aic` [`spyres_star::StarExtras`] handler.
+    #[must_use]
+    pub const fn extras() -> WdAicExtras {
+        WdAicExtras::new()
+    }
+}
+
+/// `star/zams_to_cc_80` handler (`cc_part = 7`).
+pub mod zams_to_cc_80 {
+    use crate::star_core_collapse::CoreCollapseFeInfallExtras;
+
+    /// Constructs the `star/zams_to_cc_80` [`spyres_star::StarExtras`]
+    /// handler.
+    #[must_use]
+    pub const fn extras() -> CoreCollapseFeInfallExtras {
+        CoreCollapseFeInfallExtras::pre_ms_20m()
     }
 }

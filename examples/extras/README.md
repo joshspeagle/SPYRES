@@ -27,8 +27,23 @@ enter `crates/spyres-*`.
   error).
 - `src/twin_studies.rs`: `TwinStudiesExtras` wrapping `RspPeriodLimitExtras`
   with all three optional outputs disabled.
-- `src/star.rs`: per-case constructors for the ten RSP and multi-star handlers
-  ported from `tests/case_extras/rsp_extras.py`.
+- `src/star_core_collapse.rs`: `CoreCollapseFeInfallExtras`,
+  `SplitBurnBigNetExtras`, `MakePreCcsn13bvnExtras`, and
+  `compute_alpha_mlt_vector` ported from
+  `tests/case_extras/star_core_collapse.py`.
+- `src/star_ccsn_iip.rs`: `CcsnIIpExtras`, `StellaParams`,
+  `read_inlist_stella_into`, `fortran_1pe`, `write_stella_files`,
+  `set_nico_mass_arrays`, `enable_magnetar`, and `compute_adjusted_v_center`
+  ported from `tests/case_extras/star_ccsn_iip.py` and
+  `tests/case_extras/star_ccsn_stella.py`.
+- `src/star_ppisn.rs`: `PpisnExtras`, `compute_gamma1_integral`, and
+  `eval_roche_fp_ft` ported from `tests/case_extras/star_ppisn.py`.
+- `src/star_wd_hooks.rs`: `WdAccSmallDmExtras`, `WdAicExtras`,
+  `MakeONeWdExtras`, `MakeCoWdExtras`, `center_avg_x`, and
+  `make_co_wd_envelope_cut_cell` ported from
+  `tests/case_extras/star_wd_hooks.py`.
+- `src/star.rs`: per-case constructors for the RSP, multi-star, core-collapse,
+  CCSN, PPISN, and white-dwarf handlers ported from `tests/case_extras/`.
 - `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
   handlers and running dispatched star cases.
 - `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
@@ -37,12 +52,21 @@ enter `crates/spyres-*`.
   (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`).
 - `tests/extras_tests.rs`: Dispatch, formatting, hook, and failure-path tests
   for `LINKED_STAR_HANDLERS` and the ten RSP and multi-star handlers.
+- `tests/star_ccsn_wd_tests.rs`: Unit and failure-path tests for the eleven
+  core-collapse, `ccsn_IIp`, `ppisn`, and white-dwarf handlers.
 
-## Linked `StarExtras` Handlers (11)
+## Linked `StarExtras` Handlers (22)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::12M_pre_ms_to_core_collapse` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
+| `examples_extras::star::20M_pre_ms_to_core_collapse` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
+| `examples_extras::star::ccsn_IIp` | `CcsnIIpExtras` | no | no | no | `other_wind`, `other_photo_write`/`read`, `extras_startup`, `extras_finish_step`, STELLA writer |
+| `examples_extras::star::make_co_wd` | `MakeCoWdExtras` | no | no | no | `extras_startup`, `extras_check_model`, `extras_finish_step` |
+| `examples_extras::star::make_o_ne_wd` | `MakeONeWdExtras` | no | no | no | `extras_finish_step` |
+| `examples_extras::star::make_pre_ccsn_13bvn` | `MakePreCcsn13bvnExtras` | no | no | no | `other_alpha_mlt`, `extra_history_columns`, `extra_profile_columns`, `extras_finish_step` |
+| `examples_extras::star::ppisn` | `PpisnExtras` | no | no | no | `other_wind`, `other_adjust_mdot`, `other_kap_get`, `other_before_struct_burn_mix`, 22 hist cols, 1 or 8 profile cols, `supports_photo_xtra` |
 | `examples_extras::star::rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |
@@ -52,7 +76,11 @@ enter `crates/spyres-*`.
 | `examples_extras::star::rsp_save_and_load_file` | `RspPeriodLimitExtras` | no | yes | no | none |
 | `examples_extras::star::rsp_gyre` | `RspGyreExtras` | no | no | no | `other_rsp_linear_analysis` |
 | `examples_extras::star::rsp_check_2nd_crossing` | `RspCheck2ndCrossingExtras` | no | no | no | `other_rsp_build_model` |
+| `examples_extras::star::split_burn_big_net` | `SplitBurnBigNetExtras` | no | no | no | `extra_history_columns` |
 | `examples_extras::star::twin_studies` | `TwinStudiesExtras` | no | no | no | `extras_finish_step` (`multi_stars_extras.inc` runs in `spyres_star::run_multi_stars_stage`) |
+| `examples_extras::star::wd_acc_small_dm` | `WdAccSmallDmExtras` | no | no | no | `other_photo_write`/`read`, `extras_startup`, `extras_finish_step` |
+| `examples_extras::star::wd_aic` | `WdAicExtras` | no | no | no | `extras_check_model`, `extras_finish_step` |
+| `examples_extras::star::zams_to_cc_80` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
 
 ## RSP Notes and Open Gaps (`#1834`)
 
@@ -79,6 +107,38 @@ enter `crates/spyres-*`.
 6. `RspPeriodLimitExtras::extras_start_step` requires `set_staged_case_dir`
    before writing `x_character_ctrl(10)` and fails with
    `ExtrasDirective::Error` rather than silently skipping the write.
+
+## CCSN / PPISN / WD Notes and Open Gaps (`#1834`)
+
+1. **`ppisn` helium-ZAMS `relax_uniform_omega(kind_of_relax = 1)`**:
+   `spyres_star::relax_uniform_omega`
+   (`crates/spyres-star/src/evolve/support.rs:1332-1346`) hardcodes
+   `RelaxOmegaKind::NewOmega`. `RelaxOmegaKind::NewOmegaDivOmegaCrit` and
+   `do_relax_uniform_omega`
+   (`crates/spyres-star/src/init/relax_driver.rs:779-882`) are `pub(crate)`.
+   `PpisnExtras::extras_start_step` returns `ExtrasDirective::Error` on that
+   branch rather than substituting `NewOmega`.
+2. **`ppisn` `other_eval_fp_ft` (`#159`)**: `inlist_ppisn` sets
+   `use_other_eval_fp_ft = .false.`, and `PpisnExtras::extras_controls` fails
+   closed if it is enabled. The pure `eval_roche_fp_ft` helper is exported.
+3. **Termination slot codes (`t_xtra1..4`)**: `ExtrasDirective::Terminate`
+   carries the upstream termination message string, while `StarExtras` has no
+   separate `termination_code_slot` enum (`wd_aic`, `ppisn`, `make_co_wd`,
+   `ccsn_IIp`).
+4. **`ccsn_IIp` deferred upstream branches and stage directory**:
+   `enable_magnetar` errors when `x_ctrl[54] > 0.0` (`#245`), `check_rti`
+   preserves the double `net_iso(net_iso(ih1))` lookup error (`#246`),
+   `extras_startup` reports explicit errors for part `-3` velocity zeroing
+   (`#152`) and part `5` `add_csm` (`#154`), and `adjust_delta_lgL` preserves
+   `#949`. `CcsnIIpExtras::extras_controls` requires `set_staged_case_dir` to
+   read `inlist_stella`.
+5. **`make_co_wd` unset `bottom_mass` (`#810`)**:
+   `make_co_wd_envelope_cut_cell` returns an explicit error when no cell has
+   `X(k) > he_core_boundary_h1_fraction`.
+6. **STELLA writer (`star_ccsn_iip.rs`)**: `crates/spyres-star/src/pulse/stella.rs`
+   is a simplified approximation rather than a line-for-line port of
+   `stella.inc`, so `write_stella_files` ports `tests/case_extras/star_ccsn_stella.py`
+   directly using `spyres_interp1d::{interp_pm, interp_values}`.
 
 ## Commands
 
