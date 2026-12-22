@@ -93,7 +93,7 @@ fn synthetic_phot(l_lsun: f64, r_rsun: f64) -> PhotosphereInfo {
 
 #[test]
 fn dispatch_handles_all_ten_new_star_keys() {
-    assert_eq!(LINKED_STAR_HANDLERS.len(), 40);
+    assert_eq!(LINKED_STAR_HANDLERS.len(), 48);
     let new_keys = [
         "examples_extras::star::1M_pre_ms_to_wd",
         "examples_extras::star::extended_convective_penetration",

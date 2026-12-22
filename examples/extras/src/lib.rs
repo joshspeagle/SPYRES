@@ -12,8 +12,11 @@ pub mod star;
 pub mod star_agb_hb;
 pub mod star_atm_pulse;
 pub mod star_burn_flame;
+pub mod star_extras_cases;
 pub mod star_mixing_init;
 pub mod star_ns_wd_simplex;
+pub mod star_relax_hydro;
+pub mod star_winds_hooks;
 pub mod t_tau_gradr;
 pub mod twin_studies;
 
@@ -32,11 +35,19 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
     "examples_extras::star::1M_pre_ms_to_wd",
     "examples_extras::star::T_tau_gradr",
+    "examples_extras::star::accreted_material_j",
+    "examples_extras::star::check_redo",
+    "examples_extras::star::conserve_angular_momentum",
     "examples_extras::star::extended_convective_penetration",
+    "examples_extras::star::hse_riemann",
+    "examples_extras::star::magnetic_braking",
     "examples_extras::star::make_env",
+    "examples_extras::star::make_sdb",
     "examples_extras::star::ns_c",
     "examples_extras::star::ns_h",
     "examples_extras::star::ns_he",
+    "examples_extras::star::other_physics_hooks",
+    "examples_extras::star::relax_composition_j_entropy",
     "examples_extras::star::rsp_BEP",
     "examples_extras::star::rsp_BLAP",
     "examples_extras::star::rsp_Cepheid",
@@ -300,15 +311,39 @@ fn dispatch_core_star_handler(handler: &str) -> Option<Box<dyn StarExtras>> {
         "examples_extras::star::1M_pre_ms_to_wd" => {
             Some(Box::new(star::pre_ms_1m_to_wd::extras()))
         }
+        "examples_extras::star::accreted_material_j" => {
+            Some(Box::new(star::accreted_material_j::extras()))
+        }
+        "examples_extras::star::check_redo" => {
+            Some(Box::new(star::check_redo::extras()))
+        }
+        "examples_extras::star::conserve_angular_momentum" => {
+            Some(Box::new(star::conserve_angular_momentum::extras()))
+        }
         "examples_extras::star::extended_convective_penetration" => {
             Some(Box::new(star::extended_convective_penetration::extras()))
+        }
+        "examples_extras::star::hse_riemann" => {
+            Some(Box::new(star::hse_riemann::extras()))
+        }
+        "examples_extras::star::magnetic_braking" => {
+            Some(Box::new(star::magnetic_braking::extras()))
         }
         "examples_extras::star::make_env" => {
             Some(Box::new(star::make_env::extras()))
         }
+        "examples_extras::star::make_sdb" => {
+            Some(Box::new(star::make_sdb::extras()))
+        }
         "examples_extras::star::ns_c" => Some(Box::new(star::ns_c::extras())),
         "examples_extras::star::ns_h" => Some(Box::new(star::ns_h::extras())),
         "examples_extras::star::ns_he" => Some(Box::new(star::ns_he::extras())),
+        "examples_extras::star::other_physics_hooks" => {
+            Some(Box::new(star::other_physics_hooks::extras()))
+        }
+        "examples_extras::star::relax_composition_j_entropy" => {
+            Some(Box::new(star::relax_composition_j_entropy::extras()))
+        }
         "examples_extras::star::rsp_BEP" => {
             Some(Box::new(star::rsp_bep::extras()))
         }
