@@ -438,6 +438,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -730,6 +734,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:MsOpMonoStarExtras"
       }
     },
     {
@@ -1078,6 +1086,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -1425,6 +1437,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_core_collapse:PreMs12MCoreCollapseStarExtras"
       }
     },
     {
@@ -1852,6 +1868,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_rot_mix_checks:Dynamo15MStarExtras"
       }
     },
     {
@@ -2199,6 +2219,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -2546,6 +2570,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -3091,6 +3119,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ns_wd_simplex:PreMs1MToWdStarExtras"
       }
     },
     {
@@ -3437,6 +3469,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_rot_mix_checks:Thermohaline1MStarExtras"
       }
     },
     {
@@ -3784,6 +3820,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_core_collapse:PreMs20MCoreCollapseStarExtras"
       }
     },
     {
@@ -4090,6 +4130,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_rot_mix_checks:HighRotation20MZ2m2StarExtras"
       }
     },
     {
@@ -4398,6 +4442,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_burn_flame:CepheidBlueLoopStarExtras"
       }
     },
     {
@@ -4745,6 +4793,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -5052,6 +5104,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_agb_hb:RCrBStarExtras"
       }
     },
     {
@@ -5343,6 +5399,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:TTauGradrStarExtras"
       }
     },
     {
@@ -5650,6 +5710,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_relax_hydro:AccretedMaterialJStarExtras"
       }
     },
     {
@@ -5967,6 +6031,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_burn_flame:AdjustNetStarExtras"
       }
     },
     {
@@ -6283,6 +6351,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_agb_hb:C13PocketStarExtras"
       }
     },
     {
@@ -6627,6 +6699,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_burn_flame:CarbonKhStarExtras"
       }
     },
     {
@@ -6934,6 +7010,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_burn_flame:CburnInwardStarExtras"
       }
     },
     {
@@ -7562,6 +7642,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ccsn_iip:CcsnIIpStarExtras"
       }
     },
     {
@@ -7862,6 +7946,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:CheckPulseAtmStarExtras"
       }
     },
     {
@@ -8169,6 +8257,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_extras:CheckRedoStarExtras"
       }
     },
     {
@@ -8476,6 +8568,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_burn_flame:ConductiveFlameStarExtras"
       }
     },
     {
@@ -8782,6 +8878,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_relax_hydro:ConserveAngularMomentumStarExtras"
       }
     },
     {
@@ -9090,6 +9190,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_post_checks:ConvCoreCpmStarExtras"
       }
     },
     {
@@ -9342,6 +9446,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -9701,6 +9809,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -9992,6 +10104,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_rot_mix_checks:DiffusionSmoothnessStarExtras"
       }
     },
     {
@@ -10286,6 +10402,10 @@
         "applied_skips": [
           "mask:star_photo_unset_rotation_arrays"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_mixing_init:ExtendedConvectivePenetrationStarExtras"
       }
     },
     {
@@ -10578,6 +10698,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:GyreInMesaStarExtras"
       }
     },
     {
@@ -10989,6 +11113,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:GyreInMesaStarExtras"
       }
     },
     {
@@ -11280,6 +11408,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:GyreInMesaStarExtras"
       }
     },
     {
@@ -11609,6 +11741,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:GyreInMesaStarExtras"
       }
     },
     {
@@ -11901,6 +12037,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:GyreInMesaStarExtras"
       }
     },
     {
@@ -12232,6 +12372,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_atm_pulse:GyreInMesaStarExtras"
       }
     },
     {
@@ -12580,6 +12724,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_agb_hb:Hb2MStarExtras"
       }
     },
     {
@@ -12888,6 +13036,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -13205,6 +13357,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_post_checks:HighRotDarkeningStarExtras"
       }
     },
     {
@@ -13512,6 +13668,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -13819,6 +13979,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_post_checks:HotCoolWindStarExtras"
       }
     },
     {
@@ -14126,6 +14290,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_relax_hydro:HseRiemannStarExtras"
       }
     },
     {
@@ -14504,6 +14672,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -14811,6 +14983,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_agb_hb:LowZStarExtras"
       }
     },
     {
@@ -15200,6 +15376,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_winds_hooks:MagneticBrakingStarExtras"
       }
     },
     {
@@ -15507,6 +15687,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -16072,6 +16256,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_wd_hooks:MakeCoWdStarExtras"
       }
     },
     {
@@ -16363,6 +16551,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_mixing_init:MakeEnvStarExtras"
       }
     },
     {
@@ -16741,6 +16933,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -17088,6 +17284,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -17506,6 +17706,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_wd_hooks:MakeONeWdStarExtras"
       }
     },
     {
@@ -17973,6 +18177,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -18329,6 +18537,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_core_collapse:MakePreCcsn13bvnStarExtras"
       }
     },
     {
@@ -18661,6 +18873,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_relax_hydro:MakeSdbStarExtras"
       }
     },
     {
@@ -18952,6 +19168,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -19243,6 +19463,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -19453,6 +19677,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -19800,6 +20028,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ns_wd_simplex:NeutronStarEnvStarExtras"
       }
     },
     {
@@ -20178,6 +20410,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ns_wd_simplex:NeutronStarEnvStarExtras"
       }
     },
     {
@@ -20485,6 +20721,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ns_wd_simplex:NeutronStarEnvStarExtras"
       }
     },
     {
@@ -20792,6 +21032,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_winds_hooks:OtherPhysicsHooksStarExtras"
       }
     },
     {
@@ -21123,6 +21367,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_burn_flame:PisnStarExtras"
       }
     },
     {
@@ -21440,6 +21688,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ppisn:PpisnStarExtras"
       }
     },
     {
@@ -21732,6 +21984,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_rot_mix_checks:RadiativeLevitationStarExtras"
       }
     },
     {
@@ -22038,6 +22294,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_relax_hydro:RelaxCompositionJEntropyStarExtras"
       }
     },
     {
@@ -22368,6 +22628,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -22698,6 +22962,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -23028,6 +23296,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -23367,6 +23639,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -23697,6 +23973,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -24028,6 +24308,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -24131,6 +24415,10 @@
         "stale_masks": [],
         "slimmed": true,
         "skipped_file_count": 0
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspCheck2ndCrossingExtras"
       }
     },
     {
@@ -24481,6 +24769,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspGyreExtras"
       }
     },
     {
@@ -24855,6 +25147,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -25163,6 +25459,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_post_checks:SemiconvectionStarExtras"
       }
     },
     {
@@ -25463,6 +25763,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ns_wd_simplex:SimplexSolarCalibrationStarExtras"
       }
     },
     {
@@ -25794,6 +26098,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_core_collapse:SplitBurnBigNetStarExtras"
       }
     },
     {
@@ -26076,6 +26384,10 @@
         "applied_skips": [
           "mask:star_photo_unset_rotation_arrays"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -26354,6 +26666,10 @@
         "applied_skips": [
           "mask:star_photo_unset_rotation_arrays"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -26690,6 +27006,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.rsp_extras:RspPeriodLimitExtras"
       }
     },
     {
@@ -27145,6 +27465,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_mixing_init:TzoStarExtras"
       }
     },
     {
@@ -27452,6 +27776,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_wd_hooks:WdAccSmallDmStarExtras"
       }
     },
     {
@@ -27799,6 +28127,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_wd_hooks:WdAicStarExtras"
       }
     },
     {
@@ -28146,6 +28478,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -28453,6 +28789,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ns_wd_simplex:WdCool06MStarExtras"
       }
     },
     {
@@ -28760,6 +29100,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_post_checks:WdDiffusionStarExtras"
       }
     },
     {
@@ -29107,6 +29451,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -29485,6 +29833,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_ns_wd_simplex:WdNovaBurstStarExtras"
       }
     },
     {
@@ -29792,6 +30144,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -30139,6 +30495,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.star_core_collapse:PreMs20MCoreCollapseStarExtras"
       }
     },
     {
@@ -30781,6 +31141,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.binary_extras:DoubleBhBinaryExtras"
       }
     },
     {
@@ -31413,6 +31777,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -31863,6 +32231,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.binary_extras:JdotGrCheckBinaryExtras"
       }
     },
     {
@@ -32312,6 +32684,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.binary_extras:JdotLsCheckBinaryExtras"
       }
     },
     {
@@ -32762,6 +33138,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.binary_extras:JdotMlCheckBinaryExtras"
       }
     },
     {
@@ -33213,6 +33593,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -33664,6 +34048,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "none",
+        "handler": null
       }
     },
     {
@@ -34115,6 +34503,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.binary_extras:WindFedBhHmxbBinaryExtras"
       }
     },
     {
@@ -34378,6 +34770,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:AsteroAdiplsExtras"
       }
     },
     {
@@ -34630,6 +35026,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:AsteroGyreExtras"
       }
     },
     {
@@ -35067,6 +35467,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:ExampleAsteroExtras"
       }
     },
     {
@@ -35645,6 +36049,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:FastFromFileAsteroExtras"
       }
     },
     {
@@ -37135,6 +37543,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:SearchAsteroExtras"
       }
     },
     {
@@ -38028,6 +38440,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:SampleFilesAsteroExtras"
       }
     },
     {
@@ -39377,6 +39793,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:SampleFilesAsteroExtras"
       }
     },
     {
@@ -39597,6 +40017,10 @@
           "provenance:date",
           "provenance:math_backend"
         ]
+      },
+      "extras": {
+        "language": "python",
+        "handler": "tests.case_extras.astero_extras:SurfaceEffectsExtras"
       }
     }
   ]
