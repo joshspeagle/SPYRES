@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -473,11 +474,14 @@ def test_stock_work_templates_convert_with_zero_unclassified(
     suite: str,
 ) -> None:
     """All three stock MESA 26.4.1 work templates convert cleanly."""
-    try:
-        mesa_dir = fetch.resolve_mesa_test_inputs_dir()
-    except FileNotFoundError:
-        pytest.skip("mesa_test_inputs bundle not installed")
+    raw = os.environ.get("MESA_DIR", "").strip()
+    mesa_dir = (
+        pathlib.Path(raw).expanduser().resolve()
+        if raw
+        else fetch.resolve_mesa_test_inputs_dir().resolve()
+    )
     work_dir = mesa_dir / suite / "work"
+    assert work_dir.is_dir(), f"MESA root missing {suite}/work: {mesa_dir}"
     res = convert.convert_case(
         work_dir,
         mesa_dir=mesa_dir,
