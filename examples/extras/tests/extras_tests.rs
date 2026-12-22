@@ -84,7 +84,7 @@ fn dispatch_req<'a>(
 
 #[test]
 fn dispatch_resolves_all_linked_star_handlers() {
-    assert_eq!(LINKED_STAR_HANDLERS.len(), 20);
+    assert_eq!(LINKED_STAR_HANDLERS.len(), 30);
     let rsp_keys = [
         "examples_extras::TTauGradrExtras",
         "examples_extras::star::T_tau_gradr",
