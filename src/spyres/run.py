@@ -1093,6 +1093,14 @@ def run_config(
                 config_path=str(resolved.config_path),
                 stderr=stderr,
             )
+            updated_record["extras"] = (
+                {
+                    "language": "python",
+                    "handler": loaded_extras.handler_spec,
+                }
+                if loaded_extras is not None
+                else {"language": "none", "handler": None}
+            )
             if isinstance(record_path_str, str) and record_path_str:
                 policy.write_run_record(
                     updated_record, pathlib.Path(record_path_str)

@@ -768,6 +768,13 @@ kind = "invariant"
 provenance = "Pure-Python SO=0 checks for spyres harness run --via-config staging, active Python handler binding vs unported stub preservation, 3-suite routing, binary staging isolation, shard settings, and workflow wiring (#1843)."
 
 [[tests]]
+path = "tests/harness/test_check_spyres_run_case.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Pure-Python SO=0 unit tests for scripts/ci/check_spyres_run_case.py covering handler-spec resolution, broken-handler negative control, run-record extras checking, and case_table output rendering (#1828)."
+
+[[tests]]
 path = "tests/migrate/test_python_extras_api.py"
 language = "python"
 module = "tooling"

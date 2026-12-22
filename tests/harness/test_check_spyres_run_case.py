@@ -1,0 +1,366 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unit tests for ``scripts/ci/check_spyres_run_case.py`` (#1828)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+import types
+from typing import Any
+
+import pytest
+
+from spyres.extras import StarExtras
+from spyres.testing.compare import declared_artifacts
+from spyres.testing.compare.history import types as _hist_types
+from spyres.testing.harness import _verdict_types, case_manifest, config_stage
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "ci" / "check_spyres_run_case.py"
+
+
+def _load_script_module() -> Any:
+    spec = importlib.util.spec_from_file_location(
+        "check_spyres_run_case", SCRIPT_PATH
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["check_spyres_run_case"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _valid_run_record(extras: dict[str, str | None]) -> dict[str, Any]:
+    return {
+        "schema": "spyres-run-record/1",
+        "spyres_version": "0.2.0",
+        "mesa_release": "26.4.1",
+        "strict_numerics": True,
+        "config_digest_sha256": "0" * 64,
+        "policy": {
+            "mode": "warn",
+            "strict_config": False,
+            "strict_notes": False,
+            "acknowledged_ids": [],
+            "config_path": "spyres.toml",
+        },
+        "inputs": [],
+        "extras": extras,
+        "triggered_warnings": [],
+        "warnings_emitted": [],
+        "warnings_acknowledged": [],
+        "stale_acknowledgements": [],
+        "runtime_overrides": [],
+        "internal_write_notes": [],
+        "errors": [],
+        "provenance": {},
+    }
+
+
+class _DirectExtras(StarExtras):
+    def extras_finish_step(self, model: Any) -> None:
+        del model
+        return None
+
+
+class _ParamExtras(StarExtras):
+    def __init__(self, *, flag: bool) -> None:
+        self.flag = flag
+
+    def extras_finish_step(self, model: Any) -> None:
+        del model
+        return None
+
+
+def test_resolve_handler_spec_direct_none_and_wrapped(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct zero-arg classes stay direct; parameterized ones get a wrapper."""
+    mod = _load_script_module()
+
+    pkg = tmp_path / "tests"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(_DirectExtras, "__module__", "fake_direct_mod")
+    monkeypatch.setattr(_ParamExtras, "__module__", "fake_param_mod")
+
+    fake_direct = types.SimpleNamespace(_DirectExtras=_DirectExtras)
+    fake_param = types.SimpleNamespace(_ParamExtras=_ParamExtras)
+    monkeypatch.setitem(sys.modules, "fake_direct_mod", fake_direct)
+    monkeypatch.setitem(sys.modules, "fake_param_mod", fake_param)
+
+    active_obj: Any = None
+
+    def _resolve_case_extras(suite: str, case_dir: Any) -> Any:
+        del suite, case_dir
+        return active_obj
+
+    fake_case_extras = types.SimpleNamespace(
+        resolve_case_extras=_resolve_case_extras
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "tests.case_extras",
+        fake_case_extras,
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "tests",
+        types.SimpleNamespace(case_extras=fake_case_extras),
+    )
+
+    cdir = tmp_path / "case"
+    cdir.mkdir()
+
+    # None -> language="none"
+    none_res = mod.resolve_handler_spec(
+        "star", cdir, tmp_path / "s0", repo_root=tmp_path
+    )
+    assert none_res.active is False
+    assert none_res.spec is None
+
+    # Zero-arg class -> direct module:qualname
+    active_obj = _DirectExtras()
+    dir_res = mod.resolve_handler_spec(
+        "star", cdir, tmp_path / "s1", repo_root=tmp_path
+    )
+    assert dir_res.active is True
+    assert dir_res.wrapped is False
+    assert dir_res.spec == "fake_direct_mod:_DirectExtras"
+
+    # Parameterized class -> generated zero-arg wrapper module
+    active_obj = _ParamExtras(flag=True)
+    wrap_res = mod.resolve_handler_spec(
+        "star", cdir, tmp_path / "s2", repo_root=tmp_path
+    )
+    assert wrap_res.active is True
+    assert wrap_res.wrapped is True
+    assert wrap_res.spec == "spyres_run_extras_factory:make_handler"
+    assert (tmp_path / "s2" / "spyres_run_extras_factory.py").is_file()
+
+
+def test_negative_control_rejects_zero_exit_and_accepts_explicit_failure(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Broken handler returning 0 fails loudly; exit 1 with error passes."""
+    mod = _load_script_module()
+    base_toml = (
+        'schema = "spyres-config/1"\n'
+        'mesa_release = "26.4.1"\n\n'
+        "[run]\n"
+        'suite = "star"\n'
+        'physics = "mesa-26.4.1"\n'
+        'arithmetic = "strict"\n'
+        'backend = "rust"\n'
+    )
+
+    def _fake_ok(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        del args, kwargs
+        return subprocess.CompletedProcess(["spyres"], 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", _fake_ok)
+    bad_res = mod.run_negative_control(base_toml, tmp_path / "neg_bad")
+    assert bad_res["passed"] is False
+    assert bad_res["returncode"] == 0
+
+    def _fake_fail(
+        *args: Any, **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        del args, kwargs
+        return subprocess.CompletedProcess(
+            ["spyres"],
+            1,
+            "",
+            f"error: failed to import module for {mod.BROKEN_HANDLER_SPEC}",
+        )
+
+    monkeypatch.setattr(subprocess, "run", _fake_fail)
+    ok_res = mod.run_negative_control(base_toml, tmp_path / "neg_ok")
+    assert ok_res["passed"] is True
+    assert ok_res["returncode"] == 1
+
+
+def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End-to-end orchestration writes case_table.{json,md} and run_record."""
+    mod = _load_script_module()
+    manifest = case_manifest.load_case_manifest()
+    entry = next(
+        c
+        for c in manifest.cases
+        if c.suite == "star" and c.case == "make_planets"
+    )
+    case_dir = tmp_path / "case_src"
+    case_dir.mkdir()
+    out_dir = tmp_path / "out"
+
+    monkeypatch.setattr(mod, "_resolve_case_dir", lambda *a, **kw: case_dir)
+    monkeypatch.setattr(
+        mod,
+        "resolve_handler_spec",
+        lambda *a, **kw: mod.ResolvedHandlerSpec(
+            active=False, spec=None, extras_paths=()
+        ),
+    )
+
+    def _fake_stage(
+        src: pathlib.Path,
+        dst: pathlib.Path,
+        **kwargs: Any,
+    ) -> config_stage.StagedConfig:
+        del src, kwargs
+        dst.mkdir(parents=True, exist_ok=True)
+        cfg = dst / "spyres.toml"
+        prov = dst / "spyres.provenance.toml"
+        cfg.write_text(
+            'schema = "spyres-config/1"\nmesa_release = "26.4.1"\n\n'
+            '[run]\nsuite = "star"\nphysics = "mesa-26.4.1"\n'
+            'arithmetic = "strict"\nbackend = "rust"\n',
+            encoding="utf-8",
+        )
+        prov.write_text("", encoding="utf-8")
+        return config_stage.StagedConfig(
+            config_path=cfg,
+            provenance_path=prov,
+            inputs_base_dir=case_dir,
+            config_sha256="0" * 64,
+            extras_activated=False,
+            extras_status=None,
+        )
+
+    monkeypatch.setattr(config_stage, "stage_case_config", _fake_stage)
+
+    def _fake_run(
+        cmd: list[str],
+        **kwargs: Any,
+    ) -> subprocess.CompletedProcess[str]:
+        del kwargs
+        out_idx = cmd.index("--out") + 1
+        target_out = pathlib.Path(cmd[out_idx])
+        if "negative_control" in str(target_out):
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                "",
+                f"error: failed to import module {mod.BROKEN_HANDLER_SPEC}",
+            )
+        target_out.mkdir(parents=True, exist_ok=True)
+        (target_out / "LOGS").mkdir(parents=True, exist_ok=True)
+        (target_out / "LOGS" / "history.data").write_text("", encoding="utf-8")
+        rec = _valid_run_record({"language": "none", "handler": None})
+        (target_out / "run_record.json").write_text(
+            json.dumps(rec), encoding="utf-8"
+        )
+        report = {
+            "passed": True,
+            "termination_code": entry.required_termination,
+            "total_steps": 1,
+            "total_retries": 0,
+            "numerics_mode": "strict",
+            "stages": [{"inlist_name": "inlist", "model_number": 1}],
+        }
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            "fortran banner line\n" + json.dumps(report) + "\n",
+            "",
+        )
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+
+    arts_ok = declared_artifacts.CaseArtifactsComparison(
+        suite="star",
+        case="make_planets",
+        status="ok",
+        byte_identical=True,
+        total_ref_files=0,
+        total_run_files=0,
+        identical_files=0,
+        differing_files=0,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=(),
+        files=(),
+    )
+    monkeypatch.setattr(
+        declared_artifacts, "compare_case_artifacts", lambda *a, **kw: arts_ok
+    )
+
+    full_ok = _hist_types.FullHistoryComparison(
+        suite="star",
+        case="make_planets",
+        status="bit_identical",
+        bit_identical=True,
+        byte_identical=True,
+        judged_part="LOGS/history.data",
+        identical_rows=1,
+        total_ref_rows=1,
+        total_run_rows=1,
+        compared_rows=1,
+        identical_cols=1,
+        total_ref_cols=1,
+        total_run_cols=1,
+        columns_only_in_ref=(),
+        columns_only_in_run=(),
+        first_diff=None,
+        max_abs_diff_per_col={},
+        max_rel_diff_per_col={},
+        max_ulp_diff_per_col={},
+        differing_columns=(),
+        parts=(),
+    )
+    fake_rec = _verdict_types.CaseHarnessRecord(
+        suite="star",
+        case="make_planets",
+        reference_status=entry.reference_status,
+        reference_path=entry.reference_path,
+        required_termination=entry.required_termination,
+        verdict="pass",
+        executed=True,
+        run_status="ok",
+        observed_termination=entry.required_termination,
+        termination_matches=True,
+        steps=1,
+        retries=0,
+        wall_time_sec=0.1,
+        peak_rss_gb=0.1,
+        known_gap_issue="",
+        known_gap_reason="",
+        comparison=None,
+        full_comparison=full_ok,
+        artifacts_comparison=arts_ok,
+        numerics_mode="strict",
+        extras_language="none",
+        extras_handler=None,
+    )
+    monkeypatch.setattr(
+        mod._case_verdict, "evaluate_case_record", lambda *a, **kw: fake_rec
+    )
+
+    rc = mod.run_check("star", "make_planets", out_dir, repo_root=REPO_ROOT)
+    assert rc == 0
+    assert (out_dir / "case_table.json").is_file()
+    assert (out_dir / "case_table.md").is_file()
+    assert (
+        out_dir / "logs" / "star" / "make_planets" / "run_record.json"
+    ).is_file()
+    payload = json.loads((out_dir / "case_table.json").read_text("utf-8"))
+    check_info = payload["spyres_run_check"]
+    assert check_info["negative_control"]["passed"] is True
+    assert check_info["expected_extras"] == {
+        "language": "none",
+        "handler": None,
+    }
+    assert check_info["run_record_errors"] == []
+    assert check_info["artifacts_ok"] is True
+    md = (out_dir / "case_table.md").read_text("utf-8")
+    assert "## `spyres run` Check" in md
+    assert "negative control" in md.lower()
