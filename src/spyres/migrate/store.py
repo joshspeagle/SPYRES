@@ -548,6 +548,10 @@ def _append_row_lines(lines: list[str], entry: schema.MigrationEntry) -> None:
     )
     if entry.read_when:
         lines.append(f"read_when = {_toml_str(entry.read_when)}")
+    if entry.plot_support:
+        lines.append(f"plot_support = {_toml_str(entry.plot_support)}")
+    if entry.plot_option:
+        lines.append(f"plot_option = {_toml_str(entry.plot_option)}")
     lines.append(f"evidence = {_toml_str(entry.evidence)}")
     lines.append(f"issues = {_toml_str_list(entry.issues)}")
     if entry.notes:

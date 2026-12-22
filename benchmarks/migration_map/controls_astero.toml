@@ -11,11 +11,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -26,11 +27,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -41,11 +43,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -56,11 +59,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -71,11 +75,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -86,11 +91,12 @@ fortran_type = "integer"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -101,11 +107,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -116,11 +123,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -131,11 +139,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -146,11 +155,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -161,11 +171,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -176,11 +187,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -191,11 +203,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -206,11 +219,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -221,11 +235,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -236,11 +251,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -251,11 +267,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -266,11 +283,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -281,11 +299,12 @@ fortran_type = "character(len=strlen), dimension(max_extra_inlists)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "read_extra_astero_pgstar_inlist"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -296,11 +315,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -311,11 +331,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -326,11 +347,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -341,11 +363,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -356,11 +379,12 @@ fortran_type = "integer"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -371,11 +395,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -386,11 +411,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -401,11 +427,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -416,11 +443,12 @@ fortran_type = "character(len=256)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -431,11 +459,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -446,11 +475,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -461,11 +491,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -476,11 +507,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -491,11 +523,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -506,11 +539,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -521,11 +555,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -536,11 +571,12 @@ fortran_type = "real"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -551,11 +587,12 @@ fortran_type = "logical, dimension(max_extra_inlists)"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -566,11 +603,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -581,11 +619,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -596,11 +635,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -611,11 +651,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -626,11 +667,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -641,11 +683,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -656,11 +699,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"
@@ -671,11 +715,12 @@ fortran_type = "logical"
 rust_target = ""
 python_name = ""
 status = "headless_plotting"
+plot_support = "ignored"
 transform = ""
 read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
 evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_headless_plotting_rows_accepted_with_no_runtime_effect"
-issues = []
-notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+issues = ["#804"]
+notes = "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 
 [[rows]]
 kind = "control"

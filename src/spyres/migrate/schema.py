@@ -42,6 +42,20 @@ class MigrationStatus(enum.StrEnum):
     NOT_APPLICABLE = "not_applicable"
 
 
+class PlotSupport(enum.StrEnum):
+    """Python plotter support tier for plotting-namelist controls (#2102)."""
+
+    HONOURED = "honoured"
+    APPROXIMATED = "approximated"
+    IGNORED = "ignored"
+
+
+PLOT_SUPPORT_NAMELISTS: frozenset[str] = frozenset(
+    {"pgstar", "pgbinary", "astero_pgstar_controls"}
+)
+IGNORED_PLOTTING_ISSUE: str = "#804"
+
+
 RUST_REQUIRED_STATUSES: frozenset[MigrationStatus] = frozenset(
     {
         MigrationStatus.PORTED,
@@ -96,7 +110,14 @@ REQUIRED_ROW_KEYS: frozenset[str] = frozenset(
 )
 
 OPTIONAL_ROW_KEYS: frozenset[str] = frozenset(
-    {"namelist", "fortran_type", "read_when", "notes"}
+    {
+        "namelist",
+        "fortran_type",
+        "read_when",
+        "notes",
+        "plot_support",
+        "plot_option",
+    }
 )
 
 ALLOWED_ROW_KEYS: frozenset[str] = REQUIRED_ROW_KEYS | OPTIONAL_ROW_KEYS
@@ -262,6 +283,13 @@ class MigrationEntry:
         read_when: Optional predicate expression describing when the item is
             consulted at runtime.
         notes: Optional human-readable notes.
+        plot_support: Python plotter disposition (``honoured``,
+            ``approximated``, or ``ignored``) required on ``headless_plotting``
+            controls from ``pgstar``, ``pgbinary``, or
+            ``astero_pgstar_controls`` (#2102).
+        plot_option: ``spyres.plotting`` reader option fed by the control;
+            required when ``plot_support`` is ``honoured`` or ``approximated``
+            and empty otherwise (#2102).
     """
 
     kind: EntryKind
@@ -277,6 +305,8 @@ class MigrationEntry:
     fortran_type: str = ""
     read_when: str = ""
     notes: str = ""
+    plot_support: str = ""
+    plot_option: str = ""
 
     @property
     def identity_key(self) -> tuple[str, ...]:
@@ -801,6 +831,74 @@ def _validate_row_kind_and_namelist(
     return kind
 
 
+def _validate_plot_support_fields(
+    plot_support: str | None,
+    plot_option: str | None,
+    kind: EntryKind | None,
+    namelist: str | None,
+    status: MigrationStatus | None,
+    evidence: str | None,
+    issues: tuple[str, ...] | None,
+    *,
+    origin: str,
+    errors: list[str],
+) -> None:
+    if kind is None or status is None or namelist is None:
+        return
+    needs_plot = (
+        kind == EntryKind.CONTROL
+        and status == MigrationStatus.HEADLESS_PLOTTING
+        and namelist in PLOT_SUPPORT_NAMELISTS
+    )
+    ps = plot_support or ""
+    po = plot_option or ""
+    if not needs_plot:
+        if ps:
+            errors.append(
+                f"{origin}: non-empty 'plot_support' ({ps!r}) is only allowed "
+                f"for headless_plotting controls in "
+                f"{sorted(PLOT_SUPPORT_NAMELISTS)}"
+            )
+        if po:
+            errors.append(
+                f"{origin}: non-empty 'plot_option' ({po!r}) is only allowed "
+                "when plot_support is 'honoured' or 'approximated'"
+            )
+        return
+    valid = {p.value for p in PlotSupport}
+    if ps not in valid:
+        errors.append(
+            f"{origin}: 'plot_support' must be one of {sorted(valid)} for "
+            f"headless_plotting control in namelist {namelist!r}, got {ps!r}"
+        )
+        return
+    if ps in {PlotSupport.HONOURED.value, PlotSupport.APPROXIMATED.value}:
+        if not po.strip():
+            errors.append(
+                f"{origin}: 'plot_option' is required when plot_support={ps!r}"
+            )
+        if evidence is not None and not any(
+            tok.startswith("test:")
+            and "test_migration_map_nonruntime.py" not in tok
+            for tok in evidence.split()
+        ):
+            errors.append(
+                f"{origin}: plot_support={ps!r} requires at least one "
+                "plotting 'test:' evidence token"
+            )
+    else:
+        if po:
+            errors.append(
+                f"{origin}: 'plot_option' must be empty when "
+                "plot_support='ignored'"
+            )
+        if issues is not None and IGNORED_PLOTTING_ISSUE not in issues:
+            errors.append(
+                f"{origin}: plot_support='ignored' must cite "
+                f"{IGNORED_PLOTTING_ISSUE!r} in 'issues'"
+            )
+
+
 def _validate_fortran_type(
     fortran_type: str | None,
     kind: EntryKind | None,
@@ -865,6 +963,12 @@ def parse_row_mapping(
     )
     read_when = _check_str_field(raw, "read_when", origin=origin, errors=errors)
     notes = _check_str_field(raw, "notes", origin=origin, errors=errors)
+    plot_support = _check_str_field(
+        raw, "plot_support", origin=origin, errors=errors
+    )
+    plot_option = _check_str_field(
+        raw, "plot_option", origin=origin, errors=errors
+    )
 
     kind = _validate_row_kind_and_namelist(
         kind_str,
@@ -916,9 +1020,24 @@ def parse_row_mapping(
             origin=origin,
             errors=errors,
         )
-    for opt_name, opt_val in (("read_when", read_when), ("notes", notes)):
+    for opt_name, opt_val in (
+        ("read_when", read_when),
+        ("notes", notes),
+        ("plot_option", plot_option),
+    ):
         if opt_val and not opt_val.strip():
             errors.append(f"{origin}: {opt_name!r} must not be whitespace-only")
+    _validate_plot_support_fields(
+        plot_support,
+        plot_option,
+        kind,
+        namelist,
+        status,
+        evidence,
+        issues,
+        origin=origin,
+        errors=errors,
+    )
     if (
         errors
         or kind is None
@@ -934,6 +1053,8 @@ def parse_row_mapping(
         or fortran_type is None
         or read_when is None
         or notes is None
+        or plot_support is None
+        or plot_option is None
     ):
         return (None, errors)
 
@@ -952,6 +1073,8 @@ def parse_row_mapping(
             fortran_type=fortran_type,
             read_when=read_when,
             notes=notes,
+            plot_support=plot_support,
+            plot_option=plot_option,
         ),
         errors,
     )

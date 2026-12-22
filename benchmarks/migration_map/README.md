@@ -92,8 +92,13 @@ non-empty, every element must match the tracker grammar.
   `kind = "control"` rows, forbidden non-empty otherwise, `#2024`: `<base>` or
   `<base>, dimension(<dims>)`, e.g. `real(dp)`, `real`, `integer`, `logical`,
   `character(len=strlen)`, or `real(dp), dimension(0:3,max_nl)`), `read_when`
-  (predicate string used by `V2-M1` / `CFG-INERT-*`), `notes` (free-text
-  clarification).
+  (predicate string used by `V2-M1` / `CFG-INERT-*`), `plot_support`
+  (`"honoured"`, `"approximated"`, or `"ignored"`; required on
+  `headless_plotting` controls in `pgstar`, `pgbinary`, and
+  `astero_pgstar_controls`, forbidden otherwise, `#2102`), `plot_option`
+  (the `spyres.plotting` reader option fed by the control; required when
+  `plot_support` is `"honoured"` or `"approximated"`, empty otherwise,
+  `#2102`), `notes` (free-text clarification).
 - **Unknown fields:** Rejected loudly (strict allowlist).
 
 **Identity keys:**
@@ -113,7 +118,8 @@ Reserved for `#1814` runtime internal-write cataloguing (`CFG-RTW-003`):
 
 ### `python_name` and `evidence` Semantics (`#1817`)
 
-- **`python_name`:** for a control, its `spyres-config/1` path (for example `controls.mesh_delta_coeff`); for a field, its name in the read-only `get()` accessor (`#1832`); for a hook, its method name in the public Python extras API (`#2003`). Leave empty (`""`) for columns, routines, and rows that are not implemented (`headless_plotting`, `unused`, `unimplemented`, `deferred`, `not_applicable`). A `control`, `field`, or `hook` row marked as implemented (`ported`, `partial`, or `inert_unless_enabled`) must declare its non-empty `python_name` (enforced as a `spyres map check` error when `V2-M7` `#2004` lands; for `hook` rows, enforcement begins once `#2003` merges and populates every implemented hook row's `python_name`).
+- **`python_name`:** for a control, its `spyres-config/1` path (for example `controls.mesh_delta_coeff`); for a field, its name in the read-only `get()` accessor (`#1832`); for a hook, its method name in the public Python extras API (`#2003`). Leave empty (`""`) for columns, routines, and rows that are not implemented (`headless_plotting`, `unused`, `unimplemented`, `deferred`, `not_applicable`), including `headless_plotting` controls mapped onto the Python plotter (which record their plotter option in `plot_option` instead, `#2102`). A `control`, `field`, or `hook` row marked as implemented (`ported`, `partial`, or `inert_unless_enabled`) must declare its non-empty `python_name` (enforced as a `spyres map check` error when `V2-M7` `#2004` lands; for `hook` rows, enforcement begins once `#2003` merges and populates every implemented hook row's `python_name`).
+- **`plot_support` and `plot_option` (`#2102`):** generated deterministically by `scripts/audit/generate_plotting_controls_map.py` from the AST of the Python plotter's namelist readers (`--check` fails on drift). `status` remains `"headless_plotting"` because these controls have no effect on evolution. `"honoured"` requires that the Python plotter applies the control with the same meaning and a plotting test exercises it; `"approximated"` covers controls read by the Python plotter with different semantics (explained in `notes`); `"ignored"` covers controls unread by the Python plotter (`issues = ["#804"]`, `evidence = test_headless_plotting_rows_accepted_with_no_runtime_effect`). Only `"honoured"` and `"approximated"` rows carry plotting `test:` tokens in `evidence`.
 - **`evidence`:** whitespace-separated tokens where **every** token must fully match one of the four accepted forms (never a source path, free text, or trailing unrecognized token):
   - `case:<suite>/<case>` (or bare `<suite>/<case>`), checked against `benchmarks/history_harness/case_manifest.toml` (so unmanifested paths such as `star/private` are rejected; a missing manifest is an error).
   - `oracle:<id>`, a single oracle identifier without slashes or file extensions (for example `oracle:gyre_lapack_nan_oracle`; `oracle:module_hex/eos` and `oracle:foo.hex` are rejected).

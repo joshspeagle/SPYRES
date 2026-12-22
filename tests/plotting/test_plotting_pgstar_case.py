@@ -278,3 +278,137 @@ def test_absent_column_is_missing_in_text_summary_and_history_panels(
     with pytest.raises(KeyError, match="no_such_column"):
         plotting.plot_history_panels(hist, [("log_L", "no_such_column")])
     plt.close("all")
+
+
+def test_grid_namelist_and_panel_specs_parse_all_reader_keys(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Every namelist reader key in ``spyres.plotting`` parses accurately."""
+    from spyres.plotting.pgstar import _grid_namelist, cmd, text
+
+    inl_pg = _write(
+        tmp_path / "inlist_pgstar_all",
+        """
+        &pgstar
+          Grid2_num_rows = 3
+          Grid2_num_cols = 2
+          Grid2_num_plots = 1
+          Grid2_title = 'Grid Two'
+          Grid2_plot_name(1) = 'HR'
+          Grid2_plot_row(1) = 1
+          Grid2_plot_col(1) = 1
+          Grid2_plot_rowspan(1) = 2
+          Grid2_plot_colspan(1) = 2
+          Profile_Panels2_xaxis_name = 'logQ'
+          Profile_Panels2_num_panels = 2
+          Profile_Panels2_yaxis_name(1) = 'logT'
+          Profile_Panels2_other_yaxis_name(1) = 'entropy'
+          Profile_Panels2_yaxis_name(2) = 'logRho'
+          History_Panels2_xaxis_name = 'star_age'
+          History_Panels2_num_panels = 1
+          History_Panels2_yaxis_name(1) = 'log_L'
+          History_Panels2_other_yaxis_name(1) = 'log_Teff'
+          History_Track2_xname = 'log_star_age'
+          History_Track2_yname = 'log_R'
+          History_Track2_reverse_xaxis = .false.
+          History_Track2_reverse_yaxis = .true.
+          Color_magnitude2_xaxis1_name = 'abs_mag_B'
+          Color_magnitude2_xaxis2_name = 'abs_mag_V'
+          Color_magnitude2_xaxis_reversed = .true.
+          Color_magnitude2_title = 'CMD Two'
+          Color_magnitude2_num_panels = 1
+          Color_magnitude2_yaxis1_name(1) = 'abs_mag_V'
+          Color_magnitude2_yaxis2_name(1) = 'abs_mag_R'
+          Color_magnitude2_other_yaxis1_name(1) = 'abs_mag_I'
+          Color_magnitude2_other_yaxis2_name(1) = 'abs_mag_K'
+          Color_magnitude2_yaxis_reversed(1) = .true.
+          Color_magnitude2_other_yaxis_reversed(1) = .true.
+        /
+        """,
+    )
+    n_r, n_c, g_title, cells = _grid_namelist.parse_grid_namelist(
+        inl_pg, grid_index=2, namelist_name="pgstar"
+    )
+    assert (n_r, n_c, g_title) == (3, 2, "Grid Two")
+    assert cells == [("HR", 0, 0, 2, 2)]
+
+    px, prows = _grid_namelist._parse_stacked_panel_spec(
+        inl_pg, "profile_panels2_", is_binary=False
+    )
+    assert px == "logQ"
+    assert prows == [("logT", "entropy"), ("logRho", None)]
+
+    hx, hrows = _grid_namelist._parse_stacked_panel_spec(
+        inl_pg, "history_panels2_", is_binary=False
+    )
+    assert hx == "star_age"
+    assert hrows == [("log_L", "log_Teff")]
+
+    assert _grid_namelist._parse_history_track_spec(
+        inl_pg, 2, is_binary=False
+    ) == ("log_star_age", "log_R", False, True)
+
+    cspec = cmd.parse_inlist_cmd_spec(inl_pg, panel_index=2)
+    assert cspec.xaxis1 == "abs_mag_B"
+    assert cspec.xaxis2 == "abs_mag_V"
+    assert cspec.xaxis_reversed is True
+    assert cspec.title == "CMD Two"
+    assert cspec.panels == (
+        ("abs_mag_V", "abs_mag_R", "abs_mag_I", "abs_mag_K", True, True),
+    )
+
+    inl_pb = _write(
+        tmp_path / "inlist_pgbinary_all",
+        """
+        &pgbinary
+          Star1_plot_name = 'HR'
+          Star2_plot_name = 'TRho'
+          Grid2_num_rows = 2
+          Grid2_num_cols = 2
+          Grid2_num_plots = 2
+          Grid2_title = 'Bin Grid'
+          Grid2_plot_name(1) = 'Star1'
+          Grid2_plot_row(1) = 1
+          Grid2_plot_col(1) = 1
+          Grid2_plot_rowspan(1) = 2
+          Grid2_plot_colspan(1) = 1
+          Grid2_plot_name(2) = 'Star2'
+          Grid2_plot_row(2) = 1
+          Grid2_plot_col(2) = 2
+          History_Panels2_xaxis_name = 'age'
+          History_Panels2_num_panels = 1
+          History_Panels2_yaxis_name(1) = 'period_days'
+          History_Panels2_other_yaxis_name(1) = 'lg_mtransfer_rate'
+          History_Track2_xname = 'age'
+          History_Track2_yname = 'period_days'
+          History_Track2_reverse_xaxis = .false.
+          History_Track2_reverse_yaxis = .true.
+          Text_Summary2_num_rows = 1
+          Text_Summary2_num_cols = 2
+          Text_Summary2_title = 'Bin Text'
+          Text_Summary2_name(1,1) = 'period_days'
+          Text_Summary2_name(1,2) = 'mass_ratio'
+        /
+        """,
+    )
+    bn_r, bn_c, bg_title, bcells = _grid_namelist.parse_grid_namelist(
+        inl_pb, grid_index=2, namelist_name="pgbinary"
+    )
+    assert (bn_r, bn_c, bg_title) == (2, 2, "Bin Grid")
+    assert bcells == [("Star1:HR", 0, 0, 2, 1), ("Star2:TRho", 0, 1, 1, 1)]
+
+    bhx, bhrows = _grid_namelist._parse_stacked_panel_spec(
+        inl_pb, "history_panels2_", is_binary=True
+    )
+    assert bhx == "age"
+    assert bhrows == [("period_days", "lg_mtransfer_rate")]
+
+    assert _grid_namelist._parse_history_track_spec(
+        inl_pb, 2, is_binary=True
+    ) == ("age", "period_days", False, True)
+
+    tspec = text.parse_inlist_text_summary_spec(
+        inl_pb, summary_index=2, namelist_name="pgbinary"
+    )
+    assert (tspec.num_rows, tspec.num_cols, tspec.title) == (1, 2, "Bin Text")
+    assert tspec.layout == (("period_days", "mass_ratio"),)

@@ -186,6 +186,16 @@ def test_unsupported_controls_and_gating_invariants() -> None:
             "astero_pgstar_controls",
         }:
             assert row.status is MigrationStatus.HEADLESS_PLOTTING
+            assert row.plot_support in {
+                "honoured",
+                "approximated",
+                "ignored",
+            }
+            if row.plot_support in {"honoured", "approximated"}:
+                assert row.plot_option.startswith("spyres.plotting.")
+            else:
+                assert row.plot_option == ""
+                assert "#804" in row.issues
 
 
 def test_controls_carry_declared_fortran_types() -> None:
