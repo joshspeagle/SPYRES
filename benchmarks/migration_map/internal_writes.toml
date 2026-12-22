@@ -77,7 +77,7 @@ mesa_source = "astero/private/astero_support.f90:641"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: executes delta_nu = (sum_isig2*sum_xy - sum_x*sum_y)/d"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-runner::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -88,7 +88,7 @@ mesa_source = "astero/private/astero_support.f90:642"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: when (delta_nu_sigma <= 0), sets delta_nu_sigma = sqrt(sum_isig2/d)"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-runner::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -99,7 +99,7 @@ mesa_source = "astero/private/astero_support.f90:658"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: executes l0_n_obs(1) = int(nmax - (norders-1)/2)"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-runner::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -110,7 +110,7 @@ mesa_source = "astero/private/astero_support.f90:661-662"
 rust_target = "crates/spyres-astero/src/search/driver/track.rs::init_obs_controls_for_bundle"
 status = "ported"
 trigger = "In init_obs_data: executes l0_n_obs(i) = l0_n_obs(1) + int((freq_target(0,i) - freq_target(0,1))/delta_nu + 0.5d0)"
-evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-astero::search::driver::tests::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "test:spyres-astero::search::driver::tests::init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls test:spyres-runner::just_call_my_extras_runs_init_obs_data_at_startup case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "init_obs_controls_for_bundle wires init_obs_data at astero startup across search and extras-only paths and updates AsteroSearchControls in place."
 [[internal_writes]]
@@ -452,7 +452,7 @@ mesa_source = "binary/private/binary_evolve.f90:145"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::clamp_initial_bh_spin"
 status = "ported"
 trigger = "In binarydata_init: executes b% initial_bh_spin = 0d0"
-evidence = "test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
+evidence = "test:spyres-runner::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout test:spyres-runner::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 notes = "BinaryInlistControls::clamp_initial_bh_spin clamps initial_bh_spin in place to [0, 1] when point_mass_i != 0 (matching Fortran branch semantics and notice output) across init and mutator paths."
 [[internal_writes]]
@@ -463,7 +463,7 @@ mesa_source = "binary/private/binary_evolve.f90:148"
 rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::clamp_initial_bh_spin"
 status = "ported"
 trigger = "In binarydata_init: executes b% initial_bh_spin = 1d0"
-evidence = "test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout test:spyres-binary::binary_evolve::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
+evidence = "test:spyres-runner::loud_controls::test_initial_bh_spin_inlist_scope_and_stdout test:spyres-runner::loud_controls::test_initial_bh_spin_programmatic_clamping_and_two_star_preservation case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = ["#1815"]
 notes = "BinaryInlistControls::clamp_initial_bh_spin clamps initial_bh_spin in place to [0, 1] when point_mass_i != 0 (matching Fortran branch semantics and notice output) across init and mutator paths."
 [[internal_writes]]
@@ -1104,7 +1104,7 @@ mesa_source = "star/job/run_star_support.f90:789-790"
 rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepper::termination_saves"
 status = "ported"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_photo_when_terminate .and. termination_code_string_okay()), sets s% job% save_photo_number = s% model_number"
-evidence = "test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "test:spyres-binary::step::session::tests::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::inlist::runner::stage_stepper::tests::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "StageStepper::termination_saves (spyres-star) and binary e2e termination saves mutate model.job.save_*_number in place before extras_after_evolve, gated on termination code flags."
 [[internal_writes]]
@@ -1115,7 +1115,7 @@ mesa_source = "star/job/run_star_support.f90:791-792"
 rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepper::termination_saves"
 status = "ported"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_model_when_terminate .and. termination_code_string_okay()), sets s% job% save_model_number = s% model_number"
-evidence = "test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "test:spyres-binary::step::session::tests::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::inlist::runner::stage_stepper::tests::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "StageStepper::termination_saves (spyres-star) and binary e2e termination saves mutate model.job.save_*_number in place before extras_after_evolve, gated on termination code flags."
 [[internal_writes]]
@@ -1126,7 +1126,7 @@ mesa_source = "star/job/run_star_support.f90:793-794"
 rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepper::termination_saves"
 status = "ported"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_pulse_data_when_terminate), sets s% job% save_pulse_data_for_model_number = s% model_number"
-evidence = "test:spyres-binary::unit_tests::inline::step_e2e::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::unit_tests::inline::inlist_runner_stage_stepper::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "test:spyres-binary::step::session::tests::test_1920_binary_termination_mutates_save_numbers_and_writes_outputs test:spyres-star::inlist::runner::stage_stepper::tests::test_1920_termination_mutates_save_numbers_before_extras_after_evolve case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1815"]
 notes = "StageStepper::termination_saves (spyres-star) and binary e2e termination saves mutate model.job.save_*_number in place before extras_after_evolve, gated on termination code flags."
 [[internal_writes]]

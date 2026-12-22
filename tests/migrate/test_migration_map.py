@@ -49,6 +49,33 @@ def _seed_rust_crate(repo_root: pathlib.Path) -> None:
         "}\n",
         encoding="utf-8",
     )
+    star_lib = repo_root / "crates" / "spyres-star" / "src" / "lib.rs"
+    star_lib.write_text(
+        "#[test]\nfn do_step() {}\n"
+        "#[test]\nfn unused_flag_ignored() {}\n"
+        "#[test]\nfn legacy_scratch_not_applicable() {}\n"
+        "#[test]\nfn evolve_relax_dt() {}\n",
+        encoding="utf-8",
+    )
+    schema_test = repo_root / "crates" / "spyres-schema" / "tests" / "pg.rs"
+    schema_test.parent.mkdir(parents=True, exist_ok=True)
+    schema_test.write_text(
+        "#[test]\nfn pgstar_headless_omitted() {}\n",
+        encoding="utf-8",
+    )
+    kap_test = repo_root / "crates" / "spyres-kap" / "tests" / "kap_golden.rs"
+    kap_test.parent.mkdir(parents=True, exist_ok=True)
+    kap_test.write_text(
+        "#[test]\nfn test_kap_co_enhanced_matches_fortran_golden_test_2() {}\n",
+        encoding="utf-8",
+    )
+    py_test = repo_root / "tests" / "migrate" / "test_migration_map.py"
+    py_test.parent.mkdir(parents=True, exist_ok=True)
+    py_test.write_text(
+        "def test_source_path_evidence_rejected():\n    pass\n"
+        "def test_foo():\n    pass\n",
+        encoding="utf-8",
+    )
     manifest = repo_root / check.DEFAULT_CASE_MANIFEST_RELPATH
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text(
@@ -332,8 +359,8 @@ def test_real_repository_migration_map_passes_check(
     assert ratchet is not None
     assert ratchet.tracking_issue == check.DEFAULT_UNEVIDENCED_ISSUE
     assert wc_parsed == {"max_unevidenced": dict(ratchet.max_unevidenced)}
-    assert sum(wc_counts.values()) == 717
-    assert "717 unevidenced row(s) tracked under #2058" in cap_wc.err
+    assert sum(wc_counts.values()) == 411
+    assert "411 unevidenced row(s) tracked under #2058" in cap_wc.err
 
 
 def test_real_repository_migration_map_json_output(
@@ -1491,3 +1518,131 @@ def test_schema_validates_fortran_type_on_controls_only() -> None:
     )
     assert nc_entry is None
     assert any("only valid for kind 'control'" in err for err in nc_errs)
+
+
+def test_evidence_test_token_existence_validation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``spyres map check`` validates Rust and Python ``test:`` targets."""
+    _seed_rust_crate(tmp_path)
+    # 1. Rust src/ unit test, #[path] inline test, and nested integration test.
+    src_dir = tmp_path / "crates" / "spyres-star" / "src" / "sub"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    (src_dir / "runner.rs").write_text(
+        '#[cfg(test)]\n#[path = "../unit_tests/inline/runner_t.rs"]\n'
+        "mod tests;\n",
+        encoding="utf-8",
+    )
+    inline_dir = (
+        tmp_path / "crates" / "spyres-star" / "src" / "unit_tests" / "inline"
+    )
+    inline_dir.mkdir(parents=True, exist_ok=True)
+    (inline_dir / "runner_t.rs").write_text(
+        "#[test]\nfn inline_path_test() {}\n",
+        encoding="utf-8",
+    )
+    (src_dir / "direct.rs").write_text(
+        "#[cfg(test)]\nmod tests {\n    #[test]\n    fn direct_unit() {}\n}\n",
+        encoding="utf-8",
+    )
+    nested_int = (
+        tmp_path
+        / "crates"
+        / "spyres-star"
+        / "tests"
+        / "micro"
+        / "micro_controls_161.rs"
+    )
+    nested_int.parent.mkdir(parents=True, exist_ok=True)
+    nested_int.write_text(
+        "#[test]\nfn nested_int_test() {}\n",
+        encoding="utf-8",
+    )
+    # 2. Python class-method + parametrized test node.
+    py_file = tmp_path / "tests" / "unit" / "test_sample.py"
+    py_file.parent.mkdir(parents=True, exist_ok=True)
+    py_file.write_text(
+        "class TestSuite:\n    def test_case(self, x):\n        pass\n",
+        encoding="utf-8",
+    )
+
+    good_map = tmp_path / "good_map"
+    _write_toml(
+        good_map / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                mesa_name="a_direct_unit",
+                evidence="test:spyres-star::sub::direct::tests::direct_unit",
+            ),
+            _valid_row(
+                mesa_name="b_inline_path",
+                evidence="test:spyres-star::sub::runner::tests::inline_path_test",
+            ),
+            _valid_row(
+                mesa_name="c_nested_full",
+                evidence=(
+                    "test:spyres-star::micro::micro_controls_161::"
+                    "nested_int_test"
+                ),
+            ),
+            _valid_row(
+                mesa_name="d_underscore_stem",
+                evidence="test:spyres_star::micro_controls_161::nested_int_test",
+            ),
+            _valid_row(
+                mesa_name="e_python_param",
+                evidence=(
+                    "test:tests/unit/test_sample.py::TestSuite::test_case[p1]"
+                ),
+            ),
+        ),
+    )
+    good_report = check.check_migration_map(
+        good_map, tmp_path, include_routines=False
+    )
+    assert good_report.ok, good_report.errors
+
+    # 3. Renamed / missing targets fail loudly with clear diagnostics.
+    bad_map = tmp_path / "bad_map"
+    _write_toml(
+        bad_map / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                mesa_name="bad_rust_fn",
+                evidence="test:spyres-star::sub::direct::tests::renamed_unit",
+            ),
+            _valid_row(
+                mesa_name="bad_rust_mod",
+                evidence="test:spyres-star::wrong::mod::direct_unit",
+            ),
+            _valid_row(
+                mesa_name="bad_crate",
+                evidence="test:spyres-missing::foo::bar",
+            ),
+            _valid_row(
+                mesa_name="bad_py_fn",
+                evidence=(
+                    "test:tests/unit/test_sample.py::TestSuite::no_such_fn"
+                ),
+            ),
+            _valid_row(
+                mesa_name="bad_py_file",
+                evidence="test:tests/unit/no_such_file.py::test_x",
+            ),
+        ),
+    )
+    bad_report = check.check_migration_map(
+        bad_map, tmp_path, include_routines=False
+    )
+    assert not bad_report.ok
+    joined = "\n".join(bad_report.errors)
+    assert (
+        "renamed_unit" in joined
+        and "not found under crates/spyres-star/" in joined
+    )
+    assert "direct_unit" in joined and "found: test:spyres-star::" in joined
+    assert "crates/spyres-missing" in joined
+    assert "no_such_fn" in joined
+    assert "no_such_file.py" in joined
