@@ -137,7 +137,6 @@ routines = [
   "net/private/net_approx21.f90::set_approx21_isos::do1",
   "net/private/net_approx21.f90::set_approx21_reactions",
   "net/private/net_approx21.f90::set_approx21_reactions::do1",
-  "net/private/net_approx21.f90::species",
   "net/private/net_burn_support.f90::net_pzextr",
   "net/private/net_burn_support.f90::netint",
   "net/private/net_burn_support.f90::simpr",

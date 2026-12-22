@@ -573,10 +573,17 @@ pub(crate) fn build_expanded_profile_layout(
                 spec_slots.push(None);
             }
             ProfileColumnSpec::Extra(slot_1based) => {
-                let col_name = extras
-                    .profile_extra_names
-                    .get(slot_1based - 1)
-                    .map(|s| s.trim())
+                let raw_name = if extras.profile_extra_names.is_empty() {
+                    model
+                        .aux
+                        .profile_extra_name
+                        .get(slot_1based - 1)
+                        .map(String::as_str)
+                } else {
+                    extras.profile_extra_names.get(slot_1based - 1).copied()
+                };
+                let col_name = raw_name
+                    .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map_or_else(
                         // `s% profile_extra_name(i) = 'profile_extra_'//i`
@@ -777,6 +784,7 @@ pub(crate) fn eval_profile_spec_cell(
         }
         ProfileColumnSpec::Extra(slot_1based) => {
             emit(MesaCellValue::Float(profile_extra_at(
+                model,
                 extras,
                 *slot_1based,
                 k,
@@ -928,25 +936,29 @@ fn eps_nuc_category_at(
 }
 
 /// `s% profile_extra(k, i)` (`star/private/profile_getval.f90:308-310`).
-/// Upstream allocates the array (`alloc.f90:1378-1386`) and only a user's
-/// `run_star_extras` fills it; a column nobody supplied was never set.
+/// Caller-supplied `extras.profile_extra` takes precedence when non-empty;
+/// otherwise reads `model.aux.profile_extra`. Unset slots return an explicit
+/// error (`#169`, `#2009`).
 fn profile_extra_at(
+    model: &StarModel,
     extras: &ProfileEvalExtras<'_>,
     slot_1based: usize,
     k: usize,
 ) -> Result<f64, StarError> {
-    extras
-        .profile_extra
-        .get(slot_1based.wrapping_sub(1))
-        .and_then(|col| col.get(k).copied())
-        .ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "profile column `extra {slot_1based}`: s% \
-                 profile_extra(k,{slot_1based}) was never set at zone {} \
-                 (star/private/profile_getval.f90:308-310, #169)",
-                k + 1
-            ))
-        })
+    let idx = slot_1based.wrapping_sub(1);
+    let slot = if extras.profile_extra.is_empty() {
+        model.aux.profile_extra.get(idx).map(Vec::as_slice)
+    } else {
+        extras.profile_extra.get(idx).copied()
+    };
+    slot.and_then(|col| col.get(k).copied()).ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "profile column `extra {slot_1based}`: s% \
+             profile_extra(k,{slot_1based}) was never set at zone {} \
+             (star/private/profile_getval.f90:308-310, #169)",
+            k + 1
+        ))
+    })
 }
 
 /// Error for a `data_for_extra_profile_columns` column shorter than the

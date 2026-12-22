@@ -10,8 +10,11 @@ checked here without the source by internal-consistency rules.
 Covered suffixes are those that hold Fortran text: ``.f90``, ``.F90``,
 ``.f``, ``.inc``, ``.incl``, ``.dek``, ``.fpp``, and ``.fypp`` (GYRE
 templates, scanned unexpanded). Skipped suffixes are ``.c`` and ``.h`` (C
-sources) and ``.trf`` (STELLA sources in a transformed Fortran dialect with
-``;`` terminators and ``--`` comments that the routine scanner cannot read).
+sources) and ``.trf`` (STELLA Trefor sources; the build compiles the ``.f``
+siblings, ``stella/obj/f90StellaGF.mak:817-819``). The single ``.trf`` file
+with no ``.f`` sibling (``stella/src/hapsepWithComp.trf``) is listed
+explicitly in :data:`UNEXPANDED_TRF_ROUTINES` so every STELLA source file is
+accounted for.
 """
 
 from __future__ import annotations
@@ -39,13 +42,27 @@ COVERED_SUFFIXES = (
 SKIPPED_SUFFIX_REASONS = {
     ".c": "C source",
     ".h": "C header",
-    ".trf": "transformed-Fortran dialect, not parseable as Fortran",
+    ".trf": (
+        "STELLA Trefor source; build compiles the .f sibling "
+        "(stella/obj/f90StellaGF.mak:817-819)"
+    ),
+}
+# STELLA Trefor files with no pre-expanded `.f` sibling in MESA 26.4.1 (#172).
+# Listing them here records their routine rows without running a Trefor parser
+# over the 36 `.trf` files whose `.f` siblings the build already compiles.
+UNEXPANDED_TRF_ROUTINES: dict[
+    str, tuple[tuple[str, str, str, int, int], ...]
+] = {
+    "stella/src/hapsepWithComp.trf": (("Happa", "subroutine", "", 7, 136),),
 }
 
 
 def is_covered(upstream_path: str) -> bool:
     """Return ``True`` when the inventory scans ``upstream_path``."""
-    return upstream_path.endswith(COVERED_SUFFIXES)
+    return (
+        upstream_path.endswith(COVERED_SUFFIXES)
+        or upstream_path in UNEXPANDED_TRF_ROUTINES
+    )
 
 
 def build_inventory(
@@ -78,6 +95,23 @@ def build_inventory(
         digest = hashlib.sha256(raw).hexdigest()
         if digest != entry.upstream_sha256:
             problems.append(f"{up}: sha256 differs from port_manifest.toml")
+            continue
+        if up in UNEXPANDED_TRF_ROUTINES:
+            total_lines = len(raw.splitlines())
+            if total_lines != entry.upstream_lines:
+                problems.append(
+                    f"{up}: {total_lines} lines != manifest "
+                    f"{entry.upstream_lines}"
+                )
+            explicit = UNEXPANDED_TRF_ROUTINES[up]
+            routines = [_fortran_routines.Routine(*r) for r in explicit]
+            covered = _fortran_routines.covered_lines(routines, total_lines)
+            files[up] = {
+                "sha256": digest,
+                "lines": total_lines,
+                "outside": total_lines - covered,
+                "routines": [list(r) for r in explicit],
+            }
             continue
         lines = [
             ln.decode("utf-8", errors="replace") for ln in raw.splitlines()

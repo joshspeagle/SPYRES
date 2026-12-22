@@ -1761,4 +1761,81 @@ mod new_other_hooks_py_tests {
             .call(&args, &mut dydt, &mut eps_mev)
             .is_err());
     }
+
+    #[test]
+    fn py_apply_star_updates_sets_profile_extra_and_rejects_invalid_inputs() {
+        use crate::star::extras_updates_py::apply_star_updates;
+        init_py();
+        let mut model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("1M ZAMS");
+        let nz = model.nz;
+        Python::attach(|py| {
+            let upd = PyDict::new(py);
+            let vals = PyDict::new(py);
+            vals.set_item(1_usize, vec![5.25_f64; nz]).unwrap();
+            let names = PyDict::new(py);
+            names.set_item(1_usize, "py_dbg").unwrap();
+            upd.set_item("profile_extra", vals).unwrap();
+            upd.set_item("profile_extra_name", names).unwrap();
+            apply_star_updates(&mut model, &upd, "extras:test_2009")
+                .expect("valid profile_extra updates");
+            assert_eq!(model.aux.profile_extra[0].len(), nz);
+            assert_eq!(
+                model.aux.profile_extra[0][0].to_bits(),
+                5.25_f64.to_bits()
+            );
+            assert_eq!(model.aux.profile_extra_name[0], "py_dbg");
+
+            let bad_slot = PyDict::new(py);
+            let slot0 = PyDict::new(py);
+            slot0.set_item(0_usize, vec![1.0_f64; nz]).unwrap();
+            bad_slot.set_item("profile_extra", slot0).unwrap();
+            assert!(apply_star_updates(
+                &mut model,
+                &bad_slot,
+                "extras:test_2009"
+            )
+            .is_err());
+
+            let bad_len = PyDict::new(py);
+            let short = PyDict::new(py);
+            short
+                .set_item(1_usize, vec![1.0_f64; nz.saturating_sub(1)])
+                .unwrap();
+            bad_len.set_item("profile_extra", short).unwrap();
+            assert!(apply_star_updates(
+                &mut model,
+                &bad_len,
+                "extras:test_2009"
+            )
+            .is_err());
+
+            let bad_bool = PyDict::new(py);
+            let bkey = PyDict::new(py);
+            bkey.set_item(true, "bad").unwrap();
+            bad_bool.set_item("profile_extra_name", bkey).unwrap();
+            assert!(apply_star_updates(
+                &mut model,
+                &bad_bool,
+                "extras:test_2009"
+            )
+            .is_err());
+
+            let bad_nan = PyDict::new(py);
+            let nval = PyDict::new(py);
+            let mut v = vec![1.0_f64; nz];
+            v[0] = f64::NAN;
+            nval.set_item(1_usize, v).unwrap();
+            bad_nan.set_item("profile_extra", nval).unwrap();
+            assert!(apply_star_updates(
+                &mut model,
+                &bad_nan,
+                "extras:test_2009"
+            )
+            .is_err());
+        });
+    }
 }

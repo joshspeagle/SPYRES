@@ -677,7 +677,12 @@ struct Writer {
 impl Writer {
     fn put(&mut self, v: u64, n: usize) {
         for k in 0..n {
-            self.b.push(((v >> (8 * k)) & 0xFF) as u8);
+            let byte = if k < 8 {
+                ((v >> (8 * k)) & 0xFF) as u8
+            } else {
+                0
+            };
+            self.b.push(byte);
         }
     }
 
@@ -688,7 +693,12 @@ impl Writer {
     fn patch(&mut self, at: u64, v: u64, n: usize) {
         let at = at as usize;
         for k in 0..n {
-            self.b[at + k] = ((v >> (8 * k)) & 0xFF) as u8;
+            let byte = if k < 8 {
+                ((v >> (8 * k)) & 0xFF) as u8
+            } else {
+                0
+            };
+            self.b[at + k] = byte;
         }
     }
 
@@ -974,6 +984,42 @@ fn write_file(root: &Group) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_put_patch_wide_fields_and_c128_avoid_shift_overflow() {
+        let mut w = Writer { b: Vec::new() };
+        let val = 0x0102_0304_0506_0708_u64;
+        w.put(val, 16);
+        let mut expected = val.to_le_bytes().to_vec();
+        expected.extend_from_slice(&[0_u8; 8]);
+        assert_eq!(w.b, expected);
+
+        let patched = 0x1122_3344_5566_7788_u64;
+        w.patch(0, patched, 16);
+        let mut expected_patched = patched.to_le_bytes().to_vec();
+        expected_patched.extend_from_slice(&[0_u8; 8]);
+        assert_eq!(w.b, expected_patched);
+
+        let c128_msg = datatype_msg(&Data::C128(vec![1.0, -2.0]));
+        assert_ne!(c128_msg, [] as [u8; 0]);
+
+        let mut root = Group::default();
+        root.dsets.insert(
+            String::from("mode"),
+            Item {
+                dims: Some(vec![1]),
+                data: Data::C128(vec![1.5, -2.5]),
+            },
+        );
+        let bytes = write_file(&root);
+        assert_eq!(&bytes[..8], b"\x89HDF\r\n\x1a\n");
+        let re_bytes = 1.5_f64.to_le_bytes();
+        let im_bytes = (-2.5_f64).to_le_bytes();
+        let mut payload = Vec::with_capacity(16);
+        payload.extend_from_slice(&re_bytes);
+        payload.extend_from_slice(&im_bytes);
+        assert!(bytes.windows(16).any(|w| w == payload.as_slice()));
+    }
 
     #[test]
     fn round_trip_keeps_groups_attributes_and_datasets() {

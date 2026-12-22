@@ -414,3 +414,39 @@ first = 1066
 last = 1083
 category = "fortran_io"
 reason = "Writes formatted file/line diagnostics to iso_fortran_env error_unit and executes Fortran stop/error stop; replaced by Result error propagation."
+
+[[na]]
+upstream_path = "utils/private/utils_system.f90"
+routine = "cp"
+parent = ""
+first = 94
+last = 99
+category = "superseded"
+reason = "Fortran-to-C file-copy shim superseded by std::fs::copy; audit caller match at eos/private/eoscms_eval.f90:319 is a lexical match on local variable Cp (#2011)."
+
+[[na]]
+upstream_path = "utils/private/utils_system.f90"
+routine = "f_c_string"
+parent = ""
+first = 62
+last = 74
+category = "fortran_mem"
+reason = "Fortran-to-C NUL-terminated string marshaling helper with no Rust counterpart; audit reachability came solely via lexical false-positive cp match at eos/private/eoscms_eval.f90:319 (#2011)."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "get_compiler_version"
+parent = ""
+first = 54
+last = 79
+category = "superseded"
+reason = "MESA Fortran compiler banner helper; SPYRES writes its own provenance header via crates/spyres-star/src/io/report/format.rs:15-21 (#2011)."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "get_mesasdk_version"
+parent = ""
+first = 82
+last = 120
+category = "superseded"
+reason = "MESA SDK banner helper; SPYRES writes its own provenance header via crates/spyres-star/src/io/report/format.rs:15-21 (#1535, #2011)."

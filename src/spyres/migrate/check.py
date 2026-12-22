@@ -32,7 +32,9 @@ _PORT_MANIFEST_DIR_RELPATH: pathlib.Path = (
 _PORT_MANIFEST_FILE_RELPATH: pathlib.Path = (
     pathlib.Path("benchmarks") / "dashboard" / "port_manifest.toml"
 )
-_BUNDLE_EXCLUDED_SUFFIXES: frozenset[str] = frozenset({".F90", ".fypp", ".fpp"})
+_BUNDLE_EXCLUDED_SUFFIXES: frozenset[str] = frozenset(
+    {".F90", ".fypp", ".fpp", ".trf"}
+)
 
 M0_SEED_IDENTITY_KEYS: frozenset[tuple[str, ...]] = frozenset(
     {

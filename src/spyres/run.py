@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from typing import Any, TextIO
 
 from spyres._restart import resolve_restart_photo
+from spyres.extras.astero import DefaultAsteroWorkExtras
 from spyres.extras.loader import (
     SUITE_BASE_CLASSES,
     ExtrasError,
@@ -1122,6 +1123,13 @@ def run_config(
                     extras=extras_obj,
                 )
             else:
+                # Stock astero/work defines set_param and set_constraint_value
+                # in astero/work/src/run_star_extras.f90:58-182 (#2088).
+                astero_extras = (
+                    DefaultAsteroWorkExtras()
+                    if extras_obj is None
+                    else extras_obj
+                )
                 raw_report = rust.run_astero_config(
                     str(resolved.config_path),
                     str(resolved.output_dir),
@@ -1132,7 +1140,7 @@ def run_config(
                     numerics_mode=eff_mode,
                     allow_unsupported_controls=allow_unsupported_controls,
                     inputs_base_dir=str(resolved.inputs_base_dir),
-                    extras=extras_obj,
+                    extras=astero_extras,
                 )
         except Exception as exc:
             raise RunConfigError(str(exc)) from exc

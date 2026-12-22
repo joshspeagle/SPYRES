@@ -71,6 +71,7 @@ MESA_ORIGIN_BUNDLES: dict[str, tuple[str, ...]] = {
     "mesa_replay": ("replay",),
     "mesa_pulse_export": ("pulse_export",),
     "mesa_adipls_captures": ("adipls_captures", "ADIPLS_CAPTURES"),
+    "mesa_stella": ("mesa_stella", "stella"),
 }
 
 _RECIPE_TOP_KEYS: frozenset[str] = frozenset({"schema_version", "recipe"})

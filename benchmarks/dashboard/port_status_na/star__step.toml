@@ -259,3 +259,12 @@ routine = "test"
 parent = "do_struct_burn_mix"
 category = "debug"
 reason = "Hardcoded stdout debug print of dominant eps_nuc_categories at cell nz inside do_struct_burn_mix."
+
+[[na]]
+upstream_path = "star/private/mix_info.f90"
+routine = "slope_limit"
+parent = "set_dPdr_dRhodr_info"
+first = 2227
+last = 2240
+category = "dead_code"
+reason = "Disabled in MESA 26.4.1 by hardcoded parameter do_slope_limiting = .false. (star/private/mix_info.f90:2136; branch at :2171-2175 is unreachable, #2011)."

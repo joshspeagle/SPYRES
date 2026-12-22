@@ -1,0 +1,5679 @@
+{
+  "config_digest_sha256": "eb867a19fd8b46d1b62b9de5f9505250a8de811543bfe16de733c335da5b4cba",
+  "errors": [],
+  "extras": {
+    "handler": null,
+    "language": "none"
+  },
+  "inputs": [
+    {
+      "kind": "spyres_config_v1",
+      "path": "<STAGE_DIR>/converted/star/spyres.toml",
+      "sha256": "835bf6baef44bc3402b2b9f1cc2d1d86d736ef4e11b1a6ce485a4712e5653284",
+      "stage": "stage_1"
+    }
+  ],
+  "internal_write_notes": [
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": false,
+        "first_model": 1,
+        "key": "controls.need_to_set_history_names_etc",
+        "last_model": 1,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/history.f90:495-499",
+        "model_number": 1,
+        "prior_value": true,
+        "site_id": "history:need_to_set_history_names_etc:l495",
+        "upstream_ref": "star/private/history.f90:495-499"
+      },
+      "id": "CFG-RTW-003:controls.need_to_set_history_names_etc@history:need_to_set_history_names_etc:l495",
+      "message": "MESA internal write site 'history:need_to_set_history_names_etc:l495' updated 'controls.need_to_set_history_names_etc' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/history.f90:495-499",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.need_to_set_history_names_etc@history:need_to_set_history_names_etc:l495"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 0,
+        "key": "controls.pextra_factor",
+        "last_model": 0,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x4000000000000000",
+        "last_old_value": 2.0,
+        "mesa_ref": "star/private/init.f90:1137-1142",
+        "model_number": 0,
+        "prior_bits": "0x4000000000000000",
+        "prior_value": 2.0,
+        "site_id": "init:done_relax_after_create_pre_ms_model:restore",
+        "upstream_ref": "star/private/init.f90:1137-1142"
+      },
+      "id": "CFG-RTW-003:controls.pextra_factor@init:done_relax_after_create_pre_ms_model:restore",
+      "message": "MESA internal write site 'init:done_relax_after_create_pre_ms_model:restore' updated 'controls.pextra_factor' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.pextra_factor@init:done_relax_after_create_pre_ms_model:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x4000000000000000",
+        "effective_value": 2.0,
+        "first_model": 0,
+        "key": "controls.pextra_factor",
+        "last_model": 0,
+        "last_new_bits": "0x4000000000000000",
+        "last_new_value": 2.0,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/init.f90:1137-1142",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "init:done_relax_after_create_pre_ms_model:set",
+        "upstream_ref": "star/private/init.f90:1137-1142"
+      },
+      "id": "CFG-RTW-003:controls.pextra_factor@init:done_relax_after_create_pre_ms_model:set",
+      "message": "MESA internal write site 'init:done_relax_after_create_pre_ms_model:set' updated 'controls.pextra_factor' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.pextra_factor@init:done_relax_after_create_pre_ms_model:set"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.do_history_file",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.do_history_file@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.do_history_file' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_history_file@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 3,
+        "first_model": 0,
+        "key": "controls.iter_for_resid_tol2",
+        "last_model": 0,
+        "last_new_value": 3,
+        "last_old_value": 6,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": 6,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.iter_for_resid_tol2@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.iter_for_resid_tol2' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.iter_for_resid_tol2@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 300,
+        "first_model": 0,
+        "key": "controls.max_number_retries",
+        "last_model": 0,
+        "last_new_value": 300,
+        "last_old_value": -1,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": -1,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.max_number_retries@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.max_number_retries' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_number_retries@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0xbff0000000000000",
+        "effective_value": -1.0,
+        "first_model": 0,
+        "key": "controls.max_t_for_gold_tolerances",
+        "last_model": 0,
+        "last_new_bits": "0xbff0000000000000",
+        "last_new_value": -1.0,
+        "last_old_bits": "0x547d42aea2879f2e",
+        "last_old_value": 1e+99,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_bits": "0x547d42aea2879f2e",
+        "prior_value": 1e+99,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.max_t_for_gold_tolerances@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.max_t_for_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_t_for_gold_tolerances@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "Cox",
+        "first_model": 0,
+        "key": "controls.mlt_option",
+        "last_model": 0,
+        "last_new_value": "Cox",
+        "last_old_value": "Tdc",
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": "Tdc",
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.mlt_option@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.mlt_option' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.mlt_option@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.use_gold_tolerances",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.use_gold_tolerances@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.use_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.use_gold_tolerances@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x547d42aea2879f2e",
+        "effective_value": 1e+99,
+        "first_model": 0,
+        "key": "controls.warning_limit_for_max_residual",
+        "last_model": 0,
+        "last_new_bits": "0x547d42aea2879f2e",
+        "last_new_value": 1e+99,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.warning_limit_for_max_residual@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.warning_limit_for_max_residual' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.warning_limit_for_max_residual@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.write_profiles_flag",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.write_profiles_flag@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.write_profiles_flag' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.write_profiles_flag@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.do_history_file",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.do_history_file@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.do_history_file' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_history_file@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 300,
+        "key": "controls.dxdt_nuc_factor",
+        "last_model": 34,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.dxdt_nuc_factor@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.dxdt_nuc_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.dxdt_nuc_factor@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 6,
+        "first_model": 300,
+        "key": "controls.iter_for_resid_tol2",
+        "last_model": 34,
+        "last_new_value": 6,
+        "last_old_value": 3,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": 3,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.iter_for_resid_tol2@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.iter_for_resid_tol2' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.iter_for_resid_tol2@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x476812f9cf7920e3",
+        "effective_value": 1e+36,
+        "first_model": 300,
+        "key": "controls.max_age",
+        "last_model": 34,
+        "last_new_bits": "0x476812f9cf7920e3",
+        "last_new_value": 1e+36,
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0xbff0000000000000",
+        "effective_value": -1.0,
+        "first_model": 300,
+        "key": "controls.max_age_in_days",
+        "last_model": 34,
+        "last_new_bits": "0xbff0000000000000",
+        "last_new_value": -1.0,
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_days@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age_in_days' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_days@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "<none>",
+        "first_model": 300,
+        "key": "controls.max_age_in_seconds",
+        "last_model": 34,
+        "last_new_value": "<none>",
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_seconds@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age_in_seconds' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_seconds@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": -1,
+        "first_model": 300,
+        "key": "controls.max_number_retries",
+        "last_model": 34,
+        "last_new_value": -1,
+        "last_old_value": 300,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": 300,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_number_retries@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_number_retries' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_number_retries@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x547d42aea2879f2e",
+        "effective_value": 1e+99,
+        "first_model": 300,
+        "key": "controls.max_t_for_gold_tolerances",
+        "last_model": 34,
+        "last_new_bits": "0x547d42aea2879f2e",
+        "last_new_value": 1e+99,
+        "last_old_bits": "0xbff0000000000000",
+        "last_old_value": -1.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0xbff0000000000000",
+        "prior_value": -1.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_t_for_gold_tolerances@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_t_for_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_t_for_gold_tolerances@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 300,
+        "key": "controls.max_timestep",
+        "last_model": 300,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x4073b9374bc6a7f0",
+        "last_old_value": 315.576,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_bits": "0x4073b9374bc6a7f0",
+        "prior_value": 315.576,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff3333333333333",
+        "effective_value": 1.2,
+        "first_model": 300,
+        "key": "controls.max_timestep_factor",
+        "last_model": 34,
+        "last_new_bits": "0x3ff3333333333333",
+        "last_new_value": 1.2,
+        "last_old_bits": "0x4000000000000000",
+        "last_old_value": 2.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4000000000000000",
+        "prior_value": 2.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep_factor@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_timestep_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep_factor@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "Tdc",
+        "first_model": 300,
+        "key": "controls.mlt_option",
+        "last_model": 34,
+        "last_new_value": "Tdc",
+        "last_old_value": "Cox",
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": "Cox",
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.mlt_option@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.mlt_option' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.mlt_option@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 50,
+        "first_model": 300,
+        "key": "controls.photo_interval",
+        "last_model": 300,
+        "last_new_value": 50,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.photo_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.photo_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.photo_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 1000,
+        "first_model": 300,
+        "key": "controls.priority_profile_interval",
+        "last_model": 300,
+        "last_new_value": 1000,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.priority_profile_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.priority_profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.priority_profile_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 50,
+        "first_model": 300,
+        "key": "controls.profile_interval",
+        "last_model": 300,
+        "last_new_value": 50,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.profile_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.profile_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.use_gold_tolerances",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.use_gold_tolerances@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.use_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.use_gold_tolerances@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 300,
+        "key": "controls.warning_limit_for_max_residual",
+        "last_model": 34,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x547d42aea2879f2e",
+        "last_old_value": 1e+99,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x547d42aea2879f2e",
+        "prior_value": 1e+99,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.warning_limit_for_max_residual@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.warning_limit_for_max_residual' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.warning_limit_for_max_residual@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.write_profiles_flag",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.write_profiles_flag@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.write_profiles_flag' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.write_profiles_flag@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 0,
+        "key": "controls.dxdt_nuc_factor",
+        "last_model": 0,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.dxdt_nuc_factor@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.dxdt_nuc_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.dxdt_nuc_factor@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_bits": "0x476812f9cf7920e3",
+        "last_old_value": 1e+36,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x476812f9cf7920e3",
+        "prior_value": 1e+36,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age_in_days",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_bits": "0xbff0000000000000",
+        "last_old_value": -1.0,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0xbff0000000000000",
+        "prior_value": -1.0,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_days@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age_in_days' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_days@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age_in_seconds",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_value": null,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_value": null,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_seconds@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age_in_seconds' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_seconds@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4000000000000000",
+        "effective_value": 2.0,
+        "first_model": 0,
+        "key": "controls.max_timestep_factor",
+        "last_model": 0,
+        "last_new_bits": "0x4000000000000000",
+        "last_new_value": 2.0,
+        "last_old_bits": "0x3ff3333333333333",
+        "last_old_value": 1.2,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x3ff3333333333333",
+        "prior_value": 1.2,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep_factor@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_timestep_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep_factor@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.photo_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 50,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 50,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.photo_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.photo_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.photo_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.priority_profile_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 1000,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 1000,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.priority_profile_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.priority_profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.priority_profile_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.profile_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 50,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 50,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.profile_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.profile_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 300,
+        "first_model": 0,
+        "key": "controls.max_model_number",
+        "last_model": 0,
+        "last_new_value": 300,
+        "last_old_value": null,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_value": null,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_model_number@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_model_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_model_number@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x4073b9374bc6a7f0",
+        "effective_value": 315.576,
+        "first_model": 0,
+        "key": "controls.max_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x4073b9374bc6a7f0",
+        "last_new_value": 315.576,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x3ee4f8b588e368f1",
+        "effective_value": 1e-05,
+        "first_model": 0,
+        "key": "controls.max_years_for_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x3ee4f8b588e368f1",
+        "last_new_value": 1e-05,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_years_for_timestep@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_years_for_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_years_for_timestep@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": "<none>",
+        "first_model": 0,
+        "key": "controls.max_model_number",
+        "last_model": 0,
+        "last_new_value": "<none>",
+        "last_old_value": 300,
+        "mesa_ref": "star/private/relax.f90:3365",
+        "model_number": 0,
+        "prior_value": 300,
+        "site_id": "relax_num_steps:restore",
+        "upstream_ref": "star/private/relax.f90:3365"
+      },
+      "id": "CFG-RTW-003:controls.max_model_number@relax_num_steps:restore",
+      "message": "MESA internal write site 'relax_num_steps:restore' updated 'controls.max_model_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3365",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_model_number@relax_num_steps:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 0,
+        "key": "controls.max_years_for_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x3ee4f8b588e368f1",
+        "last_old_value": 1e-05,
+        "mesa_ref": "star/private/relax.f90:3365",
+        "model_number": 0,
+        "prior_bits": "0x3ee4f8b588e368f1",
+        "prior_value": 1e-05,
+        "site_id": "relax_num_steps:restore",
+        "upstream_ref": "star/private/relax.f90:3365"
+      },
+      "id": "CFG-RTW-003:controls.max_years_for_timestep@relax_num_steps:restore",
+      "message": "MESA internal write site 'relax_num_steps:restore' updated 'controls.max_years_for_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3365",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_years_for_timestep@relax_num_steps:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 1,
+        "key": "controls.do_burn",
+        "last_model": 1,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/struct_burn_mix.f90:79-80",
+        "model_number": 1,
+        "prior_value": false,
+        "site_id": "struct_burn_mix:do_burn_do_mix:l79",
+        "upstream_ref": "star/private/struct_burn_mix.f90:79-80"
+      },
+      "id": "CFG-RTW-003:controls.do_burn@struct_burn_mix:do_burn_do_mix:l79",
+      "message": "MESA internal write site 'struct_burn_mix:do_burn_do_mix:l79' updated 'controls.do_burn' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/struct_burn_mix.f90:79-80",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_burn@struct_burn_mix:do_burn_do_mix:l79"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 207,
+        "first_model": 207,
+        "key": "star_job.save_photo_number",
+        "last_model": 207,
+        "last_new_value": 207,
+        "last_old_value": -1,
+        "mesa_ref": "star/job/run_star_support.f90",
+        "model_number": 207,
+        "prior_value": -1,
+        "site_id": "run_star_support:save_photo_number",
+        "upstream_ref": "star/job/run_star_support.f90"
+      },
+      "id": "CFG-RTW-003:star_job.save_photo_number@run_star_support:save_photo_number",
+      "message": "MESA internal write site 'run_star_support:save_photo_number' updated 'star_job.save_photo_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/job/run_star_support.f90",
+          "line": null,
+          "namelist": "star_job"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "star_job.save_photo_number@run_star_support:save_photo_number"
+    }
+  ],
+  "mesa_release": "26.4.1",
+  "policy": {
+    "acknowledged_ids": [],
+    "config_path": "<STAGE_DIR>/converted/star/spyres.toml",
+    "mode": "warn",
+    "strict_config": false,
+    "strict_notes": false
+  },
+  "provenance": {
+    "controls.__freeze_initial__": {
+      "effective_value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+      "history": [
+        {
+          "actor": "freeze_initial",
+          "file": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "kind": "StageDefault",
+          "line": null,
+          "namelist": "controls",
+          "raw_token": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "reason": "initial_freeze",
+          "seq": 9,
+          "stage_id": "stage_1",
+          "value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1"
+        }
+      ]
+    },
+    "controls.do_burn": {
+      "effective_value": true,
+      "history": [
+        {
+          "file": "star/private/struct_burn_mix.f90:79-80",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 1,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 30,
+          "site_id": "struct_burn_mix:do_burn_do_mix:l79",
+          "stage_id": "stage_1",
+          "value": false
+        },
+        {
+          "file": "star/private/struct_burn_mix.f90:79-80",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 1,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 78,
+          "site_id": "struct_burn_mix:do_burn_do_mix:l79",
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "controls.do_history_file": {
+      "effective_value": true,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 17,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": false
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 44,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": true
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 56,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": false
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 74,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "controls.dxdt_nuc_factor": {
+      "effective_value": 1.0,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "0",
+          "seq": 24,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 0.0,
+          "value_bits": "0x0000000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "1",
+          "seq": 35,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1.0,
+          "value_bits": "0x3ff0000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "0",
+          "seq": 60,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 0.0,
+          "value_bits": "0x0000000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "1",
+          "seq": 67,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1.0,
+          "value_bits": "0x3ff0000000000000"
+        }
+      ]
+    },
+    "controls.energy_eqn_option": {
+      "effective_value": "dedt",
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 78,
+          "namelist": "controls",
+          "raw_token": "dedt",
+          "seq": 3,
+          "stage_id": "stage_1",
+          "value": "dedt"
+        }
+      ]
+    },
+    "controls.initial_mass": {
+      "effective_value": 15.0,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 47,
+          "namelist": "controls",
+          "raw_token": "15",
+          "seq": 4,
+          "stage_id": "stage_1",
+          "value": 15.0,
+          "value_bits": "0x402e000000000000"
+        }
+      ]
+    },
+    "controls.initial_z": {
+      "effective_value": 0.02,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 48,
+          "namelist": "controls",
+          "raw_token": "0.02",
+          "seq": 5,
+          "stage_id": "stage_1",
+          "value": 0.02,
+          "value_bits": "0x3f947ae147ae147b"
+        }
+      ]
+    },
+    "controls.iter_for_resid_tol2": {
+      "effective_value": 6,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "3",
+          "seq": 14,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": 3
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "6",
+          "seq": 37,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 6
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "3",
+          "seq": 53,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": 3
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "6",
+          "seq": 69,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 6
+        }
+      ]
+    },
+    "controls.lnuc_div_l_zams_limit": {
+      "effective_value": 0.99,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 53,
+          "namelist": "controls",
+          "raw_token": "0.99",
+          "seq": 6,
+          "stage_id": "stage_1",
+          "value": 0.99,
+          "value_bits": "0x3fefae147ae147ae"
+        }
+      ]
+    },
+    "controls.max_age": {
+      "effective_value": 1e+36,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "100000000000000000000000000000000000000000000000000",
+          "seq": 22,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 1e+50,
+          "value_bits": "0x4a511b0ec57e649a"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "1000000000000000000000000000000000000",
+          "seq": 31,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1e+36,
+          "value_bits": "0x476812f9cf7920e3"
+        },
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "100000000000000000000000000000000000000000000000000",
+          "seq": 58,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 1e+50,
+          "value_bits": "0x4a511b0ec57e649a"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "1000000000000000000000000000000000000",
+          "seq": 63,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1e+36,
+          "value_bits": "0x476812f9cf7920e3"
+        }
+      ]
+    },
+    "controls.max_age_in_days": {
+      "effective_value": -1.0,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "100000000000000000000000000000000000000000000000000",
+          "seq": 26,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 1e+50,
+          "value_bits": "0x4a511b0ec57e649a"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "-1",
+          "seq": 42,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": -1.0,
+          "value_bits": "0xbff0000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "100000000000000000000000000000000000000000000000000",
+          "seq": 62,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 1e+50,
+          "value_bits": "0x4a511b0ec57e649a"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "-1",
+          "seq": 73,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": -1.0,
+          "value_bits": "0xbff0000000000000"
+        }
+      ]
+    },
+    "controls.max_age_in_seconds": {
+      "effective_value": "<none>",
+      "history": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "100000000000000000000000000000000000000000000000000",
+          "seq": 23,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 1e+50,
+          "value_bits": "0x4a511b0ec57e649a"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "<none>",
+          "seq": 32,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": "<none>"
+        },
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "100000000000000000000000000000000000000000000000000",
+          "seq": 59,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 1e+50,
+          "value_bits": "0x4a511b0ec57e649a"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "<none>",
+          "seq": 64,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": "<none>"
+        }
+      ]
+    },
+    "controls.max_model_number": {
+      "effective_value": "<none>",
+      "history": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "300",
+          "seq": 27,
+          "site_id": "relax_num_steps:before_evolve",
+          "stage_id": "stage_1",
+          "value": 300
+        },
+        {
+          "file": "star/private/relax.f90:3365",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "<none>",
+          "seq": 48,
+          "site_id": "relax_num_steps:restore",
+          "stage_id": "stage_1",
+          "value": "<none>"
+        }
+      ]
+    },
+    "controls.max_number_retries": {
+      "effective_value": -1,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "300",
+          "seq": 11,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": 300
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "-1",
+          "seq": 33,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": -1
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "300",
+          "seq": 50,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": 300
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "-1",
+          "seq": 65,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": -1
+        }
+      ]
+    },
+    "controls.max_t_for_gold_tolerances": {
+      "effective_value": 1e+99,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "-1",
+          "seq": 16,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": -1.0,
+          "value_bits": "0xbff0000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "seq": 39,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1e+99,
+          "value_bits": "0x547d42aea2879f2e"
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "-1",
+          "seq": 55,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": -1.0,
+          "value_bits": "0xbff0000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "seq": 71,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1e+99,
+          "value_bits": "0x547d42aea2879f2e"
+        }
+      ]
+    },
+    "controls.max_timestep": {
+      "effective_value": 0.0,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "315.576",
+          "seq": 29,
+          "site_id": "relax_num_steps:before_evolve",
+          "stage_id": "stage_1",
+          "value": 315.576,
+          "value_bits": "0x4073b9374bc6a7f0"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "0",
+          "seq": 40,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 0.0,
+          "value_bits": "0x0000000000000000"
+        }
+      ]
+    },
+    "controls.max_timestep_factor": {
+      "effective_value": 1.2,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "2",
+          "seq": 25,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 2.0,
+          "value_bits": "0x4000000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "1.2",
+          "seq": 41,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1.2,
+          "value_bits": "0x3ff3333333333333"
+        },
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "2",
+          "seq": 61,
+          "site_id": "relax:setup_before_relax:l3878",
+          "stage_id": "stage_1",
+          "value": 2.0,
+          "value_bits": "0x4000000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "1.2",
+          "seq": 72,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1.2,
+          "value_bits": "0x3ff3333333333333"
+        }
+      ]
+    },
+    "controls.max_years_for_timestep": {
+      "effective_value": 0.0,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "0.00001",
+          "seq": 28,
+          "site_id": "relax_num_steps:before_evolve",
+          "stage_id": "stage_1",
+          "value": 1e-05,
+          "value_bits": "0x3ee4f8b588e368f1"
+        },
+        {
+          "file": "star/private/relax.f90:3365",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "0",
+          "seq": 49,
+          "site_id": "relax_num_steps:restore",
+          "stage_id": "stage_1",
+          "value": 0.0,
+          "value_bits": "0x0000000000000000"
+        }
+      ]
+    },
+    "controls.mlt_option": {
+      "effective_value": "Tdc",
+      "history": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "Cox",
+          "seq": 12,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": "Cox"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "Tdc",
+          "seq": 34,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": "Tdc"
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "Cox",
+          "seq": 51,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": "Cox"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "Tdc",
+          "seq": 66,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": "Tdc"
+        }
+      ]
+    },
+    "controls.need_to_set_history_names_etc": {
+      "effective_value": false,
+      "history": [
+        {
+          "actor": "star_job:need_to_set_history_names_etc",
+          "file": "star_job:need_to_set_history_names_etc",
+          "kind": "StarJobAction",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 77,
+          "stage_id": "stage_1",
+          "value": true
+        },
+        {
+          "file": "star/private/history.f90:495-499",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 1,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 79,
+          "site_id": "history:need_to_set_history_names_etc:l495",
+          "stage_id": "stage_1",
+          "value": false
+        }
+      ]
+    },
+    "controls.pextra_factor": {
+      "effective_value": 1.0,
+      "history": [
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "2",
+          "seq": 10,
+          "site_id": "init:done_relax_after_create_pre_ms_model:set",
+          "stage_id": "stage_1",
+          "value": 2.0,
+          "value_bits": "0x4000000000000000"
+        },
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "1",
+          "seq": 76,
+          "site_id": "init:done_relax_after_create_pre_ms_model:restore",
+          "stage_id": "stage_1",
+          "value": 1.0,
+          "value_bits": "0x3ff0000000000000"
+        }
+      ]
+    },
+    "controls.photo_interval": {
+      "effective_value": 50,
+      "history": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "0",
+          "seq": 19,
+          "site_id": "relax:zero_intervals",
+          "stage_id": "stage_1",
+          "value": 0
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "50",
+          "seq": 43,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 50
+        }
+      ]
+    },
+    "controls.priority_profile_interval": {
+      "effective_value": 1000,
+      "history": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "0",
+          "seq": 21,
+          "site_id": "relax:zero_intervals",
+          "stage_id": "stage_1",
+          "value": 0
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "1000",
+          "seq": 47,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1000
+        }
+      ]
+    },
+    "controls.profile_interval": {
+      "effective_value": 50,
+      "history": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "0",
+          "seq": 20,
+          "site_id": "relax:zero_intervals",
+          "stage_id": "stage_1",
+          "value": 0
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "50",
+          "seq": 46,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 50
+        }
+      ]
+    },
+    "controls.stop_near_zams": {
+      "effective_value": true,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 54,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 7,
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "controls.use_gold_tolerances": {
+      "effective_value": true,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 79,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 8,
+          "stage_id": "stage_1",
+          "value": true
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 15,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": false
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 38,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": true
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 54,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": false
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 70,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "controls.warning_limit_for_max_residual": {
+      "effective_value": 1.0,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "seq": 13,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": 1e+99,
+          "value_bits": "0x547d42aea2879f2e"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "1",
+          "seq": 36,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1.0,
+          "value_bits": "0x3ff0000000000000"
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "seq": 52,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": 1e+99,
+          "value_bits": "0x547d42aea2879f2e"
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "1",
+          "seq": 68,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": 1.0,
+          "value_bits": "0x3ff0000000000000"
+        }
+      ]
+    },
+    "controls.write_profiles_flag": {
+      "effective_value": true,
+      "history": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 18,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": false
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 300,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 45,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": true
+        },
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 0,
+          "namelist": "controls",
+          "raw_token": "false",
+          "seq": 57,
+          "site_id": "relax:override_controls_for_relax:l3976",
+          "stage_id": "stage_1",
+          "value": false
+        },
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 34,
+          "namelist": "controls",
+          "raw_token": "true",
+          "seq": 75,
+          "site_id": "relax:restore_stuff:l4234",
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "controls.xa_central_lower_limit(1)": {
+      "effective_value": 0.001,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 58,
+          "namelist": "controls",
+          "raw_token": "0.001",
+          "seq": 1,
+          "stage_id": "stage_1",
+          "subscript": "1",
+          "value": 0.001,
+          "value_bits": "0x3f50624dd2f1a9fc"
+        }
+      ]
+    },
+    "controls.xa_central_lower_limit_species(1)": {
+      "effective_value": "h1",
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:33 -> read_extra_controls_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 57,
+          "namelist": "controls",
+          "raw_token": "h1",
+          "seq": 2,
+          "stage_id": "stage_1",
+          "subscript": "1",
+          "value": "h1"
+        }
+      ]
+    },
+    "eos.__freeze_initial__": {
+      "effective_value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+      "history": [
+        {
+          "actor": "freeze_initial",
+          "file": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "kind": "StageDefault",
+          "line": null,
+          "namelist": "eos",
+          "raw_token": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "reason": "initial_freeze",
+          "seq": 86,
+          "stage_id": "stage_1",
+          "value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1"
+        }
+      ]
+    },
+    "kap.__freeze_initial__": {
+      "effective_value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+      "history": [
+        {
+          "actor": "freeze_initial",
+          "file": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "kind": "StageDefault",
+          "line": null,
+          "namelist": "kap",
+          "raw_token": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "reason": "initial_freeze",
+          "seq": 89,
+          "stage_id": "stage_1",
+          "value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1"
+        }
+      ]
+    },
+    "kap.use_type2_opacities": {
+      "effective_value": true,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:25 -> read_extra_kap_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 36,
+          "namelist": "kap",
+          "raw_token": "true",
+          "seq": 87,
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "kap.zbase": {
+      "effective_value": 0.02,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:25 -> read_extra_kap_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 37,
+          "namelist": "kap",
+          "raw_token": "0.02",
+          "seq": 88,
+          "stage_id": "stage_1",
+          "value": 0.02,
+          "value_bits": "0x3f947ae147ae147b"
+        }
+      ]
+    },
+    "star_job.__freeze_initial__": {
+      "effective_value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+      "history": [
+        {
+          "actor": "freeze_initial",
+          "file": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "kind": "StageDefault",
+          "line": null,
+          "namelist": "star_job",
+          "raw_token": "<STAGE_DIR>/converted/star/spyres.toml:stage_1",
+          "reason": "initial_freeze",
+          "seq": 84,
+          "stage_id": "stage_1",
+          "value": "<STAGE_DIR>/converted/star/spyres.toml:stage_1"
+        }
+      ]
+    },
+    "star_job.create_pre_main_sequence_model": {
+      "effective_value": true,
+      "history": [
+        {
+          "actor": "config_v1:inputs",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:9 -> read_extra_star_job_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 12,
+          "namelist": "star_job",
+          "raw_token": "true",
+          "seq": 83,
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "star_job.pgstar_flag": {
+      "effective_value": true,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:9 -> read_extra_star_job_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 19,
+          "namelist": "star_job",
+          "raw_token": "true",
+          "seq": 80,
+          "stage_id": "stage_1",
+          "value": true
+        }
+      ]
+    },
+    "star_job.save_model_filename": {
+      "effective_value": "15M_at_TAMS.mod",
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:9 -> read_extra_star_job_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 16,
+          "namelist": "star_job",
+          "raw_token": "15M_at_TAMS.mod",
+          "seq": 81,
+          "stage_id": "stage_1",
+          "value": "15M_at_TAMS.mod"
+        }
+      ]
+    },
+    "star_job.save_model_when_terminate": {
+      "effective_value": false,
+      "history": [
+        {
+          "actor": "config_v1",
+          "file": "inlist_project",
+          "include_chain": [
+            "inlist:9 -> read_extra_star_job_inlist(1)"
+          ],
+          "kind": "InlistAssignment",
+          "line": 15,
+          "namelist": "star_job",
+          "raw_token": "false",
+          "seq": 82,
+          "stage_id": "stage_1",
+          "value": false
+        }
+      ]
+    },
+    "star_job.save_photo_number": {
+      "effective_value": 207,
+      "history": [
+        {
+          "file": "star/job/run_star_support.f90",
+          "kind": "MesaInternalWrite",
+          "line": null,
+          "model_number": 207,
+          "namelist": "star_job",
+          "raw_token": "207",
+          "seq": 85,
+          "site_id": "run_star_support:save_photo_number",
+          "stage_id": "stage_1",
+          "value": 207
+        }
+      ]
+    }
+  },
+  "runtime_overrides": [
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "actor": "star_job:need_to_set_history_names_etc",
+        "effective_value": true,
+        "kind": "StarJobAction",
+        "model_number": 0,
+        "prior_value": false,
+        "reason": null,
+        "upstream_ref": "star_job:need_to_set_history_names_etc"
+      },
+      "id": "CFG-RTW-001:controls.need_to_set_history_names_etc",
+      "message": "job action mutated 'controls.need_to_set_history_names_etc' at model 0",
+      "rule": "CFG-RTW-001",
+      "severity": "warn",
+      "sources": [
+        {
+          "file": "star_job:need_to_set_history_names_etc",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.need_to_set_history_names_etc"
+    }
+  ],
+  "schema": "spyres-run-record/1",
+  "spyres_version": "0.2.0",
+  "stale_acknowledgements": [],
+  "strict_numerics": true,
+  "triggered_warnings": [
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "actor": "star_job:need_to_set_history_names_etc",
+        "effective_value": true,
+        "kind": "StarJobAction",
+        "model_number": 0,
+        "prior_value": false,
+        "reason": null,
+        "upstream_ref": "star_job:need_to_set_history_names_etc"
+      },
+      "id": "CFG-RTW-001:controls.need_to_set_history_names_etc",
+      "message": "job action mutated 'controls.need_to_set_history_names_etc' at model 0",
+      "rule": "CFG-RTW-001",
+      "severity": "warn",
+      "sources": [
+        {
+          "file": "star_job:need_to_set_history_names_etc",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.need_to_set_history_names_etc"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": false,
+        "first_model": 1,
+        "key": "controls.need_to_set_history_names_etc",
+        "last_model": 1,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/history.f90:495-499",
+        "model_number": 1,
+        "prior_value": true,
+        "site_id": "history:need_to_set_history_names_etc:l495",
+        "upstream_ref": "star/private/history.f90:495-499"
+      },
+      "id": "CFG-RTW-003:controls.need_to_set_history_names_etc@history:need_to_set_history_names_etc:l495",
+      "message": "MESA internal write site 'history:need_to_set_history_names_etc:l495' updated 'controls.need_to_set_history_names_etc' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/history.f90:495-499",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.need_to_set_history_names_etc@history:need_to_set_history_names_etc:l495"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 0,
+        "key": "controls.pextra_factor",
+        "last_model": 0,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x4000000000000000",
+        "last_old_value": 2.0,
+        "mesa_ref": "star/private/init.f90:1137-1142",
+        "model_number": 0,
+        "prior_bits": "0x4000000000000000",
+        "prior_value": 2.0,
+        "site_id": "init:done_relax_after_create_pre_ms_model:restore",
+        "upstream_ref": "star/private/init.f90:1137-1142"
+      },
+      "id": "CFG-RTW-003:controls.pextra_factor@init:done_relax_after_create_pre_ms_model:restore",
+      "message": "MESA internal write site 'init:done_relax_after_create_pre_ms_model:restore' updated 'controls.pextra_factor' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.pextra_factor@init:done_relax_after_create_pre_ms_model:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x4000000000000000",
+        "effective_value": 2.0,
+        "first_model": 0,
+        "key": "controls.pextra_factor",
+        "last_model": 0,
+        "last_new_bits": "0x4000000000000000",
+        "last_new_value": 2.0,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/init.f90:1137-1142",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "init:done_relax_after_create_pre_ms_model:set",
+        "upstream_ref": "star/private/init.f90:1137-1142"
+      },
+      "id": "CFG-RTW-003:controls.pextra_factor@init:done_relax_after_create_pre_ms_model:set",
+      "message": "MESA internal write site 'init:done_relax_after_create_pre_ms_model:set' updated 'controls.pextra_factor' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.pextra_factor@init:done_relax_after_create_pre_ms_model:set"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.do_history_file",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.do_history_file@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.do_history_file' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_history_file@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 3,
+        "first_model": 0,
+        "key": "controls.iter_for_resid_tol2",
+        "last_model": 0,
+        "last_new_value": 3,
+        "last_old_value": 6,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": 6,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.iter_for_resid_tol2@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.iter_for_resid_tol2' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.iter_for_resid_tol2@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 300,
+        "first_model": 0,
+        "key": "controls.max_number_retries",
+        "last_model": 0,
+        "last_new_value": 300,
+        "last_old_value": -1,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": -1,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.max_number_retries@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.max_number_retries' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_number_retries@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0xbff0000000000000",
+        "effective_value": -1.0,
+        "first_model": 0,
+        "key": "controls.max_t_for_gold_tolerances",
+        "last_model": 0,
+        "last_new_bits": "0xbff0000000000000",
+        "last_new_value": -1.0,
+        "last_old_bits": "0x547d42aea2879f2e",
+        "last_old_value": 1e+99,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_bits": "0x547d42aea2879f2e",
+        "prior_value": 1e+99,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.max_t_for_gold_tolerances@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.max_t_for_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_t_for_gold_tolerances@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "Cox",
+        "first_model": 0,
+        "key": "controls.mlt_option",
+        "last_model": 0,
+        "last_new_value": "Cox",
+        "last_old_value": "Tdc",
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": "Tdc",
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.mlt_option@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.mlt_option' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.mlt_option@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.use_gold_tolerances",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.use_gold_tolerances@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.use_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.use_gold_tolerances@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x547d42aea2879f2e",
+        "effective_value": 1e+99,
+        "first_model": 0,
+        "key": "controls.warning_limit_for_max_residual",
+        "last_model": 0,
+        "last_new_bits": "0x547d42aea2879f2e",
+        "last_new_value": 1e+99,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.warning_limit_for_max_residual@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.warning_limit_for_max_residual' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.warning_limit_for_max_residual@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.write_profiles_flag",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.write_profiles_flag@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.write_profiles_flag' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.write_profiles_flag@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.do_history_file",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.do_history_file@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.do_history_file' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_history_file@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 300,
+        "key": "controls.dxdt_nuc_factor",
+        "last_model": 34,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.dxdt_nuc_factor@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.dxdt_nuc_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.dxdt_nuc_factor@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 6,
+        "first_model": 300,
+        "key": "controls.iter_for_resid_tol2",
+        "last_model": 34,
+        "last_new_value": 6,
+        "last_old_value": 3,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": 3,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.iter_for_resid_tol2@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.iter_for_resid_tol2' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.iter_for_resid_tol2@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x476812f9cf7920e3",
+        "effective_value": 1e+36,
+        "first_model": 300,
+        "key": "controls.max_age",
+        "last_model": 34,
+        "last_new_bits": "0x476812f9cf7920e3",
+        "last_new_value": 1e+36,
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0xbff0000000000000",
+        "effective_value": -1.0,
+        "first_model": 300,
+        "key": "controls.max_age_in_days",
+        "last_model": 34,
+        "last_new_bits": "0xbff0000000000000",
+        "last_new_value": -1.0,
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_days@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age_in_days' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_days@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "<none>",
+        "first_model": 300,
+        "key": "controls.max_age_in_seconds",
+        "last_model": 34,
+        "last_new_value": "<none>",
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_seconds@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age_in_seconds' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_seconds@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": -1,
+        "first_model": 300,
+        "key": "controls.max_number_retries",
+        "last_model": 34,
+        "last_new_value": -1,
+        "last_old_value": 300,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": 300,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_number_retries@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_number_retries' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_number_retries@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x547d42aea2879f2e",
+        "effective_value": 1e+99,
+        "first_model": 300,
+        "key": "controls.max_t_for_gold_tolerances",
+        "last_model": 34,
+        "last_new_bits": "0x547d42aea2879f2e",
+        "last_new_value": 1e+99,
+        "last_old_bits": "0xbff0000000000000",
+        "last_old_value": -1.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0xbff0000000000000",
+        "prior_value": -1.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_t_for_gold_tolerances@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_t_for_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_t_for_gold_tolerances@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 300,
+        "key": "controls.max_timestep",
+        "last_model": 300,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x4073b9374bc6a7f0",
+        "last_old_value": 315.576,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_bits": "0x4073b9374bc6a7f0",
+        "prior_value": 315.576,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff3333333333333",
+        "effective_value": 1.2,
+        "first_model": 300,
+        "key": "controls.max_timestep_factor",
+        "last_model": 34,
+        "last_new_bits": "0x3ff3333333333333",
+        "last_new_value": 1.2,
+        "last_old_bits": "0x4000000000000000",
+        "last_old_value": 2.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4000000000000000",
+        "prior_value": 2.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep_factor@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_timestep_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep_factor@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "Tdc",
+        "first_model": 300,
+        "key": "controls.mlt_option",
+        "last_model": 34,
+        "last_new_value": "Tdc",
+        "last_old_value": "Cox",
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": "Cox",
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.mlt_option@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.mlt_option' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.mlt_option@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 50,
+        "first_model": 300,
+        "key": "controls.photo_interval",
+        "last_model": 300,
+        "last_new_value": 50,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.photo_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.photo_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.photo_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 1000,
+        "first_model": 300,
+        "key": "controls.priority_profile_interval",
+        "last_model": 300,
+        "last_new_value": 1000,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.priority_profile_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.priority_profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.priority_profile_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 50,
+        "first_model": 300,
+        "key": "controls.profile_interval",
+        "last_model": 300,
+        "last_new_value": 50,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.profile_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.profile_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.use_gold_tolerances",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.use_gold_tolerances@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.use_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.use_gold_tolerances@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 300,
+        "key": "controls.warning_limit_for_max_residual",
+        "last_model": 34,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x547d42aea2879f2e",
+        "last_old_value": 1e+99,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x547d42aea2879f2e",
+        "prior_value": 1e+99,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.warning_limit_for_max_residual@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.warning_limit_for_max_residual' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.warning_limit_for_max_residual@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.write_profiles_flag",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.write_profiles_flag@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.write_profiles_flag' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.write_profiles_flag@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 0,
+        "key": "controls.dxdt_nuc_factor",
+        "last_model": 0,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.dxdt_nuc_factor@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.dxdt_nuc_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.dxdt_nuc_factor@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_bits": "0x476812f9cf7920e3",
+        "last_old_value": 1e+36,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x476812f9cf7920e3",
+        "prior_value": 1e+36,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age_in_days",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_bits": "0xbff0000000000000",
+        "last_old_value": -1.0,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0xbff0000000000000",
+        "prior_value": -1.0,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_days@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age_in_days' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_days@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age_in_seconds",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_value": null,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_value": null,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_seconds@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age_in_seconds' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_seconds@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4000000000000000",
+        "effective_value": 2.0,
+        "first_model": 0,
+        "key": "controls.max_timestep_factor",
+        "last_model": 0,
+        "last_new_bits": "0x4000000000000000",
+        "last_new_value": 2.0,
+        "last_old_bits": "0x3ff3333333333333",
+        "last_old_value": 1.2,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x3ff3333333333333",
+        "prior_value": 1.2,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep_factor@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_timestep_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep_factor@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.photo_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 50,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 50,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.photo_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.photo_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.photo_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.priority_profile_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 1000,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 1000,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.priority_profile_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.priority_profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.priority_profile_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.profile_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 50,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 50,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.profile_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.profile_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 300,
+        "first_model": 0,
+        "key": "controls.max_model_number",
+        "last_model": 0,
+        "last_new_value": 300,
+        "last_old_value": null,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_value": null,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_model_number@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_model_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_model_number@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x4073b9374bc6a7f0",
+        "effective_value": 315.576,
+        "first_model": 0,
+        "key": "controls.max_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x4073b9374bc6a7f0",
+        "last_new_value": 315.576,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x3ee4f8b588e368f1",
+        "effective_value": 1e-05,
+        "first_model": 0,
+        "key": "controls.max_years_for_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x3ee4f8b588e368f1",
+        "last_new_value": 1e-05,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_years_for_timestep@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_years_for_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_years_for_timestep@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": "<none>",
+        "first_model": 0,
+        "key": "controls.max_model_number",
+        "last_model": 0,
+        "last_new_value": "<none>",
+        "last_old_value": 300,
+        "mesa_ref": "star/private/relax.f90:3365",
+        "model_number": 0,
+        "prior_value": 300,
+        "site_id": "relax_num_steps:restore",
+        "upstream_ref": "star/private/relax.f90:3365"
+      },
+      "id": "CFG-RTW-003:controls.max_model_number@relax_num_steps:restore",
+      "message": "MESA internal write site 'relax_num_steps:restore' updated 'controls.max_model_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3365",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_model_number@relax_num_steps:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 0,
+        "key": "controls.max_years_for_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x3ee4f8b588e368f1",
+        "last_old_value": 1e-05,
+        "mesa_ref": "star/private/relax.f90:3365",
+        "model_number": 0,
+        "prior_bits": "0x3ee4f8b588e368f1",
+        "prior_value": 1e-05,
+        "site_id": "relax_num_steps:restore",
+        "upstream_ref": "star/private/relax.f90:3365"
+      },
+      "id": "CFG-RTW-003:controls.max_years_for_timestep@relax_num_steps:restore",
+      "message": "MESA internal write site 'relax_num_steps:restore' updated 'controls.max_years_for_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3365",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_years_for_timestep@relax_num_steps:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 1,
+        "key": "controls.do_burn",
+        "last_model": 1,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/struct_burn_mix.f90:79-80",
+        "model_number": 1,
+        "prior_value": false,
+        "site_id": "struct_burn_mix:do_burn_do_mix:l79",
+        "upstream_ref": "star/private/struct_burn_mix.f90:79-80"
+      },
+      "id": "CFG-RTW-003:controls.do_burn@struct_burn_mix:do_burn_do_mix:l79",
+      "message": "MESA internal write site 'struct_burn_mix:do_burn_do_mix:l79' updated 'controls.do_burn' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/struct_burn_mix.f90:79-80",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_burn@struct_burn_mix:do_burn_do_mix:l79"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 207,
+        "first_model": 207,
+        "key": "star_job.save_photo_number",
+        "last_model": 207,
+        "last_new_value": 207,
+        "last_old_value": -1,
+        "mesa_ref": "star/job/run_star_support.f90",
+        "model_number": 207,
+        "prior_value": -1,
+        "site_id": "run_star_support:save_photo_number",
+        "upstream_ref": "star/job/run_star_support.f90"
+      },
+      "id": "CFG-RTW-003:star_job.save_photo_number@run_star_support:save_photo_number",
+      "message": "MESA internal write site 'run_star_support:save_photo_number' updated 'star_job.save_photo_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/job/run_star_support.f90",
+          "line": null,
+          "namelist": "star_job"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "star_job.save_photo_number@run_star_support:save_photo_number"
+    }
+  ],
+  "warnings_acknowledged": [],
+  "warnings_emitted": [
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "actor": "star_job:need_to_set_history_names_etc",
+        "effective_value": true,
+        "kind": "StarJobAction",
+        "model_number": 0,
+        "prior_value": false,
+        "reason": null,
+        "upstream_ref": "star_job:need_to_set_history_names_etc"
+      },
+      "id": "CFG-RTW-001:controls.need_to_set_history_names_etc",
+      "message": "job action mutated 'controls.need_to_set_history_names_etc' at model 0",
+      "rule": "CFG-RTW-001",
+      "severity": "warn",
+      "sources": [
+        {
+          "file": "star_job:need_to_set_history_names_etc",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.need_to_set_history_names_etc"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": false,
+        "first_model": 1,
+        "key": "controls.need_to_set_history_names_etc",
+        "last_model": 1,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/history.f90:495-499",
+        "model_number": 1,
+        "prior_value": true,
+        "site_id": "history:need_to_set_history_names_etc:l495",
+        "upstream_ref": "star/private/history.f90:495-499"
+      },
+      "id": "CFG-RTW-003:controls.need_to_set_history_names_etc@history:need_to_set_history_names_etc:l495",
+      "message": "MESA internal write site 'history:need_to_set_history_names_etc:l495' updated 'controls.need_to_set_history_names_etc' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/history.f90:495-499",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.need_to_set_history_names_etc@history:need_to_set_history_names_etc:l495"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 0,
+        "key": "controls.pextra_factor",
+        "last_model": 0,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x4000000000000000",
+        "last_old_value": 2.0,
+        "mesa_ref": "star/private/init.f90:1137-1142",
+        "model_number": 0,
+        "prior_bits": "0x4000000000000000",
+        "prior_value": 2.0,
+        "site_id": "init:done_relax_after_create_pre_ms_model:restore",
+        "upstream_ref": "star/private/init.f90:1137-1142"
+      },
+      "id": "CFG-RTW-003:controls.pextra_factor@init:done_relax_after_create_pre_ms_model:restore",
+      "message": "MESA internal write site 'init:done_relax_after_create_pre_ms_model:restore' updated 'controls.pextra_factor' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.pextra_factor@init:done_relax_after_create_pre_ms_model:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x4000000000000000",
+        "effective_value": 2.0,
+        "first_model": 0,
+        "key": "controls.pextra_factor",
+        "last_model": 0,
+        "last_new_bits": "0x4000000000000000",
+        "last_new_value": 2.0,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/init.f90:1137-1142",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "init:done_relax_after_create_pre_ms_model:set",
+        "upstream_ref": "star/private/init.f90:1137-1142"
+      },
+      "id": "CFG-RTW-003:controls.pextra_factor@init:done_relax_after_create_pre_ms_model:set",
+      "message": "MESA internal write site 'init:done_relax_after_create_pre_ms_model:set' updated 'controls.pextra_factor' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/init.f90:1137-1142",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.pextra_factor@init:done_relax_after_create_pre_ms_model:set"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.do_history_file",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.do_history_file@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.do_history_file' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_history_file@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 3,
+        "first_model": 0,
+        "key": "controls.iter_for_resid_tol2",
+        "last_model": 0,
+        "last_new_value": 3,
+        "last_old_value": 6,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": 6,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.iter_for_resid_tol2@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.iter_for_resid_tol2' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.iter_for_resid_tol2@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 300,
+        "first_model": 0,
+        "key": "controls.max_number_retries",
+        "last_model": 0,
+        "last_new_value": 300,
+        "last_old_value": -1,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": -1,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.max_number_retries@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.max_number_retries' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_number_retries@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0xbff0000000000000",
+        "effective_value": -1.0,
+        "first_model": 0,
+        "key": "controls.max_t_for_gold_tolerances",
+        "last_model": 0,
+        "last_new_bits": "0xbff0000000000000",
+        "last_new_value": -1.0,
+        "last_old_bits": "0x547d42aea2879f2e",
+        "last_old_value": 1e+99,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_bits": "0x547d42aea2879f2e",
+        "prior_value": 1e+99,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.max_t_for_gold_tolerances@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.max_t_for_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_t_for_gold_tolerances@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "Cox",
+        "first_model": 0,
+        "key": "controls.mlt_option",
+        "last_model": 0,
+        "last_new_value": "Cox",
+        "last_old_value": "Tdc",
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": "Tdc",
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.mlt_option@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.mlt_option' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.mlt_option@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.use_gold_tolerances",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.use_gold_tolerances@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.use_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.use_gold_tolerances@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x547d42aea2879f2e",
+        "effective_value": 1e+99,
+        "first_model": 0,
+        "key": "controls.warning_limit_for_max_residual",
+        "last_model": 0,
+        "last_new_bits": "0x547d42aea2879f2e",
+        "last_new_value": 1e+99,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.warning_limit_for_max_residual@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.warning_limit_for_max_residual' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.warning_limit_for_max_residual@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": false,
+        "first_model": 0,
+        "key": "controls.write_profiles_flag",
+        "last_model": 0,
+        "last_new_value": false,
+        "last_old_value": true,
+        "mesa_ref": "star/private/relax.f90:3976-4022",
+        "model_number": 0,
+        "prior_value": true,
+        "site_id": "relax:override_controls_for_relax:l3976",
+        "upstream_ref": "star/private/relax.f90:3976-4022"
+      },
+      "id": "CFG-RTW-003:controls.write_profiles_flag@relax:override_controls_for_relax:l3976",
+      "message": "MESA internal write site 'relax:override_controls_for_relax:l3976' updated 'controls.write_profiles_flag' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3976-4022",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.write_profiles_flag@relax:override_controls_for_relax:l3976"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.do_history_file",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.do_history_file@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.do_history_file' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_history_file@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 300,
+        "key": "controls.dxdt_nuc_factor",
+        "last_model": 34,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.dxdt_nuc_factor@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.dxdt_nuc_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.dxdt_nuc_factor@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": 6,
+        "first_model": 300,
+        "key": "controls.iter_for_resid_tol2",
+        "last_model": 34,
+        "last_new_value": 6,
+        "last_old_value": 3,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": 3,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.iter_for_resid_tol2@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.iter_for_resid_tol2' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.iter_for_resid_tol2@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x476812f9cf7920e3",
+        "effective_value": 1e+36,
+        "first_model": 300,
+        "key": "controls.max_age",
+        "last_model": 34,
+        "last_new_bits": "0x476812f9cf7920e3",
+        "last_new_value": 1e+36,
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0xbff0000000000000",
+        "effective_value": -1.0,
+        "first_model": 300,
+        "key": "controls.max_age_in_days",
+        "last_model": 34,
+        "last_new_bits": "0xbff0000000000000",
+        "last_new_value": -1.0,
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_days@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age_in_days' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_days@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "<none>",
+        "first_model": 300,
+        "key": "controls.max_age_in_seconds",
+        "last_model": 34,
+        "last_new_value": "<none>",
+        "last_old_bits": "0x4a511b0ec57e649a",
+        "last_old_value": 1e+50,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4a511b0ec57e649a",
+        "prior_value": 1e+50,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_seconds@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_age_in_seconds' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_seconds@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": -1,
+        "first_model": 300,
+        "key": "controls.max_number_retries",
+        "last_model": 34,
+        "last_new_value": -1,
+        "last_old_value": 300,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": 300,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_number_retries@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_number_retries' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_number_retries@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x547d42aea2879f2e",
+        "effective_value": 1e+99,
+        "first_model": 300,
+        "key": "controls.max_t_for_gold_tolerances",
+        "last_model": 34,
+        "last_new_bits": "0x547d42aea2879f2e",
+        "last_new_value": 1e+99,
+        "last_old_bits": "0xbff0000000000000",
+        "last_old_value": -1.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0xbff0000000000000",
+        "prior_value": -1.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_t_for_gold_tolerances@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_t_for_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_t_for_gold_tolerances@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 300,
+        "key": "controls.max_timestep",
+        "last_model": 300,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x4073b9374bc6a7f0",
+        "last_old_value": 315.576,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_bits": "0x4073b9374bc6a7f0",
+        "prior_value": 315.576,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff3333333333333",
+        "effective_value": 1.2,
+        "first_model": 300,
+        "key": "controls.max_timestep_factor",
+        "last_model": 34,
+        "last_new_bits": "0x3ff3333333333333",
+        "last_new_value": 1.2,
+        "last_old_bits": "0x4000000000000000",
+        "last_old_value": 2.0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x4000000000000000",
+        "prior_value": 2.0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep_factor@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.max_timestep_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep_factor@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": "Tdc",
+        "first_model": 300,
+        "key": "controls.mlt_option",
+        "last_model": 34,
+        "last_new_value": "Tdc",
+        "last_old_value": "Cox",
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": "Cox",
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.mlt_option@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.mlt_option' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.mlt_option@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 50,
+        "first_model": 300,
+        "key": "controls.photo_interval",
+        "last_model": 300,
+        "last_new_value": 50,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.photo_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.photo_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.photo_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 1000,
+        "first_model": 300,
+        "key": "controls.priority_profile_interval",
+        "last_model": 300,
+        "last_new_value": 1000,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.priority_profile_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.priority_profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.priority_profile_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 50,
+        "first_model": 300,
+        "key": "controls.profile_interval",
+        "last_model": 300,
+        "last_new_value": 50,
+        "last_old_value": 0,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 300,
+        "prior_value": 0,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.profile_interval@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.profile_interval@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.use_gold_tolerances",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.use_gold_tolerances@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.use_gold_tolerances' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.use_gold_tolerances@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x3ff0000000000000",
+        "effective_value": 1.0,
+        "first_model": 300,
+        "key": "controls.warning_limit_for_max_residual",
+        "last_model": 34,
+        "last_new_bits": "0x3ff0000000000000",
+        "last_new_value": 1.0,
+        "last_old_bits": "0x547d42aea2879f2e",
+        "last_old_value": 1e+99,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_bits": "0x547d42aea2879f2e",
+        "prior_value": 1e+99,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.warning_limit_for_max_residual@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.warning_limit_for_max_residual' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.warning_limit_for_max_residual@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 300,
+        "key": "controls.write_profiles_flag",
+        "last_model": 34,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/relax.f90:4234-4283",
+        "model_number": 34,
+        "prior_value": false,
+        "site_id": "relax:restore_stuff:l4234",
+        "upstream_ref": "star/private/relax.f90:4234-4283"
+      },
+      "id": "CFG-RTW-003:controls.write_profiles_flag@relax:restore_stuff:l4234",
+      "message": "MESA internal write site 'relax:restore_stuff:l4234' updated 'controls.write_profiles_flag' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4234-4283",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.write_profiles_flag@relax:restore_stuff:l4234"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 0,
+        "key": "controls.dxdt_nuc_factor",
+        "last_model": 0,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x3ff0000000000000",
+        "last_old_value": 1.0,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x3ff0000000000000",
+        "prior_value": 1.0,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.dxdt_nuc_factor@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.dxdt_nuc_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.dxdt_nuc_factor@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_bits": "0x476812f9cf7920e3",
+        "last_old_value": 1e+36,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x476812f9cf7920e3",
+        "prior_value": 1e+36,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age_in_days",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_bits": "0xbff0000000000000",
+        "last_old_value": -1.0,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0xbff0000000000000",
+        "prior_value": -1.0,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_days@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age_in_days' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_days@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4a511b0ec57e649a",
+        "effective_value": 1e+50,
+        "first_model": 0,
+        "key": "controls.max_age_in_seconds",
+        "last_model": 0,
+        "last_new_bits": "0x4a511b0ec57e649a",
+        "last_new_value": 1e+50,
+        "last_old_value": null,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_value": null,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_age_in_seconds@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_age_in_seconds' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_age_in_seconds@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_bits": "0x4000000000000000",
+        "effective_value": 2.0,
+        "first_model": 0,
+        "key": "controls.max_timestep_factor",
+        "last_model": 0,
+        "last_new_bits": "0x4000000000000000",
+        "last_new_value": 2.0,
+        "last_old_bits": "0x3ff3333333333333",
+        "last_old_value": 1.2,
+        "mesa_ref": "star/private/relax.f90:3878-3887",
+        "model_number": 0,
+        "prior_bits": "0x3ff3333333333333",
+        "prior_value": 1.2,
+        "site_id": "relax:setup_before_relax:l3878",
+        "upstream_ref": "star/private/relax.f90:3878-3887"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep_factor@relax:setup_before_relax:l3878",
+      "message": "MESA internal write site 'relax:setup_before_relax:l3878' updated 'controls.max_timestep_factor' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3878-3887",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep_factor@relax:setup_before_relax:l3878"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.photo_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 50,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 50,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.photo_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.photo_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.photo_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.priority_profile_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 1000,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 1000,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.priority_profile_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.priority_profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.priority_profile_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 0,
+        "first_model": 0,
+        "key": "controls.profile_interval",
+        "last_model": 0,
+        "last_new_value": 0,
+        "last_old_value": 50,
+        "mesa_ref": "star/private/relax.f90:4030",
+        "model_number": 0,
+        "prior_value": 50,
+        "site_id": "relax:zero_intervals",
+        "upstream_ref": "star/private/relax.f90:4030"
+      },
+      "id": "CFG-RTW-003:controls.profile_interval@relax:zero_intervals",
+      "message": "MESA internal write site 'relax:zero_intervals' updated 'controls.profile_interval' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:4030",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.profile_interval@relax:zero_intervals"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 300,
+        "first_model": 0,
+        "key": "controls.max_model_number",
+        "last_model": 0,
+        "last_new_value": 300,
+        "last_old_value": null,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_value": null,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_model_number@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_model_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_model_number@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x4073b9374bc6a7f0",
+        "effective_value": 315.576,
+        "first_model": 0,
+        "key": "controls.max_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x4073b9374bc6a7f0",
+        "last_new_value": 315.576,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_timestep@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_timestep@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x3ee4f8b588e368f1",
+        "effective_value": 1e-05,
+        "first_model": 0,
+        "key": "controls.max_years_for_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x3ee4f8b588e368f1",
+        "last_new_value": 1e-05,
+        "last_old_bits": "0x0000000000000000",
+        "last_old_value": 0.0,
+        "mesa_ref": "star/private/relax.f90:3377-3419",
+        "model_number": 0,
+        "prior_bits": "0x0000000000000000",
+        "prior_value": 0.0,
+        "site_id": "relax_num_steps:before_evolve",
+        "upstream_ref": "star/private/relax.f90:3377-3419"
+      },
+      "id": "CFG-RTW-003:controls.max_years_for_timestep@relax_num_steps:before_evolve",
+      "message": "MESA internal write site 'relax_num_steps:before_evolve' updated 'controls.max_years_for_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3377-3419",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_years_for_timestep@relax_num_steps:before_evolve"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": "<none>",
+        "first_model": 0,
+        "key": "controls.max_model_number",
+        "last_model": 0,
+        "last_new_value": "<none>",
+        "last_old_value": 300,
+        "mesa_ref": "star/private/relax.f90:3365",
+        "model_number": 0,
+        "prior_value": 300,
+        "site_id": "relax_num_steps:restore",
+        "upstream_ref": "star/private/relax.f90:3365"
+      },
+      "id": "CFG-RTW-003:controls.max_model_number@relax_num_steps:restore",
+      "message": "MESA internal write site 'relax_num_steps:restore' updated 'controls.max_model_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3365",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_model_number@relax_num_steps:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_bits": "0x0000000000000000",
+        "effective_value": 0.0,
+        "first_model": 0,
+        "key": "controls.max_years_for_timestep",
+        "last_model": 0,
+        "last_new_bits": "0x0000000000000000",
+        "last_new_value": 0.0,
+        "last_old_bits": "0x3ee4f8b588e368f1",
+        "last_old_value": 1e-05,
+        "mesa_ref": "star/private/relax.f90:3365",
+        "model_number": 0,
+        "prior_bits": "0x3ee4f8b588e368f1",
+        "prior_value": 1e-05,
+        "site_id": "relax_num_steps:restore",
+        "upstream_ref": "star/private/relax.f90:3365"
+      },
+      "id": "CFG-RTW-003:controls.max_years_for_timestep@relax_num_steps:restore",
+      "message": "MESA internal write site 'relax_num_steps:restore' updated 'controls.max_years_for_timestep' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/relax.f90:3365",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.max_years_for_timestep@relax_num_steps:restore"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 2,
+        "effective_value": true,
+        "first_model": 1,
+        "key": "controls.do_burn",
+        "last_model": 1,
+        "last_new_value": true,
+        "last_old_value": false,
+        "mesa_ref": "star/private/struct_burn_mix.f90:79-80",
+        "model_number": 1,
+        "prior_value": false,
+        "site_id": "struct_burn_mix:do_burn_do_mix:l79",
+        "upstream_ref": "star/private/struct_burn_mix.f90:79-80"
+      },
+      "id": "CFG-RTW-003:controls.do_burn@struct_burn_mix:do_burn_do_mix:l79",
+      "message": "MESA internal write site 'struct_burn_mix:do_burn_do_mix:l79' updated 'controls.do_burn' (2x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/private/struct_burn_mix.f90:79-80",
+          "line": null,
+          "namelist": "controls"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "controls.do_burn@struct_burn_mix:do_burn_do_mix:l79"
+    },
+    {
+      "acknowledged": false,
+      "class": "runtime_write",
+      "details": {
+        "count": 1,
+        "effective_value": 207,
+        "first_model": 207,
+        "key": "star_job.save_photo_number",
+        "last_model": 207,
+        "last_new_value": 207,
+        "last_old_value": -1,
+        "mesa_ref": "star/job/run_star_support.f90",
+        "model_number": 207,
+        "prior_value": -1,
+        "site_id": "run_star_support:save_photo_number",
+        "upstream_ref": "star/job/run_star_support.f90"
+      },
+      "id": "CFG-RTW-003:star_job.save_photo_number@run_star_support:save_photo_number",
+      "message": "MESA internal write site 'run_star_support:save_photo_number' updated 'star_job.save_photo_number' (1x)",
+      "rule": "CFG-RTW-003",
+      "severity": "note",
+      "sources": [
+        {
+          "file": "star/job/run_star_support.f90",
+          "line": null,
+          "namelist": "star_job"
+        }
+      ],
+      "stage": "stage_1",
+      "subject": "star_job.save_photo_number@run_star_support:save_photo_number"
+    }
+  ]
+}

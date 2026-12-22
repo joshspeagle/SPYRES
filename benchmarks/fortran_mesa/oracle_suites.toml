@@ -2570,6 +2570,34 @@ OMP_NUM_THREADS = "1"
 OPENBLAS_NUM_THREADS = "1"
 
 [[suites]]
+id = "stella_ccsn_iip"
+kind = "suite"
+description = "MESA 26.4.1 STELLA reference pipeline (eve2, xronfict 1..6, xstella6_mesa, stella_extras) on ccsn_IIp part5 outputs mesa.hyd and mesa.abn (#172)."
+workdir = "."
+covered_subdirs = []
+modules = ["stella"]
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = [
+  "cp -a \"${MESA_DIR}/star/test_suite/ccsn_IIp/.\" \"${SCRATCH_DIR}/ccsn\"",
+  "cp -a \"${MESA_DIR}/stella/.\" \"${SCRATCH_DIR}/stella\"",
+  "cd \"${SCRATCH_DIR}/ccsn\" && ./mk && source \"${MESA_DIR}/star/test_suite/test_suite_helpers\" && do_one inlist_shock_part5_header shock_part5.mod LOGS_part5",
+  "cd \"${SCRATCH_DIR}/stella/obj\" && make -f f90StellaGF.mak eve2 ronfict stella6_mesa && cd ../res && make MESA_DIR=\"${MESA_DIR}\"",
+  "cp \"${SCRATCH_DIR}/ccsn/mesa.hyd\" \"${SCRATCH_DIR}/ccsn/mesa.abn\" \"${SCRATCH_DIR}/stella/modmake/\"",
+  "cd \"${SCRATCH_DIR}/stella/eve/run\" && ./eve2.exe",
+  "cd \"${SCRATCH_DIR}/stella/vladsf\" && for i in 1 2 3 4 5 6; do ./xronfict.exe \"$i\" > \"mesa_log.$i\"; done",
+  "cd \"${SCRATCH_DIR}/stella/strad/run\" && rm -f mesa.prf mesa.crv mesa.res mesa.bm mesa.swd && ./xstella6_mesa.exe && cd ../../res && ./stella_extras",
+  "python3 scripts/data/build_mesa_stella.py --stella-run \"${SCRATCH_DIR}/stella\" --ccsn-run \"${SCRATCH_DIR}/ccsn\" --mesa-dir \"${MESA_DIR}\" --stage \"${SCRATCH_DIR}/stage/mesa_stella\" --out \"${SCRATCH_DIR}/mesa-stella-v1.tar.zst\" --version v1",
+]
+notes = "Long single-core reference pipeline (~26 min after ccsn_IIp part5 ~11 min); packaged on demand via scripts/data/build_mesa_stella.py into mesa-stella-v1.tar.zst."
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
 id = "stepdumps"
 kind = "tap"
 description = "Solver iteration step-dump overlay across star_solver and rsp_step for mesa_stepdumps and window bundles."
@@ -2611,6 +2639,25 @@ commands = [
   "STICKY_TAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" MESA_CACHES_DIR=\"${MESA_CACHES_DIR:-${SCRATCH_DIR}/caches}\" bash run_cases.sh pisn ccsn_IIp",
 ]
 notes = "Builds overlay via build_overlay.sh and runs selected test cases."
+
+[[suites]]
+id = "stock_work_oracles"
+kind = "suite"
+description = "Stock MESA 26.4.1 work templates: star/work (uncapped), binary/work (capped at 1000 binary models: stock template sets no termination), and astero/work (uncapped) with SHA-256 manifest."
+workdir = "benchmarks/fortran_mesa/stock_work_oracles"
+covered_subdirs = ["stock_work_oracles"]
+modules = ["star", "binary", "astero"]
+recipe = "benchmarks/fortran_mesa/recipes/stock_work_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "bash run_stock_work_oracles.sh",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
 
 [[suites]]
 id = "terminal_log_oracles"

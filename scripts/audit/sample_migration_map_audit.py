@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import dataclasses
+import io
 import json
 import math
 import pathlib
@@ -26,6 +28,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from spyres.migrate import schema, store
+from spyres.testing.inventory import merge_registries
 
 DEFAULT_SEED: int = 20060200
 ALLOCATION_COEFF: float = 0.3
@@ -220,11 +223,61 @@ def _resolve_base_sha(repo_root: pathlib.Path, explicit_sha: str) -> str:
     return "unknown"
 
 
+def _list_crate_src_paths(repo_root: pathlib.Path, git_rev: str) -> list[str]:
+    ls_proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "ls-tree",
+            "-d",
+            "--name-only",
+            git_rev,
+            "crates/",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if ls_proc.returncode != 0:
+        detail = (ls_proc.stderr or ls_proc.stdout).strip()
+        raise RuntimeError(
+            f"git archive {git_rev!r} failed listing crates/: {detail}"
+        )
+    src_paths: list[str] = []
+    for crate_dir in ls_proc.stdout.splitlines():
+        candidate = f"{crate_dir}/src"
+        chk = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "cat-file",
+                "-e",
+                f"{git_rev}:{candidate}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if chk.returncode == 0:
+            src_paths.append(candidate)
+    return src_paths
+
+
 def _extract_map_dir_from_git(
     repo_root: pathlib.Path,
     git_rev: str,
     dest_dir: pathlib.Path,
 ) -> pathlib.Path:
+    src_paths = _list_crate_src_paths(repo_root, git_rev)
+    archive_paths = [
+        "benchmarks/migration_map",
+        "benchmarks/dashboard",
+        "benchmarks/migration_map_unwired_audit.toml",
+        "benchmarks/history_harness",
+        *src_paths,
+    ]
     archive_path = dest_dir / "migration_map.tar"
     proc = subprocess.run(
         [
@@ -236,7 +289,7 @@ def _extract_map_dir_from_git(
             "-o",
             str(archive_path),
             git_rev,
-            "benchmarks/migration_map",
+            *archive_paths,
         ],
         capture_output=True,
         text=True,
@@ -254,6 +307,18 @@ def _extract_map_dir_from_git(
         raise RuntimeError(
             f"git archive {git_rev!r} did not contain benchmarks/migration_map"
         )
+    buf_out = io.StringIO()
+    buf_err = io.StringIO()
+    with (
+        contextlib.redirect_stdout(buf_out),
+        contextlib.redirect_stderr(buf_err),
+    ):
+        rc = merge_registries.main(["--repo-root", str(dest_dir), "--write"])
+    if rc != 0:
+        detail = (buf_err.getvalue() or buf_out.getvalue()).strip()
+        raise RuntimeError(
+            f"merge_registries failed for archived {git_rev!r}: {detail}"
+        )
     return extracted
 
 
@@ -267,18 +332,24 @@ def collect_ported_candidates(
     """Load all ``status == "ported"`` rows via ``store.load_migration_map``.
 
     When ``git_rev`` is given and ``map_dir`` is ``None``, archives
-    ``benchmarks/migration_map`` from ``git_rev`` into a temporary directory
-    and fails closed if ``git archive`` fails.
+    ``benchmarks/migration_map``, ``benchmarks/dashboard``,
+    ``benchmarks/migration_map_unwired_audit.toml``,
+    ``benchmarks/history_harness``, and ``crates/*/src`` from ``git_rev`` into
+    a temporary directory, rebuilds the merged registry files there, and fails
+    closed if ``git archive`` or registry merging fails.
     """
     if git_rev is not None and map_dir is None:
         with tempfile.TemporaryDirectory() as tmp_str:
+            tmp_root = pathlib.Path(tmp_str)
             extracted_map_dir = _extract_map_dir_from_git(
-                repo_root, git_rev, pathlib.Path(tmp_str)
+                repo_root, git_rev, tmp_root
             )
+            # Historical git_rev snapshots predate #2102's plot_support field.
             loaded = store.load_migration_map(
                 extracted_map_dir,
-                repo_root=repo_root,
+                repo_root=tmp_root,
                 github_snapshot=github_snapshot,
+                require_plot_support=False,
             )
     else:
         target_map_dir = (

@@ -269,6 +269,7 @@ def _load_single_fragment(
     seen_iws: dict[str, str],
     entry_origin_list: list[str],
     iw_origin_list: list[str],
+    require_plot_support: bool = True,
     errors: list[str],
 ) -> None:
     relname = frag_path.name
@@ -302,7 +303,10 @@ def _load_single_fragment(
                 else:
                     seen_rows[ident] = origin
             entry, row_errs = schema.parse_row_mapping(
-                item, origin=origin, expected_kind=row_kind
+                item,
+                origin=origin,
+                expected_kind=row_kind,
+                require_plot_support=require_plot_support,
             )
             errors.extend(row_errs)
             if entry is not None:
@@ -352,6 +356,7 @@ def collect_map_state(
     repo_root: pathlib.Path | None = None,
     include_routines: bool = True,
     github_snapshot: pathlib.Path | None = None,
+    require_plot_support: bool = True,
 ) -> tuple[MigrationMap, list[str]]:
     """Parse fragments in ``map_dir`` and wire ``routine_table`` entries.
 
@@ -387,6 +392,7 @@ def collect_map_state(
             seen_iws=seen_iws,
             entry_origin_list=entry_origin_list,
             iw_origin_list=iw_origin_list,
+            require_plot_support=require_plot_support,
             errors=errors,
         )
 
@@ -460,6 +466,7 @@ def load_migration_map_with_errors(
     repo_root: pathlib.Path | None = None,
     include_routines: bool = True,
     github_snapshot: pathlib.Path | None = None,
+    require_plot_support: bool = True,
 ) -> tuple[MigrationMap | None, list[str]]:
     """Load fragments and ``routine_table`` rows, collecting structural errors.
 
@@ -478,6 +485,7 @@ def load_migration_map_with_errors(
         repo_root=repo_root,
         include_routines=include_routines,
         github_snapshot=github_snapshot,
+        require_plot_support=require_plot_support,
     )
     if errors:
         return (None, errors)
@@ -490,6 +498,7 @@ def load_migration_map(
     repo_root: pathlib.Path | None = None,
     include_routines: bool = True,
     github_snapshot: pathlib.Path | None = None,
+    require_plot_support: bool = True,
 ) -> MigrationMap:
     """Load and structurally validate a migration map from ``map_dir``.
 
@@ -510,6 +519,7 @@ def load_migration_map(
         repo_root=repo_root,
         include_routines=include_routines,
         github_snapshot=github_snapshot,
+        require_plot_support=require_plot_support,
     )
     if loaded is None or errors:
         raise MigrationLoadError("\n".join(errors))
@@ -548,6 +558,10 @@ def _append_row_lines(lines: list[str], entry: schema.MigrationEntry) -> None:
     )
     if entry.read_when:
         lines.append(f"read_when = {_toml_str(entry.read_when)}")
+    if entry.plot_support:
+        lines.append(f"plot_support = {_toml_str(entry.plot_support)}")
+    if entry.plot_option:
+        lines.append(f"plot_option = {_toml_str(entry.plot_option)}")
     lines.append(f"evidence = {_toml_str(entry.evidence)}")
     lines.append(f"issues = {_toml_str_list(entry.issues)}")
     if entry.notes:

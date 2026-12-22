@@ -1937,6 +1937,10 @@ def _derive_evidence(
     raw_ev = str(entry.get("evidence", ""))
     mesa_name = str(entry.get("mesa_name", ""))
     if status in NONRUNTIME_EVIDENCE:
+        if status == "headless_plotting" and str(
+            entry.get("plot_support", "")
+        ) in {"honoured", "approximated"}:
+            return None
         if ev_ctx.has_nonruntime_test:
             return NONRUNTIME_EVIDENCE[status]
         return None
