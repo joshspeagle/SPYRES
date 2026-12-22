@@ -219,7 +219,7 @@ jobs:
   full-history-harness-retry-plan:
     name: Find Shards That Failed Before Their First Case
     needs: [full-history-harness-plan, full-history-harness-shard]
-    if: always() && needs.full-history-harness-plan.result == 'success'
+    if: ${{ !cancelled() && needs.full-history-harness-plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -261,7 +261,7 @@ jobs:
     name: Shard Retries
     needs: [full-history-harness-plan, full-history-harness-retry-plan]
     if: >-
-      always() && needs.full-history-harness-retry-plan.result == 'success' &&
+      !cancelled() && needs.full-history-harness-retry-plan.result == 'success' &&
       needs.full-history-harness-retry-plan.outputs.shards != '[]'
     uses: ./.github/workflows/campaign-shard.yml
     with:

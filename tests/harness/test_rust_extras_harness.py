@@ -511,6 +511,13 @@ def test_workflows_wire_rust_extras_boolean_default_false() -> None:
         "full-history-harness-shard-retry",
     ):
         assert "rust_extras" in campaign["jobs"][job_id]["with"]
+    for retry_job in (
+        "full-history-harness-retry-plan",
+        "full-history-harness-shard-retry",
+    ):
+        cond = str(campaign["jobs"][retry_job]["if"])
+        assert "!cancelled()" in cond
+        assert "always()" not in cond
     merge_steps = campaign["jobs"]["full-history-harness"]["steps"]
     merge_step = next(s for s in merge_steps if s.get("id") == "merge")
     assert (
