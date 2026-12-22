@@ -1,0 +1,507 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'stella' (merged by merge_registries).
+# Unlinked STELLA sources and the sole .trf file with no .f sibling (#172).
+
+[[na]]
+upstream_path = "stella/src/hapsepWithComp.trf"
+routine = "Happa"
+parent = ""
+first = 7
+last = 136
+category = "dead_code"
+reason = "No .f sibling; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras). Referenced only by unused FILES_TNR6WC and FILES_TNR6WEAVER in stella/obj/f90StellaGF.mak:700,709."
+
+[[na]]
+upstream_path = "stella/src/util/epsilon.f90"
+routine = "test_epsilon"
+parent = ""
+first = 2
+last = 8
+category = "standalone_program"
+reason = "Standalone EPSILON test program; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "my_date_and_time"
+parent = ""
+first = 47
+last = 59
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "output_terminal"
+parent = ""
+first = 63
+last = 76
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "image_4"
+parent = ""
+first = 80
+last = 201
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "image_3"
+parent = ""
+first = 205
+last = 316
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "image_2"
+parent = ""
+first = 320
+last = 442
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "image_1"
+parent = ""
+first = 446
+last = 559
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "plot3d"
+parent = ""
+first = 563
+last = 671
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "hist"
+parent = ""
+first = 675
+last = 801
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "surf_3"
+parent = ""
+first = 805
+last = 833
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "surf_2"
+parent = ""
+first = 837
+last = 860
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "surf_1"
+parent = ""
+first = 864
+last = 991
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "plot_4"
+parent = ""
+first = 995
+last = 1199
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "plot_3"
+parent = ""
+first = 1203
+last = 1387
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "plot_2"
+parent = ""
+first = 1391
+last = 1553
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "plot_1"
+parent = ""
+first = 1557
+last = 1696
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "run_gnuplot"
+parent = ""
+first = 1700
+last = 1718
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/gnufor2.f90"
+routine = "get_unit"
+parent = ""
+first = 1722
+last = 1743
+category = "dead_code"
+reason = "Unlinked utility plotting module; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/util/nag_sub.f90"
+routine = "nag_d01gaf"
+parent = ""
+first = 50
+last = 69
+category = "dead_code"
+reason = "Unlinked NAG integration wrapper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/collect.f"
+routine = "r8_pardump"
+parent = ""
+first = 1
+last = 22
+category = "dead_code"
+reason = "Unlinked legacy dump helper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/gshfdxse.f"
+routine = "gshfdxsec"
+parent = ""
+first = 9
+last = 338
+category = "dead_code"
+reason = "Unlinked alternate photoionization source (reference targets link gshfdxsec.f); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/gshfdxse.f"
+routine = "read_vybt_fo_fits"
+parent = ""
+first = 342
+last = 400
+category = "dead_code"
+reason = "Unlinked alternate photoionization source (reference targets link gshfdxsec.f); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/gshfdxse.f"
+routine = "read_vybt_so_fits"
+parent = ""
+first = 404
+last = 479
+category = "dead_code"
+reason = "Unlinked alternate photoionization source (reference targets link gshfdxsec.f); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/gshfdxse.f"
+routine = "fo_search"
+parent = ""
+first = 487
+last = 513
+category = "dead_code"
+reason = "Unlinked alternate photoionization source (reference targets link gshfdxsec.f); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/gshfdxse.f"
+routine = "gshfd_sigma_calc"
+parent = ""
+first = 519
+last = 580
+category = "dead_code"
+reason = "Unlinked alternate photoionization source (reference targets link gshfdxsec.f); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/opacex.f"
+routine = "opacity"
+parent = ""
+first = 4
+last = 299
+category = "dead_code"
+reason = "Unlinked opacity helper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/phfit2.f"
+routine = "phfit2"
+parent = ""
+first = 1
+last = 75
+category = "dead_code"
+reason = "Unlinked Verner photoionization table; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/phfit2.f"
+routine = "BDATA"
+parent = ""
+first = 76
+last = 3856
+category = "dead_code"
+reason = "Unlinked Verner photoionization table; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/rlnexp.f"
+routine = "lineexpop"
+parent = ""
+first = 25
+last = 919
+category = "dead_code"
+reason = "Unlinked line-expansion opacity helper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/rlnexp.f"
+routine = "readbini"
+parent = ""
+first = 920
+last = 924
+category = "dead_code"
+reason = "Unlinked line-expansion opacity helper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/rlnexp.f"
+routine = "readbinr"
+parent = ""
+first = 925
+last = 929
+category = "dead_code"
+reason = "Unlinked line-expansion opacity helper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/rlnexp.f"
+routine = "writbini"
+parent = ""
+first = 930
+last = 934
+category = "dead_code"
+reason = "Unlinked line-expansion opacity helper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/rlnexp.f"
+routine = "writbinr"
+parent = ""
+first = 935
+last = 939
+category = "dead_code"
+reason = "Unlinked line-expansion opacity helper; not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "timer"
+parent = ""
+first = 1
+last = 20
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "timestamp"
+parent = ""
+first = 21
+last = 96
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mae"
+parent = ""
+first = 98
+last = 160
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12maf"
+parent = ""
+first = 162
+last = 223
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mbe"
+parent = ""
+first = 225
+last = 475
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mbf"
+parent = ""
+first = 477
+last = 724
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mce"
+parent = ""
+first = 726
+last = 1608
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mcf"
+parent = ""
+first = 1610
+last = 2475
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mde"
+parent = ""
+first = 2476
+last = 2580
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mdf"
+parent = ""
+first = 2582
+last = 2686
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mfe"
+parent = ""
+first = 2688
+last = 2875
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mff"
+parent = ""
+first = 2877
+last = 3101
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mge"
+parent = ""
+first = 3104
+last = 3327
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mgf"
+parent = ""
+first = 3328
+last = 3551
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mhe"
+parent = ""
+first = 3552
+last = 3616
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mhf"
+parent = ""
+first = 3617
+last = 3681
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mve"
+parent = ""
+first = 3682
+last = 4545
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mvf"
+parent = ""
+first = 4546
+last = 5408
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mwe"
+parent = ""
+first = 5410
+last = 5462
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mwf"
+parent = ""
+first = 5464
+last = 5516
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mxe"
+parent = ""
+first = 5517
+last = 5579
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/y12m.f"
+routine = "y12mxf"
+parent = ""
+first = 5581
+last = 5643
+category = "dead_code"
+reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
