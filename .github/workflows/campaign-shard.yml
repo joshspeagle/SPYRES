@@ -44,7 +44,6 @@ on:
         required: false
         type: boolean
         default: false
-        default: false
 
 permissions:
   contents: read
