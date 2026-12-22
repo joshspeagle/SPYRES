@@ -277,7 +277,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = ["OUT=\"${SCRATCH_DIR}\" bash run_tracks.sh"]
 notes = "Requires STORED_THINNED pointing at mesa_histories/thinned/astero."
-no_recipe_reason = "Produces unbundled archive mesa-astero-tracks-v1.tar.zst, which is not listed in MESA_ORIGIN_BUNDLES, with no committed output files under REPO_REF_PREFIXES."
+no_recipe_reason = "Retired output (mesa-astero-tracks-v1), superseded by mesa-histories-v4 tracks (#1903); a recipe would reproduce a retired artifact."
 
 [[suites]]
 id = "atm_oracles"
@@ -407,6 +407,7 @@ description = "MESA 26.4.1 Binary Eddington Accretion Reference Oracle (`#1009`)
 workdir = "benchmarks/fortran_mesa/binary_edd_oracle"
 covered_subdirs = ["binary_edd_oracle"]
 modules = ["binary"]
+recipe = "benchmarks/fortran_mesa/recipes/binary_edd_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -414,7 +415,6 @@ runnable_in_batch = true
 commands = [
   "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
 ]
-no_recipe_reason = "Stdout-only Fortran driver printing IEEE-754 hex bits directly to standard output; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "binary_r2_oracles"
@@ -550,6 +550,7 @@ modules = [
   "colors",
   "star",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/colors_history_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -557,7 +558,6 @@ runnable_in_batch = true
 commands = [
   "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
 ]
-no_recipe_reason = "Stdout-only Fortran driver printing IEEE-754 hex bits directly to standard output; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "colors_loader_oracles"
@@ -663,6 +663,7 @@ modules = [
   "utils",
   "star_data",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/coverage.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -671,7 +672,6 @@ commands = [
   "GCOV_OVERLAY=\"${SCRATCH_DIR}/gcov_overlay\" bash build_gcov_overlay.sh",
 ]
 notes = "Multi-stage gcov MESA overlay build and full case_manifest census."
-no_recipe_reason = "Runtime gcov overlay builder writing solely to $GCOV_OVERLAY and caller-chosen output paths; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "diffusion_oracles"
@@ -966,6 +966,7 @@ modules = [
   "astero",
   "adipls",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/fortran_mesa_benchmarks.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -973,7 +974,6 @@ runnable_in_batch = true
 commands = [
   "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}/build\" clean run run_wave2 run_wave3a run_wave3b run_wave4 run_wave5",
 ]
-no_recipe_reason = "Wall-clock benchmark suite writing timing output to stdout and ${BUILD_DIR}; no committed reference output exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "fvbicub_fd_probe"
@@ -2363,6 +2363,7 @@ description = "ICAP/ICAT Read Tap for `RELAX_ENV`"
 workdir = "benchmarks/fortran_mesa/rsp_relax_icap_tap"
 covered_subdirs = ["rsp_relax_icap_tap"]
 modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/rsp_relax_icap_tap.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -2371,7 +2372,6 @@ commands = [
   "RSP_ICAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" bash build_overlay.sh",
   "RSP_ICAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" bash run_cases.sh",
 ]
-no_recipe_reason = "Overlay tap runner writing solely to runtime ${SCRATCH_DIR}/taps.txt; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "simplex_op_code_oracles"
