@@ -15,7 +15,9 @@ pub mod star_burn_flame;
 pub mod star_extras_cases;
 pub mod star_mixing_init;
 pub mod star_ns_wd_simplex;
+pub mod star_post_checks;
 pub mod star_relax_hydro;
+pub mod star_rot_mix_checks;
 pub mod star_winds_hooks;
 pub mod t_tau_gradr;
 pub mod twin_studies;
@@ -80,6 +82,16 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::cburn_inward",
     "examples_extras::star::conductive_flame",
     "examples_extras::star::pisn",
+    "examples_extras::star::conv_core_cpm",
+    "examples_extras::star::high_rot_darkening",
+    "examples_extras::star::hot_cool_wind",
+    "examples_extras::star::semiconvection",
+    "examples_extras::star::wd_diffusion",
+    "examples_extras::star::15M_dynamo",
+    "examples_extras::star::1M_thermohaline",
+    "examples_extras::star::20M_z2m2_high_rotation",
+    "examples_extras::star::diffusion_smoothness",
+    "examples_extras::star::radiative_levitation",
 ];
 
 /// Static registry of `BinaryExtras` handlers linked into this binary.
@@ -433,6 +445,36 @@ fn dispatch_suite_star_handler(handler: &str) -> Option<Box<dyn StarExtras>> {
         }
         "examples_extras::star::pisn" => {
             Some(Box::new(star_burn_flame::pisn_extras()))
+        }
+        "examples_extras::star::conv_core_cpm" => {
+            Some(Box::new(star_post_checks::conv_core_cpm_extras()))
+        }
+        "examples_extras::star::high_rot_darkening" => {
+            Some(Box::new(star_post_checks::high_rot_darkening_extras()))
+        }
+        "examples_extras::star::hot_cool_wind" => {
+            Some(Box::new(star_post_checks::hot_cool_wind_extras()))
+        }
+        "examples_extras::star::semiconvection" => {
+            Some(Box::new(star_post_checks::semiconvection_extras()))
+        }
+        "examples_extras::star::wd_diffusion" => {
+            Some(Box::new(star_post_checks::wd_diffusion_extras()))
+        }
+        "examples_extras::star::15M_dynamo" => {
+            Some(Box::new(star_rot_mix_checks::dynamo_15m_extras()))
+        }
+        "examples_extras::star::1M_thermohaline" => {
+            Some(Box::new(star_rot_mix_checks::thermohaline_1m_extras()))
+        }
+        "examples_extras::star::20M_z2m2_high_rotation" => Some(Box::new(
+            star_rot_mix_checks::high_rotation_20m_z2m2_extras(),
+        )),
+        "examples_extras::star::diffusion_smoothness" => {
+            Some(Box::new(star_rot_mix_checks::diffusion_smoothness_extras()))
+        }
+        "examples_extras::star::radiative_levitation" => {
+            Some(Box::new(star_rot_mix_checks::radiative_levitation_extras()))
         }
         _ => None,
     }

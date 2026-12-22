@@ -27,6 +27,14 @@ enter `crates/spyres-*`.
   `tests/case_extras/star_burn_flame.py` handlers (`CepheidBlueLoopStarExtras`,
   `CburnInwardStarExtras`, `ConductiveFlameStarExtras`, `CarbonKhStarExtras`,
   `PisnStarExtras`, `AdjustNetStarExtras`).
+- `src/star_post_checks.rs`: Safe Rust ports of the five
+  `tests/case_extras/star_post_checks.py` handlers (`HotCoolWindStarExtras`,
+  `ConvCoreCpmStarExtras`, `WdDiffusionStarExtras`,
+  `HighRotDarkeningStarExtras`, `SemiconvectionStarExtras`).
+- `src/star_rot_mix_checks.rs`: Safe Rust ports of the five
+  `tests/case_extras/star_rot_mix_checks.py` handlers (`Dynamo15MStarExtras`,
+  `Thermohaline1MStarExtras`, `HighRotation20MZ2m2StarExtras`,
+  `DiffusionSmoothnessStarExtras`, `RadiativeLevitationStarExtras`).
 - `src/rsp_format.rs`: GNU Fortran edit descriptors (`fortran_d`, `fortran_e`,
   `fmt_d`, `fmt_list_real`) and `list_directed_real`.
 - `src/rsp_period_limit.rs`: `RspPeriodLimitExtras` (LINA summary file,
@@ -61,8 +69,9 @@ enter `crates/spyres-*`.
 - `src/star_mixing_init.rs`: `ExtendedConvectivePenetrationStarExtras`,
   `MakeEnvStarExtras`, and `TzoStarExtras` (including shared TOV
   `other_cgrav`).
-- `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
-  handlers and running dispatched star, binary, and astero cases.
+- `src/main.rs`: CLI binary (`spyres-examples-extras`) supporting
+  `--list-handlers`, `--list-handlers-json`, and running dispatched `star`,
+  `binary`, and `astero` cases for the `--rust-extras` harness mode (`#1835`).
 - `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
   `LOGS/history.data` byte-for-byte against stored MESA `26.4.1` output on every
   line outside the five toolchain-provenance strings on header line 3
@@ -79,8 +88,10 @@ enter `crates/spyres-*`.
   `gyre_in_mesa_*` cases).
 - `tests/star_agb_burn_tests.rs`: Unit, photo round-trip, and dispatch tests
   for the ten `star_agb_hb` and `star_burn_flame` handlers.
+- `tests/star_post_rot_tests.rs`: Unit and dispatch tests for the ten
+  `star_post_checks` and `star_rot_mix_checks` handlers.
 
-## Linked `StarExtras` Handlers (48)
+## Linked `StarExtras` Handlers (58)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
@@ -132,6 +143,16 @@ enter `crates/spyres-*`.
 | `examples_extras::star::cburn_inward` | `CburnInwardStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `extra_history_columns`, `other_photo_{read,write}` |
 | `examples_extras::star::conductive_flame` | `ConductiveFlameStarExtras` | no | no | no | `other_build_initial_model`, `other_surface_pt_handle`, `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `extra_history_{columns,header_items}`, `other_photo_{read,write}` |
 | `examples_extras::star::pisn` | `PisnStarExtras` | no | no | no | `extras_controls`, `extras_startup`, `extras_start_step`, `extras_finish_step`, `extras_after_evolve`, `extra_history_columns`, `other_photo_{read,write}`, `other_remove_surface` (`#153`) |
+| `examples_extras::star::conv_core_cpm` | `ConvCoreCpmStarExtras` | no | no | no | `extras_after_evolve` |
+| `examples_extras::star::high_rot_darkening` | `HighRotDarkeningStarExtras` | no | no | no | `extras_finish_step` |
+| `examples_extras::star::hot_cool_wind` | `HotCoolWindStarExtras` | no | no | no | `extras_after_evolve` |
+| `examples_extras::star::semiconvection` | `SemiconvectionStarExtras` | no | no | no | `extras_after_evolve` |
+| `examples_extras::star::wd_diffusion` | `WdDiffusionStarExtras` | no | no | no | `extras_after_evolve` |
+| `examples_extras::star::15M_dynamo` | `Dynamo15MStarExtras` | no | no | no | `extras_after_evolve` |
+| `examples_extras::star::1M_thermohaline` | `Thermohaline1MStarExtras` | no | no | no | `extras_after_evolve` |
+| `examples_extras::star::20M_z2m2_high_rotation` | `HighRotation20MZ2m2StarExtras` | no | no | no | `extra_profile_columns` (`zbar_div_abar`) |
+| `examples_extras::star::diffusion_smoothness` | `DiffusionSmoothnessStarExtras` | no | no | no | `extras_after_evolve` |
+| `examples_extras::star::radiative_levitation` | `RadiativeLevitationStarExtras` | no | no | no | `extras_controls`, `set_op_mono_factors_handle`, `extras_after_evolve` |
 
 ## RSP Notes and Open Gaps (`#1834`)
 
@@ -196,6 +217,11 @@ enter `crates/spyres-*`.
     and `PisnStarExtras` emit their upstream termination strings via
     `ExtrasDirective::Terminate(String)` (no separate `t_xtra1` slot field on
     `ExtrasDirective`).
+18. `DiffusionSmoothnessStarExtras::extras_after_evolve` reproduces upstream's
+    `N200 = N2m1; N2p1 = N200` loop verbatim (`diffusion_smoothness/src/run_star_extras.f90:85-86`).
+19. `RadiativeLevitationStarExtras::extras_controls` installs
+    `model.aux.set_op_mono_factors` only when `x_ctrl(1) > 0` and fails loudly
+    when `op_mono_data_path` is blank or lacks `a06.140`.
 
 ## `star_ns_wd_simplex` and `star_mixing_init` Notes and Open Gaps (`#1834`)
 
