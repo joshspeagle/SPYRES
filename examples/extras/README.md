@@ -27,8 +27,16 @@ enter `crates/spyres-*`.
   error).
 - `src/twin_studies.rs`: `TwinStudiesExtras` wrapping `RspPeriodLimitExtras`
   with all three optional outputs disabled.
-- `src/star.rs`: per-case constructors for the ten RSP and multi-star handlers
-  ported from `tests/case_extras/rsp_extras.py`.
+- `src/star.rs`: per-case constructors for the twenty `star/*` handlers
+  ported from `tests/case_extras/rsp_extras.py`,
+  `tests/case_extras/star_ns_wd_simplex.py`, and
+  `tests/case_extras/star_mixing_init.py`.
+- `src/star_ns_wd_simplex.rs`: `NeutronStarEnvStarExtras`,
+  `WdCool06MStarExtras`, `WdNovaBurstStarExtras`, `PreMs1MToWdStarExtras`, and
+  `SimplexSolarCalibrationStarExtras`.
+- `src/star_mixing_init.rs`: `ExtendedConvectivePenetrationStarExtras`,
+  `MakeEnvStarExtras`, and `TzoStarExtras` (including shared TOV
+  `other_cgrav`).
 - `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
   handlers and running dispatched star cases.
 - `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
@@ -37,12 +45,20 @@ enter `crates/spyres-*`.
   (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`).
 - `tests/extras_tests.rs`: Dispatch, formatting, hook, and failure-path tests
   for `LINKED_STAR_HANDLERS` and the ten RSP and multi-star handlers.
+- `tests/star_ns_wd_mix_tests.rs`: Dispatch and unit tests for the ten
+  `star_ns_wd_simplex` and `star_mixing_init` handlers.
 
-## Linked `StarExtras` Handlers (11)
+## Linked `StarExtras` Handlers (21)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::1M_pre_ms_to_wd` | `PreMs1MToWdStarExtras` | no | no | no | `extras_controls`, `other_mesh_delta_coeff_factor` |
+| `examples_extras::star::extended_convective_penetration` | `ExtendedConvectivePenetrationStarExtras` | no | no | no | `extras_controls`, `other_adjust_mlt_gradt_fraction`, `other_overshooting_scheme`, `extras_after_evolve` |
+| `examples_extras::star::make_env` | `MakeEnvStarExtras` | no | no | no | `extras_controls` (`star_lib` envelope builder writing `start.mod`) |
+| `examples_extras::star::ns_c` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
+| `examples_extras::star::ns_h` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
+| `examples_extras::star::ns_he` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
 | `examples_extras::star::rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |
@@ -52,7 +68,11 @@ enter `crates/spyres-*`.
 | `examples_extras::star::rsp_save_and_load_file` | `RspPeriodLimitExtras` | no | yes | no | none |
 | `examples_extras::star::rsp_gyre` | `RspGyreExtras` | no | no | no | `other_rsp_linear_analysis` |
 | `examples_extras::star::rsp_check_2nd_crossing` | `RspCheck2ndCrossingExtras` | no | no | no | `other_rsp_build_model` |
+| `examples_extras::star::simplex_solar_calibration` | `SimplexSolarCalibrationStarExtras` | no | no | no | `extras_controls`, `other_mesh_functions`, `extras_check_model`, `extras_finish_step`, `extras_after_evolve` |
 | `examples_extras::star::twin_studies` | `TwinStudiesExtras` | no | no | no | `extras_finish_step` (`multi_stars_extras.inc` runs in `spyres_star::run_multi_stars_stage`) |
+| `examples_extras::star::tzo` | `TzoStarExtras` | no | no | no | `extras_controls`, `other_cgrav`, `extras_start_step`, `extras_check_model` |
+| `examples_extras::star::wd_cool_0.6M` | `WdCool06MStarExtras` | no | no | no | `extra_profile_columns` (`zbar_div_abar`, `eosPC_fraction`) |
+| `examples_extras::star::wd_nova_burst` | `WdNovaBurstStarExtras` | no | no | no | `extras_startup`, `other_photo_read`, `other_photo_write`, `extras_check_model`, `extra_profile_columns` |
 
 ## RSP Notes and Open Gaps (`#1834`)
 
@@ -79,6 +99,27 @@ enter `crates/spyres-*`.
 6. `RspPeriodLimitExtras::extras_start_step` requires `set_staged_case_dir`
    before writing `x_character_ctrl(10)` and fails with
    `ExtrasDirective::Error` rather than silently skipping the write.
+
+## `star_ns_wd_simplex` and `star_mixing_init` Notes and Open Gaps (`#1834`)
+
+1. `MakeEnvStarExtras`, `PreMs1MToWdStarExtras`, and
+   `SimplexSolarCalibrationStarExtras` rely on `set_staged_case_dir` because
+   `StarExtras::extras_controls` does not receive `case_dir`. `make_env` fails
+   loudly if `x_logical_ctrl(1)` is true and `set_staged_case_dir` was not
+   called; `1M_pre_ms_to_wd` fails loudly if
+   `use_other_mesh_delta_coeff_factor` is true and `set_staged_case_dir` was
+   not called.
+2. `SimplexSolarCalibrationStarExtras` matches the single-sample
+   (`just_do_first_values = .true.`) port from `tests/case_extras/`:
+   multi-sample simplex optimization and `save_info_for_last_model` remain
+   unported and return explicit errors referencing `#162`.
+3. `SimplexSolarCalibrationStarExtras::calc_current_rms` reads
+   `data/star_data/solar_csound.data` from `with_mesa_dir(...)` or `MESA_DIR`,
+   failing loudly if neither is configured.
+4. `TzoStarExtras::extras_check_model` returns
+   `ExtrasDirective::Terminate("PASS: Have reached requested NS mass")`, as
+   `ExtrasDirective::Terminate(String)` does not carry an explicit `t_xtra1`
+   slot identifier separate from `t_extras_check_model`.
 
 ## Commands
 

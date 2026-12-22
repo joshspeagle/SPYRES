@@ -238,11 +238,14 @@ name = "spyres-examples-extras"
 version = "0.1.0"
 dependencies = [
  "spyres-astero",
+ "spyres-atm",
  "spyres-binary",
+ "spyres-chem",
  "spyres-const",
  "spyres-gyre",
  "spyres-interp1d",
  "spyres-math",
+ "spyres-num",
  "spyres-runner",
  "spyres-star",
 ]

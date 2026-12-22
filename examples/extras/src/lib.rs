@@ -9,6 +9,8 @@ pub mod rsp_format;
 pub mod rsp_gyre;
 pub mod rsp_period_limit;
 pub mod star;
+pub mod star_mixing_init;
+pub mod star_ns_wd_simplex;
 pub mod t_tau_gradr;
 pub mod twin_studies;
 
@@ -25,6 +27,12 @@ pub use t_tau_gradr::TTauGradrExtras;
 /// Static registry of `StarExtras` handlers linked into this binary.
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
+    "examples_extras::star::1M_pre_ms_to_wd",
+    "examples_extras::star::extended_convective_penetration",
+    "examples_extras::star::make_env",
+    "examples_extras::star::ns_c",
+    "examples_extras::star::ns_h",
+    "examples_extras::star::ns_he",
     "examples_extras::star::rsp_BEP",
     "examples_extras::star::rsp_BLAP",
     "examples_extras::star::rsp_Cepheid",
@@ -34,7 +42,11 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::rsp_check_2nd_crossing",
     "examples_extras::star::rsp_gyre",
     "examples_extras::star::rsp_save_and_load_file",
+    "examples_extras::star::simplex_solar_calibration",
     "examples_extras::star::twin_studies",
+    "examples_extras::star::tzo",
+    "examples_extras::star::wd_cool_0.6M",
+    "examples_extras::star::wd_nova_burst",
 ];
 
 /// Static registry of `BinaryExtras` handlers linked into this binary.
@@ -272,6 +284,18 @@ pub fn dispatch_star_handler(
         "examples_extras::TTauGradrExtras" => {
             Ok(Box::new(TTauGradrExtras::default()))
         }
+        "examples_extras::star::1M_pre_ms_to_wd" => {
+            Ok(Box::new(star::pre_ms_1m_to_wd::extras()))
+        }
+        "examples_extras::star::extended_convective_penetration" => {
+            Ok(Box::new(star::extended_convective_penetration::extras()))
+        }
+        "examples_extras::star::make_env" => {
+            Ok(Box::new(star::make_env::extras()))
+        }
+        "examples_extras::star::ns_c" => Ok(Box::new(star::ns_c::extras())),
+        "examples_extras::star::ns_h" => Ok(Box::new(star::ns_h::extras())),
+        "examples_extras::star::ns_he" => Ok(Box::new(star::ns_he::extras())),
         "examples_extras::star::rsp_BEP" => {
             Ok(Box::new(star::rsp_bep::extras()))
         }
@@ -299,8 +323,18 @@ pub fn dispatch_star_handler(
         "examples_extras::star::rsp_save_and_load_file" => {
             Ok(Box::new(star::rsp_save_and_load_file::extras()))
         }
+        "examples_extras::star::simplex_solar_calibration" => {
+            Ok(Box::new(star::simplex_solar_calibration::extras()))
+        }
         "examples_extras::star::twin_studies" => {
             Ok(Box::new(star::twin_studies::extras()))
+        }
+        "examples_extras::star::tzo" => Ok(Box::new(star::tzo::extras())),
+        "examples_extras::star::wd_cool_0.6M" => {
+            Ok(Box::new(star::wd_cool_0_6m::extras()))
+        }
+        "examples_extras::star::wd_nova_burst" => {
+            Ok(Box::new(star::wd_nova_burst::extras()))
         }
         other => Err(DispatchError::UnknownHandler {
             config_path: req.config_path.to_owned(),
