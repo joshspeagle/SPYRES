@@ -14,7 +14,7 @@ use spyres_const::{
     AVO, CLIGHT, CRAD, DAYYER, KERG, L_SUN, M_SUN, ONE_SIXTH, PI, RSUN, SECYER,
     STANDARD_CGRAV, TWO_THIRDS,
 };
-use spyres_math::{exp10, log, log10, pow, safe_log10};
+use spyres_math::{exp, exp10, log, log10, pow, safe_log10};
 use spyres_star::controls::read_controls::star_read_controls;
 use spyres_star::io::profile::columns::resolve_star_profile_columns;
 use spyres_star::io::profile::ProfileEvalExtras;
@@ -752,9 +752,11 @@ impl OtherKapGetHook for PpisnOtherKapGet {
         args: &OtherKapGetArgs<'_>,
     ) -> Result<OtherKapGetResult, StarError> {
         let model = args.model;
-        if model.controls.u_flag && model.nz > 0 {
+        // Upstream overrides opacity only in the surface cell (`k == 1`;
+        // `star/test_suite/ppisn/src/run_star_extras.f90:462`).
+        if args.k == 1 && model.controls.u_flag && model.nz > 0 {
             let (velocity, radius) = if model.aux.solver_iter > 0 {
-                let r_start_1 = model.aux.r_start.first().copied();
+                let r_start_1 = model.ln_r_start.first().map(|&l| exp(l));
                 let u_start_1 = model
                     .layout
                     .i_u
@@ -764,7 +766,7 @@ impl OtherKapGetHook for PpisnOtherKapGet {
                     _ => {
                         return Err(StarError::InvalidInput(String::from(
                             "ppisn other_kap_get: solver_iter > 0 but the star \
-                             has no start-of-step state (r_start, xh_start)",
+                             has no start-of-step state (ln_r_start, xh_start)",
                         )));
                     }
                 }
@@ -778,9 +780,7 @@ impl OtherKapGetHook for PpisnOtherKapGet {
             };
             let v_esc = (2.0 * model.cgrav[0] * model.m[0] / radius).sqrt();
             if velocity > v_esc {
-                let x_1 = find_iso_slot(model, "h1")
-                    .and_then(|slot| model.xa.get(slot).copied())
-                    .unwrap_or(0.0);
+                let x_1 = model.xh_mass.first().copied().unwrap_or(0.0);
                 let kap = 0.2 * (1.0 + x_1);
                 // Upstream leaves `kap_fracs` unset here; caller local holds
                 // NaN (#953).
@@ -1074,7 +1074,6 @@ impl PpisnExtras {
                     c.max_years_for_timestep = saved_max_years;
                     c.output.photo_interval = 100;
                     c.mix_wind.max_center_cell_dq = saved_max_center_cell_dq;
-                    c.use_other_before_struct_burn_mix = true;
                 });
                 model.dt_next = saved_dt_next.min(1.0e2);
                 model.dt = saved_dt.min(1.0e2);
@@ -1088,16 +1087,23 @@ impl PpisnExtras {
                     model,
                     &format!("postrelax_model{n:03}.mod"),
                 )?;
+                // Re-enable after saving postrelax artifacts
+                // (`star/test_suite/ppisn/src/run_star_extras.f90:1095-1099`).
+                model.apply_extras_controls_diff(SOURCE_LABEL, |c| {
+                    c.use_other_before_struct_burn_mix = true;
+                });
                 just_did_relax = true;
             }
         }
 
+        // Refresh `nz` because `do_relax_to_star_cut` shrinks `model.nz`.
+        let nz_now = model.nz;
         let gamma1_integral = compute_gamma1_integral(
-            &model.pgas[..nz],
-            &model.prad[..nz],
-            &model.dm[..nz],
-            &model.rho[..nz],
-            &model.gamma1[..nz],
+            &model.pgas[..nz_now],
+            &model.prad[..nz_now],
+            &model.dm[..nz_now],
+            &model.rho[..nz_now],
+            &model.gamma1[..nz_now],
         );
         if s.x_gamma_int_bound == -1.0 {
             s.x_gamma_int_bound = gamma1_integral;

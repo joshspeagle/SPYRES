@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use spyres_const::{DAYYER, LN10, L_SUN, M_SUN, RSUN};
+use spyres_const::{DAYYER, LN10, L_SUN, M_SUN, RSUN, SECYER};
 use spyres_examples_extras::star_ccsn_iip::{
     compute_adjusted_v_center, enable_magnetar, fortran_1pe,
     read_inlist_stella_into, set_nico_mass_arrays, write_stella_files,
@@ -121,16 +121,18 @@ fn base_model(nz: usize, iso_names: &[&str]) -> StarModel {
     model.teff = 1.0e4;
     model.xa = vec![0.0; nz * iso_names.len()];
     model.net_iso = (0..100).map(|_| None).collect();
+    // Match `StarModel::new`: 1-based `chem_id` maps directly to 0-based `j`.
     for (j, _) in iso_names.iter().enumerate() {
         if j < model.chem_id.len() {
             let cid = model.chem_id[j];
-            if cid > 0 && cid <= model.net_iso.len() {
-                model.net_iso[cid - 1] = Some(j + 1);
+            if cid < model.net_iso.len() {
+                model.net_iso[cid] = Some(j);
             }
         } else {
-            model.chem_id.push(j + 1);
-            if j < model.net_iso.len() {
-                model.net_iso[j] = Some(j + 1);
+            let cid = j + 1;
+            model.chem_id.push(cid);
+            if cid < model.net_iso.len() {
+                model.net_iso[cid] = Some(j);
             }
         }
     }
@@ -440,10 +442,10 @@ fn ccsn_iip_covers_stella_nico_photo_and_deferred_errors() {
 
     let mut ccsn = CcsnIIpExtras::new();
     // Simulate chem_id[0] != 1 so double net_iso(net_iso(ih1)) hits #246.
-    let saved_net_iso_0 = model.net_iso[0];
-    model.net_iso[0] = None;
+    let saved_net_iso_1 = model.net_iso[1];
+    model.net_iso[1] = None;
     let rti_err = ccsn.check_rti(&model).expect_err("#246");
-    model.net_iso[0] = saved_net_iso_0;
+    model.net_iso[1] = saved_net_iso_1;
     assert!(rti_err.to_string().contains("#246"));
 
     let recs = ccsn.other_photo_write(&model).expect("ccsn photo write");
@@ -574,14 +576,16 @@ fn ppisn_covers_helpers_hooks_audited_writes_and_gaps() {
     model.set_u_flag(true).expect("set u_flag");
     assert_eq!(ppisn.extra_profile_columns(&model).expect("prof8").len(), 8);
 
-    // Escape-path other_kap_get returns NaN kap_fracs (#953).
+    // Escape-path other_kap_get applies only at surface cell `k == 1` and
+    // returns NaN kap_fracs (#953).
+    model.xh_mass = vec![0.7, 0.7, 0.0, 0.0];
     let slot_u = model.layout.i_u.expect("i_u present");
     model.xh[slot_u] = 1.0e10;
     model.aux.solver_iter = 0;
     let kap_handle = ppisn.other_kap_get_handle().expect("kap handle");
     let args = OtherKapGetArgs {
         model: &model,
-        k: 0,
+        k: 1,
         kap_config: &model.kap_config,
         chem_id: &model.chem_id,
         xa: &model.xa[0..model.species],
@@ -646,4 +650,133 @@ fn ppisn_covers_helpers_hooks_audited_writes_and_gaps() {
         ExtrasDirective::KeepGoing
     );
     assert!(model.controls.write_log().events().len() > before);
+}
+
+#[test]
+fn wd_acc_small_dm_finish_step_uses_msun_per_yr_mdot() {
+    let mut model = base_model(4, &["h1", "he4"]);
+    model.dm = vec![1.0e-6 * M_SUN, 1.0e-6 * M_SUN, 1.0 * M_SUN, 1.0 * M_SUN];
+    set_species(&mut model, "h1", &[0.0, 0.0, 0.0, 0.0]);
+    model.apply_extras_controls_diff("test:wd_acc_units", |c| {
+        c.accretion_h1 = 0.7;
+    });
+    let mut acc = WdAccSmallDmExtras::new();
+    acc.extras_startup(&mut model, false)
+        .expect("wd_acc startup");
+    // 1.0e-6 Msun/yr stored in g/s, evolved for 1.0 yr -> 1.0e-6 Msun accreted.
+    model.mstar_dot = 1.0e-6 * (M_SUN / SECYER);
+    model.star_age = 1.0;
+    set_species(&mut model, "h1", &[0.7, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        acc.extras_finish_step(&mut model),
+        ExtrasDirective::KeepGoing
+    );
+    assert!(acc.all_ok);
+    // Wrong H1 mass must fail check_initial_accretion_ok.
+    set_species(&mut model, "h1", &[0.0, 0.0, 0.0, 0.0]);
+    assert!(matches!(
+        acc.extras_finish_step(&mut model),
+        ExtrasDirective::Error(msg) if msg.contains("check_initial_accretion_ok")
+    ));
+}
+
+#[test]
+fn ccsn_iip_check_rti_uses_1based_net_iso_double_lookup() {
+    let mut model = base_model(4, &["neut", "h1", "he4", "o16"]);
+    // `h1` is 1-based slot 2 (`chem_id = 2`), so `net_iso[2] = Some(1)` ->
+    // 1-based second slot 2 (`xa[k * species + 1]`).
+    model.m = vec![10.0 * M_SUN, 8.0 * M_SUN, 6.0 * M_SUN, 4.0 * M_SUN];
+    set_species(&mut model, "neut", &[0.01, 0.01, 0.01, 0.01]);
+    set_species(&mut model, "h1", &[0.5, 0.5, 0.5, 0.0]);
+    let mut ccsn = CcsnIIpExtras::new();
+    let mut recs = ccsn.other_photo_write(&model).expect("ccsn photo write");
+    recs[1][20..28].copy_from_slice(&(7.0 * M_SUN).to_le_bytes());
+    ccsn.other_photo_read(&mut model, &recs)
+        .expect("ccsn photo read sets max_mass_h");
+    assert_eq!(model.net_iso[2], Some(1));
+    let h1_mass = ccsn.check_rti(&model).expect("double lookup succeeds");
+    assert!((h1_mass - 0.5).abs() < 1.0e-15);
+
+    // Clearing `net_iso[h1_slot]` must fail with `#246`.
+    model.net_iso[2] = None;
+    let err = ccsn.check_rti(&model).expect_err("missing net_iso[2]");
+    assert!(err.to_string().contains("#246"));
+}
+
+#[test]
+fn ppisn_other_kap_get_overrides_only_surface_cell_and_uses_ln_r_start() {
+    let mut model = base_model(4, &["h1", "he4"]);
+    model.xh_mass = vec![0.6, 0.2, 0.0, 0.0];
+    set_species(&mut model, "h1", &[0.2, 0.2, 0.0, 0.0]);
+    set_species(&mut model, "he4", &[0.8, 0.8, 1.0, 1.0]);
+    model.set_u_flag(true).expect("set u_flag");
+    let slot_u = model.layout.i_u.expect("i_u present");
+    model.xh[slot_u] = 1.0e10;
+    model.xh_start = model.xh.clone();
+    model.ln_r_start = vec![log(model.r[0]); model.nz];
+    // Reset `model.aux.r_start` to the sentinel value to confirm `ln_r_start`
+    // is read instead of `aux.r_start`.
+    model.aux.r_start = vec![-1.0e99; model.nz];
+    model.aux.solver_iter = 1;
+
+    let ppisn = PpisnExtras::new();
+    let kap_handle = ppisn.other_kap_get_handle().expect("kap handle");
+    let make_args = |k: usize| OtherKapGetArgs {
+        model: &model,
+        k,
+        kap_config: &model.kap_config,
+        chem_id: &model.chem_id,
+        xa: &model.xa[0..model.species],
+        log10_rho: -3.0,
+        log10_t: 6.0,
+        lnfree_e: 0.0,
+        d_lnfree_e_dlnrho: 0.0,
+        d_lnfree_e_dlnt: 0.0,
+        eta: 0.0,
+        d_eta_dlnrho: 0.0,
+        d_eta_dlnt: 0.0,
+    };
+
+    // Surface cell `k == 1` uses `exp(ln_r_start[0])` and `xh_mass[0] = 0.6`.
+    let surf = kap_handle
+        .0
+        .other_kap_get(&make_args(1))
+        .expect("surface override");
+    assert!(surf.kap_fracs.iter().all(|v| v.is_nan()));
+    assert!((surf.kap - 0.2 * 1.6).abs() < 1.0e-15);
+
+    // Interior (`k == 2`) and non-cell (`k == 0`) bypass the surface override.
+    for k in [0_usize, 2_usize] {
+        let non_surf = kap_handle
+            .0
+            .other_kap_get(&make_args(k))
+            .expect("non-surface kap_get");
+        assert!(
+            non_surf.kap_fracs.iter().all(|v| v.is_finite()),
+            "k={k} must not hit NaN surface override"
+        );
+    }
+
+    // Missing `ln_r_start` at `solver_iter > 0` returns an explicit error.
+    model.ln_r_start.clear();
+    let missing_args = OtherKapGetArgs {
+        model: &model,
+        k: 1,
+        kap_config: &model.kap_config,
+        chem_id: &model.chem_id,
+        xa: &model.xa[0..model.species],
+        log10_rho: -3.0,
+        log10_t: 6.0,
+        lnfree_e: 0.0,
+        d_lnfree_e_dlnrho: 0.0,
+        d_lnfree_e_dlnt: 0.0,
+        eta: 0.0,
+        d_eta_dlnrho: 0.0,
+        d_eta_dlnt: 0.0,
+    };
+    let err = kap_handle
+        .0
+        .other_kap_get(&missing_args)
+        .expect_err("missing ln_r_start");
+    assert!(err.to_string().contains("ln_r_start"));
 }

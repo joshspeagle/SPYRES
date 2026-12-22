@@ -1251,8 +1251,11 @@ impl CcsnIIpExtras {
                  double net_iso lookup (#246, #169)",
             )));
         }
+        // `StarModel::net_iso` maps 1-based `chem_id` directly to 0-based
+        // species index (`crates/spyres-star/src/state/model.rs:588-597`), so
+        // Fortran `net_iso(net_iso(ih1))` indexes `h1_slot` and adds 1.
         let Some(second_slot) =
-            model.net_iso.get(h1_slot - 1).copied().flatten()
+            model.net_iso.get(h1_slot).copied().flatten().map(|j| j + 1)
         else {
             return Err(StarError::InvalidInput(format!(
                 "ccsn_IIp: check_rti (:775) double lookup \

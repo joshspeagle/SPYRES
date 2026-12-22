@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 
-use spyres_const::M_SUN;
+use spyres_const::{M_SUN, SECYER};
 use spyres_star::mesh::remove_surface_cut::remove_surface_at_cell_k;
 use spyres_star::state::core_boundaries::compute_power_categories;
 use spyres_star::{
@@ -270,7 +270,11 @@ impl StarExtras for WdAccSmallDmExtras {
                 "wd_acc_small_dm: h1 missing from model net",
             ));
         };
-        let accreted_mass = model.star_age * model.mstar_dot;
+        // `model.mstar_dot` is g/s and `model.star_age` is yr; upstream
+        // multiplies `star_age * star_mdot` with `star_mdot` in Msun/yr
+        // (`wd_acc_small_dm/src/run_star_extras.f90:229`).
+        let accreted_mass =
+            model.star_age * (model.mstar_dot / (M_SUN / SECYER));
         match self.check_initial_accretion_ok(
             &model.dm[..model.nz],
             &xa_h1,
@@ -289,7 +293,11 @@ impl StarExtras for WdAccSmallDmExtras {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         let xa_h1 = species_vec(model, "h1")?;
-        let accreted_mass = model.star_age * model.mstar_dot;
+        // `model.mstar_dot` is g/s and `model.star_age` is yr; upstream
+        // multiplies `star_age * star_mdot` with `star_mdot` in Msun/yr
+        // (`wd_acc_small_dm/src/run_star_extras.f90:123`).
+        let accreted_mass =
+            model.star_age * (model.mstar_dot / (M_SUN / SECYER));
         let ok = self.check_accretion_profile_ok(
             &model.dm[..model.nz],
             &xa_h1,
