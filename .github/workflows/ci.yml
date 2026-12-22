@@ -227,6 +227,8 @@ jobs:
         run: |
           git rev-parse --verify --quiet origin/main >/dev/null || \
             git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git cat-file -e 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1^{commit} 2>/dev/null || \
+            git fetch --no-tags --depth=1 origin 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1
 
       - name: Set up SPYRES (debug + JAX cache)
         uses: ./.github/actions/setup-spyres

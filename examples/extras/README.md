@@ -46,11 +46,12 @@ enter `crates/spyres-*`.
   `star_atm_pulse` handlers (`1.4M_ms_op_mono`, `check_pulse_atm`, and the six
   `gyre_in_mesa_*` cases).
 
-## Linked `StarExtras` Handlers (19)
+## Linked `StarExtras` Handlers (20)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::T_tau_gradr` | `TTauGradrExtras` (alias) | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_Cepheid` | `RspPeriodLimitExtras` | yes | yes | yes | none |

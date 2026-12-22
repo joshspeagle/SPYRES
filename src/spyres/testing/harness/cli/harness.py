@@ -163,6 +163,25 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "Override the manifest 'module:callable' test-side extras factory."
         ),
     )
+    p_run.add_argument(
+        "--rust-extras",
+        action="store_true",
+        help=(
+            "Run cases through a compiled static-dispatch Rust extras binary "
+            "instead of Python extras hooks (fail closed on unported custom "
+            "cases)."
+        ),
+    )
+    p_run.add_argument(
+        "--rust-extras-bin",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Path to the compiled spyres-examples-extras binary used with "
+            "--rust-extras (defaults to SPYRES_RUST_EXTRAS_BIN or "
+            "examples/extras/target/{release,ci}/spyres-examples-extras)."
+        ),
+    )
     p_run.add_argument("--timeout-sec", type=float, default=600.0)
     p_run.add_argument(
         "--short-budget-sec",
@@ -601,6 +620,8 @@ def _execute_one_entry(
     compare_artifacts: bool = False,
     artifacts_ref_dir: str | None = None,
     strict_headers: bool = False,
+    rust_extras: bool = False,
+    rust_extras_bin: str | None = None,
 ) -> _verdict_types.CaseHarnessRecord:
     if deadline is not None:
         # The deadline (monotonic seconds) bounds the whole run: a case that
@@ -636,6 +657,8 @@ def _execute_one_entry(
         step_cap=step_cap,
         deadline=deadline,
         rates_cache=entry.reference_rates_cache,
+        rust_extras=rust_extras,
+        rust_extras_bin=rust_extras_bin,
     )
     arts_comp = (
         declared_artifacts.compare_case_artifacts(
@@ -1038,6 +1061,8 @@ def _run_selected_entries(
             bool(getattr(ns, "compare_artifacts", False)),
             getattr(ns, "artifacts_ref_dir", None),
             bool(getattr(ns, "strict_headers", False)),
+            bool(getattr(ns, "rust_extras", False)),
+            getattr(ns, "rust_extras_bin", None),
         )
         return dataclasses.replace(rec, max_rss_gb=cap)
 
@@ -1064,6 +1089,19 @@ def harness_main(argv: list[str] | None = None) -> int:
     pr_refusal = _cli_common._photo_restart_only_refusal(ns)
     if pr_refusal:
         print(pr_refusal, file=sys.stderr)
+        return 1
+    if ns.rust_extras_bin and not ns.rust_extras:
+        print(
+            "--rust-extras-bin requires --rust-extras",
+            file=sys.stderr,
+        )
+        return 1
+    if ns.rust_extras and (ns.photo_restart_check or ns.photo_restart_only):
+        print(
+            "--rust-extras cannot be combined with --photo-restart-check "
+            "or --photo-restart-only",
+            file=sys.stderr,
+        )
         return 1
     if ns.gate and eff_mode != "strict":
         print(
@@ -1235,6 +1273,17 @@ def harness_main(argv: list[str] | None = None) -> int:
             ),
             flush=True,
         )
+    if ns.rust_extras and not ns.list_bundles:
+        from spyres.testing.harness import rust_extras_runner
+
+        try:
+            rx_bin = rust_extras_runner.resolve_rust_extras_binary(
+                ns.rust_extras_bin
+            )
+            rust_extras_runner.query_linked_handlers(rx_bin)
+        except rust_extras_runner.RustExtrasDispatchError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     base_dir = pathlib.Path(ns.manifest).parent if ns.manifest else None
     if ns.compare_artifacts or ns.photo_restart_check or ns.photo_restart_only:
         flag = (
@@ -1362,6 +1411,7 @@ def harness_main(argv: list[str] | None = None) -> int:
             if ns.step_cap_factor is not None
             else None
         ),
+        "rust_extras": bool(getattr(ns, "rust_extras", False)),
         "deadline_sec": ns.deadline_sec,
         "shard_plan": shard_plan,
         "untested_cases": [

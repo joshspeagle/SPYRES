@@ -9,11 +9,11 @@ mesa_name = "colors_results_directory"
 mesa_source = "colors/defaults/colors.defaults:73"
 fortran_type = "character(len=256)"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::colors_results_directory"
-python_name = ""
+python_name = "colors.colors_results_directory"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:star/custom_colors case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -23,11 +23,11 @@ mesa_name = "distance"
 mesa_source = "colors/defaults/colors.defaults:71"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::distance"
-python_name = ""
+python_name = "colors.distance"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:star/custom_colors case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -37,11 +37,11 @@ mesa_name = "extra_colors_inlist_name"
 mesa_source = "colors/defaults/colors.defaults:127"
 fortran_type = "character(len=strlen), dimension(max_extra_inlists)"
 rust_target = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file"
-python_name = ""
+python_name = "colors.extra_colors_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:colors"
 read_when = "read_extra_colors_inlist (colors/private/colors_ctrls_io.f90:134)"
-evidence = "crates/spyres-star/src/inlist/parser.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -51,11 +51,11 @@ mesa_name = "instrument"
 mesa_source = "colors/defaults/colors.defaults:68"
 fortran_type = "character(len=256)"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::instrument"
-python_name = ""
+python_name = "colors.instrument"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:star/custom_colors case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -65,11 +65,11 @@ mesa_name = "mag_system"
 mesa_source = "colors/defaults/colors.defaults:74"
 fortran_type = "character(len=256)"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::mag_system"
-python_name = ""
+python_name = "colors.mag_system"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=1 (star/custom_colors)"
+evidence = "case:star/custom_colors"
 issues = []
 
 [[rows]]
@@ -79,11 +79,11 @@ mesa_name = "make_csv"
 mesa_source = "colors/defaults/colors.defaults:72"
 fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::make_csv"
-python_name = ""
+python_name = "colors.make_csv"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:star/custom_colors case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -93,10 +93,10 @@ mesa_name = "read_extra_colors_inlist"
 mesa_source = "colors/defaults/colors.defaults:126"
 fortran_type = "logical, dimension(max_extra_inlists)"
 rust_target = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file"
-python_name = ""
+python_name = "colors.read_extra_colors_inlist"
 status = "ported"
 transform = "include_directive:colors"
-evidence = "crates/spyres-star/src/inlist/parser.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -106,11 +106,11 @@ mesa_name = "sed_per_model"
 mesa_source = "colors/defaults/colors.defaults:75"
 fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::sed_per_model"
-python_name = ""
+python_name = "colors.sed_per_model"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -120,11 +120,11 @@ mesa_name = "stellar_atm"
 mesa_source = "colors/defaults/colors.defaults:69"
 fortran_type = "character(len=256)"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::stellar_atm"
-python_name = ""
+python_name = "colors.stellar_atm"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:star/custom_colors case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -134,10 +134,10 @@ mesa_name = "use_colors"
 mesa_source = "colors/defaults/colors.defaults:67"
 fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::use_colors"
-python_name = ""
+python_name = "colors.use_colors"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:star/custom_colors case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -147,11 +147,11 @@ mesa_name = "vega_sed"
 mesa_source = "colors/defaults/colors.defaults:70"
 fortran_type = "character(len=256)"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::vega_sed"
-python_name = ""
+python_name = "colors.vega_sed"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=10 (star/custom_colors,star/rsp_BEP,star/rsp_BLAP,star/rsp_Cepheid,+6)"
+evidence = "case:star/custom_colors case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -161,11 +161,11 @@ mesa_name = "z_over_x_ref"
 mesa_source = "colors/defaults/colors.defaults:106"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::z_over_x_ref"
-python_name = ""
+python_name = "colors.z_over_x_ref"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_colors (colors/public/colors_lib.f90:98)"
-evidence = "crates/spyres-star/src/controls/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -175,11 +175,11 @@ mesa_name = "CMS_fixed_composition_index"
 mesa_source = "eos/defaults/eos.defaults:272"
 fortran_type = "integer"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::fixed_composition_index"
-python_name = ""
+python_name = "eos.cms_fixed_composition_index"
 status = "inert_unless_enabled"
 transform = "rename:fixed_composition_index"
 read_when = "use_CMS and CMS_use_fixed_composition (eos/private/eoscms_eval.f90:180)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -189,11 +189,11 @@ mesa_name = "CMS_use_fixed_composition"
 mesa_source = "eos/defaults/eos.defaults:247"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::use_fixed_composition"
-python_name = ""
+python_name = "eos.cms_use_fixed_composition"
 status = "inert_unless_enabled"
 transform = "rename:use_fixed_composition"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -203,11 +203,11 @@ mesa_name = "coulomb_den_cut_HELM"
 mesa_source = "eos/defaults/eos.defaults:162"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/helm/eval.rs::HelmConfig::coulomb_den_cut"
-python_name = ""
+python_name = "eos.coulomb_den_cut_helm"
 status = "inert_unless_enabled"
 transform = "rename:coulomb_den_cut"
 read_when = "HELM evaluation (eos/private/helm.f90:39,47)"
-evidence = "crates/spyres-eos/src/helm/eval.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -217,11 +217,11 @@ mesa_name = "coulomb_temp_cut_HELM"
 mesa_source = "eos/defaults/eos.defaults:161"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/helm/eval.rs::HelmConfig::coulomb_temp_cut"
-python_name = ""
+python_name = "eos.coulomb_temp_cut_helm"
 status = "inert_unless_enabled"
 transform = "rename:coulomb_temp_cut"
 read_when = "HELM evaluation (eos/private/helm.f90:39,47)"
-evidence = "crates/spyres-eos/src/helm/eval.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -234,7 +234,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::dbg"
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -245,10 +245,10 @@ mesa_name = "eos_character_ctrl"
 mesa_source = "eos/defaults/eos.defaults:339"
 fortran_type = "character(len=strlen), dimension(10)"
 rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::eos_character_ctrl"
-python_name = ""
+python_name = "eos.eos_character_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/eos_ctrls_io.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -258,10 +258,10 @@ mesa_name = "eos_ctrl"
 mesa_source = "eos/defaults/eos.defaults:336"
 fortran_type = "real(dp), dimension(10)"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::eos_ctrl"
-python_name = ""
+python_name = "eos.eos_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/blend_dt.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -271,10 +271,10 @@ mesa_name = "eos_integer_ctrl"
 mesa_source = "eos/defaults/eos.defaults:337"
 fortran_type = "integer, dimension(10)"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::eos_integer_ctrl"
-python_name = ""
+python_name = "eos.eos_integer_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/blend_dt.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -284,10 +284,10 @@ mesa_name = "eos_logical_ctrl"
 mesa_source = "eos/defaults/eos.defaults:338"
 fortran_type = "logical, dimension(10)"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::eos_logical_ctrl"
-python_name = ""
+python_name = "eos.eos_logical_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/blend_dt.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -297,10 +297,10 @@ mesa_name = "eosDT_file_prefix"
 mesa_source = "eos/defaults/eos.defaults:299"
 fortran_type = "character(len=128)"
 rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::eosdt_file_prefix"
-python_name = ""
+python_name = "eos.eosdt_file_prefix"
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-eos/src/eos_ctrls_io.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1210", "#1921"]
 notes = "Runners fail loudly on custom prefixes in populate_micro.rs, but direct spyres-eos loaders silently hardcode 'mesa' (#1921)."
 
@@ -311,11 +311,11 @@ mesa_name = "eosDT_use_linear_interp_for_X"
 mesa_source = "eos/defaults/eos.defaults:297"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::use_linear_interp_for_x"
-python_name = ""
+python_name = "eos.eosdt_use_linear_interp_for_x"
 status = "inert_unless_enabled"
 transform = "rename:use_linear_interp_for_x"
 read_when = "use_FreeEOS or use_OPAL_SCVH (eos/private/eosdt_eval.f90:1808)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -325,10 +325,10 @@ mesa_name = "eosDT_use_linear_interp_to_HELM"
 mesa_source = "eos/defaults/eos.defaults:298"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::eosdt_use_linear_interp_to_helm"
-python_name = ""
+python_name = "eos.eosdt_use_linear_interp_to_helm"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/blend_dt.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -338,11 +338,11 @@ mesa_name = "extra_eos_inlist_name"
 mesa_source = "eos/defaults/eos.defaults:373"
 fortran_type = "character(len=strlen), dimension(max_extra_inlists)"
 rust_target = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file"
-python_name = ""
+python_name = "eos.extra_eos_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:eos"
 read_when = "read_extra_eos_inlist (eos/private/eos_ctrls_io.f90:345)"
-evidence = "crates/spyres-star/src/inlist/parser.rs; strict_cases=98 (astero/astero_adipls,astero/astero_gyre,astero/example_astero,astero/fast_from_file,+94)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -352,10 +352,10 @@ mesa_name = "include_elec_pos"
 mesa_source = "eos/defaults/eos.defaults:164"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/helm/eval.rs::HelmConfig::include_elec_pos"
-python_name = ""
+python_name = "eos.include_elec_pos"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/helm/eval.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -365,10 +365,10 @@ mesa_name = "include_radiation"
 mesa_source = "eos/defaults/eos.defaults:163"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::include_radiation"
-python_name = ""
+python_name = "eos.include_radiation"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -378,11 +378,11 @@ mesa_name = "log_Gamma_e_all_HELM"
 mesa_source = "eos/defaults/eos.defaults:68"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::log_gamma_e_all_helm"
-python_name = ""
+python_name = "eos.log_gamma_e_all_helm"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC and PC_use_Gamma_limit_instead_of_T (eos/private/eospc_eval.f90:54)"
-evidence = "crates/spyres-eos/src/pc/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -392,11 +392,11 @@ mesa_name = "log_Gamma_e_all_PC"
 mesa_source = "eos/defaults/eos.defaults:69"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::log_gamma_e_all_pc"
-python_name = ""
+python_name = "eos.log_gamma_e_all_pc"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC and PC_use_Gamma_limit_instead_of_T (eos/private/eospc_eval.f90:54)"
-evidence = "crates/spyres-eos/src/pc/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -406,11 +406,11 @@ mesa_name = "logQ_cut_FreeEOS_lo_Z_max"
 mesa_source = "eos/defaults/eos.defaults:109"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_cut_lo_z_max"
-python_name = ""
+python_name = "eos.logq_cut_freeeos_lo_z_max"
 status = "inert_unless_enabled"
 transform = "rename:log_q_cut_lo_z_max"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -420,11 +420,11 @@ mesa_name = "logQ_cut_hi_Z_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:112"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_cut_hi_z_hi"
-python_name = ""
+python_name = "eos.logq_cut_hi_z_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_q_cut_hi_z_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -434,11 +434,11 @@ mesa_name = "logQ_cut_hi_Z_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:113"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_cut_hi_z_lo"
-python_name = ""
+python_name = "eos.logq_cut_hi_z_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_q_cut_hi_z_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -448,11 +448,11 @@ mesa_name = "logQ_cut_lo_Z_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:110"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_cut_lo_z_hi"
-python_name = ""
+python_name = "eos.logq_cut_lo_z_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_q_cut_lo_z_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -462,11 +462,11 @@ mesa_name = "logQ_cut_lo_Z_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:111"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_cut_lo_z_lo"
-python_name = ""
+python_name = "eos.logq_cut_lo_z_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_q_cut_lo_z_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -476,11 +476,11 @@ mesa_name = "logQ_max_for_all_CMS"
 mesa_source = "eos/defaults/eos.defaults:277"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logq_max_for_all_cms"
-python_name = ""
+python_name = "eos.logq_max_for_all_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -490,11 +490,11 @@ mesa_name = "logQ_max_for_any_CMS"
 mesa_source = "eos/defaults/eos.defaults:276"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logq_max_for_any_cms"
-python_name = ""
+python_name = "eos.logq_max_for_any_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -504,11 +504,11 @@ mesa_name = "logQ_max_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:94"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_max_hi"
-python_name = ""
+python_name = "eos.logq_max_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_q_max_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -518,11 +518,11 @@ mesa_name = "logQ_max_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:95"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_max_lo"
-python_name = ""
+python_name = "eos.logq_max_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_q_max_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -532,11 +532,11 @@ mesa_name = "logQ_max_OPAL_SCVH"
 mesa_source = "eos/defaults/eos.defaults:147"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_q_max_opal_scvh"
-python_name = ""
+python_name = "eos.logq_max_opal_scvh"
 status = "inert_unless_enabled"
 transform = "rename:log_q_max_opal_scvh"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -546,11 +546,11 @@ mesa_name = "logQ_min_for_all_CMS"
 mesa_source = "eos/defaults/eos.defaults:279"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logq_min_for_all_cms"
-python_name = ""
+python_name = "eos.logq_min_for_all_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -560,11 +560,11 @@ mesa_name = "logQ_min_for_any_CMS"
 mesa_source = "eos/defaults/eos.defaults:278"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logq_min_for_any_cms"
-python_name = ""
+python_name = "eos.logq_min_for_any_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -574,11 +574,11 @@ mesa_name = "logQ_min_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:96"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_min_hi"
-python_name = ""
+python_name = "eos.logq_min_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_q_min_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -588,11 +588,11 @@ mesa_name = "logQ_min_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:97"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_q_min_lo"
-python_name = ""
+python_name = "eos.logq_min_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_q_min_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -602,11 +602,11 @@ mesa_name = "logQ_min_OPAL_SCVH"
 mesa_source = "eos/defaults/eos.defaults:148"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_q_min_opal_scvh"
-python_name = ""
+python_name = "eos.logq_min_opal_scvh"
 status = "inert_unless_enabled"
 transform = "rename:log_q_min_opal_scvh"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -616,11 +616,11 @@ mesa_name = "logRho1_OPAL_SCVH_limit"
 mesa_source = "eos/defaults/eos.defaults:143"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_rho1_opal_scvh_limit"
-python_name = ""
+python_name = "eos.logrho1_opal_scvh_limit"
 status = "inert_unless_enabled"
 transform = "rename:log_rho1_opal_scvh_limit"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -630,11 +630,11 @@ mesa_name = "logRho1_PC_limit"
 mesa_source = "eos/defaults/eos.defaults:36"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::log_rho1_pc_limit"
-python_name = ""
+python_name = "eos.logrho1_pc_limit"
 status = "inert_unless_enabled"
 transform = "rename:log_rho1_pc_limit"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs; strict_cases=1 (star/ns_c)"
+evidence = "case:star/ns_c"
 issues = []
 
 [[rows]]
@@ -644,11 +644,11 @@ mesa_name = "logRho2_OPAL_SCVH_limit"
 mesa_source = "eos/defaults/eos.defaults:144"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_rho2_opal_scvh_limit"
-python_name = ""
+python_name = "eos.logrho2_opal_scvh_limit"
 status = "inert_unless_enabled"
 transform = "rename:log_rho2_opal_scvh_limit"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -658,11 +658,11 @@ mesa_name = "logRho2_PC_limit"
 mesa_source = "eos/defaults/eos.defaults:37"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::log_rho2_pc_limit"
-python_name = ""
+python_name = "eos.logrho2_pc_limit"
 status = "inert_unless_enabled"
 transform = "rename:log_rho2_pc_limit"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs; strict_cases=1 (star/ns_c)"
+evidence = "case:star/ns_c"
 issues = []
 
 [[rows]]
@@ -672,11 +672,11 @@ mesa_name = "logRho_cut_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:115"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_rho_cut_hi"
-python_name = ""
+python_name = "eos.logrho_cut_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_cut_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -686,11 +686,11 @@ mesa_name = "logRho_cut_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:116"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_rho_cut_lo"
-python_name = ""
+python_name = "eos.logrho_cut_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_cut_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -703,7 +703,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::log_rho_
 python_name = ""
 status = "not_applicable"
 transform = "rename:log_rho_hi"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -717,7 +717,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::log_rho_
 python_name = ""
 status = "not_applicable"
 transform = "rename:log_rho_lo"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -728,11 +728,11 @@ mesa_name = "logRho_max_for_all_CMS"
 mesa_source = "eos/defaults/eos.defaults:280"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logrho_max_for_all_cms"
-python_name = ""
+python_name = "eos.logrho_max_for_all_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -742,11 +742,11 @@ mesa_name = "logRho_max_for_any_CMS"
 mesa_source = "eos/defaults/eos.defaults:281"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logrho_max_for_any_cms"
-python_name = ""
+python_name = "eos.logrho_max_for_any_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -756,11 +756,11 @@ mesa_name = "logRho_max_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:101"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_rho_max_hi"
-python_name = ""
+python_name = "eos.logrho_max_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_max_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -770,11 +770,11 @@ mesa_name = "logRho_max_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:102"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_rho_max_lo"
-python_name = ""
+python_name = "eos.logrho_max_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_max_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -784,11 +784,11 @@ mesa_name = "logRho_min_for_all_CMS"
 mesa_source = "eos/defaults/eos.defaults:282"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logrho_min_for_all_cms"
-python_name = ""
+python_name = "eos.logrho_min_for_all_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -798,11 +798,11 @@ mesa_name = "logRho_min_for_all_Skye"
 mesa_source = "eos/defaults/eos.defaults:226"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::log_rho_min_for_all_skye"
-python_name = ""
+python_name = "eos.logrho_min_for_all_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_min_for_all_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs; strict_cases=1 (star/ns_h)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -812,11 +812,11 @@ mesa_name = "logRho_min_for_any_CMS"
 mesa_source = "eos/defaults/eos.defaults:283"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logrho_min_for_any_cms"
-python_name = ""
+python_name = "eos.logrho_min_for_any_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -826,11 +826,11 @@ mesa_name = "logRho_min_for_any_Skye"
 mesa_source = "eos/defaults/eos.defaults:225"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::log_rho_min_for_any_skye"
-python_name = ""
+python_name = "eos.logrho_min_for_any_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_min_for_any_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs; strict_cases=1 (star/ns_h)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -840,11 +840,11 @@ mesa_name = "logRho_min_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:99"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_rho_min_hi"
-python_name = ""
+python_name = "eos.logrho_min_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_min_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -854,11 +854,11 @@ mesa_name = "logRho_min_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:100"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_rho_min_lo"
-python_name = ""
+python_name = "eos.logrho_min_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_min_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -868,11 +868,11 @@ mesa_name = "logRho_min_OPAL_SCVH_limit"
 mesa_source = "eos/defaults/eos.defaults:145"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_rho_min_opal_scvh_limit"
-python_name = ""
+python_name = "eos.logrho_min_opal_scvh_limit"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_min_opal_scvh_limit"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -882,11 +882,11 @@ mesa_name = "logT1_PC_limit"
 mesa_source = "eos/defaults/eos.defaults:49"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::log_t1_pc_limit"
-python_name = ""
+python_name = "eos.logt1_pc_limit"
 status = "inert_unless_enabled"
 transform = "rename:log_t1_pc_limit"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -896,11 +896,11 @@ mesa_name = "logT2_PC_limit"
 mesa_source = "eos/defaults/eos.defaults:50"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::log_t2_pc_limit"
-python_name = ""
+python_name = "eos.logt2_pc_limit"
 status = "inert_unless_enabled"
 transform = "rename:log_t2_pc_limit"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -910,11 +910,11 @@ mesa_name = "logT_all_HELM"
 mesa_source = "eos/defaults/eos.defaults:141"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_t_all_helm"
-python_name = ""
+python_name = "eos.logt_all_helm"
 status = "inert_unless_enabled"
 transform = "rename:log_t_all_helm"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -924,11 +924,11 @@ mesa_name = "logT_all_OPAL"
 mesa_source = "eos/defaults/eos.defaults:140"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_t_all_opal"
-python_name = ""
+python_name = "eos.logt_all_opal"
 status = "inert_unless_enabled"
 transform = "rename:log_t_all_opal"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -938,11 +938,11 @@ mesa_name = "logT_cut_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:118"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_t_cut_hi"
-python_name = ""
+python_name = "eos.logt_cut_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_t_cut_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -952,11 +952,11 @@ mesa_name = "logT_cut_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:119"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_t_cut_lo"
-python_name = ""
+python_name = "eos.logt_cut_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_t_cut_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -969,7 +969,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::log_t_hi
 python_name = ""
 status = "not_applicable"
 transform = "rename:log_t_hi"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs; strict_cases=2 (star/check_redo,star/custom_rates)"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -983,7 +983,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::log_t_lo
 python_name = ""
 status = "not_applicable"
 transform = "rename:log_t_lo"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs; strict_cases=2 (star/check_redo,star/custom_rates)"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -994,11 +994,11 @@ mesa_name = "logT_low_all_HELM"
 mesa_source = "eos/defaults/eos.defaults:137"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_t_low_all_helm"
-python_name = ""
+python_name = "eos.logt_low_all_helm"
 status = "inert_unless_enabled"
 transform = "rename:log_t_low_all_helm"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1008,11 +1008,11 @@ mesa_name = "logT_low_all_SCVH"
 mesa_source = "eos/defaults/eos.defaults:138"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::log_t_low_all_scvh"
-python_name = ""
+python_name = "eos.logt_low_all_scvh"
 status = "inert_unless_enabled"
 transform = "rename:log_t_low_all_scvh"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1022,11 +1022,11 @@ mesa_name = "logT_max_for_all_CMS"
 mesa_source = "eos/defaults/eos.defaults:284"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logt_max_for_all_cms"
-python_name = ""
+python_name = "eos.logt_max_for_all_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1036,11 +1036,11 @@ mesa_name = "logT_max_for_all_CMS_pure_He"
 mesa_source = "eos/defaults/eos.defaults:288"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logt_max_for_all_cms_pure_he"
-python_name = ""
+python_name = "eos.logt_max_for_all_cms_pure_he"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1050,11 +1050,11 @@ mesa_name = "logT_max_for_any_CMS"
 mesa_source = "eos/defaults/eos.defaults:285"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logt_max_for_any_cms"
-python_name = ""
+python_name = "eos.logt_max_for_any_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1064,11 +1064,11 @@ mesa_name = "logT_max_for_any_CMS_pure_He"
 mesa_source = "eos/defaults/eos.defaults:289"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logt_max_for_any_cms_pure_he"
-python_name = ""
+python_name = "eos.logt_max_for_any_cms_pure_he"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1078,11 +1078,11 @@ mesa_name = "logT_max_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:106"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_t_max_hi"
-python_name = ""
+python_name = "eos.logt_max_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_t_max_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1092,11 +1092,11 @@ mesa_name = "logT_max_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:107"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_t_max_lo"
-python_name = ""
+python_name = "eos.logt_max_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_t_max_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1106,11 +1106,11 @@ mesa_name = "logT_min_for_all_CMS"
 mesa_source = "eos/defaults/eos.defaults:286"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logt_min_for_all_cms"
-python_name = ""
+python_name = "eos.logt_min_for_all_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1120,11 +1120,11 @@ mesa_name = "logT_min_for_all_Skye"
 mesa_source = "eos/defaults/eos.defaults:228"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::log_t_min_for_all_skye"
-python_name = ""
+python_name = "eos.logt_min_for_all_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_t_min_for_all_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs; strict_cases=1 (star/ns_h)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1134,11 +1134,11 @@ mesa_name = "logT_min_for_any_CMS"
 mesa_source = "eos/defaults/eos.defaults:287"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::logt_min_for_any_cms"
-python_name = ""
+python_name = "eos.logt_min_for_any_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1148,11 +1148,11 @@ mesa_name = "logT_min_for_any_Skye"
 mesa_source = "eos/defaults/eos.defaults:227"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::log_t_min_for_any_skye"
-python_name = ""
+python_name = "eos.logt_min_for_any_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_t_min_for_any_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs; strict_cases=1 (star/ns_h)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1162,11 +1162,11 @@ mesa_name = "logT_min_FreeEOS_hi"
 mesa_source = "eos/defaults/eos.defaults:104"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_t_min_hi"
-python_name = ""
+python_name = "eos.logt_min_freeeos_hi"
 status = "inert_unless_enabled"
 transform = "rename:log_t_min_hi"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1176,11 +1176,11 @@ mesa_name = "logT_min_FreeEOS_lo"
 mesa_source = "eos/defaults/eos.defaults:105"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::log_t_min_lo"
-python_name = ""
+python_name = "eos.logt_min_freeeos_lo"
 status = "inert_unless_enabled"
 transform = "rename:log_t_min_lo"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1190,11 +1190,11 @@ mesa_name = "mass_fraction_limit_for_PC"
 mesa_source = "eos/defaults/eos.defaults:25"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::mass_fraction_limit_for_pc"
-python_name = ""
+python_name = "eos.mass_fraction_limit_for_pc"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs; strict_cases=1 (star/custom_rates)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1204,11 +1204,11 @@ mesa_name = "mass_fraction_limit_for_Skye"
 mesa_source = "eos/defaults/eos.defaults:183"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::mass_fraction_limit_for_skye"
-python_name = ""
+python_name = "eos.mass_fraction_limit_for_skye"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs; strict_cases=1 (star/ppisn)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1218,11 +1218,11 @@ mesa_name = "max_Z_for_all_CMS"
 mesa_source = "eos/defaults/eos.defaults:275"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::max_z_for_all_cms"
-python_name = ""
+python_name = "eos.max_z_for_all_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1232,11 +1232,11 @@ mesa_name = "max_Z_for_any_CMS"
 mesa_source = "eos/defaults/eos.defaults:274"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/cms/config.rs::CmsConfig::max_z_for_any_cms"
-python_name = ""
+python_name = "eos.max_z_for_any_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/cms/config.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1246,10 +1246,10 @@ mesa_name = "okay_to_convert_ierr_to_skip"
 mesa_source = "eos/defaults/eos.defaults:300"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::okay_to_convert_ierr_to_skip"
-python_name = ""
+python_name = "eos.okay_to_convert_ierr_to_skip"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/blend_dt.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1259,11 +1259,11 @@ mesa_name = "PC_Gamma_full_crystal"
 mesa_source = "eos/defaults/eos.defaults:81"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::pc_gamma_full_crystal"
-python_name = ""
+python_name = "eos.pc_gamma_full_crystal"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1273,11 +1273,11 @@ mesa_name = "PC_Gamma_start_crystal"
 mesa_source = "eos/defaults/eos.defaults:80"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::pc_gamma_start_crystal"
-python_name = ""
+python_name = "eos.pc_gamma_start_crystal"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1287,11 +1287,11 @@ mesa_name = "PC_use_Gamma_limit_instead_of_T"
 mesa_source = "eos/defaults/eos.defaults:67"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/pc/mod.rs::PcConfig::pc_use_gamma_limit_instead_of_t"
-python_name = ""
+python_name = "eos.pc_use_gamma_limit_instead_of_t"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/pc/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1301,10 +1301,10 @@ mesa_name = "read_extra_eos_inlist"
 mesa_source = "eos/defaults/eos.defaults:372"
 fortran_type = "logical, dimension(max_extra_inlists)"
 rust_target = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file"
-python_name = ""
+python_name = "eos.read_extra_eos_inlist"
 status = "ported"
 transform = "include_directive:eos"
-evidence = "crates/spyres-star/src/inlist/parser.rs; strict_cases=98 (astero/astero_adipls,astero/astero_gyre,astero/example_astero,astero/fast_from_file,+94)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1314,11 +1314,11 @@ mesa_name = "Skye_max_gamma_for_liquid"
 mesa_source = "eos/defaults/eos.defaults:204"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::skye_max_gamma_for_liquid"
-python_name = ""
+python_name = "eos.skye_max_gamma_for_liquid"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1328,11 +1328,11 @@ mesa_name = "Skye_min_gamma_for_solid"
 mesa_source = "eos/defaults/eos.defaults:203"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::skye_min_gamma_for_solid"
-python_name = ""
+python_name = "eos.skye_min_gamma_for_solid"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1342,11 +1342,11 @@ mesa_name = "Skye_solid_mixing_rule"
 mesa_source = "eos/defaults/eos.defaults:216"
 fortran_type = "character(len=128)"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::skye_solid_mixing_rule"
-python_name = ""
+python_name = "eos.skye_solid_mixing_rule"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs; strict_cases=1 (star/wd_cool_0.6M)"
+evidence = "case:star/wd_cool_0.6M"
 issues = []
 
 [[rows]]
@@ -1356,11 +1356,11 @@ mesa_name = "Skye_use_ion_offsets"
 mesa_source = "eos/defaults/eos.defaults:192"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::skye_use_ion_offsets"
-python_name = ""
+python_name = "eos.skye_use_ion_offsets"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1370,11 +1370,11 @@ mesa_name = "suffix_for_FreeEOS_Z"
 mesa_source = "eos/defaults/eos.defaults:121"
 fortran_type = "character(len=30), dimension(num_freeeos_zs)"
 rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::suffix_for_free_eos_z"
-python_name = ""
+python_name = "eos.suffix_for_freeeos_z"
 status = "partial"
 transform = "rename:suffix_for_free_eos_z"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-eos/src/eos_ctrls_io.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#169", "#1921"]
 notes = "Runners fail loudly on custom suffixes in populate_micro.rs, but direct spyres-eos loaders silently hardcode '_CO'/'' (#1921)."
 
@@ -1385,10 +1385,10 @@ mesa_name = "tiny_fuzz"
 mesa_source = "eos/defaults/eos.defaults:301"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::FreeEosConfig::tiny_fuzz"
-python_name = ""
+python_name = "eos.tiny_fuzz"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1398,11 +1398,11 @@ mesa_name = "use_CMS"
 mesa_source = "eos/defaults/eos.defaults:239"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::use_cms"
-python_name = ""
+python_name = "eos.use_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "crates/spyres-eos/src/blend_dt.rs; strict_cases=1 (star/carbon_kh)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1412,11 +1412,11 @@ mesa_name = "use_FreeEOS"
 mesa_source = "eos/defaults/eos.defaults:92"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::use_free_eos"
-python_name = ""
+python_name = "eos.use_freeeos"
 status = "inert_unless_enabled"
 transform = "rename:use_free_eos"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "crates/spyres-eos/src/blend_dt.rs; strict_cases=2 (binary/wind_fed_bhhmxb,star/carbon_kh)"
+evidence = "case:binary/wind_fed_bhhmxb"
 issues = []
 
 [[rows]]
@@ -1426,11 +1426,11 @@ mesa_name = "use_OPAL_SCVH"
 mesa_source = "eos/defaults/eos.defaults:135"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::use_opal_scvh"
-python_name = ""
+python_name = "eos.use_opal_scvh"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/blend_dt.rs; strict_cases=1 (star/carbon_kh)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1440,10 +1440,10 @@ mesa_name = "use_other_eos_component"
 mesa_source = "eos/defaults/eos.defaults:315"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::use_other_eos_component"
-python_name = ""
+python_name = "eos.use_other_eos_component"
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-eos/src/eos_ctrls_io.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1820"]
 notes = "Accepts .false. at inlist load; custom Fortran EOS hooks (.true.) are rejected in populate_micro.rs pending hook migration."
 
@@ -1454,10 +1454,10 @@ mesa_name = "use_other_eos_results"
 mesa_source = "eos/defaults/eos.defaults:327"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::use_other_eos_results"
-python_name = ""
+python_name = "eos.use_other_eos_results"
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-eos/src/eos_ctrls_io.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1820"]
 notes = "Accepts .false. at inlist load; custom Fortran EOS hooks (.true.) are rejected in populate_micro.rs pending hook migration."
 
@@ -1468,11 +1468,11 @@ mesa_name = "use_PC"
 mesa_source = "eos/defaults/eos.defaults:17"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::use_pc"
-python_name = ""
+python_name = "eos.use_pc"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "crates/spyres-eos/src/blend_dt.rs; strict_cases=12 (star/12M_pre_ms_to_core_collapse,star/20M_pre_ms_to_core_collapse,star/carbon_kh,star/cburn_inward,+8)"
+evidence = "case:star/conductive_flame case:star/rsp_BLAP case:star/split_burn_big_net"
 issues = []
 
 [[rows]]
@@ -1482,11 +1482,11 @@ mesa_name = "use_simple_Skye_blends"
 mesa_source = "eos/defaults/eos.defaults:224"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/skye/mod.rs::SkyeConfig::use_simple_skye_blends"
-python_name = ""
+python_name = "eos.use_simple_skye_blends"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/skye/mod.rs; strict_cases=1 (star/ns_h)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1496,11 +1496,11 @@ mesa_name = "use_Skye"
 mesa_source = "eos/defaults/eos.defaults:175"
 fortran_type = "logical"
 rust_target = "crates/spyres-eos/src/blend_dt.rs::EosConfig::use_skye"
-python_name = ""
+python_name = "eos.use_skye"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "crates/spyres-eos/src/blend_dt.rs; strict_cases=14 (star/12M_pre_ms_to_core_collapse,star/20M_pre_ms_to_core_collapse,star/carbon_kh,star/cburn_inward,+10)"
+evidence = "case:star/conductive_flame case:star/rsp_BLAP case:star/split_burn_big_net"
 issues = []
 
 [[rows]]
@@ -1513,7 +1513,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::x_hi"
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -1527,7 +1527,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::x_lo"
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -1538,11 +1538,11 @@ mesa_name = "Z_all_HELM"
 mesa_source = "eos/defaults/eos.defaults:151"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::z_all_helm"
-python_name = ""
+python_name = "eos.z_all_helm"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1552,11 +1552,11 @@ mesa_name = "Z_all_OPAL"
 mesa_source = "eos/defaults/eos.defaults:150"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::OpalScvhConfig::z_all_opal"
-python_name = ""
+python_name = "eos.z_all_opal"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "crates/spyres-eos/src/tables_4d/blend_alfa.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1569,7 +1569,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::z_hi"
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -1583,7 +1583,7 @@ rust_target = "crates/spyres-eos/src/eos_ctrls_io.rs::EosControlsState::z_lo"
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream EOS debug range/print control omitted from headless evolution physics."
 
@@ -1594,11 +1594,11 @@ mesa_name = "AESOPUS_filename"
 mesa_source = "kap/defaults/kap.defaults:163"
 fortran_type = "character(len=256)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::aesopus_filename"
-python_name = ""
+python_name = "kap.aesopus_filename"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_lowT_prefix == 'AESOPUS' (kap/private/kap_ctrls_io.f90:344)"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=2 (star/R_CrB_star,star/c13_pocket)"
+evidence = "case:star/R_CrB_star case:star/c13_pocket"
 issues = []
 
 [[rows]]
@@ -1608,10 +1608,10 @@ mesa_name = "cubic_interpolation_in_X"
 mesa_source = "kap/defaults/kap.defaults:259"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::cubic_interpolation_in_x"
-python_name = ""
+python_name = "kap.cubic_interpolation_in_x"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1621,10 +1621,10 @@ mesa_name = "cubic_interpolation_in_Z"
 mesa_source = "kap/defaults/kap.defaults:268"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::cubic_interpolation_in_z"
-python_name = ""
+python_name = "kap.cubic_interpolation_in_z"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1637,7 +1637,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -1648,11 +1648,11 @@ mesa_name = "extra_kap_inlist_name"
 mesa_source = "kap/defaults/kap.defaults:503"
 fortran_type = "character(len=strlen), dimension(max_extra_inlists)"
 rust_target = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file"
-python_name = ""
+python_name = "kap.extra_kap_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:kap"
 read_when = "read_extra_kap_inlist (kap/private/kap_ctrls_io.f90:208)"
-evidence = "crates/spyres-star/src/inlist/parser.rs; strict_cases=98 (astero/astero_adipls,astero/astero_gyre,astero/example_astero,astero/fast_from_file,+94)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1662,10 +1662,10 @@ mesa_name = "include_electron_conduction"
 mesa_source = "kap/defaults/kap.defaults:420"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::include_electron_conduction"
-python_name = ""
+python_name = "kap.include_electron_conduction"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1675,10 +1675,10 @@ mesa_name = "kap_blend_logT_lower_bdy"
 mesa_source = "kap/defaults/kap.defaults:247"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_blend_log_t_lower_bdy"
-python_name = ""
+python_name = "kap.kap_blend_logt_lower_bdy"
 status = "ported"
 transform = "rename:kap_blend_log_t_lower_bdy"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=7 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+3)"
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = []
 
 [[rows]]
@@ -1688,10 +1688,10 @@ mesa_name = "kap_blend_logT_upper_bdy"
 mesa_source = "kap/defaults/kap.defaults:246"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_blend_log_t_upper_bdy"
-python_name = ""
+python_name = "kap.kap_blend_logt_upper_bdy"
 status = "ported"
 transform = "rename:kap_blend_log_t_upper_bdy"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=7 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+3)"
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = []
 
 [[rows]]
@@ -1701,10 +1701,10 @@ mesa_name = "kap_character_ctrl"
 mesa_source = "kap/defaults/kap.defaults:484"
 fortran_type = "character(len=strlen), dimension(10)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_character_ctrl"
-python_name = ""
+python_name = "kap.kap_character_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1714,11 +1714,11 @@ mesa_name = "kap_CO_prefix"
 mesa_source = "kap/defaults/kap.defaults:118"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_co_option"
-python_name = ""
+python_name = "kap.kap_co_prefix"
 status = "inert_unless_enabled"
 transform = "prefix_to_enum:kap_co_option"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=26 (star/1.4M_ms_op_mono,star/12M_pre_ms_to_core_collapse,star/16M_conv_premix,star/20M_pre_ms_to_core_collapse,+22)"
+evidence = "case:star/20M_z2m2_high_rotation case:star/rsp_BEP case:star/rsp_BLAP"
 issues = []
 
 [[rows]]
@@ -1728,10 +1728,10 @@ mesa_name = "kap_ctrl"
 mesa_source = "kap/defaults/kap.defaults:481"
 fortran_type = "real(dp), dimension(10)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_ctrl"
-python_name = ""
+python_name = "kap.kap_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1741,10 +1741,10 @@ mesa_name = "kap_file_prefix"
 mesa_source = "kap/defaults/kap.defaults:91"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_option"
-python_name = ""
+python_name = "kap.kap_file_prefix"
 status = "ported"
 transform = "prefix_to_enum:kap_option"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=63 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+59)"
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = []
 
 [[rows]]
@@ -1754,10 +1754,10 @@ mesa_name = "kap_integer_ctrl"
 mesa_source = "kap/defaults/kap.defaults:482"
 fortran_type = "integer, dimension(10)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_integer_ctrl"
-python_name = ""
+python_name = "kap.kap_integer_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1767,10 +1767,10 @@ mesa_name = "kap_logical_ctrl"
 mesa_source = "kap/defaults/kap.defaults:483"
 fortran_type = "logical, dimension(10)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_logical_ctrl"
-python_name = ""
+python_name = "kap.kap_logical_ctrl"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1780,10 +1780,10 @@ mesa_name = "kap_lowT_prefix"
 mesa_source = "kap/defaults/kap.defaults:162"
 fortran_type = "character(len=strlen)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_low_t_option"
-python_name = ""
+python_name = "kap.kap_lowt_prefix"
 status = "ported"
 transform = "prefix_to_enum:kap_low_t_option"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=34 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+30)"
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = []
 
 [[rows]]
@@ -1793,11 +1793,11 @@ mesa_name = "kap_Type2_full_off_dZ"
 mesa_source = "kap/defaults/kap.defaults:214"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_type2_full_off_dz"
-python_name = ""
+python_name = "kap.kap_type2_full_off_dz"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1807,11 +1807,11 @@ mesa_name = "kap_Type2_full_off_X"
 mesa_source = "kap/defaults/kap.defaults:201"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_type2_full_off_x"
-python_name = ""
+python_name = "kap.kap_type2_full_off_x"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=1 (star/1.4M_ms_op_mono)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1821,11 +1821,11 @@ mesa_name = "kap_Type2_full_on_dZ"
 mesa_source = "kap/defaults/kap.defaults:215"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_type2_full_on_dz"
-python_name = ""
+python_name = "kap.kap_type2_full_on_dz"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1835,11 +1835,11 @@ mesa_name = "kap_Type2_full_on_X"
 mesa_source = "kap/defaults/kap.defaults:202"
 fortran_type = "real(dp)"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::kap_type2_full_on_x"
-python_name = ""
+python_name = "kap.kap_type2_full_on_x"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=1 (star/1.4M_ms_op_mono)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1852,7 +1852,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -1866,7 +1866,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -1880,7 +1880,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -1894,7 +1894,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -1905,10 +1905,10 @@ mesa_name = "read_extra_kap_inlist"
 mesa_source = "kap/defaults/kap.defaults:502"
 fortran_type = "logical, dimension(max_extra_inlists)"
 rust_target = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file"
-python_name = ""
+python_name = "kap.read_extra_kap_inlist"
 status = "ported"
 transform = "include_directive:kap"
-evidence = "crates/spyres-star/src/inlist/parser.rs; strict_cases=98 (astero/astero_adipls,astero/astero_gyre,astero/example_astero,astero/fast_from_file,+94)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1921,7 +1921,7 @@ rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::show_
 python_name = ""
 status = "not_applicable"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -1932,10 +1932,10 @@ mesa_name = "use_blouin_conductive_opacities"
 mesa_source = "kap/defaults/kap.defaults:429"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::use_blouin_conductive_opacities"
-python_name = ""
+python_name = "kap.use_blouin_conductive_opacities"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -1945,10 +1945,10 @@ mesa_name = "use_other_compton_opacity"
 mesa_source = "kap/defaults/kap.defaults:463"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::use_other_compton_opacity"
-python_name = ""
+python_name = "kap.use_other_compton_opacity"
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1820"]
 notes = "Accepts .false. at inlist load; custom Fortran opacity hooks (.true.) are rejected in populate_micro.rs pending hook migration."
 
@@ -1959,10 +1959,10 @@ mesa_name = "use_other_elect_cond_opacity"
 mesa_source = "kap/defaults/kap.defaults:455"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::use_other_elect_cond_opacity"
-python_name = ""
+python_name = "kap.use_other_elect_cond_opacity"
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1820"]
 notes = "Accepts .false. at inlist load; custom Fortran opacity hooks (.true.) are rejected in populate_micro.rs pending hook migration."
 
@@ -1973,10 +1973,10 @@ mesa_name = "use_other_radiative_opacity"
 mesa_source = "kap/defaults/kap.defaults:472"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::use_other_radiative_opacity"
-python_name = ""
+python_name = "kap.use_other_radiative_opacity"
 status = "partial"
 transform = "identity"
-evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#1820"]
 notes = "Accepts .false. at inlist load; custom Fortran opacity hooks (.true.) are rejected in populate_micro.rs pending hook migration."
 
@@ -1987,10 +1987,10 @@ mesa_name = "use_Type2_opacities"
 mesa_source = "kap/defaults/kap.defaults:189"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::use_type2_opacities"
-python_name = ""
+python_name = "kap.use_type2_opacities"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=55 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+51)"
+evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = []
 
 [[rows]]
@@ -2000,11 +2000,11 @@ mesa_name = "use_Zbase_for_Type1"
 mesa_source = "kap/defaults/kap.defaults:176"
 fortran_type = "logical"
 rust_target = "crates/spyres-kap/src/types.rs::KapConfig::use_zbase_for_type1"
-python_name = ""
+python_name = "kap.use_zbase_for_type1"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "crates/spyres-kap/src/types.rs; strict_cases=1 (star/wd_stable_h_burn)"
+evidence = "case:star/wd_stable_h_burn"
 issues = []
 
 [[rows]]
@@ -2014,11 +2014,11 @@ mesa_name = "user_kap_CO_Xs"
 mesa_source = "kap/defaults/kap.defaults:340"
 fortran_type = "real(dp), dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_kap_co_xs"
-python_name = ""
+python_name = "kap.user_kap_co_xs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities and kap_CO_prefix == 'user' (kap/private/kap_ctrls_io.f90:314,324)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2028,11 +2028,11 @@ mesa_name = "user_kap_CO_Zs"
 mesa_source = "kap/defaults/kap.defaults:356"
 fortran_type = "real(dp), dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_kap_co_zs"
-python_name = ""
+python_name = "kap.user_kap_co_zs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities and kap_CO_prefix == 'user' (kap/private/kap_ctrls_io.f90:314,324)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2042,11 +2042,11 @@ mesa_name = "user_kap_lowT_Xs"
 mesa_source = "kap/defaults/kap.defaults:383"
 fortran_type = "real(dp), dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_kap_low_t_xs"
-python_name = ""
+python_name = "kap.user_kap_lowt_xs"
 status = "inert_unless_enabled"
 transform = "rename:user_kap_low_t_xs"
 read_when = "kap_lowT_prefix == 'user' (kap/private/kap_ctrls_io.f90:344)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2056,11 +2056,11 @@ mesa_name = "user_kap_lowT_Zs"
 mesa_source = "kap/defaults/kap.defaults:399"
 fortran_type = "real(dp), dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_kap_low_t_zs"
-python_name = ""
+python_name = "kap.user_kap_lowt_zs"
 status = "inert_unless_enabled"
 transform = "rename:user_kap_low_t_zs"
 read_when = "kap_lowT_prefix == 'user' (kap/private/kap_ctrls_io.f90:344)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2070,11 +2070,11 @@ mesa_name = "user_kap_Xs"
 mesa_source = "kap/defaults/kap.defaults:297"
 fortran_type = "real(dp), dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_kap_xs"
-python_name = ""
+python_name = "kap.user_kap_xs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs; strict_cases=1 (star/low_z)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2084,11 +2084,11 @@ mesa_name = "user_kap_Zs"
 mesa_source = "kap/defaults/kap.defaults:313"
 fortran_type = "real(dp), dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_kap_zs"
-python_name = ""
+python_name = "kap.user_kap_zs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs; strict_cases=1 (star/low_z)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2098,11 +2098,11 @@ mesa_name = "user_num_kap_CO_Xs"
 mesa_source = "kap/defaults/kap.defaults:332"
 fortran_type = "integer"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_co_xs"
-python_name = ""
+python_name = "kap.user_num_kap_co_xs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities and kap_CO_prefix == 'user' (kap/private/kap_ctrls_io.f90:314,324)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2112,11 +2112,11 @@ mesa_name = "user_num_kap_CO_Xs_for_this_Z"
 mesa_source = "kap/defaults/kap.defaults:365"
 fortran_type = "integer, dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_co_xs_for_this_z"
-python_name = ""
+python_name = "kap.user_num_kap_co_xs_for_this_z"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities and kap_CO_prefix == 'user' (kap/private/kap_ctrls_io.f90:314,324)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2126,11 +2126,11 @@ mesa_name = "user_num_kap_CO_Zs"
 mesa_source = "kap/defaults/kap.defaults:348"
 fortran_type = "integer"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_co_zs"
-python_name = ""
+python_name = "kap.user_num_kap_co_zs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities and kap_CO_prefix == 'user' (kap/private/kap_ctrls_io.f90:314,324)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2140,11 +2140,11 @@ mesa_name = "user_num_kap_lowT_Xs"
 mesa_source = "kap/defaults/kap.defaults:373"
 fortran_type = "integer"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_low_t_xs"
-python_name = ""
+python_name = "kap.user_num_kap_lowt_xs"
 status = "inert_unless_enabled"
 transform = "rename:user_num_kap_low_t_xs"
 read_when = "kap_lowT_prefix == 'user' (kap/private/kap_ctrls_io.f90:344)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2154,11 +2154,11 @@ mesa_name = "user_num_kap_lowT_Xs_for_this_Z"
 mesa_source = "kap/defaults/kap.defaults:408"
 fortran_type = "integer, dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_low_t_xs_for_this_z"
-python_name = ""
+python_name = "kap.user_num_kap_lowt_xs_for_this_z"
 status = "inert_unless_enabled"
 transform = "rename:user_num_kap_low_t_xs_for_this_z"
 read_when = "kap_lowT_prefix == 'user' (kap/private/kap_ctrls_io.f90:344)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2168,11 +2168,11 @@ mesa_name = "user_num_kap_lowT_Zs"
 mesa_source = "kap/defaults/kap.defaults:391"
 fortran_type = "integer"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_low_t_zs"
-python_name = ""
+python_name = "kap.user_num_kap_lowt_zs"
 status = "inert_unless_enabled"
 transform = "rename:user_num_kap_low_t_zs"
 read_when = "kap_lowT_prefix == 'user' (kap/private/kap_ctrls_io.f90:344)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2182,11 +2182,11 @@ mesa_name = "user_num_kap_Xs"
 mesa_source = "kap/defaults/kap.defaults:286"
 fortran_type = "integer"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_xs"
-python_name = ""
+python_name = "kap.user_num_kap_xs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs; strict_cases=1 (star/low_z)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2196,11 +2196,11 @@ mesa_name = "user_num_kap_Xs_for_this_Z"
 mesa_source = "kap/defaults/kap.defaults:323"
 fortran_type = "integer, dimension(kap_max_dim)"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_xs_for_this_z"
-python_name = ""
+python_name = "kap.user_num_kap_xs_for_this_z"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs; strict_cases=1 (star/low_z)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2210,11 +2210,11 @@ mesa_name = "user_num_kap_Zs"
 mesa_source = "kap/defaults/kap.defaults:305"
 fortran_type = "integer"
 rust_target = "crates/spyres-kap/src/controls_io/namelist.rs::KapNamelist::user_num_kap_zs"
-python_name = ""
+python_name = "kap.user_num_kap_zs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "crates/spyres-kap/src/controls_io/namelist.rs; strict_cases=1 (star/low_z)"
+evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 
 [[rows]]
@@ -2227,7 +2227,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -2241,7 +2241,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -2255,7 +2255,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
@@ -2269,7 +2269,7 @@ rust_target = ""
 python_name = ""
 status = "not_applicable"
 transform = ""
-evidence = "crates/spyres-star/src/inlist/inventory/micro_colors.rs"
+evidence = "test:tests/migrate/test_migration_map_nonruntime.py::test_not_applicable_rows_accepted_with_no_runtime_effect"
 issues = []
 notes = "Upstream kap debug range/info control omitted from headless evolution physics."
 
