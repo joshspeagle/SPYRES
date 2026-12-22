@@ -6,7 +6,7 @@
   "current_population_total": 2000,
   "sample_total": 252,
   "failing_groups_total": 586,
-  "current_failing_groups_total": 429,
+  "current_failing_groups_total": 426,
   "passing_groups_sampled": 185,
   "passing_groups_unsampled": 1241,
   "corrections_applied": [
@@ -459,6 +459,38 @@
       "pr": "PR4"
     },
     {
+      "row": "gyre/gyre/src/common/freq_m.fypp::freq_scale_parfaitd_model_ (L135)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Frequency scale of the analytic PARFAITD model; no MESA run builds one.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; dispatched only under select type guard class is (parfaitd_model_t) at freq_m.fypp:94-95, never constructed from gyre_mesa_m.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/common/string_m.fypp::parse_value_${suffix}$_ (L139)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): No GYRE routine calls parse_value; it is the list-directed string reader of a utility interface.",
+      "new": "not_applicable (unused_library_helper): Called by standalone GYRE frontend tools (build_poly.fypp:161-173, build_tar_fit.fypp:114-118, eval_lambda.fypp:190-198, eval_love.fypp:171, eval_tidal_coeff.fypp:180-190) via generic parse_value/parse_values; unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} (notes/audit/gyre_call_graph_2101.json).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/common/string_m.fypp::parse_values_${suffix}$_ (L174)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): No GYRE routine calls parse_values; it is the list-directed string reader of a utility interface.",
+      "new": "not_applicable (unused_library_helper): Called by standalone GYRE frontend tools (build_poly.fypp:161-173, build_tar_fit.fypp:114-118, eval_lambda.fypp:190-198, eval_love.fypp:171, eval_tidal_coeff.fypp:180-190) via generic parse_value/parse_values; unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} (notes/audit/gyre_call_graph_2101.json).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/common/string_m.fypp::parse_values_a_ (L219)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): No GYRE routine calls parse_values; it is the list-directed string reader of a utility interface.",
+      "new": "not_applicable (unused_library_helper): Called by standalone GYRE frontend tools (build_poly.fypp:161-173, build_tar_fit.fypp:114-118, eval_lambda.fypp:190-198, eval_love.fypp:171, eval_tidal_coeff.fypp:180-190) via generic parse_value/parse_values; unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} (notes/audit/gyre_call_graph_2101.json).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
       "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::${obj_type}$_names (L374)",
       "module": "gyre",
       "old": "not_applicable (fortran_io): HDF5 reading and writing of the forum library, needed only for TAR fit tables, GSM models and the output writers; no shipped gyre.in selects any of them. Whether to port HDF5 reading for TAR tables is for Josh to decide (end of Phase B).",
@@ -649,6 +681,766 @@
       "new": "not_applicable (fortran_io): Logical-typed HDF5 attribute/dataset write template (hdf5io_m.fypp:885-902) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path.",
       "evidence": "reason/category updated in port_status_na",
       "pr": "PR2"
+    },
+    {
+      "row": "gyre/gyre/src/grid/grid_weights_m.fypp::geo_weights",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; used only by analytic model modules (anapoly_*_model_m, hom_model_m).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/grid/grid_weights_m.fypp::geo_weights::geom_func_ (L182)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; used only by analytic model modules (anapoly_*_model_m, hom_model_m).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/grid/grid_weights_m.fypp::grid_t_weights_",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; used only by analytic model modules (anapoly_*_model_m, hom_model_m).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/grid/grid_weights_m.fypp::log_weights",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; used only by analytic model modules (anapoly_*_model_m, hom_model_m).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/grid/grid_weights_m.fypp::uni_weights",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; used only by analytic model modules (anapoly_*_model_m, hom_model_m).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::Gbar_1",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::Gbar_2",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::Gbar_3",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::Gbar_4",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::Gbar_E",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::Omega_orb",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::Phi_T",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::R_a",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::cbar",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::dPhi_T",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::deul_Phi",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::deul_Psi",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::eul_Phi",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::eul_Psi",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/mode/resp_m.fypp::resp_t_",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; constructed only by tide/tidal_resp_m.fypp:202 for standalone tidal response calculations.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::Delta_g (L504)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::Delta_p (L491)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::anapoly_0_model_t_ (L89)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::coeff (L193)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::coeff_As_ (L273)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::coeff_U_D (L305)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::coeff_V_2_ (L234)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::dcoeff (L323)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::dcoeff_As_ (L403)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::dcoeff_V_2_ (L364)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::dtheta_ (L175)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::grid (L518)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::is_defined (L442)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::is_vacuum (L467)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_0_model_m.fypp::theta_ (L149)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=0) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::Delta_g (L666)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::Delta_p (L653)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::anapoly_1_model_t_ (L94)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::coeff (L226)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::coeff_As_ (L306)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::coeff_U_ (L338)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::coeff_U_D (L406)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::coeff_V_2_ (L267)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::coeff_c_1_ (L373)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::dcoeff (L428)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::dcoeff_As_ (L508)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::dcoeff_U_ (L547)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::dcoeff_V_2_ (L469)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::dcoeff_c_1_ (L586)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::dtheta_ (L204)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::anapoly_1_model_t_::eval_func_ (L156)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::grid (L680)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::is_defined (L604)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::is_vacuum (L629)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_1_model_m.fypp::theta_ (L174)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::Delta_g (L940)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::Delta_p (L927)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::anapoly_5_1_model_t_ (L103)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::coeff (L380)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::coeff_As_ (L473)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::coeff_U_ (L519)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::coeff_U_D (L589)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::coeff_V_2_ (L421)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::coeff_c_1_ (L561)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::dcoeff (L633)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::dcoeff_As_ (L726)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::dcoeff_U_ (L778)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::dcoeff_V_2_ (L674)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::dcoeff_c_1_ (L830)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::dtheta_ (L337)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::grid (L954)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::is_defined (L882)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::is_vacuum (L907)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::mu_ (L848)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::solve_struct_ (L175)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_1_model_m.fypp::theta_ (L294)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5, Gamma_1) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::Delta_g (L639)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::Delta_p (L626)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::anapoly_5_model_t_ (L93)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::coeff (L197)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::coeff_As_ (L277)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::coeff_U_ (L309)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::coeff_U_D (L377)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::coeff_V_2_ (L238)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::coeff_c_1_ (L344)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::dcoeff (L401)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::dcoeff_As_ (L481)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::dcoeff_U_ (L520)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::dcoeff_V_2_ (L442)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::dcoeff_c_1_ (L559)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::dtheta_ (L179)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::grid (L653)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::is_defined (L577)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::is_vacuum (L602)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
+    },
+    {
+      "row": "gyre/gyre/src/model/anapoly_5_model_m.fypp::theta_ (L153)",
+      "module": "gyre",
+      "old": "not_applicable (dead_code): Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it.",
+      "new": "not_applicable (dead_code): Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; analytic polytrope (n=5) model module used only via model_factory_m in standalone GYRE frontends.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR5"
     },
     {
       "row": "ionization/preprocessor/src/lib_rkqsstep.f90::rkqs::rkck (L121)",

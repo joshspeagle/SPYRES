@@ -59,7 +59,7 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
   `check_extras_analyzer_agreement.py`, `check_no_crate_case_names.py`,
   `classify_unwired_routines.py`,
   `compare_twin_studies_rates_cache.py`, `count_migration_map.py`,
-  `diff_mesa_defaults.py`, `extract_internal_writes.py`,
+  `diff_mesa_defaults.py`, `extract_internal_writes.py`, `gyre_call_graph.py`,
   `mesa_terminations.py`, `na_reasons_audit.py`, `pgstar_inventory.py`,
   `render_extras_status.py`,
   `render_extras_routines.py`, `render_unported_branches.py`,
