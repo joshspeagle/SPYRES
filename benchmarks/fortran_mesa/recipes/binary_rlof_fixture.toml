@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "binary_rlof_fixture"
+kind = "suite"
+description = "Binary RLOF test-fixture check reproducing synthetic point-mass donor cases."
+modules = [
+  "binary",
+  "star",
+]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+workdir = "benchmarks/fortran_mesa/binary_rlof_fixture"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/binary_rlof_fixture/inlist",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/inlist1",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/inlist2",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/inlist_project",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/compare_calls.py",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/first_call_state_26_4_1.tsv",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/line_search_model1_26_4_1.tsv",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_every_call_dump.py",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/solver_calls_26_4_1.tsv",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/zams_model0_26_4_1.tsv",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/run_binary_extras.f90",
+  "benchmarks/fortran_mesa/binary_rlof_fixture/run_fixture_check.py",
+]
+commands = ["python3 run_fixture_check.py --mesa-dir \"${MESA_DIR}\" --out \"${SCRATCH_DIR}/results.json\""]
+outputs = ["benchmarks/fortran_mesa/binary_rlof_fixture/results.json"]

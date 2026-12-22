@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "astero_surface_ratios_oracle"
+kind = "driver"
+description = "MESA 26.4.1 Astero Kjeldsen Surface Correction and Ratio Sigma Oracle"
+modules = ["astero"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "benchmarks/fortran_mesa/astero_surface_ratios_oracle"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/astero_surface_ratios_oracle/Makefile",
+  "benchmarks/fortran_mesa/astero_surface_ratios_oracle/astero_surface_ratios_kernels.f90",
+  "benchmarks/fortran_mesa/astero_surface_ratios_oracle/gen_astero_surface_ratios_oracle.f90",
+]
+legacy_recipes = ["benchmarks/fortran_mesa/astero_surface_ratios_oracle/Makefile"]
+commands = ["make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean"]
+outputs = ["benchmarks/fortran_mesa/astero_surface_ratios_oracle/expected.txt"]

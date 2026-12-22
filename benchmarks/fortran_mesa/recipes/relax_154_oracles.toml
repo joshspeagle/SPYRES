@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "relax_154_oracles"
+kind = "tap"
+description = "MESA 26.4.1 Initial-Model Captures for the `#154` Oracle Tests"
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "benchmarks/fortran_mesa/relax_154_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/relax_154_oracles/inlists/create_initial_model_pp_and_cno_extras.inlist",
+  "benchmarks/fortran_mesa/relax_154_oracles/inlists/make_brown_dwarf_basic_net.inlist",
+  "benchmarks/fortran_mesa/relax_154_oracles/inlists/pre_ms_15m_dynamo.inlist",
+  "benchmarks/fortran_mesa/relax_154_oracles/relax154_patch.py",
+  "benchmarks/fortran_mesa/relax_154_oracles/run_relax154_oracles.py",
+]
+commands = ["python3 run_relax154_oracles.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/scratch\" --out \"${SCRATCH_DIR}/out\""]
+outputs = [
+  "benchmarks/fortran_mesa/relax_154_oracles/samples/create_initial_model_pp_and_cno_extras.sample",
+  "benchmarks/fortran_mesa/relax_154_oracles/samples/make_brown_dwarf_basic_net.sample",
+  "benchmarks/fortran_mesa/relax_154_oracles/samples/pre_ms_15m_dynamo.sample",
+]

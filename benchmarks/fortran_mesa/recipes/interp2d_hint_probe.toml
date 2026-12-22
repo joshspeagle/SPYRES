@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "interp2d_hint_probe"
+kind = "tap"
+description = "interp_2d unset-hint probe (#1410)"
+modules = [
+  "interp_2d",
+  "atm",
+]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "benchmarks/fortran_mesa/interp2d_hint_probe"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = false
+sources = [
+  "benchmarks/fortran_mesa/interp2d_hint_probe/Makefile",
+  "benchmarks/fortran_mesa/interp2d_hint_probe/bicub_db_hint_probe.patch",
+  "benchmarks/fortran_mesa/interp2d_hint_probe/probe_atm_hints.f90",
+  "benchmarks/fortran_mesa/interp2d_hint_probe/probe_force_hints.f90",
+]
+legacy_recipes = ["benchmarks/fortran_mesa/interp2d_hint_probe/Makefile"]
+commands = ["make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean"]
+outputs = [
+  "benchmarks/fortran_mesa/interp2d_hint_probe/mesa_26_4_1_herm2xy_hints_atm_photosphere.tsv",
+  "benchmarks/fortran_mesa/interp2d_hint_probe/mesa_26_4_1_hint_force_summary.tsv",
+]

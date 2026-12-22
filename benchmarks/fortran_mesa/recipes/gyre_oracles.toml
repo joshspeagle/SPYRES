@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "gyre_oracles"
+kind = "tap"
+description = "GYRE 8.1 Reach Measurement and Hex Oracles from MESA 26.4.1 (`#170`, Package G0)"
+modules = [
+  "gyre",
+  "star",
+  "astero",
+]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "benchmarks/fortran_mesa/gyre_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/gyre_oracles/Makefile",
+  "benchmarks/fortran_mesa/gyre_oracles/apply_taps.py",
+  "benchmarks/fortran_mesa/gyre_oracles/build_lapack_coverage.sh",
+  "benchmarks/fortran_mesa/gyre_oracles/build_overlay.sh",
+  "benchmarks/fortran_mesa/gyre_oracles/coverage_report.py",
+  "benchmarks/fortran_mesa/gyre_oracles/gyre_oracle_driver.f90",
+  "benchmarks/fortran_mesa/gyre_oracles/gyre_tap_m.fypp",
+  "benchmarks/fortran_mesa/gyre_oracles/run_oracles.py",
+]
+legacy_recipes = ["benchmarks/fortran_mesa/gyre_oracles/Makefile"]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT=\"${SCRATCH_DIR}/gyre_oracle_driver\"",
+  "python3 run_oracles.py verify --driver \"${SCRATCH_DIR}/gyre_oracle_driver\" --out \"${SCRATCH_DIR}/verify\"",
+]
+outputs = [
+  "benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/oracle_summary.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_bcep__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_bcep__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_envelope__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_envelope__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_rsg__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_rsg__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_spb__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_spb__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_wd__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_wd__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__rsp_gyre__e000001.modes.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/data/star__rsp_gyre__e000001.taps.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/results/gyre_reach_files.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/results/gyre_reach_procedures.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/results/lapack_reach_routines.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/results/reach_summary.md",
+  "benchmarks/fortran_mesa/gyre_oracles/results/verify_O0_netlib_lapack.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/results/verify_O0_sdk_lapack.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/results/verify_pristine.tsv",
+  "benchmarks/fortran_mesa/gyre_oracles/results/verify_taps.tsv",
+]

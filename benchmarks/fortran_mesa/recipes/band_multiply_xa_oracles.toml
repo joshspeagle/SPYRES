@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "band_multiply_xa_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `band_multiply_xa` Reference Oracles"
+modules = ["mtx"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "benchmarks/fortran_mesa/band_multiply_xa_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/band_multiply_xa_oracles/Makefile",
+  "benchmarks/fortran_mesa/band_multiply_xa_oracles/band_multiply_xa_oracle.f90",
+]
+legacy_recipes = ["benchmarks/fortran_mesa/band_multiply_xa_oracles/Makefile"]
+commands = ["make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean"]
+outputs = ["benchmarks/fortran_mesa/band_multiply_xa_oracles/mesa_26_4_1_band_multiply_xa.hex"]

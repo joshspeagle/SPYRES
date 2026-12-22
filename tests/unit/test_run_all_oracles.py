@@ -692,6 +692,25 @@ def _write_synthetic_oracle_repo(
     for sub in extra_subdirs:
         (bm_dir / sub).mkdir(parents=True, exist_ok=True)
     manifest = bm_dir / "oracle_suites.toml"
+    recipe_file = bm_dir / "recipes" / "suite_a.toml"
+    recipe_file.write_text(
+        "schema_version = 1\n\n"
+        "[recipe]\n"
+        'id = "suite_a"\n'
+        'kind = "driver"\n'
+        'description = "Synthetic suite A"\n'
+        'modules = ["const"]\n'
+        'mesa_version = "r26.4.1"\n'
+        'math_backend = "CRMATH"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_a"\n'
+        "requires_mesa = false\n"
+        "pristine_mesa_safe = true\n"
+        "deterministic = true\n"
+        'sources = ["benchmarks/fortran_mesa/oracle_suites.toml"]\n'
+        'commands = ["echo ok"]\n'
+        'outputs = ["benchmarks/fortran_mesa/suite_a/out.txt"]\n',
+        encoding="utf-8",
+    )
     meta_toml = json.dumps(list(meta_subdirs))
     manifest.write_text(
         "schema_version = 1\n\n"
@@ -706,6 +725,7 @@ def _write_synthetic_oracle_repo(
         'workdir = "benchmarks/fortran_mesa/suite_a"\n'
         'covered_subdirs = ["suite_a"]\n'
         'modules = ["const"]\n'
+        'recipe = "benchmarks/fortran_mesa/recipes/suite_a.toml"\n'
         "requires_mesa = false\n"
         "requires_sdk = false\n"
         "runnable_in_batch = true\n"
@@ -991,6 +1011,168 @@ def test_validate_oracle_manifest_rejects_file_as_exempt_subdir(
     )
     errors = run_all_oracles.validate_oracle_manifest(manifest, repo)
     assert any("missing under benchmarks/fortran_mesa" in err for err in errors)
+
+
+def test_validate_oracle_manifest_enforces_recipe_and_command_reasons(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing recipes and empty commands fail closed unless reasoned."""
+    # 1. Missing recipe without a reason fails closed.
+    repo_no_rec, manifest_no_rec = _write_synthetic_oracle_repo(
+        tmp_path / "repo_no_rec",
+        extra_subdirs=("suite_b",),
+    )
+    manifest_no_rec.write_text(
+        manifest_no_rec.read_text(encoding="utf-8") + "\n[[suites]]\n"
+        'id = "suite_b"\n'
+        'kind = "driver"\n'
+        'description = "Unlinked suite B"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_b"\n'
+        'covered_subdirs = ["suite_b"]\n'
+        'modules = ["const"]\n'
+        "requires_mesa = false\n"
+        "requires_sdk = false\n"
+        "runnable_in_batch = true\n"
+        'commands = ["echo b"]\n',
+        encoding="utf-8",
+    )
+    errs_no_rec = run_all_oracles.validate_oracle_manifest(
+        manifest_no_rec, repo_no_rec
+    )
+    assert any(
+        "suite_b: missing recipe without non_runnable_reason" in err
+        for err in errs_no_rec
+    ), errs_no_rec
+
+    # 2. Unreasoned empty commands fail closed.
+    repo_empty, manifest_empty = _write_synthetic_oracle_repo(
+        tmp_path / "repo_empty_cmd",
+        extra_subdirs=("suite_empty",),
+    )
+    manifest_empty.write_text(
+        manifest_empty.read_text(encoding="utf-8") + "\n[[suites]]\n"
+        'id = "suite_empty"\n'
+        'kind = "audit"\n'
+        'description = "Unreasoned empty suite"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_empty"\n'
+        'covered_subdirs = ["suite_empty"]\n'
+        'modules = ["const"]\n'
+        "requires_mesa = false\n"
+        "requires_sdk = false\n"
+        "runnable_in_batch = false\n"
+        "commands = []\n",
+        encoding="utf-8",
+    )
+    errs_empty = run_all_oracles.validate_oracle_manifest(
+        manifest_empty, repo_empty
+    )
+    assert any(
+        "suite_empty: empty commands without non_runnable_reason" in err
+        for err in errs_empty
+    ), errs_empty
+
+    # 3. Reasoned non-runnable suite passes; conflicts and blank reasons fail.
+    repo_nr, manifest_nr = _write_synthetic_oracle_repo(
+        tmp_path / "repo_non_runnable",
+        extra_subdirs=("suite_static",),
+    )
+    manifest_nr.write_text(
+        manifest_nr.read_text(encoding="utf-8") + "\n[[suites]]\n"
+        'id = "suite_static"\n'
+        'kind = "audit"\n'
+        'description = "Static audit table"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_static"\n'
+        'covered_subdirs = ["suite_static"]\n'
+        'modules = ["const"]\n'
+        "requires_mesa = false\n"
+        "requires_sdk = false\n"
+        "runnable_in_batch = false\n"
+        "commands = []\n"
+        'non_runnable_reason = "Static reference table without generator."\n',
+        encoding="utf-8",
+    )
+    assert run_all_oracles.validate_oracle_manifest(manifest_nr, repo_nr) == []
+
+    # 4. non_runnable_reason conflicts with commands or runnable_in_batch=true.
+    manifest_nr.write_text(
+        manifest_nr.read_text(encoding="utf-8").replace(
+            "runnable_in_batch = false\ncommands = []\n",
+            'runnable_in_batch = true\ncommands = ["echo nope"]\n',
+        ),
+        encoding="utf-8",
+    )
+    errs_conflict = run_all_oracles.validate_oracle_manifest(
+        manifest_nr, repo_nr
+    )
+    assert any("runnable_in_batch=true" in err for err in errs_conflict)
+    assert any("requires empty commands" in err for err in errs_conflict)
+
+    # 5. Reasoned no_recipe_reason passes; conflict with recipe or blank fails.
+    repo_nrr, manifest_nrr = _write_synthetic_oracle_repo(
+        tmp_path / "repo_no_recipe_reason",
+        extra_subdirs=("suite_stdout",),
+    )
+    base_nrr = manifest_nrr.read_text(encoding="utf-8")
+    manifest_nrr.write_text(
+        base_nrr + "\n[[suites]]\n"
+        'id = "suite_stdout"\n'
+        'kind = "driver"\n'
+        'description = "Stdout-only driver"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_stdout"\n'
+        'covered_subdirs = ["suite_stdout"]\n'
+        'modules = ["const"]\n'
+        "requires_mesa = false\n"
+        "requires_sdk = false\n"
+        "runnable_in_batch = true\n"
+        'commands = ["echo bits"]\n'
+        'no_recipe_reason = "Prints output to stdout only."\n',
+        encoding="utf-8",
+    )
+    assert (
+        run_all_oracles.validate_oracle_manifest(manifest_nrr, repo_nrr) == []
+    )
+
+    manifest_nrr.write_text(
+        base_nrr + "\n[[suites]]\n"
+        'id = "suite_stdout"\n'
+        'kind = "driver"\n'
+        'description = "Blank reason"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_stdout"\n'
+        'covered_subdirs = ["suite_stdout"]\n'
+        'modules = ["const"]\n'
+        "requires_mesa = false\n"
+        "requires_sdk = false\n"
+        "runnable_in_batch = true\n"
+        'commands = ["echo bits"]\n'
+        'no_recipe_reason = "   "\n',
+        encoding="utf-8",
+    )
+    errs_blank = run_all_oracles.validate_oracle_manifest(
+        manifest_nrr, repo_nrr
+    )
+    assert any("non-empty" in err for err in errs_blank)
+
+    manifest_nrr.write_text(
+        base_nrr + "\n[[suites]]\n"
+        'id = "suite_stdout"\n'
+        'kind = "driver"\n'
+        'description = "Both recipe and no_recipe_reason"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_stdout"\n'
+        'covered_subdirs = ["suite_stdout"]\n'
+        'modules = ["const"]\n'
+        'recipe = "benchmarks/fortran_mesa/recipes/suite_a.toml"\n'
+        "requires_mesa = false\n"
+        "requires_sdk = false\n"
+        "runnable_in_batch = true\n"
+        'commands = ["echo bits"]\n'
+        'no_recipe_reason = "Redundant reason."\n',
+        encoding="utf-8",
+    )
+    errs_both = run_all_oracles.validate_oracle_manifest(manifest_nrr, repo_nrr)
+    assert any(
+        "no_recipe_reason conflicts with linked recipe" in err
+        for err in errs_both
+    )
 
 
 def _load_select_jobs_module() -> types.ModuleType:
