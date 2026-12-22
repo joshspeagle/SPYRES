@@ -33,6 +33,8 @@ DEFAULT_OUT_DIR: pathlib.Path = (
 
 STAR_CASE = "1.5M_with_diffusion"
 STAR_INLIST = "inlist_1.5M_with_diffusion"
+VFLAG_STAR_CASE = "wd_stable_h_burn"
+VFLAG_STAR_INLIST = "inlist_wd_stable_h_burn"
 BINARY_CASE = "evolve_both_stars"
 MAX_MODEL_NUMBER = 3
 
@@ -254,6 +256,7 @@ def prepare_star_work(
             "profile_interval = 1",
             "write_profiles_flag = .true.",
             "max_num_profile_models = 10",
+            "zero_when_allocate = .true.",
         ],
     }
     inlist_p = work_dir / STAR_INLIST
@@ -269,6 +272,7 @@ def prepare_star_work(
             "profile_interval": "profile_interval = 1",
             "write_profiles_flag": "write_profiles_flag = .true.",
             "max_num_profile_models": "max_num_profile_models = 10",
+            "zero_when_allocate": "zero_when_allocate = .true.",
             "required_termination_code_string": (
                 "required_termination_code_string = ''"
             ),
@@ -305,6 +309,48 @@ def prepare_star_work(
             )
             inlist_p.write_text(txt, encoding="utf-8")
     return h_skip + p_skip
+
+
+def prepare_vflag_star_work(
+    mesa_dir: pathlib.Path,
+    work_dir: pathlib.Path,
+) -> None:
+    """Stage ``v_flag = .true.`` star work dir for nonzero ``grav_eff``."""
+    src = mesa_dir / "star" / "test_suite" / VFLAG_STAR_CASE
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    shutil.copytree(src, work_dir)
+    (work_dir / "history_columns.list").write_text(
+        "model_number\nstar_age\n", encoding="utf-8"
+    )
+    (work_dir / "profile_columns.list").write_text(
+        "zone\nmass\ngrav_eff\ngrav\nv_kms\n", encoding="utf-8"
+    )
+    _patch_inlist_controls(
+        work_dir / VFLAG_STAR_INLIST,
+        {
+            "pgstar_flag": "pgstar_flag = .false.",
+            "required_termination_code_string": (
+                "required_termination_code_string = ''"
+            ),
+            "max_model_number": f"max_model_number = {MAX_MODEL_NUMBER}",
+            "profile_interval": "profile_interval = 1",
+            "write_profiles_flag": "write_profiles_flag = .true.",
+            "max_num_profile_models": "max_num_profile_models = 10",
+        },
+        additions={
+            "star_job": [
+                "history_columns_file = 'history_columns.list'",
+                "profile_columns_file = 'profile_columns.list'",
+            ],
+            "controls": [
+                f"max_model_number = {MAX_MODEL_NUMBER}",
+                "profile_interval = 1",
+                "write_profiles_flag = .true.",
+                "max_num_profile_models = 10",
+            ],
+        },
+    )
 
 
 def prepare_binary_work(
@@ -479,6 +525,7 @@ def main(argv: list[str] | None = None) -> int:
     by_table = _load_target_rows()
     skip = frozenset(ns.skip)
     star_work = ns.scratch_dir / "star_all_cols"
+    vflag_work = ns.scratch_dir / "star_vflag_grav_eff"
     bin_work = ns.scratch_dir / "binary_all_cols"
     ns.scratch_dir.mkdir(parents=True, exist_ok=True)
     star_skipped = prepare_star_work(
@@ -488,6 +535,7 @@ def main(argv: list[str] | None = None) -> int:
         skip=skip,
         enable_colors=not ns.no_colors,
     )
+    prepare_vflag_star_work(ns.mesa_dir, vflag_work)
     bin_skipped = prepare_binary_work(
         ns.mesa_dir,
         bin_work,
@@ -496,7 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(
         f"Prepared star_work={star_work} (skipped={len(star_skipped)}), "
-        f"bin_work={bin_work} (skipped={len(bin_skipped)})"
+        f"vflag_work={vflag_work}, bin_work={bin_work} "
+        f"(skipped={len(bin_skipped)})"
     )
     if ns.prepare_only:
         return 0
@@ -504,31 +553,46 @@ def main(argv: list[str] | None = None) -> int:
     s_rc, s_log = _run_mesa_work(star_work, ns.mesa_dir, ns.mesasdk_root)
     (ns.scratch_dir / "star.log").write_text(s_log, encoding="utf-8")
     print(f"star rc={s_rc} log={ns.scratch_dir / 'star.log'}")
+    v_rc, v_log = _run_mesa_work(vflag_work, ns.mesa_dir, ns.mesasdk_root)
+    (ns.scratch_dir / "vflag.log").write_text(v_log, encoding="utf-8")
+    print(f"vflag rc={v_rc} log={ns.scratch_dir / 'vflag.log'}")
     b_rc, b_log = _run_mesa_work(bin_work, ns.mesa_dir, ns.mesasdk_root)
     (ns.scratch_dir / "binary.log").write_text(b_log, encoding="utf-8")
     print(f"binary rc={b_rc} log={ns.scratch_dir / 'binary.log'}")
-    if s_rc != 0 or b_rc != 0:
+    if s_rc != 0 or v_rc != 0 or b_rc != 0:
         return 1
 
     ns.out_dir.mkdir(parents=True, exist_ok=True)
     h_src = star_work / "LOGS" / "history.data"
     profs = sorted((star_work / "LOGS").glob("profile*.data"))
+    v_profs = sorted((vflag_work / "LOGS").glob("profile*.data"))
     b_src = bin_work / "LOGS" / "binary_history.data"
-    if not h_src.is_file() or not profs or not b_src.is_file():
+    if not h_src.is_file() or not profs or not v_profs or not b_src.is_file():
         print(
             f"Missing outputs: hist={h_src.is_file()} profs={len(profs)} "
-            f"bin={b_src.is_file()}",
+            f"v_profs={len(v_profs)} bin={b_src.is_file()}",
             file=sys.stderr,
         )
         return 1
     p_src = profs[-1]
+    vp_src = v_profs[-1]
     _, _, p_rows = _parse_mesa_table(p_src)
     nz = len(p_rows)
     sample_idx = sorted({0, nz // 4, nz // 2, (3 * nz) // 4, max(nz - 1, 0)})
+    _, _, vp_rows = _parse_mesa_table(vp_src)
+    vnz = len(vp_rows)
+    v_sample_idx = sorted(
+        {0, vnz // 4, vnz // 2, (3 * vnz) // 4, max(vnz - 1, 0)}
+    )
     meta = {
         "schema_version": 1,
         "mesa_release": "26.4.1",
         "star_case": STAR_CASE,
+        "star_zero_when_allocate": True,
+        "vflag_star_case": VFLAG_STAR_CASE,
+        "vflag_profile_source": vp_src.name,
+        "vflag_profile_nz": vnz,
+        "vflag_profile_sample_indices": v_sample_idx,
         "binary_case": BINARY_CASE,
         "max_model_number": MAX_MODEL_NUMBER,
         "profile_source": p_src.name,
@@ -543,6 +607,11 @@ def main(argv: list[str] | None = None) -> int:
                 p_src,
                 ns.out_dir / "profile_sample.tsv",
                 sample_indices=sample_idx,
+            ),
+            "vflag_profile_sample.tsv": _write_compact_tsv(
+                vp_src,
+                ns.out_dir / "vflag_profile_sample.tsv",
+                sample_indices=v_sample_idx,
             ),
             "binary_history.tsv": _write_compact_tsv(
                 b_src, ns.out_dir / "binary_history.tsv"
