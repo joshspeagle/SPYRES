@@ -33,7 +33,13 @@ from functools import lru_cache
 from typing import Any, NoReturn
 
 from spyres.data import fetch
-from spyres.migrate import extras_analyzer, extras_skeleton, resolver, store
+from spyres.migrate import (
+    extras_analyzer,
+    extras_skeleton,
+    resolver,
+    schema,
+    store,
+)
 
 CONFIG_SCHEMA_TAG = "spyres-config/1"
 PROVENANCE_SCHEMA_TAG = "spyres-provenance/1"
@@ -355,6 +361,7 @@ class ConversionResult:
     )
     unclassified_count: int = 0
     extras_refusals: tuple[dict[str, Any], ...] = ()
+    ignored_plotting_notes: tuple[dict[str, Any], ...] = ()
 
     def to_report_dict(self) -> dict[str, Any]:
         """Serialize conversion metadata and item accounting as JSON data."""
@@ -379,6 +386,9 @@ class ConversionResult:
             },
             "unclassified_count": self.unclassified_count,
             "extras_refusals": [dict(r) for r in self.extras_refusals],
+            "ignored_plotting_notes": [
+                dict(n) for n in self.ignored_plotting_notes
+            ],
             "items": [it.to_dict() for it in self.items],
             "conflicts": [dict(w) for w in self.resolver_warnings],
             "resolver_warning_count": len(self.resolver_warnings),
@@ -682,6 +692,115 @@ def _load_control_meta_map_cached(
             if namelist and mesa_name:
                 out[(namelist, mesa_name)] = (status, issues, notes)
     return out
+
+
+@lru_cache(maxsize=4)
+def _load_control_plot_support_map_cached(
+    map_dir_str: str,
+) -> dict[tuple[str, str], tuple[str, str]]:
+    map_dir = pathlib.Path(map_dir_str)
+    if not map_dir.is_dir():
+        return {}
+    out: dict[tuple[str, str], tuple[str, str]] = {}
+    for frag_path in sorted(map_dir.glob("controls*.toml")):
+        data = tomllib.loads(frag_path.read_text(encoding="utf-8"))
+        for row in data.get("rows", ()):
+            namelist = str(row.get("namelist", "")).strip().lower()
+            mesa_name = str(row.get("mesa_name", "")).strip().lower()
+            ps = str(row.get("plot_support", "")).strip()
+            po = str(row.get("plot_option", "")).strip()
+            if namelist and mesa_name and ps:
+                out[(namelist, mesa_name)] = (ps, po)
+    return out
+
+
+def load_control_plot_support_map(
+    repo_root: pathlib.Path | None = None,
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Load ``(namelist, key) -> (plot_support, plot_option)`` from maps."""
+    root = _default_repo_root() if repo_root is None else repo_root.resolve()
+    return _load_control_plot_support_map_cached(
+        str(root / CONTROLS_MAP_DIR_REL)
+    )
+
+
+def _scalars_differ(a: Any, b: Any) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):
+        return (type(a) is not type(b)) or bool(a != b)
+    return bool(a != b)
+
+
+def _is_non_default_plotting_value(
+    cp: resolver.ControlProvenance,
+    non_default_events: Sequence[resolver.WriteEvent],
+) -> bool:
+    """Return ``True`` when a plotting control differs from MESA defaults."""
+    if not non_default_events:
+        return False
+    defaults_scalar: resolver.WriteEvent | None = None
+    defaults_by_sub: dict[str, Any] = {}
+    for ev in cp.history:
+        if ev.kind != resolver.WriteKind.MESA_DEFAULT:
+            continue
+        if ev.subscript is None:
+            defaults_scalar = ev
+        else:
+            defaults_by_sub[ev.subscript] = ev.value
+    if cp.element_values:
+        if not defaults_by_sub:
+            return True
+        return any(
+            sub not in defaults_by_sub
+            or _scalars_differ(val, defaults_by_sub[sub])
+            for sub, val in cp.element_values.items()
+        )
+    if defaults_scalar is None:
+        return True
+    return _scalars_differ(cp.effective_value, defaults_scalar.value)
+
+
+def _build_ignored_plotting_notes(
+    ignored_by_nl: Mapping[str, set[str]],
+) -> tuple[dict[str, Any], ...]:
+    notes: list[dict[str, Any]] = []
+    for nl in sorted(ignored_by_nl):
+        names = sorted(ignored_by_nl[nl])
+        if not names:
+            continue
+        joined = ", ".join(names)
+        msg = (
+            f"{len(names)} non-default {nl} plotting control(s) ignored by "
+            f"spyres.plotting (deferred to {schema.IGNORED_PLOTTING_ISSUE}): "
+            f"{joined}"
+        )
+        notes.append(
+            {
+                "kind": "ignored_plotting_controls",
+                "namelist": nl,
+                "count": len(names),
+                "names": names,
+                "issue": schema.IGNORED_PLOTTING_ISSUE,
+                "message": msg,
+            }
+        )
+    return tuple(notes)
+
+
+def format_ignored_plotting_stderr_line(
+    notes: Sequence[Mapping[str, Any]],
+) -> str:
+    """Format one-line ``stderr`` summary for ignored plotting controls."""
+    if not notes:
+        return ""
+    total = sum(int(n["count"]) for n in notes)
+    parts = [
+        f"{n['namelist']} ({n['count']}): {', '.join(n['names'])}"
+        for n in notes
+    ]
+    return (
+        f"note: ignored {total} non-default plotting control(s) "
+        f"(deferred to {schema.IGNORED_PLOTTING_ISSUE}): " + "; ".join(parts)
+    )
 
 
 def load_control_meta_map(
@@ -1141,6 +1260,8 @@ def _collect_section_entries(
     unimplemented_errors: list[str],
     omitted_pgstar_counts: Counter[str],
     prov_entries: list[dict[str, Any]],
+    plot_support_map: Mapping[tuple[str, str], tuple[str, str]] | None = None,
+    ignored_plotting_by_nl: dict[str, set[str]] | None = None,
 ) -> dict[str, list[tuple[str, resolver.ControlProvenance, str | None, Any]]]:
     sections: dict[
         str, list[tuple[str, resolver.ControlProvenance, str | None, Any]]
@@ -1248,8 +1369,36 @@ def _collect_section_entries(
             )
             continue
 
+        if (
+            plot_support_map is not None
+            and ignored_plotting_by_nl is not None
+            and sec in schema.PLOT_SUPPORT_NAMELISTS
+        ):
+            ps_check, _po_check = plot_support_map.get((sec, key), ("", ""))
+            if ps_check == "ignored" and _is_non_default_plotting_value(
+                cp, non_default_events
+            ):
+                ignored_plotting_by_nl.setdefault(sec, set()).add(key)
+
         if sec in GUI_SECTIONS and not keep_pgstar:
             omitted_pgstar_counts[sec] += 1
+            ps_val = (
+                plot_support_map.get((sec, key), ("", ""))[0]
+                if plot_support_map is not None
+                else ""
+            )
+            if ps_val == "ignored":
+                pg_detail = (
+                    "omitted by default; ignored by spyres.plotting "
+                    f"(deferred to {schema.IGNORED_PLOTTING_ISSUE})"
+                )
+            elif ps_val in {"honoured", "approximated"}:
+                pg_detail = (
+                    f"omitted by default; {ps_val} by spyres.plotting "
+                    "(use --keep-pgstar to keep)"
+                )
+            else:
+                pg_detail = "omitted by default (use --keep-pgstar to keep)"
             items.append(
                 ConversionItem(
                     category="headless_plotting",
@@ -1258,7 +1407,7 @@ def _collect_section_entries(
                     key=key,
                     source_file=src_file,
                     source_line=src_line,
-                    detail="omitted by default (use --keep-pgstar to keep)",
+                    detail=pg_detail,
                     report_status="na_headless",
                 )
             )
@@ -1442,6 +1591,8 @@ def _render_provenance_toml(
     config_file: str,
     config_sha256: str,
     entries: Sequence[Mapping[str, Any]],
+    *,
+    notes: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     lines: list[str] = [
         f"# {pathlib.PurePosixPath(config_file).stem}.provenance.toml "
@@ -1485,6 +1636,21 @@ def _render_provenance_toml(
             chain_toml = ", ".join(format_toml_value(c) for c in chain)
             lines.append(f"  include_chain = [{chain_toml}]")
             lines.append("")
+    for note in notes:
+        lines.extend(
+            [
+                "[[notes]]",
+                f"kind = {format_toml_value(str(note['kind']))}",
+                f"namelist = {format_toml_value(str(note['namelist']))}",
+                f"count = {int(note['count'])}",
+                "names = ["
+                + ", ".join(format_toml_value(str(n)) for n in note["names"])
+                + "]",
+                f"issue = {format_toml_value(str(note['issue']))}",
+                f"message = {format_toml_value(str(note['message']))}",
+                "",
+            ]
+        )
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -2005,6 +2171,7 @@ def convert_case(
     status_map = load_control_status_map(repo_root)
     meta_map = load_control_meta_map(repo_root)
     declared_type_map = load_control_declared_type_map(repo_root)
+    plot_support_map = load_control_plot_support_map(repo_root)
     key_inventory = load_namelist_key_inventory(repo_root)
     env_vars = _detect_env_vars(cdir)
     column_lists: dict[str, str] = {}
@@ -2015,6 +2182,7 @@ def convert_case(
     items: list[ConversionItem] = list(runtime_inc_items)
     unimplemented_errors: list[str] = []
     omitted_pgstar: Counter[str] = Counter()
+    ignored_plotting_by_nl: dict[str, set[str]] = {}
     prov_entries: list[dict[str, Any]] = []
     extras_refusals: list[dict[str, Any]] = []
     extras_block: dict[str, Any] | None = None
@@ -2195,6 +2363,8 @@ def convert_case(
                 unimplemented_errors=unimplemented_errors,
                 omitted_pgstar_counts=omitted_pgstar,
                 prov_entries=prov_entries,
+                plot_support_map=plot_support_map,
+                ignored_plotting_by_nl=ignored_plotting_by_nl,
             )
             for sec in ordered_secs:
                 if sec in sections:
@@ -2333,6 +2503,8 @@ def convert_case(
                 unimplemented_errors=unimplemented_errors,
                 omitted_pgstar_counts=omitted_pgstar,
                 prov_entries=prov_entries,
+                plot_support_map=plot_support_map,
+                ignored_plotting_by_nl=ignored_plotting_by_nl,
             )
             for sec in ordered_secs:
                 if sec in st_secs:
@@ -2396,10 +2568,16 @@ def convert_case(
             )
         )
 
+    ignored_plotting_notes = _build_ignored_plotting_notes(
+        ignored_plotting_by_nl
+    )
     config_toml = "\n".join(lines).rstrip("\n") + "\n"
     config_sha256 = hashlib.sha256(config_toml.encode("utf-8")).hexdigest()
     provenance_toml = _render_provenance_toml(
-        config_file, config_sha256, prov_entries
+        config_file,
+        config_sha256,
+        prov_entries,
+        notes=ignored_plotting_notes,
     )
 
     parsed_config = tomllib.loads(config_toml)
@@ -2446,6 +2624,7 @@ def convert_case(
         report_status_counts=status_counts,
         unclassified_count=unclassified_count,
         extras_refusals=tuple(extras_refusals),
+        ignored_plotting_notes=ignored_plotting_notes,
     )
 
 
@@ -2972,6 +3151,12 @@ def main(argv: list[str] | None = None, *, prog: str = "spyres convert") -> int:
             return 1
         for refusal in result.extras_refusals:
             print(f"warning: {refusal['message']}", file=sys.stderr)
+
+    ignored_line = format_ignored_plotting_stderr_line(
+        result.ignored_plotting_notes
+    )
+    if ignored_line:
+        print(ignored_line, file=sys.stderr)
 
     if out_paths is not None:
         cfg_path, prov_path = out_paths
