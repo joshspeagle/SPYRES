@@ -6,7 +6,7 @@ schema_version = 1
 [recipe]
 id = "all_columns_oracle"
 kind = "suite"
-description = "Bounded 3-model MESA 26.4.1 reference outputs covering the 606 previously unexercised history, profile, and binary_history columns listed in benchmarks/migration_map/columns.toml. Runs star/test_suite/1.5M_with_diffusion (with extra_history_columns.list and extra_profile_columns.list) and binary/test_suite/evolve_both_stars (with extra_binary_history_columns.list) in a scratch copy without mutating MESA_DIR. Four color prefixes (abs_mag, bc, log_lum_band, lum_band) are skipped because MESA 26.4.1 stubs get_bc_id_by_name to return -1 (colors/public/colors_lib.f90:239-245). comparison_summary.json records the exact SPYRES comparison across all 606 rows (590 bit-for-bit matches, 3 mismatches on profile:QQ, profile:grav_eff, and profile:tau_cool, 4 upstream-stubbed color prefixes, 6 fail-closed unset-input columns, 1 wall-clock column, and 2 header items omitted when zero)."
+description = "Bounded 3-model MESA 26.4.1 reference outputs covering the 606 previously unexercised history, profile, and binary_history columns listed in benchmarks/migration_map/columns.toml. Runs star/test_suite/1.5M_with_diffusion with zero_when_allocate = .true. (plus extra_history_columns.list and extra_profile_columns.list), star/test_suite/wd_stable_h_burn with v_flag = .true. for nonzero profile:grav_eff, and binary/test_suite/evolve_both_stars (with extra_binary_history_columns.list) in scratch copies without mutating MESA_DIR. Four color prefixes (abs_mag, bc, log_lum_band, lum_band) are skipped because MESA 26.4.1 stubs get_bc_id_by_name to return -1 (colors/public/colors_lib.f90:239-245). comparison_summary.json records the exact SPYRES comparison across all 606 rows (593 bit-for-bit matches including profile:QQ, profile:tau_cool, and profile:grav_eff under zero_when_allocate = .true. plus v_flag = .true. wd_stable_h_burn, 0 mismatches, 4 upstream-stubbed color prefixes, 6 fail-closed unset-input columns, 1 wall-clock column, and 2 header items omitted when zero)."
 modules = ["star", "binary"]
 mesa_version = "r26.4.1"
 mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
@@ -20,6 +20,7 @@ sources = [
 ]
 upstream_inputs = [
   "star/test_suite/1.5M_with_diffusion",
+  "star/test_suite/wd_stable_h_burn",
   "binary/test_suite/evolve_both_stars",
 ]
 commands = [
@@ -28,6 +29,7 @@ commands = [
 outputs = [
   "benchmarks/fortran_mesa/all_columns_oracle/history.tsv",
   "benchmarks/fortran_mesa/all_columns_oracle/profile_sample.tsv",
+  "benchmarks/fortran_mesa/all_columns_oracle/vflag_profile_sample.tsv",
   "benchmarks/fortran_mesa/all_columns_oracle/binary_history.tsv",
   "benchmarks/fortran_mesa/all_columns_oracle/manifest.json",
   "benchmarks/fortran_mesa/all_columns_oracle/comparison_summary.json",

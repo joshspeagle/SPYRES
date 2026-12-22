@@ -9,7 +9,7 @@ schema_version = 1
 tracking_issue = "#2058"
 
 [max_unevidenced]
-"column:partial" = 4
+"column:partial" = 1
 "column:ported" = 13
 "control:inert_unless_enabled" = 4
 "control:ported" = 6
