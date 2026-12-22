@@ -29,6 +29,7 @@ spyres-interp1d = { path = "../../crates/spyres-interp1d" }
 spyres-math = { path = "../../crates/spyres-math" }
 spyres-rates = { path = "../../crates/spyres-rates" }
 spyres-runner = { path = "../../crates/spyres-runner" }
+spyres-schema = { path = "../../crates/spyres-schema" }
 spyres-star = { path = "../../crates/spyres-star" }
 
 [dev-dependencies]

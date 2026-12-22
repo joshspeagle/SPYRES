@@ -63,6 +63,8 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.harness.harness_runner
 
+::: spyres.testing.harness.rust_extras_runner
+
 ::: spyres.testing.harness.report_sections
 
 ::: spyres.testing.harness.report_json

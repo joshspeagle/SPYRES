@@ -53,11 +53,12 @@ enter `crates/spyres-*`.
   eight relaxation, angular-momentum, sdB, Riemann-shock, wind/hook, magnetic
   braking, and redo handlers.
 
-## Linked `StarExtras` Handlers (19)
+## Linked `StarExtras` Handlers (20)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::T_tau_gradr` | `TTauGradrExtras` (alias) | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::accreted_material_j` | `AccretedMaterialJStarExtras` | no | no | no | `extras_controls`, `other_adjust_mdot`, `extras_check_model`, `apply_extras_controls_diff` |
 | `examples_extras::star::check_redo` | `CheckRedoStarExtras` | no | no | no | `extras_startup`, `extras_check_model`, `extras_finish_step` |
 | `examples_extras::star::conserve_angular_momentum` | `ConserveAngularMomentumStarExtras` | no | no | no | `extras_controls`, `extras_check_model`, `extras_after_evolve` |

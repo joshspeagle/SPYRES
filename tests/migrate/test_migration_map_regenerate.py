@@ -458,7 +458,7 @@ def test_regenerate_relocates_moved_column_list_line(
         map_dir / "columns.toml"
     ).read_text(encoding="utf-8")
 
-    # Write mode restores :41 for model_number.
+    # Write mode restores :41 for history:model_number.
     regenerate.regenerate_migration_map(
         map_dir,
         REPO_ROOT,
@@ -466,10 +466,10 @@ def test_regenerate_relocates_moved_column_list_line(
         check_only=False,
         include_routines=False,
     )
-    restored = tomllib.loads(
+    rows = tomllib.loads(
         (map_dir / "columns.toml").read_text(encoding="utf-8")
-    )["rows"][0]
-    assert restored["mesa_name"] == "model_number"
+    )["rows"]
+    restored = next(r for r in rows if r["mesa_name"] == "history:model_number")
     assert restored["mesa_source"] == "star/defaults/history_columns.list:41"
 
 

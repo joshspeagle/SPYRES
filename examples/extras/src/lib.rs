@@ -28,6 +28,7 @@ pub use t_tau_gradr::TTauGradrExtras;
 /// Static registry of `StarExtras` handlers linked into this binary.
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
+    "examples_extras::star::T_tau_gradr",
     "examples_extras::star::accreted_material_j",
     "examples_extras::star::check_redo",
     "examples_extras::star::conserve_angular_momentum",
@@ -280,7 +281,8 @@ pub fn dispatch_star_handler(
         return Ok(Box::new(DefaultStarExtras));
     };
     match handler.as_str() {
-        "examples_extras::TTauGradrExtras" => {
+        "examples_extras::TTauGradrExtras"
+        | "examples_extras::star::T_tau_gradr" => {
             Ok(Box::new(TTauGradrExtras::default()))
         }
         "examples_extras::star::accreted_material_j" => {

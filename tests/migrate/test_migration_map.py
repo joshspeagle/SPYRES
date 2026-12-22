@@ -269,10 +269,8 @@ def test_real_repository_migration_map_passes_check(
     expected_python_names = {
         ("control", "controls", "initial_mass"): "controls.initial_mass",
         ("control", "kap", "zbase"): "kap.zbase",
-        ("column", "model_number"): "",
         ("field", "star_age"): "star_age",
         ("hook", "extras_startup"): "extras_startup",
-        ("routine", "do_evolve_step_part1"): "",
     }
     seed_keys_seen: set[tuple[str, ...]] = set()
     for entry in loaded.entries:
@@ -320,22 +318,20 @@ def test_real_repository_migration_map_passes_check(
     assert rc_wc == 0, cap_wc.err
     assert "ERROR:" not in cap_wc.err
     wc_parsed = tomllib.loads(cap_wc.out)
-    assert set(wc_parsed) == {"fragment_max_warnings"}
-    wc_counts = wc_parsed["fragment_max_warnings"]
+    assert set(wc_parsed) == {"max_unevidenced"}
+    wc_counts = wc_parsed["max_unevidenced"]
     assert isinstance(wc_counts, dict)
     allowlist_path = REAL_MAP_DIR.parent / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME
-    if allowlist_path.exists():
-        allowlist, allowlist_errs = check.load_evidence_allowlist(
-            allowlist_path
-        )
-        assert not allowlist_errs, allowlist_errs
-        assert allowlist is not None
-        assert wc_counts == {
-            k: v for k, v in allowlist.fragment_max_warnings.items() if v > 0
-        }
-    if REQUIRE_ZERO_REAL_MAP_WARNINGS:
-        assert wc_parsed == {"fragment_max_warnings": {}}
-        assert not cap_wc.err
+    assert not allowlist_path.exists()
+    ratchet_path = REAL_MAP_DIR.parent / check.DEFAULT_UNEVIDENCED_RATCHET_NAME
+    assert ratchet_path.is_file()
+    ratchet, ratchet_errs = check.load_unevidenced_ratchet(ratchet_path)
+    assert not ratchet_errs, ratchet_errs
+    assert ratchet is not None
+    assert ratchet.tracking_issue == check.DEFAULT_UNEVIDENCED_ISSUE
+    assert wc_parsed == {"max_unevidenced": dict(ratchet.max_unevidenced)}
+    assert sum(wc_counts.values()) == 720
+    assert "720 unevidenced row(s) tracked under #2058" in cap_wc.err
 
 
 def test_real_repository_migration_map_json_output(
@@ -1006,21 +1002,16 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Allowlist downgrades non-seed hits to counted warnings, not M0 seeds."""
+    """Non-D-10 evidence errors; empty evidence requires #2058 ratchet."""
     _seed_rust_crate(tmp_path)
     map_dir = tmp_path / "map"
     _write_toml(
-        tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME,
+        tmp_path / check.DEFAULT_UNEVIDENCED_RATCHET_NAME,
         "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        "fragments = [\n"
-        '  "controls.toml",\n'
-        '  "controls_astero.toml",\n'
-        '  "internal_writes.toml",\n'
-        "]\n\n"
-        "[fragment_max_warnings]\n"
-        '"controls_astero.toml" = 1\n'
-        '"internal_writes.toml" = 1\n',
+        'tracking_issue = "#2058"\n\n'
+        "[max_unevidenced]\n"
+        '"control:ported" = 1\n'
+        '"internal_write:ported" = 1\n',
     )
     _write_toml(
         map_dir / "controls_astero.toml",
@@ -1033,7 +1024,8 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
                     "crates/spyres-star/src/controls.rs::"
                     "StarControls::mesh_delta_coeff"
                 ),
-                evidence="crates/spyres-star/src/controls.rs",
+                evidence="",
+                issues=["#2058"],
             ),
         ),
     )
@@ -1048,18 +1040,18 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
         'rust_target = "crates/spyres-star/src/controls.rs::do_step"\n'
         'status = "ported"\n'
         'trigger = "during initial timestep relaxation"\n'
-        'evidence = "crates/spyres-star/src/controls.rs"\n'
-        "issues = []\n",
+        'evidence = ""\n'
+        'issues = ["#2058"]\n',
     )
 
     report = check.check_migration_map(
         map_dir, tmp_path, include_routines=False
     )
     assert report.ok, report.errors
-    assert len(report.warnings) == 2
-    assert report.warnings_by_fragment == {
-        "controls_astero.toml": 1,
-        "internal_writes.toml": 1,
+    assert report.warnings == ()
+    assert report.unevidenced_by_kind_status == {
+        "control:ported": 1,
+        "internal_write:ported": 1,
     }
 
     rc_plain = cli.main(
@@ -1075,10 +1067,8 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     )
     cap_plain = capsys.readouterr()
     assert rc_plain == 0
-    assert "(2 warning(s))" in cap_plain.out
-    assert "WARNING [1/2]:" in cap_plain.err
-    assert "WARNING [2/2]:" in cap_plain.err
-    assert "2 allowlisted evidence warning(s)" in cap_plain.err
+    assert "2 unevidenced tracked under #2058" in cap_plain.out
+    assert "2 unevidenced row(s) tracked under #2058" in cap_plain.err
 
     rc_json = cli.main(
         [
@@ -1096,11 +1086,11 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     assert rc_json == 0
     payload = json.loads(cap_json.out)
     assert payload["ok"] is True
-    assert payload["warning_count"] == 2
-    assert len(payload["warnings"]) == 2
-    assert payload["warnings_by_fragment"] == {
-        "controls_astero.toml": 1,
-        "internal_writes.toml": 1,
+    assert payload["warning_count"] == 0
+    assert payload["unevidenced_count"] == 2
+    assert payload["unevidenced_by_kind_status"] == {
+        "control:ported": 1,
+        "internal_write:ported": 1,
     }
 
     rc_wc = cli.main(
@@ -1118,13 +1108,12 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     cap_wc = capsys.readouterr()
     assert rc_wc == 0
     assert tomllib.loads(cap_wc.out) == {
-        "fragment_max_warnings": {
-            "controls_astero.toml": 1,
-            "internal_writes.toml": 1,
+        "max_unevidenced": {
+            "control:ported": 1,
+            "internal_write:ported": 1,
         }
     }
-    assert "WARNING [" not in cap_wc.err
-    assert "2 allowlisted evidence warning(s) across 2 fragment(s)" in (
+    assert "2 unevidenced row(s) tracked under #2058 across 2 bucket(s)" in (
         cap_wc.err
     )
 
@@ -1144,6 +1133,7 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     assert exc_info.value.code == 1
     capsys.readouterr()
 
+    # Source path in evidence always hard-errors even with ratchet present.
     _write_toml(
         map_dir / "controls_custom.toml",
         _join_blocks(
@@ -1156,7 +1146,7 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
             ),
         ),
     )
-    rc_unlisted = cli.main(
+    rc_src = cli.main(
         [
             "map",
             "check",
@@ -1166,11 +1156,13 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
             str(tmp_path),
         ]
     )
-    cap_unlisted = capsys.readouterr()
-    assert rc_unlisted == 1
-    assert "controls_custom.toml#rows[0]" in cap_unlisted.err
+    cap_src = capsys.readouterr()
+    assert rc_src == 1
+    assert "controls_custom.toml#rows[0]" in cap_src.err
+    assert "never a source path" in cap_src.err
     (map_dir / "controls_custom.toml").unlink()
 
+    # Empty evidence missing #2058 fails closed.
     _write_toml(
         map_dir / "controls.toml",
         _join_blocks(
@@ -1178,11 +1170,12 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
             _valid_row(
                 namelist="controls",
                 mesa_name="initial_mass",
-                evidence="crates/spyres-star/src/controls.rs",
+                evidence="",
+                issues=[],
             ),
         ),
     )
-    rc_seed = cli.main(
+    rc_missing_issue = cli.main(
         [
             "map",
             "check",
@@ -1190,22 +1183,50 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
             str(map_dir),
             "--repo-root",
             str(tmp_path),
+            "--no-routines",
         ]
     )
-    cap_seed = capsys.readouterr()
-    assert rc_seed == 1
-    assert "controls.toml#rows[0]" in cap_seed.err
-    assert "never a source path" in cap_seed.err
+    cap_missing_issue = capsys.readouterr()
+    assert rc_missing_issue == 1
+    assert "requires non-empty 'evidence'" in cap_missing_issue.err
+
+    # Non-empty evidence citing stale #2058 fails closed.
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="controls",
+                mesa_name="initial_mass",
+                evidence="case:star/1.3M_ms_high_Z",
+                issues=["#2058"],
+            ),
+        ),
+    )
+    rc_stale_issue = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+            "--no-routines",
+        ]
+    )
+    cap_stale_issue = capsys.readouterr()
+    assert rc_stale_issue == 1
+    assert "must not cite '#2058'" in cap_stale_issue.err
 
 
 def test_allowlist_exact_ceilings_and_warning_counts_cli(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Missing, exceeded, and slack per-fragment ceilings all fail closed."""
+    """Missing, exceeded, and slack unevidenced ceilings all fail closed."""
     _seed_rust_crate(tmp_path)
     map_dir = tmp_path / "map"
-    allowlist_path = tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME
+    ratchet_path = tmp_path / check.DEFAULT_UNEVIDENCED_RATCHET_NAME
     _write_toml(
         map_dir / "controls_astero.toml",
         _join_blocks(
@@ -1214,23 +1235,22 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
                 namelist="astero_search_controls",
                 mesa_name="ctrl_one",
                 rust_target="crates/spyres-star/src/controls.rs::do_step",
-                evidence="crates/spyres-star/src/controls.rs",
+                evidence="",
+                issues=["#2058"],
             ),
             _valid_row(
                 namelist="astero_search_controls",
                 mesa_name="ctrl_two",
                 rust_target="crates/spyres-star/src/controls.rs::do_step",
-                evidence="crates/spyres-star/src/controls.rs",
+                evidence="",
+                issues=["#2058"],
             ),
         ),
     )
 
     _write_toml(
-        allowlist_path,
-        "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["controls_astero.toml"]\n\n'
-        "[fragment_max_warnings]\n",
+        ratchet_path,
+        'schema_version = 1\ntracking_issue = "#2058"\n\n[max_unevidenced]\n',
     )
     rc_missing = cli.main(
         [
@@ -1246,31 +1266,29 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
     cap_missing = capsys.readouterr()
     assert rc_missing == 1
     assert tomllib.loads(cap_missing.out) == {
-        "fragment_max_warnings": {"controls_astero.toml": 2}
+        "max_unevidenced": {"control:ported": 2}
     }
     assert "have no committed ceiling" in cap_missing.err
 
     _write_toml(
-        allowlist_path,
+        ratchet_path,
         "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["controls_astero.toml"]\n\n'
-        "[fragment_max_warnings]\n"
-        '"controls_astero.toml" = 1\n',
+        'tracking_issue = "#2058"\n\n'
+        "[max_unevidenced]\n"
+        '"control:ported" = 1\n',
     )
     rep_high = check.check_migration_map(
         map_dir, tmp_path, include_routines=False
     )
     assert not rep_high.ok
-    assert any("exceed committed ceiling (1)" in e for e in rep_high.errors)
+    assert any("exceeds committed ceiling (1)" in e for e in rep_high.errors)
 
     _write_toml(
-        allowlist_path,
+        ratchet_path,
         "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["controls_astero.toml"]\n\n'
-        "[fragment_max_warnings]\n"
-        '"controls_astero.toml" = 3\n',
+        'tracking_issue = "#2058"\n\n'
+        "[max_unevidenced]\n"
+        '"control:ported" = 3\n',
     )
     rep_slack = check.check_migration_map(
         map_dir, tmp_path, include_routines=False
@@ -1281,12 +1299,11 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
     )
 
     _write_toml(
-        allowlist_path,
+        ratchet_path,
         "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["controls_astero.toml"]\n\n'
-        "[fragment_max_warnings]\n"
-        '"controls_astero.toml" = 2\n',
+        'tracking_issue = "#2058"\n\n'
+        "[max_unevidenced]\n"
+        '"control:ported" = 2\n',
     )
     rep_exact = check.check_migration_map(
         map_dir, tmp_path, include_routines=False
@@ -1442,6 +1459,38 @@ def test_real_allowlist_ceiling_does_not_increase_vs_origin_main() -> None:
         current, errs = check.load_evidence_allowlist(current_path)
         assert not errs, errs
     assert check.check_allowlist_ratchet(base, current) == []
+
+
+def test_real_unevidenced_ratchet_does_not_increase_vs_origin_main() -> None:
+    """Committed unevidenced ratchet never increases relative to origin/main."""
+    rel = f"benchmarks/{check.DEFAULT_UNEVIDENCED_RATCHET_NAME}"
+    exists_proc = subprocess.run(
+        ["git", "cat-file", "-e", f"origin/main:{rel}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if exists_proc.returncode != 0:
+        base: check.UnevidencedRatchet | None = None
+    else:
+        proc = subprocess.run(
+            ["git", "show", f"origin/main:{rel}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr.strip()
+        base, base_errs = check.parse_unevidenced_ratchet_text(
+            proc.stdout, origin=f"origin/main:{rel}"
+        )
+        assert not base_errs, base_errs
+    current_path = REPO_ROOT / rel
+    current, errs = check.load_unevidenced_ratchet(current_path)
+    assert not errs, errs
+    assert current is not None
+    assert check.check_unevidenced_ratchet(base, current) == []
 
 
 def test_duplicate_row_reports_its_own_origin_for_target_and_evidence_errors(
