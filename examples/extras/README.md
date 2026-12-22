@@ -27,16 +27,27 @@ enter `crates/spyres-*`.
   error).
 - `src/twin_studies.rs`: `TwinStudiesExtras` wrapping `RspPeriodLimitExtras`
   with all three optional outputs disabled.
+- `src/binary_extras.rs`: Safe Rust ports of the five custom binary handlers
+  from `tests/case_extras/binary_extras.py` (`double_bh`, `jdot_gr_check`,
+  `jdot_ls_check`, `jdot_ml_check`, `wind_fed_bhhmxb`).
+- `src/astero_extras.rs`: Safe Rust ports of the eight astero handlers from
+  `tests/case_extras/astero_extras.py` (`astero_adipls`, `astero_gyre`,
+  `example_astero`, `fast_from_file`, `fast_newuoa`, `fast_scan_grid`,
+  `fast_simplex`, `surface_effects`).
 - `src/star.rs`: per-case constructors for the ten RSP and multi-star handlers
   ported from `tests/case_extras/rsp_extras.py`.
 - `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
-  handlers and running dispatched star cases.
+  handlers and running dispatched star, binary, and astero cases.
 - `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
   `LOGS/history.data` byte-for-byte against stored MESA `26.4.1` output on every
   line outside the five toolchain-provenance strings on header line 3
   (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`).
 - `tests/extras_tests.rs`: Dispatch, formatting, hook, and failure-path tests
-  for `LINKED_STAR_HANDLERS` and the ten RSP and multi-star handlers.
+  for `LINKED_STAR_HANDLERS`, `LINKED_BINARY_HANDLERS`,
+  `LINKED_ASTERO_HANDLERS`, and the ten RSP and multi-star handlers.
+- `tests/binary_astero_tests.rs`: Dispatch, `--list-handlers-json`, hook,
+  audited control-write, failure-path, and stock-digest tests for the five
+  custom binary handlers, eight astero handlers, and 25 no-custom stock cases.
 
 ## Linked `StarExtras` Handlers (11)
 
@@ -53,6 +64,55 @@ enter `crates/spyres-*`.
 | `examples_extras::star::rsp_gyre` | `RspGyreExtras` | no | no | no | `other_rsp_linear_analysis` |
 | `examples_extras::star::rsp_check_2nd_crossing` | `RspCheck2ndCrossingExtras` | no | no | no | `other_rsp_build_model` |
 | `examples_extras::star::twin_studies` | `TwinStudiesExtras` | no | no | no | `extras_finish_step` (`multi_stars_extras.inc` runs in `spyres_star::run_multi_stars_stage`) |
+
+## Linked `BinaryExtras` Handlers (5)
+
+| Handler Key | Implementation | Extra Hooks |
+|---|---|---|
+| `examples_extras::binary::double_bh` | `DoubleBhBinaryExtras` | `other_wind_msun_yr`, `other_wind_msun_yr_with_surface`, `finish_step`, `apply_extras_control_write` |
+| `examples_extras::binary::jdot_gr_check` | `JdotGrCheckBinaryExtras` | `extra_binary_history_columns`, `check_model`, `binary_xtra`/`set_binary_xtra` |
+| `examples_extras::binary::jdot_ls_check` | `JdotLsCheckBinaryExtras` | `extra_star_history_columns` (`spin_orital_period_ratio` spelling preserved) |
+| `examples_extras::binary::jdot_ml_check` | `JdotMlCheckBinaryExtras` | `extra_binary_history_columns`, `check_model`, `binary_xtra`/`set_binary_xtra` |
+| `examples_extras::binary::wind_fed_bhhmxb` | `WindFedBhHmxbBinaryExtras` | `startup`, `finish_step`, `after_evolve`, `binary_xtra`/`set_binary_xtra` |
+
+The remaining three binary cases (`evolve_both_stars`, `star_plus_point_mass`,
+`star_plus_point_mass_explicit_mdot`) and 22 star cases (25 total) match
+`STOCK_EXTRAS_DIGESTS` in `tests/case_extras/__init__.py` and run with
+`language = "none"`.
+
+## Linked `AsteroExtras` Handlers (8)
+
+| Handler Key | Implementation | Extra Hooks |
+|---|---|---|
+| `examples_extras::astero::astero_adipls` | `AsteroAdiplsExtras` | `AsteroExtras` + `StarExtras` (`AsteroAdipls`, `extras_startup`, `extras_check_model`, `extras_after_evolve`) |
+| `examples_extras::astero::astero_gyre` | `AsteroGyreExtras` | `AsteroExtras` + `StarExtras` (`AsteroGyre`, `extras_startup`, `extras_check_model`, `extras_after_evolve`) |
+| `examples_extras::astero::example_astero` | `ExampleAsteroExtras` | `set_param`, `set_constraint_value`, `extras_after_evolve` (`"xtra1"`) |
+| `examples_extras::astero::fast_from_file` | `FastFromFileAsteroExtras` | `set_param` (+`semiconv`/`thermohal`/`diffusion`), `set_constraint_value`, `extras_after_evolve_for_sample` |
+| `examples_extras::astero::fast_newuoa` | `SearchAsteroExtras` | `set_param`, `set_constraint_value` |
+| `examples_extras::astero::fast_scan_grid` | `SampleFilesAsteroExtras` | `set_param`, `set_constraint_value`, `extras_after_evolve_for_sample` |
+| `examples_extras::astero::fast_simplex` | `SampleFilesAsteroExtras` | `set_param`, `set_constraint_value`, `extras_after_evolve_for_sample` |
+| `examples_extras::astero::surface_effects` | `SurfaceEffectsExtras` | `AsteroExtras` + `StarExtras` (`targets.inc`, `freqs.dat`, surface corrections) |
+
+## Binary and Astero Notes and Open Gaps (`#1834`)
+
+1. **`astero_just_call_my_extras_check_model` dispatch wiring**:
+   `dispatch_astero_star_extras` supplies `StarExtras` for `astero_adipls`,
+   `astero_gyre`, and `surface_effects`, and `examples/extras/src/main.rs`
+   passes both `astero_hooks` (via `dispatch_astero_handler_with_case_dir`) and
+   `star_extras` (with `set_staged_case_dir`) to
+   `run_astero_test_suite_case_with_run_record`.
+2. **`AsteroCaseHooks::extras_startup` has no `case_dir` argument**:
+   `AsteroGyreExtras`, `AsteroAdiplsExtras`, and `SurfaceEffectsExtras`
+   require `set_staged_case_dir` (via `StarExtras`) or `set_case_dir` before
+   `extras_startup` when invoked directly outside `main.rs`.
+3. **`jdot_gr_check` and `jdot_ml_check` history column mutability**:
+   `BinaryExtras::extra_binary_history_columns` takes `&self`, so
+   `separation_error` (`b% xtra(1)`) is updated inside
+   `update_expected_separation(&mut self, bin)` and `check_model(&mut self, bin)`
+   rather than inside `extra_binary_history_columns(&self, bin)`.
+4. **`DoubleBhBinaryExtras::finish_step` termination order**:
+   When `point_mass_i` switches from `0` to `1` or `2`, `set_point_mass_i` runs
+   before `set_eq_initial_bh_mass` so `eq_initial_bh_mass` matches `b% m(i)`.
 
 ## RSP Notes and Open Gaps (`#1834`)
 

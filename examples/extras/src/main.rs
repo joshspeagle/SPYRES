@@ -10,9 +10,10 @@ use std::process::ExitCode;
 
 use spyres_binary::{BinaryCaseRunReport, BinaryLogsOptions};
 use spyres_examples_extras::{
-    dispatch_astero_handler, dispatch_binary_handler, dispatch_star_handler,
-    ExtrasDispatchRequest, LINKED_ASTERO_HANDLERS, LINKED_BINARY_HANDLERS,
-    LINKED_STAR_HANDLERS,
+    dispatch_astero_handler, dispatch_astero_handler_with_case_dir,
+    dispatch_astero_star_extras, dispatch_binary_handler,
+    dispatch_star_handler, ExtrasDispatchRequest, LINKED_ASTERO_HANDLERS,
+    LINKED_BINARY_HANDLERS, LINKED_STAR_HANDLERS,
 };
 use spyres_math::{with_numerics_mode, NumericsMode};
 use spyres_runner::{
@@ -426,7 +427,21 @@ fn run_astero_case(
     cdir: &Path,
     out_target: &Path,
 ) -> Result<(), String> {
-    let extras = dispatch_astero_handler(req).map_err(|e| e.to_string())?;
+    let astero_hooks = dispatch_astero_handler_with_case_dir(req, cdir)
+        .map_err(|e| e.to_string())?;
+    let star_extras = if req.language == "rust" {
+        if let Some(key) = req.handler {
+            let mut se = dispatch_astero_star_extras(key)?;
+            if let Some(ref mut ex) = se {
+                ex.set_staged_case_dir(cdir);
+            }
+            se
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let is_logs_dir = !cfg.single_history_file;
     let load_opts = InlistLoadOptions {
         allow_unsupported_controls: cfg.allow_unsupported_controls,
@@ -438,27 +453,51 @@ fn run_astero_case(
         cfg.respect_intervals,
         cfg.write_profiles,
     );
-    let (rep, rec) = run_in_opt_mode(cfg.numerics_mode, move || match extras {
-        Some(mut handler) => run_astero_test_suite_case_with_run_record(
-            cdir,
-            cfg.skip_optional,
-            cfg.max_steps,
-            false,
-            logs_opts,
-            load_opts,
-            Some(handler.as_mut()),
-            None,
-        ),
-        None => run_astero_test_suite_case_with_run_record(
-            cdir,
-            cfg.skip_optional,
-            cfg.max_steps,
-            false,
-            logs_opts,
-            load_opts,
-            None,
-            None,
-        ),
+    let (rep, rec) = run_in_opt_mode(cfg.numerics_mode, move || {
+        match (astero_hooks, star_extras) {
+            (Some(mut h), Some(mut s)) => {
+                run_astero_test_suite_case_with_run_record(
+                    cdir,
+                    cfg.skip_optional,
+                    cfg.max_steps,
+                    false,
+                    logs_opts,
+                    load_opts,
+                    Some(h.as_mut()),
+                    Some(s.as_mut()),
+                )
+            }
+            (Some(mut h), None) => run_astero_test_suite_case_with_run_record(
+                cdir,
+                cfg.skip_optional,
+                cfg.max_steps,
+                false,
+                logs_opts,
+                load_opts,
+                Some(h.as_mut()),
+                None,
+            ),
+            (None, Some(mut s)) => run_astero_test_suite_case_with_run_record(
+                cdir,
+                cfg.skip_optional,
+                cfg.max_steps,
+                false,
+                logs_opts,
+                load_opts,
+                None,
+                Some(s.as_mut()),
+            ),
+            (None, None) => run_astero_test_suite_case_with_run_record(
+                cdir,
+                cfg.skip_optional,
+                cfg.max_steps,
+                false,
+                logs_opts,
+                load_opts,
+                None,
+                None,
+            ),
+        }
     })
     .map_err(|e| e.to_string())?;
     maybe_persist_outputs(cfg, &rec, &case_report_json(&rep))?;
@@ -610,10 +649,16 @@ mod tests {
     fn handlers_json_lists_all_suites_and_t_tau_alias() {
         let text = handlers_json();
         assert!(text.contains("\"star\":["));
-        assert!(text.contains("\"binary\":[]"));
-        assert!(text.contains("\"astero\":[]"));
+        assert!(text.contains("\"binary\":["));
+        assert!(text.contains("\"astero\":["));
         assert!(text.contains("\"examples_extras::TTauGradrExtras\""));
         assert!(text.contains("\"examples_extras::star::T_tau_gradr\""));
+        for &key in LINKED_BINARY_HANDLERS {
+            assert!(text.contains(key), "missing binary handler {key}");
+        }
+        for &key in LINKED_ASTERO_HANDLERS {
+            assert!(text.contains(key), "missing astero handler {key}");
+        }
     }
 
     #[test]
