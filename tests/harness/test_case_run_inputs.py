@@ -349,3 +349,189 @@ def test_case_run_workflow_declares_spyres_run_input() -> None:
     )
     assert "scripts/ci/check_spyres_run_case.py" in run_step["run"]
     assert 'if [ "$SPYRES_RUN" = "true" ]; then' in run_step["run"]
+
+
+def test_case_run_workflow_checks_verdict_before_exit() -> None:
+    """``case-run.yml`` runs ``check-verdict`` and keeps uploads running."""
+    wf_path = REPO_ROOT / ".github" / "workflows" / "case-run.yml"
+    wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    steps = wf["jobs"]["case"]["steps"]
+    run_step = next(s for s in steps if s.get("id") == "run")
+    script = run_step["run"]
+    verdict_pos = script.index("case_run_inputs.py check-verdict")
+    summary_pos = script.index('"$GITHUB_STEP_SUMMARY"')
+    exit_file_pos = script.index('echo "$STATUS" > "$OUT_DIR/exit_status.txt"')
+    exit_pos = script.index('exit "$STATUS"')
+    assert verdict_pos < summary_pos < exit_file_pos < exit_pos
+    assert (
+        'if [ "$COMPARE_ARTIFACTS" != "true" ] && '
+        '[ "$SPYRES_RUN" != "true" ]; then'
+    ) in script
+    assert "VERDICT_ARGS+=(--allow-history-only)" in script
+    assert 'if [ "$STATUS" -eq 0 ] && [ "$VERDICT_STATUS" -ne 0 ]; then' in (
+        script
+    )
+    upload_step = next(
+        s for s in steps if s.get("name") == "Upload case outputs"
+    )
+    assert upload_step["if"] == "always()"
+
+
+def _write_case_table(
+    path: pathlib.Path, cases: list[dict[str, object]]
+) -> pathlib.Path:
+    path.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("verdict", "allow_hist", "expected"),
+    [
+        ("pass", False, True),
+        ("tolerance pass (#123)", False, True),
+        ("declared gap (#456)", False, True),
+        ("pass (history only)", False, False),
+        ("pass (history only)", True, True),
+        ("fail (undeclared)", False, False),
+        ("fail (artifact)", False, False),
+        ("fail (step count)", False, False),
+        ("fail (not bit-identical)", False, False),
+        ("fail (missing stage_logs)", False, False),
+        ("fail (early stop)", False, False),
+        ("fail (step overrun)", False, False),
+        ("inconclusive (timeout)", False, False),
+        ("inconclusive (oom_killed)", False, False),
+        ("diagnostic (numerics_mode=fast)", False, False),
+        ("scaffolding (#789)", False, False),
+        ("unmeasured (pre-strict)", False, False),
+        ("no reference yet", False, False),
+        ("not run", False, False),
+        ("smoke: 5 steps", False, False),
+        ("interim reference (within tol)", False, False),
+        ("tolerance pass ()", False, False),
+        ("declared gap ()", False, False),
+        ("pass extra", False, False),
+    ],
+)
+def test_check_verdict_classifies_harness_verdicts(
+    tmp_path: pathlib.Path,
+    verdict: str,
+    allow_hist: bool,
+    expected: bool,
+) -> None:
+    """``check-verdict`` accepts only ``pass`` and declared verdicts."""
+    tbl = _write_case_table(
+        tmp_path / "case_table.json",
+        [
+            {
+                "suite": "star",
+                "case": "T_tau_gradr",
+                "verdict": verdict,
+                "steps_pair": "50 (50)",
+                "artifacts_comparison": {
+                    "status": "ok",
+                    "identical_files": 46,
+                    "total_ref_files": 46,
+                    "differing_files": 0,
+                    "missing_run_files": 0,
+                    "extra_run_files": 0,
+                },
+            }
+        ],
+    )
+    summary_file = tmp_path / "summary.md"
+    args = ["check-verdict", "--case-table", str(tbl)]
+    args += ["--summary-out", str(summary_file)]
+    if allow_hist:
+        args.append("--allow-history-only")
+    rc = cri.main(args)
+    assert rc == (0 if expected else 1)
+    text = summary_file.read_text(encoding="utf-8")
+    assert text == (
+        f"- star/T_tau_gradr: verdict={verdict} | steps=50 (50) "
+        "| artifacts=46/46 identical\n"
+    )
+
+
+def test_check_verdict_formats_artifact_diffs_and_absent_counts(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Summary lines report artifact mismatches and ``n/a`` when absent."""
+    tbl = _write_case_table(
+        tmp_path / "case_table.json",
+        [
+            {
+                "suite": "astero",
+                "case": "surface_effects",
+                "verdict": "fail (artifact)",
+                "steps_pair": "1 (1)",
+                "artifacts_comparison": {
+                    "status": "differs",
+                    "identical_files": 2,
+                    "total_ref_files": 13,
+                    "differing_files": 1,
+                    "missing_run_files": 9,
+                    "extra_run_files": 1,
+                },
+            },
+            {
+                "suite": "binary",
+                "case": "jdot_gr_check",
+                "verdict": "declared gap (#999)",
+                "steps": 231,
+            },
+            {
+                "suite": "star",
+                "case": "no_art_ref",
+                "verdict": "pass",
+                "steps_pair": "10 (10)",
+                "artifacts_comparison": {
+                    "status": "no_reference",
+                    "total_run_files": 2,
+                },
+            },
+        ],
+    )
+    rc = cri.main(["check-verdict", "--case-table", str(tbl)])
+    assert rc == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        "- astero/surface_effects: verdict=fail (artifact) | steps=1 (1) "
+        "| artifacts=2/13 identical (diff=1 miss=9 extra=1)",
+        "- binary/jdot_gr_check: verdict=declared gap (#999) | steps=231 "
+        "| artifacts=n/a",
+        "- star/no_art_ref: verdict=pass | steps=10 (10) "
+        "| artifacts=no_ref (run=2)",
+    ]
+
+
+@pytest.mark.parametrize(
+    "kind", ["missing", "malformed", "not_object", "empty_cases", "bad_row"]
+)
+def test_check_verdict_fails_on_missing_empty_or_malformed_table(
+    tmp_path: pathlib.Path,
+    kind: str,
+) -> None:
+    """Missing, unparseable, empty, or malformed tables exit ``1``."""
+    tbl = tmp_path / "case_table.json"
+    if kind == "malformed":
+        tbl.write_text("{not json", encoding="utf-8")
+    elif kind == "not_object":
+        tbl.write_text("[]", encoding="utf-8")
+    elif kind == "empty_cases":
+        tbl.write_text('{"cases": []}', encoding="utf-8")
+    elif kind == "bad_row":
+        tbl.write_text('{"cases": [{"suite": "star"}]}', encoding="utf-8")
+    summary_file = tmp_path / "summary.md"
+    rc = cri.main(
+        [
+            "check-verdict",
+            "--case-table",
+            str(tbl),
+            "--summary-out",
+            str(summary_file),
+        ]
+    )
+    assert rc == 1
+    assert "verdict check failed" in summary_file.read_text(encoding="utf-8")
