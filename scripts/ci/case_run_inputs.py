@@ -209,6 +209,10 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     if raw_vc not in ("", "true", "false"):
         raise InputError(f"bad via_config: {raw_vc!r}")
     via_config = raw_vc == "true"
+    raw_rx = env.get("RUST_EXTRAS", "").strip().lower()
+    if raw_rx not in ("", "true", "false"):
+        raise InputError(f"bad rust_extras: {raw_rx!r}")
+    rust_extras = raw_rx == "true"
     run_id = env.get("ARTIFACTS_RUN_ID", "").strip()
     if mode != "harness":
         if run_id:
@@ -217,8 +221,12 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
             raise InputError("photo_restart_check applies to mode=harness only")
         if via_config:
             raise InputError("via_config applies to mode=harness only")
+        if rust_extras:
+            raise InputError("rust_extras applies to mode=harness only")
         compare_artifacts = False
     else:
+        if via_config and rust_extras:
+            raise InputError("via_config and rust_extras cannot be combined")
         compare_artifacts = raw_ca != "false"
         if compare_artifacts or photo_restart_check:
             if run_id:
@@ -287,6 +295,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "compare_artifacts": "true" if compare_artifacts else "false",
         "photo_restart_check": "true" if photo_restart_check else "false",
         "via_config": "true" if via_config else "false",
+        "rust_extras": "true" if rust_extras else "false",
         "artifacts_run_id": run_id,
     }
 

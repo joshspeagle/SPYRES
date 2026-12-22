@@ -114,6 +114,13 @@ on:
         required: false
         type: boolean
         default: false
+      rust_extras:
+        description: >-
+          harness only: build spyres-examples-extras and execute cases with
+          --rust-extras (fail closed on unported custom cases, default false)
+        required: false
+        type: boolean
+        default: false
       artifacts_run_id:
         description: >-
           compare_artifacts override (optional): id of a mesa-overlay.yml run
@@ -151,6 +158,7 @@ jobs:
       compare_artifacts: ${{ steps.plan.outputs.compare_artifacts }}
       photo_restart_check: ${{ steps.plan.outputs.photo_restart_check }}
       via_config: ${{ steps.plan.outputs.via_config }}
+      rust_extras: ${{ steps.plan.outputs.rust_extras }}
       artifacts_run_id: ${{ steps.plan.outputs.artifacts_run_id }}
     steps:
       - name: Checkout repository
@@ -173,6 +181,7 @@ jobs:
           COMPARE_ARTIFACTS: ${{ inputs.compare_artifacts }}
           PHOTO_RESTART_CHECK: ${{ inputs.photo_restart_check }}
           VIA_CONFIG: ${{ inputs.via_config }}
+          RUST_EXTRAS: ${{ inputs.rust_extras }}
           ARTIFACTS_RUN_ID: ${{ inputs.artifacts_run_id }}
           REPEAT: ${{ inputs.repeat }}
         run: python scripts/ci/case_run_inputs.py plan --github-output "$GITHUB_OUTPUT"
@@ -222,6 +231,19 @@ jobs:
           if-no-files-found: error
           path: dist/*.whl
 
+      - name: Build Rust extras runner binary
+        if: inputs.rust_extras == true
+        run: cargo build --manifest-path examples/extras/Cargo.toml --release
+
+      - name: Upload Rust extras runner binary
+        if: inputs.rust_extras == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: case-run-rust-extras
+          retention-days: 3
+          if-no-files-found: error
+          path: examples/extras/target/release/spyres-examples-extras
+
   case:
     name: ${{ inputs.mode }} ${{ matrix.suite }}/${{ matrix.case }}
     needs: [plan, build]
@@ -245,6 +267,17 @@ jobs:
         with:
           name: case-run-wheel
           path: ${{ runner.temp }}/wheel
+
+      - name: Download Rust extras runner binary
+        if: needs.plan.outputs.rust_extras == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: case-run-rust-extras
+          path: ${{ runner.temp }}/rust-extras
+
+      - name: Mark Rust extras runner binary executable
+        if: needs.plan.outputs.rust_extras == 'true'
+        run: chmod +x "${{ runner.temp }}/rust-extras/spyres-examples-extras"
 
       # The wheel omits [dev]-only harness/dashboard/bench modules, while
       # fetch-case-bundles and `spyres harness run` read the checkout's
@@ -339,6 +372,7 @@ jobs:
           COMPARE_ARTIFACTS: ${{ needs.plan.outputs.compare_artifacts }}
           PHOTO_RESTART_CHECK: ${{ needs.plan.outputs.photo_restart_check }}
           VIA_CONFIG: ${{ needs.plan.outputs.via_config }}
+          RUST_EXTRAS: ${{ needs.plan.outputs.rust_extras }}
           REPEAT: ${{ inputs.repeat }}
         run: |
           OUT_DIR="${{ runner.temp }}/case-run"
@@ -362,6 +396,10 @@ jobs:
                   ARTIFACT_ARGS="$ARTIFACT_ARGS --artifacts-ref-dir $SPYRES_ARTIFACTS_DIR"
                 fi
               fi
+              RUST_EXTRAS_ARGS=()
+              if [ "$RUST_EXTRAS" = "true" ]; then
+                RUST_EXTRAS_ARGS=(--rust-extras --rust-extras-bin "${{ runner.temp }}/rust-extras/spyres-examples-extras")
+              fi
               # shellcheck disable=SC2086
               spyres harness run \
                 --cases "$SUITE/$CASE" \
@@ -375,6 +413,7 @@ jobs:
                 --markdown-out "$OUT_DIR/case_table.md" \
                 --json-out "$OUT_DIR/case_table.json" \
                 $ARTIFACT_ARGS \
+                "${RUST_EXTRAS_ARGS[@]}" \
                 > "$LOG" 2>&1 || STATUS=$?
               ;;
             trace)

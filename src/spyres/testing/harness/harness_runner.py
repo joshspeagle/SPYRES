@@ -726,6 +726,8 @@ def run_traced_case(
     rates_cache: str = "warm",
     via_config: bool = False,
     mesa_dir: str | None = None,
+    rust_extras: bool = False,
+    rust_extras_bin: str | pathlib.Path | None = None,
 ) -> _trace_types.TraceRunOutcome:
     """Execute one upstream case with optional wall-time and RSS guards.
 
@@ -816,6 +818,8 @@ def run_traced_case(
                 step_cap=step_cap,
                 via_config=via_config,
                 mesa_dir=mesa_dir,
+                rust_extras=rust_extras,
+                rust_extras_bin=rust_extras_bin,
             )
 
     seed_dir = _resolve_warm_seed_dir() if rates_cache == "warm" else None
@@ -1030,12 +1034,39 @@ def _run_traced_case_once(
     step_cap: int | None = None,
     via_config: bool = False,
     mesa_dir: str | None = None,
+    rust_extras: bool = False,
+    rust_extras_bin: str | pathlib.Path | None = None,
 ) -> _trace_types.TraceRunOutcome:
     """Run one case once, without the stale-output clearing of the caller."""
+    if via_config and rust_extras:
+        raise ValueError("via_config and rust_extras cannot be combined")
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
     case_name = case_dir.name
     t0 = time.monotonic()
     started_ns = time.time_ns()
+
+    if rust_extras:
+        from spyres.testing.harness import rust_extras_runner
+
+        return rust_extras_runner.run_rust_extras_case(
+            suite,
+            case_dir,
+            out_target,
+            rust_extras_bin=rust_extras_bin,
+            max_steps=max_steps,
+            skip_optional=skip_optional,
+            respect_intervals=respect_intervals,
+            write_profiles=write_profiles,
+            keep_artifacts=keep_artifacts,
+            is_logs_dir=is_logs_dir,
+            numerics_mode=eff_mode,
+            allow_unsupported_controls=allow_unsupported_controls,
+            timeout_sec=timeout_sec,
+            max_rss_gb=max_rss_gb,
+            monitor=monitor,
+            monitor_interval_sec=monitor_interval_sec,
+            step_cap=step_cap,
+        )
 
     if (
         timeout_sec is not None
@@ -1215,6 +1246,8 @@ def run_case_with_diagnostic(
     rates_cache: str = "warm",
     via_config: bool = False,
     mesa_dir: str | None = None,
+    rust_extras: bool = False,
+    rust_extras_bin: str | pathlib.Path | None = None,
 ) -> _trace_types.TraceRunOutcome:
     """Run one case strictly, then diagnostically if strict rejects it.
 
@@ -1277,6 +1310,8 @@ def run_case_with_diagnostic(
             rates_cache=rates_cache,
             via_config=via_config,
             mesa_dir=mesa_dir,
+            rust_extras=rust_extras,
+            rust_extras_bin=rust_extras_bin,
         )
         rejected = strict.status == "error" and (
             strict.n_controls_ignored > 0
@@ -1324,6 +1359,8 @@ def run_case_with_diagnostic(
         rates_cache=rates_cache,
         via_config=via_config,
         mesa_dir=mesa_dir,
+        rust_extras=rust_extras,
+        rust_extras_bin=rust_extras_bin,
     )
     return dataclasses.replace(
         diag,

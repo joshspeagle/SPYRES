@@ -724,6 +724,12 @@ path = "tests/harness/test_run_record_gate.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_rust_extras_harness.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
 provenance = "Pure-Python spyres-run-record/1 validation, multi-stage merge, attempt-2 retry precedence, 106-case gate checks, and static FrozenControls write-audit tests (#1815)."
 
 [[tests]]

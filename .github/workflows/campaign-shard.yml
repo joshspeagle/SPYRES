@@ -39,6 +39,12 @@ on:
         required: false
         type: boolean
         default: false
+      rust_extras:
+        description: "Run shards via spyres-examples-extras (--rust-extras)"
+        required: false
+        type: boolean
+        default: false
+        default: false
 
 permissions:
   contents: read
@@ -101,6 +107,10 @@ jobs:
           harness-args: ${{ env.HARNESS_SELECT }}
           include-artifacts: "true"
 
+      - name: Build Rust extras runner binary
+        if: inputs.rust_extras == true
+        run: cargo build --manifest-path examples/extras/Cargo.toml --release
+
       # Everything before this step is setup. A shard without this marker
       # failed before its first case started, so campaign.yml runs it once
       # more; a shard with the marker is never retried. The marker is
@@ -130,6 +140,7 @@ jobs:
           JOBS: ${{ inputs.harness_jobs }}
           MAX_RSS: ${{ inputs.max_rss_gb }}
           VIA_CONFIG: ${{ inputs.via_config }}
+          RUST_EXTRAS: ${{ inputs.rust_extras }}
         run: |
           OUT_DIR="${{ runner.temp }}/campaign-harness-shard"
           mkdir -p "$OUT_DIR"
@@ -151,6 +162,10 @@ jobs:
           if [ "$VIA_CONFIG" = "true" ]; then
             EXTRA_ARGS="--via-config"
           fi
+          RUST_EXTRAS_ARGS=()
+          if [ "$RUST_EXTRAS" = "true" ]; then
+            RUST_EXTRAS_ARGS=(--rust-extras --rust-extras-bin "$PWD/examples/extras/target/release/spyres-examples-extras")
+          fi
           # shellcheck disable=SC2086
           spyres harness run \
             $HARNESS_SELECT \
@@ -162,7 +177,8 @@ jobs:
             --max-rss-gb "$MAX_RSS" \
             --case-rss-ceilings \
             --work-dir "$OUT_DIR/logs" \
-            --json-out "$OUT_DIR/shard_${{ matrix.shard }}.json"
+            --json-out "$OUT_DIR/shard_${{ matrix.shard }}.json" \
+            "${RUST_EXTRAS_ARGS[@]}"
 
       - name: Prune non-history artifacts and index preserved shard LOGS
         if: always()
