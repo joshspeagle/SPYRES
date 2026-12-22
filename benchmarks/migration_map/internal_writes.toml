@@ -364,8 +364,8 @@ mesa_source = "binary/private/binary_ce.f90:359"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_accretor% mix_factor = 1d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-runner::cov3c_binary_coverage::ce_finish_step_detachment_restores_companion_mix_factor"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l360"
@@ -419,8 +419,8 @@ mesa_source = "binary/private/binary_ce.f90:69"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% s_accretor% mix_factor = 0d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-runner::cov3c_binary_coverage::ce_init_two_stars_zeroes_companion_mix_factor"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l70"
@@ -892,8 +892,9 @@ mesa_source = "star/job/run_star_support.f90:1112"
 rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::relax_tsurf_factor"
 status = "ported"
 trigger = "In relax_Tsurf_factor: executes s% Tsurf_factor = next"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::r2_star_init::set_flags_relax::run_star_support_and_relax_drivers_0ulp"
+issues = ["#1815"]
+notes = "Asserts tsurf.to_bits() against RSS_AFTER Tsurf_factor at crates/spyres-star/tests/init_relax/r2_star_init/set_flags_relax.rs:354-358."
 
 [[internal_writes]]
 site_id = "run_star_support:warn_when_large_rel_run_e_err:l1129"
@@ -1907,8 +1908,8 @@ mesa_source = "star/private/relax.f90:1530"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_factor"
 status = "ported"
 trigger = "In do_relax_opacity_factor: executes s% opacity_factor = new_opacity_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l1542"
@@ -1951,8 +1952,9 @@ mesa_source = "star/private/relax.f90:1596"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityFactor::check_model"
 status = "ported"
 trigger = "In relax_opacity_factor_check_model: executes s% opacity_factor = new_opacity_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+# call chain: do_relax_opacity_factor_upward_reaches_target_in_one_step -> do_relax_opacity_factor -> do_internal_evolve -> RelaxOpacityFactor::check_model
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_factor_upward_reaches_target_in_one_step"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:opacity_factor:l1613"
@@ -1962,8 +1964,8 @@ mesa_source = "star/private/relax.f90:1613"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityFactor::check_model"
 status = "ported"
 trigger = "In relax_opacity_factor_check_model: executes s% opacity_factor = next"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_timestep:l1614"
@@ -2039,8 +2041,9 @@ mesa_source = "star/private/relax.f90:1721"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxTsurfFactor::check_model"
 status = "ported"
 trigger = "In relax_Tsurf_factor_check_model: executes s% Tsurf_factor = new_Tsurf_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+# call chain: do_relax_tsurf_factor_upward_reaches_target -> do_relax_tsurf_factor -> do_internal_evolve -> RelaxTsurfFactor::check_model
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_tsurf_factor_upward_reaches_target"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:cool_wind_rgb_scheme:l173"
@@ -2061,8 +2064,9 @@ mesa_source = "star/private/relax.f90:1737"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxTsurfFactor::check_model"
 status = "ported"
 trigger = "In relax_Tsurf_factor_check_model: executes s% Tsurf_factor = next"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = ["#1815"]
+notes = "Asserts model.controls.misc.tsurf_factor at crates/spyres-star/src/init/relax_extra.rs:1735-1737."
 
 [[internal_writes]]
 site_id = "relax:max_timestep:l1738"
@@ -2072,8 +2076,9 @@ mesa_source = "star/private/relax.f90:1738"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxTsurfFactor::check_model"
 status = "ported"
 trigger = "In relax_Tsurf_factor_check_model: executes s% max_timestep = secyer*s% time_step"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = ["#1815"]
+notes = "Asserts model.controls.ts_stop.max_timestep.to_bits() at crates/spyres-star/src/init/relax_extra.rs:1739-1742."
 
 [[internal_writes]]
 site_id = "relax:varcontrol_target:l176"
@@ -2303,8 +2308,8 @@ mesa_source = "star/private/relax.f90:1925"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: when (ierr == 0), sets s% mass_change = final_mass_change"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_mass_change_ramp_reaches_final_mdot"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:varcontrol_target:l193"
@@ -2358,8 +2363,8 @@ mesa_source = "star/private/relax.f90:1990"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMassChange::check_model"
 status = "ported"
 trigger = "In relax_mass_change_check_model: executes s% mass_change = frac*final_mass_change + (1-frac)*init_mass_change"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2050"
@@ -2787,8 +2792,8 @@ mesa_source = "star/private/relax.f90:2937"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In do_relax_dxdt_nuc_factor: executes s% dxdt_nuc_factor = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_dxdt_nuc_factor_multiplier_reaches_target"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_timestep:l294"
@@ -2831,8 +2836,8 @@ mesa_source = "star/private/relax.f90:2986"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxDxdtNucFactor::check_model"
 status = "ported"
 trigger = "In relax_dxdt_nuc_factor_check_model: executes s% dxdt_nuc_factor = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:eps_nuc_factor:l3023"
@@ -2875,8 +2880,8 @@ mesa_source = "star/private/relax.f90:3041"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In do_relax_eps_nuc_factor: executes s% eps_nuc_factor = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_eps_nuc_factor_multiplier_reaches_target"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3054"
@@ -2919,8 +2924,8 @@ mesa_source = "star/private/relax.f90:3090"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxEpsNucFactor::check_model"
 status = "ported"
 trigger = "In relax_eps_nuc_factor_check_model: executes s% eps_nuc_factor = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:opacity_max:l3132"
@@ -2963,8 +2968,8 @@ mesa_source = "star/private/relax.f90:3151"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In do_relax_opacity_max: executes s% opacity_max = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_max_multiplier_reaches_target"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3164"
@@ -3040,8 +3045,9 @@ mesa_source = "star/private/relax.f90:3263"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_surface_cell_dq = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_max_surf_dq_multiplier_reaches_target"
+issues = ["#1815"]
+notes = "Asserts model.controls.mix_wind.max_surface_cell_dq at crates/spyres-star/tests/init_relax/cov4a2_job_init_photo_and_relax.rs:1177-1179."
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3276"
@@ -4890,6 +4896,8 @@ mesa_source = "star/public/star_lib.f90:241"
 rust_target = "crates/spyres-star/src/state/star_lib_ext.rs::set_dir_for_logs_and_profiles"
 status = "ported"
 trigger = "In set_dir_for_logs_and_profiles: executes s% log_directory = dir_name"
-evidence = ""
-issues = ["#1815", "#2058"]
+# call chain: star_core_r2_matches_mesa_26_4_1_hex_oracles_at_zero_ulp -> verify_star_lib -> set_dir_for_logs_and_profiles
+evidence = "test:spyres-star::r2_star_core::star_core_r2_matches_mesa_26_4_1_hex_oracles_at_zero_ulp"
+issues = ["#1815"]
+notes = "Asserts m.controls.output.log_directory against sl_basic_1/log_dir at crates/spyres-star/tests/core/r2_star_core.rs:1366."
 

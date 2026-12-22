@@ -15,6 +15,6 @@ tracking_issue = "#2058"
 "control:ported" = 6
 "field:ported" = 12
 "hook:ported" = 1
-"internal_write:ported" = 94
+"internal_write:ported" = 76
 "routine:partial" = 13
 "routine:ported" = 266
