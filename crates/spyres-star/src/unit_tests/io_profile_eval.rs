@@ -365,6 +365,14 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     // copied at the start of a step (`star/private/struct_burn_mix.f90:323`)
     // and `set_grads` fills `grad_density` and `grad_temperature`
     // (`star/private/hydro_vars.f90:550, 1050-1076`).
+    // `grav_eff` fails closed when `v_flag = false` and `zero_when_allocate`
+    // is false (`star/private/alloc.f90:600,1754`, #2061); enable
+    // `zero_when_allocate` only for the 582-column sweep below and restore it.
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.zero_when_allocate = true;
+        })
+        .unwrap();
     model.mu_start.clone_from(&model.mu);
     crate::rotation::mix_info::set_grad_density_and_temperature(&mut model);
     crate::io::report::do_report_summaries(&mut model)
@@ -407,6 +415,11 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     .expect("evaluate ported columns");
     assert_eq!(data.names.len(), 582 - NOT_PORTED_PROFILE_COLUMNS.len());
     assert_eq!(data.n_rows, 3);
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.zero_when_allocate = false;
+        })
+        .unwrap();
 
     // Negative `N^2`, zero `N^2` with negative zero, and direct division fields
     // preserve exact `maxsd` / IEEE semantics without synthetic `1e-99` masking.
