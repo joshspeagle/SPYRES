@@ -1,7 +1,7 @@
 # Rust Extras API Reference (`v0.2.0`, `#1833`)
 
 This page documents the frozen crate-root Rust extras API for external user
-Cargo crates (`docs/design/rust-extras-loading.md`). All four crates enforce
+Cargo crates ([Rust Extras Build and Loading Model](../design/rust-extras-loading.md)). All four crates enforce
 `#![forbid(unsafe_code)]`, and downstream crates can import the traits,
 handles, config loaders, field accessors, and runners directly from crate
 roots without depending on internal module paths.
