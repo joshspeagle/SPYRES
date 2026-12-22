@@ -12,6 +12,8 @@ pub mod star;
 pub mod star_agb_hb;
 pub mod star_atm_pulse;
 pub mod star_burn_flame;
+pub mod star_mixing_init;
+pub mod star_ns_wd_simplex;
 pub mod t_tau_gradr;
 pub mod twin_studies;
 
@@ -28,7 +30,13 @@ pub use t_tau_gradr::TTauGradrExtras;
 /// Static registry of `StarExtras` handlers linked into this binary.
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
+    "examples_extras::star::1M_pre_ms_to_wd",
     "examples_extras::star::T_tau_gradr",
+    "examples_extras::star::extended_convective_penetration",
+    "examples_extras::star::make_env",
+    "examples_extras::star::ns_c",
+    "examples_extras::star::ns_h",
+    "examples_extras::star::ns_he",
     "examples_extras::star::rsp_BEP",
     "examples_extras::star::rsp_BLAP",
     "examples_extras::star::rsp_Cepheid",
@@ -38,7 +46,11 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::rsp_check_2nd_crossing",
     "examples_extras::star::rsp_gyre",
     "examples_extras::star::rsp_save_and_load_file",
+    "examples_extras::star::simplex_solar_calibration",
     "examples_extras::star::twin_studies",
+    "examples_extras::star::tzo",
+    "examples_extras::star::wd_cool_0.6M",
+    "examples_extras::star::wd_nova_burst",
     "examples_extras::star::1.4M_ms_op_mono",
     "examples_extras::star::check_pulse_atm",
     "examples_extras::star::gyre_in_mesa_bcep",
@@ -279,6 +291,118 @@ fn check_common_gates(
     }
 }
 
+fn dispatch_core_star_handler(handler: &str) -> Option<Box<dyn StarExtras>> {
+    match handler {
+        "examples_extras::TTauGradrExtras"
+        | "examples_extras::star::T_tau_gradr" => {
+            Some(Box::new(TTauGradrExtras::default()))
+        }
+        "examples_extras::star::1M_pre_ms_to_wd" => {
+            Some(Box::new(star::pre_ms_1m_to_wd::extras()))
+        }
+        "examples_extras::star::extended_convective_penetration" => {
+            Some(Box::new(star::extended_convective_penetration::extras()))
+        }
+        "examples_extras::star::make_env" => {
+            Some(Box::new(star::make_env::extras()))
+        }
+        "examples_extras::star::ns_c" => Some(Box::new(star::ns_c::extras())),
+        "examples_extras::star::ns_h" => Some(Box::new(star::ns_h::extras())),
+        "examples_extras::star::ns_he" => Some(Box::new(star::ns_he::extras())),
+        "examples_extras::star::rsp_BEP" => {
+            Some(Box::new(star::rsp_bep::extras()))
+        }
+        "examples_extras::star::rsp_BLAP" => {
+            Some(Box::new(star::rsp_blap::extras()))
+        }
+        "examples_extras::star::rsp_Cepheid" => {
+            Some(Box::new(star::rsp_cepheid::extras()))
+        }
+        "examples_extras::star::rsp_Delta_Scuti" => {
+            Some(Box::new(star::rsp_delta_scuti::extras()))
+        }
+        "examples_extras::star::rsp_RR_Lyrae" => {
+            Some(Box::new(star::rsp_rr_lyrae::extras()))
+        }
+        "examples_extras::star::rsp_Type_II_Cepheid" => {
+            Some(Box::new(star::rsp_type_ii_cepheid::extras()))
+        }
+        "examples_extras::star::rsp_check_2nd_crossing" => {
+            Some(Box::new(star::rsp_check_2nd_crossing::extras()))
+        }
+        "examples_extras::star::rsp_gyre" => {
+            Some(Box::new(star::rsp_gyre::extras()))
+        }
+        "examples_extras::star::rsp_save_and_load_file" => {
+            Some(Box::new(star::rsp_save_and_load_file::extras()))
+        }
+        "examples_extras::star::simplex_solar_calibration" => {
+            Some(Box::new(star::simplex_solar_calibration::extras()))
+        }
+        "examples_extras::star::twin_studies" => {
+            Some(Box::new(star::twin_studies::extras()))
+        }
+        "examples_extras::star::tzo" => Some(Box::new(star::tzo::extras())),
+        "examples_extras::star::wd_cool_0.6M" => {
+            Some(Box::new(star::wd_cool_0_6m::extras()))
+        }
+        "examples_extras::star::wd_nova_burst" => {
+            Some(Box::new(star::wd_nova_burst::extras()))
+        }
+        _ => None,
+    }
+}
+
+fn dispatch_suite_star_handler(handler: &str) -> Option<Box<dyn StarExtras>> {
+    match handler {
+        "examples_extras::star::1.4M_ms_op_mono" => {
+            Some(Box::new(star_atm_pulse::ms_op_mono_extras()))
+        }
+        "examples_extras::star::check_pulse_atm" => {
+            Some(Box::new(star_atm_pulse::check_pulse_atm_extras()))
+        }
+        "examples_extras::star::gyre_in_mesa_bcep"
+        | "examples_extras::star::gyre_in_mesa_envelope"
+        | "examples_extras::star::gyre_in_mesa_ms"
+        | "examples_extras::star::gyre_in_mesa_rsg"
+        | "examples_extras::star::gyre_in_mesa_spb"
+        | "examples_extras::star::gyre_in_mesa_wd" => {
+            Some(Box::new(star_atm_pulse::gyre_in_mesa_extras()))
+        }
+        "examples_extras::star::R_CrB_star" => {
+            Some(Box::new(star_agb_hb::r_crb_star_extras()))
+        }
+        "examples_extras::star::c13_pocket" => {
+            Some(Box::new(star_agb_hb::c13_pocket_extras()))
+        }
+        "examples_extras::star::hb_2M" => {
+            Some(Box::new(star_agb_hb::hb_2m_extras()))
+        }
+        "examples_extras::star::low_z" => {
+            Some(Box::new(star_agb_hb::low_z_extras()))
+        }
+        "examples_extras::star::5M_cepheid_blue_loop" => {
+            Some(Box::new(star_burn_flame::cepheid_blue_loop_extras()))
+        }
+        "examples_extras::star::adjust_net" => {
+            Some(Box::new(star_burn_flame::adjust_net_extras()))
+        }
+        "examples_extras::star::carbon_kh" => {
+            Some(Box::new(star_burn_flame::carbon_kh_extras()))
+        }
+        "examples_extras::star::cburn_inward" => {
+            Some(Box::new(star_burn_flame::cburn_inward_extras()))
+        }
+        "examples_extras::star::conductive_flame" => {
+            Some(Box::new(star_burn_flame::conductive_flame_extras()))
+        }
+        "examples_extras::star::pisn" => {
+            Some(Box::new(star_burn_flame::pisn_extras()))
+        }
+        _ => None,
+    }
+}
+
 /// Statically dispatches a [`StarExtras`] handler or fails closed.
 ///
 /// # Errors
@@ -290,95 +414,17 @@ pub fn dispatch_star_handler(
     let Some(handler) = check_common_gates(req, LINKED_STAR_HANDLERS)? else {
         return Ok(Box::new(DefaultStarExtras));
     };
-    match handler.as_str() {
-        "examples_extras::TTauGradrExtras"
-        | "examples_extras::star::T_tau_gradr" => {
-            Ok(Box::new(TTauGradrExtras::default()))
-        }
-        "examples_extras::star::rsp_BEP" => {
-            Ok(Box::new(star::rsp_bep::extras()))
-        }
-        "examples_extras::star::rsp_BLAP" => {
-            Ok(Box::new(star::rsp_blap::extras()))
-        }
-        "examples_extras::star::rsp_Cepheid" => {
-            Ok(Box::new(star::rsp_cepheid::extras()))
-        }
-        "examples_extras::star::rsp_Delta_Scuti" => {
-            Ok(Box::new(star::rsp_delta_scuti::extras()))
-        }
-        "examples_extras::star::rsp_RR_Lyrae" => {
-            Ok(Box::new(star::rsp_rr_lyrae::extras()))
-        }
-        "examples_extras::star::rsp_Type_II_Cepheid" => {
-            Ok(Box::new(star::rsp_type_ii_cepheid::extras()))
-        }
-        "examples_extras::star::rsp_check_2nd_crossing" => {
-            Ok(Box::new(star::rsp_check_2nd_crossing::extras()))
-        }
-        "examples_extras::star::rsp_gyre" => {
-            Ok(Box::new(star::rsp_gyre::extras()))
-        }
-        "examples_extras::star::rsp_save_and_load_file" => {
-            Ok(Box::new(star::rsp_save_and_load_file::extras()))
-        }
-        "examples_extras::star::twin_studies" => {
-            Ok(Box::new(star::twin_studies::extras()))
-        }
-        "examples_extras::star::1.4M_ms_op_mono" => {
-            Ok(Box::new(star_atm_pulse::ms_op_mono_extras()))
-        }
-        "examples_extras::star::check_pulse_atm" => {
-            Ok(Box::new(star_atm_pulse::check_pulse_atm_extras()))
-        }
-        "examples_extras::star::gyre_in_mesa_bcep"
-        | "examples_extras::star::gyre_in_mesa_envelope"
-        | "examples_extras::star::gyre_in_mesa_ms"
-        | "examples_extras::star::gyre_in_mesa_rsg"
-        | "examples_extras::star::gyre_in_mesa_spb"
-        | "examples_extras::star::gyre_in_mesa_wd" => {
-            Ok(Box::new(star_atm_pulse::gyre_in_mesa_extras()))
-        }
-        "examples_extras::star::R_CrB_star" => {
-            Ok(Box::new(star_agb_hb::r_crb_star_extras()))
-        }
-        "examples_extras::star::c13_pocket" => {
-            Ok(Box::new(star_agb_hb::c13_pocket_extras()))
-        }
-        "examples_extras::star::hb_2M" => {
-            Ok(Box::new(star_agb_hb::hb_2m_extras()))
-        }
-        "examples_extras::star::low_z" => {
-            Ok(Box::new(star_agb_hb::low_z_extras()))
-        }
-        "examples_extras::star::5M_cepheid_blue_loop" => {
-            Ok(Box::new(star_burn_flame::cepheid_blue_loop_extras()))
-        }
-        "examples_extras::star::adjust_net" => {
-            Ok(Box::new(star_burn_flame::adjust_net_extras()))
-        }
-        "examples_extras::star::carbon_kh" => {
-            Ok(Box::new(star_burn_flame::carbon_kh_extras()))
-        }
-        "examples_extras::star::cburn_inward" => {
-            Ok(Box::new(star_burn_flame::cburn_inward_extras()))
-        }
-        "examples_extras::star::conductive_flame" => {
-            Ok(Box::new(star_burn_flame::conductive_flame_extras()))
-        }
-        "examples_extras::star::pisn" => {
-            Ok(Box::new(star_burn_flame::pisn_extras()))
-        }
-        other => Err(DispatchError::UnknownHandler {
+    dispatch_core_star_handler(&handler)
+        .or_else(|| dispatch_suite_star_handler(&handler))
+        .ok_or_else(|| DispatchError::UnknownHandler {
             config_path: req.config_path.to_owned(),
             table_name: req.table_name.to_owned(),
-            handler: other.to_owned(),
+            handler,
             linked: LINKED_STAR_HANDLERS
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
-        }),
-    }
+        })
 }
 
 /// Statically dispatches a [`BinaryExtras`] handler or fails closed.
