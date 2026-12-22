@@ -1,5 +1,5 @@
 {
-"header": {"generator": "scripts/dashboard/build_routine_inventory.py", "schema_version": 1, "mesa_version": "r26.4.1", "upstream_commit": "c8c202662922a22b3efefa824473ad615c623afd", "covered_suffixes": [".f90", ".F90", ".f", ".inc", ".incl", ".dek", ".fpp", ".fypp"], "skipped_files_by_suffix": {".c": 1, ".h": 1, ".trf": 37}, "files": 1061, "routines": 7997},
+"header": {"generator": "scripts/dashboard/build_routine_inventory.py", "schema_version": 1, "mesa_version": "r26.4.1", "upstream_commit": "c8c202662922a22b3efefa824473ad615c623afd", "covered_suffixes": [".f90", ".F90", ".f", ".inc", ".incl", ".dek", ".fpp", ".fypp"], "skipped_files_by_suffix": {".c": 1, ".h": 1, ".trf": 36}, "files": 1062, "routines": 7998},
 "files": {
 "adipls/adipack.c/adiajobs/adipr.incl": {"sha256": "c2f9fe2553578c7fa3270050a0569be344c01c4bc0955fe2d94a5abbfba904ec", "lines": 5, "outside": 5, "routines": [
 ]},
@@ -9495,6 +9495,9 @@
 "stella/src/formod.inc": {"sha256": "607f1ddcccbaa149bc888d4aaa35e54412c81e5b15602fa90c694e350d21cb3f", "lines": 12, "outside": 12, "routines": [
 ]},
 "stella/src/fundrad.inc": {"sha256": "62f11736e6fc7ebd7fb1c517af1767be4ce724a3665118170e700f4adf474307", "lines": 28, "outside": 28, "routines": [
+]},
+"stella/src/hapsepWithComp.trf": {"sha256": "ec1d79fde25c07875613ea8e40c04235ab0721dabafc68700304be5373012a18", "lines": 136, "outside": 6, "routines": [
+["Happa", "subroutine", "", 7, 136]
 ]},
 "stella/src/hapsepnc.f": {"sha256": "9326dda3414851c1406163fdaf6c7b8e90455cf46c6a0d5611cfa0ce468a340c", "lines": 208, "outside": 0, "routines": [
 ["Happa", "subroutine", "", 1, 208]

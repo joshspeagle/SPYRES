@@ -1105,7 +1105,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         "passes. Any state but `current` credits no routine.",
         "",
         f"{head['files_not_in_inventory']} manifest files are not in the "
-        "inventory (C sources and STELLA `.trf` files) and are excluded from "
+        "inventory (C sources and STELLA `.trf` files whose `.f` siblings "
+        "the build compiles) and are excluded from "
         "every figure; none of them is in the core engine modules. Contained "
         "procedures are separate routines, counted once each.",
         "",

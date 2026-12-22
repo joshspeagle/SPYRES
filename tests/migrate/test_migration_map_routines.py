@@ -332,16 +332,25 @@ def test_real_repo_routines_and_deferred_issues(
     # No synthesized routine row carries closed #174 fallback.
     assert not any("#174" in r.issues for r in scoped_rows)
 
-    # Stella deferred_scope carries #172.
+    # Linked Stella routines carry #172 as deferred_scope; unlinked routines
+    # and unexpanded hapsepWithComp.trf::Happa are marked not_applicable.
     expected_stella = sum(
         1 for rec in records if rec.upstream_path.startswith("stella/")
     )
     stella_rows = [r for r in scoped_rows if r.mesa_name.startswith("stella/")]
     assert len(stella_rows) == expected_stella
-    assert all(
-        r.status == schema.MigrationStatus.DEFERRED and "#172" in r.issues
+    stella_deferred = [
+        r for r in stella_rows if r.status == schema.MigrationStatus.DEFERRED
+    ]
+    stella_na = [
+        r
         for r in stella_rows
-    )
+        if r.status == schema.MigrationStatus.NOT_APPLICABLE
+    ]
+    assert len(stella_deferred) == 183
+    assert len(stella_na) == 56
+    assert len(stella_deferred) + len(stella_na) == expected_stella
+    assert all("#172" in r.issues for r in stella_deferred)
 
     # Expected deferred_169 file:line matches across real snapshot issues.
     remesh = loaded.get_routine("star/private/adjust_mesh.f90", "remesh")
