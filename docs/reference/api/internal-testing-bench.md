@@ -63,6 +63,10 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.harness.harness_runner
 
+`spyres.testing.harness.config_stage` stages a converted `spyres-config/1` file and provenance sidecar for `--via-config` harness runs without mutating source inputs, activating stub `[extras]` blocks only when a ported Python handler is bound.
+
+::: spyres.testing.harness.config_stage
+
 ::: spyres.testing.harness.report_sections
 
 ::: spyres.testing.harness.report_json
