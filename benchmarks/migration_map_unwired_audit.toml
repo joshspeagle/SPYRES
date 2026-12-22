@@ -41,12 +41,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "astero/private/adipls_support.f90::store_model_for_adipls::redist_amdl"
-classification = "engine_called"
-call_path = "astero/private/adipls_support.f90:293"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "astero/private/astero_run_support.f90::simplex_inverse"
 classification = "engine_called"
 call_path = "astero/private/astero_run_support.f90:943"
@@ -77,99 +71,15 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "eos/private/eos_initialize.f90::Init_eos"
-classification = "engine_called"
-call_path = "eos/public/eos_lib.f90:36 (via star/private/init.f90:1226)"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "eos/private/eoscms_eval.f90::eosCMS_init"
 classification = "library_only"
 call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "eos/private/eosdt_load_tables.f90::Load1_eosDT_Table::failed"
-classification = "engine_called"
-call_path = "eos/private/eosdt_load_tables.f90:331"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/eosdt_load_tables.f90::Read_EoS_Cache"
-classification = "engine_called"
-call_path = "eos/private/eosdt_load_tables.f90:311"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/eosdt_load_tables.f90::check_for_error_in_eosDT_data"
-classification = "engine_called"
-call_path = "eos/private/eosdt_load_tables.f90:242"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/eosdt_load_tables.f90::load_single_eosDT_table_by_id::do_read"
-classification = "engine_called"
-call_path = "eos/private/eosdt_load_tables.f90:108"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/eosdt_load_tables.f90::load_single_eosDT_table_by_id::read_one"
-classification = "engine_called"
-call_path = "eos/private/eosdt_load_tables.f90:117 (via eos/private/eosdt_load_tables.f90:108)"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "eos/private/eosdt_load_tables.f90::request_user_to_reinstall"
 classification = "engine_called"
 call_path = "eos/private/eosdt_load_tables.f90:281"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::FITION9"
-classification = "engine_called"
-call_path = "eos/private/pc_eos.f90:565"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::Make_Interpolation_Data"
-classification = "engine_called"
-call_path = "eos/private/pc_support.f90:767"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::Read_Cache"
-classification = "engine_called"
-call_path = "eos/private/pc_support.f90:698"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::get_FITION9"
-classification = "engine_called"
-call_path = "eos/private/pc_eos.f90:694"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::get_FITION9::build_FITION9_data"
-classification = "engine_called"
-call_path = "eos/private/pc_support.f90:97 (via eos/private/pc_eos.f90:694)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::get_FSCRliq8"
-classification = "engine_called"
-call_path = "eos/private/pc_eos.f90:846"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::load_eosPC_support_Info::Check_Interpolation_Data"
-classification = "engine_called"
-call_path = "eos/private/pc_support.f90:771"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "eos/private/pc_support.f90::load_eosPC_support_Info::failed"
-classification = "engine_called"
-call_path = "eos/private/pc_support.f90:716"
 issue = "#2011"
 
 [[entries]]
@@ -179,34 +89,16 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "eos/public/eos_lib.f90::eos_init"
-classification = "engine_called"
-call_path = "star/private/init.f90:1226"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "eos/public/eos_lib.f90::eos_set_control_namelist"
 classification = "library_only"
 call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "eos/public/eos_lib.f90::num_eos_files_loaded"
-classification = "engine_called"
-call_path = "star/job/run_star_support.f90:548"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "ionization/public/ionization_lib.f90::create_table_plot_files"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "mtx/private/mtx_support.f90::do_chunk_band_to_row_sparse"
-classification = "engine_called"
-call_path = "mtx/private/mtx_support.f90:190"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "mtx/private/mtx_support.f90::do_dense_to_col_sparse_0_based_qp"
@@ -299,72 +191,6 @@ call_path = "mtx/private/my_lapack95.f90:265 (via mtx/private/bcyclic.f90:146)"
 issue = "#2011"
 
 [[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_getrs"
-classification = "engine_called"
-call_path = "mtx/private/bcyclic.f90:238"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_getrs_4_by_1"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:964 (via mtx/private/bcyclic.f90:238)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_getrs_4_by_4"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:972 (via mtx/private/bcyclic.f90:238)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_getrs_5_by_1"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:968 (via mtx/private/bcyclic.f90:238)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_getrs_5_by_5"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:975 (via mtx/private/bcyclic.f90:238)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_laswp"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:979 (via mtx/private/bcyclic.f90:238)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_laswp_4_by_1"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:1287 (via mtx/private/my_lapack95.f90:964 (via mtx/private/bcyclic.f90:238))"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_laswp_4_by_4"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:1201 (via mtx/private/my_lapack95.f90:972 (via mtx/private/bcyclic.f90:238))"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_laswp_5_by_1"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:1161 (via mtx/private/my_lapack95.f90:968 (via mtx/private/bcyclic.f90:238))"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/private/my_lapack95.f90::my_laswp_5_by_5"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:1014 (via mtx/private/my_lapack95.f90:975 (via mtx/private/bcyclic.f90:238))"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "mtx/public/mtx_bcyclic_dble_decsol.dek::bcyclic_dble_work_sizes"
-classification = "engine_called"
-call_path = "star/private/diffusion.f90:526"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "mtx/public/mtx_dble_decsol.dek::lapack_decbc"
 classification = "library_only"
 call_path = ""
@@ -399,12 +225,6 @@ mesa_name = "mtx/public/mtx_dble_decsol.dek::lapack_solc"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "mtx/public/mtx_dble_decsol.dek::lapack_work_sizes"
-classification = "engine_called"
-call_path = "net/private/net_burn_const_p.f90:137"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "mtx/public/mtx_dble_decsol.dek::lapack_zwork_sizes"
@@ -521,12 +341,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "mtx/public/mtx_solve_routines.inc::my_getrs"
-classification = "engine_called"
-call_path = "mtx/private/bcyclic.f90:238"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "mtx/public/mtx_solve_routines.inc::my_getrs1"
 classification = "engine_called"
 call_path = "net/private/net_burn_support.f90:464"
@@ -555,12 +369,6 @@ mesa_name = "mtx/public/mtx_solve_routines.inc::my_getrs_no_pivot"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "mtx/public/mtx_solve_routines.inc::my_laswp"
-classification = "engine_called"
-call_path = "mtx/private/my_lapack95.f90:979 (via mtx/private/bcyclic.f90:238)"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "mtx/public/mtx_solve_routines.inc::qrdcmp"
@@ -599,30 +407,6 @@ call_path = "net/private/net_burn_support.f90:130"
 issue = "#2011"
 
 [[entries]]
-mesa_name = "net/private/net_approx21.f90::num_mesa_reactions"
-classification = "engine_called"
-call_path = "net/private/net_approx21.f90:395"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/private/net_approx21.f90::num_reactions"
-classification = "engine_called"
-call_path = "net/private/net_approx21.f90:1538"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/private/net_approx21.f90::species"
-classification = "engine_called"
-call_path = "data/star_data/zams_models/create_z2m2_y28/src/run_star_extras.f90:277"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/private/net_derivs_support.f90::check_balance"
-classification = "engine_called"
-call_path = "net/private/net_derivs_support.f90:228"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "net/private/net_initialize.f90::add_net_isos"
 classification = "library_only"
 call_path = ""
@@ -653,12 +437,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "net/private/net_initialize.f90::start_net_def"
-classification = "engine_called"
-call_path = "net/public/net_lib.f90:87 (via net/private/net_initialize.f90:1756)"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "net/public/burner_const_density_get_eos_info.inc::get_eos_info_for_burn_at_const_density"
 classification = "engine_called"
 call_path = "net/private/net_burn_const_density.f90:398"
@@ -680,24 +458,6 @@ issue = ""
 mesa_name = "net/public/net_def.f90::do_net_set_fe56ec_fake_factor"
 classification = "engine_called"
 call_path = "net/public/net_lib.f90:301 (via star/private/net.f90:747)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/public/net_def.f90::do_net_set_logTcut"
-classification = "engine_called"
-call_path = "net/public/net_lib.f90:314 (via star/private/net.f90:741)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/public/net_lib.f90::clean1"
-classification = "engine_called"
-call_path = "star/private/adjust_xyz.f90:231"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/public/net_lib.f90::clean_up_fractions"
-classification = "engine_called"
-call_path = "star/private/adjust_mesh.f90:109"
 issue = "#2011"
 
 [[entries]]
@@ -815,24 +575,6 @@ call_path = "star/private/net.f90:747"
 issue = "#2011"
 
 [[entries]]
-mesa_name = "net/public/net_lib.f90::net_set_logTcut"
-classification = "engine_called"
-call_path = "star/private/net.f90:741"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/public/net_lib.f90::net_start_def"
-classification = "engine_called"
-call_path = "net/private/net_initialize.f90:1756"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/ratelib.f90::do_reaclib"
-classification = "engine_called"
-call_path = "rates/private/ratelib.f90:464 (via rates/private/ratelib.f90:443)"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "rates/private/ratelib.f90::fowthrsh"
 classification = "library_only"
 call_path = ""
@@ -903,24 +645,6 @@ mesa_name = "rates/private/ratelib.f90::jina_reaclib_4_2"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "rates/private/ratelib.f90::mazurek"
-classification = "engine_called"
-call_path = "rates/public/rates_lib.f90:873"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/ratelib.f90::mazurek_init"
-classification = "engine_called"
-call_path = "rates/private/rates_initialize.f90:1418"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/ratelib.f90::n14_electron_capture_rate"
-classification = "engine_called"
-call_path = "rates/public/rates_lib.f90:911"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "rates/private/ratelib.f90::rate_al27pg_c96"
@@ -999,12 +723,6 @@ mesa_name = "rates/private/ratelib.f90::rate_c12c12a_jina"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "rates/private/ratelib.f90::rate_c12c12npa"
-classification = "engine_called"
-call_path = "rates/private/ratelib.f90:1031"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "rates/private/ratelib.f90::rate_c12c12p_jina"
@@ -1391,12 +1109,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "rates/private/ratelib.f90::rate_o16o16_fxt"
-classification = "engine_called"
-call_path = "rates/private/ratelib.f90:1773"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "rates/private/ratelib.f90::rate_o16o16a"
 classification = "library_only"
 call_path = ""
@@ -1547,12 +1259,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "rates/private/ratelib.f90::rate_tripalf_reaclib"
-classification = "engine_called"
-call_path = "rates/private/ratelib.f90:443"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "rates/private/ratelib.f90::rate_v44pg_jina"
 classification = "library_only"
 call_path = ""
@@ -1643,60 +1349,6 @@ call_path = "rates/private/ratelib.f90:3793 (via rates/private/ratelib.f90:776)"
 issue = "#2011"
 
 [[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle"
-classification = "engine_called"
-call_path = "rates/private/reaclib_print.f90:181"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::do_n_to_m"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:482 (via rates/private/reaclib_print.f90:181)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::long_form"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:504 (via rates/private/reaclib_print.f90:181)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::one_one"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:483 (via rates/private/reaclib_print.f90:181)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::one_two"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:489 (via rates/private/reaclib_print.f90:181)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::sort"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:428 (via rates/private/reaclib_print.f90:181)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::switch_if_necessary"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:714 (via rates/private/reaclib_support.f90:482 (via rates/private/reaclib_print.f90:181))"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::two_one"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:487 (via rates/private/reaclib_print.f90:181)"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "rates/private/reaclib_support.f90::get1_reaction_handle::two_two"
-classification = "engine_called"
-call_path = "rates/private/reaclib_support.f90:500 (via rates/private/reaclib_print.f90:181)"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "star/other/other_rsp_build_model.f90::null_other_rsp_build_model"
 classification = "engine_called"
 call_path = "star/private/init.f90:630"
@@ -1727,22 +1379,10 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "star/private/auto_diff_support.f90::get_w"
-classification = "engine_called"
-call_path = "star/private/profile_getval.f90:1869"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "star/private/auto_diff_support.f90::get_w_start"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::unwrap"
-classification = "engine_called"
-call_path = "star/private/star_utils.f90:1638"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_ChiRho_p1"
@@ -1793,39 +1433,9 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_T_00"
-classification = "engine_called"
-call_path = "star/private/eps_grav.f90:156"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_T_m1"
-classification = "engine_called"
-call_path = "star/private/hydro_rsp2.f90:473"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_T_p1"
 classification = "engine_called"
 call_path = "star/private/hydro_eqns.f90:1013"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_d_00_start"
-classification = "engine_called"
-call_path = "star/private/star_utils.f90:3817"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_d_m1_start"
-classification = "engine_called"
-call_path = "star/private/star_utils.f90:3821"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_d_p1"
-classification = "engine_called"
-call_path = "star/private/hydro_eqns.f90:1093"
 issue = "#2011"
 
 [[entries]]
@@ -1847,12 +1457,6 @@ call_path = "star/private/eps_grav.f90:153"
 issue = "#2011"
 
 [[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_dxh_lnd"
-classification = "engine_called"
-call_path = "star/private/eps_grav.f90:152"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_dxh_u_face"
 classification = "library_only"
 call_path = ""
@@ -1863,12 +1467,6 @@ mesa_name = "star/private/auto_diff_support.f90::wrap_dxh_v_face"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_e_m1"
-classification = "engine_called"
-call_path = "star/private/hydro_energy.f90:341"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_e_p1"
@@ -1943,18 +1541,6 @@ call_path = "star/private/auto_diff_support.f90:1390 (via star/private/hydro_rot
 issue = "#2011"
 
 [[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_kap_00"
-classification = "engine_called"
-call_path = "star/private/hydro_rsp2.f90:916"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_kap_m1"
-classification = "engine_called"
-call_path = "star/private/hydro_rsp2.f90:1031"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_kap_p1"
 classification = "library_only"
 call_path = ""
@@ -1997,18 +1583,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_lnPeos_00"
-classification = "engine_called"
-call_path = "star/private/hydro_eqns.f90:1053"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_lnPeos_m1"
-classification = "engine_called"
-call_path = "star/private/hydro_rsp2.f90:246"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_lnPeos_p1"
 classification = "library_only"
 call_path = ""
@@ -2031,18 +1605,6 @@ mesa_name = "star/private/auto_diff_support.f90::wrap_lnR_p1"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_lnT_00"
-classification = "engine_called"
-call_path = "star/private/hydro_eqns.f90:1020"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_lnT_m1"
-classification = "engine_called"
-call_path = "star/private/hydro_rsp2.f90:477"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_lnT_p1"
@@ -2109,24 +1671,6 @@ mesa_name = "star/private/auto_diff_support.f90::wrap_s_p1"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_u_face_00"
-classification = "engine_called"
-call_path = "star/private/auto_diff_support.f90:1095"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_u_face_m1"
-classification = "engine_called"
-call_path = "star/private/auto_diff_support.f90:1080"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/auto_diff_support.f90::wrap_u_face_p1"
-classification = "engine_called"
-call_path = "star/private/auto_diff_support.f90:1108"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "star/private/auto_diff_support.f90::wrap_u_p1"
@@ -2243,24 +1787,6 @@ call_path = "star/private/mod_typical_charge.f90:94"
 issue = "#2011"
 
 [[entries]]
-mesa_name = "star/private/mix_info.f90::set_dPdr_dRhodr_info::slope_limit"
-classification = "engine_called"
-call_path = "star/private/mix_info.f90:2174"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/mix_info.f90::update_rotation_mixing_info::check"
-classification = "engine_called"
-call_path = "star/private/mix_info.f90:1593"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "star/private/mix_info.f90::update_rotation_mixing_info::check_D_omega"
-classification = "engine_called"
-call_path = "star/private/mix_info.f90:1594"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "star/private/pulse_cafein.f90::get_cafein_data::store_point_data_atm"
 classification = "engine_called"
 call_path = "star/private/pulse_cafein.f90:157"
@@ -2289,12 +1815,6 @@ mesa_name = "star/private/rsp_def.f90::check_for_T_or_P_inversions"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "star/private/rsp_def.f90::rsp_phase_time0"
-classification = "engine_called"
-call_path = "star/private/history.f90:2894"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "star/private/rsp_step.f90::calc_Fr"
@@ -2387,18 +1907,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "utils/private/utils_system.f90::cp"
-classification = "engine_called"
-call_path = "eos/private/eoscms_eval.f90:319"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "utils/private/utils_system.f90::f_c_string"
-classification = "engine_called"
-call_path = "utils/private/utils_system.f90:97 (via eos/private/eoscms_eval.f90:319)"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "utils/private/utils_system.f90::is_dir"
 classification = "engine_called"
 call_path = "utils/public/utils_lib.f90:930 (via astero/private/adipls_support.f90:258)"
@@ -2459,24 +1967,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "utils/public/utils_lib.f90::fill_with_NaNs"
-classification = "engine_called"
-call_path = "astero/private/astero_support.f90:334"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "utils/public/utils_lib.f90::fill_with_NaNs_2D"
-classification = "engine_called"
-call_path = "net/private/net_burn.f90:68"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "utils/public/utils_lib.f90::fill_with_NaNs_3D"
-classification = "engine_called"
-call_path = "star/private/alloc.f90:1586"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "utils/public/utils_lib.f90::fill_with_NaNs_4D"
 classification = "library_only"
 call_path = ""
@@ -2486,18 +1976,6 @@ issue = ""
 mesa_name = "utils/public/utils_lib.f90::folder_exists"
 classification = "engine_called"
 call_path = "astero/private/adipls_support.f90:258"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "utils/public/utils_lib.f90::get_compiler_version"
-classification = "engine_called"
-call_path = "binary/private/binary_private_def.f90:248"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "utils/public/utils_lib.f90::get_mesasdk_version"
-classification = "engine_called"
-call_path = "binary/private/binary_private_def.f90:249"
 issue = "#2011"
 
 [[entries]]
@@ -2543,15 +2021,9 @@ call_path = "utils/public/utils_lib.f90:879 (via eos/private/eosdt_load_tables.f
 issue = "#2011"
 
 [[entries]]
-mesa_name = "utils/public/utils_lib.f90::set_to_NaN"
-classification = "engine_called"
-call_path = "star/private/evolve.f90:121"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "utils/public/utils_lib.f90::strip"
 classification = "engine_called"
-call_path = "utils/public/utils_lib.f90:118 (via binary/private/binary_private_def.f90:249)"
+call_path = "utils/public/utils_lib.f90:118"
 issue = "#2011"
 
 [[entries]]
@@ -2564,12 +2036,6 @@ issue = "#2011"
 mesa_name = "utils/public/utils_lib.f90::utils_OMP_GET_MAX_THREADS"
 classification = "engine_called"
 call_path = "rates/private/rates_support.f90:290"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "utils/public/utils_lib.f90::utils_OMP_GET_THREAD_NUM"
-classification = "engine_called"
-call_path = "rates/private/rates_support.f90:295"
 issue = "#2011"
 
 [[entries]]

@@ -369,8 +369,8 @@ def test_real_repository_migration_map_passes_check(
     assert ratchet is not None
     assert ratchet.tracking_issue == check.DEFAULT_UNEVIDENCED_ISSUE
     assert wc_parsed == {"max_unevidenced": dict(ratchet.max_unevidenced)}
-    assert sum(wc_counts.values()) == 393
-    assert "393 unevidenced row(s) tracked under #2058" in cap_wc.err
+    assert sum(wc_counts.values()) == 392
+    assert "392 unevidenced row(s) tracked under #2058" in cap_wc.err
 
 
 def test_real_repository_migration_map_json_output(

@@ -22,13 +22,12 @@ upstream_lines = 522
 upstream_sha256 = "d30984d5b15c3816fc5ef9308c048c923f0fa124d194036ac9596a9e0274b87a"
 spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/dict_avl.rs"]
 notes = "Core IntegerDict operations ported in dict.rs, backed by verbatim AVL tree and 4*count APHash table in dict_avl.rs matching upstream descending do_get_dict_entries and idempotent do_integer_dict_create_hash (#1109)."
-
 [files.routine_map]
 "dict_hashkey" = "crates/spyres-utils/src/dict_avl.rs::dict_hashkey"
 "do_enter_hash" = "crates/spyres-utils/src/dict_avl.rs::do_enter_hash"
 "do_get_dict_entries" = "crates/spyres-utils/src/dict.rs::IntegerDict::entries"
-"do_integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
 "do_integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
+"do_integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
 "do_integer_dict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerDict::lookup"
 "do_integer_dict_map" = "crates/spyres-utils/src/dict_avl.rs::do_integer_dict_map"
 "find_key_entry" = "crates/spyres-utils/src/dict_avl.rs::find_key_entry"
@@ -48,12 +47,11 @@ upstream_lines = 525
 upstream_sha256 = "ef39ea643fdf4368c0f716d99ea5593aa85456f5b7024619c0727c276a023b71"
 spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/idict_avl.rs"]
 notes = "Core IntegerIdict operations ported in dict.rs, backed by verbatim AVL tree and 4*count APHash table in idict_avl.rs matching upstream descending do_get_idict_entries and idempotent do_integer_idict_create_hash (#1109)."
-
 [files.routine_map]
 "do_enter_hash" = "crates/spyres-utils/src/idict_avl.rs::do_enter_hash"
 "do_get_idict_entries" = "crates/spyres-utils/src/dict.rs::IntegerIdict::entries"
-"do_integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define_and_report_duplicates"
 "do_integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
+"do_integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define_and_report_duplicates"
 "do_integer_idict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerIdict::lookup"
 "do_integer_idict_map" = "crates/spyres-utils/src/idict_avl.rs::do_integer_idict_map"
 "find_key1_key2_entry" = "crates/spyres-utils/src/idict_avl.rs::find_key1_key2_entry"
@@ -82,7 +80,6 @@ upstream_lines = 270
 upstream_sha256 = "c0935511aba0c5c52aef9a154241b7e72097ccd90084492bc929fbde58a1f6f9"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/nan.rs"]
 notes = "is_bad_dp ported as is_bad in array_utils.rs; is_nan_dp, is_inf_dp, and set_nan_dp_{0d..4d} ported in nan.rs."
-
 [files.routine_map]
 "is_bad_dp" = "crates/spyres-utils/src/array_utils.rs::is_bad"
 "is_inf_dp" = "crates/spyres-utils/src/nan.rs::is_inf_dp"
@@ -100,7 +97,6 @@ upstream_lines = 292
 upstream_sha256 = "4c6ea43c3a75d83113d46f2bbde31ca6234be666e4164c8a4439dab213a27e0c"
 spyres_files = ["crates/spyres-utils/src/nan.rs"]
 notes = "Unwired IEEE binary128 NaN/Inf predicates and setters ported in nan.rs; status = \"partial\" matches utils_nan_dp.f90 because generic Fortran interface dispatchers (is_nan, is_inf, is_bad, set_nan) are not inventory procedures."
-
 [files.routine_map]
 "is_bad_qp" = "crates/spyres-utils/src/nan.rs::is_bad_qp"
 "is_inf_qp" = "crates/spyres-utils/src/nan.rs::is_inf_qp"
@@ -118,7 +114,6 @@ upstream_lines = 275
 upstream_sha256 = "531eca6daaf185430067f08123c69506010be807f1b3707a13d26f95b25c1f59"
 spyres_files = ["crates/spyres-utils/src/nan.rs"]
 notes = "Unwired IEEE f32 NaN/Inf predicates and setters ported in nan.rs; status = \"partial\" matches utils_nan_dp.f90 because generic Fortran interface dispatchers (is_nan, is_inf, is_bad, set_nan) are not inventory procedures."
-
 [files.routine_map]
 "is_bad_sp" = "crates/spyres-utils/src/nan.rs::is_bad_sp"
 "is_inf_sp" = "crates/spyres-utils/src/nan.rs::is_inf_sp"
@@ -148,12 +143,9 @@ upstream_path = "utils/private/utils_system.f90"
 module = "utils"
 upstream_lines = 137
 upstream_sha256 = "1d386911bc280949905deae0afab348fb5448aaa3e3544f3f55d797a4d46c44a"
-spyres_files = ["crates/spyres-utils/src/system_unwired.rs"]
-notes = "Unwired safe Rust std::fs filesystem and C-string utilities matching utils_system/utils_c_system; mkdir_p matches c_mkdir EEXIST semantics on existing regular files (#1530)."
-
+spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-eos/src/helm/table_io.rs", "crates/spyres-utils/src/cache_envelope.rs", "crates/spyres-utils/src/system_unwired.rs"]
+notes = "Unwired safe Rust std::fs filesystem and C-string utilities matching utils_system/utils_c_system; mkdir_p matches c_mkdir EEXIST semantics on existing regular files (#1530). Left is_dir/mkdir_p/mv on system_unwired.rs pending #2103 rename so test_taxonomy evidence stays intact (#605); moved lexical false-positive cp and f_c_string to port_status_na (#2011)."
 [files.routine_map]
-"cp" = "crates/spyres-utils/src/system_unwired.rs::cp"
-"f_c_string" = "crates/spyres-utils/src/system_unwired.rs::f_c_string"
 "is_dir" = "crates/spyres-utils/src/system_unwired.rs::is_dir"
 "mkdir_p" = "crates/spyres-utils/src/system_unwired.rs::mkdir_p"
 "mv" = "crates/spyres-utils/src/system_unwired.rs::mv"
@@ -171,9 +163,8 @@ upstream_path = "utils/public/utils_lib.f90"
 module = "utils"
 upstream_lines = 1189
 upstream_sha256 = "9742046fd3b90c4dfc0ba7828837b2251e04378ead77b1da56a79dee7d2235e6"
-spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs", "crates/spyres-utils/src/unwired.rs"]
-notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; integer_{dict,idict}_create_hash and get_{dict,idict}_entries match upstream AVL descending order, 4*count APHash, and empty-dict Err (#1109); remove_underbars strips trailing ASCII spaces via trim_end_matches(' ') matching Fortran len_trim (#1119); split_line transcribes upstream logic verbatim and returns Err on out-of-bounds line(k:k) access (#169, #681); get_mesasdk_version, strip, switch_str, and utils_OMP_{GET_MAX,SET_NUM}_THREADS matched bit-exact against Round-2 MESA 26.4.1 oracles (#1530); append_line, append_data and append_data_filter_badnums take upstream's format_str and write through the gfortran format engine with -fno-sign-zero, matching MESA 26.4.1 byte for byte (format reversion, NaN/Inf, -1d99 substitution, n = 0 on an existing file, unopenable path) in mesa_26_4_1_utils_append_oracles.tsv (#1157). Port completion pass: `get_compiler_version` returns the reference build's `__GFORTRAN__` branch values (`gfortran`, `15.2.0`, as the reference histories' `compiler`/`build` header records), and `utils_OMP_GET_THREAD_NUM` returns the calling `rayon` worker index (0 outside a pool) as `OMP_GET_THREAD_NUM` does for its team."
-
+spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-binary/src/inlist/namelist_io.rs", "crates/spyres-eos/src/helm/table_io.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-net/src/burn_const_density.rs", "crates/spyres-star/src/init/job_init.rs", "crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/cache_envelope.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/nan.rs", "crates/spyres-utils/src/tokenize.rs", "crates/spyres-utils/src/unwired.rs"]
+notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; integer_{dict,idict}_create_hash and get_{dict,idict}_entries match upstream AVL descending order, 4*count APHash, and empty-dict Err (#1109); remove_underbars strips trailing ASCII spaces via trim_end_matches(' ') matching Fortran len_trim (#1119); split_line transcribes upstream logic verbatim and returns Err on out-of-bounds line(k:k) access (#169, #681); get_mesasdk_version, strip, switch_str, and utils_OMP_{GET_MAX,SET_NUM}_THREADS matched bit-exact against Round-2 MESA 26.4.1 oracles (#1530); append_line, append_data and append_data_filter_badnums take upstream's format_str and write through the gfortran format engine with -fno-sign-zero, matching MESA 26.4.1 byte for byte (format reversion, NaN/Inf, -1d99 substitution, n = 0 on an existing file, unopenable path) in mesa_26_4_1_utils_append_oracles.tsv (#1157). Port completion pass: `get_compiler_version` returns the reference build's `__GFORTRAN__` branch values (`gfortran`, `15.2.0`, as the reference histories' `compiler`/`build` header records), and `utils_OMP_GET_THREAD_NUM` returns the calling `rayon` worker index (0 outside a pool) as `OMP_GET_THREAD_NUM` does for its team. Remapped fill_with_NaNs*/set_to_NaN to spyres_utils::nan::set_nan_dp_* and utils_OMP_GET_THREAD_NUM to burn_1_zone_const_density_with_screening (thread_local! replaces OpenMP thread ID, #2011); left StrLowCase/StrUpCase/folder_exists/mkdir/mv/mv::error/strip/switch_str/utils_OMP_GET_MAX_THREADS on unwired.rs pending #2103 rename so oracle scope and test_taxonomy evidence stay intact (#2058, #605); moved get_compiler_version and get_mesasdk_version to port_status_na (#2011)."
 [files.routine_map]
 "StrLowCase" = "crates/spyres-utils/src/unwired.rs::str_low_case"
 "StrUpCase" = "crates/spyres-utils/src/unwired.rs::str_up_case"
@@ -182,15 +173,13 @@ notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 u
 "append_line" = "crates/spyres-utils/src/unwired.rs::append_line"
 "cp_file" = "crates/spyres-utils/src/unwired.rs::cp_file"
 "cp_file::error" = "crates/spyres-utils/src/unwired.rs::cp_file_error"
-"fill_with_NaNs" = "crates/spyres-utils/src/unwired.rs::fill_with_nans"
-"fill_with_NaNs_2D" = "crates/spyres-utils/src/unwired.rs::fill_with_nans_2d"
-"fill_with_NaNs_3D" = "crates/spyres-utils/src/unwired.rs::fill_with_nans_3d"
+"fill_with_NaNs" = "crates/spyres-utils/src/nan.rs::set_nan_dp_1d"
+"fill_with_NaNs_2D" = "crates/spyres-utils/src/nan.rs::set_nan_dp_2d"
+"fill_with_NaNs_3D" = "crates/spyres-utils/src/nan.rs::set_nan_dp_3d"
 "fill_with_NaNs_4D" = "crates/spyres-utils/src/unwired.rs::fill_with_nans_4d"
 "folder_exists" = "crates/spyres-utils/src/unwired.rs::folder_exists"
-"get_compiler_version" = "crates/spyres-utils/src/unwired.rs::get_compiler_version"
 "get_dict_entries" = "crates/spyres-utils/src/dict.rs::IntegerDict::entries"
 "get_idict_entries" = "crates/spyres-utils/src/dict.rs::IntegerIdict::entries"
-"get_mesasdk_version" = "crates/spyres-utils/src/unwired.rs::get_mesasdk_version"
 "integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
 "integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define"
 "integer_dict_define_and_report_duplicates" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
@@ -210,11 +199,11 @@ notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 u
 "mv" = "crates/spyres-utils/src/unwired.rs::mv"
 "mv::error" = "crates/spyres-utils/src/unwired.rs::mv_error"
 "remove_underbars" = "crates/spyres-utils/src/array_utils.rs::remove_underbars"
-"set_to_NaN" = "crates/spyres-utils/src/unwired.rs::set_to_nan"
+"set_to_NaN" = "crates/spyres-utils/src/nan.rs::set_nan_dp_0d"
 "split_line" = "crates/spyres-utils/src/array_utils.rs::split_line"
 "strip" = "crates/spyres-utils/src/unwired.rs::strip"
 "switch_str" = "crates/spyres-utils/src/unwired.rs::switch_str"
 "token" = "crates/spyres-utils/src/tokenize.rs::Tokenizer::next_token"
 "utils_OMP_GET_MAX_THREADS" = "crates/spyres-utils/src/unwired.rs::utils_omp_get_max_threads"
-"utils_OMP_GET_THREAD_NUM" = "crates/spyres-utils/src/unwired.rs::utils_omp_get_thread_num"
+"utils_OMP_GET_THREAD_NUM" = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density_with_screening"
 "utils_OMP_SET_NUM_THREADS" = "crates/spyres-utils/src/unwired.rs::utils_omp_set_num_threads"

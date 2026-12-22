@@ -972,3 +972,30 @@ first = 77
 last = 83
 category = "fortran_mem"
 reason = "Public wrapper around get_eos_ptr returning a Fortran EoS_General_Info pointer from an integer handle."
+
+[[na]]
+upstream_path = "eos/private/pc_support.f90"
+routine = "get_FITION9"
+parent = ""
+first = 54
+last = 225
+category = "dead_code"
+reason = "Disabled in MESA 26.4.1 by hardcoded parameters use_FITION9_table = .false. and debug_FITION9_table = .false. (eos/private/pc_eos.f90:668-669); active path evaluates analytic fition9 directly (crates/spyres-eos/src/pc/coulomb_ion.rs:37, #2011)."
+
+[[na]]
+upstream_path = "eos/private/pc_support.f90"
+routine = "build_FITION9_data"
+parent = "get_FITION9"
+first = 175
+last = 223
+category = "dead_code"
+reason = "Nested helper called solely by disabled get_FITION9 (eos/private/pc_eos.f90:668-669, use_FITION9_table = .false., debug_FITION9_table = .false., #2011)."
+
+[[na]]
+upstream_path = "eos/private/pc_support.f90"
+routine = "get_FSCRliq8"
+parent = ""
+first = 228
+last = 307
+category = "dead_code"
+reason = "Disabled in MESA 26.4.1 by hardcoded parameters use_FSCRliq8_table = .false. and debug_FSCRliq8_table = .false. (eos/private/pc_eos.f90:825-826); active path evaluates analytic fscr_liq8 directly (crates/spyres-eos/src/pc/coulomb_screen.rs:16, #2011)."
