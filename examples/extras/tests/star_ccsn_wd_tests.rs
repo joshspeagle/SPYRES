@@ -335,6 +335,12 @@ fn wd_hooks_cover_acc_aic_one_and_co_wd() {
     co_wd.extras_startup(&mut model, false).expect("co startup");
     assert!(model.controls.do_element_diffusion);
     assert!(model.controls.write_log().events().len() > before);
+    model.aux.eps_nuc_categories = vec![[0.0; 24]; model.nz];
+    model.aux.eps_nuc_categories[0][16] = 2.0e4 * L_SUN / model.dm[0];
+    assert_eq!(
+        co_wd.extras_check_model(&mut model),
+        ExtrasDirective::Terminate(String::from("extras_check_model"))
+    );
 
     assert_eq!(
         make_co_wd_envelope_cut_cell(

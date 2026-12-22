@@ -1018,9 +1018,10 @@ impl PpisnExtras {
                 if k_esc == 0 {
                     s.write_to_model(model);
                     s.write_profile_artifact(model, "pisn_prof.data")?;
-                    return Ok(ExtrasDirective::Terminate(String::from(
-                        "ppisn: all cells above ejecta boundary exceed v_esc",
-                    )));
+                    // `star/test_suite/ppisn/src/run_star_extras.f90:1014-1020`
+                    // leaves `s% termination_code` unset (`0`), allowing
+                    // termination saves.
+                    return Ok(ExtrasDirective::Terminate(String::new()));
                 }
             }
 

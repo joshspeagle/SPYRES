@@ -1651,9 +1651,11 @@ impl StarExtras for CcsnIIpExtras {
             spyres_star::io::report::summaries::eval_shock_info(model)
                 .mass_msun;
         if shock_m >= stop_m_target {
-            dir = ExtrasDirective::Terminate(String::from(
-                "shock has reached target location",
-            ));
+            // `star/test_suite/ccsn_IIp/src/run_star_extras.f90:967-972` sets
+            // `s% termination_code = t_extras_finish_step`.
+            eprintln!("extras_finish_step: shock has reached target location");
+            dir =
+                ExtrasDirective::Terminate(String::from("extras_finish_step"));
             let ni_target =
                 model.controls.x_ctrl.get(11).copied().unwrap_or(0.0);
             if iso_slot_1based(model, "ni56") > 0

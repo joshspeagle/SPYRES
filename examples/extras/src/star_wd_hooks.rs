@@ -471,8 +471,14 @@ impl StarExtras for MakeCoWdExtras {
             });
         }
         if ignited {
+            // `star/test_suite/make_co_wd/src/run_star_extras.f90:110-118` sets
+            // `s% termination_code = t_extras_check_model`.
+            eprintln!(
+                "extras_check_model: Carbon has ignited in the interior and \
+                 will produce an ONe WD."
+            );
             return ExtrasDirective::Terminate(String::from(
-                "Carbon has ignited in the interior and will produce an ONe WD.",
+                "extras_check_model",
             ));
         }
         ExtrasDirective::KeepGoing
