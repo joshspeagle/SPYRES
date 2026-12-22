@@ -15,7 +15,6 @@ Aligned with the frozen ``AsteroCaseHooks`` / ``AsteroExtras`` Rust trait
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from spyres.extras.star import StarExtras
@@ -34,20 +33,16 @@ def _require(model: FieldReadable, key: str) -> Any:
 
 
 def _exp10(val: float) -> float:
-    """Evaluate ``10**val`` via ``spyres._rust.exp10`` when built."""
-    try:
-        from spyres import _rust
-    except ImportError:
-        return math.pow(10.0, val)
+    """Evaluate ``10**val`` via the correctly rounded ``spyres._rust.exp10``."""
+    from spyres import _rust
+
     return float(_rust.exp10(val))
 
 
 def _log10(val: float) -> float:
-    """Evaluate ``log10(val)`` via ``spyres._rust.log10`` when built."""
-    try:
-        from spyres import _rust
-    except ImportError:
-        return math.log10(val)
+    """Evaluate ``log10(val)`` via ``spyres._rust.log10`` (strict rounding)."""
+    from spyres import _rust
+
     return float(_rust.log10(val))
 
 
@@ -122,10 +117,9 @@ class DefaultAsteroWorkExtras(AsteroExtras):
 
     Ports MESA ``26.4.1`` ``astero/work/src/run_star_extras.f90:58-182`` so
     ``spyres run`` executes stock ``astero/work`` configurations without
-    requiring a user-supplied Python handler. Uses ``spyres._rust.exp10`` and
-    ``spyres._rust.log10`` when the compiled extension is available, falling
-    back to Python's ``math.pow`` and ``math.log10`` in pure-Python unit
-    tests.
+    requiring a user-supplied Python handler. Requires the compiled
+    ``spyres._rust.exp10`` and ``spyres._rust.log10`` routines; raises
+    ``ImportError`` if the extension is unavailable.
     """
 
     def set_param(
@@ -215,7 +209,7 @@ class DefaultAsteroWorkExtras(AsteroExtras):
         Raises:
             KeyError: If a required snapshot field is absent.
             ValueError: For ``"Rcz"`` when no convective-zone base lies between
-                ``0.25`` and ``0.9`` solar radii (``#169``).
+                ``0.25`` and ``0.9`` solar radii (``#2098``).
         """
         x_surf = max(float(_require(model, "surface_h1")), 1.0e-10)
         y_surf = float(_require(model, "surface_he3")) + float(
@@ -245,6 +239,6 @@ class DefaultAsteroWorkExtras(AsteroExtras):
             raise ValueError(
                 "set_constraint_value('Rcz'): no convective-zone base between "
                 "0.25 and 0.9 Rsun, so upstream leaves val unset "
-                "(astero/work/src/run_star_extras.f90:96-105; #169)"
+                "(astero/work/src/run_star_extras.f90:58-63, 96-105; #2098)"
             )
         return STAR_GET_HISTORY_OUTPUT

@@ -872,5 +872,33 @@ def test_default_astero_work_extras_all_branches() -> None:
     )
 
     csnap_no_cz = dict(csnap, mixing_type=[0, 0, 0, 0])
-    with pytest.raises(ValueError, match="no convective-zone base"):
+    with pytest.raises(ValueError, match=r"no convective-zone base.*#2098"):
         handler.set_constraint_value(csnap_no_cz, "Rcz")
+
+
+def test_default_astero_work_extras_requires_rust_math(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``_exp10`` and ``_log10`` fail loudly without ``spyres._rust``."""
+    import sys
+
+    from spyres.extras.astero import DefaultAsteroWorkExtras
+
+    monkeypatch.setitem(sys.modules, "spyres._rust", None)
+    handler = DefaultAsteroWorkExtras()
+    snap: dict[str, Any] = {
+        "Y_frac_he3": 1.0e-4,
+        "Z_div_X_solar": 0.02293,
+        "Y_depends_on_Z": False,
+        "initial_he3": 2.7e-5,
+    }
+    with pytest.raises(ImportError):
+        handler.set_param(snap, "initial_FeH", 0.0)
+    csnap: dict[str, Any] = {
+        "surface_h1": 0.70,
+        "surface_he3": 1.0e-4,
+        "surface_he4": 0.2799,
+        "Z_div_X_solar": 0.02,
+    }
+    with pytest.raises(ImportError):
+        handler.set_constraint_value(csnap, "M_H")
