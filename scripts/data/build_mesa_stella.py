@@ -23,7 +23,7 @@ Usage::
     python scripts/data/build_mesa_stella.py \\
         --stella-run <staged>/stella --ccsn-run <staged>/ccsn \\
         --mesa-dir <MESA_DIR> --stage <dir>/mesa_stella \\
-        --out <dir>/mesa-stella-v1.tar.zst [--version v1]
+        --out <dir>/mesa-stella-v2.tar.zst [--version v2]
 """
 
 from __future__ import annotations
@@ -54,7 +54,8 @@ EXPECTED_INPUT_SHA256: dict[str, tuple[str, int]] = {
     ),
 }
 
-SKIP_SUFFIXES = frozenset({".o", ".mod"})
+SKIP_SUFFIXES = frozenset({".o"})
+COMPILER_SUFFIXES = frozenset({".o", ".mod"})
 SKIP_NAMES = frozenset(
     {"eve2.exe", "xronfict.exe", "xstella6_mesa.exe", "stella_extras"}
 )
@@ -80,6 +81,7 @@ def _copy_new_or_changed(
     *,
     only_names: frozenset[str] | None = None,
     exclude_names: frozenset[str] | None = None,
+    skip_suffixes: frozenset[str] = SKIP_SUFFIXES,
 ) -> list[str]:
     """Copy generated files that are absent or changed relative to MESA."""
     dst_dir.mkdir(parents=True, exist_ok=True)
@@ -87,7 +89,7 @@ def _copy_new_or_changed(
     for p in sorted(src_dir.iterdir()):
         if not p.is_file():
             continue
-        if p.suffix in SKIP_SUFFIXES or p.name in SKIP_NAMES:
+        if p.suffix in skip_suffixes or p.name in SKIP_NAMES:
             continue
         if only_names is not None and p.name not in only_names:
             continue
@@ -148,12 +150,14 @@ def _stage(
         orig_stella / "res",
         stage / "xstella6_mesa",
         only_names=XSTELLA_RES_FILES,
+        skip_suffixes=COMPILER_SUFFIXES,
     )
     extras_files = _copy_new_or_changed(
         stella_run / "res",
         orig_stella / "res",
         stage / "stella_extras",
         exclude_names=XSTELLA_RES_FILES,
+        skip_suffixes=COMPILER_SUFFIXES,
     )
     return {
         "inputs": input_files,
@@ -251,7 +255,7 @@ def main() -> None:
     parser.add_argument("--mesa-dir", type=pathlib.Path, required=True)
     parser.add_argument("--stage", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--version", default="v1")
+    parser.add_argument("--version", default="v2")
     parser.add_argument("--manifest", type=pathlib.Path, default=MANIFEST)
     args = parser.parse_args()
 

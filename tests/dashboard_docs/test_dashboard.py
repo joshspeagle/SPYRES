@@ -812,7 +812,7 @@ def test_dashboard_reports_deferred_scope_stella_and_na_routines() -> None:
         by_mod["stella"]["deferred_scope"]
         == (by_mod["stella"]["upstream_lines"])
     )
-    assert by_mod["stella"]["routines_deferred_scope"] == 183
+    assert by_mod["stella"]["routines_deferred_scope"] == 176
     assert by_mod["stella"]["routines_na"] == 56
     assert by_mod["stella"]["routines_unmapped"] == 0
     assert by_mod["plotting"]["deferred_scope"] == 0
@@ -827,7 +827,7 @@ def test_dashboard_reports_deferred_scope_stella_and_na_routines() -> None:
     )
     assert "Deferred (#172)" in dash_doc
     assert "N/A routines" in dash_doc
-    assert "stella" in dash_doc and "183 routines" in dash_doc
+    assert "stella" in dash_doc and "176 routines" in dash_doc
 
 
 def test_port_manifest_rejects_retired_status_key() -> None:

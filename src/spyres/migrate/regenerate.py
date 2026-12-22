@@ -1093,6 +1093,19 @@ def refresh_mesa_source(
 
         if re.search(rf"\b{re.escape(ident)}\b", span_text, re.IGNORECASE):
             return (raw_source, None)
+        # Fixed-form .f files emitted by trefor (STELLA) omit whitespace
+        # between the header keyword and procedure name (e.g. SubroutineOpacit,
+        # BlockDataazdat, BLOCKDATAEVEDAT).
+        if (
+            category == "routine"
+            and rel_path.lower().endswith(".f")
+            and re.search(
+                rf"(?im)^\s*(?:subroutine|block\s*data|program|"
+                rf"[a-z0-9_*()]*function){re.escape(ident)}(?:\b|$)",
+                span_text,
+            )
+        ):
+            return (raw_source, None)
         if category == "column" and _dynamic_column_span_matches(
             rel_path, ident, transform, span_text
         ):

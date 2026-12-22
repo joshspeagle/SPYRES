@@ -152,6 +152,22 @@ jobs:
           install-python-pkg: "false"
           rust-cache-key: ci-tests-${{ matrix.package || 'rest' }}
 
+      - name: Cache STELLA reference bundle (rest)
+        if: matrix.shard == 'rest'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres-stella
+          key: spyres-mesa-stella-${{ hashFiles('src/spyres/data/bundle_hashes/mesa_stella.sha256.tsv') }}
+
+      - name: Fetch STELLA reference bundle (rest)
+        if: matrix.shard == 'rest'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          python3 src/spyres/data/fetch.py fetch --bundle mesa_stella --dest "$HOME/.cache/spyres-stella"
+          echo "SPYRES_STELLA_BUNDLE=$HOME/.cache/spyres-stella/mesa_stella" >> "$GITHUB_ENV"
+
       - name: Run Safe Rust unit, integration, and doc tests (${{ matrix.shard }})
         env:
           SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-rust
@@ -617,6 +633,22 @@ jobs:
           pip-spec: '-e ".[dev]"'
           release: "true"
 
+      - name: Cache STELLA reference bundle (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres-stella
+          key: spyres-mesa-stella-${{ hashFiles('src/spyres/data/bundle_hashes/mesa_stella.sha256.tsv') }}
+
+      - name: Fetch STELLA reference bundle (macOS)
+        if: runner.os == 'macOS'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          python3 src/spyres/data/fetch.py fetch --bundle mesa_stella --dest "$HOME/.cache/spyres-stella"
+          echo "SPYRES_STELLA_BUNDLE=$HOME/.cache/spyres-stella/mesa_stella" >> "$GITHUB_ENV"
+
       - name: Run crlibm FFI and MESA 26.4.1 reference-vector tests
         run: |
           cargo test -p spyres-crlibm-sys -p spyres-math --release
@@ -629,6 +661,7 @@ jobs:
             cargo test -p spyres-neu --test neu --release
             cargo test -p spyres-mtx --test mtx --release
             cargo test -p spyres-adipls --test adipls --release
+            cargo test -p spyres-stella --test eve2 --release
             cargo test -p spyres-atm --test atm --release
             cargo test -p spyres-eos --test eos --release
             cargo test -p spyres-kap --test kap --release

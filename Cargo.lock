@@ -977,6 +977,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-stella"
+version = "0.1.0"
+dependencies = [
+ "spyres-math",
+ "spyres-utils",
+]
+
+[[package]]
 name = "spyres-testing"
 version = "0.1.0"
 dependencies = [

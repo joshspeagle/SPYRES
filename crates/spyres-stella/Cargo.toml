@@ -1,0 +1,18 @@
+[package]
+name = "spyres-stella"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Safe Rust port of MESA 26.4.1 STELLA (S1a: eve2 initial-model preparation, EOS, opacity, and I/O helpers; #172)"
+
+[dependencies]
+spyres-math = { path = "../spyres-math" }
+spyres-utils = { path = "../spyres-utils" }
+
+[dev-dependencies]
+spyres-utils = { path = "../spyres-utils" }
+
+[lints]
+workspace = true

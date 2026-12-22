@@ -3404,6 +3404,68 @@ issues = []
 
 [[rows]]
 kind = "routine"
+mesa_name = "stella/eve/evesn2.f::EVEDAT"
+mesa_source = "stella/eve/evesn2.f:875-906"
+rust_target = "crates/spyres-stella/src/evesn2.rs::EveDefaults::default"
+python_name = ""
+status = "ported"
+transform = "rename:EveDefaults::default"
+evidence = "test:spyres-stella::eve2::evesn2_parsers_defaults_and_unsupported_guards"
+issues = []
+notes = "BLOCK DATA EVEDAT defaults tested directly via EveDefaults::default()."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/azdat.f::azdat"
+mesa_source = "stella/src/azdat.f:1-21"
+rust_target = "crates/spyres-stella/src/azdat.rs::AzdatCommon::default"
+python_name = ""
+status = "ported"
+transform = "rename:AzdatCommon::default"
+evidence = "test:spyres-stella::eve2::azdat_tables_match_upstream_literals"
+issues = []
+notes = "BLOCK DATA azdat initializer for COMMON /AZZn/ (read-only) and COMMON /SAMPLE/ (written by evesn2.f:474,476,490)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/length.f::LENGTH"
+mesa_source = "stella/src/length.f:1-9"
+rust_target = "crates/spyres-stella/src/length.rs::length"
+python_name = ""
+status = "ported"
+transform = "rename:length"
+evidence = "test:spyres-stella::eve2::length_trims_trailing_ascii_spaces_only"
+issues = []
+notes = "Upstream evesn2.f:361-365,589,595 calls LENGTH on file paths; Rust run_eve2 accepts in-memory text, so spyres_stella::length is tested directly by length_trims_trailing_ascii_spaces_only."
+
+# call chain: eve2_reproduces_mesa_stella_reference_outputs_byte_for_byte -> run_eve2 -> opazr::opacit
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/opazr.f::Opacit"
+mesa_source = "stella/src/opazr.f:1-42"
+rust_target = "crates/spyres-stella/src/opazr.rs::opacit"
+python_name = ""
+status = "ported"
+transform = "rename:opacit"
+evidence = "test:spyres-stella::eve2::eve2_reproduces_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Call chain: run_eve2 (EVE) -> opazr::opacit; all 5 mesa-stella-v2 eve2 outputs (mesa.rho, mesa.xni, mesa.mod, res.tst, test.sn2) match byte-for-byte."
+
+# call chain: eve2_reproduces_mesa_stella_reference_outputs_byte_for_byte -> run_eve2 -> sahaz::ursosz
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/sahaz.f::URSOSZ"
+mesa_source = "stella/src/sahaz.f:1-435"
+rust_target = "crates/spyres-stella/src/sahaz.rs::ursosz"
+python_name = ""
+status = "ported"
+transform = "rename:ursosz"
+evidence = "test:spyres-stella::eve2::eve2_reproduces_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Call chain: run_eve2 (EVE) -> sahaz::ursosz; all 5 mesa-stella-v2 eve2 outputs (mesa.rho, mesa.xni, mesa.mod, res.tst, test.sn2) match byte-for-byte and decoded mesa.mod fields match via to_bits()."
+
+[[rows]]
+kind = "routine"
 mesa_name = "utils/public/utils_lib.f90::append_data"
 mesa_source = "utils/public/utils_lib.f90:1011-1034"
 rust_target = "crates/spyres-utils/src/unwired.rs::append_data"

@@ -6,7 +6,11 @@ upstream_path = "stella/eve/evesn2.f"
 module = "stella"
 upstream_lines = 906
 upstream_sha256 = "2e25155a4f34b033290a1b267c5994104d4b0f2bd85a4cfdcea535ed797c535b"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/evesn2.rs"]
+notes = "STELLA S1a (#172): eve2 entry point (Kadapt = 5, RWIND <= 0, STEP < 0) and block-data defaults; other modes return StellaError::Unsupported. All 5 outputs (mesa.rho, mesa.xni, mesa.mod, res.tst, test.sn2) match mesa_stella/eve2/ byte-for-byte."
+[files.routine_map]
+"EVE" = "crates/spyres-stella/src/evesn2.rs::run_eve2"
+"EVEDAT" = "crates/spyres-stella/src/evesn2.rs::EveDefaults::default"
 
 [[files]]
 upstream_path = "stella/eve/evesn2.trf"
@@ -55,7 +59,10 @@ upstream_path = "stella/src/azdat.f"
 module = "stella"
 upstream_lines = 21
 upstream_sha256 = "9dbea7f3b15cf8fd3fa48af0d0ae530e7d509d0d52bdc8b27436231bea1d4d8d"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/azdat.rs"]
+notes = "STELLA S1a (#172): atomic weights, nuclear charges, solar mass fractions, and species labels preserving upstream f32-to-f64 E literals and Ar/Ca/Ni constants."
+[files.routine_map]
+"azdat" = "crates/spyres-stella/src/azdat.rs::AzdatCommon::default"
 
 [[files]]
 upstream_path = "stella/src/azdat.trf"
@@ -167,7 +174,10 @@ upstream_path = "stella/src/length.f"
 module = "stella"
 upstream_lines = 9
 upstream_sha256 = "07e24321c25c0f3ec62ad0f79f6c4323ab9a7e542330685cafc9a9522dfe66f9"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/length.rs"]
+notes = "STELLA S1a (#172): trims trailing ASCII spaces."
+[files.routine_map]
+"LENGTH" = "crates/spyres-stella/src/length.rs::length"
 
 [[files]]
 upstream_path = "stella/src/length.trf"
@@ -244,7 +254,10 @@ upstream_path = "stella/src/opazr.f"
 module = "stella"
 upstream_lines = 42
 upstream_sha256 = "a08ca4381203c6a2dde1f072f414fb8a427dd7734797011fa2e4097e3ae20ea6"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/opazr.rs"]
+notes = "STELLA S1a (#172): approximate Rosseland/absorption opacity preserving upstream nested Cneutr factor."
+[files.routine_map]
+"Opacit" = "crates/spyres-stella/src/opazr.rs::opacit"
 
 [[files]]
 upstream_path = "stella/src/opazr.trf"
@@ -279,7 +292,10 @@ upstream_path = "stella/src/sahaz.f"
 module = "stella"
 upstream_lines = 435
 upstream_sha256 = "54e26ed205c13118d07c9889a94a18a46f3b0d770f7cda7b519bf4126a0cd9e5"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/sahaz.rs", "crates/spyres-stella/src/saha_tables.rs", "crates/spyres-stella/src/state.rs"]
+notes = "STELLA S1a (#172): two-stage Saha + degeneracy EOS preserving upstream single-precision GWL(1,15) literal."
+[files.routine_map]
+"URSOSZ" = "crates/spyres-stella/src/sahaz.rs::ursosz"
 
 [[files]]
 upstream_path = "stella/src/sahaz.inc"
@@ -335,7 +351,10 @@ upstream_path = "stella/src/stradio.f"
 module = "stella"
 upstream_lines = 281
 upstream_sha256 = "c8b5b70ec093b3bfe2fd9b3b1ea04cadd796e657ef41d1e9ad676f62a52ec030"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/stradio.rs"]
+notes = "STELLA S1a (#172): unformatted sequential Fortran record I/O for eve2 model files (mesa.mod)."
+[files.routine_map]
+"StradIO" = "crates/spyres-stella/src/stradio.rs::write_eve_model_bytes+read_eve_model_bytes+validate_stradio_mode"
 
 [[files]]
 upstream_path = "stella/src/stradio.trf"
