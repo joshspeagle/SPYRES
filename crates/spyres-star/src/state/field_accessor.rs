@@ -6074,19 +6074,19 @@ pub const STAR_FIELD_CATALOG: &[FieldDescriptor] = &[
     },
     FieldDescriptor {
         mesa_name: "star:profile_extra",
-        status: "partial",
-        transform: "field:ProfileEvalExtras::profile_extra",
-        issues: &["#1832", "#2009"],
-        readable: false,
-        unavailable_reason: "partial migration-map entry (field:ProfileEvalExtras::profile_extra)",
+        status: "ported",
+        transform: "field:aux.profile_extra",
+        issues: &[],
+        readable: true,
+        unavailable_reason: "",
     },
     FieldDescriptor {
         mesa_name: "star:profile_extra_name",
-        status: "partial",
-        transform: "rename:ProfileEvalExtras::profile_extra_names",
-        issues: &["#1832", "#2009"],
-        readable: false,
-        unavailable_reason: "partial migration-map entry (rename:ProfileEvalExtras::profile_extra_names)",
+        status: "ported",
+        transform: "rename:aux.profile_extra_name",
+        issues: &[],
+        readable: true,
+        unavailable_reason: "",
     },
     FieldDescriptor {
         mesa_name: "star:Ptrb",
@@ -10672,20 +10672,53 @@ pub fn star_get_field(
             reason: "mapped target ProfileColumnSpec is not directly readable from borrowed state",
             issues: &[],
         }),
-        "profile_extra" => Err(FieldLookupError::Unavailable {
-            suite: "star",
-            name: "star:profile_extra",
-            status: "partial",
-            reason: "partial migration-map entry (field:ProfileEvalExtras::profile_extra)",
-            issues: &["#1832", "#2009"],
-        }),
-        "profile_extra_name" => Err(FieldLookupError::Unavailable {
-            suite: "star",
-            name: "star:profile_extra_name",
-            status: "partial",
-            reason: "partial migration-map entry (rename:ProfileEvalExtras::profile_extra_names)",
-            issues: &["#1832", "#2009"],
-        }),
+        "profile_extra" => {
+            let cols = model.aux.profile_extra.len();
+            let nz = model.nz;
+            if let Some((slot_idx, col)) = model
+                .aux
+                .profile_extra
+                .iter()
+                .enumerate()
+                .find(|(_, c)| c.len() != nz)
+            {
+                let _ = slot_idx;
+                let _ = col;
+                return Err(FieldLookupError::Unavailable {
+                    suite: "star",
+                    name: "star:profile_extra",
+                    status: "ported",
+                    reason: "profile_extra contains an unset or length-mismatched slot below the highest populated slot",
+                    issues: &[],
+                });
+            }
+            let mut data = Vec::with_capacity(nz * cols);
+            for k in 0..nz {
+                for col in &model.aux.profile_extra {
+                    data.push(col[k]);
+                }
+            }
+            Ok(StarFieldValue::F64Matrix { rows: nz, cols, data })
+        }
+        "profile_extra_name" => {
+            let max_slots =
+                crate::io::profile::columns::MAX_NUM_PROFILE_EXTRAS;
+            let mut names = Vec::with_capacity(max_slots);
+            for idx in 0..max_slots {
+                let name = model
+                    .aux
+                    .profile_extra_name
+                    .get(idx)
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .map_or_else(
+                        || format!("profile_extra_{}", idx + 1),
+                        ToOwned::to_owned,
+                    );
+                names.push(name);
+            }
+            Ok(StarFieldValue::StrVec(names))
+        }
         "q_old" => Err(FieldLookupError::Unavailable {
             suite: "star",
             name: "star:q_old",
