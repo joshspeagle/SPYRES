@@ -205,6 +205,10 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     if raw_pr not in ("", "true", "false"):
         raise InputError(f"bad photo_restart_check: {raw_pr!r}")
     photo_restart_check = raw_pr == "true"
+    raw_vc = env.get("VIA_CONFIG", "").strip().lower()
+    if raw_vc not in ("", "true", "false"):
+        raise InputError(f"bad via_config: {raw_vc!r}")
+    via_config = raw_vc == "true"
     raw_rx = env.get("RUST_EXTRAS", "").strip().lower()
     if raw_rx not in ("", "true", "false"):
         raise InputError(f"bad rust_extras: {raw_rx!r}")
@@ -215,10 +219,14 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
             raise InputError("artifacts_run_id applies to mode=harness only")
         if photo_restart_check:
             raise InputError("photo_restart_check applies to mode=harness only")
+        if via_config:
+            raise InputError("via_config applies to mode=harness only")
         if rust_extras:
             raise InputError("rust_extras applies to mode=harness only")
         compare_artifacts = False
     else:
+        if via_config and rust_extras:
+            raise InputError("via_config and rust_extras cannot be combined")
         compare_artifacts = raw_ca != "false"
         if compare_artifacts or photo_restart_check:
             if run_id:
@@ -286,6 +294,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "job_minutes": str(max_job_minutes),
         "compare_artifacts": "true" if compare_artifacts else "false",
         "photo_restart_check": "true" if photo_restart_check else "false",
+        "via_config": "true" if via_config else "false",
         "rust_extras": "true" if rust_extras else "false",
         "artifacts_run_id": run_id,
     }

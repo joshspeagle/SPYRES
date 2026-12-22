@@ -15,10 +15,12 @@ from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import get_field, require_field
 
 
-class WdAccSmallDmStarExtras:
+class WdAccSmallDmStarExtras(StarExtras):
     """Small-`dm` hydrogen accretion mass-buildup and profile checks from
     `star/test_suite/wd_acc_small_dm/src/run_star_extras.f90:39-322`.
     """
@@ -45,7 +47,7 @@ class WdAccSmallDmStarExtras:
         self.all_ok = True
 
     def other_photo_read(
-        self, _state: dict[str, Any], records: list[bytes]
+        self, _state: FieldReadable, records: list[bytes]
     ) -> None:
         """Restore `initial_h1_mass` and `h1_init_surf_abund` (`:62-67`)."""
         (
@@ -53,7 +55,7 @@ class WdAccSmallDmStarExtras:
             self._h1_init_surf_abund,
         ) = _helpers.unpack_photo_records("wd_acc_small_dm", records, "<2d")
 
-    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, _state: FieldReadable) -> list[bytes]:
         """`extras_photo_write` (`:70-73`)."""
         return [
             _helpers.unformatted_record(
@@ -61,14 +63,14 @@ class WdAccSmallDmStarExtras:
             )
         ]
 
-    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, restart: bool) -> None:
         """Record initial `H1` mass and surface abundance (`:62-67, 76-109`)."""
-        self._h1_acc_abund = float(state["accretion_h1"])
+        self._h1_acc_abund = float(require_field(state, "accretion_h1"))
         if restart:
             return
-        nz = int(state["nz"])
-        dm = state["dm"]
-        xa_h1 = state["xa_h1"]
+        nz = int(require_field(state, "nz"))
+        dm = require_field(state, "dm")
+        xa_h1 = require_field(state, "xa_h1")
         total_h1 = 0.0
         for k in range(nz):
             total_h1 += float(xa_h1[k]) * float(dm[k])
@@ -86,17 +88,17 @@ class WdAccSmallDmStarExtras:
         return h1_mass - self._initial_h1_mass / constants.MSUN
 
     def extra_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return `h1_mass_added` in $M_\\odot$ (`:148-183`)."""
-        nz = int(state["nz"])
+        nz = int(require_field(state, "nz"))
         added = self._compute_h1_mass_added(
-            state["dm"][:nz], state["xa_h1"][:nz]
+            require_field(state, "dm")[:nz], require_field(state, "xa_h1")[:nz]
         )
         return [("h1_mass_added", added)]
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `zbar_div_abar` profile column (`:186-214`)."""
         return _helpers.zbar_div_abar_profile_column(state)
@@ -113,12 +115,16 @@ class WdAccSmallDmStarExtras:
             raise RuntimeError("check_initial_accretion_ok")
         return True
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str:
+    def extras_finish_step(self, state: FieldReadable) -> str:
         """Check accreted `H1` mass at end of each step (`:218-235`)."""
-        nz = int(state["nz"])
-        accreted_mass = float(state["star_age"]) * float(state["star_mdot"])
+        nz = int(require_field(state, "nz"))
+        accreted_mass = float(require_field(state, "star_age")) * float(
+            require_field(state, "star_mdot")
+        )
         ok = self.check_initial_accretion_ok(
-            state["dm"][:nz], state["xa_h1"][:nz], accreted_mass
+            require_field(state, "dm")[:nz],
+            require_field(state, "xa_h1")[:nz],
+            accreted_mass,
         )
         self.all_ok = self.all_ok and ok
         return "keep_going"
@@ -146,12 +152,16 @@ class WdAccSmallDmStarExtras:
             k += 1
         return prof_all_ok
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Run end-of-evolution abundance profile verification (`:112-133`)."""
-        nz = int(state["nz"])
-        accreted_mass = float(state["star_age"]) * float(state["star_mdot"])
+        nz = int(require_field(state, "nz"))
+        accreted_mass = float(require_field(state, "star_age")) * float(
+            require_field(state, "star_mdot")
+        )
         ok = self.check_accretion_profile_ok(
-            state["dm"][:nz], state["xa_h1"][:nz], accreted_mass
+            require_field(state, "dm")[:nz],
+            require_field(state, "xa_h1")[:nz],
+            accreted_mass,
         )
         self.all_ok = self.all_ok and ok
 
@@ -195,7 +205,7 @@ def _xtra_terminate(slot: str, code_str: str) -> dict[str, str]:
     }
 
 
-class WdAicStarExtras:
+class WdAicStarExtras(StarExtras):
     """Accretion-induced collapse $A=24$ and $A=20$ electron-capture checks from
     `star/test_suite/wd_aic/src/run_star_extras.f90:38-243`.
     """
@@ -207,22 +217,28 @@ class WdAicStarExtras:
         "how_many_extra_profile_columns": "extra_profile_columns",
     }
 
-    def extras_check_model(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_check_model(self, state: FieldReadable) -> str | dict[str, str]:
         """Evaluate $A=24$ and $A=20$ capture thresholds (`:104-176`).
 
         Each terminate path sets `termination_code_str(t_xtraN)` and
         `s% termination_code = t_xtraN` (`#579`).
         """
-        if int(state["x_integer_ctrl"][0]) <= 0:
+        if int(require_field(state, "x_integer_ctrl")[0]) <= 0:
             return "keep_going"
-        nz = int(state["nz"])
-        dq_arr = state["dq"][:nz]
-        c_dq = float(state["center_avg_value_dq"])
-        center_mg24 = center_avg_x(dq_arr, state["xa_mg24"][:nz], c_dq)
-        center_na24 = center_avg_x(dq_arr, state["xa_na24"][:nz], c_dq)
-        center_ne20 = center_avg_x(dq_arr, state["xa_ne20"][:nz], c_dq)
-        log_rho_c = float(state["log_center_density"])
-        log_t_c = float(state["log_center_temperature"])
+        nz = int(require_field(state, "nz"))
+        dq_arr = require_field(state, "dq")[:nz]
+        c_dq = float(require_field(state, "center_avg_value_dq"))
+        center_mg24 = center_avg_x(
+            dq_arr, require_field(state, "xa_mg24")[:nz], c_dq
+        )
+        center_na24 = center_avg_x(
+            dq_arr, require_field(state, "xa_na24")[:nz], c_dq
+        )
+        center_ne20 = center_avg_x(
+            dq_arr, require_field(state, "xa_ne20")[:nz], c_dq
+        )
+        log_rho_c = float(require_field(state, "log_center_density"))
+        log_t_c = float(require_field(state, "log_center_temperature"))
 
         if log_rho_c >= 9.7 and (center_mg24 + center_na24) > 0.01:
             # `:147-151`.
@@ -252,13 +268,13 @@ class WdAicStarExtras:
         return "keep_going"
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `zbar_div_abar` profile column (`:202-230`)."""
         return _helpers.zbar_div_abar_profile_column(state)
 
 
-class MakeONeWdStarExtras:
+class MakeONeWdStarExtras(StarExtras):
     """Part-2 ONe white-dwarf cooling/burning stop condition from
     `star/test_suite/make_o_ne_wd/src/run_star_extras.f90:36-181`.
     """
@@ -268,23 +284,25 @@ class MakeONeWdStarExtras:
         "extras_finish_step": "extras_finish_step",
     }
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str:
+    def extras_finish_step(self, state: FieldReadable) -> str:
         """Terminate when `L/Lsun`, `Teff`, and `safe_log10(power_he_burn)` pass
         `x_ctrl(1:3)` (`:160-180`).
         """
-        if int(state["x_integer_ctrl"][0]) == 2:
-            x_ctrl = state["x_ctrl"]
+        if int(require_field(state, "x_integer_ctrl")[0]) == 2:
+            x_ctrl = require_field(state, "x_ctrl")
             if (
-                float(state["surface_l_lsun"]) < float(x_ctrl[0])
-                and float(state["teff"]) > float(x_ctrl[1])
-                and _rust.safe_log10(float(state["power_he_burn"]))
+                float(require_field(state, "surface_l_lsun")) < float(x_ctrl[0])
+                and float(require_field(state, "teff")) > float(x_ctrl[1])
+                and _rust.safe_log10(
+                    float(require_field(state, "power_he_burn"))
+                )
                 < float(x_ctrl[2])
             ):
                 return "terminate"
         return "keep_going"
 
 
-class MakeCoWdStarExtras:
+class MakeCoWdStarExtras(StarExtras):
     """Carbon-ignition check, post-TP diffusion toggle, and envelope cut from
     `star/test_suite/make_co_wd/src/run_star_extras.f90:37-225`.
     """
@@ -300,33 +318,33 @@ class MakeCoWdStarExtras:
         self._lxtra2 = False
 
     def extras_startup(
-        self, state: dict[str, Any], restart: bool
+        self, state: FieldReadable, restart: bool
     ) -> dict[str, Any]:
         """Set `lxtra(1:2)` and toggle part-3 diffusion (`:56-78`)."""
         self._lxtra1 = False
         self._lxtra2 = bool(restart)
-        lxtra = [bool(v) for v in state.get("lxtra", [False] * 30)]
+        lxtra = [bool(v) for v in get_field(state, "lxtra", [False] * 30)]
         lxtra[0] = False
         lxtra[1] = bool(restart)
         updates: dict[str, Any] = {"lxtra": lxtra}
-        if int(state["x_integer_ctrl"][0]) == 3:
+        if int(require_field(state, "x_integer_ctrl")[0]) == 3:
             updates["do_element_diffusion"] = not (
-                float(state["power_he_burn"]) > 1.0e3
+                float(require_field(state, "power_he_burn")) > 1.0e3
             )
         return updates
 
     def extras_check_model(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, Any] | dict[str, Any]:
         """Check `L_by_category(icc) > 1d4` and toggle part-3 diffusion
         (`:94-128`).
         """
-        ignited = float(state["l_by_category_icc"]) > 1.0e4
+        ignited = float(require_field(state, "l_by_category_icc")) > 1.0e4
         updates: dict[str, bool] | None = None
-        if int(state["x_integer_ctrl"][0]) == 3:
+        if int(require_field(state, "x_integer_ctrl")[0]) == 3:
             updates = {
                 "do_element_diffusion": not (
-                    float(state["power_he_burn"]) > 1.0e3
+                    float(require_field(state, "power_he_burn")) > 1.0e3
                 )
             }
         if ignited:
@@ -346,7 +364,7 @@ class MakeCoWdStarExtras:
             return ("keep_going", updates)
         return "keep_going"
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, Any]:
+    def extras_finish_step(self, state: FieldReadable) -> str | dict[str, Any]:
         """Find the part-2 envelope cut and request
         `star_remove_surface_at_cell_k` (`:181-224`).
 
@@ -364,9 +382,9 @@ class MakeCoWdStarExtras:
             `"keep_going"`, or a dict whose `remove_surface_at_cell_k` is the
             1-based cell passed to `star_remove_surface_at_cell_k` (`:207`).
         """
-        if int(state["x_integer_ctrl"][0]) == 2:
-            h_env_limit = float(state["x_ctrl"][0])
-            lx_raw = state.get("lxtra")
+        if int(require_field(state, "x_integer_ctrl")[0]) == 2:
+            h_env_limit = float(require_field(state, "x_ctrl")[0])
+            lx_raw = get_field(state, "lxtra")
             if lx_raw is not None:
                 lxtra = [bool(v) for v in lx_raw]
                 lx1, lx2 = lxtra[0], lxtra[1]
@@ -377,16 +395,19 @@ class MakeCoWdStarExtras:
                 lx1, lx2 = self._lxtra1, self._lxtra2
             if not (lx1 or lx2):
                 k_cut = make_co_wd_envelope_cut_cell(
-                    state["x"],
-                    state["m"],
-                    int(state["nz"]),
-                    float(state["he_core_boundary_h1_fraction"]),
+                    require_field(state, "x"),
+                    require_field(state, "m"),
+                    int(require_field(state, "nz")),
+                    float(require_field(state, "he_core_boundary_h1_fraction")),
                     h_env_limit,
                 )
                 if k_cut is not None:
                     # `write(*,2) 'call star_remove_surface_at_cell_k', k,
                     # s% m(k)/Msun` (`:205`).
-                    m_k = float(state["m"][k_cut - 1]) / constants.MSUN
+                    m_k = (
+                        float(require_field(state, "m")[k_cut - 1])
+                        / constants.MSUN
+                    )
                     print(f"call star_remove_surface_at_cell_k {k_cut} {m_k}")
                     self._lxtra1 = True
                     lxtra[0] = True

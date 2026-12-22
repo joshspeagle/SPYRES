@@ -23,6 +23,10 @@ SUITE_BASE_CLASSES: dict[SuiteName, type[ExtrasHandler]] = {
     "astero": AsteroExtras,
 }
 
+# Check ``AsteroExtras`` before ``StarExtras`` because ``AsteroExtras``
+# inherits ``StarExtras``.
+_INFER_SUITE_ORDER: tuple[SuiteName, ...] = ("astero", "binary", "star")
+
 _REQUIRED_ASTERO_HOOKS: tuple[str, ...] = ("set_param", "set_constraint_value")
 
 
@@ -125,20 +129,55 @@ def _temporary_search_paths(
 
 def _infer_suite(handler: object) -> SuiteName | None:
     """Return the suite name for an instance of a public extras base class."""
-    for suite, base_cls in SUITE_BASE_CLASSES.items():
-        if isinstance(handler, base_cls):
+    for suite in _INFER_SUITE_ORDER:
+        if isinstance(handler, SUITE_BASE_CLASSES[suite]):
             return suite
     return None
 
 
+def hook_is_active(handler: object, name: str) -> bool:
+    """Return ``True`` when hook ``name`` is active on ``handler``.
+
+    Mirrors ``crates/spyres-py`` adapter probing: for instances of
+    ``StarExtras``, ``BinaryExtras``, or ``AsteroExtras``, a hook declared on
+    the matching base class (including methods inherited by ``AsteroExtras``
+    from ``StarExtras``) is active only when overridden on the subclass or
+    present in ``handler.__dict__``. Non-subclass duck-typed objects and
+    side-channel attributes absent from the base class keep ``hasattr``
+    semantics.
+
+    Args:
+        handler: Extras handler instance.
+        name: Hook or attribute name to probe.
+
+    Returns:
+        ``True`` if the adapter should treat ``name`` as active.
+    """
+    suite = _infer_suite(handler)
+    if suite is None:
+        return hasattr(handler, name)
+    base_cls = SUITE_BASE_CLASSES[suite]
+    sentinel = object()
+    base_attr = getattr(base_cls, name, sentinel)
+    if base_attr is sentinel:
+        return hasattr(handler, name)
+    inst_dict = getattr(handler, "__dict__", None)
+    if isinstance(inst_dict, dict) and name in inst_dict:
+        return True
+    return getattr(type(handler), name, sentinel) is not base_attr
+
+
 def _base_hook_methods(base_cls: type[ExtrasHandler]) -> dict[str, object]:
-    """Collect public hook callables declared directly on ``base_cls``."""
+    """Collect public hook callables across ``spyres.extras`` base classes."""
     methods: dict[str, object] = {}
-    for name, attr in vars(base_cls).items():
-        if name.startswith("_"):
+    for cls in reversed(base_cls.__mro__):
+        if cls is object:
             continue
-        if callable(attr):
-            methods[name] = attr
+        for name, attr in vars(cls).items():
+            if name.startswith("_"):
+                continue
+            if callable(attr):
+                methods[name] = attr
     return methods
 
 
@@ -226,7 +265,7 @@ def validate_handler(
                 f"{sorted(SUITE_BASE_CLASSES)}"
             )
         expected_cls = SUITE_BASE_CLASSES[expected_suite]
-        if not isinstance(handler, expected_cls):
+        if actual_suite != expected_suite:
             if actual_suite is not None:
                 raise ExtrasSuiteMismatchError(
                     f"{spec_label}: expected a {expected_cls.__name__} "

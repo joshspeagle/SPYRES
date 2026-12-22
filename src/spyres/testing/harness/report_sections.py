@@ -199,6 +199,16 @@ def _fmt_iters_pair(rec: _verdict_types.CaseHarnessRecord) -> str:
     return f"{f_str} ({m_str})"
 
 
+def _fmt_extras(rec: _verdict_types.CaseHarnessRecord) -> str:
+    if not rec.extras_language:
+        return "-"
+    if rec.extras_language == "none":
+        return "none"
+    if rec.extras_handler:
+        return f"`{rec.extras_language}:{rec.extras_handler}`"
+    return f"`{rec.extras_language}`"
+
+
 def _fmt_peak_rss(rec: _verdict_types.CaseHarnessRecord) -> str:
     if (
         not rec.executed

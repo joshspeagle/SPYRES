@@ -10003,11 +10003,11 @@ mesa_name = "profile:grav_eff"
 mesa_source = "star/defaults/profile_columns.list:888"
 rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#2055", "#2058"]
-notes = "Mismatch in all_columns_oracle (1.5M_with_diffusion, profile3.data): MESA 26.4.1 reports 5.6392103912006961E-011 (zone 1), 6.2246679383477095E-010 (zone 419), and 4.4341986202404349E-008 (zone 837), while SPYRES outputs 0.0 at all 5 sampled zones (model.aux.dxh_v / if_rot_ad)."
+evidence = "oracle:all_columns_oracle"
+issues = ["#2061"]
+notes = "Evaluates dxh_v / dt / g_eff matching star/private/profile_getval.f90:1197-1198 for both v_flag = .true. (0 ULPs across zones 1, 161, 321, 481, 641 of wd_stable_h_burn model 3) and v_flag = .false. with zero_when_allocate = .true. (using dxh_v = 0.0 so truncated fp_rot < 1 yields NaN as upstream and fp_rot = 1 yields +0.0; 0 ULPs across all 5 sampled zones of 1.5M_with_diffusion model 3); fails closed citing #2061 when v_flag = .false. and zero_when_allocate = .false. (where MESA reads uninitialized s% dxh_v heap memory at star/private/alloc.f90:600,1754)."
 
 [[rows]]
 kind = "column"
@@ -13215,11 +13215,11 @@ mesa_name = "profile:QQ"
 mesa_source = "star/defaults/profile_columns.list:215"
 rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#2055", "#2058"]
-notes = "Mismatch in all_columns_oracle (1.5M_with_diffusion, profile3.data): MESA 26.4.1 reports nonzero values from 6.8970008773927320E+003 (zone 1) down to 6.5615830622656061E-010 (zone 1673), while SPYRES outputs 0.0 at all 5 sampled zones (model.aux.rsp.qq_rsp)."
+evidence = "oracle:all_columns_oracle"
+issues = []
+notes = "Reads model.aux.rsp.qq_rsp when rsp_flag is set and model.aux.qq otherwise (0 ULPs across all 5 sampled zones 1, 419, 837, 1255, 1673 of 1.5M_with_diffusion model 3)."
 
 [[rows]]
 kind = "column"
@@ -14090,11 +14090,11 @@ mesa_name = "profile:tau_cool"
 mesa_source = "star/defaults/profile_columns.list:891"
 rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#2055", "#2058"]
-notes = "Mismatch in all_columns_oracle (1.5M_with_diffusion, profile3.data): zone 1 is 6.4001527211031675E+007 in MESA 26.4.1 vs 6.4001527211031690E+007 in SPYRES (2 ULPs, max_rel 2.328e-16); zones 419, 837, 1255, and 1673 match bit-for-bit."
+evidence = "oracle:all_columns_oracle"
+issues = []
+notes = "Uses spyres_math::pow3(T) grouping matching star/private/star_utils.f90:3780 (0 ULPs across all 5 sampled zones 1, 419, 837, 1255, 1673 of 1.5M_with_diffusion model 3)."
 
 [[rows]]
 kind = "column"

@@ -10,9 +10,11 @@ from typing import Any
 import pytest
 
 from spyres import _rust
+from spyres.extras import FieldReadable
 from spyres.testing.harness import runner_paths
 from tests import case_extras
 from tests.case_extras import rsp_extras, star_extras
+from tests.case_extras._helpers import require_field
 
 
 def test_gyre_mesa_error_paths(tmp_path: pathlib.Path) -> None:
@@ -81,52 +83,52 @@ def test_gyre_in_mesa_ms_live_handler_and_profile_due_flag(
     observed_flags: list[tuple[str, int, bool]] = []
 
     class _RecordingGyreExtras(star_extras.GyreInMesaStarExtras):
-        def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
+        def extras_startup(self, state: FieldReadable, restart: bool) -> None:
             observed_flags.append(
                 (
                     "extras_startup",
-                    int(state["model_number"]),
-                    bool(state["need_to_save_profiles_now"]),
+                    int(require_field(state, "model_number")),
+                    bool(require_field(state, "need_to_save_profiles_now")),
                 )
             )
             super().extras_startup(state, restart)
 
-        def extras_start_step(self, state: dict[str, Any]) -> str:
+        def extras_start_step(self, state: FieldReadable) -> str:
             observed_flags.append(
                 (
                     "extras_start_step",
-                    int(state["model_number"]),
-                    bool(state["need_to_save_profiles_now"]),
+                    int(require_field(state, "model_number")),
+                    bool(require_field(state, "need_to_save_profiles_now")),
                 )
             )
             return "keep_going"
 
-        def extras_check_model(self, state: dict[str, Any]) -> str:
+        def extras_check_model(self, state: FieldReadable) -> str:
             observed_flags.append(
                 (
                     "extras_check_model",
-                    int(state["model_number"]),
-                    bool(state["need_to_save_profiles_now"]),
+                    int(require_field(state, "model_number")),
+                    bool(require_field(state, "need_to_save_profiles_now")),
                 )
             )
             return "keep_going"
 
-        def extras_finish_step(self, state: dict[str, Any]) -> str:
+        def extras_finish_step(self, state: FieldReadable) -> str:
             observed_flags.append(
                 (
                     "extras_finish_step",
-                    int(state["model_number"]),
-                    bool(state["need_to_save_profiles_now"]),
+                    int(require_field(state, "model_number")),
+                    bool(require_field(state, "need_to_save_profiles_now")),
                 )
             )
             return super().extras_finish_step(state)
 
-        def extras_after_evolve(self, state: dict[str, Any]) -> None:
+        def extras_after_evolve(self, state: FieldReadable) -> None:
             observed_flags.append(
                 (
                     "extras_after_evolve",
-                    int(state["model_number"]),
-                    bool(state["need_to_save_profiles_now"]),
+                    int(require_field(state, "model_number")),
+                    bool(require_field(state, "need_to_save_profiles_now")),
                 )
             )
             super().extras_after_evolve(state)
@@ -244,26 +246,28 @@ def test_rsp_gyre_live_other_rsp_linear_analysis_and_velocities(
     class _CapturingRspGyreExtras(rsp_extras.RspGyreExtras):
         def other_rsp_linear_analysis(
             self,
-            state: dict[str, Any],
-            gyre_str: str,
-            case_dir: str,
-            log_dir: str | None,
+            state: FieldReadable,
+            gyre_str: object,
+            case_dir: object,
+            log_dir: object,
         ) -> dict[str, Any]:
             res = super().other_rsp_linear_analysis(
                 state, gyre_str, case_dir, log_dir
             )
-            captured["handle"] = state["star_model"]
+            captured["handle"] = require_field(state, "star_model")
             captured["gyre_str"] = gyre_str
             # The tracer runs the case in a temporary copy that it removes
             # on return, so read the hook's outputs while it still exists.
-            run_dir = pathlib.Path(case_dir)
+            run_dir = pathlib.Path(str(case_dir))
             captured["gyre_data"] = (run_dir / "gyre.data").read_text()
             captured["eigfunc"] = {
                 n_pg: (run_dir / f"eigfunc.{n_pg}.dat").read_text()
                 for n_pg in (1, 2, 3)
             }
-            captured["nz"] = int(state["nz"])
-            captured["mode_idx"] = int(state["mode_for_setting_periodlin"])
+            captured["nz"] = int(require_field(state, "nz"))
+            captured["mode_idx"] = int(
+                require_field(state, "mode_for_setting_periodlin")
+            )
             captured["res"] = res
             return res
 

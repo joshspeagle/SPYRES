@@ -23,7 +23,9 @@ use spyres_star::inlist::runner::StarLogsOptions;
 use super::trace_py::{parse_opt_mode, run_in_opt_mode};
 use crate::binary_astero::astero_case_hooks_py::adapter_from_extras;
 use crate::binary_astero::binary_extras_adapter_py::run_with_binary_extras;
-use crate::star::extras_adapter_setup_py::run_with_star_extras;
+use crate::star::extras_adapter_setup_py::{
+    hook_is_active, run_with_star_extras,
+};
 use crate::star::star_e2e_py::{
     binary_report_to_pydict, case_report_to_pydict,
 };
@@ -209,7 +211,7 @@ pub fn run_astero_config<'py>(
         )
     });
     let is_case_hooks = match &extras {
-        Some(obj) => obj.bind(py).hasattr("set_param")?,
+        Some(obj) => hook_is_active(obj.bind(py), "set_param")?,
         None => true,
     };
     if !is_case_hooks {

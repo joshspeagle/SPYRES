@@ -34,7 +34,7 @@ use spyres_star::io::report::{surface_avg_x_by_name, surface_avg_x_slot};
 use spyres_star::state::model::StarModel;
 use spyres_star::NetGeneralInfo;
 
-use crate::star::extras_adapter_setup_py::format_py_err;
+use crate::star::extras_adapter_setup_py::{format_py_err, hook_is_active};
 use crate::star::extras_snapshot_arrays_py::build_star_snapshot;
 use crate::star::extras_snapshot_scalars_py::set_user_controls;
 use crate::star::extras_updates_py::apply_star_updates;
@@ -61,18 +61,23 @@ impl PyAsteroCaseHooksAdapter {
     /// `set_constraint_value` method.
     pub fn new(py: Python<'_>, obj: Py<PyAny>) -> PyResult<Self> {
         let o = obj.bind(py);
-        if !o.hasattr("set_param")? || !o.hasattr("set_constraint_value")? {
+        if !hook_is_active(o, "set_param")?
+            || !hook_is_active(o, "set_constraint_value")?
+        {
             return Err(PyValueError::new_err(
                 "astero extras must implement set_param(snapshot, name, val) \
                  and set_constraint_value(snapshot, name)",
             ));
         }
         Ok(Self {
-            has_extras_controls: o.hasattr("extras_controls")?,
-            has_extras_startup: o.hasattr("extras_startup")?,
-            has_set_rate_factors: o.hasattr("set_rate_factors")?,
-            has_extra_history_columns: o.hasattr("extra_history_columns")?,
-            has_after_evolve: o.hasattr("extras_after_evolve")?,
+            has_extras_controls: hook_is_active(o, "extras_controls")?,
+            has_extras_startup: hook_is_active(o, "extras_startup")?,
+            has_set_rate_factors: hook_is_active(o, "set_rate_factors")?,
+            has_extra_history_columns: hook_is_active(
+                o,
+                "extra_history_columns",
+            )?,
+            has_after_evolve: hook_is_active(o, "extras_after_evolve")?,
             py_obj: obj,
         })
     }

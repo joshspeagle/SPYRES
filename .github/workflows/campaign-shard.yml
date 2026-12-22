@@ -34,6 +34,11 @@ on:
         description: "Wall-clock limit of a case without a MESA step count"
         required: true
         type: string
+      via_config:
+        description: "Run each case through staged spyres-config/1 (--via-config)"
+        required: false
+        type: boolean
+        default: false
       rust_extras:
         description: "Run shards via spyres-examples-extras (--rust-extras)"
         required: false
@@ -133,6 +138,7 @@ jobs:
         env:
           JOBS: ${{ inputs.harness_jobs }}
           MAX_RSS: ${{ inputs.max_rss_gb }}
+          VIA_CONFIG: ${{ inputs.via_config }}
           RUST_EXTRAS: ${{ inputs.rust_extras }}
         run: |
           OUT_DIR="${{ runner.temp }}/campaign-harness-shard"
@@ -151,6 +157,10 @@ jobs:
           ELAPSED=$(( $(date +%s) - JOB_START ))
           DEADLINE=$(( 330 * 60 - ELAPSED - 15 * 60 ))
           if [ "$DEADLINE" -lt 60 ]; then DEADLINE=60; fi
+          EXTRA_ARGS=""
+          if [ "$VIA_CONFIG" = "true" ]; then
+            EXTRA_ARGS="--via-config"
+          fi
           RUST_EXTRAS_ARGS=()
           if [ "$RUST_EXTRAS" = "true" ]; then
             RUST_EXTRAS_ARGS=(--rust-extras --rust-extras-bin "$PWD/examples/extras/target/release/spyres-examples-extras")
@@ -158,6 +168,7 @@ jobs:
           # shellcheck disable=SC2086
           spyres harness run \
             $HARNESS_SELECT \
+            $EXTRA_ARGS \
             --compare-artifacts \
             --photo-restart-check \
             --jobs "$JOBS" \

@@ -277,6 +277,19 @@ def test_plan_photo_restart_check_harness_only() -> None:
         cri.plan(_env(MODE="trace", PHOTO_RESTART_CHECK="true"), REPO_ROOT)
 
 
+def test_plan_via_config_harness_only() -> None:
+    out_default = cri.plan(_env(), REPO_ROOT)
+    assert out_default["via_config"] == "false"
+    out_on = cri.plan(_env(VIA_CONFIG="true"), REPO_ROOT)
+    assert out_on["via_config"] == "true"
+    out_off = cri.plan(_env(VIA_CONFIG="false"), REPO_ROOT)
+    assert out_off["via_config"] == "false"
+    with pytest.raises(cri.InputError, match="bad via_config"):
+        cri.plan(_env(VIA_CONFIG="yes"), REPO_ROOT)
+    with pytest.raises(cri.InputError, match="harness"):
+        cri.plan(_env(MODE="trace", VIA_CONFIG="true"), REPO_ROOT)
+
+
 def test_plan_rust_extras_harness_only_and_validates_booleans() -> None:
     out_default = cri.plan(_env(), REPO_ROOT)
     assert out_default["rust_extras"] == "false"
@@ -289,3 +302,5 @@ def test_plan_rust_extras_harness_only_and_validates_booleans() -> None:
     for mode in ("trace", "compare", "determinism"):
         with pytest.raises(cri.InputError, match="harness"):
             cri.plan(_env(MODE=mode, RUST_EXTRAS="true"), REPO_ROOT)
+    with pytest.raises(cri.InputError, match="cannot be combined"):
+        cri.plan(_env(VIA_CONFIG="true", RUST_EXTRAS="true"), REPO_ROOT)

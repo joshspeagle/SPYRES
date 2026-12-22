@@ -12,9 +12,9 @@ the explicit-path Rust config runners without importing ``spyres.testing``:
   or when ``language = "rust"`` requests an external crate handler not linked
   into ``spyres._rust``.
 - Loads Python ``handler = "pkg.mod:factory"`` extras through
-  :func:`spyres.extras.loader.load_handler`, stripping unoverridden base-class
-  stubs so PyO3 adapters dispatch only overridden hooks and refusing unwired
-  overrides loudly.
+  :func:`spyres.extras.loader.load_handler`, relying on ``spyres._rust``'s
+  ``hook_is_active`` probe so only overridden hooks dispatch, and refusing
+  unwired overrides loudly.
 - Enforces ``[policy]`` (``warn`` vs ``strict``, ``strict_notes``,
   ``acknowledge``, ``quiet_warnings``, ``verbose_notes``) on the emitted
   ``spyres-run-record/1`` payload.
@@ -30,7 +30,6 @@ import pathlib
 import sys
 import tempfile
 import tomllib
-import types
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
@@ -41,6 +40,7 @@ from spyres.extras.loader import (
     SUITE_BASE_CLASSES,
     ExtrasError,
     ExtrasHandler,
+    hook_is_active,
     load_handler,
 )
 from spyres.extras.types import SuiteName
@@ -117,28 +117,7 @@ _WIRED_HOOK_METHODS: dict[SuiteName, frozenset[str]] = {
     ),
 }
 
-_EXTRA_PROXY_ATTRS: dict[SuiteName, frozenset[str]] = {
-    "star": frozenset(
-        {
-            "other_torque_calls_star_surface_omega_crit",
-            "supports_photo_xtra",
-            "wants_star_model",
-            "extra_iwork",
-            "extra_work",
-        }
-    ),
-    "binary": frozenset(
-        {
-            "binary_xtra",
-            "set_binary_xtra",
-            "extra_star_history_columns",
-            "startup",
-            "start_step",
-            "after_evolve",
-        }
-    ),
-    "astero": frozenset(),
-}
+_INFER_SUITE_ORDER: tuple[SuiteName, ...] = ("astero", "binary", "star")
 
 
 class RunConfigError(ValueError):
@@ -153,7 +132,6 @@ class LoadedExtras:
     table_name: str
     suite: SuiteName
     handler: ExtrasHandler
-    proxy: types.SimpleNamespace
 
 
 @dataclass(frozen=True)
@@ -220,62 +198,50 @@ def _format_missing_rust_handler_message(
 
 
 def _base_hook_methods(base_cls: type[ExtrasHandler]) -> dict[str, object]:
-    """Return public hook methods defined directly on ``base_cls``."""
-    return {
-        name: attr
-        for name, attr in vars(base_cls).items()
-        if not name.startswith("_") and callable(attr)
-    }
+    """Return public hook methods across ``base_cls`` and its base classes."""
+    methods: dict[str, object] = {}
+    for cls in reversed(base_cls.__mro__):
+        if cls is object:
+            continue
+        for name, attr in vars(cls).items():
+            if not name.startswith("_") and callable(attr):
+                methods[name] = attr
+    return methods
 
 
 def _overridden_hook_names(
     handler: ExtrasHandler,
     suite: SuiteName,
 ) -> list[str]:
-    """List public hook names overridden relative to the suite base class."""
+    """List public hook names active relative to the suite base class."""
     base_cls = SUITE_BASE_CLASSES[suite]
-    base_methods = _base_hook_methods(base_cls)
-    handler_cls = type(handler)
-    inst_dict = getattr(handler, "__dict__", None)
-    overridden: list[str] = []
-    for name, base_fn in sorted(base_methods.items()):
-        in_inst = isinstance(inst_dict, dict) and name in inst_dict
-        if getattr(handler_cls, name, None) is not base_fn or in_inst:
-            overridden.append(name)
-    return overridden
+    return [
+        name
+        for name in sorted(_base_hook_methods(base_cls))
+        if hook_is_active(handler, name)
+    ]
 
 
-def _build_adapter_proxy(
+def _validate_wired_hooks(
     handler: ExtrasHandler,
     suite: SuiteName,
     *,
+    adapter_suite: SuiteName,
     config_path: pathlib.Path,
     table_name: str,
     handler_spec: str,
-) -> types.SimpleNamespace:
-    """Build a minimal proxy exposing only overridden and wired hooks.
-
-    PyO3 adapters inspect ``hasattr`` to decide whether to invoke Python
-    callbacks. Passing a raw ``StarExtras``/``BinaryExtras``/``AsteroExtras``
-    subclass would enable every inherited no-op stub.
-    """
+) -> None:
+    """Fail closed when a handler overrides hooks absent from PyO3 adapters."""
     overridden = _overridden_hook_names(handler, suite)
-    wired = _WIRED_HOOK_METHODS[suite]
+    wired = _WIRED_HOOK_METHODS[adapter_suite]
     unwired = [name for name in overridden if name not in wired]
     if unwired:
         joined = ", ".join(unwired)
         raise RunConfigError(
             f"{config_path} {table_name}: Python handler {handler_spec!r} "
             f"overrides hook(s) not wired in spyres._rust for suite "
-            f"{suite!r}: {joined}."
+            f"{adapter_suite!r}: {joined}."
         )
-    attrs: dict[str, object] = {
-        name: getattr(handler, name) for name in overridden
-    }
-    for extra_name in sorted(_EXTRA_PROXY_ATTRS[suite]):
-        if hasattr(handler, extra_name):
-            attrs[extra_name] = getattr(handler, extra_name)
-    return types.SimpleNamespace(**attrs)
 
 
 def _iter_extras_tables(
@@ -380,6 +346,7 @@ def _load_python_handler(
             handler_spec,
             expected_suite=expected_suite,
             search_paths=search_paths,
+            require_astero_callbacks=not allow_star_for_astero,
         )
     except ExtrasError as exc:
         raise RunConfigError(
@@ -391,8 +358,8 @@ def _load_python_handler(
         "star" if suite == "rsp" else suite  # type: ignore[assignment]
     )
     if suite == "astero" and allow_star_for_astero:
-        for cand_suite, base_cls in SUITE_BASE_CLASSES.items():
-            if isinstance(handler, base_cls):
+        for cand_suite in _INFER_SUITE_ORDER:
+            if isinstance(handler, SUITE_BASE_CLASSES[cand_suite]):
                 resolved_suite = cand_suite
                 break
         if resolved_suite not in ("astero", "star"):
@@ -403,9 +370,19 @@ def _load_python_handler(
                 "AsteroExtras or StarExtras."
             )
 
-    proxy = _build_adapter_proxy(
+    adapter_suite: SuiteName = resolved_suite
+    if (
+        suite == "astero"
+        and allow_star_for_astero
+        and resolved_suite == "astero"
+        and not hook_is_active(handler, "set_param")
+    ):
+        adapter_suite = "star"
+
+    _validate_wired_hooks(
         handler,
         resolved_suite,
+        adapter_suite=adapter_suite,
         config_path=config_path,
         table_name=table_name,
         handler_spec=handler_spec,
@@ -415,7 +392,6 @@ def _load_python_handler(
         table_name=table_name,
         suite=resolved_suite,
         handler=handler,
-        proxy=proxy,
     )
 
 
@@ -1050,7 +1026,9 @@ def run_config(
 
         resolved.output_dir.mkdir(parents=True, exist_ok=True)
         rust = _import_rust_module()
-        extras_obj = loaded_extras.proxy if loaded_extras is not None else None
+        extras_obj = (
+            loaded_extras.handler if loaded_extras is not None else None
+        )
         try:
             if run_suite in ("star", "rsp"):
                 raw_report = rust.run_star_config(

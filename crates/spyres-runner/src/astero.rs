@@ -585,7 +585,7 @@ pub fn run_astero_config_with_run_record(
         } else {
             None
         };
-        let stage_result = run_do_one_stage_from_config_stage(
+        let stage_outcome = run_do_one_stage_from_config_stage(
             &bundle.star,
             max_steps_per_stage,
             logs_opts,
@@ -598,12 +598,12 @@ pub fn run_astero_config_with_run_record(
             if let Err(copy_err) =
                 copy_generated_staged_artifacts(case_dir, pre_snap, out_root)
             {
-                if stage_result.is_ok() {
+                if stage_outcome.is_ok() {
                     return Err(copy_err);
                 }
             }
         }
-        let stage = stage_result?;
+        let stage = stage_outcome?;
         cold_nets_guard.flush()?;
         let mut logs = vec![(
             String::from("astero:search_controls"),

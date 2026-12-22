@@ -15,8 +15,8 @@
   ],
   "counts": {
     "target_unexercised_rows": 606,
-    "matched_bit_for_bit": 590,
-    "mismatches": 3,
+    "matched_bit_for_bit": 593,
+    "mismatches": 0,
     "upstream_stubbed_color_prefixes": 4,
     "fail_closed_unset_inputs": 6,
     "wall_clock_non_deterministic": 1,
@@ -350,6 +350,7 @@
     "profile:PII_face",
     "profile:Ptrb",
     "profile:Pvsc",
+    "profile:QQ",
     "profile:SOURCE",
     "profile:Uq",
     "profile:Y_face",
@@ -488,6 +489,7 @@
     "profile:gradr_div_grada",
     "profile:gradr_sub_gradT",
     "profile:grav",
+    "profile:grav_eff",
     "profile:include",
     "profile:ionization",
     "profile:latent_ddlnRho",
@@ -598,6 +600,7 @@
     "profile:superad_reduction_factor",
     "profile:t_rad",
     "profile:tau_conv",
+    "profile:tau_cool",
     "profile:tau_eff",
     "profile:tau_eff_div_tau",
     "profile:tau_epsnuc",
@@ -614,11 +617,7 @@
     "profile:xr",
     "profile:xr_div_R"
   ],
-  "mismatches": {
-    "profile:QQ": "MESA 26.4.1 all_columns_oracle profile3.data reports nonzero values (6.8970008773927320E+003 at zone 1 down to 6.5615830622656061E-010 at zone 1673); SPYRES outputs 0.0 at all 5 sampled zones (model.aux.rsp.qq_rsp).",
-    "profile:grav_eff": "MESA 26.4.1 all_columns_oracle profile3.data reports nonzero values at zones 1 (5.6392103912006961E-011), 419 (6.2246679383477095E-010), and 837 (4.4341986202404349E-008); SPYRES outputs 0.0 at all 5 sampled zones (model.aux.dxh_v / if_rot_ad).",
-    "profile:tau_cool": "MESA 26.4.1 all_columns_oracle profile3.data zone 1 is 6.4001527211031675E+007 while SPYRES is 6.4001527211031690E+007 (2 ULPs, max_rel 2.328e-16); zones 419, 837, 1255, and 1673 match bit-for-bit."
-  },
+  "mismatches": {},
   "upstream_stubbed_color_prefixes": [
     "history:abs_mag",
     "history:bc",
@@ -639,5 +638,20 @@
   "header_items_omitted_when_zero": {
     "profile:M_center": "Header item omitted in profile3.data when zero in 1.5M_with_diffusion.",
     "profile:v_center": "Header item omitted in profile3.data when zero in 1.5M_with_diffusion."
+  },
+  "star_zero_when_allocate": true,
+  "vflag_star_case": "wd_stable_h_burn",
+  "vflag_profile_nz": 641,
+  "vflag_profile_sample_indices": [
+    0,
+    160,
+    320,
+    480,
+    640
+  ],
+  "grav_eff_notes": {
+    "zero_when_allocate_true": "1.5M_with_diffusion (v_flag = .false., zero_when_allocate = .true.) matches MESA 26.4.1 at 0.0 across all 5 sampled zones (0 ULPs).",
+    "v_flag_true": "wd_stable_h_burn (v_flag = .true., stock run_star_extras.f90, model 3, nz = 641) matches MESA 26.4.1 at 0 ULPs across zones 1, 161, 321, 481, and 641 (-5.2998613348709453E-012 to 1.5611433281240181E-019).",
+    "deferred_bug_2061": "When v_flag = .false. and zero_when_allocate = .false., MESA 26.4.1 reads uninitialized s% dxh_v heap memory (star/private/alloc.f90:600,1754); SPYRES fails closed citing #2061."
   }
 }

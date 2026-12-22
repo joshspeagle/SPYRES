@@ -17,6 +17,7 @@ import pytest
 
 from spyres import cli
 from spyres import run as run_cli
+from spyres.extras import hook_is_active
 
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
 
@@ -109,7 +110,27 @@ def _sample_run_record() -> dict[str, Any]:
 def test_spyres_run_cli_never_imports_spyres_testing(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Running ``spyres run`` help and refusals imports zero spyres.testing."""
+    """``src/spyres/run.py`` has zero static or runtime spyres.testing refs."""
+    import ast
+
+    run_src = (REPO_ROOT / "src" / "spyres" / "run.py").read_text(
+        encoding="utf-8"
+    )
+    tree = ast.parse(run_src, filename="src/spyres/run.py")
+    static_bad: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "spyres.testing" or alias.name.startswith(
+                    "spyres.testing."
+                ):
+                    static_bad.append(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if mod == "spyres.testing" or mod.startswith("spyres.testing."):
+                static_bad.append(mod)
+    assert not static_bad, f"forbidden static imports: {static_bad}"
+
     cfg = _write_file(
         tmp_path / "spyres.toml",
         _base_config_toml(
@@ -147,6 +168,36 @@ def test_spyres_run_cli_never_imports_spyres_testing(
         check=False,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_broken_python_handler_spec_cli_fails_closed(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Deliberately broken ``pkg.mod:factory`` exits 1 before engine import."""
+    monkeypatch.setattr(
+        run_cli,
+        "_import_rust_module",
+        lambda: (_ for _ in ()).throw(AssertionError("must abort pre-run")),
+    )
+    cfg = _write_file(
+        tmp_path / "broken" / "spyres.toml",
+        _base_config_toml(
+            suite="rsp",
+            extras_block=(
+                "[extras]\n"
+                'language = "python"\n'
+                'handler = "missing_pkg.missing_mod:missing_factory"\n'
+            ),
+        ),
+    )
+    rc = cli.main(["run", str(cfg)])
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert str(cfg) in err
+    assert "missing_pkg.missing_mod:missing_factory" in err
+    assert "failed to import module" in err
 
 
 def test_unported_fortran_stub_top_level_and_stage_refuse_before_engine(
@@ -263,10 +314,10 @@ def test_missing_rust_handler_refuses_with_required_diagnostic_fields(
     assert "user_crate::StageHook" in err
 
 
-def test_python_extras_loader_proxies_only_overridden_hooks_and_checks_errors(
+def test_python_extras_loader_uses_direct_handler_and_checks_errors(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Valid Python handlers load via loader; bad specs fail explicitly."""
+    """Valid Python handlers pass directly using hook_is_active probing."""
     pkg = tmp_path / "user_extras_pkg"
     _write_file(pkg / "__init__.py", "")
     _write_file(
@@ -295,7 +346,21 @@ def test_python_extras_loader_proxies_only_overridden_hooks_and_checks_errors(
             def set_constraint_value(self, model, name):
                 return 0.0
 
+        class AsteroCheckModelExtras(AsteroExtras):
+            def extras_check_model(self, model):
+                return "keep_going"
+
         class UnwiredStarExtras(StarExtras):
+            def other_neu(self, model):
+                return None
+
+        class UnwiredAsteroInheritedExtras(AsteroExtras):
+            def set_param(self, model, name, val):
+                return None
+
+            def set_constraint_value(self, model, name):
+                return 0.0
+
             def other_neu(self, model):
                 return None
 
@@ -316,8 +381,14 @@ def test_python_extras_loader_proxies_only_overridden_hooks_and_checks_errors(
         def make_astero():
             return MyAsteroExtras()
 
+        def make_astero_check_model():
+            return AsteroCheckModelExtras()
+
         def make_unwired():
             return UnwiredStarExtras()
+
+        def make_unwired_astero():
+            return UnwiredAsteroInheritedExtras()
 
         def make_bad_sig():
             return BadSigStarExtras()
@@ -346,11 +417,12 @@ def test_python_extras_loader_proxies_only_overridden_hooks_and_checks_errors(
     )
     assert star_loaded is not None
     assert star_loaded.suite == "star"
-    assert hasattr(star_loaded.proxy, "extras_finish_step")
-    assert hasattr(star_loaded.proxy, "wants_star_model")
-    assert not hasattr(star_loaded.proxy, "extras_controls")
-    assert not hasattr(star_loaded.proxy, "other_cgrav")
-    assert star_loaded.proxy.extras_finish_step({}) is None
+    assert not hasattr(star_loaded, "proxy")
+    assert hook_is_active(star_loaded.handler, "extras_finish_step")
+    assert hook_is_active(star_loaded.handler, "wants_star_model")
+    assert not hook_is_active(star_loaded.handler, "extras_controls")
+    assert not hook_is_active(star_loaded.handler, "other_cgrav")
+    assert star_loaded.handler.extras_finish_step({}) is None  # type: ignore[union-attr]
 
     bin_loaded = run_cli.validate_config_extras(
         {
@@ -365,8 +437,8 @@ def test_python_extras_loader_proxies_only_overridden_hooks_and_checks_errors(
     )
     assert bin_loaded is not None
     assert bin_loaded.suite == "binary"
-    assert hasattr(bin_loaded.proxy, "finish_step")
-    assert not hasattr(bin_loaded.proxy, "check_model")
+    assert hook_is_active(bin_loaded.handler, "finish_step")
+    assert not hook_is_active(bin_loaded.handler, "check_model")
 
     astero_loaded = run_cli.validate_config_extras(
         {
@@ -381,9 +453,26 @@ def test_python_extras_loader_proxies_only_overridden_hooks_and_checks_errors(
     )
     assert astero_loaded is not None
     assert astero_loaded.suite == "astero"
-    assert hasattr(astero_loaded.proxy, "set_param")
-    assert hasattr(astero_loaded.proxy, "set_constraint_value")
-    assert not hasattr(astero_loaded.proxy, "extras_controls")
+    assert hook_is_active(astero_loaded.handler, "set_param")
+    assert hook_is_active(astero_loaded.handler, "set_constraint_value")
+    assert not hook_is_active(astero_loaded.handler, "extras_controls")
+
+    astero_cm_loaded = run_cli.validate_config_extras(
+        {
+            "run": {"suite": "astero"},
+            "star_job": {"astero_just_call_my_extras_check_model": True},
+            "extras": {
+                "language": "python",
+                "handler": "user_extras_pkg.hooks:make_astero_check_model",
+            },
+        },
+        cfg_path,
+        search_paths=[tmp_path],
+    )
+    assert astero_cm_loaded is not None
+    assert astero_cm_loaded.suite == "astero"
+    assert not hook_is_active(astero_cm_loaded.handler, "set_param")
+    assert hook_is_active(astero_cm_loaded.handler, "extras_check_model")
 
     for suite, spec, expected_substr in [
         ("star", "no_such_module_xyz:make_star", "failed to import module"),
@@ -398,6 +487,7 @@ def test_python_extras_loader_proxies_only_overridden_hooks_and_checks_errors(
             "set_constraint_value",
         ),
         ("star", "user_extras_pkg.hooks:make_unwired", "other_neu"),
+        ("astero", "user_extras_pkg.hooks:make_unwired_astero", "other_neu"),
     ]:
         with pytest.raises(run_cli.RunConfigError, match=expected_substr):
             run_cli.validate_config_extras(
