@@ -342,8 +342,8 @@ mesa_source = "binary/private/binary_ce.f90:355"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_donor% mix_factor = 1d0"
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_finish_step_detachment_restores_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l356"
@@ -353,8 +353,8 @@ mesa_source = "binary/private/binary_ce.f90:356"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_donor% dxdt_nuc_factor = 1d0"
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_finish_step_detachment_restores_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l359"
@@ -375,8 +375,8 @@ mesa_source = "binary/private/binary_ce.f90:360"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_accretor% dxdt_nuc_factor = 1d0"
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_finish_step_detachment_restores_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:keep_donor_fixed:l364"
@@ -386,8 +386,8 @@ mesa_source = "binary/private/binary_ce.f90:364"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% keep_donor_fixed = .false."
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_finish_step_detachment_restores_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l66"
@@ -397,8 +397,8 @@ mesa_source = "binary/private/binary_ce.f90:66"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% s_donor% mix_factor = 0d0"
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_init_two_stars_zeroes_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l67"
@@ -408,8 +408,8 @@ mesa_source = "binary/private/binary_ce.f90:67"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% s_donor% dxdt_nuc_factor = 0d0"
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_init_two_stars_zeroes_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l69"
@@ -430,8 +430,8 @@ mesa_source = "binary/private/binary_ce.f90:70"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% s_accretor% dxdt_nuc_factor = 0d0"
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_init_two_stars_zeroes_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:keep_donor_fixed:l79"
@@ -441,8 +441,8 @@ mesa_source = "binary/private/binary_ce.f90:79"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% keep_donor_fixed = .true."
-evidence = "test:spyres-runner::cov3c_binary_coverage::ce_init_two_stars_zeroes_companion_mix_factor"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_evolve:initial_bh_spin:l145"
@@ -1500,8 +1500,8 @@ mesa_source = "star/private/init_model.f90:59"
 rust_target = "crates/spyres-star/src/init/init_extra.rs::get_revised_mass"
 status = "ported"
 trigger = "In get_revised_mass: executes s% initial_mass = init_mass"
-evidence = "test:spyres-star::init::init_extra::tests::get_revised_mass_caps_dt_next_with_mesa_min_semantics"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 notes = "Equivalent: get_revised_mass is dead unexported private code with zero callers in MESA star/private/init_model.f90:27-62, and all live MESA mass-revision paths (get_zams_model, do_relax_mass) mutate model.controls.initial_mass identically (#1915)."
 [[internal_writes]]
 site_id = "phase_separation:skye_use_ion_offsets:l111"
@@ -1918,8 +1918,8 @@ mesa_source = "star/private/relax.f90:1542"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_factor"
 status = "ported"
 trigger = "In do_relax_opacity_factor: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_factor_upward_reaches_target_in_one_step"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l1547"
@@ -1929,8 +1929,8 @@ mesa_source = "star/private/relax.f90:1547"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_factor"
 status = "ported"
 trigger = "In do_relax_opacity_factor: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_factor_upward_reaches_target_in_one_step"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l1561"
@@ -1940,8 +1940,8 @@ mesa_source = "star/private/relax.f90:1561"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_factor"
 status = "ported"
 trigger = "In before_evolve_relax_opacity_factor: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_factor_upward_reaches_target_in_one_step"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:opacity_factor:l1596"
@@ -1974,8 +1974,8 @@ mesa_source = "star/private/relax.f90:1614"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityFactor::check_model"
 status = "ported"
 trigger = "In relax_opacity_factor_check_model: executes s% max_timestep = secyer*s% time_step"
-evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:tsurf_factor:l1644"
@@ -1985,8 +1985,8 @@ mesa_source = "star/private/relax.f90:1644"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In do_relax_Tsurf_factor: executes s% Tsurf_factor = new_Tsurf_factor"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_tsurf_factor_at_target_returns_without_evolving"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l1656"
@@ -1996,8 +1996,8 @@ mesa_source = "star/private/relax.f90:1656"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In do_relax_Tsurf_factor: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_tsurf_factor_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l1661"
@@ -2007,8 +2007,8 @@ mesa_source = "star/private/relax.f90:1661"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In do_relax_Tsurf_factor: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_tsurf_factor_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l1688"
@@ -2018,8 +2018,8 @@ mesa_source = "star/private/relax.f90:1688"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In before_evolve_relax_Tsurf_factor: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_tsurf_factor_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:cool_wind_agb_scheme:l170"
@@ -2250,8 +2250,8 @@ mesa_source = "star/private/relax.f90:1913"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_mass_change_ramp_reaches_final_mdot"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l1915"
@@ -2261,8 +2261,8 @@ mesa_source = "star/private/relax.f90:1915"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_years_for_timestep = relax_mass_change_max_yrs_dt"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_mass_change_ramp_reaches_final_mdot"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:cool_wind_rgb_scheme:l192"
@@ -2283,8 +2283,8 @@ mesa_source = "star/private/relax.f90:1922"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_mass_change_ramp_reaches_final_mdot"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l1923"
@@ -2294,8 +2294,8 @@ mesa_source = "star/private/relax.f90:1923"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_mass_change_ramp_reaches_final_mdot"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l1925"
@@ -2338,8 +2338,8 @@ mesa_source = "star/private/relax.f90:1940"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In before_evolve_relax_mass_change: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_mass_change_ramp_reaches_final_mdot"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l1983"
@@ -2349,9 +2349,8 @@ mesa_source = "star/private/relax.f90:1983"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMassChange::check_model"
 status = "ported"
 trigger = "In relax_mass_change_check_model: executes s% mass_change = final_mass_change"
-# call chain: do_relax_mass_change_ramp_reaches_final_mdot -> do_relax_mass_change -> do_internal_evolve -> RelaxMassChange::check_model
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_mass_change_ramp_reaches_final_mdot"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l1990"
@@ -2515,9 +2514,8 @@ mesa_source = "star/private/relax.f90:2379"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_model_number = -1111"
-# call chain: job_relax_m_center_increases_core_mass -> init_or_update_model_from_bundle -> init_or_update_model_from_bundle_outcome -> init_or_update_model_impl -> init_or_update_model_impl_inner -> do_star_job_controls_after -> do_relax_m_center
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::job_relax_m_center_increases_core_mass"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2380"
@@ -2527,9 +2525,8 @@ mesa_source = "star/private/relax.f90:2380"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_years_for_timestep = relax_M_center_dt/secyer"
-# call chain: job_relax_m_center_increases_core_mass -> init_or_update_model_from_bundle -> init_or_update_model_from_bundle_outcome -> init_or_update_model_impl -> init_or_update_model_impl_inner -> do_star_job_controls_after -> do_relax_m_center
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::job_relax_m_center_increases_core_mass"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2386"
@@ -2539,9 +2536,8 @@ mesa_source = "star/private/relax.f90:2386"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_model_number = max_model_number"
-# call chain: job_relax_m_center_increases_core_mass -> init_or_update_model_from_bundle -> init_or_update_model_from_bundle_outcome -> init_or_update_model_impl -> init_or_update_model_impl_inner -> do_star_job_controls_after -> do_relax_m_center
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::job_relax_m_center_increases_core_mass"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2387"
@@ -2551,9 +2547,8 @@ mesa_source = "star/private/relax.f90:2387"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_years_for_timestep = max_years_for_timestep"
-# call chain: job_relax_m_center_increases_core_mass -> init_or_update_model_from_bundle -> init_or_update_model_from_bundle_outcome -> init_or_update_model_impl -> init_or_update_model_impl_inner -> do_star_job_controls_after -> do_relax_m_center
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::job_relax_m_center_increases_core_mass"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2400"
@@ -2563,9 +2558,8 @@ mesa_source = "star/private/relax.f90:2400"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In before_evolve_relax_M_center: executes s% max_model_number = -111"
-# call chain: job_relax_m_center_increases_core_mass -> init_or_update_model_from_bundle -> init_or_update_model_from_bundle_outcome -> init_or_update_model_impl -> init_or_update_model_impl_inner -> do_star_job_controls_after -> do_relax_m_center
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::job_relax_m_center_increases_core_mass"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2528"
@@ -2575,8 +2569,8 @@ mesa_source = "star/private/relax.f90:2528"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_r_center_from_zero_reaches_small_positive_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2529"
@@ -2586,8 +2580,8 @@ mesa_source = "star/private/relax.f90:2529"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_years_for_timestep = relax_R_center_dt/secyer"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_r_center_from_zero_reaches_small_positive_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2535"
@@ -2597,8 +2591,8 @@ mesa_source = "star/private/relax.f90:2535"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_r_center_from_zero_reaches_small_positive_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2536"
@@ -2608,8 +2602,8 @@ mesa_source = "star/private/relax.f90:2536"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_r_center_from_zero_reaches_small_positive_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2549"
@@ -2619,8 +2613,8 @@ mesa_source = "star/private/relax.f90:2549"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In before_evolve_relax_R_center: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_r_center_from_zero_reaches_small_positive_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2678"
@@ -2630,8 +2624,8 @@ mesa_source = "star/private/relax.f90:2678"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_v_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2679"
@@ -2641,8 +2635,8 @@ mesa_source = "star/private/relax.f90:2679"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_years_for_timestep = relax_v_center_dt/secyer"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_v_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2685"
@@ -2652,8 +2646,8 @@ mesa_source = "star/private/relax.f90:2685"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_v_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2686"
@@ -2663,8 +2657,8 @@ mesa_source = "star/private/relax.f90:2686"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_v_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2699"
@@ -2674,8 +2668,8 @@ mesa_source = "star/private/relax.f90:2699"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In before_evolve_relax_v_center: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_v_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2791"
@@ -2685,8 +2679,8 @@ mesa_source = "star/private/relax.f90:2791"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_l_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2792"
@@ -2696,8 +2690,8 @@ mesa_source = "star/private/relax.f90:2792"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_years_for_timestep = relax_L_center_dt/secyer"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_l_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2798"
@@ -2707,8 +2701,8 @@ mesa_source = "star/private/relax.f90:2798"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_l_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2799"
@@ -2718,8 +2712,8 @@ mesa_source = "star/private/relax.f90:2799"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_l_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l281"
@@ -2740,8 +2734,8 @@ mesa_source = "star/private/relax.f90:2812"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In before_evolve_relax_L_center: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_l_center_upward_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l285"
@@ -2773,8 +2767,8 @@ mesa_source = "star/private/relax.f90:2931"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In do_relax_dxdt_nuc_factor: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_dxdt_nuc_factor_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l2936"
@@ -2784,8 +2778,8 @@ mesa_source = "star/private/relax.f90:2936"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In do_relax_dxdt_nuc_factor: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_dxdt_nuc_factor_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l2937"
@@ -2817,8 +2811,8 @@ mesa_source = "star/private/relax.f90:2950"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In before_evolve_relax_dxdt_nuc_factor: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_dxdt_nuc_factor_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l2982"
@@ -2828,8 +2822,8 @@ mesa_source = "star/private/relax.f90:2982"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxDxdtNucFactor::check_model"
 status = "ported"
 trigger = "In relax_dxdt_nuc_factor_check_model: executes s% dxdt_nuc_factor = s% dxdt_nuc_factor * per_step_multiplier"
-evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l2986"
@@ -2861,8 +2855,8 @@ mesa_source = "star/private/relax.f90:3035"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In do_relax_eps_nuc_factor: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_eps_nuc_factor_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3040"
@@ -2872,8 +2866,8 @@ mesa_source = "star/private/relax.f90:3040"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In do_relax_eps_nuc_factor: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_eps_nuc_factor_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:eps_nuc_factor:l3041"
@@ -2894,8 +2888,8 @@ mesa_source = "star/private/relax.f90:3054"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In before_evolve_relax_eps_nuc_factor: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_eps_nuc_factor_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:eps_nuc_factor:l3086"
@@ -2905,9 +2899,8 @@ mesa_source = "star/private/relax.f90:3086"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxEpsNucFactor::check_model"
 status = "ported"
 trigger = "In relax_eps_nuc_factor_check_model: executes s% eps_nuc_factor = s% eps_nuc_factor * per_step_multiplier"
-# call chain: run_star_support_and_relax_drivers_0ulp -> do_relax_eps_nuc_factor -> do_internal_evolve -> RelaxEpsNucFactor::check_model
-evidence = "test:spyres-star::r2_star_init::set_flags_relax::run_star_support_and_relax_drivers_0ulp"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l309"
@@ -2950,8 +2943,8 @@ mesa_source = "star/private/relax.f90:3144"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In do_relax_opacity_max: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_max_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3150"
@@ -2961,8 +2954,8 @@ mesa_source = "star/private/relax.f90:3150"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In do_relax_opacity_max: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_max_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:opacity_max:l3151"
@@ -2983,8 +2976,8 @@ mesa_source = "star/private/relax.f90:3164"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In before_evolve_relax_opacity_max: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_max_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:opacity_max:l3194"
@@ -3005,8 +2998,8 @@ mesa_source = "star/private/relax.f90:3201"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityMax::check_model"
 status = "ported"
 trigger = "In relax_opacity_max_check_model: executes s% opacity_max = new_value"
-evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_surface_cell_dq:l3245"
@@ -3016,8 +3009,8 @@ mesa_source = "star/private/relax.f90:3245"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_surface_cell_dq = new_value"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_max_surf_dq_at_target_returns_without_evolving"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3257"
@@ -3027,8 +3020,8 @@ mesa_source = "star/private/relax.f90:3257"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_model_number = -1111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_max_surf_dq_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l3262"
@@ -3038,8 +3031,8 @@ mesa_source = "star/private/relax.f90:3262"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_max_surf_dq_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_surface_cell_dq:l3263"
@@ -3060,8 +3053,8 @@ mesa_source = "star/private/relax.f90:3276"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In before_evolve_relax_max_surf_dq: executes s% max_model_number = -111"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_max_surf_dq_multiplier_reaches_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_surface_cell_dq:l3306"
@@ -3082,8 +3075,8 @@ mesa_source = "star/private/relax.f90:3313"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMaxSurfDq::check_model"
 status = "ported"
 trigger = "In relax_max_surf_dq_check_model: executes s% max_surface_cell_dq = new_value"
-evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn:l3361"
@@ -4371,8 +4364,8 @@ mesa_source = "star/private/relax.f90:599"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% max_model_number = num_steps_to_use + 1"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l603"
@@ -4382,8 +4375,8 @@ mesa_source = "star/private/relax.f90:603"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% dxdt_nuc_factor = 0"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mix_factor:l605"
@@ -4393,8 +4386,8 @@ mesa_source = "star/private/relax.f90:605"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% mix_factor = 0"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l615"
@@ -4404,8 +4397,8 @@ mesa_source = "star/private/relax.f90:615"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% max_model_number = max_model_number"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l617"
@@ -4415,8 +4408,8 @@ mesa_source = "star/private/relax.f90:617"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% dxdt_nuc_factor = dxdt_nuc_factor"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:mix_factor:l618"
@@ -4426,8 +4419,8 @@ mesa_source = "star/private/relax.f90:618"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% mix_factor = mix_factor"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:do_element_diffusion:l619"
@@ -4437,8 +4430,8 @@ mesa_source = "star/private/relax.f90:619"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% do_element_diffusion = do_element_diffusion"
-evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_to_xaccrete_single_step_shifts_surface_h1_toward_target"
-issues = ["#1815"]
+evidence = ""
+issues = ["#1815", "#2058"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l727"
