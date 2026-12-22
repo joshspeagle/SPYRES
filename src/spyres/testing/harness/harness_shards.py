@@ -57,6 +57,7 @@ RUN_SETTING_KEYS: tuple[str, ...] = (
     "strict_headers",
     "step_cap_factor",
     "no_reference_timeout_sec",
+    "rust_extras",
     "shard_plan",
 )
 
