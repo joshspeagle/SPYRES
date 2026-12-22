@@ -14,12 +14,16 @@ pub mod star;
 pub mod star_agb_hb;
 pub mod star_atm_pulse;
 pub mod star_burn_flame;
+pub mod star_ccsn_iip;
+pub mod star_core_collapse;
 pub mod star_extras_cases;
 pub mod star_mixing_init;
 pub mod star_ns_wd_simplex;
 pub mod star_post_checks;
+pub mod star_ppisn;
 pub mod star_relax_hydro;
 pub mod star_rot_mix_checks;
+pub mod star_wd_hooks;
 pub mod star_winds_hooks;
 pub mod t_tau_gradr;
 pub mod twin_studies;
@@ -37,20 +41,27 @@ pub use t_tau_gradr::TTauGradrExtras;
 /// Static registry of `StarExtras` handlers linked into this binary.
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
+    "examples_extras::star::12M_pre_ms_to_core_collapse",
     "examples_extras::star::1M_pre_ms_to_wd",
+    "examples_extras::star::20M_pre_ms_to_core_collapse",
     "examples_extras::star::T_tau_gradr",
     "examples_extras::star::accreted_material_j",
+    "examples_extras::star::ccsn_IIp",
     "examples_extras::star::check_redo",
     "examples_extras::star::conserve_angular_momentum",
     "examples_extras::star::extended_convective_penetration",
     "examples_extras::star::hse_riemann",
     "examples_extras::star::magnetic_braking",
+    "examples_extras::star::make_co_wd",
     "examples_extras::star::make_env",
+    "examples_extras::star::make_o_ne_wd",
+    "examples_extras::star::make_pre_ccsn_13bvn",
     "examples_extras::star::make_sdb",
     "examples_extras::star::ns_c",
     "examples_extras::star::ns_h",
     "examples_extras::star::ns_he",
     "examples_extras::star::other_physics_hooks",
+    "examples_extras::star::ppisn",
     "examples_extras::star::relax_composition_j_entropy",
     "examples_extras::star::rsp_BEP",
     "examples_extras::star::rsp_BLAP",
@@ -62,10 +73,14 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::rsp_gyre",
     "examples_extras::star::rsp_save_and_load_file",
     "examples_extras::star::simplex_solar_calibration",
+    "examples_extras::star::split_burn_big_net",
     "examples_extras::star::twin_studies",
     "examples_extras::star::tzo",
+    "examples_extras::star::wd_acc_small_dm",
+    "examples_extras::star::wd_aic",
     "examples_extras::star::wd_cool_0.6M",
     "examples_extras::star::wd_nova_burst",
+    "examples_extras::star::zams_to_cc_80",
     "examples_extras::star::1.4M_ms_op_mono",
     "examples_extras::star::check_pulse_atm",
     "examples_extras::star::gyre_in_mesa_bcep",
@@ -497,6 +512,43 @@ fn dispatch_suite_star_handler(handler: &str) -> Option<Box<dyn StarExtras>> {
     }
 }
 
+fn dispatch_ccsn_wd_star(handler: &str) -> Option<Box<dyn StarExtras>> {
+    match handler {
+        "examples_extras::star::12M_pre_ms_to_core_collapse" => {
+            Some(Box::new(star::pre_ms_12m_core_collapse::extras()))
+        }
+        "examples_extras::star::20M_pre_ms_to_core_collapse" => {
+            Some(Box::new(star::pre_ms_20m_core_collapse::extras()))
+        }
+        "examples_extras::star::ccsn_IIp" => {
+            Some(Box::new(star::ccsn_iip::extras()))
+        }
+        "examples_extras::star::make_co_wd" => {
+            Some(Box::new(star::make_co_wd::extras()))
+        }
+        "examples_extras::star::make_o_ne_wd" => {
+            Some(Box::new(star::make_o_ne_wd::extras()))
+        }
+        "examples_extras::star::make_pre_ccsn_13bvn" => {
+            Some(Box::new(star::make_pre_ccsn_13bvn::extras()))
+        }
+        "examples_extras::star::ppisn" => Some(Box::new(star::ppisn::extras())),
+        "examples_extras::star::split_burn_big_net" => {
+            Some(Box::new(star::split_burn_big_net::extras()))
+        }
+        "examples_extras::star::wd_acc_small_dm" => {
+            Some(Box::new(star::wd_acc_small_dm::extras()))
+        }
+        "examples_extras::star::wd_aic" => {
+            Some(Box::new(star::wd_aic::extras()))
+        }
+        "examples_extras::star::zams_to_cc_80" => {
+            Some(Box::new(star::zams_to_cc_80::extras()))
+        }
+        _ => None,
+    }
+}
+
 /// Statically dispatches a [`StarExtras`] handler or fails closed.
 ///
 /// # Errors
@@ -510,6 +562,7 @@ pub fn dispatch_star_handler(
     };
     dispatch_core_star_handler(&handler)
         .or_else(|| dispatch_suite_star_handler(&handler))
+        .or_else(|| dispatch_ccsn_wd_star(&handler))
         .ok_or_else(|| DispatchError::UnknownHandler {
             config_path: req.config_path.to_owned(),
             table_name: req.table_name.to_owned(),

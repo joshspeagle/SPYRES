@@ -48,6 +48,21 @@ enter `crates/spyres-*`.
   error).
 - `src/twin_studies.rs`: `TwinStudiesExtras` wrapping `RspPeriodLimitExtras`
   with all three optional outputs disabled.
+- `src/star_core_collapse.rs`: `CoreCollapseFeInfallExtras`,
+  `SplitBurnBigNetExtras`, `MakePreCcsn13bvnExtras`, and
+  `compute_alpha_mlt_vector` ported from
+  `tests/case_extras/star_core_collapse.py`.
+- `src/star_ccsn_iip.rs`: `CcsnIIpExtras`, `StellaParams`,
+  `read_inlist_stella_into`, `fortran_1pe`, `write_stella_files`,
+  `set_nico_mass_arrays`, `enable_magnetar`, and `compute_adjusted_v_center`
+  ported from `tests/case_extras/star_ccsn_iip.py` and
+  `tests/case_extras/star_ccsn_stella.py`.
+- `src/star_ppisn.rs`: `PpisnExtras`, `compute_gamma1_integral`, and
+  `eval_roche_fp_ft` ported from `tests/case_extras/star_ppisn.py`.
+- `src/star_wd_hooks.rs`: `WdAccSmallDmExtras`, `WdAicExtras`,
+  `MakeONeWdExtras`, `MakeCoWdExtras`, `center_avg_x`, and
+  `make_co_wd_envelope_cut_cell` ported from
+  `tests/case_extras/star_wd_hooks.py`.
 - `src/binary_extras.rs`: Safe Rust ports of the five custom binary handlers
   from `tests/case_extras/binary_extras.py` (`double_bh`, `jdot_gr_check`,
   `jdot_ls_check`, `jdot_ml_check`, `wind_fed_bhhmxb`).
@@ -66,10 +81,11 @@ enter `crates/spyres-*`.
   from `tests/case_extras/star_winds_hooks.py`.
 - `src/star_extras_cases.rs`: Safe Rust port of `star/check_redo` from
   `tests/case_extras/star_extras.py`.
-- `src/star.rs`: per-case constructors for the twenty-eight `star/*` handlers
+- `src/star.rs`: per-case constructors for the thirty-nine `star/*` handlers
   ported from `tests/case_extras/rsp_extras.py`, `star_relax_hydro.py`,
-  `star_winds_hooks.py`, `star_extras.py`, `star_ns_wd_simplex.py`, and
-  `star_mixing_init.py`.
+  `star_winds_hooks.py`, `star_extras.py`, `star_ns_wd_simplex.py`,
+  `star_mixing_init.py`, `star_core_collapse.py`, `star_ccsn_iip.py`,
+  `star_ppisn.py`, and `star_wd_hooks.py`.
 - `src/star_ns_wd_simplex.rs`: `NeutronStarEnvStarExtras`,
   `WdCool06MStarExtras`, `WdNovaBurstStarExtras`, `PreMs1MToWdStarExtras`, and
   `SimplexSolarCalibrationStarExtras`.
@@ -101,26 +117,35 @@ enter `crates/spyres-*`.
   for the ten `star_agb_hb` and `star_burn_flame` handlers.
 - `tests/star_post_rot_tests.rs`: Unit and dispatch tests for the ten
   `star_post_checks` and `star_rot_mix_checks` handlers.
+- `tests/star_ccsn_wd_tests.rs`: Unit and failure-path tests for the eleven
+  core-collapse, `ccsn_IIp`, `ppisn`, and white-dwarf handlers.
 
-## Linked `StarExtras` Handlers (58)
+## Linked `StarExtras` Handlers (69)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::1M_pre_ms_to_wd` | `PreMs1MToWdStarExtras` | no | no | no | `extras_controls`, `other_mesh_delta_coeff_factor` |
 | `examples_extras::star::T_tau_gradr` | `TTauGradrExtras` (alias) | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
+| `examples_extras::star::12M_pre_ms_to_core_collapse` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
+| `examples_extras::star::20M_pre_ms_to_core_collapse` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
 | `examples_extras::star::accreted_material_j` | `AccretedMaterialJStarExtras` | no | no | no | `extras_controls`, `other_adjust_mdot`, `extras_check_model`, `apply_extras_controls_diff` |
+| `examples_extras::star::ccsn_IIp` | `CcsnIIpExtras` | no | no | no | `other_wind`, `other_photo_write`/`read`, `extras_startup`, `extras_finish_step`, STELLA writer |
 | `examples_extras::star::check_redo` | `CheckRedoStarExtras` | no | no | no | `extras_startup`, `extras_check_model`, `extras_finish_step` |
 | `examples_extras::star::conserve_angular_momentum` | `ConserveAngularMomentumStarExtras` | no | no | no | `extras_controls`, `extras_check_model`, `extras_after_evolve` |
 | `examples_extras::star::extended_convective_penetration` | `ExtendedConvectivePenetrationStarExtras` | no | no | no | `extras_controls`, `other_adjust_mlt_gradt_fraction`, `other_overshooting_scheme`, `extras_after_evolve` |
 | `examples_extras::star::hse_riemann` | `HseRiemannStarExtras` | no | no | no | `extras_finish_step`, `extras_after_evolve` (`compute_pmax_history_columns`) |
 | `examples_extras::star::magnetic_braking` | `MagneticBrakingStarExtras` | no | no | no | `extras_controls`, `apply_other_torque`, `other_timestep_limit`, `extra_profile_columns`, `extras_after_evolve` |
+| `examples_extras::star::make_co_wd` | `MakeCoWdExtras` | no | no | no | `extras_startup`, `extras_check_model`, `extras_finish_step` |
 | `examples_extras::star::make_env` | `MakeEnvStarExtras` | no | no | no | `extras_controls` (`star_lib` envelope builder writing `start.mod`) |
+| `examples_extras::star::make_o_ne_wd` | `MakeONeWdExtras` | no | no | no | `extras_finish_step` |
+| `examples_extras::star::make_pre_ccsn_13bvn` | `MakePreCcsn13bvnExtras` | no | no | no | `other_alpha_mlt`, `extra_history_columns`, `extra_profile_columns`, `extras_finish_step` |
 | `examples_extras::star::make_sdb` | `MakeSdbStarExtras` | no | no | no | `extras_startup`, `extras_check_model`, `apply_extras_controls_diff` |
 | `examples_extras::star::ns_c` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
 | `examples_extras::star::ns_h` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
 | `examples_extras::star::ns_he` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
 | `examples_extras::star::other_physics_hooks` | `OtherPhysicsHooksStarExtras` | no | no | no | `extras_controls`, `other_kap_get`, `other_screening`, `other_rate_get`, `other_overshooting_scheme`, `other_mesh_delta_coeff_factor`, `other_timestep_limit`, `other_wind`, `apply_extras_controls_diff` |
+| `examples_extras::star::ppisn` | `PpisnExtras` | no | no | no | `other_wind`, `other_adjust_mdot`, `other_kap_get`, `other_before_struct_burn_mix`, 22 hist cols, 1 or 8 profile cols, `supports_photo_xtra` |
 | `examples_extras::star::relax_composition_j_entropy` | `RelaxCompositionJEntropyStarExtras` | no | no | no | `extras_controls`, `extras_check_model`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::rsp_BEP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
 | `examples_extras::star::rsp_BLAP` | `RspPeriodLimitExtras` | yes | yes | yes | none |
@@ -132,10 +157,14 @@ enter `crates/spyres-*`.
 | `examples_extras::star::rsp_gyre` | `RspGyreExtras` | no | no | no | `other_rsp_linear_analysis` |
 | `examples_extras::star::rsp_check_2nd_crossing` | `RspCheck2ndCrossingExtras` | no | no | no | `other_rsp_build_model` |
 | `examples_extras::star::simplex_solar_calibration` | `SimplexSolarCalibrationStarExtras` | no | no | no | `extras_controls`, `other_mesh_functions`, `extras_check_model`, `extras_finish_step`, `extras_after_evolve` |
+| `examples_extras::star::split_burn_big_net` | `SplitBurnBigNetExtras` | no | no | no | `extra_history_columns` |
 | `examples_extras::star::twin_studies` | `TwinStudiesExtras` | no | no | no | `extras_finish_step` (`multi_stars_extras.inc` runs in `spyres_star::run_multi_stars_stage`) |
 | `examples_extras::star::tzo` | `TzoStarExtras` | no | no | no | `extras_controls`, `other_cgrav`, `extras_start_step`, `extras_check_model` |
+| `examples_extras::star::wd_acc_small_dm` | `WdAccSmallDmExtras` | no | no | no | `other_photo_write`/`read`, `extras_startup`, `extras_finish_step` |
+| `examples_extras::star::wd_aic` | `WdAicExtras` | no | no | no | `extras_check_model`, `extras_finish_step` |
 | `examples_extras::star::wd_cool_0.6M` | `WdCool06MStarExtras` | no | no | no | `extra_profile_columns` (`zbar_div_abar`, `eosPC_fraction`) |
 | `examples_extras::star::wd_nova_burst` | `WdNovaBurstStarExtras` | no | no | no | `extras_startup`, `other_photo_read`, `other_photo_write`, `extras_check_model`, `extra_profile_columns` |
+| `examples_extras::star::zams_to_cc_80` | `CoreCollapseFeInfallExtras` | no | no | no | `other_alpha_mlt`, `extra_profile_columns`, `extras_finish_step` |
 | `examples_extras::star::1.4M_ms_op_mono` | `MsOpMonoStarExtras` | no | no | no | `extras_controls`, `extra_profile_columns` (`dlnkap_dlnd`, `dlnkap_dlnT`) |
 | `examples_extras::star::check_pulse_atm` | `CheckPulseAtmStarExtras` | no | no | no | `extras_startup`, `extras_check_model`, `extra_profile_columns`, `extras_after_evolve`, `export_fgong`, `apply_extras_controls_diff` |
 | `examples_extras::star::gyre_in_mesa_bcep` | `GyreInMesaStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `GyreMesa` |
@@ -303,6 +332,38 @@ The remaining three binary cases (`evolve_both_stars`, `star_plus_point_mass`,
    `ExtrasDirective::Terminate("PASS: Have reached requested NS mass")`, as
    `ExtrasDirective::Terminate(String)` does not carry an explicit `t_xtra1`
    slot identifier separate from `t_extras_check_model`.
+
+## CCSN / PPISN / WD Notes and Open Gaps (`#1834`)
+
+1. **`ppisn` helium-ZAMS `relax_uniform_omega(kind_of_relax = 1)`**:
+   `spyres_star::relax_uniform_omega`
+   (`crates/spyres-star/src/evolve/support.rs:1332-1346`) hardcodes
+   `RelaxOmegaKind::NewOmega`. `RelaxOmegaKind::NewOmegaDivOmegaCrit` and
+   `do_relax_uniform_omega`
+   (`crates/spyres-star/src/init/relax_driver.rs:779-882`) are `pub(crate)`.
+   `PpisnExtras::extras_start_step` returns `ExtrasDirective::Error` on that
+   branch rather than substituting `NewOmega`.
+2. **`ppisn` `other_eval_fp_ft` (`#159`)**: `inlist_ppisn` sets
+   `use_other_eval_fp_ft = .false.`, and `PpisnExtras::extras_controls` fails
+   closed if it is enabled. The pure `eval_roche_fp_ft` helper is exported.
+3. **Termination slot codes (`t_xtra1..4`)**: `ExtrasDirective::Terminate`
+   carries the upstream termination message string, while `StarExtras` has no
+   separate `termination_code_slot` enum (`wd_aic`, `ppisn`, `make_co_wd`,
+   `ccsn_IIp`).
+4. **`ccsn_IIp` deferred upstream branches and stage directory**:
+   `enable_magnetar` errors when `x_ctrl[54] > 0.0` (`#245`), `check_rti`
+   preserves the double `net_iso(net_iso(ih1))` lookup error (`#246`),
+   `extras_startup` reports explicit errors for part `-3` velocity zeroing
+   (`#152`) and part `5` `add_csm` (`#154`), and `adjust_delta_lgL` preserves
+   `#949`. `CcsnIIpExtras::extras_controls` requires `set_staged_case_dir` to
+   read `inlist_stella`.
+5. **`make_co_wd` unset `bottom_mass` (`#810`)**:
+   `make_co_wd_envelope_cut_cell` returns an explicit error when no cell has
+   `X(k) > he_core_boundary_h1_fraction`.
+6. **STELLA writer (`star_ccsn_iip.rs`)**: `crates/spyres-star/src/pulse/stella.rs`
+   is a simplified approximation rather than a line-for-line port of
+   `stella.inc`, so `write_stella_files` ports `tests/case_extras/star_ccsn_stella.py`
+   directly using `spyres_interp1d::{interp_pm, interp_values}`.
 
 ## Commands
 
