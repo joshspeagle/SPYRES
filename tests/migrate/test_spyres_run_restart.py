@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import os
 import pathlib
 
@@ -699,3 +700,35 @@ def test_trace_star_and_binary_restart_cli_byte_identical(
     assert _index_models_and_slots(
         b_full_out / "LOGS1/profiles.index"
     ) == _index_models_and_slots(b_re_out / "LOGS1/profiles.index")
+
+
+def test_cli_restart_oracle_manifest_provenance_and_sha256() -> None:
+    """Committed MESA 26.4.1 ./re oracles carry provenance and valid hashes."""
+    oracle_dir = (
+        REPO_ROOT / "benchmarks" / "fortran_mesa" / "cli_restart_oracles"
+    )
+    manifest = oracle_dir / "mesa_26_4_1_cli_restart_manifest.tsv"
+    assert manifest.is_file()
+    headers: dict[str, str] = {}
+    committed = 0
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            body = line[1:].strip()
+            if ":" in body:
+                k, v = body.split(":", 1)
+                headers[k.strip()] = v.strip()
+            continue
+        if not line.strip():
+            continue
+        scen, rel, committed_s, sz_s, sha, _msha = line.split("\t")
+        if committed_s != "yes":
+            continue
+        committed += 1
+        data = (oracle_dir / scen / rel).read_bytes()
+        assert len(data) == int(sz_s), f"{scen}/{rel} size mismatch"
+        assert hashlib.sha256(data).hexdigest() == sha, f"{scen}/{rel} sha256"
+    assert headers.get("mesa_version") == "r26.4.1"
+    assert headers.get("compiler", "").startswith("gfortran ")
+    assert headers.get("sdk_version") == "x86_64-linux-26.6.1"
+    assert headers.get("math_backend") == "CRMATH"
+    assert committed == 26
