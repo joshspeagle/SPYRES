@@ -13,9 +13,11 @@ from typing import Any
 import pytest
 
 from spyres import _rust, constants
+from spyres.extras.types import FieldReadable
 from spyres.testing.harness import harness_runner, runner_paths
 from tests import case_extras
 from tests.case_extras import star_atm_pulse, star_extras
+from tests.case_extras._helpers import require_field
 
 _PORTED_CASES_BATCH2: tuple[tuple[str, type[Any]], ...] = (
     ("gyre_in_mesa_bcep", star_extras.GyreInMesaStarExtras),
@@ -918,23 +920,25 @@ class _RecordingAccretedMaterialJExtras(
     """Records snapshot scalars seen during `other_adjust_mdot` / checks."""
 
     def extras_check_model(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, str] | dict[str, str]:
         _AMJ_STEP_OBS.append(
             {
-                "model_number": int(state["model_number"]),
-                "generations": int(state["generations"]),
+                "model_number": int(require_field(state, "model_number")),
+                "generations": int(require_field(state, "generations")),
                 "use_accreted_material_j": bool(
-                    state["use_accreted_material_j"]
+                    require_field(state, "use_accreted_material_j")
                 ),
-                "accreted_material_j": float(state["accreted_material_j"]),
-                "mstar_dot": float(state["mstar_dot"]),
-                "mstar_dot_old": float(state["mstar_dot_old"]),
+                "accreted_material_j": float(
+                    require_field(state, "accreted_material_j")
+                ),
+                "mstar_dot": float(require_field(state, "mstar_dot")),
+                "mstar_dot_old": float(require_field(state, "mstar_dot_old")),
                 "total_angular_momentum": float(
-                    state["total_angular_momentum"]
+                    require_field(state, "total_angular_momentum")
                 ),
                 "total_angular_momentum_old": float(
-                    state["total_angular_momentum_old"]
+                    require_field(state, "total_angular_momentum_old")
                 ),
             }
         )

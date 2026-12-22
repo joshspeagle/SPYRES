@@ -70,8 +70,9 @@ STATUS_DESCRIPTIONS: dict[schema.MigrationStatus, str] = {
     ),
 }
 
-UNMEASURED_MARKER: str = "not measured (#2004)"
-PENDING_EVIDENCE_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2004"
+UNMEASURED_MARKER: str = "not measured (#2058)"
+PENDING_EVIDENCE_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2058"
+INTERNAL_WRITES_INDEX_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2072"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -408,10 +409,11 @@ def render_kind_markdown(
             f'!!! warning "Evidence disclosure ({UNMEASURED_MARKER})"\n'
             "    A row counts as **measured** only when its `evidence` field "
             "conforms to canonical `case:`, `oracle:`, or `test:` IDs (checked "
-            "via `spyres.migrate.schema.find_source_path_evidence`). Legacy "
-            "source-path or free-text `evidence` strings are labeled "
-            f"`{UNMEASURED_MARKER}` pending "
-            f"[#2004]({PENDING_EVIDENCE_ISSUE_URL})."
+            "via `spyres.migrate.schema.find_source_path_evidence`). Rows "
+            "without canonical measurement IDs are labeled "
+            f"`{UNMEASURED_MARKER}` and tracked in "
+            "`benchmarks/migration_map_unevidenced_ratchet.toml` under "
+            f"[#2058]({PENDING_EVIDENCE_ISSUE_URL})."
         ),
         "",
         "## Interactive Search & Filter",
@@ -489,21 +491,17 @@ def render_index_markdown(
         "are attached offline from `github_snapshot.json`.",
         "",
         (
-            f'!!! warning "Evidence coverage pending '
-            f'[#2004]({PENDING_EVIDENCE_ISSUE_URL})"\n'
+            f'!!! warning "Evidence coverage tracked under '
+            f'[#2058]({PENDING_EVIDENCE_ISSUE_URL})"\n'
             "    Status `ported` means Rust code is mapped to the item; it is "
             "**measured** only where `evidence` conforms to the canonical "
             "`#1817` `case:`, `oracle:`, or `test:` ID grammar (checked via "
             "`spyres.migrate.schema.find_source_path_evidence` against "
-            "`benchmarks/history_harness/case_manifest.toml`). Legacy "
-            "source-path or free-text `evidence` strings (including "
-            "pre-`#2004` notes mentioning `strict_cases=...` or `exercised "
-            "...` inline) are classified as "
-            f"`{UNMEASURED_MARKER}` until "
-            f"`V2-M7` ([#2004]({PENDING_EVIDENCE_ISSUE_URL})) normalizes them "
-            "into canonical IDs. The duplicate `do_evolve_step_part1` "
-            "seed/override entry in `routines.toml` is also tracked for "
-            f"cleanup in [#2004]({PENDING_EVIDENCE_ISSUE_URL})."
+            "`benchmarks/history_harness/case_manifest.toml`). Rows whose "
+            "status requires evidence but lack a mechanically derivable ID "
+            "carry empty `evidence` and are labeled "
+            f"`{UNMEASURED_MARKER}` under "
+            "`benchmarks/migration_map_unevidenced_ratchet.toml`."
         ),
         "",
         "## Coverage by Category",
@@ -577,7 +575,8 @@ def render_index_markdown(
                 f"- **Runtime internal writes**: `{iw_count:,}` catalogued "
                 "sites in `benchmarks/migration_map/internal_writes.toml` "
                 "(not yet indexed in `spyres map lookup` or these interactive "
-                f"tables; tracked under [#2004]({PENDING_EVIDENCE_ISSUE_URL}))."
+                f"tables; tracked under "
+                f"[#2072]({INTERNAL_WRITES_INDEX_ISSUE_URL}))."
             ),
             "",
             "## Status Definitions",

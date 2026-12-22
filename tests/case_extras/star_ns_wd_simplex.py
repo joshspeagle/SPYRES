@@ -31,8 +31,10 @@ import numpy as np
 from spyres import _rust, constants
 from spyres import math as fm_math
 from spyres.data import fetch as fm_fetch
+from spyres.extras import FieldReadable, StarExtras
 from spyres.interp_1d import interp_pm, interp_value
 from tests.case_extras import _helpers, star_mixing_init
+from tests.case_extras._helpers import get_field, require_field
 
 _XTRA_COEFF_DEFAULTS: dict[str, float] = {
     "xtra_coef_os_full_on": 1.0e-4,
@@ -62,7 +64,7 @@ def _parse_fortran_float(raw: str) -> float:
     return float(cleaned)
 
 
-class NeutronStarEnvStarExtras:
+class NeutronStarEnvStarExtras(StarExtras):
     r"""Tolman-Oppenheimer-Volkoff `other_cgrav` hook shared by `ns_c`, `ns_h`,
     and `ns_he` (`star/test_suite/ns_c/src/other_cgrav.inc:5-48`).
     """
@@ -75,14 +77,14 @@ class NeutronStarEnvStarExtras:
     def __init__(self) -> None:
         self._tzo_helper = star_mixing_init.TzoStarExtras()
 
-    def other_cgrav(self, state: dict[str, Any]) -> list[float]:
+    def other_cgrav(self, state: FieldReadable) -> list[float]:
         r"""Evaluate TOV `cgrav(1:nz)` in $\mathrm{cm^3\,g^{-1}\,s^{-2}}$
         (`:5-48`).
         """
         return self._tzo_helper.other_cgrav(state)
 
 
-class WdCool06MStarExtras:
+class WdCool06MStarExtras(StarExtras):
     """`zbar_div_abar` and `eosPC_fraction` profile columns from
     `star/test_suite/wd_cool_0.6M/src/run_star_extras.f90:39-172`.
     """
@@ -97,13 +99,13 @@ class WdCool06MStarExtras:
         self.kmax_1based = 0
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Compute `zbar_div_abar` and `eosPC_fraction` `(nz,)` (`:118-160`)."""
-        nz = int(state["nz"])
-        zbar = state["zbar"]
-        abar = state["abar"]
-        eos_pc = state["eos_frac_pc"]
+        nz = int(require_field(state, "nz"))
+        zbar = require_field(state, "zbar")
+        abar = require_field(state, "abar")
+        eos_pc = require_field(state, "eos_frac_pc")
         z_div_a: list[float] = []
         pc_col: list[float] = []
         max_frac = 0.0
@@ -120,7 +122,7 @@ class WdCool06MStarExtras:
         return [("zbar_div_abar", z_div_a), ("eosPC_fraction", pc_col)]
 
 
-class WdNovaBurstStarExtras:
+class WdNovaBurstStarExtras(StarExtras):
     r"""Classical-nova $L_{\mathrm{phot}}$ burst counter and termination hook
     from `star/test_suite/wd_nova_burst/src/run_star_extras.f90:32-194`.
     """
@@ -136,7 +138,7 @@ class WdNovaBurstStarExtras:
     }
 
     def other_photo_read(
-        self, _state: dict[str, Any], records: list[bytes]
+        self, _state: FieldReadable, records: list[bytes]
     ) -> dict[str, Any] | None:
         """Restore `num_bursts` and `waiting_for_burst` (`:40-45`)."""
         if len(records) != 1:
@@ -154,7 +156,7 @@ class WdNovaBurstStarExtras:
         self.waiting_for_burst = waiting_raw != 0
         return None
 
-    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, _state: FieldReadable) -> list[bytes]:
         """`extras_photo_write`: `num_bursts, waiting_for_burst`."""
         return [
             _helpers.unformatted_record(
@@ -168,17 +170,17 @@ class WdNovaBurstStarExtras:
         self.l_burst = 1.0e4
         self.l_between = 1.0e3
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, restart: bool) -> None:
         """Reset burst state when not restarting (`:76-89`)."""
         if not restart:
             self.num_bursts = 0
             self.waiting_for_burst = True
 
-    def extras_check_model(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_check_model(self, state: FieldReadable) -> str | dict[str, str]:
         r"""Count $L_{\mathrm{phot}} > 10^4\,L_\odot$ bursts and stop below
         $10^3\,L_\odot$ (`:105-128`).
         """
-        l_phot = float(state["l_phot"])
+        l_phot = float(require_field(state, "l_phot"))
         if l_phot > self.l_burst:
             if self.waiting_for_burst:
                 self.num_bursts += 1
@@ -196,13 +198,13 @@ class WdNovaBurstStarExtras:
         return "keep_going"
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `zbar_div_abar` `(nz,)` profile column (`:154-182`)."""
         return _helpers.zbar_div_abar_profile_column(state)
 
 
-class PreMs1MToWdStarExtras:
+class PreMs1MToWdStarExtras(StarExtras):
     """Overshoot `other_mesh_delta_coeff_factor` hook and `&xtra_coeff_os`
     reader (`:42-158` of `1M_pre_ms_to_wd` and `:2-256` of `xtra_coeff_os`).
     """
@@ -248,13 +250,13 @@ class PreMs1MToWdStarExtras:
             raise ValueError(f"Missing &xtra_coeff_os namelist in {nml_path}")
         self._loaded_xtra_coeff_os = True
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Read `inlist_xtra_coeff_os` when
         `use_other_mesh_delta_coeff_factor` is true (`:42-59`).
         """
-        if not bool(state["use_other_mesh_delta_coeff_factor"]):
+        if not bool(require_field(state, "use_other_mesh_delta_coeff_factor")):
             return
-        self.read_inlist_xtra_coeff_os(str(state["case_dir"]))
+        self.read_inlist_xtra_coeff_os(str(require_field(state, "case_dir")))
 
     def _select_os_pair(
         self, direction: str, max_eps: float, eps_h: float, eps_he: float
@@ -285,20 +287,27 @@ class PreMs1MToWdStarExtras:
 
     def other_mesh_delta_coeff_factor(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         current: Sequence[float] | None = None,
     ) -> list[float]:
         """Evaluate `s% mesh_delta_coeff_factor(1:nz)` (`:52-256` of
         `xtra_coeff_os.inc`).
         """
-        if not self._loaded_xtra_coeff_os and state.get("case_dir"):
+        if not self._loaded_xtra_coeff_os and get_field(state, "case_dir"):
             nml_path = (
-                pathlib.Path(str(state["case_dir"])) / "inlist_xtra_coeff_os"
+                pathlib.Path(str(require_field(state, "case_dir")))
+                / "inlist_xtra_coeff_os"
             )
             if nml_path.is_file():
-                self.read_inlist_xtra_coeff_os(str(state["case_dir"]))
-        nz = int(state["nz"])
-        base = state["mesh_delta_coeff_factor"] if current is None else current
+                self.read_inlist_xtra_coeff_os(
+                    str(require_field(state, "case_dir"))
+                )
+        nz = int(require_field(state, "nz"))
+        base = (
+            require_field(state, "mesh_delta_coeff_factor")
+            if current is None
+            else current
+        )
         factors = [float(v) for v in base[:nz]]
         coef_keys = [
             k
@@ -308,7 +317,7 @@ class PreMs1MToWdStarExtras:
         if all(self.params[k] == 1.0 for k in coef_keys):
             return factors
 
-        he_cntr = float(state["xa_he4"][nz - 1])
+        he_cntr = float(require_field(state, "xa_he4")[nz - 1])
         full_off = self.params["xtra_coef_os_full_off"]
         full_on = self.params["xtra_coef_os_full_on"]
         if he_cntr >= full_off:
@@ -322,15 +331,15 @@ class PreMs1MToWdStarExtras:
 
         conv_mix = int(constants.MixingType.CONVECTIVE_MIXING)
         ov_mix = int(constants.MixingType.OVERSHOOT_MIXING)
-        mix = state["mixing_type"]
-        eps_nuc = state["eps_nuc"]
-        eps_pp = state["eps_nuc_ipp"]
-        eps_cno = state["eps_nuc_icno"]
-        eps_3alf = state["eps_nuc_i3alf"]
-        peos = state["peos"]
-        rho = state["rho"]
-        grav = state["grav"]
-        r_arr = state["r"]
+        mix = require_field(state, "mixing_type")
+        eps_nuc = require_field(state, "eps_nuc")
+        eps_pp = require_field(state, "eps_nuc_ipp")
+        eps_cno = require_field(state, "eps_nuc_icno")
+        eps_3alf = require_field(state, "eps_nuc_i3alf")
+        peos = require_field(state, "peos")
+        rho = require_field(state, "rho")
+        grav = require_field(state, "grav")
+        r_arr = require_field(state, "r")
 
         # Pass 1: surface to center (`:97-174`).
         in_conv = int(mix[0]) == conv_mix
@@ -433,13 +442,13 @@ class PreMs1MToWdStarExtras:
 
 
 def set_simplex_my_vars(
-    state: dict[str, Any], include_my_var1_in_chi2: bool
+    state: FieldReadable, include_my_var1_in_chi2: bool
 ) -> float | None:
     """Evaluate `my_var1 = s% Teff` when `include_my_var1_in_chi2` is true
     (`star/test_suite/simplex_solar_calibration/src/run_star_extras.f90:66-81`).
     """
     if include_my_var1_in_chi2:
-        return float(state["teff"])
+        return float(require_field(state, "teff"))
     return None
 
 
@@ -455,18 +464,18 @@ def will_set_simplex_my_param(
 
 
 def eval_gradr_grada_mesh_fcn(
-    state: dict[str, Any],
+    state: FieldReadable,
 ) -> tuple[str, bool, list[float]]:
     """Evaluate `gradr_grada_mesh_fcn_data` `(nz,)`
     (`star/test_suite/simplex_solar_calibration/src/run_star_extras.f90:211-251`).
     """
-    x_ctrl = state["x_ctrl"]
+    x_ctrl = require_field(state, "x_ctrl")
     weight = float(x_ctrl[0])
     width = float(x_ctrl[1])
     center = float(x_ctrl[2])
-    nz = int(state["nz"])
-    gradr = state["gradr"]
-    grada = state["grada"]
+    nz = int(require_field(state, "nz"))
+    gradr = require_field(state, "gradr")
+    grada = require_field(state, "grada")
     maxval = 700.0
     vals: list[float] = []
     for k in range(nz):
@@ -1120,7 +1129,7 @@ def show_best_lines(
     return out
 
 
-class SimplexSolarCalibrationStarExtras:
+class SimplexSolarCalibrationStarExtras(StarExtras):
     """Simplex solar-calibration callbacks and `gradr_grada_function` mesh
     weight from
     `star/test_suite/simplex_solar_calibration/src/run_star_extras.f90:41-251`
@@ -1214,7 +1223,7 @@ class SimplexSolarCalibrationStarExtras:
         self._my_var2 = 0.0
         self._my_var3 = 0.0
 
-    def calc_current_rms(self, state: dict[str, Any]) -> float:
+    def calc_current_rms(self, state: FieldReadable) -> float:
         """Compute unweighted RMS sound-speed residual vs `solar_csound.data`
         (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:1591-1666`).
         """
@@ -1222,10 +1231,10 @@ class SimplexSolarCalibrationStarExtras:
             self._solar_data = _load_solar_csound_data()
         data_r, data_csound, _data_width = self._solar_data
 
-        nz = int(state["nz"])
-        r_np = np.asarray(state["r"], dtype=np.float64)
-        dq = [float(v) for v in state["dq"]]
-        csound = [float(v) for v in state["csound"]]
+        nz = int(require_field(state, "nz"))
+        r_np = np.asarray(require_field(state, "r"), dtype=np.float64)
+        dq = [float(v) for v in require_field(state, "dq")]
+        csound = [float(v) for v in require_field(state, "csound")]
         f1: list[float] = [csound[0]]
         for k in range(1, nz):
             f1.append(
@@ -1245,15 +1254,17 @@ class SimplexSolarCalibrationStarExtras:
             sum_y2 += rel * rel
         return math.sqrt(sum_y2 / sum_dr)
 
-    def _update_observables(self, state: dict[str, Any]) -> None:
+    def _update_observables(self, state: FieldReadable) -> None:
         """Compute surface composition, gravity, radius, `Rcz`, and sound-speed
         RMS from
         `star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90`
         lines `1170-1194`.
         """
         cfg = self._cfg
-        surface_x = max(float(state["surface_h1"]), 1.0e-10)
-        surface_he = float(state["surface_he3"]) + float(state["surface_he4"])
+        surface_x = max(float(require_field(state, "surface_h1")), 1.0e-10)
+        surface_he = float(require_field(state, "surface_he3")) + float(
+            require_field(state, "surface_he4")
+        )
         surface_z = max(1.0e-99, min(1.0, 1.0 - (surface_x + surface_he)))
         surface_z_div_x = surface_z / surface_x
 
@@ -1262,16 +1273,16 @@ class SimplexSolarCalibrationStarExtras:
         self._surface_z = surface_z
         self._surface_z_div_x = surface_z_div_x
         self._feh = _rust.log10(surface_z_div_x / float(cfg["Z_div_X_solar"]))
-        self._logg = _rust.log10(float(state["grav"][0]))
-        self._logr = _rust.log10(float(state["photosphere_r"]))
+        self._logg = _rust.log10(float(require_field(state, "grav")[0]))
+        self._logr = _rust.log10(float(require_field(state, "photosphere_r")))
 
         if not bool(cfg["include_Rcz_in_chi2"]):
             self._rcz = 0.0
         else:
             conv_mix = int(constants.MixingType.CONVECTIVE_MIXING)
-            nz = int(state["nz"])
-            mix = state["mixing_type"]
-            r_arr = state["r"]
+            nz = int(require_field(state, "nz"))
+            mix = require_field(state, "mixing_type")
+            r_arr = require_field(state, "r")
             for i in range(nz - 1):
                 if int(mix[i + 1]) != conv_mix and int(mix[i]) == conv_mix:
                     if (
@@ -1292,16 +1303,18 @@ class SimplexSolarCalibrationStarExtras:
         if my1 is not None:
             self._my_var1 = my1
 
-    def _limits_tripped(self, state: dict[str, Any]) -> bool:
+    def _limits_tripped(self, state: FieldReadable) -> bool:
         """Check age and sigma-based early termination bounds
         (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:1318-1537`).
         """
         cfg = self._cfg
-        if float(state["star_age"]) >= float(cfg["max_age_for_chi2"]):
+        if float(require_field(state, "star_age")) >= float(
+            cfg["max_age_for_chi2"]
+        ):
             return True
         checks = (
             (
-                float(state["teff"]),
+                float(require_field(state, "teff")),
                 "Teff_target",
                 "Teff_sigma",
                 "sigmas_coeff_for_Teff_limit",
@@ -1313,7 +1326,7 @@ class SimplexSolarCalibrationStarExtras:
                 "sigmas_coeff_for_logg_limit",
             ),
             (
-                float(state["log_surface_luminosity"]),
+                float(require_field(state, "log_surface_luminosity")),
                 "logL_target",
                 "logL_sigma",
                 "sigmas_coeff_for_logL_limit",
@@ -1377,7 +1390,7 @@ class SimplexSolarCalibrationStarExtras:
             for val, t_k, s_k, c_k in checks
         )
 
-    def _compute_chi2(self, state: dict[str, Any]) -> float:
+    def _compute_chi2(self, state: FieldReadable) -> float:
         """Compute evenly weighted chi-squared over enabled observables
         (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:1671-1800`).
         """
@@ -1388,13 +1401,13 @@ class SimplexSolarCalibrationStarExtras:
         terms = [
             (
                 bool(cfg["include_Teff_in_chi2"]),
-                float(state["teff"]),
+                float(require_field(state, "teff")),
                 float(cfg["Teff_target"]),
                 float(cfg["Teff_sigma"]),
             ),
             (
                 bool(cfg["include_logL_in_chi2"]),
-                float(state["log_surface_luminosity"]),
+                float(require_field(state, "log_surface_luminosity")),
                 float(cfg["logL_target"]),
                 float(cfg["logL_sigma"]),
             ),
@@ -1418,7 +1431,7 @@ class SimplexSolarCalibrationStarExtras:
             ),
             (
                 bool(cfg["include_age_in_chi2"]),
-                float(state["star_age"]),
+                float(require_field(state, "star_age")),
                 float(cfg["age_target"]),
                 float(cfg["age_sigma"]),
             ),
@@ -1485,7 +1498,7 @@ class SimplexSolarCalibrationStarExtras:
 
     def _adjust_age_target_timestep(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
         updates: dict[str, Any],
     ) -> float:
         """Apply `eval_chi2_at_target_age_only` / `include_age_in_chi2`
@@ -1502,9 +1515,9 @@ class SimplexSolarCalibrationStarExtras:
             )
             raise ValueError(msg)
 
-        star_age = float(state["star_age"])
+        star_age = float(require_field(state, "star_age"))
         age_target = float(cfg["age_target"])
-        max_years = float(state["max_years_for_timestep"])
+        max_years = float(require_field(state, "max_years_for_timestep"))
 
         if age_target > star_age:
             remaining_years = age_target - star_age
@@ -1526,14 +1539,19 @@ class SimplexSolarCalibrationStarExtras:
                     max_years = remaining_years / float(i_steps + 1)
                 else:
                     max_years = remaining_years / float(i_steps)
-                red = float(state["reduction_factor_for_max_timestep"])
+                red = float(
+                    require_field(state, "reduction_factor_for_max_timestep")
+                )
                 min_max = prev_max_years * red
                 if max_years < min_max:
                     max_years = min_max
                 self._simplex_using_revised_max_yr_dt = True
                 updates["max_years_for_timestep"] = max_years
                 self._simplex_revised_max_yr_dt = max_years
-                if float(state["dt_next"]) / constants.SECYER > max_years:
+                if (
+                    float(require_field(state, "dt_next")) / constants.SECYER
+                    > max_years
+                ):
                     self._simplex_max_dt_next = max_years * constants.SECYER
         elif bool(cfg["include_age_in_chi2"]):
             if abs(max_years - dt_small) > dt_small * 1.0e-2:
@@ -1543,7 +1561,7 @@ class SimplexSolarCalibrationStarExtras:
 
     def _run_check_model_body(
         self,
-        state: dict[str, Any],
+        state: FieldReadable,
     ) -> tuple[str, dict[str, Any]]:
         """Execute `do_simplex_extras_check_model` returning `(action, updates)`
         (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:1041-1390`).
@@ -1554,7 +1572,7 @@ class SimplexSolarCalibrationStarExtras:
         self._feh = -1.0
         updates: dict[str, Any] = {}
 
-        star_age = float(state["star_age"])
+        star_age = float(require_field(state, "star_age"))
         checking_age = bool(cfg["eval_chi2_at_target_age_only"]) or bool(
             cfg["include_age_in_chi2"]
         )
@@ -1572,9 +1590,11 @@ class SimplexSolarCalibrationStarExtras:
         ):
             return ("keep_going", updates)
 
-        if float(state["power_nuc_burn"]) < float(state["l_phot"]) * float(
-            cfg["Lnuc_div_L_limit"]
-        ) or star_age < float(cfg["min_age_limit"]):
+        if float(require_field(state, "power_nuc_burn")) < float(
+            require_field(state, "l_phot")
+        ) * float(cfg["Lnuc_div_L_limit"]) or star_age < float(
+            cfg["min_age_limit"]
+        ):
             return ("keep_going", updates)
 
         if not checking_age:
@@ -1589,7 +1609,7 @@ class SimplexSolarCalibrationStarExtras:
                 + float(cfg["avg_model_number_sigma_limit"])
                 * self._avg_model_number_sigma
             )
-            if float(state["model_number"]) > model_limit:
+            if float(require_field(state, "model_number")) > model_limit:
                 return ("terminate", updates)
 
         self._update_observables(state)
@@ -1621,10 +1641,13 @@ class SimplexSolarCalibrationStarExtras:
                 if chi2 <= float(cfg[chi2_key]):
                     dt_lim = float(cfg[dt_key])
                     updates["max_years_for_timestep"] = dt_lim
-                    if float(state["dt"]) > dt_lim * constants.SECYER:
+                    if (
+                        float(require_field(state, "dt"))
+                        > dt_lim * constants.SECYER
+                    ):
                         updates["dt"] = dt_lim * constants.SECYER
                         updates["timestep_hold"] = (
-                            int(state["model_number"]) + 10
+                            int(require_field(state, "model_number")) + 10
                         )
                         return ("redo", updates)
                     break
@@ -1635,9 +1658,9 @@ class SimplexSolarCalibrationStarExtras:
             self._best = {
                 "chi2": chi2,
                 "age": star_age,
-                "radius": float(state["photosphere_r"]),
-                "logL": float(state["log_surface_luminosity"]),
-                "Teff": float(state["teff"]),
+                "radius": float(require_field(state, "photosphere_r")),
+                "logL": float(require_field(state, "log_surface_luminosity")),
+                "Teff": float(require_field(state, "teff")),
                 "logg": self._logg,
                 "FeH": self._feh,
                 "logR": self._logr,
@@ -1649,7 +1672,7 @@ class SimplexSolarCalibrationStarExtras:
                 "my_var2": self._my_var2,
                 "my_var3": self._my_var3,
             }
-            self._best_model_number = int(state["model_number"])
+            self._best_model_number = int(require_field(state, "model_number"))
 
         directive = "keep_going"
         if bool(cfg["include_age_in_chi2"]) and star_age >= float(
@@ -1675,11 +1698,11 @@ class SimplexSolarCalibrationStarExtras:
             self._num_chi2_too_big = 0
         return (directive, updates)
 
-    def extras_controls(self, state: dict[str, Any]) -> dict[str, Any]:
+    def extras_controls(self, state: FieldReadable) -> dict[str, Any]:
         """Parse `inlist_simplex_search_controls` and return startup updates
         (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:775-975`).
         """
-        raw_case_dir = state.get("case_dir") if "case_dir" in state else None
+        raw_case_dir = get_field(state, "case_dir")
         if not raw_case_dir:
             self._active = False
             return {}
@@ -1696,7 +1719,9 @@ class SimplexSolarCalibrationStarExtras:
             )
             raise NotImplementedError(msg)
 
-        self._reset_run_state(cfg, float(state["max_years_for_timestep"]))
+        self._reset_run_state(
+            cfg, float(require_field(state, "max_years_for_timestep"))
+        )
         if bool(cfg["simplex_just_call_my_extras_check_model"]):
             return {}
 
@@ -1757,13 +1782,13 @@ class SimplexSolarCalibrationStarExtras:
             }
         return updates
 
-    def extras_startup(self, _state: dict[str, Any], _restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, _restart: bool) -> None:
         """No-op test-suite startup
         (`star/test_suite/simplex_solar_calibration/src/run_star_extras.f90:104-113`).
         """
         return None
 
-    def extras_check_model(self, state: dict[str, Any]) -> str | dict[str, Any]:
+    def extras_check_model(self, state: FieldReadable) -> str | dict[str, Any]:
         """Apply `simplex_extras_check_model` age-target and chi2 checks from
         `star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90`
         lines `977-988` and `1041-1390`.
@@ -1778,19 +1803,19 @@ class SimplexSolarCalibrationStarExtras:
         return action
 
     def extras_finish_step(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, dict[str, Any]]:
         """Clamp `dt_next` to `simplex_max_dt_next`
         (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:991-1000`).
         """
         if not self._active:
             return "keep_going"
-        dt_next = float(state["dt_next"])
+        dt_next = float(require_field(state, "dt_next"))
         if self._simplex_max_dt_next < dt_next:
             return ("keep_going", {"dt_next": self._simplex_max_dt_next})
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Evaluate final `chi2` on post-evolve model when at age target
         (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:1003-1019`).
         """
@@ -1799,7 +1824,7 @@ class SimplexSolarCalibrationStarExtras:
         if bool(self._cfg["simplex_just_call_my_extras_check_model"]):
             return None
         cfg = self._cfg
-        star_age = float(state["star_age"])
+        star_age = float(require_field(state, "star_age"))
         at_target = (
             bool(cfg["eval_chi2_at_target_age_only"])
             and star_age >= float(cfg["age_target"])
@@ -1845,7 +1870,7 @@ class SimplexSolarCalibrationStarExtras:
         )
 
     def other_mesh_functions(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, bool, list[float]]]:
         """Return `gradr_grada_function` custom mesh weight
         (`star/test_suite/simplex_solar_calibration/src/run_star_extras.f90:211-251`).

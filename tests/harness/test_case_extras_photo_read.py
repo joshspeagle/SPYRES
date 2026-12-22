@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from spyres import _rust
+from spyres.extras import FieldReadable, StarExtras, hook_is_active
 from spyres.testing.harness import harness_runner, runner_paths
 from tests.case_extras import (
     star_agb_hb,
@@ -406,7 +407,7 @@ def test_cepheid_blue_loop_extra_iwork_restart_and_validation() -> None:
 class _SeedCepheidExtras(star_burn_flame.CepheidBlueLoopStarExtras):
     """Test helper that records crossed-red-edge `extra_iwork` state."""
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Persist `[1, 0]` into `extra_iwork` at step end."""
         self._have_crossed_red_edge = True
         self._have_crossed_blue_edge = False
@@ -899,3 +900,47 @@ def test_live_wd_acc_photo_read_and_startup_ops_roundtrip(
     )
     assert ceph_rep["total_steps"] == 1
     assert ops_extras.saw_dt_next == 1234.0
+
+
+def test_bare_star_subclass_preserves_missing_photo_read_error(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Bare ``StarExtras`` subclass leaves hooks inactive and fails restart."""
+
+    class _BareStar(StarExtras):
+        pass
+
+    bare = _BareStar()
+    for name in (
+        "other_photo_read",
+        "other_screening",
+        "other_kap_get",
+        "other_rate_get",
+    ):
+        assert not hook_is_active(bare, name)
+
+    wd_dir = _prepare_photo_case(
+        "wd_acc_small_dm",
+        ("inlist_wd_acc_small_dm",),
+        tmp_path / "wd_acc_bare",
+    )
+    writer = star_wd_hooks.WdAccSmallDmStarExtras()
+    _rust.trace_star_case(
+        str(wd_dir),
+        str(tmp_path / "wd_trace_bare"),
+        max_steps_per_stage=2,
+        allow_unsupported_controls=True,
+        extras=writer,
+    )
+    wd_photos = sorted((wd_dir / "photos").glob("*"))
+    assert wd_photos
+    with pytest.raises(ValueError, match="provides no other_photo_read"):
+        harness_runner.run_photo_restart_inprocess(
+            "star",
+            wd_dir,
+            wd_photos[-1],
+            tmp_path / "wd_restart_bare",
+            max_steps=1,
+            allow_unsupported_controls=True,
+            extras=bare,
+        )

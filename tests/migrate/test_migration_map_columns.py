@@ -304,7 +304,7 @@ def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
                     tok.removeprefix("case:") in valid_cases
                 )
 
-    assert all_col_count == 590
+    assert all_col_count == 593
     assert conforming_count + residual_count == len(entries)
 
 

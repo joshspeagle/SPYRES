@@ -2,6 +2,8 @@
 //! `star/private/pulse*.f90` (`GYRE`, `GSM`, `FGONG`, `OSC`, `CAFEIN`, `SAIO`,
 //! `GR1D`, `write_pulse_data`, `export_pulse_data`) 0-ULP oracle replay.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use spyres_kap::{KapCoOption, KapConfig, KapLowTOption, KapOption};
 use spyres_star::controls::error_layout::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation,
@@ -29,6 +31,13 @@ const ORACLE_TSV: &str = include_str!(concat!(
     "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
     "mesa_26_4_1_star_rsp_r2_oracles.tsv"
 ));
+
+static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+fn next_temp_suffix() -> String {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{}_{seq}", std::process::id())
+}
 
 fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
     o.check_bits(case, field, got.to_bits());
@@ -210,7 +219,7 @@ fn check_pulse_case(
                 .expect("encode_gsm_hdf5");
             assert_eq!(serialized, Some(PulseSerialized::Binary(bin.clone())));
             let tmp = std::env::temp_dir()
-                .join(format!("spyres_r2_{cid}_{}.h5", std::process::id()));
+                .join(format!("spyres_r2_{cid}_{}.h5", next_temp_suffix()));
             write_gsm_data(&tmp, &g, &p, model.controls.gyre_data_schema)
                 .expect("write_gsm_data");
             assert_eq!(std::fs::read(&tmp).expect("read gsm"), bin);
@@ -256,7 +265,7 @@ fn check_pulse_case(
             if !add_atm {
                 let tmp = std::env::temp_dir().join(format!(
                     "spyres_r2_{cid}_{}.cafein",
-                    std::process::id()
+                    next_temp_suffix()
                 ));
                 export_pulse_data(
                     model, fmt, &tmp, add_center, keep_surf, add_atm,

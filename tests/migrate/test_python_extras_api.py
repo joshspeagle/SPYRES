@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import pathlib
 import sys
 import tomllib
@@ -23,6 +24,7 @@ from spyres.extras import (
     ExtrasSuiteMismatchError,
     FieldReadable,
     StarExtras,
+    hook_is_active,
     load_handler,
     parse_handler_spec,
     validate_handler,
@@ -158,10 +160,17 @@ def test_hook_registry_aligns_with_all_implemented_hooks_toml_rows() -> None:
         )
         assert callable(getattr(base_cls, method_name))
         suite_methods[target].add(method_name)
-        if existing_py:
-            assert method_name == existing_py, (
-                f"{mesa_name}: proposed {method_name!r} drifts from "
-                f"hooks.toml python_name {existing_py!r}"
+        assert existing_py == method_name, (
+            f"{mesa_name}: hooks.toml python_name {existing_py!r} != "
+            f"HOOK_REGISTRY {method_name!r}"
+        )
+
+    for row in rows:
+        mesa_name = str(row["mesa_name"])
+        if mesa_name not in implemented:
+            assert str(row.get("python_name", "")) == "", (
+                f"{mesa_name}: non-implemented hook row must have empty "
+                f"python_name"
             )
 
     assert internal_count == 7
@@ -428,3 +437,177 @@ class BrokenStar(StarExtras):
         )
     assert isinstance(exc_info.value, ExtrasSignatureError)
     assert "other_rate_get" in str(exc_info.value)
+
+
+def test_astero_extras_inherits_star_extras_and_suite_mismatch() -> None:
+    """``AsteroExtras`` inherits ``StarExtras`` and keeps only astero hooks."""
+    assert issubclass(AsteroExtras, StarExtras)
+    own_public = {
+        name
+        for name, attr in vars(AsteroExtras).items()
+        if not name.startswith("_") and callable(attr)
+    }
+    assert own_public == {
+        "set_param",
+        "set_constraint_value",
+        "other_adipls_mode_info",
+        "other_after_get_chi2",
+    }
+    with pytest.raises(ExtrasSuiteMismatchError, match="StarExtras"):
+        validate_handler(AsteroExtras(), expected_suite="star")
+    with pytest.raises(ExtrasSuiteMismatchError, match="AsteroExtras"):
+        validate_handler(StarExtras(), expected_suite="astero")
+
+
+def test_hook_is_active_base_override_instance_and_duck_type() -> None:
+    """``hook_is_active`` matches override-or-instance vs duck-typed rules."""
+
+    class _BareStar(StarExtras):
+        pass
+
+    class _OneStar(StarExtras):
+        def other_wind(
+            self,
+            model: FieldReadable,
+            l_surf: float,
+            m_surf: float,
+            r_surf: float,
+            t_surf: float,
+        ) -> float | None:
+            del model, l_surf, m_surf, r_surf, t_surf
+            return None
+
+    class _BareBinary(BinaryExtras):
+        pass
+
+    class _BareAstero(AsteroExtras):
+        pass
+
+    class _StarModeAstero(AsteroExtras):
+        def extras_check_model(self, model: FieldReadable) -> str:
+            del model
+            return "keep_going"
+
+    class _Duck:
+        def other_wind(self) -> None:
+            return None
+
+    bare_star = _BareStar()
+    assert not hook_is_active(bare_star, "extras_controls")
+    assert not hook_is_active(bare_star, "other_surface_pt")
+    assert not hook_is_active(bare_star, "other_screening")
+    assert not hook_is_active(bare_star, "other_kap_get")
+    assert not hook_is_active(bare_star, "other_photo_read")
+    assert not hook_is_active(bare_star, "wants_star_model")
+
+    one_star = _OneStar()
+    assert hook_is_active(one_star, "other_wind")
+    assert not hook_is_active(one_star, "other_cgrav")
+
+    inst_star = _BareStar()
+    inst_star.other_cgrav = lambda model: None  # type: ignore[method-assign]
+    assert hook_is_active(inst_star, "other_cgrav")
+    assert not hook_is_active(inst_star, "other_wind")
+
+    inst_side = _BareStar()
+    inst_side.wants_star_model = True  # type: ignore[attr-defined]
+    assert hook_is_active(inst_side, "wants_star_model")
+
+    assert not hook_is_active(_BareBinary(), "finish_step")
+    assert not hook_is_active(_BareBinary(), "other_wind_msun_yr")
+
+    bare_astero = _BareAstero()
+    assert not hook_is_active(bare_astero, "set_param")
+    assert not hook_is_active(bare_astero, "set_constraint_value")
+    assert not hook_is_active(bare_astero, "extras_check_model")
+    assert not hook_is_active(bare_astero, "other_wind")
+
+    star_mode_astero = _StarModeAstero()
+    assert not hook_is_active(star_mode_astero, "set_param")
+    assert hook_is_active(star_mode_astero, "extras_check_model")
+
+    duck = _Duck()
+    assert hook_is_active(duck, "other_wind")
+    assert not hook_is_active(duck, "other_cgrav")
+
+
+def test_spyres_py_has_no_raw_hasattr_hook_probes() -> None:
+    """Every ``crates/spyres-py/src`` hook probe uses ``hook_is_active``."""
+    rs_root = REPO_ROOT / "crates" / "spyres-py" / "src"
+    hits: list[str] = []
+    for path in sorted(rs_root.rglob("*.rs")):
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if ".hasattr(" in line:
+                hits.append(f"{path.relative_to(REPO_ROOT)}:{lineno}: {line}")
+    assert hits == [], "raw .hasattr( probes found:\n" + "\n".join(hits)
+
+
+def _check_case_extras_inheritance(
+    case_extras_dir: pathlib.Path,
+) -> dict[str, int]:
+    """Check every handler class under ``case_extras_dir`` inherits its base."""
+    expected_by_file = {
+        "binary_extras.py": "BinaryExtras",
+        "astero_extras.py": "AsteroExtras",
+    }
+    counts: dict[str, int] = {
+        "StarExtras": 0,
+        "BinaryExtras": 0,
+        "AsteroExtras": 0,
+    }
+    violations: list[str] = []
+    for path in sorted(case_extras_dir.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        expected = expected_by_file.get(path.name, "StarExtras")
+        classes: dict[str, list[str]] = {}
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef) and node.name != "_EnvCell":
+                classes[node.name] = [ast.unparse(base) for base in node.bases]
+
+        def resolves_to_expected(
+            cname: str,
+            _classes: dict[str, list[str]] = classes,
+            _expected: str = expected,
+        ) -> bool:
+            seen: set[str] = set()
+            stack = list(_classes[cname])
+            while stack:
+                base = stack.pop()
+                if base == _expected:
+                    return True
+                if base in _classes and base not in seen:
+                    seen.add(base)
+                    stack.extend(_classes[base])
+            return False
+
+        for cname, bases in classes.items():
+            if not resolves_to_expected(cname):
+                violations.append(
+                    f"{path.name}:{cname} bases={bases!r} expected {expected}"
+                )
+            elif not cname.startswith("_"):
+                counts[expected] += 1
+    if violations:
+        raise AssertionError(
+            "case_extras handler inheritance violations:\n"
+            + "\n".join(violations)
+        )
+    return counts
+
+
+def test_case_extras_inherit_public_base_classes_with_negative_control(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Every handler in ``tests/case_extras`` inherits its public base class."""
+    counts = _check_case_extras_inheritance(REPO_ROOT / "tests" / "case_extras")
+    assert counts == {"StarExtras": 53, "BinaryExtras": 5, "AsteroExtras": 9}
+
+    bad_dir = tmp_path / "bad_case_extras"
+    bad_dir.mkdir()
+    (bad_dir / "star_broken.py").write_text(
+        "class UnmigratedStarExtras:\n    pass\n", encoding="utf-8"
+    )
+    with pytest.raises(AssertionError, match="UnmigratedStarExtras"):
+        _check_case_extras_inheritance(bad_dir)

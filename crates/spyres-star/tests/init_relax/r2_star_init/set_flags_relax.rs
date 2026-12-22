@@ -2,6 +2,9 @@
 //! Batches 6 & 7: `set_flags`, `run_star_support`, and `relax` 0-ULP oracles (#1590).
 
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
 
 use spyres_star::hydro::vars::set_hydro_vars;
 use spyres_star::init::job_init::init_or_update_model_from_bundle;
@@ -295,8 +298,9 @@ fn set_flags_and_layout_0ulp() {
     assert_eq!(5, sf_rsp2off[0][2].parse::<usize>().unwrap());
 
     // 5. rotation_flag, D_omega_flag, am_nu_rot_flag via init_or_update_model_from_bundle
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir()
-        .join(format!("spyres_r2_set_flags_{}", std::process::id()));
+        .join(format!("spyres_r2_set_flags_{}_{seq}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     let rot_inlist = "\
 &star_job

@@ -15,7 +15,9 @@ use spyres_star::{cached_photosphere_info, StarError, StarModel};
 use super::binary_extras_snapshot_py::{
     build_binary_snapshot, parse_binary_action,
 };
-use crate::star::extras_adapter_setup_py::{format_py_err, PyAdapterState};
+use crate::star::extras_adapter_setup_py::{
+    format_py_err, hook_is_active, PyAdapterState,
+};
 use crate::star::extras_snapshot_arrays_py::build_star_snapshot;
 use crate::star::star_helpers_py::to_py_err;
 
@@ -44,29 +46,31 @@ impl PyBinaryExtrasAdapter {
     /// Returns [`PyErr`] if attribute inspection fails.
     pub fn new(py: Python<'_>, obj: Py<PyAny>) -> PyResult<Self> {
         let b = obj.bind(py);
-        let startup_method = if b.hasattr("extras_binary_startup")? {
+        let startup_method = if hook_is_active(b, "extras_binary_startup")? {
             Some("extras_binary_startup")
-        } else if b.hasattr("startup")? {
+        } else if hook_is_active(b, "startup")? {
             Some("startup")
         } else {
             None
         };
-        let start_step_method = if b.hasattr("extras_binary_start_step")? {
-            Some("extras_binary_start_step")
-        } else if b.hasattr("start_step")? {
-            Some("start_step")
-        } else {
-            None
-        };
-        let after_evolve_method = if b.hasattr("extras_binary_after_evolve")? {
-            Some("extras_binary_after_evolve")
-        } else if b.hasattr("after_evolve")? {
-            Some("after_evolve")
-        } else {
-            None
-        };
-        let has_binary_xtra = b.hasattr("binary_xtra")?;
-        let has_set_binary_xtra = b.hasattr("set_binary_xtra")?;
+        let start_step_method =
+            if hook_is_active(b, "extras_binary_start_step")? {
+                Some("extras_binary_start_step")
+            } else if hook_is_active(b, "start_step")? {
+                Some("start_step")
+            } else {
+                None
+            };
+        let after_evolve_method =
+            if hook_is_active(b, "extras_binary_after_evolve")? {
+                Some("extras_binary_after_evolve")
+            } else if hook_is_active(b, "after_evolve")? {
+                Some("after_evolve")
+            } else {
+                None
+            };
+        let has_binary_xtra = hook_is_active(b, "binary_xtra")?;
+        let has_set_binary_xtra = hook_is_active(b, "set_binary_xtra")?;
         if has_binary_xtra && !has_set_binary_xtra {
             return Err(pyo3::exceptions::PyTypeError::new_err(
                 "binary extras object defines `binary_xtra` without \
@@ -78,13 +82,17 @@ impl PyBinaryExtrasAdapter {
             startup_method,
             start_step_method,
             after_evolve_method,
-            has_other_wind_msun_yr: b.hasattr("other_wind_msun_yr")?,
-            has_check_model: b.hasattr("check_model")?,
-            has_finish_step: b.hasattr("finish_step")?,
-            has_extra_binary_history_columns: b
-                .hasattr("extra_binary_history_columns")?,
-            has_extra_star_history_columns: b
-                .hasattr("extra_star_history_columns")?,
+            has_other_wind_msun_yr: hook_is_active(b, "other_wind_msun_yr")?,
+            has_check_model: hook_is_active(b, "check_model")?,
+            has_finish_step: hook_is_active(b, "finish_step")?,
+            has_extra_binary_history_columns: hook_is_active(
+                b,
+                "extra_binary_history_columns",
+            )?,
+            has_extra_star_history_columns: hook_is_active(
+                b,
+                "extra_star_history_columns",
+            )?,
             has_binary_xtra,
             has_set_binary_xtra,
             py_obj: obj,

@@ -120,11 +120,19 @@ fn collect_failed_checks(
         .collect()
 }
 
+fn eval_center_omega(model: &StarModel) -> Result<f64, StarError> {
+    // Matches `star/private/report.f90:192-199` and `io/history/eval.rs`.
+    if !model.controls.rotation_flag || model.nz == 0 {
+        return Ok(0.0);
+    }
+    spyres_star::center_value(model, &model.omega)
+}
+
 fn eval_dynamo_15m_checks(model: &StarModel) -> Result<Vec<String>, StarError> {
     let nz = model.nz;
     let cores = compute_core_masses(model);
     let total_j = total_angular_momentum(model);
-    let center_omega = if nz > 0 { model.omega[nz - 1] } else { 0.0_f64 };
+    let center_omega = eval_center_omega(model)?;
     let d_es = slice_or_zeros(&model.aux.rotmix.d_es, nz);
     let d_st = slice_or_zeros(&model.aux.rotmix.d_st, nz);
     let nu_st = slice_or_zeros(&model.aux.rotmix.nu_st, nz);
@@ -217,7 +225,7 @@ impl StarExtras for Thermohaline1MStarExtras {
         let nz = model.nz;
         let cores = compute_core_masses(model);
         let total_j = total_angular_momentum(model);
-        let center_omega = if nz > 0 { model.omega[nz - 1] } else { 0.0_f64 };
+        let center_omega = eval_center_omega(model)?;
         let mut checks: Vec<(&'static str, f64, f64, f64)> = vec![
             (
                 "log total_angular_momentum",
@@ -347,16 +355,16 @@ impl StarExtras for DiffusionSmoothnessStarExtras {
         }
         let nz = model.nz;
         let count = 150_usize;
-        if nz < count {
+        if nz <= count {
             return Err(StarError::InvalidInput(format!(
-                "diffusion_smoothness: nz={nz} < {count} (:84-91)"
+                "diffusion_smoothness: nz={nz} <= {count} (:84-89)"
             )));
         }
         let b_comp = &model.aux.brunt_n2_composition_term;
         let mut sum_d2n2 = 0.0_f64;
         let mut prev_n2 = b_comp[nz - 1];
         for k_1 in ((nz - count)..=(nz - 2)).rev() {
-            // Reproduces lines 87-88 verbatim (`N200 = N2m1; N2p1 = N200`).
+            // Reproduces lines 85-86 verbatim (`N200 = N2m1; N2p1 = N200`).
             let curr_n2 = prev_n2;
             let next_n2 = curr_n2;
             prev_n2 = b_comp[k_1 - 1];

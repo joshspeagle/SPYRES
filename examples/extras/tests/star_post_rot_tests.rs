@@ -223,6 +223,25 @@ fn dynamo_15m_and_thermohaline_1m_run_all_checks() {
     th.extras_after_evolve(&mut model).expect("thermohaline");
     assert_eq!(th.checks_okay, Some(false));
     assert_ne!(th.failed_checks, Vec::<String>::new());
+
+    // `center_omega` uses `center_value` over `center_avg_value_dq` (not only
+    // `omega[nz - 1]`), matching `star/private/report.f90:192-199`.
+    model.apply_extras_controls_diff("test:center_omega", |c| {
+        c.output.center_avg_value_dq = 0.5;
+    });
+    model.dq = vec![0.25, 0.25, 0.25, 0.25];
+    model.omega = vec![1.0e-5, 1.0e-5, 1.0e-1, 1.0e-3];
+    // dq-avg over bottom 2 cells is ~0.0505 (outside [-4, -2] and [-6, -2]),
+    // whereas `omega[nz - 1]` alone is 1e-3 (log10 = -3, inside both).
+    th.extras_after_evolve(&mut model)
+        .expect("thermohaline avg omega");
+    assert!(th.failed_checks.contains(&String::from("log center_omega")));
+    dyn15
+        .extras_after_evolve(&mut model)
+        .expect("dynamo avg omega");
+    assert!(dyn15
+        .failed_checks
+        .contains(&String::from("log center_omega")));
 }
 
 #[test]
@@ -241,6 +260,12 @@ fn diffusion_smoothness_checks_inner_150_zones() {
         c.x_integer_ctrl = vec![1];
     });
     assert!(handler.extras_after_evolve(&mut short).is_err());
+
+    let mut exact = base_model(150, &["h1"]);
+    exact.apply_extras_controls_diff("test:ds_exact", |c| {
+        c.x_integer_ctrl = vec![1];
+    });
+    assert!(handler.extras_after_evolve(&mut exact).is_err());
 }
 
 #[test]

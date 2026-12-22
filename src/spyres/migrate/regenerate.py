@@ -2,17 +2,17 @@
 """Deterministic generators and ``--check`` drift gate for migration maps.
 
 Regenerates repo-derived columns (``rust_target`` symbol locations, canonical
-``python_name`` for implemented controls and XT4-readable fields, non-runtime
-test evidence, ``all_columns_oracle`` matches, and ``internal_writes.toml``
-gcov census evidence) and, when ``--mesa-dir`` is supplied, also
-checks/refreshes MESA ``26.4.1`` ``mesa_source`` references, declared control
-``fortran_type`` annotations (from declaring ``.inc`` / ``*_def.f90`` /
-``*_ctrls_io.f90`` sources, ``#2024``), K2/gcov/column-list ``evidence``
-tokens, and ``internal_writes.toml`` site coverage (reusing
-``scripts/audit/extract_internal_writes.py``). Hand-edited fields (``status``,
-``transform``, ``issues``, ``notes``, ``read_when``, and ``hooks.toml``
-``python_name`` pending ``#2003``) as well as fragment headers, comments, key
-order, and blank lines are preserved byte-for-byte.
+``python_name`` for implemented controls, XT4-readable fields, and
+``HOOK_REGISTRY`` hooks, non-runtime test evidence, ``all_columns_oracle``
+matches, and ``internal_writes.toml`` gcov census evidence) and, when
+``--mesa-dir`` is supplied, also checks/refreshes MESA ``26.4.1``
+``mesa_source`` references, declared control ``fortran_type`` annotations (from
+declaring ``.inc`` / ``*_def.f90`` / ``*_ctrls_io.f90`` sources, ``#2024``),
+K2/gcov/column-list ``evidence`` tokens, and ``internal_writes.toml`` site
+coverage (reusing ``scripts/audit/extract_internal_writes.py``). Hand-edited
+fields (``status``, ``transform``, ``issues``, ``notes``, and ``read_when``) as
+well as fragment headers, comments, key order, and blank lines are preserved
+byte-for-byte.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from spyres.extras.registry import HOOK_REGISTRY
 from spyres.migrate import check, routines, schema
 
 DEFAULT_INTERNAL_WRITES_SCRIPT_REL: pathlib.Path = (
@@ -1915,7 +1916,13 @@ def _derive_python_name(
         if readable is False:
             return ""
         return None
-    # hooks.toml python_name stays pending #2003.
+    if spec.category == "hook":
+        if status not in IMPLEMENTED_STATUSES:
+            return ""
+        hit = HOOK_REGISTRY.get(mesa_name)
+        if hit is None:
+            return None
+        return hit[1]
     return None
 
 

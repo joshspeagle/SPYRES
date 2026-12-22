@@ -9,6 +9,9 @@ pub mod rsp_format;
 pub mod rsp_gyre;
 pub mod rsp_period_limit;
 pub mod star;
+pub mod star_agb_hb;
+pub mod star_atm_pulse;
+pub mod star_burn_flame;
 pub mod star_post_checks;
 pub mod star_rot_mix_checks;
 pub mod t_tau_gradr;
@@ -38,6 +41,24 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::rsp_gyre",
     "examples_extras::star::rsp_save_and_load_file",
     "examples_extras::star::twin_studies",
+    "examples_extras::star::1.4M_ms_op_mono",
+    "examples_extras::star::check_pulse_atm",
+    "examples_extras::star::gyre_in_mesa_bcep",
+    "examples_extras::star::gyre_in_mesa_envelope",
+    "examples_extras::star::gyre_in_mesa_ms",
+    "examples_extras::star::gyre_in_mesa_rsg",
+    "examples_extras::star::gyre_in_mesa_spb",
+    "examples_extras::star::gyre_in_mesa_wd",
+    "examples_extras::star::R_CrB_star",
+    "examples_extras::star::c13_pocket",
+    "examples_extras::star::hb_2M",
+    "examples_extras::star::low_z",
+    "examples_extras::star::5M_cepheid_blue_loop",
+    "examples_extras::star::adjust_net",
+    "examples_extras::star::carbon_kh",
+    "examples_extras::star::cburn_inward",
+    "examples_extras::star::conductive_flame",
+    "examples_extras::star::pisn",
     "examples_extras::star::conv_core_cpm",
     "examples_extras::star::high_rot_darkening",
     "examples_extras::star::hot_cool_wind",
@@ -270,6 +291,86 @@ fn check_common_gates(
     }
 }
 
+fn dispatch_star_extra(handler: &str) -> Option<Box<dyn StarExtras>> {
+    match handler {
+        "examples_extras::star::1.4M_ms_op_mono" => {
+            Some(Box::new(star_atm_pulse::ms_op_mono_extras()))
+        }
+        "examples_extras::star::check_pulse_atm" => {
+            Some(Box::new(star_atm_pulse::check_pulse_atm_extras()))
+        }
+        "examples_extras::star::gyre_in_mesa_bcep"
+        | "examples_extras::star::gyre_in_mesa_envelope"
+        | "examples_extras::star::gyre_in_mesa_ms"
+        | "examples_extras::star::gyre_in_mesa_rsg"
+        | "examples_extras::star::gyre_in_mesa_spb"
+        | "examples_extras::star::gyre_in_mesa_wd" => {
+            Some(Box::new(star_atm_pulse::gyre_in_mesa_extras()))
+        }
+        "examples_extras::star::R_CrB_star" => {
+            Some(Box::new(star_agb_hb::r_crb_star_extras()))
+        }
+        "examples_extras::star::c13_pocket" => {
+            Some(Box::new(star_agb_hb::c13_pocket_extras()))
+        }
+        "examples_extras::star::hb_2M" => {
+            Some(Box::new(star_agb_hb::hb_2m_extras()))
+        }
+        "examples_extras::star::low_z" => {
+            Some(Box::new(star_agb_hb::low_z_extras()))
+        }
+        "examples_extras::star::5M_cepheid_blue_loop" => {
+            Some(Box::new(star_burn_flame::cepheid_blue_loop_extras()))
+        }
+        "examples_extras::star::adjust_net" => {
+            Some(Box::new(star_burn_flame::adjust_net_extras()))
+        }
+        "examples_extras::star::carbon_kh" => {
+            Some(Box::new(star_burn_flame::carbon_kh_extras()))
+        }
+        "examples_extras::star::cburn_inward" => {
+            Some(Box::new(star_burn_flame::cburn_inward_extras()))
+        }
+        "examples_extras::star::conductive_flame" => {
+            Some(Box::new(star_burn_flame::conductive_flame_extras()))
+        }
+        "examples_extras::star::pisn" => {
+            Some(Box::new(star_burn_flame::pisn_extras()))
+        }
+        "examples_extras::star::conv_core_cpm" => {
+            Some(Box::new(star_post_checks::conv_core_cpm_extras()))
+        }
+        "examples_extras::star::high_rot_darkening" => {
+            Some(Box::new(star_post_checks::high_rot_darkening_extras()))
+        }
+        "examples_extras::star::hot_cool_wind" => {
+            Some(Box::new(star_post_checks::hot_cool_wind_extras()))
+        }
+        "examples_extras::star::semiconvection" => {
+            Some(Box::new(star_post_checks::semiconvection_extras()))
+        }
+        "examples_extras::star::wd_diffusion" => {
+            Some(Box::new(star_post_checks::wd_diffusion_extras()))
+        }
+        "examples_extras::star::15M_dynamo" => {
+            Some(Box::new(star_rot_mix_checks::dynamo_15m_extras()))
+        }
+        "examples_extras::star::1M_thermohaline" => {
+            Some(Box::new(star_rot_mix_checks::thermohaline_1m_extras()))
+        }
+        "examples_extras::star::20M_z2m2_high_rotation" => Some(Box::new(
+            star_rot_mix_checks::high_rotation_20m_z2m2_extras(),
+        )),
+        "examples_extras::star::diffusion_smoothness" => {
+            Some(Box::new(star_rot_mix_checks::diffusion_smoothness_extras()))
+        }
+        "examples_extras::star::radiative_levitation" => {
+            Some(Box::new(star_rot_mix_checks::radiative_levitation_extras()))
+        }
+        _ => None,
+    }
+}
+
 /// Statically dispatches a [`StarExtras`] handler or fails closed.
 ///
 /// # Errors
@@ -316,44 +417,16 @@ pub fn dispatch_star_handler(
         "examples_extras::star::twin_studies" => {
             Ok(Box::new(star::twin_studies::extras()))
         }
-        "examples_extras::star::conv_core_cpm" => {
-            Ok(Box::new(star_post_checks::conv_core_cpm_extras()))
-        }
-        "examples_extras::star::high_rot_darkening" => {
-            Ok(Box::new(star_post_checks::high_rot_darkening_extras()))
-        }
-        "examples_extras::star::hot_cool_wind" => {
-            Ok(Box::new(star_post_checks::hot_cool_wind_extras()))
-        }
-        "examples_extras::star::semiconvection" => {
-            Ok(Box::new(star_post_checks::semiconvection_extras()))
-        }
-        "examples_extras::star::wd_diffusion" => {
-            Ok(Box::new(star_post_checks::wd_diffusion_extras()))
-        }
-        "examples_extras::star::15M_dynamo" => {
-            Ok(Box::new(star_rot_mix_checks::dynamo_15m_extras()))
-        }
-        "examples_extras::star::1M_thermohaline" => {
-            Ok(Box::new(star_rot_mix_checks::thermohaline_1m_extras()))
-        }
-        "examples_extras::star::20M_z2m2_high_rotation" => Ok(Box::new(
-            star_rot_mix_checks::high_rotation_20m_z2m2_extras(),
-        )),
-        "examples_extras::star::diffusion_smoothness" => {
-            Ok(Box::new(star_rot_mix_checks::diffusion_smoothness_extras()))
-        }
-        "examples_extras::star::radiative_levitation" => {
-            Ok(Box::new(star_rot_mix_checks::radiative_levitation_extras()))
-        }
-        other => Err(DispatchError::UnknownHandler {
-            config_path: req.config_path.to_owned(),
-            table_name: req.table_name.to_owned(),
-            handler: other.to_owned(),
-            linked: LINKED_STAR_HANDLERS
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect(),
+        other => dispatch_star_extra(other).ok_or_else(|| {
+            DispatchError::UnknownHandler {
+                config_path: req.config_path.to_owned(),
+                table_name: req.table_name.to_owned(),
+                handler: other.to_owned(),
+                linked: LINKED_STAR_HANDLERS
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect(),
+            }
         }),
     }
 }

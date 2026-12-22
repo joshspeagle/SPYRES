@@ -54,6 +54,8 @@ def _run_worker(argv: list[str]) -> int:
         default="strict",
     )
     parser.add_argument("--allow-unsupported-controls", action="store_true")
+    parser.add_argument("--via-config", action="store_true")
+    parser.add_argument("--mesa-dir", default=None)
     parser.add_argument("--extras-factory", default=None)
     ns = parser.parse_args(argv)
 
@@ -70,6 +72,8 @@ def _run_worker(argv: list[str]) -> int:
         numerics_mode=ns.numerics_mode,
         allow_unsupported_controls=bool(ns.allow_unsupported_controls),
         extras_factory=ns.extras_factory,
+        via_config=bool(ns.via_config),
+        mesa_dir=ns.mesa_dir,
     )
     payload = {
         "termination_code": rep.get("termination_code", ""),
@@ -86,6 +90,8 @@ def _run_worker(argv: list[str]) -> int:
     for key in ("star1_final_model_number", "star1_retries"):
         if rep.get(key) is not None:
             payload[key] = int(rep[key])
+    if isinstance(rep.get("extras"), dict):
+        payload["extras"] = rep["extras"]
     pathlib.Path(ns.meta_json).write_text(
         json.dumps(payload, allow_nan=False), encoding="utf-8"
     )
