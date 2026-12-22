@@ -313,6 +313,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RETRIED: ${{ needs.full-history-harness-retry-plan.outputs.shards || '[]' }}
+          RUST_EXTRAS: ${{ inputs.rust_extras || false }}
         run: |
           OUT_DIR="${{ runner.temp }}/campaign-harness"
           mkdir -p "$OUT_DIR"
@@ -330,11 +331,19 @@ jobs:
             --save-baseline "$OUT_DIR/baseline_candidate.json" \
             --stale-gap-status 3 \
             --gate || rc=$?
+          # Omit --require-photo-restart when RUST_EXTRAS is true because
+          # campaign-shard.yml omits --photo-restart-check under --rust-extras
+          # (#1835); restart checking stays covered by the nightly Python path
+          # and the CLI ./re job.
+          KNOWN_GAPS_PHOTO_ARGS=(--require-photo-restart)
+          if [ "$RUST_EXTRAS" = "true" ]; then
+            KNOWN_GAPS_PHOTO_ARGS=()
+          fi
           python -m spyres.testing.harness.known_gaps_gate \
             --live-github \
             --fail-on-imperative-skips \
             --require-bit-identical-evidence \
-            --require-photo-restart \
+            "${KNOWN_GAPS_PHOTO_ARGS[@]}" \
             --harness-json "$OUT_DIR/case_table.json" \
             --stale-gap-status 3 \
             --markdown-out "$OUT_DIR/known_gaps_gate.md" \
