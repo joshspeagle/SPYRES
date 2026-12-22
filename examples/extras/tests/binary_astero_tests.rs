@@ -378,7 +378,8 @@ fn double_bh_covers_wind_audited_writes_and_termination_branches() {
             20.0 * M_SUN,
             10.0 * RSUN,
             4.0e4
-        ),
+        )
+        .expect("wind with ignore_rlof"),
         0.0
     );
     let w_hot = double_bh_brott_wind_msun_yr(
@@ -388,7 +389,8 @@ fn double_bh_covers_wind_audited_writes_and_termination_branches() {
         30.0 * M_SUN,
         10.0 * RSUN,
         4.0e4,
-    );
+    )
+    .expect("hot wind");
     assert!(w_hot < 0.0 && w_hot.is_finite());
 
     let mut bin = synthetic_binary_two_stars(s1, s2, 50.0);
@@ -457,7 +459,8 @@ fn double_bh_xs_boundary_uses_hamann_and_overflow_updates_both_stars() {
         30.0 * M_SUN,
         10.0 * RSUN,
         4.0e4,
-    );
+    )
+    .expect("edge wind");
     let expected_hamann =
         -spyres_math::exp10(-11.95 + 1.5 * 5.0 - 2.85 * 0.7) / 10.0;
     assert!(
@@ -472,7 +475,8 @@ fn double_bh_xs_boundary_uses_hamann_and_overflow_updates_both_stars() {
         30.0 * M_SUN,
         10.0 * RSUN,
         4.0e4,
-    );
+    )
+    .expect("vink wind");
     assert!((w_vink - w_edge).abs() > 1.0e-8);
 
     let mut bin = synthetic_binary_two_stars(s1, s2, 50.0);
@@ -526,11 +530,71 @@ fn double_bh_xs_boundary_uses_hamann_and_overflow_updates_both_stars() {
         30.0 * M_SUN,
         10.0 * RSUN,
         4.0e4,
-    );
+    )
+    .expect("grad wind");
     assert!(
         (w_grad - expected_hamann).abs() < 1.0e-15 * expected_hamann.abs(),
         "expected cell-0 xs=0.7 wind {expected_hamann}, got {w_grad}"
     );
+}
+
+#[test]
+fn double_bh_brott_wind_fails_closed_on_empty_mesh_or_missing_isotope() {
+    let mut empty = synthetic_star(4, 0.7, 0.28, 0.0);
+    empty.nz = 0;
+    assert!(double_bh_brott_wind_msun_yr(
+        &empty,
+        false,
+        1.0e5 * L_SUN,
+        30.0 * M_SUN,
+        10.0 * RSUN,
+        4.0e4,
+    )
+    .is_err());
+
+    let mut no_h1 = synthetic_star(4, 0.7, 0.28, 0.0);
+    no_h1.iso_names.iter_mut().for_each(|n| {
+        if n == "h1" {
+            *n = String::from("x_missing");
+        }
+    });
+    assert!(double_bh_brott_wind_msun_yr(
+        &no_h1,
+        false,
+        1.0e5 * L_SUN,
+        30.0 * M_SUN,
+        10.0 * RSUN,
+        4.0e4,
+    )
+    .is_err());
+
+    let mut no_he4 = synthetic_star(4, 0.7, 0.28, 0.0);
+    no_he4.iso_names.iter_mut().for_each(|n| {
+        if n == "he4" {
+            *n = String::from("y_missing");
+        }
+    });
+    assert!(double_bh_brott_wind_msun_yr(
+        &no_he4,
+        true,
+        1.0e5 * L_SUN,
+        30.0 * M_SUN,
+        10.0 * RSUN,
+        4.0e4,
+    )
+    .is_err());
+
+    let mut short_xa = synthetic_star(4, 0.7, 0.28, 0.0);
+    short_xa.xa.clear();
+    assert!(double_bh_brott_wind_msun_yr(
+        &short_xa,
+        false,
+        1.0e5 * L_SUN,
+        30.0 * M_SUN,
+        10.0 * RSUN,
+        4.0e4,
+    )
+    .is_err());
 }
 
 #[test]

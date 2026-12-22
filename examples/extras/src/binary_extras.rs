@@ -42,21 +42,44 @@ fn map_by_star(donor_i: usize, pair: [f64; 2]) -> [f64; 2] {
     }
 }
 
-fn surface_cell_iso_frac(star: &StarModel, iso_name: &str) -> f64 {
+fn surface_cell_iso_frac(
+    star: &StarModel,
+    iso_name: &str,
+) -> Result<f64, StarError> {
     if star.nz == 0 {
-        return 0.0;
+        return Err(StarError::InvalidInput(format!(
+            "double_bh other_wind: nz == 0 while reading '{iso_name}' \
+             from surface cell"
+        )));
     }
-    star.iso_names
+    let idx = star
+        .iso_names
         .iter()
         .position(|name| name.eq_ignore_ascii_case(iso_name))
-        .and_then(|j| star.cell_xa(0).get(j).copied())
-        .unwrap_or(0.0)
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "double_bh other_wind: isotope '{iso_name}' missing from net"
+            ))
+        })?;
+    star.xa
+        .get(..star.species)
+        .and_then(|row| row.get(idx))
+        .copied()
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "double_bh other_wind: surface cell xa shorter than slot {idx} \
+                 for '{iso_name}'"
+            ))
+        })
 }
 
 /// Evaluates `brott_wind` from
 /// `binary/test_suite/double_bh/src/run_star_extras.f90:55-206`, returning the
 /// signed wind rate in $M_\odot\,\mathrm{yr^{-1}}$ (negative for mass loss).
-#[must_use]
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `star.nz == 0`, `h1` or `he4` is
+/// absent from the network, or the surface cell abundance vector is too short.
 pub fn double_bh_brott_wind_msun_yr(
     star: &StarModel,
     ignore_rlof_flag: bool,
@@ -64,12 +87,14 @@ pub fn double_bh_brott_wind_msun_yr(
     m_surf: f64,
     r_surf: f64,
     t_surf: f64,
-) -> f64 {
+) -> Result<f64, StarError> {
+    // `run_star_extras.f90:83-86` reads `s% xa(h1, 1)` and `s% xa(he4, 1)`
+    // (outermost cell only) before checking `ignore_rlof_flag`.
+    let xs = surface_cell_iso_frac(star, "h1")?;
+    let _ys = surface_cell_iso_frac(star, "he4")?;
     if ignore_rlof_flag {
-        return 0.0;
+        return Ok(0.0);
     }
-    // `run_star_extras.f90:85` reads `s% xa(h1, 1)` (outermost cell only).
-    let xs = surface_cell_iso_frac(star, "h1");
     let z_div_z_solar = star.controls.zbase / 0.017;
     let log_z = log10(z_div_z_solar);
     let teff_jump = 1.0e3 * (61.2 + 2.59 * (-13.636 + 0.889 * log_z));
@@ -139,7 +164,7 @@ pub fn double_bh_brott_wind_msun_yr(
         };
         alfa_hi * vink_wind + (1.0 - alfa_hi) * hamann_wind
     };
-    -w
+    Ok(-w)
 }
 
 /// Brott et al. (2011) massive-star wind and evolutionary phase-transition
@@ -175,7 +200,7 @@ impl BinaryExtras for DoubleBhBinaryExtras {
             star.m[0],
             star.r[0],
             star.teff,
-        )))
+        )?))
     }
 
     fn other_wind_msun_yr_with_surface(
@@ -195,7 +220,7 @@ impl BinaryExtras for DoubleBhBinaryExtras {
             m1_g,
             r1_cm,
             t1_k,
-        )))
+        )?))
     }
 
     #[allow(clippy::too_many_lines)]
