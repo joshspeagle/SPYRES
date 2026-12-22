@@ -44,6 +44,8 @@ from spyres.testing.compare import (
     artifact_masks,
     declared_artifacts,
 )
+from spyres.testing.compare.history import case_diff as _hist_case_diff
+from spyres.testing.compare.history import types as _hist_types
 from spyres.testing.compare.history.types import DEFAULT_IGNORED_HEADER_KEYS
 from spyres.testing.harness import (
     _case_verdict,
@@ -393,6 +395,16 @@ def _build_trace_outcome(
         tracks = tuple(sorted(work_dir.rglob("sample_*_history.data")))
 
     ok = returncode == 0 and bool(report.get("passed", False))
+    retry_key = "binary_retries" if suite == "binary" else "total_retries"
+    if retry_key in report and report[retry_key] is not None:
+        retries = int(report[retry_key])
+    elif ok:
+        raise KeyError(
+            f"{suite}/{case}: missing required {retry_key!r} "
+            "in spyres run report"
+        )
+    else:
+        retries = 0
     err_msg = "" if ok else stderr_text.strip()
     return _trace_types.TraceRunOutcome(
         suite=suite,
@@ -400,9 +412,7 @@ def _build_trace_outcome(
         status="ok" if ok else "error",
         termination_code=str(report.get("termination_code", "")),
         steps=int(report.get("total_steps", 0)),
-        retries=int(
-            report.get("total_retries", report.get("binary_retries", 0))
-        ),
+        retries=retries,
         wall_time_sec=elapsed_sec,
         peak_rss_gb=0.0,
         history_path=hist_path,
@@ -489,6 +499,126 @@ def _check_run_record(
     return errs, dst_rec, payload
 
 
+def _is_shared_logs_multistage_star_case(
+    entry: case_manifest.CaseManifestEntry,
+    *,
+    repo_root: pathlib.Path,
+) -> bool:
+    """Return ``True`` for multi-stage star cases sharing top-level ``LOGS/``.
+
+    Reads ``entry.reference_path`` from ``case_manifest.toml`` and stage count
+    from ``mesa_testhub_26_4_1.json`` rather than matching case names.
+    """
+    if entry.suite != "star":
+        return False
+    norm_ref = entry.reference_path.replace("\\", "/")
+    if not norm_ref.endswith("/LOGS/history.data"):
+        return False
+    testhub_path = (
+        repo_root
+        / "benchmarks"
+        / "history_harness"
+        / "mesa_testhub_26_4_1.json"
+    )
+    if not testhub_path.is_file():
+        return False
+    data = json.loads(testhub_path.read_text(encoding="utf-8"))
+    case_entry = data.get("cases", {}).get(f"{entry.suite}/{entry.case}", {})
+    inlists = case_entry.get("inlists", [])
+    return isinstance(inlists, list) and len(inlists) > 1
+
+
+def _compare_artifacts_for_spyres_run(
+    suite: str,
+    case: str,
+    ref_roots: Sequence[pathlib.Path],
+    work_dir: pathlib.Path,
+    *,
+    shared_logs_multistage: bool,
+    ignored_header_keys: Sequence[str] | frozenset[str],
+    masks: Sequence[artifact_masks.ArtifactMask],
+) -> tuple[declared_artifacts.CaseArtifactsComparison, list[str]]:
+    """Compare declared artifacts, marking ``stage_logs/`` N/A when appropriate.
+
+    ``spyres run`` follows upstream MESA ``./rn`` overwrite semantics and does
+    not emit harness-only ``stage_logs/part_NN_*`` snapshots. For multi-stage
+    shared-``LOGS`` star cases, ``stage_logs/`` reference entries are returned
+    separately as not-applicable rather than counted as missing or dropped
+    silently.
+    """
+    ref_map = declared_artifacts.discover_reference_artifacts(
+        suite, case, ref_roots
+    )
+    ref_manifest = declared_artifacts.has_reference_manifest(
+        suite, case, ref_roots
+    )
+    run_map = declared_artifacts.discover_run_artifacts(work_dir)
+    if shared_logs_multistage:
+        na_stage_logs = sorted(
+            rel for rel in ref_map if rel.startswith("stage_logs/")
+        )
+        filtered_ref = {
+            rel: val
+            for rel, val in ref_map.items()
+            if not rel.startswith("stage_logs/")
+        }
+    else:
+        na_stage_logs = []
+        filtered_ref = ref_map
+    comp = declared_artifacts._compare_artifact_maps(
+        suite,
+        case,
+        filtered_ref,
+        run_map,
+        ref_manifest=ref_manifest,
+        no_ref_if_empty=True,
+        ignored_header_keys=ignored_header_keys,
+        masks=masks,
+    )
+    return comp, na_stage_logs
+
+
+def _compare_shared_logs_top_level_history(
+    entry: case_manifest.CaseManifestEntry,
+    base_dir: pathlib.Path | None,
+    work_dir: pathlib.Path,
+    staging_dir: pathlib.Path,
+    *,
+    shared_logs_multistage: bool,
+) -> tuple[_hist_types.FullHistoryComparison | None, list[str]]:
+    """Compare top-level ``LOGS/`` histories for shared-``LOGS`` star cases."""
+    if not shared_logs_multistage or base_dir is None:
+        return None, []
+    norm_ref = entry.reference_path.replace("\\", "/")
+    ref_case_dir = base_dir / pathlib.PurePosixPath(norm_ref).parent.parent
+    sl_dir = ref_case_dir / "stage_logs"
+    if not sl_dir.is_dir():
+        return None, []
+    na_stage_logs = sorted(
+        p.relative_to(ref_case_dir).as_posix()
+        for p in sl_dir.rglob("*")
+        if p.is_file()
+    )
+    ref_view = staging_dir / "ref_top_level"
+    ref_view.mkdir(parents=True, exist_ok=True)
+    for child in sorted(ref_case_dir.iterdir()):
+        if child.name == "stage_logs":
+            continue
+        link = ref_view / child.name
+        if not link.exists() and not link.is_symlink():
+            link.symlink_to(child)
+    comp = _hist_case_diff.compare_case_runs(
+        ref_view,
+        work_dir,
+        suite=entry.suite,
+        case=entry.case,
+        include_astero_tracks=True,
+        prefix_only=False,
+        exact_row_match=True,
+    )
+    return comp, na_stage_logs
+
+
 def _render_check_markdown(
     base_md: str,
     *,
@@ -496,6 +626,7 @@ def _render_check_markdown(
     expected_extras: dict[str, str | None],
     run_record_errors: list[str],
     run_record_path: pathlib.Path | None,
+    not_applicable_stage_logs: Sequence[str] = (),
 ) -> str:
     """Append a concise ``spyres run`` check section to ``case_table.md``."""
     lines = [
@@ -519,6 +650,13 @@ def _render_check_markdown(
     ]
     for err in run_record_errors:
         lines.append(f"  - `{err}`")
+    if not_applicable_stage_logs:
+        lines.append(
+            "- **Not-applicable `stage_logs/` entries (harness-only, "
+            f"`{len(not_applicable_stage_logs)}`):**"
+        )
+        for rel in not_applicable_stage_logs:
+            lines.append(f"  - `{rel}`")
     lines.append("")
     return "\n".join(lines)
 
@@ -706,18 +844,34 @@ def run_check(
             stderr_text=proc.stderr,
             expected_extras=expected_extras,
         )
+        shared_logs_multistage = _is_shared_logs_multistage_star_case(
+            entry, repo_root=eff_repo_root
+        )
         ref_roots = _resolve_artifact_ref_roots(
             base_dir, artifacts_ref_dir, eff_repo_root
         )
-        arts_comp = declared_artifacts.compare_case_artifacts(
+        arts_comp, na_art_stage_logs = _compare_artifacts_for_spyres_run(
             suite,
             case,
             ref_roots,
             work_dir,
+            shared_logs_multistage=shared_logs_multistage,
             ignored_header_keys=DEFAULT_IGNORED_HEADER_KEYS,
             masks=artifact_masks.load_artifact_masks(
                 artifact_masks.default_masks_path(eff_repo_root)
             ),
+        )
+        precomp_full, na_hist_stage_logs = (
+            _compare_shared_logs_top_level_history(
+                entry,
+                base_dir,
+                work_dir,
+                staging_dir,
+                shared_logs_multistage=shared_logs_multistage,
+            )
+        )
+        not_applicable_stage_logs = sorted(
+            {*na_art_stage_logs, *na_hist_stage_logs}
         )
         art_comp = _compare_single_artifact(
             entry, outcome, [case_dir, work_dir], base_dir, eff_repo_root
@@ -729,6 +883,7 @@ def run_check(
             root_dir=base_dir,
             enforce_step_counts=True,
             artifact_comparison=art_comp,
+            precomputed_full_comparison=precomp_full,
             artifacts_comparison=arts_comp,
             enforce_artifacts=True,
             respect_intervals=True,
@@ -743,6 +898,8 @@ def run_check(
         "max_rss_gb": max_rss_gb,
         "expected_extras": expected_extras,
         "extras_wrapped": resolved.wrapped,
+        "shared_logs_multistage": shared_logs_multistage,
+        "not_applicable_stage_logs": not_applicable_stage_logs,
         "negative_control": neg_ctrl,
         "run_returncode": proc.returncode,
         "run_record_path": str(rec_path) if rec_path is not None else None,
@@ -762,6 +919,7 @@ def run_check(
         expected_extras=expected_extras,
         run_record_errors=all_rec_errors,
         run_record_path=rec_path,
+        not_applicable_stage_logs=not_applicable_stage_logs,
     )
     (out_root / "case_table.json").write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n",

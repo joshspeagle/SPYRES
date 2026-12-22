@@ -301,7 +301,14 @@ def test_run_check_writes_case_table_json_and_md_with_mocked_subprocesses(
         files=(),
     )
     monkeypatch.setattr(
-        declared_artifacts, "compare_case_artifacts", lambda *a, **kw: arts_ok
+        mod,
+        "_compare_artifacts_for_spyres_run",
+        lambda *a, **kw: (arts_ok, []),
+    )
+    monkeypatch.setattr(
+        mod,
+        "_compare_shared_logs_top_level_history",
+        lambda *a, **kw: (None, []),
     )
 
     full_ok = _hist_types.FullHistoryComparison(
@@ -450,11 +457,15 @@ def test_resolve_handler_spec_adds_repo_root_to_sys_path(
     assert str(fake_repo.resolve()) in sys.path
 
 
-def test_build_trace_outcome_uses_binary_retries_fallback(
+def test_build_trace_outcome_requires_explicit_per_suite_retry_key(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Binary reports supply binary_retries rather than total_retries."""
+    """Passing reports require binary_retries (binary) or total_retries."""
     mod = _load_script_module()
+    bin_extras = {
+        "language": "python",
+        "handler": "tests.case_extras.binary_extras:JdotGrCheckBinaryExtras",
+    }
     outcome = mod._build_trace_outcome(
         "binary",
         "jdot_gr_check",
@@ -469,12 +480,213 @@ def test_build_trace_outcome_uses_binary_retries_fallback(
         elapsed_sec=0.2,
         stdout_text="",
         stderr_text="",
-        expected_extras={
-            "language": "python",
-            "handler": (
-                "tests.case_extras.binary_extras:JdotGrCheckBinaryExtras"
-            ),
-        },
+        expected_extras=bin_extras,
     )
     assert outcome.retries == 7
     assert outcome.steps == 5
+
+    # Missing binary_retries on a passing binary report raises even if
+    # total_retries is present.
+    with pytest.raises(KeyError, match="binary_retries"):
+        mod._build_trace_outcome(
+            "binary",
+            "jdot_gr_check",
+            {
+                "passed": True,
+                "termination_code": "extras_binary_check_model",
+                "total_steps": 5,
+                "total_retries": 3,
+            },
+            work_dir=tmp_path,
+            returncode=0,
+            elapsed_sec=0.2,
+            stdout_text="",
+            stderr_text="",
+            expected_extras=bin_extras,
+        )
+
+    # Missing total_retries on a passing star report raises.
+    with pytest.raises(KeyError, match="total_retries"):
+        mod._build_trace_outcome(
+            "star",
+            "make_planets",
+            {
+                "passed": True,
+                "termination_code": "max_age",
+                "total_steps": 5,
+            },
+            work_dir=tmp_path,
+            returncode=0,
+            elapsed_sec=0.2,
+            stdout_text="",
+            stderr_text="",
+            expected_extras={"language": "none", "handler": None},
+        )
+
+    # A failed run with an empty report still returns retries=0 so diagnostics
+    # can be written.
+    failed = mod._build_trace_outcome(
+        "star",
+        "make_planets",
+        {},
+        work_dir=tmp_path,
+        returncode=1,
+        elapsed_sec=0.1,
+        stdout_text="",
+        stderr_text="boom",
+        expected_extras={"language": "none", "handler": None},
+    )
+    assert failed.retries == 0
+
+
+def test_stage_logs_not_applicable_only_for_shared_logs_multistage_star(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """stage_logs/ is N/A on shared-LOGS multi-stage star cases only."""
+    mod = _load_script_module()
+    manifest = case_manifest.load_case_manifest()
+    mp = next(
+        c
+        for c in manifest.cases
+        if c.suite == "star" and c.case == "make_planets"
+    )
+    rr = next(
+        c
+        for c in manifest.cases
+        if c.suite == "star" and c.case == "rsp_RR_Lyrae"
+    )
+    assert mod._is_shared_logs_multistage_star_case(mp, repo_root=REPO_ROOT)
+    assert not mod._is_shared_logs_multistage_star_case(rr, repo_root=REPO_ROOT)
+
+    def _build_fixture(
+        suite: str, case: str
+    ) -> tuple[pathlib.Path, pathlib.Path]:
+        ref_root = tmp_path / f"ref_{case}"
+        ref_case = ref_root / "runs" / suite / case
+        run_case = tmp_path / f"run_{case}"
+        (ref_case / "LOGS").mkdir(parents=True)
+        (ref_case / "stage_logs" / "part_01").mkdir(parents=True)
+        (run_case / "LOGS").mkdir(parents=True)
+        (ref_case / "final.mod").write_bytes(b"mod")
+        (run_case / "final.mod").write_bytes(b"mod")
+        (ref_case / "LOGS" / "profile1.data").write_bytes(b"prof")
+        (run_case / "LOGS" / "profile1.data").write_bytes(b"prof")
+        (ref_case / "stage_logs" / "part_01" / "profile1.data").write_bytes(
+            b"stage-prof"
+        )
+        return ref_root, run_case
+
+    mp_ref, mp_run = _build_fixture("star", "make_planets")
+    mp_comp, mp_na = mod._compare_artifacts_for_spyres_run(
+        "star",
+        "make_planets",
+        [mp_ref],
+        mp_run,
+        shared_logs_multistage=True,
+        ignored_header_keys=(),
+        masks=(),
+    )
+    assert mp_comp.ok is True
+    assert mp_comp.missing_run_files == 0
+    assert mp_comp.identical_files == 2
+    assert mp_na == ["stage_logs/part_01/profile1.data"]
+
+    rr_ref, rr_run = _build_fixture("star", "rsp_RR_Lyrae")
+    rr_comp, rr_na = mod._compare_artifacts_for_spyres_run(
+        "star",
+        "rsp_RR_Lyrae",
+        [rr_ref],
+        rr_run,
+        shared_logs_multistage=False,
+        ignored_header_keys=(),
+        masks=(),
+    )
+    assert rr_comp.ok is False
+    assert rr_comp.missing_run_files == 1
+    assert rr_na == []
+
+    # Shared-LOGS top-level history helper omits stage_logs/ from ref_view and
+    # reports stage_logs/ files as N/A.
+    hist_txt = "1 2\nmodel_number star_age\n1 0.0\n"
+    (
+        mp_ref / "runs" / "star" / "make_planets" / "LOGS" / "history.data"
+    ).write_text(hist_txt, encoding="utf-8")
+    (mp_run / "LOGS" / "history.data").write_text(hist_txt, encoding="utf-8")
+    (
+        mp_ref
+        / "runs"
+        / "star"
+        / "make_planets"
+        / "stage_logs"
+        / "part_01"
+        / "history.data"
+    ).write_text(hist_txt, encoding="utf-8")
+    seen_ref_view: dict[str, Any] = {}
+
+    def _fake_compare_case_runs(
+        ref_view: pathlib.Path,
+        run_dir: pathlib.Path,
+        **kwargs: Any,
+    ) -> _hist_types.FullHistoryComparison:
+        seen_ref_view["children"] = sorted(p.name for p in ref_view.iterdir())
+        seen_ref_view["has_stage_logs"] = (ref_view / "stage_logs").exists()
+        seen_ref_view["has_logs_hist"] = (
+            ref_view / "LOGS" / "history.data"
+        ).is_file()
+        seen_ref_view["run_dir"] = run_dir
+        seen_ref_view["exact_row_match"] = kwargs.get("exact_row_match")
+        return _hist_types.FullHistoryComparison(
+            suite="star",
+            case="make_planets",
+            status="bit_identical",
+            bit_identical=True,
+            byte_identical=True,
+            judged_part="LOGS/history.data",
+            identical_rows=1,
+            total_ref_rows=1,
+            total_run_rows=1,
+            compared_rows=1,
+            identical_cols=1,
+            total_ref_cols=1,
+            total_run_cols=1,
+            columns_only_in_ref=(),
+            columns_only_in_run=(),
+            first_diff=None,
+            max_abs_diff_per_col={},
+            max_rel_diff_per_col={},
+            max_ulp_diff_per_col={},
+            differing_columns=(),
+            parts=(),
+        )
+
+    monkeypatch.setattr(
+        mod._hist_case_diff, "compare_case_runs", _fake_compare_case_runs
+    )
+    full_cmp, na_hist = mod._compare_shared_logs_top_level_history(
+        mp,
+        mp_ref,
+        mp_run,
+        tmp_path / "stage_view",
+        shared_logs_multistage=True,
+    )
+    assert full_cmp is not None
+    assert full_cmp.bit_identical is True
+    assert seen_ref_view["has_stage_logs"] is False
+    assert seen_ref_view["has_logs_hist"] is True
+    assert "stage_logs" not in seen_ref_view["children"]
+    assert seen_ref_view["exact_row_match"] is True
+    assert na_hist == [
+        "stage_logs/part_01/history.data",
+        "stage_logs/part_01/profile1.data",
+    ]
+    md = mod._render_check_markdown(
+        "# Base\n",
+        neg_ctrl={"passed": True, "returncode": 1},
+        expected_extras={"language": "none", "handler": None},
+        run_record_errors=[],
+        run_record_path=None,
+        not_applicable_stage_logs=na_hist,
+    )
+    assert "Not-applicable `stage_logs/` entries" in md
+    assert "stage_logs/part_01/history.data" in md
