@@ -124,6 +124,7 @@ nav:
       - Hooks: mesa-to-spyres/hooks.md
       - State Fields: mesa-to-spyres/fields.md
       - Routines: mesa-to-spyres/routines.md
+      - Internal Writes: mesa-to-spyres/internal-writes.md
   - Reference:
       - API Reference:
           - Package Overview & Dispatch: reference/api/index.md
