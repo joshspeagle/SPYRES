@@ -9,6 +9,9 @@ pub mod rsp_format;
 pub mod rsp_gyre;
 pub mod rsp_period_limit;
 pub mod star;
+pub mod star_extras_cases;
+pub mod star_relax_hydro;
+pub mod star_winds_hooks;
 pub mod t_tau_gradr;
 pub mod twin_studies;
 
@@ -25,6 +28,14 @@ pub use t_tau_gradr::TTauGradrExtras;
 /// Static registry of `StarExtras` handlers linked into this binary.
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
+    "examples_extras::star::accreted_material_j",
+    "examples_extras::star::check_redo",
+    "examples_extras::star::conserve_angular_momentum",
+    "examples_extras::star::hse_riemann",
+    "examples_extras::star::magnetic_braking",
+    "examples_extras::star::make_sdb",
+    "examples_extras::star::other_physics_hooks",
+    "examples_extras::star::relax_composition_j_entropy",
     "examples_extras::star::rsp_BEP",
     "examples_extras::star::rsp_BLAP",
     "examples_extras::star::rsp_Cepheid",
@@ -271,6 +282,30 @@ pub fn dispatch_star_handler(
     match handler.as_str() {
         "examples_extras::TTauGradrExtras" => {
             Ok(Box::new(TTauGradrExtras::default()))
+        }
+        "examples_extras::star::accreted_material_j" => {
+            Ok(Box::new(star::accreted_material_j::extras()))
+        }
+        "examples_extras::star::check_redo" => {
+            Ok(Box::new(star::check_redo::extras()))
+        }
+        "examples_extras::star::conserve_angular_momentum" => {
+            Ok(Box::new(star::conserve_angular_momentum::extras()))
+        }
+        "examples_extras::star::hse_riemann" => {
+            Ok(Box::new(star::hse_riemann::extras()))
+        }
+        "examples_extras::star::magnetic_braking" => {
+            Ok(Box::new(star::magnetic_braking::extras()))
+        }
+        "examples_extras::star::make_sdb" => {
+            Ok(Box::new(star::make_sdb::extras()))
+        }
+        "examples_extras::star::other_physics_hooks" => {
+            Ok(Box::new(star::other_physics_hooks::extras()))
+        }
+        "examples_extras::star::relax_composition_j_entropy" => {
+            Ok(Box::new(star::relax_composition_j_entropy::extras()))
         }
         "examples_extras::star::rsp_BEP" => {
             Ok(Box::new(star::rsp_bep::extras()))
