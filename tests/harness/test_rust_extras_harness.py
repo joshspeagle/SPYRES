@@ -335,7 +335,15 @@ def test_run_rust_extras_case_subprocess_report_and_run_record(
     assert outcome.stages_total == 1
     assert outcome.stage_reached == 1
     assert len(outcome.stage_counters) == 1
-    assert (out_dir / "run_record.json").is_file()
+    assert outcome.extras_language == "rust"
+    assert outcome.extras_handler == "examples_extras::star::rsp_Cepheid"
+    rr_payload = json.loads(
+        (out_dir / "run_record.json").read_text(encoding="utf-8")
+    )
+    assert rr_payload["extras"] == {
+        "language": "rust",
+        "handler": "examples_extras::star::rsp_Cepheid",
+    }
     assert outcome.history_path == out_dir / "LOGS" / "history.data"
 
     logged = json.loads(
@@ -395,6 +403,12 @@ def test_run_rust_extras_case_multistage_shared_logs_merges_records(
     )
     errs, _ = run_record_gate.validate_run_record(merged, label="star/rsp_BEP")
     assert errs == []
+    assert outcome.extras_language == "rust"
+    assert outcome.extras_handler == "examples_extras::star::rsp_BEP"
+    assert merged["extras"] == {
+        "language": "rust",
+        "handler": "examples_extras::star::rsp_BEP",
+    }
     assert [inp["stage"] for inp in merged["inputs"]] == ["stage_1", "stage_2"]
 
 
@@ -512,3 +526,195 @@ def test_workflows_wire_rust_extras_boolean_default_false() -> None:
     assert shard_steps.index(
         "Build Rust extras runner binary"
     ) < shard_steps.index("Mark that the cases have started")
+
+
+def test_extras_provenance_stock_and_case_table_round_trip(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if "spyres._rust" not in sys.modules:
+        fake_rust = types.ModuleType("spyres._rust")
+        monkeypatch.setitem(sys.modules, "spyres._rust", fake_rust)
+    import dataclasses
+
+    from spyres.testing.harness import (
+        _case_verdict,
+        _stage_logs_runner,
+        case_manifest,
+        report_inventory,
+        report_json,
+        report_markdown,
+    )
+
+    handlers = {
+        "star": ["examples_extras::star::rsp_Cepheid"],
+        "binary": [],
+        "astero": [],
+    }
+    runner = _write_fake_runner(tmp_path, handlers=handlers)
+    stock_text = "subroutine extras_controls\nend subroutine\n"
+    stock_dir = _write_case_dir(
+        tmp_path, "star", "high_z", fortran_text=stock_text
+    )
+    stock_digest = rust_extras_runner.extras_source_digest(stock_dir)
+    monkeypatch.setattr(
+        rust_extras_runner,
+        "load_stock_extras_digests",
+        lambda _root=None: frozenset({stock_digest}),
+    )
+    monkeypatch.setattr(
+        rust_extras_runner,
+        "_history_telemetry",
+        lambda _hist, _suite: (3, 0, 6, 2.0),
+    )
+    stock_out = tmp_path / "shards" / "shard-1" / "logs" / "star" / "high_z"
+    stock_outcome = rust_extras_runner.run_rust_extras_case(
+        "star",
+        stock_dir,
+        stock_out,
+        rust_extras_bin=runner,
+        has_python_handler=False,
+    )
+    assert stock_outcome.status == "ok", stock_outcome.error_message
+    assert stock_outcome.extras_language == "none"
+    assert stock_outcome.extras_handler is None
+    stock_rr = json.loads(
+        (stock_out / "run_record.json").read_text(encoding="utf-8")
+    )
+    assert stock_rr["extras"] == {"language": "none", "handler": None}
+
+    rust_dir = _write_case_dir(
+        tmp_path, "star", "rsp_Cepheid", fortran_text="custom cepheid"
+    )
+    rust_out = tmp_path / "shards" / "shard-1" / "logs" / "star" / "rsp_Cepheid"
+    rust_outcome = rust_extras_runner.run_rust_extras_case(
+        "star",
+        rust_dir,
+        rust_out,
+        rust_extras_bin=runner,
+        has_python_handler=True,
+    )
+    assert rust_outcome.status == "ok", rust_outcome.error_message
+    assert rust_outcome.extras_language == "rust"
+    assert rust_outcome.extras_handler == "examples_extras::star::rsp_Cepheid"
+    rust_rr = json.loads(
+        (rust_out / "run_record.json").read_text(encoding="utf-8")
+    )
+    assert rust_rr["extras"] == {
+        "language": "rust",
+        "handler": "examples_extras::star::rsp_Cepheid",
+    }
+
+    spec_stock = case_manifest.CaseManifestEntry(
+        suite="star",
+        case="high_z",
+        reference_status="no_reference_yet",
+        reference_path="",
+        required_termination="max_age",
+        independent_var="star_age",
+        final_tolerances={},
+        track_tolerances={},
+    )
+    spec_rust = case_manifest.CaseManifestEntry(
+        suite="star",
+        case="rsp_Cepheid",
+        reference_status="no_reference_yet",
+        reference_path="",
+        required_termination="max_age",
+        independent_var="star_age",
+        final_tolerances={},
+        track_tolerances={},
+    )
+    spec_unrun = case_manifest.CaseManifestEntry(
+        suite="star",
+        case="not_run_case",
+        reference_status="no_reference_yet",
+        reference_path="",
+        required_termination="max_age",
+        independent_var="star_age",
+        final_tolerances={},
+        track_tolerances={},
+    )
+    manifest = case_manifest.HarnessManifest(
+        "26.4.1", "19722306", (spec_stock, spec_rust, spec_unrun)
+    )
+    rec_stock = _case_verdict.evaluate_case_record(
+        spec_stock, {}, dataclasses.replace(stock_outcome, history_path=None)
+    )
+    rec_rust = _case_verdict.evaluate_case_record(
+        spec_rust, {}, dataclasses.replace(rust_outcome, history_path=None)
+    )
+    rec_unrun = _case_verdict.evaluate_case_record(spec_unrun, {}, None)
+    payload = report_json.build_report_payload(
+        manifest, [rec_stock, rec_rust, rec_unrun]
+    )
+    payload["run"] = {"rust_extras": True}
+    assert payload["cases"][0]["extras"] == {
+        "language": "none",
+        "handler": None,
+    }
+    assert payload["cases"][1]["extras"] == {
+        "language": "rust",
+        "handler": "examples_extras::star::rsp_Cepheid",
+    }
+    assert "extras" not in payload["cases"][2]
+
+    stored_by_key = {
+        (row["suite"], row["case"]): row
+        for row in payload["cases"]
+        if row["executed"]
+    }
+    rebuilt = report_inventory.records_from_stored_rows(
+        manifest, {}, stored_by_key
+    )
+    assert rebuilt[0].extras_language == "none"
+    assert rebuilt[0].extras_handler is None
+    assert rebuilt[1].extras_language == "rust"
+    assert rebuilt[1].extras_handler == "examples_extras::star::rsp_Cepheid"
+    assert rebuilt[2].extras_language == ""
+    assert rebuilt[2].extras_handler is None
+
+    md = report_markdown.render_case_table_markdown(manifest, rebuilt)
+    assert "| Run Mode | Extras | Observed Term |" in md
+    assert "| none |" in md
+    assert "| `rust:examples_extras::star::rsp_Cepheid` |" in md
+    assert "| - |" in md
+
+    table_path = tmp_path / "case_table.json"
+    table_path.write_text(json.dumps(payload), encoding="utf-8")
+    gate = run_record_gate.verify_run_record_gate(
+        tmp_path / "shards", table_path, require_all_measured=True
+    )
+    assert gate.ok, gate.to_dict()
+    assert gate.validated_cases == 2
+
+    # Check _stage_logs_runner helper records python and none metadata cleanly.
+    class _DummyExtras:
+        pass
+
+    assert _stage_logs_runner._extras_provenance_meta(None) == {
+        "language": "none",
+        "handler": None,
+    }
+    py_meta = _stage_logs_runner._extras_provenance_meta(_DummyExtras())
+    assert py_meta["language"] == "python"
+    assert isinstance(py_meta["handler"], str)
+    assert py_meta["handler"].endswith("_DummyExtras")
+    _stage_logs_runner._attach_extras_to_run_record(
+        stock_out / "run_record.json", py_meta
+    )
+    updated_rr = json.loads(
+        (stock_out / "run_record.json").read_text(encoding="utf-8")
+    )
+    assert updated_rr["extras"] == py_meta
+
+    from spyres.testing.harness import harness_runner
+
+    assert harness_runner._extract_extras({"extras": py_meta}) == (
+        "python",
+        py_meta["handler"],
+    )
+    assert harness_runner._extract_extras(
+        {"extras": {"language": "none", "handler": None}}
+    ) == ("none", None)
+    assert harness_runner._extract_extras({}) == ("", None)
