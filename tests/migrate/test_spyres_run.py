@@ -639,6 +639,13 @@ def test_run_config_dispatches_all_suites_and_enforces_policy(
     )
     assert rc_a == 0
     assert calls[-1][0] == "astero"
+    from spyres.extras.astero import DefaultAsteroWorkExtras
+
+    assert isinstance(calls[-1][2]["extras"], DefaultAsteroWorkExtras)
+    ast_rec = json.loads(
+        (tmp_path / "ast_out" / "run_record.json").read_text("utf-8")
+    )
+    assert ast_rec["extras"] == {"language": "none", "handler": None}
 
 
 def test_raw_mesa_work_dir_auto_converts_and_refuses_custom_fortran_extras(
@@ -763,3 +770,107 @@ def test_policy_rejects_wildcard_acknowledgement(
     )
     with pytest.raises(run_cli.RunConfigError, match=r"wildcard|CFG-"):
         run_cli.run_config(cfg, out_dir=tmp_path / "out")
+
+
+def test_default_astero_work_extras_all_branches() -> None:
+    """``DefaultAsteroWorkExtras`` covers all stock ``astero/work`` hooks."""
+    import math
+
+    from spyres.extras.astero import (
+        STAR_GET_HISTORY_OUTPUT,
+        DefaultAsteroWorkExtras,
+    )
+
+    handler = DefaultAsteroWorkExtras()
+    assert hook_is_active(handler, "set_param")
+    assert hook_is_active(handler, "set_constraint_value")
+    assert not hook_is_active(handler, "extras_controls")
+
+    snap: dict[str, Any] = {
+        "Y_frac_he3": 1.0e-4,
+        "Z_div_X_solar": 0.02293,
+        "Y_depends_on_Z": False,
+        "dYdZ": 1.4,
+        "Y0": 0.248,
+        "f0_ov_div_f_ov": 0.5,
+        "initial_he3": 2.7e-5,
+    }
+    assert handler.set_param(snap, "initial_mass", 1.1) == {
+        "new_mass": 1.1,
+        "relax_initial_mass": True,
+        "initial_mass": 1.1,
+    }
+    y_upd = handler.set_param(snap, "initial_Y", 0.28)
+    assert y_upd is not None
+    assert y_upd["initial_he3"] == pytest.approx(2.8e-5)
+    assert y_upd["initial_he4"] == pytest.approx(0.28 - 2.8e-5)
+    assert y_upd["set_uniform_initial_composition"] is True
+
+    feh_fixed = handler.set_param(snap, "initial_FeH", 0.0)
+    assert feh_fixed is not None
+    assert feh_fixed["initial_h1"] == pytest.approx(
+        (1.0 - 0.27) / (1.0 + 0.02293)
+    )
+    assert feh_fixed["initial_h2"] == 0.0
+    assert "initial_he3" not in feh_fixed
+
+    snap_dep = dict(snap, Y_depends_on_Z=True)
+    feh_dep = handler.set_param(snap_dep, "initial_FeH", 0.1)
+    assert feh_dep is not None
+    z_div_x = 0.02293 * math.pow(10.0, 0.1)
+    c_val = 1.0 + z_div_x * (1.0 + 1.4)
+    y_exp = (0.248 + z_div_x * (1.4 + 0.248)) / c_val
+    assert feh_dep["initial_h1"] == pytest.approx((1.0 - 0.248) / c_val)
+    assert feh_dep["initial_he3"] == pytest.approx(1.0e-4 * y_exp)
+    assert feh_dep["initial_he4"] == pytest.approx(y_exp - 1.0e-4 * y_exp)
+
+    assert handler.set_param(snap, "alpha", 1.9) == {"mixing_length_alpha": 1.9}
+    assert handler.set_param(snap, "f_ov", 0.02) == {
+        "overshoot_scheme(1)": "exponential",
+        "overshoot_zone_type(1)": "any",
+        "overshoot_zone_loc(1)": "any",
+        "overshoot_bdy_loc(1)": "any",
+        "overshoot_f(1)": 0.02,
+        "overshoot_f0(1)": 0.01,
+    }
+    assert handler.set_param(snap, "f_ov", 0.0) == {
+        "overshoot_scheme(1)": "",
+        "overshoot_zone_type(1)": "",
+        "overshoot_zone_loc(1)": "",
+        "overshoot_bdy_loc(1)": "",
+        "overshoot_f(1)": 0.0,
+        "overshoot_f0(1)": 0.0,
+    }
+    with pytest.raises(ValueError, match="invalid name in set_param"):
+        handler.set_param(snap, "unknown_param", 1.0)
+    with pytest.raises(KeyError, match="Y_frac_he3"):
+        handler.set_param({}, "initial_Y", 0.28)
+
+    rsun = 6.957e10
+    csnap: dict[str, Any] = {
+        "surface_h1": 0.70,
+        "surface_he3": 1.0e-4,
+        "surface_he4": 0.2799,
+        "Z_div_X_solar": 0.02,
+        "mixing_type": [1, 1, 0, 0],
+        "r": [1.0 * rsun, 0.71 * rsun, 0.69 * rsun, 0.1 * rsun],
+        "Rsun": rsun,
+    }
+    z_over_x = 0.02 / 0.70
+    assert handler.set_constraint_value(csnap, "M_H") == pytest.approx(
+        math.log10(z_over_x / 0.02)
+    )
+    assert handler.set_constraint_value(
+        csnap, "surface_Z_div_X"
+    ) == pytest.approx(z_over_x)
+    assert handler.set_constraint_value(csnap, "surface_He") == pytest.approx(
+        0.28
+    )
+    assert handler.set_constraint_value(csnap, "Rcz") == pytest.approx(0.71)
+    assert (
+        handler.set_constraint_value(csnap, "log_L") == STAR_GET_HISTORY_OUTPUT
+    )
+
+    csnap_no_cz = dict(csnap, mixing_type=[0, 0, 0, 0])
+    with pytest.raises(ValueError, match="no convective-zone base"):
+        handler.set_constraint_value(csnap_no_cz, "Rcz")
