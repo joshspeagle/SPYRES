@@ -7,6 +7,7 @@ import ast
 import hashlib
 import os
 import pathlib
+import subprocess
 
 import pytest
 
@@ -709,6 +710,7 @@ def test_cli_restart_oracle_manifest_provenance_and_sha256() -> None:
     )
     manifest = oracle_dir / "mesa_26_4_1_cli_restart_manifest.tsv"
     assert manifest.is_file()
+    committed_paths: list[pathlib.Path] = []
     headers: dict[str, str] = {}
     committed = 0
     for line in manifest.read_text(encoding="utf-8").splitlines():
@@ -724,9 +726,33 @@ def test_cli_restart_oracle_manifest_provenance_and_sha256() -> None:
         if committed_s != "yes":
             continue
         committed += 1
-        data = (oracle_dir / scen / rel).read_bytes()
+        path = oracle_dir / scen / rel
+        assert path.is_file(), f"{scen}/{rel} missing on disk"
+        committed_paths.append(path)
+        data = path.read_bytes()
         assert len(data) == int(sz_s), f"{scen}/{rel} size mismatch"
         assert hashlib.sha256(data).hexdigest() == sha, f"{scen}/{rel} sha256"
+    if (REPO_ROOT / ".git").exists():
+        tracked = set(
+            subprocess.check_output(
+                [
+                    "git",
+                    "-C",
+                    str(REPO_ROOT),
+                    "ls-files",
+                    "benchmarks/fortran_mesa/cli_restart_oracles",
+                ],
+                text=True,
+            ).splitlines()
+        )
+        missing_tracked = [
+            str(p.relative_to(REPO_ROOT))
+            for p in committed_paths
+            if p.relative_to(REPO_ROOT).as_posix() not in tracked
+        ]
+        assert not missing_tracked, (
+            f"committed oracle files not tracked by git: {missing_tracked}"
+        )
     assert headers.get("mesa_version") == "r26.4.1"
     assert headers.get("compiler", "").startswith("gfortran ")
     assert headers.get("sdk_version") == "x86_64-linux-26.6.1"
