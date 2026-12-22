@@ -1391,8 +1391,9 @@ pub fn run_star_config_with_restart_and_run_record(
     let start_stage_idx = if let Some(photo) = restart_photo {
         if bundle.multi_stars.is_some() {
             return Err(StarError::InvalidInput(String::from(
-                "single-photo restart is not supported for multi_stars configs; \
-                 use multi_stars_job::restart_flag and restart_names \
+                "single-photo restart applies to single-star stages; \
+                 multi_stars configs restart per star via \
+                 multi_stars_job::restart_flag and restart_names \
                  (star/job/multi_stars_extras.inc:35-61)",
             )));
         }
