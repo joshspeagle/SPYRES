@@ -882,8 +882,10 @@ def test_default_astero_work_extras_requires_rust_math(
     """``_exp10`` and ``_log10`` fail loudly without ``spyres._rust``."""
     import sys
 
+    import spyres
     from spyres.extras.astero import DefaultAsteroWorkExtras
 
+    monkeypatch.delitem(spyres.__dict__, "_rust", raising=False)
     monkeypatch.setitem(sys.modules, "spyres._rust", None)
     handler = DefaultAsteroWorkExtras()
     snap: dict[str, Any] = {
