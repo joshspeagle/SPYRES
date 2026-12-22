@@ -97,7 +97,8 @@ pub use burn_const_p::{
 };
 pub use derivs::{
     eval_net, eval_net_with_qs, eval_net_with_work, eval_net_with_work_and_qs,
-    get_derivs, with_thread_local_work,
+    eval_net_with_work_and_qs_and_hook, get_derivs, get_derivs_with_hook,
+    with_thread_local_work, OtherNetDerivsArgs, OtherNetDerivsHook,
 };
 pub use derivs_support::{NetWorkOutputs, NetWorkState};
 pub use initialize::{global_logttab, global_ttab};

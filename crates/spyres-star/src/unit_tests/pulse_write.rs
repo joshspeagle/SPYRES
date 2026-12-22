@@ -166,3 +166,145 @@ fn use_other_pulse_data_flags_match_standard_without_hook_and_call_installed_hoo
     let _ = std::fs::remove_file(&fallthrough_path);
     let _ = std::fs::remove_file(&custom_path);
 }
+
+#[test]
+fn test_pulse_data_aux_hooks_via_star_extras() {
+    use crate::controls::{StarControls, StarJobControls};
+    use crate::hydro::vars::set_hydro_vars;
+    use crate::init::zams::load_zams_model;
+    use crate::inlist::runner::{install_star_aux_hooks, StarExtras};
+    use crate::pulse::pulse::{export_pulse_data, get_pulse_data, PulseDataset};
+    use crate::pulse::write::PulseWriteError;
+    use crate::state::aux_hooks::{
+        OtherEditPulseDataHandle, OtherEditPulseDataHook,
+        OtherExportPulseDataHandle, OtherExportPulseDataHook,
+        OtherGetPulseDataHandle, OtherGetPulseDataHook,
+    };
+
+    struct CustomGet;
+    impl OtherGetPulseDataHook for CustomGet {
+        fn call(
+            &self,
+            _model: &crate::state::model::StarModel,
+            _data_format: &str,
+            _add_center_point: bool,
+            _keep_surface_point: bool,
+            _add_atmosphere: bool,
+        ) -> Result<PulseDataset, PulseWriteError> {
+            Ok(PulseDataset::Gyre {
+                global: vec![99.0, 88.0, 77.0],
+                point: Vec::new(),
+            })
+        }
+    }
+    struct CustomEdit;
+    impl OtherEditPulseDataHook for CustomEdit {
+        fn call(
+            &self,
+            _model: &crate::state::model::StarModel,
+            _data_format: &str,
+            data: &mut PulseDataset,
+        ) -> Result<(), PulseWriteError> {
+            if let PulseDataset::Gyre { global, .. } = data {
+                global[0] = -42.0;
+            }
+            Ok(())
+        }
+    }
+    struct CustomExport;
+    impl OtherExportPulseDataHook for CustomExport {
+        fn call(
+            &self,
+            _model: &crate::state::model::StarModel,
+            _data_format: &str,
+            filename: &std::path::Path,
+            _add_center_point: bool,
+            _keep_surface_point: bool,
+            _add_atmosphere: bool,
+        ) -> Result<(), PulseWriteError> {
+            std::fs::write(filename, b"aux_export_hook")
+                .map_err(|e| PulseWriteError::Upstream(e.to_string()))
+        }
+    }
+    struct PulseExtras;
+    impl StarExtras for PulseExtras {
+        fn other_get_pulse_data_handle(&self) -> Option<OtherGetPulseDataHandle> {
+            Some(OtherGetPulseDataHandle::new(CustomGet))
+        }
+        fn other_edit_pulse_data_handle(
+            &self,
+        ) -> Option<OtherEditPulseDataHandle> {
+            Some(OtherEditPulseDataHandle::new(CustomEdit))
+        }
+        fn other_export_pulse_data_handle(
+            &self,
+        ) -> Option<OtherExportPulseDataHandle> {
+            Some(OtherExportPulseDataHandle::new(CustomExport))
+        }
+    }
+
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1M ZAMS");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    crate::io::report::set_phot_info(&mut model);
+    let base = get_pulse_data(&model, "GYRE", false, false, false)
+        .expect("baseline GYRE");
+    install_star_aux_hooks(&PulseExtras, &mut model);
+
+    // Flags false: installed hooks are ignored and baseline matches exactly.
+    let unchanged = get_pulse_data(&model, "GYRE", false, false, false)
+        .expect("flags false keep baseline");
+    assert_eq!(unchanged, base);
+
+    model
+        .override_controls_with("test", "test setup", |c| {
+            c.misc.use_other_get_pulse_data = true;
+        })
+        .unwrap();
+    let got = get_pulse_data(&model, "GYRE", false, false, false)
+        .expect("custom get hook");
+    assert_eq!(
+        got,
+        PulseDataset::Gyre {
+            global: vec![99.0, 88.0, 77.0],
+            point: Vec::new(),
+        }
+    );
+
+    model
+        .override_controls_with("test", "test setup", |c| {
+            c.misc.use_other_get_pulse_data = false;
+            c.misc.use_other_edit_pulse_data = true;
+        })
+        .unwrap();
+    let edited = get_pulse_data(&model, "GYRE", false, false, false)
+        .expect("custom edit hook");
+    if let PulseDataset::Gyre { global, .. } = edited {
+        assert_eq!(global[0], -42.0);
+    } else {
+        panic!("expected Gyre dataset");
+    }
+
+    let out_path = std::env::temp_dir()
+        .join(format!("spyres_aux_export_pulse_{}.dat", std::process::id()));
+    model
+        .override_controls_with("test", "test setup", |c| {
+            c.misc.use_other_edit_pulse_data = false;
+            c.misc.use_other_export_pulse_data = true;
+        })
+        .unwrap();
+    export_pulse_data(&model, "GYRE", &out_path, false, false, false)
+        .expect("custom export hook");
+    assert_eq!(
+        std::fs::read(&out_path).expect("read custom export"),
+        b"aux_export_hook"
+    );
+    let _ = std::fs::remove_file(&out_path);
+}

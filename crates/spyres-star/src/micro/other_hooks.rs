@@ -422,3 +422,163 @@ impl std::fmt::Debug for OtherNeuHandle {
         f.write_str("OtherNeuHandle(..)")
     }
 }
+
+/// Arguments passed to `other_kap_get_op_mono`
+/// (`star/private/kap_support.f90:392-397`, `star/other/other_kap.f90:75-108`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherKapGetOpMonoArgs<'a> {
+    /// Mean ion charge (`zbar`).
+    pub zbar: f64,
+    /// `log10(rho / g cm^-3)`.
+    pub log10_rho: f64,
+    /// `log10(T / K)`.
+    pub log10_t: f64,
+    /// Whether `use_op_mono_alt_get_kap` is active.
+    pub use_op_mono_alt_get_kap: bool,
+    /// Number of OP mono elements.
+    pub nel: usize,
+    /// Element atomic numbers (`izzp`).
+    pub izzp: &'a [i32],
+    /// Element fractions (`fap`).
+    pub fap: &'a [f64],
+    /// Element scaling factors (`fac`).
+    pub fac: &'a [f64],
+    /// Whether screening is active.
+    pub screening: bool,
+}
+
+/// Outputs of `other_kap_get_op_mono`
+/// (`star/private/kap_support.f90:392-397`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherKapGetOpMonoOut {
+    /// Opacity in cm^2 g^-1.
+    pub kap: f64,
+    /// `d ln kap / d ln rho`.
+    pub dlnkap_dlnrho: f64,
+    /// `d ln kap / d ln T`.
+    pub dlnkap_dlnt: f64,
+    /// Upstream `ierr` code (`0` on success).
+    pub ierr: i32,
+}
+
+/// User-defined monochromatic opacity callback (`other_kap_get_op_mono`,
+/// `star/private/kap_support.f90:392-397`).
+pub trait OtherKapGetOpMonoHook: Send + Sync {
+    /// Evaluates monochromatic opacity and log derivatives.
+    fn call(&self, args: &OtherKapGetOpMonoArgs<'_>) -> OtherKapGetOpMonoOut;
+}
+
+/// Cloneable handle on an installed `other_kap_get_op_mono` routine.
+#[derive(Clone)]
+pub struct OtherKapGetOpMonoHandle(pub Arc<dyn OtherKapGetOpMonoHook>);
+
+impl OtherKapGetOpMonoHandle {
+    /// Wraps an [`OtherKapGetOpMonoHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherKapGetOpMonoHook + 'static) -> Self {
+        Self(Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherKapGetOpMonoHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherKapGetOpMonoHandle(..)")
+    }
+}
+
+/// Arguments passed to `other_net_get` (`star/private/net.f90:231-244`).
+pub struct OtherNetGetArgs<'a, 's> {
+    /// 0-based zone index (`k - 1`).
+    pub k: usize,
+    /// Network metadata.
+    pub g: &'a spyres_net::NetGeneralInfo,
+    /// Whether only `dxdt` is requested.
+    pub just_dxdt: bool,
+    /// Cell mass fractions (length `species`).
+    pub xa: &'a [f64],
+    /// Temperature (K).
+    pub temp: f64,
+    /// `log10(T / K)`.
+    pub log10_temp: f64,
+    /// Mass density (g cm^-3).
+    pub rho: f64,
+    /// `log10(rho / g cm^-3)`.
+    pub log10_rho: f64,
+    /// Mean atomic weight (`abar`).
+    pub abar: f64,
+    /// Mean charge (`zbar`).
+    pub zbar: f64,
+    /// Mean squared charge (`z2bar`).
+    pub z2bar: f64,
+    /// Electron fraction (`ye`).
+    pub ye: f64,
+    /// Electron degeneracy parameter (`eta`).
+    pub eta: f64,
+    /// `d eta / d ln T`.
+    pub d_eta_dlnt: f64,
+    /// `d eta / d ln rho`.
+    pub d_eta_dlnrho: f64,
+    /// Per-reaction multipliers.
+    pub rate_factors: &'a [f64],
+    /// Weak-rate multiplier.
+    pub weak_rate_factor: f64,
+    /// Screening configuration.
+    pub screening: Screening<'s>,
+    /// Whether to use the FL87 triple-alpha rate.
+    pub use_3a_fl87: bool,
+    /// Whether to use Suzuki weak rates.
+    pub use_suzuki: bool,
+}
+
+/// User-defined network evaluation routine replacing `net_get` inside `do1_net`
+/// when `use_other_net_get` is set (`star/private/net.f90:231-244`).
+pub trait OtherNetGetHook: Send + Sync {
+    /// Evaluates cell `k` into `w` and `dydt`, returning
+    /// `(eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_nuc_neu_total)`.
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    fn call(
+        &self,
+        args: &OtherNetGetArgs<'_, '_>,
+        w: &mut spyres_net::NetWorkState,
+        dydt: &mut [[spyres_math::Quad; spyres_net::types::NUM_RVS]],
+    ) -> Result<(f64, Option<f64>, Option<f64>, f64), StarError>;
+}
+
+/// Cloneable handle on an installed `other_net_get` routine.
+#[derive(Clone)]
+pub struct OtherNetGetHandle(pub Arc<dyn OtherNetGetHook>);
+
+impl OtherNetGetHandle {
+    /// Wraps an [`OtherNetGetHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherNetGetHook + 'static) -> Self {
+        Self(Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherNetGetHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherNetGetHandle(..)")
+    }
+}
+
+/// Cloneable handle on an installed `other_net_derivs` routine
+/// (`star/private/net.f90:85-91`, `net/private/net_derivs.f90:204-208`).
+#[derive(Clone)]
+pub struct OtherNetDerivsHandle(pub Arc<dyn spyres_net::OtherNetDerivsHook>);
+
+impl OtherNetDerivsHandle {
+    /// Wraps a [`spyres_net::OtherNetDerivsHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl spyres_net::OtherNetDerivsHook + 'static) -> Self {
+        Self(Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherNetDerivsHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherNetDerivsHandle(..)")
+    }
+}

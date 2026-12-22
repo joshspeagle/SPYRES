@@ -911,6 +911,9 @@ fn run_binary_evolve_session(
 ) -> BinarySessionResult {
     // `run_binary_support.f90:345-355`: `extras_binary_startup`, then
     // `do_binary_job_controls_after`, then `ce_init` on restart if active.
+    if let Some(handle) = extras.other_tides_handle() {
+        bin.other_tides = handle;
+    }
     match extras.startup(bin, doing_restart) {
         BinaryExtrasAction::KeepGoing
         | BinaryExtrasAction::Redo

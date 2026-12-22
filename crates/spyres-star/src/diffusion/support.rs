@@ -195,6 +195,19 @@ pub fn get_matrix_coeffs(
     inp: &MatrixCoeffsInput<'_>,
     out: &mut MatrixCoeffsOutput<'_>,
 ) -> Result<(), StarError> {
+    get_matrix_coeffs_with_hook(inp, out, None)
+}
+
+/// [`get_matrix_coeffs`] with an optional `other_diffusion_coefficients` hook
+/// (`star/private/diffusion_support.f90:427-430`).
+#[allow(clippy::similar_names)]
+pub fn get_matrix_coeffs_with_hook(
+    inp: &MatrixCoeffsInput<'_>,
+    out: &mut MatrixCoeffsOutput<'_>,
+    other_diffusion_coefficients: Option<
+        &crate::state::aux_hooks::OtherDiffusionCoefficientsHandle,
+    >,
+) -> Result<(), StarError> {
     let nc = inp.nc;
     let m = inp.m;
     let nzlo = inp.nzlo;
@@ -278,7 +291,7 @@ pub fn get_matrix_coeffs(
         let face_mat_lo = k * nc * nc;
         let face_mat_hi = (k + 1) * nc * nc;
 
-        get1_coeffs_face(
+        get1_coeffs_face_with_hook(
             k,
             nc,
             m,
@@ -311,6 +324,7 @@ pub fn get_matrix_coeffs(
             inp.cgs_thermal_diffusion_eta_full_on,
             inp.cgs_thermal_diffusion_eta_full_off,
             rad,
+            other_diffusion_coefficients,
             &mut out.v_advection_face[face_nc_lo..face_nc_hi],
             &mut out.vln_p_face[face_nc_lo..face_nc_hi],
             &mut out.vln_t_face[face_nc_lo..face_nc_hi],
@@ -551,6 +565,109 @@ pub fn get1_coeffs_face(
     g_ax: &mut [f64],
     sigma_lnc: &mut [f64],
 ) -> Result<(), StarError> {
+    get1_coeffs_face_with_hook(
+        k,
+        nc,
+        m,
+        pure_coulomb,
+        diffusion_use_paquette,
+        diffusion_use_caplan,
+        gamma,
+        rho_face,
+        t_face,
+        gamma_t_limit_coeff_face,
+        v_advection_max,
+        dln_p_dr_face,
+        dln_t_dr_face,
+        grav,
+        dlnne_dr_face,
+        vlimit_dm_full_on,
+        vlimit_dm_full_off,
+        vlimit,
+        xm_face,
+        r_mid,
+        star_dt,
+        a,
+        x_face,
+        z_face,
+        c_face,
+        diffusion_factor,
+        rad_accel_face,
+        use_cgs_solver,
+        eta,
+        eta_on,
+        eta_off,
+        rad,
+        None,
+        v_advection_face,
+        vln_p_face,
+        vln_t_face,
+        v_rad_face,
+        e_ap,
+        e_at,
+        e_ar,
+        e_ax,
+        g_ap,
+        g_at,
+        g_ar,
+        g_ax,
+        sigma_lnc,
+    )
+}
+
+/// [`get1_coeffs_face`] with an optional `other_diffusion_coefficients` hook
+/// (`star/private/diffusion_support.f90:427-430`).
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn get1_coeffs_face_with_hook(
+    k: usize,
+    nc: usize,
+    m: usize,
+    pure_coulomb: bool,
+    diffusion_use_paquette: bool,
+    diffusion_use_caplan: bool,
+    gamma: f64,
+    rho_face: f64,
+    t_face: f64,
+    gamma_t_limit_coeff_face: f64,
+    v_advection_max: f64,
+    dln_p_dr_face: f64,
+    dln_t_dr_face: f64,
+    grav: f64,
+    dlnne_dr_face: f64,
+    vlimit_dm_full_on: f64,
+    vlimit_dm_full_off: f64,
+    vlimit: f64,
+    xm_face: f64,
+    r_mid: &[f64],
+    star_dt: f64,
+    a: &[f64],
+    x_face: &[f64],
+    z_face: &[f64],
+    c_face: &[f64],
+    diffusion_factor: &[f64],
+    rad_accel_face: &[f64],
+    use_cgs_solver: bool,
+    eta: f64,
+    eta_on: f64,
+    eta_off: f64,
+    rad: bool,
+    other_diffusion_coefficients: Option<
+        &crate::state::aux_hooks::OtherDiffusionCoefficientsHandle,
+    >,
+    v_advection_face: &mut [f64],
+    vln_p_face: &mut [f64],
+    vln_t_face: &mut [f64],
+    v_rad_face: &mut [f64],
+    e_ap: &mut f64,
+    e_at: &mut f64,
+    e_ar: &mut f64,
+    e_ax: &mut [f64],
+    g_ap: &mut f64,
+    g_at: &mut f64,
+    g_ar: &mut f64,
+    g_ax: &mut [f64],
+    sigma_lnc: &mut [f64],
+) -> Result<(), StarError> {
     let mut ap = vec![0.0_f64; m];
     let mut at = vec![0.0_f64; m];
     let mut ar = vec![0.0_f64; m];
@@ -560,7 +677,8 @@ pub fn get1_coeffs_face(
     let mut zdiff2 = vec![0.0_f64; m * m];
     let mut ax = vec![0.0_f64; m * m];
 
-    get1_burgers_coeffs(
+    get1_burgers_coeffs_with_hook(
+        k,
         nc,
         m,
         a,
@@ -573,6 +691,7 @@ pub fn get1_coeffs_face(
         diffusion_use_paquette,
         diffusion_use_caplan,
         gamma,
+        other_diffusion_coefficients,
         &mut kappa_st,
         &mut zdiff,
         &mut zdiff1,
@@ -668,6 +787,53 @@ pub fn get1_burgers_coeffs(
     zdiff1: &mut [f64],
     zdiff2: &mut [f64],
 ) {
+    get1_burgers_coeffs_with_hook(
+        0,
+        nc,
+        m,
+        a,
+        z,
+        x,
+        c,
+        rho,
+        t,
+        pure_coulomb,
+        diffusion_use_paquette,
+        diffusion_use_caplan,
+        gamma,
+        None,
+        kappa_st,
+        zdiff,
+        zdiff1,
+        zdiff2,
+    );
+}
+
+/// [`get1_burgers_coeffs`] with an optional `other_diffusion_coefficients` hook
+/// (`star/private/diffusion_support.f90:427-430`).
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn get1_burgers_coeffs_with_hook(
+    k: usize,
+    nc: usize,
+    m: usize,
+    a: &[f64],
+    z: &[f64],
+    x: &[f64],
+    c: &[f64],
+    rho: f64,
+    t: f64,
+    pure_coulomb: bool,
+    diffusion_use_paquette: bool,
+    diffusion_use_caplan: bool,
+    gamma: f64,
+    other_diffusion_coefficients: Option<
+        &crate::state::aux_hooks::OtherDiffusionCoefficientsHandle,
+    >,
+    kappa_st: &mut [f64],
+    zdiff: &mut [f64],
+    zdiff1: &mut [f64],
+    zdiff2: &mut [f64],
+) {
     let mut charge = vec![0.0_f64; m];
     for i in 0..nc {
         charge[i] = f_max_mesa(1.0, z[i]);
@@ -739,6 +905,24 @@ pub fn get1_burgers_coeffs(
                     &mut kdiff,
                 );
             }
+        }
+
+        if let Some(hook) = other_diffusion_coefficients {
+            // `star/private/diffusion_support.f90:427-430`.
+            let args = crate::state::aux_hooks::OtherDiffusionCoefficientsArgs {
+                k,
+                nc,
+                m,
+                rho,
+                t,
+                a,
+                x,
+                z,
+                c,
+                charge: &charge,
+                na: &na,
+            };
+            hook.0.call(&args, &mut ddiff, &mut kdiff, zdiff, zdiff1, zdiff2, &mut ath);
         }
 
         let norm = 1.41e-25 * spyres_math::pow(t, -1.5) * na[nc] * na[nc];

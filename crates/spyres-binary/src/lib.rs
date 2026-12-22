@@ -132,6 +132,9 @@ pub use system::rlof::{
 };
 pub use system::snapshot::BinaryStepSnapshot;
 pub use system::system::{BinaryCompanion, BinaryStepCounters, BinarySystem};
+pub use system::tides::{
+    BinaryTidesOtherHandle, BinaryTidesOtherHooks, NullBinaryTidesOtherHooks,
+};
 pub use system::wind::eval_star_intrinsic_wind_cgs_eccentric;
 
 #[cfg(test)]

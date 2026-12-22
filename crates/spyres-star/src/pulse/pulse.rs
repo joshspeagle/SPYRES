@@ -180,14 +180,38 @@ pub fn get_pulse_data(
     keep_surface_point: bool,
     add_atmosphere: bool,
 ) -> Result<PulseDataset, PulseWriteError> {
-    get_pulse_data_with_hooks(
+    if model.controls.misc.use_other_get_pulse_data {
+        if let Some(hook) = &model.aux.other_get_pulse_data {
+            return hook.0.call(
+                model,
+                data_format,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            );
+        }
+    }
+    let got = get_pulse_data_select(
         model,
         data_format,
         add_center_point,
         keep_surface_point,
         add_atmosphere,
-        &PulseDataHooks::flags_of(&model.controls),
-    )
+    );
+    if model.controls.misc.use_other_edit_pulse_data {
+        if let Some(hook) = &model.aux.other_edit_pulse_data {
+            let mut data = got.map_err(|e| {
+                PulseWriteError::Upstream(format!(
+                    "get_pulse_data: other_edit_pulse_data would receive the \
+                     unset arrays of a failed producer ({e}) \
+                     (star/private/pulse.f90:141-143; #169)"
+                ))
+            })?;
+            hook.0.call(model, data_format, &mut data)?;
+            return Ok(data);
+        }
+    }
+    got
 }
 
 /// `get_pulse_data` (`star/private/pulse.f90:89-147`): hands off to
@@ -413,15 +437,35 @@ pub fn export_pulse_data(
     keep_surface_point: bool,
     add_atmosphere: bool,
 ) -> Result<(), PulseWriteError> {
-    export_pulse_data_with_hooks(
+    if model.controls.misc.use_other_export_pulse_data {
+        if let Some(hook) = &model.aux.other_export_pulse_data {
+            return hook.0.call(
+                model,
+                data_format,
+                filename,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            );
+        }
+    }
+    let data = get_pulse_data(
         model,
         data_format,
-        filename,
         add_center_point,
         keep_surface_point,
         add_atmosphere,
-        &PulseDataHooks::flags_of(&model.controls),
-    )
+    )?;
+    let bytes = match write_pulse_data(model, data_format, &data)? {
+        PulseSerialized::Text(s) => s.into_bytes(),
+        PulseSerialized::Binary(b) => b,
+    };
+    std::fs::write(filename, bytes).map_err(|e| {
+        PulseWriteError::Upstream(format!(
+            "export_pulse_data: failed writing '{}': {e}",
+            filename.display()
+        ))
+    })
 }
 
 /// `export_pulse_data` (`star/private/pulse.f90:42-86`): hands off to

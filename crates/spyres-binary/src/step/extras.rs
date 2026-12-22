@@ -189,6 +189,15 @@ pub trait BinaryExtras {
         Ok(())
     }
 
+    /// Optional shared handle providing custom `other_tsync` and
+    /// `other_sync_spin_to_orbit` callbacks
+    /// (`binary/private/binary_tides.f90:86, 171`).
+    fn other_tides_handle(
+        &self,
+    ) -> Option<crate::system::tides::BinaryTidesOtherHandle> {
+        None
+    }
+
     /// Custom mass-loss torque callback (`other_jdot_ml`, `binary_jdot.f90:53`).
     fn other_jdot_ml(
         &mut self,

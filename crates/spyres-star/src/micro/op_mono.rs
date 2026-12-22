@@ -457,6 +457,17 @@ pub fn get_kap_op_mono(
     kap_cfg: &KapConfig,
     cell: &OpMonoCell<'_>,
 ) -> Result<OpMonoKap, StarError> {
+    get_kap_op_mono_with_hook(c, kap_cfg, cell, None)
+}
+
+/// [`get_kap_op_mono`] with an optional `other_kap_get_op_mono` hook
+/// (`star/private/kap_support.f90:392-397`).
+pub fn get_kap_op_mono_with_hook(
+    c: &OpMonoControls,
+    kap_cfg: &KapConfig,
+    cell: &OpMonoCell<'_>,
+    other_hook: Option<&crate::micro::other_hooks::OtherKapGetOpMonoHandle>,
+) -> Result<OpMonoKap, StarError> {
     let k = cell.k;
     let log_t = cell.log_t;
     let beta = op_mono_beta_for_cell(c, k, log_t)?;
@@ -472,7 +483,7 @@ pub fn get_kap_op_mono(
         return Ok(OpMonoKap::Standard);
     }
     match c.method()? {
-        OpMonoMethod::Hu => get_kap_op_mono_hu(c, kap_cfg, cell, beta),
+        OpMonoMethod::Hu => get_kap_op_mono_hu(c, kap_cfg, cell, beta, other_hook),
         OpMonoMethod::Mombarg => {
             // `:414`: only `3.5 < logT < 8` sets `kap_op`; outside it
             // upstream reads `kap_op` unset (#169, #904).
@@ -559,6 +570,7 @@ fn get_kap_op_mono_hu(
     kap_cfg: &KapConfig,
     cell: &OpMonoCell<'_>,
     beta: Ad2,
+    other_hook: Option<&crate::micro::other_hooks::OtherKapGetOpMonoHandle>,
 ) -> Result<OpMonoKap, StarError> {
     let k = cell.k;
     let log_t = cell.log_t;
@@ -596,11 +608,31 @@ fn get_kap_op_mono_hu(
         )?,
     };
     if cell.use_other_kap {
-        // `:392-397`: `s% other_kap_get_op_mono`. SPYRES installs no such
-        // routine, so this is upstream's default `null_other_kap_get_op_mono`
-        // (`star/other/other_kap.f90:79-108`): `kap = 0`, both partials `0`
-        // and `ierr = -1`, which falls back to the standard opacity and then
-        // fails the `kap_op <= 0` test with `ierr = 1` (`:446-466`).
+        // `:392-397`: `s% other_kap_get_op_mono`.
+        if let Some(hook) = other_hook {
+            let hook_args = crate::micro::other_hooks::OtherKapGetOpMonoArgs {
+                zbar: cell.zbar,
+                log10_rho: cell.log_rho,
+                log10_t: log_t,
+                use_op_mono_alt_get_kap: c.use_op_mono_alt_get_kap,
+                nel: args.nel,
+                izzp: &args.izzp,
+                fap: &args.fap,
+                fac: &args.fac,
+                screening: true,
+            };
+            let out = hook.0.call(&hook_args);
+            return op_mono_tail(
+                k,
+                log_t,
+                cell.log_rho,
+                beta,
+                out.ierr,
+                out.kap,
+                out.dlnkap_dlnrho,
+                out.dlnkap_dlnt,
+            );
+        }
         return op_mono_tail(k, log_t, cell.log_rho, beta, -1, 0.0, 0.0, 0.0);
     }
     // `:391, 399-403`: `kap_get_op_mono`, which calls `op_mono_alt_get_kap`

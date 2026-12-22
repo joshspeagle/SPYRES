@@ -344,6 +344,18 @@ impl DegreeScanner {
         case_dir: &Path,
         output_root: &Path,
     ) -> Result<Self, StarError> {
+        Self::init_with_mode_info(model, ctrl, case_dir, output_root, None)
+    }
+
+    pub(crate) fn init_with_mode_info(
+        model: &StarModel,
+        ctrl: &AsteroSearchControls,
+        case_dir: &Path,
+        output_root: &Path,
+        other_adipls_mode_info: Option<
+            crate::pulse::adipls_support::AdiplsModeInfoFn,
+        >,
+    ) -> Result<Self, StarError> {
         let osc_trimmed = ctrl.oscillation_code.trim();
         if osc_trimmed.eq_ignore_ascii_case("adipls") {
             let mut drv = AsteroAdipls::init_with_redistribute(
@@ -351,6 +363,9 @@ impl DegreeScanner {
                 ctrl,
                 ctrl.do_redistribute_mesh,
             )?;
+            if let Some(hook) = other_adipls_mode_info {
+                drv.set_other_adipls_mode_info(true, Some(hook));
+            }
             drv.set_output_root(output_root, &ctrl.astero_results_directory);
             Ok(Self::Adipls(Box::new(drv)))
         } else if osc_trimmed.eq_ignore_ascii_case("gyre") {

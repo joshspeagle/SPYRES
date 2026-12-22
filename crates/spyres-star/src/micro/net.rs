@@ -546,8 +546,17 @@ fn do_net_inner_with_raw_timed_body(
     }
     // `use_other_net_get` calls `s% other_net_get` (`net.f90:231-244`), whose
     // default `null_other_net_get` calls `net_get` with the same arguments
-    // (`star/other/other_net_get.f90:30-86`, `star/private/init.f90:628`), so
-    // the standard `net_get` evaluation below matches it.
+    // (`star/other/other_net_get.f90:30-86`, `star/private/init.f90:628`).
+    let other_net_get = if model.controls.misc.use_other_net_get {
+        model.aux.other_net_get.clone()
+    } else {
+        None
+    };
+    let other_net_derivs = if model.controls.misc.use_other_net_derivs {
+        model.aux.other_net_derivs.clone()
+    } else {
+        None
+    };
 
     let rate_factors = current_rate_factors(model, net_info)?;
     let use_3a_fl87 = model.job.use_3a_fl87;
@@ -723,41 +732,101 @@ fn do_net_inner_with_raw_timed_body(
             // `eps_nuc_categories` accumulate on general nets even when
             // `skip_jacobian` zeroes Jacobian outputs below (`#1020`).
             let (raw_eps, raw_deps_dt, raw_deps_drho, raw_neu) =
-                eval_net_with_work(
-                    net_info,
-                    w,
-                    dydt,
-                    false,
-                    xa_k,
-                    t_k,
-                    log_t,
-                    rho_k,
-                    log_rho,
-                    abar_slice[k],
-                    zbar_slice[k],
-                    z2bar_slice[k],
-                    ye_slice[k],
-                    eta_slice[k],
-                    eos_dlnt_slice[k][I_ETA],
-                    eos_dlnd_slice[k][I_ETA],
-                    &rate_factors,
-                    weak_rate_factor,
-                    screening,
-                    use_3a_fl87,
-                    use_suzuki,
-                )
-                .map_err(|e| {
-                    // `save_rates` resets `ierr = 0` (`star/private/
-                    // net.f90:799`), so upstream carries on past a failed
-                    // `net_get` with the outputs it left, which have no
-                    // defined value; the `ierr /= 0` report at `:336-347`
-                    // is reached only if `get_net_ptr` fails (#1700).
-                    StarError::MicrophysicsError(format!(
-                        "do_net failed at zone {k}: {e} (upstream continues \
-                         past the failure, star/private/net.f90:266, 799; \
-                         #1700)"
-                    ))
-                })?;
+                if let Some(hook) = &other_net_get {
+                    let args = crate::micro::other_hooks::OtherNetGetArgs {
+                        k,
+                        g: net_info,
+                        just_dxdt: false,
+                        xa: xa_k,
+                        temp: t_k,
+                        log10_temp: log_t,
+                        rho: rho_k,
+                        log10_rho: log_rho,
+                        abar: abar_slice[k],
+                        zbar: zbar_slice[k],
+                        z2bar: z2bar_slice[k],
+                        ye: ye_slice[k],
+                        eta: eta_slice[k],
+                        d_eta_dlnt: eos_dlnt_slice[k][I_ETA],
+                        d_eta_dlnrho: eos_dlnd_slice[k][I_ETA],
+                        rate_factors: &rate_factors,
+                        weak_rate_factor,
+                        screening,
+                        use_3a_fl87,
+                        use_suzuki,
+                    };
+                    hook.0.call(&args, w, dydt)
+                } else if let Some(derivs_hook) = &other_net_derivs {
+                    spyres_net::eval_net_with_work_and_qs_and_hook(
+                        net_info,
+                        w,
+                        dydt,
+                        false,
+                        xa_k,
+                        t_k,
+                        log_t,
+                        rho_k,
+                        log_rho,
+                        abar_slice[k],
+                        zbar_slice[k],
+                        z2bar_slice[k],
+                        ye_slice[k],
+                        eta_slice[k],
+                        eos_dlnt_slice[k][I_ETA],
+                        eos_dlnd_slice[k][I_ETA],
+                        &rate_factors,
+                        weak_rate_factor,
+                        &[],
+                        &[],
+                        screening,
+                        use_3a_fl87,
+                        use_suzuki,
+                        Some(derivs_hook.0.as_ref()),
+                    )
+                    .map_err(|e| {
+                        StarError::MicrophysicsError(format!(
+                            "do_net failed at zone {k}: {e} (upstream \
+                             continues past the failure, \
+                             star/private/net.f90:266, 799; #1700)"
+                        ))
+                    })
+                } else {
+                    eval_net_with_work(
+                        net_info,
+                        w,
+                        dydt,
+                        false,
+                        xa_k,
+                        t_k,
+                        log_t,
+                        rho_k,
+                        log_rho,
+                        abar_slice[k],
+                        zbar_slice[k],
+                        z2bar_slice[k],
+                        ye_slice[k],
+                        eta_slice[k],
+                        eos_dlnt_slice[k][I_ETA],
+                        eos_dlnd_slice[k][I_ETA],
+                        &rate_factors,
+                        weak_rate_factor,
+                        screening,
+                        use_3a_fl87,
+                        use_suzuki,
+                    )
+                    .map_err(|e| {
+                        // `save_rates` resets `ierr = 0` (`star/private/
+                        // net.f90:799`), so upstream carries on past a failed
+                        // `net_get` with the outputs it left, which have no
+                        // defined value; the `ierr /= 0` report at `:336-347`
+                        // is reached only if `get_net_ptr` fails (#1700).
+                        StarError::MicrophysicsError(format!(
+                            "do_net failed at zone {k}: {e} (upstream \
+                             continues past the failure, \
+                             star/private/net.f90:266, 799; #1700)"
+                        ))
+                    })
+                }?;
             // `just_dxdt = .false.` above, so both derivatives are set
             // (`None` only after an approx21 `just_dxdt` call, #1993).
             let (Some(raw_deps_dt), Some(raw_deps_drho)) =

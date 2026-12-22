@@ -722,3 +722,142 @@ fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
             .collect::<Vec<_>>(),
     );
 }
+
+#[test]
+fn test_other_net_get_and_other_net_derivs_custom_hooks() {
+    use crate::controls::StarError;
+    use crate::inlist::runner::{install_star_aux_hooks, StarExtras};
+    use crate::micro::micro::{do_eos, set_basic_vars};
+    use crate::micro::other_hooks::{
+        OtherNetDerivsHandle, OtherNetGetArgs, OtherNetGetHandle,
+        OtherNetGetHook,
+    };
+    use spyres_eos::EosConfig;
+    use spyres_math::Quad;
+    use spyres_net::types::NUM_RVS;
+    use spyres_net::{NetError, NetWorkState, OtherNetDerivsArgs, OtherNetDerivsHook};
+
+    struct ShiftNetGet;
+    impl OtherNetGetHook for ShiftNetGet {
+        fn call(
+            &self,
+            args: &OtherNetGetArgs<'_, '_>,
+            w: &mut NetWorkState,
+            dydt: &mut [[Quad; NUM_RVS]],
+        ) -> Result<(f64, Option<f64>, Option<f64>, f64), StarError> {
+            let (eps, dt, dr, neu) = spyres_net::eval_net_with_work(
+                args.g,
+                w,
+                dydt,
+                args.just_dxdt,
+                args.xa,
+                args.temp,
+                args.log10_temp,
+                args.rho,
+                args.log10_rho,
+                args.abar,
+                args.zbar,
+                args.z2bar,
+                args.ye,
+                args.eta,
+                args.d_eta_dlnt,
+                args.d_eta_dlnrho,
+                args.rate_factors,
+                args.weak_rate_factor,
+                args.screening,
+                args.use_3a_fl87,
+                args.use_suzuki,
+            )
+            .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
+            Ok((eps + 100.0, dt, dr, neu))
+        }
+    }
+    struct ShiftNetDerivs;
+    impl OtherNetDerivsHook for ShiftNetDerivs {
+        fn call(
+            &self,
+            _args: &OtherNetDerivsArgs<'_>,
+            _dydt: &mut [[Quad; NUM_RVS]],
+            eps_nuc_mev: &mut [Quad; NUM_RVS],
+        ) -> Result<(), NetError> {
+            eps_nuc_mev[0] += Quad::from(1.0e-12);
+            Ok(())
+        }
+    }
+    struct NetHookExtras;
+    impl StarExtras for NetHookExtras {
+        fn other_net_get_handle(&self) -> Option<OtherNetGetHandle> {
+            Some(OtherNetGetHandle::new(ShiftNetGet))
+        }
+        fn other_net_derivs_handle(&self) -> Option<OtherNetDerivsHandle> {
+            Some(OtherNetDerivsHandle::new(ShiftNetDerivs))
+        }
+    }
+
+    let build_zone = || {
+        let g = NetGeneralInfo::from_name("basic.net").expect("load basic.net");
+        let job = StarJobControls {
+            net_name: String::from("basic.net"),
+            ..StarJobControls::default()
+        };
+        let ctrls = StarControls {
+            initial_z: 0.02,
+            zbase: 0.02,
+            max_logt_for_net: 10.0,
+            max_abar_for_burning: 100.0,
+            eps_nuc_factor: 1.0,
+            dxdt_nuc_factor: 1.0,
+            ..StarControls::default()
+        };
+        let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
+        model.restore_controls_snapshot(
+            "stage_1",
+            "test_setup",
+            None,
+            None,
+            Some(EosConfig::default()),
+            None,
+        );
+        model.lnd[0] = 2.0 * LN10;
+        model.ln_t[0] = 7.2 * LN10;
+        model.ln_r[0] = 20.0;
+        model.dq[0] = 1.0;
+        model.mstar = 1.988_409_870_698_051e33;
+        model.xmstar = model.mstar;
+        model.dm[0] = model.mstar;
+        let sp = model.species;
+        model.xa.fill(1.0 / (sp as f64));
+        set_basic_vars(&mut model).expect("set_basic_vars");
+        do_eos(&mut model).expect("do_eos");
+        let net_info = resolve_model_net(&model).expect("resolve_model_net");
+        (model, net_info)
+    };
+
+    let (mut base, base_info) = build_zone();
+    do_net(&mut base, &base_info, true).expect("baseline net");
+
+    let (mut off, off_info) = build_zone();
+    install_star_aux_hooks(&NetHookExtras, &mut off);
+    do_net(&mut off, &off_info, true).expect("flags false keep baseline");
+    assert_eq!(off.eps_nuc[0].to_bits(), base.eps_nuc[0].to_bits());
+
+    let (mut m_get, get_info) = build_zone();
+    install_star_aux_hooks(&NetHookExtras, &mut m_get);
+    m_get
+        .override_controls_with("test", "test setup", |c| {
+            c.misc.use_other_net_get = true;
+        })
+        .unwrap();
+    do_net(&mut m_get, &get_info, true).expect("custom other_net_get");
+    assert!((m_get.eps_nuc[0] - (base.eps_nuc[0] + 100.0)).abs() < 1e-12);
+
+    let (mut m_der, der_info) = build_zone();
+    install_star_aux_hooks(&NetHookExtras, &mut m_der);
+    m_der
+        .override_controls_with("test", "test setup", |c| {
+            c.misc.use_other_net_derivs = true;
+        })
+        .unwrap();
+    do_net(&mut m_der, &der_info, true).expect("custom other_net_derivs");
+    assert!(m_der.eps_nuc[0] > base.eps_nuc[0]);
+}

@@ -712,6 +712,109 @@ pub trait StarExtras {
     ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
         None
     }
+
+    /// Optional `other_eps_grav` callback handle
+    /// (`star/private/eps_grav.f90:60-64`).
+    fn other_eps_grav_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEpsGravHandle> {
+        None
+    }
+
+    /// Optional `other_astero_freq_corr` callback handle
+    /// (`astero/private/astero_support.f90:1276-1279`).
+    fn other_astero_freq_corr_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherAsteroFreqCorrHandle> {
+        None
+    }
+
+    /// Optional `other_diffusion_factor` callback handle
+    /// (`star/private/element_diffusion.f90:95-101`).
+    fn other_diffusion_factor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherDiffusionFactorHandle> {
+        None
+    }
+
+    /// Optional `other_diffusion` callback handle
+    /// (`star/private/element_diffusion.f90:103-108`).
+    fn other_diffusion_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherDiffusionHandle> {
+        None
+    }
+
+    /// Optional `other_diffusion_coefficients` callback handle
+    /// (`star/private/diffusion_support.f90:427-430`).
+    fn other_diffusion_coefficients_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherDiffusionCoefficientsHandle> {
+        None
+    }
+
+    /// Optional `other_kap_get_op_mono` callback handle
+    /// (`star/private/kap_support.f90:392-397`).
+    fn other_kap_get_op_mono_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherKapGetOpMonoHandle> {
+        None
+    }
+
+    /// Optional `other_net_get` callback handle
+    /// (`star/private/net.f90:231-244`).
+    fn other_net_get_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherNetGetHandle> {
+        None
+    }
+
+    /// Optional `other_net_derivs` callback handle
+    /// (`star/private/net.f90:85-91`).
+    fn other_net_derivs_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherNetDerivsHandle> {
+        None
+    }
+
+    /// Optional `other_eos` hook bundle (`eos/private/eosdt_eval.f90:256,299,345`).
+    fn other_eos_hooks_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEosHooksHandle> {
+        None
+    }
+
+    /// Optional `other_*_opacity` hook bundle
+    /// (`kap/private/kap_eval.f90:145,175,726`).
+    fn other_kap_hooks_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherKapHooksHandle> {
+        None
+    }
+
+    /// Optional `other_export_pulse_data` callback handle
+    /// (`star/private/pulse.f90:67-71`).
+    fn other_export_pulse_data_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherExportPulseDataHandle> {
+        None
+    }
+
+    /// Optional `other_get_pulse_data` callback handle
+    /// (`star/private/pulse.f90:113-117`).
+    fn other_get_pulse_data_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherGetPulseDataHandle> {
+        None
+    }
+
+    /// Optional `other_edit_pulse_data` callback handle
+    /// (`star/private/pulse.f90:141-143`).
+    fn other_edit_pulse_data_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEditPulseDataHandle> {
+        None
+    }
 }
 
 /// Installs any `other_overshooting_scheme`, `other_adjust_mlt_gradT_fraction`,
@@ -825,6 +928,45 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_solver_monitor_handle() {
         model.aux.other_solver_monitor = Some(handle);
+    }
+    if let Some(handle) = extras.other_eps_grav_handle() {
+        model.aux.other_eps_grav = Some(handle);
+    }
+    if let Some(handle) = extras.other_astero_freq_corr_handle() {
+        model.aux.other_astero_freq_corr = Some(handle);
+    }
+    if let Some(handle) = extras.other_diffusion_factor_handle() {
+        model.aux.other_diffusion_factor = Some(handle);
+    }
+    if let Some(handle) = extras.other_diffusion_handle() {
+        model.aux.other_diffusion = Some(handle);
+    }
+    if let Some(handle) = extras.other_diffusion_coefficients_handle() {
+        model.aux.other_diffusion_coefficients = Some(handle);
+    }
+    if let Some(handle) = extras.other_kap_get_op_mono_handle() {
+        model.aux.other_kap_get_op_mono = Some(handle);
+    }
+    if let Some(handle) = extras.other_net_get_handle() {
+        model.aux.other_net_get = Some(handle);
+    }
+    if let Some(handle) = extras.other_net_derivs_handle() {
+        model.aux.other_net_derivs = Some(handle);
+    }
+    if let Some(handle) = extras.other_eos_hooks_handle() {
+        model.aux.other_eos = Some(handle);
+    }
+    if let Some(handle) = extras.other_kap_hooks_handle() {
+        model.aux.other_kap_hooks = Some(handle);
+    }
+    if let Some(handle) = extras.other_export_pulse_data_handle() {
+        model.aux.other_export_pulse_data = Some(handle);
+    }
+    if let Some(handle) = extras.other_get_pulse_data_handle() {
+        model.aux.other_get_pulse_data = Some(handle);
+    }
+    if let Some(handle) = extras.other_edit_pulse_data_handle() {
+        model.aux.other_edit_pulse_data = Some(handle);
     }
 }
 

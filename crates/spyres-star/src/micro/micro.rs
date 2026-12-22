@@ -27,7 +27,7 @@ use spyres_eos::{
     I_GAMMA1, I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E,
     I_LN_FREE_E, I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
 };
-use spyres_kap::get_kap_results;
+use spyres_kap::{get_kap_results_with_hooks, KapError, KapHooks};
 use spyres_net::NetGeneralInfo;
 use spyres_neu::{neu_get, NeuFlags, NeuResult};
 use spyres_rates::{
@@ -2013,23 +2013,59 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
     let eos_ctx = EosZoneContext::new(&model.chem_id)?;
     let eos_cfg = &model.eos_config;
-    let cell_outputs: Vec<Result<(EosEvalOutput, f64), StarError>> = (0..nz)
-        .into_par_iter()
-        .map(|k| {
-            let log_rho = model.lnd[k] / LN10;
-            let log_t = model.ln_t[k] / LN10;
-            let xa_k = &model.xa[k * species..(k + 1) * species];
-            eos_ctx.eval_cell_with_mass_correction(
-                k,
-                xa_k,
-                model.rho[k],
-                log_rho,
-                model.t[k],
-                log_t,
-                eos_cfg,
-            )
-        })
-        .collect();
+    let use_other_eos_component = model.aux.use_other_eos_component;
+    let use_other_eos_results = model.aux.use_other_eos_results;
+    let cell_outputs: Vec<Result<(EosEvalOutput, f64), StarError>> =
+        if use_other_eos_component || use_other_eos_results {
+            let handle = model.aux.other_eos.clone().ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "use_other_eos_component / use_other_eos_results requires \
+                     an other_eos hook (eos/private/eosdt_eval.f90:256,299,345)",
+                ))
+            })?;
+            let mut guard = handle.0.lock().map_err(|_| {
+                StarError::InvalidInput(String::from(
+                    "other_eos hook mutex poisoned",
+                ))
+            })?;
+            (0..nz)
+                .map(|k| {
+                    let log_rho = model.lnd[k] / LN10;
+                    let log_t = model.ln_t[k] / LN10;
+                    let xa_k = &model.xa[k * species..(k + 1) * species];
+                    eos_ctx.eval_cell_with_mass_correction_and_hooks(
+                        k,
+                        xa_k,
+                        model.rho[k],
+                        log_rho,
+                        model.t[k],
+                        log_t,
+                        eos_cfg,
+                        use_other_eos_component,
+                        use_other_eos_results,
+                        Some(guard.as_mut()),
+                    )
+                })
+                .collect()
+        } else {
+            (0..nz)
+                .into_par_iter()
+                .map(|k| {
+                    let log_rho = model.lnd[k] / LN10;
+                    let log_t = model.ln_t[k] / LN10;
+                    let xa_k = &model.xa[k * species..(k + 1) * species];
+                    eos_ctx.eval_cell_with_mass_correction(
+                        k,
+                        xa_k,
+                        model.rho[k],
+                        log_rho,
+                        model.t[k],
+                        log_t,
+                        eos_cfg,
+                    )
+                })
+                .collect()
+        };
 
     ensure_eos_aux_len(model);
     for (k, cell_res) in cell_outputs.into_iter().enumerate() {
@@ -2183,6 +2219,25 @@ impl EosZoneContext {
         log_t: f64,
         cfg: &EosConfig,
     ) -> Result<(EosEvalOutput, f64), StarError> {
+        self.eval_cell_with_mass_correction_and_hooks(
+            k, xa, rho, log_rho, t, log_t, cfg, false, false, None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn eval_cell_with_mass_correction_and_hooks(
+        &self,
+        k: usize,
+        xa: &[f64],
+        rho: f64,
+        log_rho: f64,
+        t: f64,
+        log_t: f64,
+        cfg: &EosConfig,
+        use_other_eos_component: bool,
+        use_other_eos_results: bool,
+        other: Option<&mut dyn spyres_eos::other::OtherEosHooks>,
+    ) -> Result<(EosEvalOutput, f64), StarError> {
         // `star/private/eos_support.f90:70-76`: hard lower logRho cutoff.
         if log_rho < -25.0 {
             return Err(StarError::MicrophysicsError(format!(
@@ -2190,25 +2245,51 @@ impl EosZoneContext {
             )));
         }
         let comp = get_composition_info_from_props(&self.props, xa, true);
-        let eos = eos_dt_get_from_weights_with_tables(
-            self.ht,
-            self.dt_tables,
-            self.cms_tables,
-            comp.xh,
-            comp.xz,
-            rho,
-            log_rho,
-            t,
-            log_t,
-            comp.abar,
-            comp.zbar,
-            xa,
-            &self.z_int,
-            &self.azion,
-            &self.acmi,
-            &self.a_baryon,
-            cfg,
-        )
+        let eos = if use_other_eos_component || use_other_eos_results {
+            spyres_eos::blend_dt::eos_dt_get_from_weights_with_tables_and_hooks(
+                self.ht,
+                self.dt_tables,
+                self.cms_tables,
+                comp.xh,
+                comp.xz,
+                rho,
+                log_rho,
+                t,
+                log_t,
+                comp.abar,
+                comp.zbar,
+                None,
+                xa,
+                &self.z_int,
+                &self.azion,
+                &self.acmi,
+                &self.a_baryon,
+                cfg,
+                use_other_eos_component,
+                use_other_eos_results,
+                other,
+            )
+        } else {
+            eos_dt_get_from_weights_with_tables(
+                self.ht,
+                self.dt_tables,
+                self.cms_tables,
+                comp.xh,
+                comp.xz,
+                rho,
+                log_rho,
+                t,
+                log_t,
+                comp.abar,
+                comp.zbar,
+                xa,
+                &self.z_int,
+                &self.azion,
+                &self.acmi,
+                &self.a_baryon,
+                cfg,
+            )
+        }
         .map_err(|e| {
             StarError::MicrophysicsError(format!(
                 "get_eos failed at zone {k}: {e}"
@@ -2750,6 +2831,91 @@ pub fn eval_kap_for_range(
     } else {
         None
     };
+    let use_other_elect_cond = model.aux.use_other_elect_cond_opacity;
+    let use_other_compton = model.aux.use_other_compton_opacity;
+    let use_other_radiative = model.aux.use_other_radiative_opacity;
+    let other_kap_hooks =
+        if use_other_elect_cond || use_other_compton || use_other_radiative {
+            Some(model.aux.other_kap_hooks.clone().ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "use_other_*_opacity = .true. requires an other_kap_hooks \
+                     handler (kap/private/kap_eval.f90:145, 175, 726)",
+                ))
+            })?)
+        } else {
+            None
+        };
+    let other_op_mono_hook = model.aux.other_kap_get_op_mono.clone();
+    struct GatedKapHooks<'a> {
+        inner: &'a (dyn KapHooks + Send + Sync),
+        use_elect_cond: bool,
+        use_compton: bool,
+        use_radiative: bool,
+    }
+    impl KapHooks for GatedKapHooks<'_> {
+        fn other_elect_cond_opacity(
+            &self,
+            cfg: &spyres_kap::KapConfig,
+            zbar: f64,
+            log_rho: f64,
+            log_t: f64,
+        ) -> Option<Result<(f64, f64, f64), KapError>> {
+            self.use_elect_cond.then(|| {
+                self.inner.other_elect_cond_opacity(cfg, zbar, log_rho, log_t)
+            })?
+        }
+        fn other_compton_opacity(
+            &self,
+            cfg: &spyres_kap::KapConfig,
+            rho: f64,
+            t: f64,
+            lnfree_e: f64,
+            d_lnfree_e_dln_rho: f64,
+            d_lnfree_e_dln_t: f64,
+            eta: f64,
+            d_eta_dln_rho: f64,
+            d_eta_dln_t: f64,
+        ) -> Option<Result<(f64, f64, f64), KapError>> {
+            self.use_compton.then(|| {
+                self.inner.other_compton_opacity(
+                    cfg,
+                    rho,
+                    t,
+                    lnfree_e,
+                    d_lnfree_e_dln_rho,
+                    d_lnfree_e_dln_t,
+                    eta,
+                    d_eta_dln_rho,
+                    d_eta_dln_t,
+                )
+            })?
+        }
+        fn other_radiative_opacity(
+            &self,
+            cfg: &spyres_kap::KapConfig,
+            x: f64,
+            z: f64,
+            xc: f64,
+            xn: f64,
+            xo: f64,
+            xne: f64,
+            log_rho: f64,
+            log_t: f64,
+        ) -> Option<Result<(f64, f64, f64, f64, f64, f64), KapError>> {
+            self.use_radiative.then(|| {
+                self.inner.other_radiative_opacity(
+                    cfg, x, z, xc, xn, xo, xne, log_rho, log_t,
+                )
+            })?
+        }
+    }
+    let gated_kap_hooks = other_kap_hooks.as_ref().map(|h| GatedKapHooks {
+        inner: h.0.as_ref(),
+        use_elect_cond: use_other_elect_cond,
+        use_compton: use_other_compton,
+        use_radiative: use_other_radiative,
+    });
+    let kap_hooks_ref = gated_kap_hooks.as_ref();
     let nz = model.nz;
     if nz == 0 || k_lo >= nz || k_lo > k_hi {
         return Ok(());
@@ -2921,7 +3087,7 @@ pub fn eval_kap_for_range(
         let op_mono_kap = if use_simple_es {
             crate::micro::op_mono::OpMonoKap::Standard
         } else {
-            crate::micro::op_mono::get_kap_op_mono(
+            crate::micro::op_mono::get_kap_op_mono_with_hook(
                 op_mono,
                 kap_cfg,
                 &crate::micro::op_mono::OpMonoCell {
@@ -2935,6 +3101,7 @@ pub fn eval_kap_for_range(
                     factors: &op_mono_factors,
                     use_other_kap: model.controls.use_other_kap,
                 },
+                other_op_mono_hook.as_ref(),
             )?
         };
         // `s% kap_frac_op_mono(k)`: `0` on entry (`star/private/kap_support.f90:258`),
@@ -3024,7 +3191,7 @@ pub fn eval_kap_for_range(
                     "kap_get composition error at zone {k}: {e}"
                 ))
             })?;
-            let out = get_kap_results(
+            let out = get_kap_results_with_hooks(
                 kap_cfg,
                 kap_comp.zbar,
                 kap_comp.xh,
@@ -3041,6 +3208,7 @@ pub fn eval_kap_for_range(
                 model.eta[k],
                 model.eos_d_dlnd[k][I_ETA],
                 model.eos_d_dlnt[k][I_ETA],
+                kap_hooks_ref.map(|g| g as &dyn KapHooks),
             )
             .map_err(|e| {
                 StarError::MicrophysicsError(format!(

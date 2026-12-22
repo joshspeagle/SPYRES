@@ -1832,6 +1832,84 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
     ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
         self.inner.other_am_mixing_handle()
     }
+
+    fn other_eps_grav_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEpsGravHandle> {
+        self.inner.other_eps_grav_handle()
+    }
+
+    fn other_astero_freq_corr_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherAsteroFreqCorrHandle> {
+        self.inner.other_astero_freq_corr_handle()
+    }
+
+    fn other_diffusion_factor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherDiffusionFactorHandle> {
+        self.inner.other_diffusion_factor_handle()
+    }
+
+    fn other_diffusion_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherDiffusionHandle> {
+        self.inner.other_diffusion_handle()
+    }
+
+    fn other_diffusion_coefficients_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherDiffusionCoefficientsHandle> {
+        self.inner.other_diffusion_coefficients_handle()
+    }
+
+    fn other_kap_get_op_mono_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherKapGetOpMonoHandle> {
+        self.inner.other_kap_get_op_mono_handle()
+    }
+
+    fn other_net_get_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherNetGetHandle> {
+        self.inner.other_net_get_handle()
+    }
+
+    fn other_net_derivs_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherNetDerivsHandle> {
+        self.inner.other_net_derivs_handle()
+    }
+
+    fn other_eos_hooks_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEosHooksHandle> {
+        self.inner.other_eos_hooks_handle()
+    }
+
+    fn other_kap_hooks_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherKapHooksHandle> {
+        self.inner.other_kap_hooks_handle()
+    }
+
+    fn other_export_pulse_data_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherExportPulseDataHandle> {
+        self.inner.other_export_pulse_data_handle()
+    }
+
+    fn other_get_pulse_data_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherGetPulseDataHandle> {
+        self.inner.other_get_pulse_data_handle()
+    }
+
+    fn other_edit_pulse_data_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEditPulseDataHandle> {
+        self.inner.other_edit_pulse_data_handle()
+    }
 }
 
 fn validate_angular_momentum_relax_inputs(

@@ -296,6 +296,7 @@ struct L0SurfaceStageOutput {
 
 #[allow(clippy::too_many_arguments)]
 fn eval_l0_surface_stage(
+    model: &StarModel,
     use_other_astero_freq_corr: bool,
     ctrl: &AsteroSearchControls,
     model_freqs_0: &[f64],
@@ -355,31 +356,78 @@ fn eval_l0_surface_stage(
         })
     });
     let model_freqs_corr_0 = if has_all_l0 {
-        check_other_astero_freq_corr(use_other_astero_freq_corr)?;
-        let sc0 = apply_surface_corr(
-            ctrl,
-            model_freqs_0,
-            model_inertias_0,
-            &ctrl.freq_target[0],
-            &ctrl.freq_sigma[0],
-            model_freqs_0,
-            model_inertias_0,
-            dnu_obs,
-            numax_obs,
-            nu_max_uhz,
-            model_nu_max_sun,
-            &mut delta_nu_uhz,
-        )?;
-        (a_div_r, correction_r) = (sc0.a_div_r, sc0.correction_r);
-        (surf_coef1, surf_coef2) = (sc0.surf_coef1, sc0.surf_coef2);
+        let (corrected, adr, cr, sc1, sc2, new_dnu) =
+            if use_other_astero_freq_corr {
+                let Some(hook) = model.aux.other_astero_freq_corr.as_ref()
+                else {
+                    check_other_astero_freq_corr(true)?;
+                    unreachable!("check_other_astero_freq_corr(true) errors");
+                };
+                let args = spyres_star::OtherAsteroFreqCorrArgs {
+                    model,
+                    radial_only: true,
+                    model_freqs: model_freqs_0,
+                    model_inertias: model_inertias_0,
+                    freq_target: &ctrl.freq_target[0],
+                    freq_sigma: &ctrl.freq_sigma[0],
+                    dnu_obs,
+                    numax_obs,
+                    nu_max_uhz,
+                    delta_nu_uhz,
+                };
+                let out = hook.0.call(&args)?;
+                if out.corrected.len() != model_freqs_0.len() {
+                    return Err(StarError::InvalidInput(format!(
+                        "other_astero_freq_corr returned {} frequencies, \
+                         expected {}",
+                        out.corrected.len(),
+                        model_freqs_0.len()
+                    )));
+                }
+                (
+                    out.corrected,
+                    out.a_div_r,
+                    out.correction_r,
+                    out.surf_coef1,
+                    out.surf_coef2,
+                    out.delta_nu_uhz,
+                )
+            } else {
+                let mut dnu_tmp = delta_nu_uhz;
+                let sc0 = apply_surface_corr(
+                    ctrl,
+                    model_freqs_0,
+                    model_inertias_0,
+                    &ctrl.freq_target[0],
+                    &ctrl.freq_sigma[0],
+                    model_freqs_0,
+                    model_inertias_0,
+                    dnu_obs,
+                    numax_obs,
+                    nu_max_uhz,
+                    model_nu_max_sun,
+                    &mut dnu_tmp,
+                )?;
+                (
+                    sc0.corrected,
+                    sc0.a_div_r,
+                    sc0.correction_r,
+                    sc0.surf_coef1,
+                    sc0.surf_coef2,
+                    dnu_tmp,
+                )
+            };
+        delta_nu_uhz = new_dnu;
+        (a_div_r, correction_r) = (adr, cr);
+        (surf_coef1, surf_coef2) = (sc1, sc2);
         freq_corr_applied = true;
-        pre_chi2_radial = eval_radial_chi2(ctrl, &sc0.corrected);
+        pre_chi2_radial = eval_radial_chi2(ctrl, &corrected);
         if pre_chi2_radial > ctrl.chi2_radial_limit
             && ctrl.nl[1] + ctrl.nl[2] + ctrl.nl[3] > 0
         {
             mode_match_failed = true;
         }
-        sc0.corrected
+        corrected
     } else {
         mode_match_failed = true;
         model_freqs_0.to_vec()
@@ -435,6 +483,34 @@ pub fn eval_model_astero_sample_with_output_root(
     case_dir: &Path,
     output_root: &Path,
 ) -> Result<AsteroSampleResult, StarError> {
+    eval_model_astero_sample_with_output_root_and_mode_info(
+        model,
+        ctrl,
+        constraint_values,
+        params,
+        sample_number,
+        case_dir,
+        output_root,
+        None,
+    )
+}
+
+/// [`eval_model_astero_sample_with_output_root`] with an optional
+/// `other_adipls_mode_info` callback
+/// (`astero/private/adipls_support.f90:176-177`).
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn eval_model_astero_sample_with_output_root_and_mode_info(
+    model: &StarModel,
+    ctrl: &AsteroSearchControls,
+    constraint_values: &[f64; MAX_CONSTRAINTS],
+    params: AsteroParamSet,
+    sample_number: usize,
+    case_dir: &Path,
+    output_root: &Path,
+    other_adipls_mode_info: Option<
+        crate::pulse::adipls_support::AdiplsModeInfoFn,
+    >,
+) -> Result<AsteroSampleResult, StarError> {
     // `get_chi2` (`astero/private/astero_support.f90:1520-1523`) rejects
     // `chi2_seismo_fraction < 0` or `> 1`.
     if !(0.0..=1.0).contains(&ctrl.weights.chi2_seismo_fraction) {
@@ -489,8 +565,13 @@ pub fn eval_model_astero_sample_with_output_root(
         && (ctrl.weights.chi2_seismo_fraction > 0.0 || sp_obs.is_empty());
     let mut pre_chi2_radial = 0.0_f64;
     if need_modes {
-        let mut scanner =
-            DegreeScanner::init(model, ctrl, case_dir, output_root)?;
+        let mut scanner = DegreeScanner::init_with_mode_info(
+            model,
+            ctrl,
+            case_dir,
+            output_root,
+            other_adipls_mode_info,
+        )?;
         if ctrl.nl[0] > 0 {
             if let Some(m0) =
                 scanner.scan_degree(model, ctrl, 0, dnu_obs, delta_nu_uhz)?
@@ -504,6 +585,7 @@ pub fn eval_model_astero_sample_with_output_root(
                 model_inertias_alt_down[0] = m0.inertias_alt_down;
                 model_orders_alt_down[0] = m0.orders_alt_down;
                 let l0_stage = eval_l0_surface_stage(
+                    model,
                     model.controls.misc.use_other_astero_freq_corr,
                     ctrl,
                     &model_freqs[0],
@@ -562,31 +644,77 @@ pub fn eval_model_astero_sample_with_output_root(
                 all_mod.extend_from_slice(&model_freqs[l]);
                 all_in.extend_from_slice(&model_inertias[l]);
             }
-            check_other_astero_freq_corr(
-                model.controls.misc.use_other_astero_freq_corr,
-            )?;
-            let sc_all = apply_surface_corr(
-                ctrl,
-                &model_freqs[0],
-                &model_inertias[0],
-                &all_obs,
-                &all_sig,
-                &all_mod,
-                &all_in,
-                surf_dnu_obs,
-                surf_numax_obs,
-                nu_max_uhz,
-                model_nu_max_sun,
-                &mut delta_nu_uhz,
-            )?;
-            (a_div_r, correction_r) = (sc_all.a_div_r, sc_all.correction_r);
-            (surf_coef1, surf_coef2) = (sc_all.surf_coef1, sc_all.surf_coef2);
+            let (corrected, adr, cr, sc1, sc2, new_dnu) =
+                if model.controls.misc.use_other_astero_freq_corr {
+                    let Some(hook) = model.aux.other_astero_freq_corr.as_ref()
+                    else {
+                        check_other_astero_freq_corr(true)?;
+                        unreachable!(
+                            "check_other_astero_freq_corr(true) errors"
+                        );
+                    };
+                    let args = spyres_star::OtherAsteroFreqCorrArgs {
+                        model,
+                        radial_only: false,
+                        model_freqs: &all_mod,
+                        model_inertias: &all_in,
+                        freq_target: &all_obs,
+                        freq_sigma: &all_sig,
+                        dnu_obs: surf_dnu_obs,
+                        numax_obs: surf_numax_obs,
+                        nu_max_uhz,
+                        delta_nu_uhz,
+                    };
+                    let out = hook.0.call(&args)?;
+                    if out.corrected.len() != all_mod.len() {
+                        return Err(StarError::InvalidInput(format!(
+                            "other_astero_freq_corr returned {} frequencies, \
+                             expected {}",
+                            out.corrected.len(),
+                            all_mod.len()
+                        )));
+                    }
+                    (
+                        out.corrected,
+                        out.a_div_r,
+                        out.correction_r,
+                        out.surf_coef1,
+                        out.surf_coef2,
+                        out.delta_nu_uhz,
+                    )
+                } else {
+                    let mut dnu_tmp = delta_nu_uhz;
+                    let sc_all = apply_surface_corr(
+                        ctrl,
+                        &model_freqs[0],
+                        &model_inertias[0],
+                        &all_obs,
+                        &all_sig,
+                        &all_mod,
+                        &all_in,
+                        surf_dnu_obs,
+                        surf_numax_obs,
+                        nu_max_uhz,
+                        model_nu_max_sun,
+                        &mut dnu_tmp,
+                    )?;
+                    (
+                        sc_all.corrected,
+                        sc_all.a_div_r,
+                        sc_all.correction_r,
+                        sc_all.surf_coef1,
+                        sc_all.surf_coef2,
+                        dnu_tmp,
+                    )
+                };
+            delta_nu_uhz = new_dnu;
+            (a_div_r, correction_r) = (adr, cr);
+            (surf_coef1, surf_coef2) = (sc1, sc2);
             freq_corr_applied = true;
             let mut offset = 0usize;
             for l in 0..4 {
                 let n = model_freqs[l].len();
-                model_freqs_corr[l] =
-                    sc_all.corrected[offset..offset + n].to_vec();
+                model_freqs_corr[l] = corrected[offset..offset + n].to_vec();
                 offset += n;
             }
             let mut cubic_a3 = 0.0_f64;
