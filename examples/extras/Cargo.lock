@@ -239,7 +239,9 @@ version = "0.1.0"
 dependencies = [
  "spyres-astero",
  "spyres-binary",
+ "spyres-chem",
  "spyres-const",
+ "spyres-eos",
  "spyres-gyre",
  "spyres-interp1d",
  "spyres-math",
