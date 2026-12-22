@@ -639,6 +639,9 @@ impl PpisnShared {
                     let idx = k * nvar + i_u;
                     let clamped = model.xh[idx].min(vsurf);
                     model.xh[idx] = clamped;
+                    // Mirror `s% u(k) = s% xh(s% i_u, k)`
+                    // (`star/test_suite/ppisn/src/run_star_extras.f90:1262-1263`).
+                    model.u[k] = clamped;
                 }
                 if nz > 0 {
                     surface_u = model.xh[i_u];
@@ -1146,6 +1149,9 @@ impl PpisnExtras {
                 let nvar = model.layout.nvar_hydro;
                 for kk in 0..model.nz {
                     model.xh[kk * nvar + slot] = 0.0;
+                    // Mirror `xh_u` update (`extras_updates_py.rs:492-495`)
+                    // so `model.u` matches `model.xh` before remesh/solve.
+                    model.u[kk] = 0.0;
                 }
             }
             model.generations = 1;

@@ -780,3 +780,47 @@ fn ppisn_other_kap_get_overrides_only_surface_cell_and_uses_ln_r_start() {
         .expect_err("missing ln_r_start");
     assert!(err.to_string().contains("ln_r_start"));
 }
+
+#[test]
+fn ppisn_before_struct_burn_mix_clamps_both_xh_and_u() {
+    let mut model = base_model(4, &["h1", "he4"]);
+    model.set_u_flag(true).expect("set u_flag");
+    model.apply_extras_controls_diff("test:ppisn_clamp", |c| {
+        c.x_ctrl[16] = 2.0e4; // vsurf = 2.0e9 cm/s
+    });
+    let slot_u = model.layout.i_u.expect("i_u present");
+    let nvar = model.layout.nvar_hydro;
+    let raw = [2.5e9, 2.000_000_000_067e9, 1.5e9, -1.0e8];
+    for (k, &v) in raw.iter().enumerate() {
+        model.xh[k * nvar + slot_u] = v;
+        model.u[k] = v;
+    }
+
+    let tmp = TempDirGuard::new("ppisn_clamp");
+    fs::write(tmp.path.join("inlist_hydro_on"), "&controls\n/\n")
+        .expect("write inlist_hydro_on");
+    model.controls_namelist = Some(ControlsNamelist {
+        section: SectionControls::default(),
+        allow_unsupported_controls: false,
+    });
+
+    let mut ppisn = PpisnExtras::new();
+    ppisn.extras_controls(&mut model).expect("ppisn controls");
+    ppisn.set_staged_case_dir(&tmp.path);
+    let bsbm = ppisn
+        .other_before_struct_burn_mix_handle()
+        .expect("bsbm handle");
+    assert_eq!(
+        bsbm.call(&mut model, 1.0).expect("bsbm call"),
+        ExtrasDirective::KeepGoing
+    );
+
+    let expected = [2.0e9, 2.0e9, 1.5e9, -1.0e8];
+    for (k, &exp_v) in expected.iter().enumerate() {
+        assert_eq!(model.xh[k * nvar + slot_u], exp_v);
+        assert_eq!(model.u[k], exp_v);
+    }
+    assert!(model.controls.use_fixed_vsurf_outer_bc);
+    assert!(!model.controls.use_momentum_outer_bc);
+    assert_eq!(model.controls.fixed_vsurf, 2.0e9);
+}
