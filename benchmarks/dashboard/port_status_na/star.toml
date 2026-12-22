@@ -745,13 +745,6 @@ reason = "Configures PGPLOT x-axis bounds via `do_set_xaxis_bounds`; PGSTAR plot
 
 [[na]]
 upstream_path = "star/public/star_lib.f90"
-routine = "show_log_description"
-parent = ""
-category = "terminal_output"
-reason = "Writes explanatory terminal log column descriptions to Fortran stdout (`do_one_utils::do_show_log_description`)."
-
-[[na]]
-upstream_path = "star/public/star_lib.f90"
 routine = "show_pgstar_annotations"
 parent = ""
 category = "pgstar_plotting"
