@@ -590,6 +590,35 @@ def _clear_stage_profile_files(log_root: pathlib.Path) -> None:
             prof_path.unlink(missing_ok=True)
 
 
+def _extras_provenance_meta(extras_obj: Any) -> dict[str, str | None]:
+    if extras_obj is None:
+        return {"language": "none", "handler": None}
+    cls = type(extras_obj)
+    return {
+        "language": "python",
+        "handler": f"{cls.__module__}:{cls.__qualname__}",
+    }
+
+
+def _attach_extras_to_run_record(
+    run_record_path: pathlib.Path,
+    extras_meta: Mapping[str, str | None],
+) -> None:
+    if not run_record_path.is_file():
+        return
+    try:
+        payload = json.loads(run_record_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(payload, dict):
+        return
+    payload["extras"] = dict(extras_meta)
+    run_record_path.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _snapshot_stage_profile_files(
     log_root: pathlib.Path,
     snap_dir: pathlib.Path,
@@ -624,6 +653,7 @@ def run_star_case_with_stage_logs(
         if extras is not None
         else (extras_resolver(case_dir) if extras_resolver else None)
     )
+    single_extras_meta = _extras_provenance_meta(eff_extras_single)
     if not is_logs_dir or (case_dir / "inlist_multi_stars_job").is_file():
         if keep_artifacts and is_logs_dir:
             out_target.mkdir(parents=True, exist_ok=True)
@@ -652,9 +682,13 @@ def run_star_case_with_stage_logs(
                         extras=eff_extras_single,
                     )
                 )
+                _attach_extras_to_run_record(
+                    out_target / "run_record.json", single_extras_meta
+                )
+                rep["extras"] = dict(single_extras_meta)
                 copy_generated_artifacts(staged_dir, pre_snap, out_target)
                 return rep
-        return dict(
+        rep = dict(
             _rust.trace_star_case(
                 str(case_dir),
                 str(out_target),
@@ -668,6 +702,12 @@ def run_star_case_with_stage_logs(
                 extras=eff_extras_single,
             )
         )
+        if is_logs_dir:
+            _attach_extras_to_run_record(
+                out_target / "run_record.json", single_extras_meta
+            )
+        rep["extras"] = dict(single_extras_meta)
+        return rep
 
     stages = _parse_rn_with_logs_dirs(case_dir, skip_optional)
     do_groups: list[
@@ -716,8 +756,12 @@ def run_star_case_with_stage_logs(
                     )
                 )
                 copy_generated_artifacts(staged_dir, pre_snap, out_target)
+                _attach_extras_to_run_record(
+                    out_target / "run_record.json", single_extras_meta
+                )
+                rep["extras"] = dict(single_extras_meta)
                 return rep
-        return dict(
+        rep = dict(
             _rust.trace_star_case(
                 str(case_dir),
                 str(out_target),
@@ -731,6 +775,12 @@ def run_star_case_with_stage_logs(
                 extras=eff_extras_single,
             )
         )
+        if is_logs_dir:
+            _attach_extras_to_run_record(
+                out_target / "run_record.json", single_extras_meta
+            )
+        rep["extras"] = dict(single_extras_meta)
+        return rep
 
     out_target.mkdir(parents=True, exist_ok=True)
     stage_logs_root = out_target / "stage_logs"
@@ -749,6 +799,7 @@ def run_star_case_with_stage_logs(
 
     stage_reps: list[dict[str, Any]] = []
     stage_run_records: list[tuple[str, dict[str, Any]]] = []
+    last_extras_meta = single_extras_meta
     run_record_path = out_target / "run_record.json"
     run_record_path.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
@@ -777,6 +828,8 @@ def run_star_case_with_stage_logs(
                 if extras is not None
                 else (extras_resolver(case_dir) if extras_resolver else None)
             )
+            stage_extras_meta = _extras_provenance_meta(stage_extras)
+            last_extras_meta = stage_extras_meta
             eff_wp = write_profiles or (
                 keep_artifacts
                 and not inlist_disables_profiles(staged_dir, inlist_name)
@@ -796,10 +849,12 @@ def run_star_case_with_stage_logs(
                     extras=stage_extras,
                 )
             )
+            rep["extras"] = dict(stage_extras_meta)
             stage_reps.append(rep)
             label = sanitize_stage_label(inlist_name)
             snap_dir = stage_logs_root / f"part_{stage_idx:02d}_{label}"
             if run_record_path.is_file():
+                _attach_extras_to_run_record(run_record_path, stage_extras_meta)
                 snap_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(run_record_path, snap_dir / "run_record.json")
                 stage_run_records.append(
@@ -843,7 +898,9 @@ def run_star_case_with_stage_logs(
             encoding="utf-8",
         )
 
-    return _merge_stage_reports(stage_reps)
+    merged_rep = _merge_stage_reports(stage_reps)
+    merged_rep["extras"] = dict(last_extras_meta)
+    return merged_rep
 
 
 def run_binary_or_astero_preserving_artifacts(
@@ -902,5 +959,11 @@ def run_binary_or_astero_preserving_artifacts(
             )
         else:
             raise ValueError(f"unsupported suite {suite!r}")
+        extras_meta = _extras_provenance_meta(extras)
+        if is_logs_dir:
+            _attach_extras_to_run_record(
+                out_target / "run_record.json", extras_meta
+            )
+        rep["extras"] = dict(extras_meta)
         copy_generated_artifacts(staged_dir, pre_snap, out_target)
         return rep
