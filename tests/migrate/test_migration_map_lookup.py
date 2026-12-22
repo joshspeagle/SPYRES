@@ -717,8 +717,8 @@ def test_render_migration_map_pages_real_repo_wires_hooks_and_discloses() -> (
     renderer = _load_script_module("render_migration_map_pages", RENDERER_PATH)
     real_files = renderer.render_migration_map_site_files(REPO_ROOT)
     summary = json.loads(real_files["mesa-to-spyres/summary.json"])
-    assert summary["measured_by_kind_status"]["routine"]["ported"] == 4968
-    assert summary["not_measured_by_kind_status"]["routine"]["ported"] == 572
+    assert summary["measured_by_kind_status"]["routine"]["ported"] == 5293
+    assert summary["not_measured_by_kind_status"]["routine"]["ported"] == 247
     assert (
         summary["measured_count"] + summary["not_measured_count"]
         == summary["total_entries"]

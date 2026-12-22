@@ -17,4 +17,4 @@ tracking_issue = "#2058"
 "hook:ported" = 1
 "internal_write:ported" = 94
 "routine:partial" = 14
-"routine:ported" = 572
+"routine:ported" = 247

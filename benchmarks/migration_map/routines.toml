@@ -17,3 +17,3590 @@ transform = "rename:star_evolve_step_part1"
 evidence = "case:star/1M_pre_ms_to_wd"
 issues = []
 notes = "Explicit fragment override preserving narrower primary Rust target symbol."
+
+# Explicit Rust unit/integration test evidence overrides (#2058).
+
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/adipls/main.c.d.f::runadi"
+mesa_source = "adipls/adipack.c/adipls/main.c.d.f:1-41"
+rust_target = "crates/spyres-adipls/src/driver/run.rs::run_adipls_program"
+python_name = ""
+status = "ported"
+transform = "rename:run_adipls_program"
+evidence = "test:spyres-adipls::adipls_module_hex::adipls_module_hex_exact_bit_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::addfil"
+mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:125-164"
+rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::addfil"
+python_name = ""
+status = "ported"
+transform = "rename:Cofile::addfil"
+evidence = "test:spyres-adipls::ofiles_units::cofile_lookups_follow_ofiles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::close_file"
+mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:491-506"
+rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::close_file"
+python_name = ""
+status = "ported"
+transform = "rename:AdiplsIo::close_file"
+evidence = "test:spyres-adipls::cov3c_adipls_coverage::adipls_io_close_unlisted_unit_returns_invalid_model"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::dmpfil"
+mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:456-478"
+rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::dmpfil"
+python_name = ""
+status = "ported"
+transform = "rename:AdiplsIo::dmpfil"
+evidence = "test:spyres-adipls::ofiles_units::openf_dev_null_scratch_and_openfc_reuse"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::newfil"
+mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:233-265"
+rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::newfil"
+python_name = ""
+status = "ported"
+transform = "rename:Cofile::newfil"
+evidence = "test:spyres-adipls::ofiles_units::cofile_lookups_follow_ofiles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::openfs"
+mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:435-455"
+rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openfs"
+python_name = ""
+status = "ported"
+transform = "rename:AdiplsIo::openfs"
+evidence = "test:spyres-adipls::cov3c_adipls_coverage::adipls_io_openfs_overflow_past_99_returns_error"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/gensr/ofiles.c.f::opnfil"
+mesa_source = "adipls/adipack.c/gensr/ofiles.c.f:165-204"
+rust_target = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::opnfil"
+python_name = ""
+status = "ported"
+transform = "rename:Cofile::opnfil"
+evidence = "test:spyres-adipls::ofiles_units::cofile_lookups_follow_ofiles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/private/extras_support.f90::get_all_el_info"
+mesa_source = "astero/private/extras_support.f90:35-55"
+rust_target = "crates/spyres-astero/src/eval/sample.rs::eval_model_astero_sample_with_output_root"
+python_name = ""
+status = "ported"
+transform = "rename:eval_model_astero_sample_with_output_root"
+evidence = "test:spyres-astero::adipls_a3::test_adipls_a3_captures_parity_pipeline"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/private/gyre_support.f90::store_model_for_gyre::num_string"
+mesa_source = "astero/private/gyre_support.f90:211-227"
+rust_target = "crates/spyres-astero/src/pulse/gyre_support.rs::num_string"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::unit_tests::lib_oracles::spcout_adi_gyre_mode_info_and_inlist_depth_and_unit_bobyqa_work"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/public/astero_def.f90::read1_sample_from_file"
+mesa_source = "astero/public/astero_def.f90:1585-1707"
+rust_target = "crates/spyres-astero/src/search/sample_io.rs::read_samples_from_file+split_sample_row_tokens"
+python_name = ""
+status = "ported"
+transform = "split:read_samples_from_file+split_sample_row_tokens"
+evidence = "test:spyres-astero::cov4b_astero_coverage::read_samples_from_file_missing_path_returns_error"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/public/astero_def.f90::read_samples_from_file"
+mesa_source = "astero/public/astero_def.f90:1506-1582"
+rust_target = "crates/spyres-astero/src/search/sample_io.rs::read_samples_from_file"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::cov4b_astero_coverage::read_samples_from_file_missing_path_returns_error"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::data_for_extra_history_columns"
+mesa_source = "astero/work/src/run_star_extras.f90:236-245"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::data_for_extra_history_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::data_for_extra_history_header_items"
+mesa_source = "astero/work/src/run_star_extras.f90:282-297"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::data_for_extra_history_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::data_for_extra_profile_columns"
+mesa_source = "astero/work/src/run_star_extras.f90:258-270"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::data_for_extra_profile_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::data_for_extra_profile_header_items"
+mesa_source = "astero/work/src/run_star_extras.f90:309-324"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::data_for_extra_profile_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::extras_after_evolve"
+mesa_source = "astero/work/src/run_star_extras.f90:194-201"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::extras_after_evolve"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::cov4b_astero_coverage::work_extras_after_evolve_default_template_succeeds"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::extras_check_model"
+mesa_source = "astero/work/src/run_star_extras.f90:203-224"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::extras_check_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::cov4b_astero_coverage::work_extras_check_model_default_template_returns_keep_going"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::extras_controls"
+mesa_source = "astero/work/src/run_star_extras.f90:32-56"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::extras_controls"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::extras_finish_step"
+mesa_source = "astero/work/src/run_star_extras.f90:327-335"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::extras_finish_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::cov4b_astero_coverage::work_extras_finish_step_default_template_returns_keep_going"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::extras_startup"
+mesa_source = "astero/work/src/run_star_extras.f90:184-192"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::extras_startup"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::cov4b_astero_coverage::astero_extras_startup_default_extras_succeeds"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::how_many_extra_history_columns"
+mesa_source = "astero/work/src/run_star_extras.f90:226-234"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::how_many_extra_history_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::how_many_extra_history_header_items"
+mesa_source = "astero/work/src/run_star_extras.f90:272-280"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::how_many_extra_history_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::how_many_extra_profile_columns"
+mesa_source = "astero/work/src/run_star_extras.f90:247-256"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::how_many_extra_profile_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::how_many_extra_profile_header_items"
+mesa_source = "astero/work/src/run_star_extras.f90:299-307"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::how_many_extra_profile_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::work::run_star_extras::tests::smoke_work_run_star_extras_params_and_constraints"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::set_constraint_value"
+mesa_source = "astero/work/src/run_star_extras.f90:58-111"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::set_constraint_value"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::cov4b_astero_coverage::work_set_constraint_value_log_teff_falls_back_to_history_output"
+issues = ["#438"]
+
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run_star_extras.f90::set_param"
+mesa_source = "astero/work/src/run_star_extras.f90:113-182"
+rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::set_param"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::cov4b_astero_coverage::work_set_param_alpha_updates_mixing_length_alpha"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/private/binary_history.f90::do_binary_history_info::write_integer"
+mesa_source = "binary/private/binary_history.f90:454-467"
+rust_target = "crates/spyres-binary/src/history/query.rs::write_integer"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/private/binary_photos.f90::binary_load_photo"
+mesa_source = "binary/private/binary_photos.f90:163-196"
+rust_target = "crates/spyres-binary/src/system/photos.rs::binary_load_photo+binary_load_photo_with_other"
+python_name = ""
+status = "ported"
+transform = "split:binary_load_photo+binary_load_photo_with_other"
+evidence = "test:spyres-binary::system::photos::tests::mesa_binary_photo_load_restores_xtra_donor_swap_and_rejects_other_records"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/binary_run.f90::binary_run"
+mesa_source = "binary/work/src/binary_run.f90:1-9"
+rust_target = "crates/spyres-binary/src/work/binary_run.rs::binary_run"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::work::binary_run::tests::smoke_binary_run_rejects_missing_dir"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::data_for_extra_binary_history_columns"
+mesa_source = "binary/work/src/run_binary_extras.f90:93-107"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::data_for_extra_binary_history_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::data_for_extra_binary_history_header_items"
+mesa_source = "binary/work/src/run_binary_extras.f90:72-85"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::data_for_extra_binary_history_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::work::run_binary_extras::tests::smoke_run_binary_extras_template"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_after_evolve"
+mesa_source = "binary/work/src/run_binary_extras.f90:163-172"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary_after_evolve"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_check_model"
+mesa_source = "binary/work/src/run_binary_extras.f90:137-147"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary_check_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_controls"
+mesa_source = "binary/work/src/run_binary_extras.f90:34-64"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary_controls"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::work::run_binary_extras::tests::smoke_run_binary_extras_template"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_finish_step"
+mesa_source = "binary/work/src/run_binary_extras.f90:151-161"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary_finish_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_start_step"
+mesa_source = "binary/work/src/run_binary_extras.f90:123-134"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary_start_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::work::run_binary_extras::tests::smoke_run_binary_extras_template"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::extras_binary_startup"
+mesa_source = "binary/work/src/run_binary_extras.f90:109-121"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary_startup"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::how_many_extra_binary_history_columns"
+mesa_source = "binary/work/src/run_binary_extras.f90:87-91"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::how_many_extra_binary_history_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::binary_r2_full_tsv_0ulp_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "binary/work/src/run_binary_extras.f90::how_many_extra_binary_history_header_items"
+mesa_source = "binary/work/src/run_binary_extras.f90:66-70"
+rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::how_many_extra_binary_history_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-binary::work::run_binary_extras::tests::smoke_run_binary_extras_template"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "colors/private/colors_ctrls_io.f90::set_default_controls"
+mesa_source = "colors/private/colors_ctrls_io.f90:147-149"
+rust_target = "crates/spyres-star/src/controls/mod.rs::ColorsControls::default"
+python_name = ""
+status = "ported"
+transform = "rename:ColorsControls::default"
+evidence = "test:spyres-star::colors_solar_oracle::test_builtin_solar_johnson_history_columns"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "eos/private/ideal.f90::get_ideal_alfa"
+mesa_source = "eos/private/ideal.f90:34-48"
+rust_target = "crates/spyres-eos/src/ideal.rs::get_ideal_alfa"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-eos::parity_1254_oracles::test_all_264_oracle_rows_consumed"
+issues = ["#1273"]
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/order_m.fypp::locate_uniform_${suffix}$_"
+mesa_source = "gyre/gyre/src/forum/src/lib/order_m.fypp:509-550"
+rust_target = "crates/spyres-gyre/src/forum.rs::locate_uniform"
+python_name = ""
+status = "ported"
+transform = "rename:locate_uniform"
+evidence = "test:spyres-gyre::unit_tests::math_smoke::locate_uniform_brackets_the_point_on_a_uniform_grid"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/order_m.fypp::unique_indices_${suffix}$_"
+mesa_source = "gyre/gyre/src/forum/src/lib/order_m.fypp:217-253"
+rust_target = "crates/spyres-gyre/src/forum.rs::unique_indices"
+python_name = ""
+status = "ported"
+transform = "rename:unique_indices"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_from_file_"
+mesa_source = "gyre/gyre/src/grid/grid_scaffold_m.fypp:86-205"
+rust_target = "crates/spyres-gyre/src/grid.rs::Grid::from_file"
+python_name = ""
+status = "ported"
+transform = "rename:Grid::from_file"
+evidence = "test:spyres-gyre::wave_smoke::scaffold_from_text_file_merges_model_segment_boundaries"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::get_row_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/band_sysmtx_m.fypp:279-305"
+rust_target = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::get_row"
+python_name = ""
+status = "ported"
+transform = "rename:BandSysmtx::get_row"
+evidence = "test:spyres-gyre::band_sysmtx::tests::rows_land_on_their_band_positions_and_zero_the_rest"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::scale_rows_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/band_sysmtx_m.fypp:335-387"
+rust_target = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::scale_rows"
+python_name = ""
+status = "ported"
+transform = "rename:BandSysmtx::scale_rows"
+evidence = "test:spyres-gyre::band_sysmtx::tests::inhomogeneous_solution_satisfies_the_scaled_system"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/mode/mode_m.fypp::classify_::find_turn_parfait_"
+mesa_source = "gyre/gyre/src/mode/mode_m.fypp:321-348"
+rust_target = "crates/spyres-gyre/src/mode/classify.rs::find_turn_parfait"
+python_name = ""
+status = "ported"
+transform = "rename:find_turn_parfait"
+evidence = "test:spyres-gyre::wave_smoke::find_turn_parfait_returns_first_positive_abscissa"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/mode/wave_m.fypp::dx_max"
+mesa_source = "gyre/gyre/src/mode/wave_m.fypp:473-490"
+rust_target = "crates/spyres-gyre/src/mode/wave.rs::Wave::dx_max"
+python_name = ""
+status = "ported"
+transform = "rename:Wave::dx_max"
+evidence = "test:spyres-gyre::wave_smoke::wave_dipole_gradient_is_y4_over_c1_and_zeta_uses_cpow"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/mode/wave_m.fypp::dx_min"
+mesa_source = "gyre/gyre/src/mode/wave_m.fypp:452-469"
+rust_target = "crates/spyres-gyre/src/mode/wave.rs::Wave::dx_min"
+python_name = ""
+status = "ported"
+transform = "rename:Wave::dx_min"
+evidence = "test:spyres-gyre::wave_smoke::wave_dipole_gradient_is_y4_over_c1_and_zeta_uses_cpow"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/mode/wave_m.fypp::dx_rms"
+mesa_source = "gyre/gyre/src/mode/wave_m.fypp:494-511"
+rust_target = "crates/spyres-gyre/src/mode/wave.rs::Wave::dx_rms"
+python_name = ""
+status = "ported"
+transform = "rename:Wave::dx_rms"
+evidence = "test:spyres-gyre::wave_smoke::wave_dipole_gradient_is_y4_over_c1_and_zeta_uses_cpow"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/mode/wave_m.fypp::state"
+mesa_source = "gyre/gyre/src/mode/wave_m.fypp:254-267"
+rust_target = "crates/spyres-gyre/src/mode/wave.rs::Wave::state"
+python_name = ""
+status = "ported"
+transform = "rename:Wave::state"
+evidence = "test:spyres-gyre::wave_smoke::wave_radial_potential_is_y3_over_c1_and_cache_matches_integral"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/rot/tar_rot_m.fypp::tar_rot_${S}$_"
+mesa_source = "gyre/gyre/src/rot/tar_rot_m.fypp:75-113"
+rust_target = "crates/spyres-gyre/src/rot.rs::TarRot::open+TarRot::new+TarRot::fit_k+TarRot::fit_path"
+python_name = ""
+status = "ported"
+transform = "split:TarRot::open+TarRot::new+TarRot::fit_k+TarRot::fit_path"
+evidence = "test:spyres-gyre::wave_smoke::tar_rot_fit_table_name_uses_signed_azimuthal_order_and_k"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/bracket_search_m.fypp::bracket_search::report_stat_"
+mesa_source = "gyre/gyre/src/search/bracket_search_m.fypp:203-232"
+rust_target = "crates/spyres-gyre/src/search.rs::bracket_search"
+python_name = ""
+status = "ported"
+transform = "rename:bracket_search"
+evidence = "test:spyres-gyre::direct_submodule_apis_match_mesa_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::contour_map_t_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:69-105"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::ContourMap::new"
+python_name = ""
+status = "ported"
+transform = "rename:ContourMap::new"
+evidence = "test:spyres-gyre::unit_tests::contour::a_map_of_the_wrong_size_fails_check_bounds"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::dump"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:786-844"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::ContourMap::dump+fmt_i5_5"
+python_name = ""
+status = "ported"
+transform = "split:ContourMap::dump+fmt_i5_5"
+evidence = "test:spyres-gyre::unit_tests::contour::an_empty_dump_template_writes_nothing"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_path_m.fypp::add_point"
+mesa_source = "gyre/gyre/src/search/contour_path_m.fypp:196-243"
+rust_target = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::add_point"
+python_name = ""
+status = "ported"
+transform = "rename:ContourPath::add_point"
+evidence = "test:spyres-gyre::unit_tests::contour::points_added_at_the_tail_go_first_and_retag_the_tail"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_path_m.fypp::check_tag"
+mesa_source = "gyre/gyre/src/search/contour_path_m.fypp:277-304"
+rust_target = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::check_tag"
+python_name = ""
+status = "ported"
+transform = "rename:ContourPath::check_tag"
+evidence = "test:spyres-gyre::unit_tests::contour::points_added_at_the_tail_go_first_and_retag_the_tail"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_path_m.fypp::contour_path_t_merge_"
+mesa_source = "gyre/gyre/src/search/contour_path_m.fypp:101-192"
+rust_target = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::merge"
+python_name = ""
+status = "ported"
+transform = "rename:ContourPath::merge"
+evidence = "test:spyres-gyre::unit_tests::contour::merging_paths_joins_and_reverses_as_each_flag_pair_says"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_path_m.fypp::contour_path_t_point_"
+mesa_source = "gyre/gyre/src/search/contour_path_m.fypp:74-97"
+rust_target = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::from_point"
+python_name = ""
+status = "ported"
+transform = "rename:ContourPath::from_point"
+evidence = "test:spyres-gyre::unit_tests::contour::points_added_at_the_tail_go_first_and_retag_the_tail"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_path_m.fypp::get_point"
+mesa_source = "gyre/gyre/src/search/contour_path_m.fypp:247-273"
+rust_target = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::get_point"
+python_name = ""
+status = "ported"
+transform = "rename:ContourPath::get_point"
+evidence = "test:spyres-gyre::unit_tests::contour::points_added_at_the_tail_go_first_and_retag_the_tail"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::Xi_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:918-954"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::xi"
+python_name = ""
+status = "ported"
+transform = "rename:xi"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::xi_counts_zero_for_prograde_and_positive_for_strong_retrograde"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_A_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:167-192"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_a"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_a"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::lambda_zero_for_m0_k0_and_stevr_otherwise"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_norm_grav_"
+mesa_source = "gyre/gyre/src/tar/tar_fit_m.fypp:357-388"
+rust_target = "crates/spyres-gyre/src/tar_fit_m.rs::lambda_norm_grav"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_norm_grav"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::norms_follow_upstream_branches"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_norm_ross_"
+mesa_source = "gyre/gyre/src/tar/tar_fit_m.fypp:392-424"
+rust_target = "crates/spyres-gyre/src/tar_fit_m.rs::lambda_norm_ross"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_norm_ross"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::norms_follow_upstream_branches"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tide/tidal_coeff_m.fypp::orbit_quad"
+mesa_source = "gyre/gyre/src/tide/tidal_coeff_m.fypp:498-603"
+rust_target = "crates/spyres-gyre/src/tidal_coeff_m.rs::orbit_quad"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::orbit_quad_of_constant_is_two_pi_over_two_times_pi"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Omega_orb"
+mesa_source = "gyre/gyre/src/tide/tidal_coeff_m.fypp:131-145"
+rust_target = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_omega_orb"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_R_a"
+mesa_source = "gyre/gyre/src/tide/tidal_coeff_m.fypp:149-167"
+rust_target = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_r_a"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "interp_2d/private/bicub_sg.f::bcspeval"
+mesa_source = "interp_2d/private/bicub_sg.f:37-150"
+rust_target = "crates/spyres-interp2d/src/exact/bicub_sg.rs::bcspeval"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-interp2d::exact_bicub_invariants::unset_hint_at_interior_knot_is_an_explicit_error"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_CS2GRD_sg"
+mesa_source = "interp_2d/public/interp_2d_lib_sg.f90:416-483"
+rust_target = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cs2grd"
+python_name = ""
+status = "ported"
+transform = "rename:interp_cs2grd"
+evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_CS2VAL_sg"
+mesa_source = "interp_2d/public/interp_2d_lib_sg.f90:353-414"
+rust_target = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cs2val"
+python_name = ""
+status = "ported"
+transform = "rename:interp_cs2val"
+evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_CSHEP2_sg"
+mesa_source = "interp_2d/public/interp_2d_lib_sg.f90:230-351"
+rust_target = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cshep2"
+python_name = ""
+status = "ported"
+transform = "rename:interp_cshep2"
+evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_RGBI3P_sg"
+mesa_source = "interp_2d/public/interp_2d_lib_sg.f90:59-128"
+rust_target = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_rgbi3p"
+python_name = ""
+status = "ported"
+transform = "rename:interp_rgbi3p"
+evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "interp_2d/public/interp_2d_lib_sg.f90::interp_RGSF3P_sg"
+mesa_source = "interp_2d/public/interp_2d_lib_sg.f90:130-211"
+rust_target = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_rgsf3p"
+python_name = ""
+status = "ported"
+transform = "rename:interp_rgsf3p"
+evidence = "test:spyres-interp2d::test_mesa_26_4_1_interp_2d_r2_oracles_exact"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "ionization/private/ion_tables_load.f90::request_user_to_reinstall"
+mesa_source = "ionization/private/ion_tables_load.f90:73-86"
+rust_target = "crates/spyres-ionization/src/ion_ascii.rs::request_user_to_reinstall"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-ionization::ion_loaders::test_ion_loader_helpers_and_validation_checks"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "ionization/public/ionization_lib.f90::create_table_plot_files"
+mesa_source = "ionization/public/ionization_lib.f90:86-89"
+rust_target = "crates/spyres-ionization/src/unwired_api.rs::create_table_plot_files"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-ionization::unwired_api::tests::test_create_table_plot_files_invokes_callback"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "kap/private/op_eval_mombarg.f90::compute_gamma_grid"
+mesa_source = "kap/private/op_eval_mombarg.f90:304-410"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_gamma_grid"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "kap/private/op_eval_mombarg.f90::compute_grad"
+mesa_source = "kap/private/op_eval_mombarg.f90:45-300"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "kap/private/op_eval_mombarg.f90::compute_grad_fast"
+mesa_source = "kap/private/op_eval_mombarg.f90:414-630"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad_fast"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "kap/public/kap_lib.f90::call_compute_gamma_grid_mombarg"
+mesa_source = "kap/public/kap_lib.f90:751-766"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_gamma_grid_mombarg"
+python_name = ""
+status = "ported"
+transform = "rename:MombargGradState::call_compute_gamma_grid_mombarg"
+evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "kap/public/kap_lib.f90::call_compute_grad_mombarg"
+mesa_source = "kap/public/kap_lib.f90:712-749"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_grad_mombarg"
+python_name = ""
+status = "ported"
+transform = "rename:MombargGradState::call_compute_grad_mombarg"
+evidence = "test:spyres-kap::unit_tests::unwired_kap_a::test_get_op_mono_params_and_mombarg_grad_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::acospi_"
+mesa_source = "math/public/math_lib_intrinsic.f90:292-299"
+rust_target = "crates/spyres-math/src/intrinsic.rs::acospi_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::asinpi_"
+mesa_source = "math/public/math_lib_intrinsic.f90:302-309"
+rust_target = "crates/spyres-math/src/intrinsic.rs::asinpi_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::atanpi_"
+mesa_source = "math/public/math_lib_intrinsic.f90:312-319"
+rust_target = "crates/spyres-math/src/intrinsic.rs::atanpi_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::cospi_"
+mesa_source = "math/public/math_lib_intrinsic.f90:262-269"
+rust_target = "crates/spyres-math/src/intrinsic.rs::cospi_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::exp10_"
+mesa_source = "math/public/math_lib_intrinsic.f90:201-227"
+rust_target = "crates/spyres-math/src/intrinsic.rs::exp10_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::expm1_"
+mesa_source = "math/public/math_lib_intrinsic.f90:230-237"
+rust_target = "crates/spyres-math/src/intrinsic.rs::expm1_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::log1p_"
+mesa_source = "math/public/math_lib_intrinsic.f90:181-188"
+rust_target = "crates/spyres-math/src/intrinsic.rs::log1p_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::log2_"
+mesa_source = "math/public/math_lib_intrinsic.f90:191-198"
+rust_target = "crates/spyres-math/src/intrinsic.rs::log2_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::math_init"
+mesa_source = "math/public/math_lib_intrinsic.f90:126-132"
+rust_target = "crates/spyres-math/src/intrinsic.rs::math_init"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::pow_i_"
+mesa_source = "math/public/math_lib_intrinsic.f90:240-248"
+rust_target = "crates/spyres-math/src/intrinsic.rs::pow_i_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::pow_r_"
+mesa_source = "math/public/math_lib_intrinsic.f90:251-259"
+rust_target = "crates/spyres-math/src/intrinsic.rs::pow_r_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::safe_log10_"
+mesa_source = "math/public/math_lib_intrinsic.f90:163-178"
+rust_target = "crates/spyres-math/src/intrinsic.rs::safe_log10_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::safe_log_"
+mesa_source = "math/public/math_lib_intrinsic.f90:145-160"
+rust_target = "crates/spyres-math/src/intrinsic.rs::safe_log_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::safe_sqrt_"
+mesa_source = "math/public/math_lib_intrinsic.f90:135-142"
+rust_target = "crates/spyres-math/src/intrinsic.rs::safe_sqrt_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::sinpi_"
+mesa_source = "math/public/math_lib_intrinsic.f90:272-279"
+rust_target = "crates/spyres-math/src/intrinsic.rs::sinpi_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "math/public/math_lib_intrinsic.f90::tanpi_"
+mesa_source = "math/public/math_lib_intrinsic.f90:282-289"
+rust_target = "crates/spyres-math/src/intrinsic.rs::tanpi_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-math::intrinsic::tests::smoke_intrinsic_backend_evaluates_all_routines"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "mtx/private/mtx_support.f90::do_row_sparse_0_based_to_dense"
+mesa_source = "mtx/private/mtx_support.f90:428-447"
+rust_target = "crates/spyres-mtx/src/sparse.rs::row_sparse_0_based_to_dense"
+python_name = ""
+status = "ported"
+transform = "rename:row_sparse_0_based_to_dense"
+evidence = "test:spyres-mtx::mtx_core::test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "mtx/public/mtx_formats.dek::row_sparse_0_based_to_dense"
+mesa_source = "mtx/public/mtx_formats.dek:122-131"
+rust_target = "crates/spyres-mtx/src/sparse.rs::row_sparse_0_based_to_dense"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-mtx::mtx_core::test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "net/private/net_burn_const_density.f90::burn_const_density_1_zone"
+mesa_source = "net/private/net_burn_const_density.f90:74-500"
+rust_target = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
+python_name = ""
+status = "ported"
+transform = "rename:burn_1_zone_const_density"
+evidence = "test:spyres-net::burn_161_upstream_derived::burn_1_zone_const_density_all_nets_mesa_26_4_1_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "net/private/net_burn_const_density.f90::burn_const_density_1_zone::burner_derivs"
+mesa_source = "net/private/net_burn_const_density.f90:290-311"
+rust_target = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
+python_name = ""
+status = "ported"
+transform = "rename:burn_1_zone_const_density"
+evidence = "test:spyres-net::burn_161_upstream_derived::burn_1_zone_const_density_all_nets_mesa_26_4_1_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "net/private/net_burn_const_density.f90::burn_const_density_1_zone::burner_jakob"
+mesa_source = "net/private/net_burn_const_density.f90:313-333"
+rust_target = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
+python_name = ""
+status = "ported"
+transform = "rename:burn_1_zone_const_density"
+evidence = "test:spyres-net::burn_161_upstream_derived::burn_1_zone_const_density_all_nets_mesa_26_4_1_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "net/private/net_burn_const_density.f90::burn_const_density_1_zone::jakob_or_derivs"
+mesa_source = "net/private/net_burn_const_density.f90:335-498"
+rust_target = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
+python_name = ""
+status = "ported"
+transform = "rename:burn_1_zone_const_density"
+evidence = "test:spyres-net::burn_161_upstream_derived::burn_1_zone_const_density_all_nets_mesa_26_4_1_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "net/private/net_initialize.f90::do_read_net_file::add_reaction_for_this_handle"
+mesa_source = "net/private/net_initialize.f90:1016-1040"
+rust_target = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name+ParsedNetDef::parse_from_name"
+python_name = ""
+status = "ported"
+transform = "split:ParsedNetDef::add_reaction_by_name+ParsedNetDef::parse_from_name"
+evidence = "test:spyres-net::net_r2_oracles::net_r2_oracles_bit_exact_and_complete"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "net/public/net_lib.f90::net_1_zone_burn_const_density"
+mesa_source = "net/public/net_lib.f90:1029-1085"
+rust_target = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
+python_name = ""
+status = "ported"
+transform = "rename:burn_1_zone_const_density"
+evidence = "test:spyres-net::burn_161_upstream_derived::burn_1_zone_const_density_all_nets_mesa_26_4_1_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/private/mod_random.f90::get_seed"
+mesa_source = "num/private/mod_random.f90:27-98"
+rust_target = "crates/spyres-num/src/mod_random.rs::get_seed"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::unit_tests::massport_smoke::get_seed_is_in_range"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_binary_search.dek::binary_search_qp"
+mesa_source = "num/public/num_binary_search.dek:182-259"
+rust_target = "crates/spyres-num/src/search.rs::binary_search_qp"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::unit_tests::massport_smoke::binary_search_precisions_agree"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_lib.f90::get_dp_uniform_01"
+mesa_source = "num/public/num_lib.f90:473-478"
+rust_target = "crates/spyres-num/src/mod_random.rs::r8_uniform_01"
+python_name = ""
+status = "ported"
+transform = "rename:r8_uniform_01"
+evidence = "test:spyres-num::num_core::test_nm_simplex_and_park_miller_prng_match_upstream_oracles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_lib.f90::qsort_strings"
+mesa_source = "num/public/num_lib.f90:457-462"
+rust_target = "crates/spyres-num/src/search.rs::qsort_strings"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::unit_tests::massport_smoke::sortp_string_orders_blank_padded_strings"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_rk2.dek::rk2"
+mesa_source = "num/public/num_rk2.dek:4-41"
+rust_target = "crates/spyres-num/src/num_lib_port.rs::rk2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::ode_newton::test_rk2_and_rk4_exhibit_expected_convergence_orders"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_rk4.dek::rk4"
+mesa_source = "num/public/num_rk4.dek:4-53"
+rust_target = "crates/spyres-num/src/num_lib_port.rs::rk4"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::ode_newton::test_rk2_and_rk4_exhibit_expected_convergence_orders"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_safe_root.dek::safe_root_with_initial_guess"
+mesa_source = "num/public/num_safe_root.dek:98-118"
+rust_target = "crates/spyres-num/src/root.rs::safe_root_with_initial_guess"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::unit_tests::massport_smoke::safe_roots_find_sqrt_two"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_safe_root.dek::safe_root_without_brackets"
+mesa_source = "num/public/num_safe_root.dek:120-144"
+rust_target = "crates/spyres-num/src/root.rs::safe_root_without_brackets"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::num_module_hex::test_num_module_hex_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_safe_root_x.dek::look_for_brackets"
+mesa_source = "num/public/num_safe_root_x.dek:61-76"
+rust_target = "crates/spyres-num/src/root.rs::look_for_brackets"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::num_module_hex::test_num_module_hex_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_safe_root_x.dek::safe_root_with_brackets"
+mesa_source = "num/public/num_safe_root_x.dek:3-24"
+rust_target = "crates/spyres-num/src/root.rs::safe_root_with_brackets"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::num_module_hex::test_num_module_hex_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_safe_root_x.dek::safe_root_with_guess"
+mesa_source = "num/public/num_safe_root_x.dek:30-56"
+rust_target = "crates/spyres-num/src/root.rs::safe_root_with_guess"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::num_lib_nan_oracle::num_lib_nan_rows_match_mesa_26_4_1_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_solout_root.dek::look_for_solout_brackets"
+mesa_source = "num/public/num_solout_root.dek:65-85"
+rust_target = "crates/spyres-num/src/solout_root.rs::look_for_solout_brackets"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::unit_tests::massport_smoke::solout_roots_converge"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_solout_root.dek::solout_root"
+mesa_source = "num/public/num_solout_root.dek:6-32"
+rust_target = "crates/spyres-num/src/solout_root.rs::solout_root"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::unit_tests::massport_smoke::solout_roots_converge"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "num/public/num_solout_root.dek::solout_root_with_initial_guess"
+mesa_source = "num/public/num_solout_root.dek:34-61"
+rust_target = "crates/spyres-num/src/solout_root.rs::solout_root_with_initial_guess"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-num::unit_tests::massport_smoke::solout_roots_converge"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "rates/private/ratelib.f90::jina_reaclib_1_4"
+mesa_source = "rates/private/ratelib.f90:3716-3730"
+rust_target = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+python_name = ""
+status = "ported"
+transform = "rename:eval_jina_reaclib"
+evidence = "test:spyres-rates::rates_r2_oracles::test_rates_r2_grid_and_edge_oracles_bit_exact"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "rates/private/reaclib_support.f90::do_parse_reaction_handle"
+mesa_source = "rates/private/reaclib_support.f90:265-369"
+rust_target = "crates/spyres-rates/src/reaclib_support.rs::do_parse_reaction_handle"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-rates::reaclib_support::tests::parses_two_character_ops_and_plain_handles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "rates/private/reaclib_support.f90::do_parse_reaction_handle::nxt"
+mesa_source = "rates/private/reaclib_support.f90:357-366"
+rust_target = "crates/spyres-rates/src/reaclib_support.rs::do_parse_reaction_handle"
+python_name = ""
+status = "ported"
+transform = "rename:do_parse_reaction_handle"
+evidence = "test:spyres-rates::reaclib_support::tests::parses_two_character_ops_and_plain_handles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "rates/private/weaklib_tables.f90::interpolate_weaklib_table::do_bicubic_interpolations"
+mesa_source = "rates/private/weaklib_tables.f90:340-407"
+rust_target = "crates/spyres-rates/src/weaklib_setup.rs::do_bicubic_interpolations"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-rates::setup_matches_mesa_for_pm_and_bicubic_and_bicubic_evaluation_inputs"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "rates/private/weaklib_tables.f90::interpolate_weaklib_table::setup_for_bicubic_interpolations"
+mesa_source = "rates/private/weaklib_tables.f90:294-338"
+rust_target = "crates/spyres-rates/src/weaklib_setup.rs::setup_for_bicubic_interpolations"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-rates::setup_matches_mesa_for_pm_and_bicubic_and_bicubic_evaluation_inputs"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "rates/public/rates_lib.f90::reaclib_parse_handle"
+mesa_source = "rates/public/rates_lib.f90:502-510"
+rust_target = "crates/spyres-rates/src/reaclib_support.rs::do_parse_reaction_handle"
+python_name = ""
+status = "ported"
+transform = "rename:do_parse_reaction_handle"
+evidence = "test:spyres-rates::reaclib_support::tests::parses_two_character_ops_and_plain_handles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/gyre_in_mesa_extras_set_velocities.inc::gyre_in_mesa_extras_set_velocities"
+mesa_source = "star/job/gyre_in_mesa_extras_set_velocities.inc:10-239"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::gyre_in_mesa_extras_set_velocities"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::gyre_in_mesa_extras_finish_and_velocities_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/gyre_in_mesa_extras_set_velocities.inc::gyre_in_mesa_extras_set_velocities::process_mode_"
+mesa_source = "star/job/gyre_in_mesa_extras_set_velocities.inc:165-237"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::gyre_vel_process_mode"
+python_name = ""
+status = "ported"
+transform = "rename:gyre_vel_process_mode"
+evidence = "test:spyres-star::state::star_job_inc::tests::gyre_in_mesa_extras_finish_and_velocities_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/other_extras.f90::null_data_for_extra_history_columns"
+mesa_source = "star/job/other_extras.f90:132-146"
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::null_data_for_extra_history_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::inlist_runner::test_null_extras_hooks_return_upstream_values_and_stop_when_warned"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/other_extras.f90::null_data_for_extra_profile_columns"
+mesa_source = "star/job/other_extras.f90:164-178"
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::null_data_for_extra_profile_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::inlist_runner::test_null_extras_hooks_return_upstream_values_and_stop_when_warned"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/other_extras.f90::null_extras_after_evolve"
+mesa_source = "star/job/other_extras.f90:103-114"
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::null_extras_after_evolve"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::inlist_runner::test_null_extras_hooks_return_upstream_values_and_stop_when_warned"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/other_extras.f90::null_extras_finish_step"
+mesa_source = "star/job/other_extras.f90:88-100"
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::null_extras_finish_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::inlist_runner::test_null_extras_hooks_return_upstream_values_and_stop_when_warned"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/other_extras.f90::null_extras_startup"
+mesa_source = "star/job/other_extras.f90:38-50"
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::null_extras_startup"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::inlist_runner::test_null_extras_hooks_return_upstream_values_and_stop_when_warned"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/run_star_support.f90::create_merger_model"
+mesa_source = "star/job/run_star_support.f90:1708-1801"
+rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::create_merger_model+create_merger_model_from_models"
+python_name = ""
+status = "ported"
+transform = "split:create_merger_model+create_merger_model_from_models"
+evidence = "test:spyres-star::init::run_star_support_extra::tests::merger_rejects_nan_entropy_clears_rotation_and_surface_bounds_check"
+issues = ["#1430"]
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/run_star_support.f90::read_items"
+mesa_source = "star/job/run_star_support.f90:1321-1417"
+rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::read_items+read_items_str"
+python_name = ""
+status = "ported"
+transform = "split:read_items+read_items_str"
+evidence = "test:spyres-star::init::run_star_support_extra::tests::tsurf_stop_read_items_resolve_and_multiply_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/run_star_support.f90::read_items::do_read_items"
+mesa_source = "star/job/run_star_support.f90:1382-1414"
+rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::do_read_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::run_star_support_extra::tests::tsurf_stop_read_items_resolve_and_multiply_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/run_star_support.f90::read_masses"
+mesa_source = "star/job/run_star_support.f90:1313-1318"
+rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::read_masses"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::run_star_support_extra::tests::tsurf_stop_read_items_resolve_and_multiply_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/run_star_support.f90::relax_Tsurf_factor"
+mesa_source = "star/job/run_star_support.f90:1095-1114"
+rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::relax_tsurf_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::r2_star_init::set_flags_relax::run_star_support_and_relax_drivers_0ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::data_for_extra_history_columns"
+mesa_source = "star/job/standard_run_star_extras.inc:98-113"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_history_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::data_for_extra_history_header_items"
+mesa_source = "star/job/standard_run_star_extras.inc:163-178"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_history_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::data_for_extra_profile_columns"
+mesa_source = "star/job/standard_run_star_extras.inc:127-149"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_profile_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::data_for_extra_profile_header_items"
+mesa_source = "star/job/standard_run_star_extras.inc:192-207"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_profile_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::extras_after_evolve"
+mesa_source = "star/job/standard_run_star_extras.inc:232-239"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::extras_after_evolve"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::extras_check_model"
+mesa_source = "star/job/standard_run_star_extras.inc:58-84"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::extras_check_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::extras_controls"
+mesa_source = "star/job/standard_run_star_extras.inc:1-32"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::extras_controls"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::extras_finish_step"
+mesa_source = "star/job/standard_run_star_extras.inc:212-229"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::extras_finish_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::extras_start_step"
+mesa_source = "star/job/standard_run_star_extras.inc:46-54"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::extras_start_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::extras_startup"
+mesa_source = "star/job/standard_run_star_extras.inc:35-43"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::extras_startup"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::how_many_extra_history_columns"
+mesa_source = "star/job/standard_run_star_extras.inc:87-95"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_history_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::how_many_extra_history_header_items"
+mesa_source = "star/job/standard_run_star_extras.inc:152-160"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_history_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::how_many_extra_profile_columns"
+mesa_source = "star/job/standard_run_star_extras.inc:116-124"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_profile_columns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/standard_run_star_extras.inc::how_many_extra_profile_header_items"
+mesa_source = "star/job/standard_run_star_extras.inc:181-189"
+rust_target = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_profile_header_items"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_job_inc::tests::standard_and_testhub_extras_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/other/other_after_struct_burn_mix.f90::null_other_after_struct_burn_mix"
+mesa_source = "star/other/other_after_struct_burn_mix.f90:32-39"
+rust_target = "crates/spyres-star/src/state/star_other_a.rs::null_other_after_struct_burn_mix"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_other_a::tests::other_a_null_and_default_hooks_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/other/other_before_struct_burn_mix.f90::null_other_before_struct_burn_mix"
+mesa_source = "star/other/other_before_struct_burn_mix.f90:32-39"
+rust_target = "crates/spyres-star/src/state/star_other_a.rs::null_other_before_struct_burn_mix"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_other_a::tests::other_a_null_and_default_hooks_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/other/other_eval_i_rot.f90::null_other_eval_i_rot"
+mesa_source = "star/other/other_eval_i_rot.f90:30-42"
+rust_target = "crates/spyres-star/src/state/star_other_a.rs::null_other_eval_i_rot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_other_a::tests::other_a_null_and_default_hooks_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/other/other_split_burn.f90::null_other_split_burn::my_burn_finish_substep"
+mesa_source = "star/other/other_split_burn.f90:91-104"
+rust_target = "crates/spyres-star/src/state/star_other_b.rs::my_burn_finish_substep"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_other_b::tests::other_b_hooks_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mass.f90::do_adjust_mass::eval_total_angular_momentum"
+mesa_source = "star/private/adjust_mass.f90:555-577"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::eval_total_angular_momentum"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::angular_momentum_d_omega_energies_and_boundary_values_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_split_merge.f90::total_IE"
+mesa_source = "star/private/adjust_mesh_split_merge.f90:1432-1441"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::total_ie"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::angular_momentum_d_omega_energies_and_boundary_values_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_split_merge.f90::total_KE"
+mesa_source = "star/private/adjust_mesh_split_merge.f90:1395-1413"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::total_ke"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::angular_momentum_d_omega_energies_and_boundary_values_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_split_merge.f90::total_PE"
+mesa_source = "star/private/adjust_mesh_split_merge.f90:1416-1429"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::total_pe"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::angular_momentum_d_omega_energies_and_boundary_values_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_support.f90::decreasing_outward"
+mesa_source = "star/private/adjust_mesh_support.f90:336-348"
+rust_target = "crates/spyres-star/src/mesh/support.rs::decreasing_outward"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::mesh_split_153::delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_support.f90::get_gval_info::blend_coef"
+mesa_source = "star/private/adjust_mesh_support.f90:276-292"
+rust_target = "crates/spyres-star/src/mesh/support.rs::blend_coef"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::mesh_split_153::delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_support.f90::increasing_inward"
+mesa_source = "star/private/adjust_mesh_support.f90:321-333"
+rust_target = "crates/spyres-star/src/mesh/support.rs::increasing_inward"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::mesh_split_153::delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_support.f90::increasing_outward"
+mesa_source = "star/private/adjust_mesh_support.f90:351-363"
+rust_target = "crates/spyres-star/src/mesh/support.rs::increasing_outward"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::mesh_split_153::delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_support.f90::set_boundary_values"
+mesa_source = "star/private/adjust_mesh_support.f90:400-410"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::set_boundary_values"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::angular_momentum_d_omega_energies_and_boundary_values_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_mesh_support.f90::single_peak"
+mesa_source = "star/private/adjust_mesh_support.f90:298-318"
+rust_target = "crates/spyres-star/src/mesh/support.rs::single_peak"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::mesh_split_153::delta_gval_max_pgas_dlogx_243_categories_smoothing_and_monotone_helpers"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_xyz.f90::get_ag89_composition"
+mesa_source = "star/private/adjust_xyz.f90:631-644"
+rust_target = "crates/spyres-star/src/init/adjust_xyz_extra.rs::get_ag89_composition"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::adjust_xyz_extra::tests::ag89_read_xa_and_uniform_xa_from_file_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/adjust_xyz.f90::set_uniform_xa_from_file::doit"
+mesa_source = "star/private/adjust_xyz.f90:826-832"
+rust_target = "crates/spyres-star/src/init/adjust_xyz_extra.rs::set_uniform_xa_from_file_doit"
+python_name = ""
+status = "ported"
+transform = "rename:set_uniform_xa_from_file_doit"
+evidence = "test:spyres-star::init::adjust_xyz_extra::tests::ag89_read_xa_and_uniform_xa_from_file_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/diffusion.f90::adjust_timestep"
+mesa_source = "star/private/diffusion.f90:2002-2048"
+rust_target = "crates/spyres-star/src/diffusion/diffusion.rs::adjust_timestep"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::elem_diff_156::test_diffusion_utilities_positivity_classes_vlimit_and_h211b_controller"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/diffusion.f90::get_diffusion_classes"
+mesa_source = "star/private/diffusion.f90:1941-1965"
+rust_target = "crates/spyres-star/src/diffusion/unwired.rs::get_diffusion_classes"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::diffusion::unwired::tests::smoke_diffusion_class_builders"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/diffusion.f90::get_max_number_of_classes"
+mesa_source = "star/private/diffusion.f90:1924-1938"
+rust_target = "crates/spyres-star/src/diffusion/unwired.rs::get_max_number_of_classes"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::diffusion::unwired::tests::smoke_diffusion_class_builders"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/diffusion.f90::get_min_number_of_classes"
+mesa_source = "star/private/diffusion.f90:1888-1920"
+rust_target = "crates/spyres-star/src/diffusion/unwired.rs::get_min_number_of_classes"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::diffusion::unwired::tests::smoke_diffusion_class_builders"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/diffusion_procs.f90::smooth_x"
+mesa_source = "star/private/diffusion_procs.f90:378-524"
+rust_target = "crates/spyres-star/src/diffusion/procs.rs::smooth_x"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::elem_diff_156::test_diffusion_parity_guards_diagnostics_and_mombarg_wiring"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/history.f90::do_history_info::write_integer"
+mesa_source = "star/private/history.f90:1207-1220"
+rust_target = "crates/spyres-star/src/io/report/format.rs::write_mesa_int_width+format_mesa_int_width+format_mesa_int"
+python_name = ""
+status = "ported"
+transform = "split:write_mesa_int_width+format_mesa_int_width+format_mesa_int"
+evidence = "test:spyres-star::r2_star_io::r2_star_io_report_and_boundaries"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/history.f90::get_iso_val"
+mesa_source = "star/private/history.f90:3400-3447"
+rust_target = "crates/spyres-star/src/io/history/eval.rs::get_iso_val"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_history_profile_terminal::get_iso_val_average_h1_matches_star_avg_x"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rotation.f90::B"
+mesa_source = "star/private/hydro_rotation.f90:898-905"
+rust_target = "crates/spyres-star/src/hydro/rotation.rs::roche_b"
+python_name = ""
+status = "ported"
+transform = "rename:roche_b"
+evidence = "test:spyres-star::rotation_158::test_roche_polynomials_radii_and_autodiff_derivatives"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2.f90::compute_Chi_cell"
+mesa_source = "star/private/hydro_rsp2.f90:709-749"
+rust_target = "crates/spyres-star/src/rsp/rsp2_ad.rs::compute_chi_cell"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::r2_star_solver::r2_tdc_viscosity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2.f90::compute_d_v_div_r"
+mesa_source = "star/private/hydro_rsp2.f90:636-650"
+rust_target = "crates/spyres-star/src/hydro/tdc_hydro.rs::compute_d_v_div_r"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::r2_star_solver::r2_tdc_viscosity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2.f90::flux_limiter_function"
+mesa_source = "star/private/hydro_rsp2.f90:602-634"
+rust_target = "crates/spyres-star/src/rsp/rsp2.rs::flux_limiter_function"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp::rsp2_eqns::tests::flux_limiter_regions_follow_upstream_auto_diff"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2.f90::get_RSP2_alfa_beta_face_weights"
+mesa_source = "star/private/hydro_rsp2.f90:412-425"
+rust_target = "crates/spyres-star/src/rsp/rsp2_eqns.rs::get_rsp2_alfa_beta_face_weights"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp::rsp2_eqns::tests::alfa_beta_face_weights_stop_at_surface_and_use_mass_interp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2.f90::wrap_Hp_cell"
+mesa_source = "star/private/hydro_rsp2.f90:670-675"
+rust_target = "crates/spyres-star/src/rsp/rsp2_ad.rs::wrap_hp_cell"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::r2_star_solver::r2_tdc_viscosity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2"
+mesa_source = "star/private/hydro_rsp2_support.f90:37-443"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::check_new_lnR"
+mesa_source = "star/private/hydro_rsp2_support.f90:254-270"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::find_xm_anchor"
+mesa_source = "star/private/hydro_rsp2_support.f90:165-189"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::get_PT_surf"
+mesa_source = "star/private/hydro_rsp2_support.f90:125-152"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::interpolate1_cell_val"
+mesa_source = "star/private/hydro_rsp2_support.f90:293-303"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::interpolate1_face_val"
+mesa_source = "star/private/hydro_rsp2_support.f90:240-252"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::interpolate1_xa"
+mesa_source = "star/private/hydro_rsp2_support.f90:305-315"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::rescale_xa"
+mesa_source = "star/private/hydro_rsp2_support.f90:317-326"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::revise_lnT_for_QHSE"
+mesa_source = "star/private/hydro_rsp2_support.f90:328-419"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::set_Hp_face"
+mesa_source = "star/private/hydro_rsp2_support.f90:421-441"
+rust_target = "crates/spyres-star/src/rsp/rsp2_eqns.rs::eval_rsp2_hp_face_zone"
+python_name = ""
+status = "ported"
+transform = "rename:eval_rsp2_hp_face_zone"
+evidence = "test:spyres-star::pown_grouping_581c::rsp2_eqns_eval_hp_face_zone_matches_set_hp_face"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::set_new_lnd"
+mesa_source = "star/private/hydro_rsp2_support.f90:272-291"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::set_xm_new"
+mesa_source = "star/private/hydro_rsp2_support.f90:191-238"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::set_xm_old"
+mesa_source = "star/private/hydro_rsp2_support.f90:154-163"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/hydro_rsp2_support.f90::remesh_for_RSP2::setvars"
+mesa_source = "star/private/hydro_rsp2_support.f90:96-123"
+rust_target = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
+python_name = ""
+status = "ported"
+transform = "rename:remesh_for_rsp2"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_rsp2_remesh_ledoux_pii_and_lr_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/init.f90::create_RSP2_model"
+mesa_source = "star/private/init.f90:808-815"
+rust_target = "crates/spyres-star/src/init/init_extra.rs::create_rsp2_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::init_extra::tests::doing_restart_and_create_rsp2_model_behave_per_upstream"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/init.f90::load_restart_photo"
+mesa_source = "star/private/init.f90:839-845"
+rust_target = "crates/spyres-star/src/init/restart.rs::load_restart_photo+finish_restart"
+python_name = ""
+status = "ported"
+transform = "split:load_restart_photo+finish_restart"
+evidence = "test:spyres-star::init::load_model::tests::finish_load_model_standalone_for_photo_restart_matches_finish_restart"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/init_model.f90::get_revised_mass"
+mesa_source = "star/private/init_model.f90:34-62"
+rust_target = "crates/spyres-star/src/init/init_extra.rs::get_revised_mass"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::init_extra::tests::get_revised_mass_caps_dt_next_with_mesa_min_semantics"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/magnetic_diffusion.f90::sige3"
+mesa_source = "star/private/magnetic_diffusion.f90:127-135"
+rust_target = "crates/spyres-star/src/rotation/mix_info.rs::sige3"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::rotation_mix::test_magnetic_diffusion_calc_eta_and_all_five_sige_regimes"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/mesh_adjust.f90::do_interp_cell_val"
+mesa_source = "star/private/mesh_adjust.f90:874-961"
+rust_target = "crates/spyres-star/src/mesh/remap.rs::do_interp_cell_val"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a2_mesh_remap_grad::do_interp_cell_val_duplicate_midpoints_returns_invalid_input"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/mesh_adjust.f90::do_prune_mesh_surface"
+mesa_source = "star/private/mesh_adjust.f90:553-640"
+rust_target = "crates/spyres-star/src/mesh/remap.rs::do_prune_mesh_surface"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a2_mesh_remap_grad::do_prune_mesh_surface_preserves_interior_rot_rti_domega_arrays"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/mesh_adjust.f90::do_prune_mesh_surface::prune1"
+mesa_source = "star/private/mesh_adjust.f90:622-629"
+rust_target = "crates/spyres-star/src/mesh/remap.rs::do_prune_mesh_surface"
+python_name = ""
+status = "ported"
+transform = "rename:do_prune_mesh_surface"
+evidence = "test:spyres-star::cov4a2_mesh_remap_grad::do_prune_mesh_surface_preserves_interior_rot_rti_domega_arrays"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/mesh_adjust.f90::do_prune_mesh_surface::prune1_ad"
+mesa_source = "star/private/mesh_adjust.f90:631-638"
+rust_target = "crates/spyres-star/src/mesh/remap.rs::do_prune_mesh_surface"
+python_name = ""
+status = "ported"
+transform = "rename:do_prune_mesh_surface"
+evidence = "test:spyres-star::cov4a2_mesh_remap_grad::do_prune_mesh_surface_preserves_interior_rot_rti_domega_arrays"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/mesh_adjust.f90::do_xh_pt_var"
+mesa_source = "star/private/mesh_adjust.f90:643-695"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::do_xh_pt_var"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::mesh_adjust_xh_pt_var_and_mesh_plan_checks_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/mesh_plan.f90::do_mesh_plan::check_before_smooth"
+mesa_source = "star/private/mesh_plan.f90:183-263"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::check_before_smooth"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::mesh_adjust_xh_pt_var_and_mesh_plan_checks_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/mesh_plan.f90::do_mesh_plan::test_new"
+mesa_source = "star/private/mesh_plan.f90:266-316"
+rust_target = "crates/spyres-star/src/init/mesh_helpers_extra.rs::test_new"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::mesh_helpers_extra::tests::mesh_adjust_xh_pt_var_and_mesh_plan_checks_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/phase_separation.f90::blouin_delta_xne"
+mesa_source = "star/private/phase_separation.f90:301-331"
+rust_target = "crates/spyres-star/src/diffusion/phase_separation.rs::blouin_delta_xne"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::diffusion_phase_sep_156::test_phase_separation_co_and_one_match_mesa_26_4_1_oracles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/photo_in.f90::read_star_photo"
+mesa_source = "star/private/photo_in.f90:31-318"
+rust_target = "crates/spyres-star/src/io/photo_mesa_in.rs::read_star_photo"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::photo_restart_read_1024::read_star_photo_refuses_other_star_def_version"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/pulse_gr1d.f90::write_gr1d_data"
+mesa_source = "star/private/pulse_gr1d.f90:133-180"
+rust_target = "crates/spyres-star/src/pulse/gr1d.rs::write_gr1d_data_strict"
+python_name = ""
+status = "ported"
+transform = "rename:write_gr1d_data_strict"
+evidence = "test:spyres-star::pulse_rsp2_162_upstream_derived::test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch"
+issues = ["#525"]
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_L_center"
+mesa_source = "star/private/relax.f90:2804-2814"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxLCenter::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxLCenter::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_R_center"
+mesa_source = "star/private/relax.f90:2541-2551"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxRCenter::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxRCenter::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_Tsurf_factor"
+mesa_source = "star/private/relax.f90:1680-1689"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxTsurfFactor::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxTsurfFactor::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_dxdt_nuc_factor"
+mesa_source = "star/private/relax.f90:2942-2952"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxDxdtNucFactor::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxDxdtNucFactor::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_eps_nuc_factor"
+mesa_source = "star/private/relax.f90:3046-3056"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxEpsNucFactor::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxEpsNucFactor::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_mass_change"
+mesa_source = "star/private/relax.f90:1932-1941"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMassChange::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxMassChange::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_max_surf_dq"
+mesa_source = "star/private/relax.f90:3269-3279"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMaxSurfDq::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxMaxSurfDq::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_opacity_factor"
+mesa_source = "star/private/relax.f90:1553-1562"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityFactor::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxOpacityFactor::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_opacity_max"
+mesa_source = "star/private/relax.f90:3157-3167"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityMax::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxOpacityMax::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_to_xaccrete"
+mesa_source = "star/private/relax.f90:628-636"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxToXaccrete::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxToXaccrete::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_to_xaccrete_validates_and_blends_quadratically"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_evolve_relax_v_center"
+mesa_source = "star/private/relax.f90:2691-2701"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxVCenter::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxVCenter::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::before_relax_to_limit"
+mesa_source = "star/private/relax.f90:94-101"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxToLimit::before_evolve"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxToLimit::before_evolve"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_to_limit_hooks_and_terminate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::do_relax_R_center"
+mesa_source = "star/private/relax.f90:2490-2538"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_r_center_at_target_returns_without_evolving"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::do_relax_v_center"
+mesa_source = "star/private/relax.f90:2639-2688"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_v_center_at_target_returns_without_evolving"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_L_center_adjust_model"
+mesa_source = "star/private/relax.f90:2816-2822"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxLCenter::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxLCenter::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_L_center_check_model"
+mesa_source = "star/private/relax.f90:2824-2868"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxLCenter::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxLCenter::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_R_center_adjust_model"
+mesa_source = "star/private/relax.f90:2553-2559"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxRCenter::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxRCenter::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_R_center_check_model"
+mesa_source = "star/private/relax.f90:2561-2613"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxRCenter::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxRCenter::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_Tsurf_factor_adjust_model"
+mesa_source = "star/private/relax.f90:1691-1697"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxTsurfFactor::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxTsurfFactor::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_Tsurf_factor_check_model"
+mesa_source = "star/private/relax.f90:1699-1740"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxTsurfFactor::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxTsurfFactor::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_dxdt_nuc_factor_adjust_model"
+mesa_source = "star/private/relax.f90:2954-2960"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxDxdtNucFactor::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxDxdtNucFactor::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_dxdt_nuc_factor_check_model"
+mesa_source = "star/private/relax.f90:2962-2992"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxDxdtNucFactor::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxDxdtNucFactor::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_eps_nuc_factor_adjust_model"
+mesa_source = "star/private/relax.f90:3058-3064"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxEpsNucFactor::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxEpsNucFactor::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_eps_nuc_factor_check_model"
+mesa_source = "star/private/relax.f90:3066-3096"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxEpsNucFactor::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxEpsNucFactor::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_mass_change_adjust_model"
+mesa_source = "star/private/relax.f90:1943-1949"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMassChange::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxMassChange::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_mass_change_check_model"
+mesa_source = "star/private/relax.f90:1951-1996"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMassChange::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxMassChange::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_max_surf_dq_adjust_model"
+mesa_source = "star/private/relax.f90:3281-3287"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMaxSurfDq::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxMaxSurfDq::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_max_surf_dq_check_model"
+mesa_source = "star/private/relax.f90:3289-3320"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMaxSurfDq::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxMaxSurfDq::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_opacity_factor_adjust_model"
+mesa_source = "star/private/relax.f90:1564-1570"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityFactor::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxOpacityFactor::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_opacity_factor_check_model"
+mesa_source = "star/private/relax.f90:1572-1616"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityFactor::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxOpacityFactor::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_opacity_max_adjust_model"
+mesa_source = "star/private/relax.f90:3169-3175"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityMax::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxOpacityMax::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_opacity_max_check_model"
+mesa_source = "star/private/relax.f90:3177-3208"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityMax::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxOpacityMax::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_to_limit_adjust_model"
+mesa_source = "star/private/relax.f90:103-109"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxToLimit::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxToLimit::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_to_limit_hooks_and_terminate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_to_limit_check_model"
+mesa_source = "star/private/relax.f90:111-123"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxToLimit::check_model_outcome+RelaxToLimit::check_model"
+python_name = ""
+status = "ported"
+transform = "split:RelaxToLimit::check_model_outcome+RelaxToLimit::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_to_limit_hooks_and_terminate"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_to_xaccrete_adjust_model"
+mesa_source = "star/private/relax.f90:638-644"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxToXaccrete::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxToXaccrete::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_to_xaccrete_validates_and_blends_quadratically"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_to_xaccrete_check_model"
+mesa_source = "star/private/relax.f90:646-692"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxToXaccrete::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxToXaccrete::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_to_xaccrete_validates_and_blends_quadratically"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_v_center_adjust_model"
+mesa_source = "star/private/relax.f90:2703-2709"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxVCenter::adjust_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxVCenter::adjust_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/relax.f90::relax_v_center_check_model"
+mesa_source = "star/private/relax.f90:2711-2754"
+rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxVCenter::check_model"
+python_name = ""
+status = "ported"
+transform = "rename:RelaxVCenter::check_model"
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_nan_mesa_min_max_operand_orders"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/report.f90::do_report::volume_at_q"
+mesa_source = "star/private/report.f90:504-570"
+rust_target = "crates/spyres-star/src/io/report_extra.rs::volume_at_q"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::io::report_extra::tests::volume_at_q_branches_match_upstream_formulas"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp.f90::get_GRPDV"
+mesa_source = "star/private/rsp.f90:798-814"
+rust_target = "crates/spyres-star/src/rsp/stats.rs::get_grpdv"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp::stats::tests::work_integrals_group_left_to_right_in_calculate_and_get_grpdv"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_def.f90::rsp_WORK"
+mesa_source = "star/private/rsp_def.f90:337-341"
+rust_target = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
+python_name = ""
+status = "ported"
+transform = "rename:calculate_work_integrals"
+evidence = "test:spyres-star::rsp::stats::tests::work_integrals_group_left_to_right_in_calculate_and_get_grpdv"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_def.f90::rsp_WORKC"
+mesa_source = "star/private/rsp_def.f90:358-362"
+rust_target = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
+python_name = ""
+status = "ported"
+transform = "rename:calculate_work_integrals"
+evidence = "test:spyres-star::rsp::stats::tests::work_integrals_group_left_to_right_in_calculate_and_get_grpdv"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_def.f90::rsp_WORKQ"
+mesa_source = "star/private/rsp_def.f90:344-348"
+rust_target = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
+python_name = ""
+status = "ported"
+transform = "rename:calculate_work_integrals"
+evidence = "test:spyres-star::rsp::stats::tests::work_integrals_group_left_to_right_in_calculate_and_get_grpdv"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_def.f90::rsp_WORKT"
+mesa_source = "star/private/rsp_def.f90:351-355"
+rust_target = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
+python_name = ""
+status = "ported"
+transform = "rename:calculate_work_integrals"
+evidence = "test:spyres-star::rsp::stats::tests::work_integrals_group_left_to_right_in_calculate_and_get_grpdv"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_eval_eos_and_kap.f90::get_surf_P_T_kap"
+mesa_source = "star/private/rsp_eval_eos_and_kap.f90:801-828"
+rust_target = "crates/spyres-star/src/rsp/eos_inv.rs::get_surf_p_t_kap"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::rsp_eos_inv::get_surf_p_t_kap_errors_on_undefined_upstream_teff"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_eval_eos_and_kap.f90::update_eos_and_kap"
+mesa_source = "star/private/rsp_eval_eos_and_kap.f90:831-846"
+rust_target = "crates/spyres-star/src/rsp/eos_kap.rs::eval_mesa_eos_and_kap"
+python_name = ""
+status = "ported"
+transform = "rename:eval_mesa_eos_and_kap"
+evidence = "test:spyres-star::rsp_io_eos::test_rsp_eos_kap_jacobians_and_surf_bc"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_step.f90::d_Prad_dm_Fr_eqn"
+mesa_source = "star/private/rsp_step.f90:3604-3650"
+rust_target = "crates/spyres-star/src/rsp/unwired.rs::d_prad_dm_fr_eqn"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp::unwired::tests::smoke_calc_fr_and_d_prad_dm_fr_eqn"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/set_flags.f90::set_RSP2_flag::del"
+mesa_source = "star/private/set_flags.f90:448-458"
+rust_target = "crates/spyres-star/src/init/set_flags_extra.rs::set_rsp2_flag_del"
+python_name = ""
+status = "ported"
+transform = "rename:set_rsp2_flag_del"
+evidence = "test:spyres-star::init::set_flags_extra::tests::column_shift_helpers_for_rti_w_div_wc_rsp_and_rsp2"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/set_flags.f90::set_RSP2_flag::insert"
+mesa_source = "star/private/set_flags.f90:460-471"
+rust_target = "crates/spyres-star/src/init/set_flags_extra.rs::set_rsp2_flag_insert"
+python_name = ""
+status = "ported"
+transform = "rename:set_rsp2_flag_insert"
+evidence = "test:spyres-star::init::set_flags_extra::tests::column_shift_helpers_for_rti_w_div_wc_rsp_and_rsp2"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/set_flags.f90::set_TDC_to_RSP2_mesh"
+mesa_source = "star/private/set_flags.f90:291-322"
+rust_target = "crates/spyres-star/src/init/set_flags_extra.rs::set_tdc_to_rsp2_mesh+set_tdc_to_rsp2_mesh_with_remesh"
+python_name = ""
+status = "ported"
+transform = "split:set_tdc_to_rsp2_mesh+set_tdc_to_rsp2_mesh_with_remesh"
+evidence = "test:spyres-star::init::set_flags_extra::tests::set_j_rot_flag_round_trips_and_guards_tdc_remesh"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/set_flags.f90::set_am_nu_rot_flag"
+mesa_source = "star/private/set_flags.f90:733-745"
+rust_target = "crates/spyres-star/src/init/job_flags.rs::set_am_nu_rot_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::init::job_flags::tests::j_rot_flag_needs_w_div_wc_with_rotation_or_change_j_rot_flag"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::calc_Ptrb_ad_tw"
+mesa_source = "star/private/star_utils.f90:3317-3367"
+rust_target = "crates/spyres-star/src/rsp/rsp2_ad.rs::calc_ptrb_ad_tw"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp::rsp2_eqns::tests::ptrb_uses_upstream_etrb_squared_and_rsp_ibotom"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::eval_deltaM_total_from_profile"
+mesa_source = "star/private/star_utils.f90:2373-2394"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::eval_deltam_total_from_profile"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_eval_deltam_total_from_profile_partial_cell_interpolates"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::eval_total_energy_integrals_and_profile"
+mesa_source = "star/private/star_utils.f90:2602-2618"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::eval_total_energy_integrals_and_profile"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_eval_total_energy_integrals_and_profile_sums_components"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::find_cell_for_mass"
+mesa_source = "star/private/star_utils.f90:905-916"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::find_cell_for_mass"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_find_cell_for_mass_empty_model_returns_error"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get1_lpp"
+mesa_source = "star/private/star_utils.f90:3230-3314"
+rust_target = "crates/spyres-star/src/state/star_utils_misc.rs::get1_lpp"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::state_star_utils_face_xh::lpp_reconstruction_branches"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get_Pvsc_ad"
+mesa_source = "star/private/star_utils.f90:3441-3469"
+rust_target = "crates/spyres-star/src/hydro/energy.rs::eval_pvsc_cell_ad"
+python_name = ""
+status = "ported"
+transform = "rename:eval_pvsc_cell_ad"
+evidence = "test:spyres-star::unit_tests::fidelity1_energy_chem::test_hydro_energy_pressure_time_centering_pvsc_pturb_and_chem_partials"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get_QQ_cell"
+mesa_source = "star/private/star_utils.f90:4049-4060"
+rust_target = "crates/spyres-star/src/state/star_utils_face.rs::get_qq_cell"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::state_star_utils_face_xh::ad_face_values_carry_cell_and_neighbour_partials"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get_T_from_xh"
+mesa_source = "star/private/star_utils.f90:502-513"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::get_t_from_xh"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_get_t_from_xh_custom_slice_matches_exp_lnt"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get_rho_face_val"
+mesa_source = "star/private/star_utils.f90:3799-3809"
+rust_target = "crates/spyres-star/src/state/star_utils_face.rs::get_rho_face_val"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::state_star_utils_face_xh::face_weights_stop_at_the_surface_and_interpolate_by_mass_inside"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get_scale_height_face_val"
+mesa_source = "star/private/star_utils.f90:4021-4046"
+rust_target = "crates/spyres-star/src/state/star_utils_face.rs::get_scale_height_face_val"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::state_star_utils_face_xh::scale_height_rsp_form_with_alt_flag_keeps_the_rsp_value_or_errors"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get_total_energy_integral"
+mesa_source = "star/private/star_utils.f90:2621-2637"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::get_total_energy_integral"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_get_total_energy_integral_interior_matches_inward_profile"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::get_total_energy_integral_outward"
+mesa_source = "star/private/star_utils.f90:2640-2656"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::get_total_energy_integral_outward"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_get_total_energy_integral_outward_interior_complements_in"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::interp_xa_to_pt"
+mesa_source = "star/private/star_utils.f90:814-843"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::interp_xa_to_pt"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_interp_xa_to_pt_deep_interior_face_is_bounded"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/star_utils.f90::safe_div"
+mesa_source = "star/private/star_utils.f90:4092-4109"
+rust_target = "crates/spyres-star/src/state/star_utils_ext.rs::safe_div"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_utils_ext_safe_div_below_default_limit_returns_zero"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/struct_burn_mix.f90::burn1_zone::get_eos_info_for_burn_at_const_density"
+mesa_source = "star/private/struct_burn_mix.f90:1138-1175"
+rust_target = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
+python_name = ""
+status = "ported"
+transform = "rename:burn_1_zone_const_density"
+evidence = "test:spyres-net::burn_161_upstream_derived::burn_1_zone_const_density_all_nets_mesa_26_4_1_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/tdc_hydro.f90::compute_rho_form_of_d_v_div_r"
+mesa_source = "star/private/tdc_hydro.f90:491-518"
+rust_target = "crates/spyres-star/src/hydro/tdc_hydro.rs::compute_rho_form_of_d_v_div_r"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::r2_star_solver::r2_tdc_viscosity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/turb_info.f90::switch_to_adiabatic"
+mesa_source = "star/private/turb_info.f90:402-408"
+rust_target = "crates/spyres-star/src/mix/unwired.rs::switch_to_adiabatic"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::mix::unwired::tests::smoke_slope_limit_and_switch_to_adiabatic"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/winds.f90::do_set_mdot::eval_Bjorklund_wind"
+mesa_source = "star/private/winds.f90:479-495"
+rust_target = "crates/spyres-star/src/winds/winds.rs::eval_bjorklund_wind"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::winds_159_parity::test_mesa_26_4_1_vink_and_bjorklund_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/winds.f90::do_set_mdot::eval_Nieuwenhuijzen_wind"
+mesa_source = "star/private/winds.f90:619-632"
+rust_target = "crates/spyres-star/src/winds/winds.rs::eval_nieuwenhuijzen_wind"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::winds_159_parity::test_mesa_26_4_1_dutch_cool_sedd_and_rlo_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::check_change_integer_timestep_limit"
+mesa_source = "star/public/star_lib.f90:3223-3244"
+rust_target = "crates/spyres-star/src/evolve/timestep_checks.rs::check_integer_limit"
+python_name = ""
+status = "ported"
+transform = "rename:check_integer_limit"
+evidence = "test:spyres-star::unit_tests::evolve_timestep_checks::test_check_integer_limit_leaves_ratio_untouched_for_nonpositive_value_or_limit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::get_current_abundance"
+mesa_source = "star/public/star_lib.f90:1900-1914"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::get_current_abundance"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_get_current_abundance_h1_matches_mass_weighted_average"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::get_current_y_at_point"
+mesa_source = "star/public/star_lib.f90:1841-1853"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::get_current_y_at_point"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_get_current_y_at_point_surface_matches_single_cell_section"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::get_current_y_in_section"
+mesa_source = "star/public/star_lib.f90:1826-1838"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::get_current_y_in_section"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_get_current_y_in_section_outer_cells_is_nonnegative"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::get_current_z_at_point"
+mesa_source = "star/public/star_lib.f90:1885-1897"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::get_current_z_at_point"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_get_current_z_at_point_surface_is_nonnegative"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::get_current_z_in_section"
+mesa_source = "star/public/star_lib.f90:1870-1882"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::get_current_z_in_section"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_get_current_z_whole_star_matches_full_section"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::remesh_for_TDC_pulsation"
+mesa_source = "star/public/star_lib.f90:821-829"
+rust_target = "crates/spyres-star/src/state/star_lib_ext.rs::remesh_for_tdc_pulsation"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_lib_ext::tests::scalar_queries_profile_and_abundance_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::rsp_do1_eos_and_kap"
+mesa_source = "star/public/star_lib.f90:3187-3193"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::rsp_do1_eos_and_kap"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_rsp_do1_eos_and_kap_surface_index_succeeds"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::set_abundance_ratio_in_section"
+mesa_source = "star/public/star_lib.f90:1060-1068"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::set_abundance_ratio_in_section"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_set_abundance_ratio_in_section_leaves_interior_unchanged"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::set_composition_in_section"
+mesa_source = "star/public/star_lib.f90:1027-1035"
+rust_target = "crates/spyres-star/src/init/adjust_xyz_extra.rs::set_composition"
+python_name = ""
+status = "ported"
+transform = "rename:set_composition"
+evidence = "test:spyres-star::r2_star_init::adjust_xyz_net::adjust_xyz_composition_and_mixing_0ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::set_y_in_section"
+mesa_source = "star/public/star_lib.f90:1093-1104"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::set_y_in_section"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_set_y_in_section_outer_range_updates_helium_fraction"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::set_z_in_section"
+mesa_source = "star/public/star_lib.f90:1122-1136"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::set_z_in_section"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_set_z_in_section_outer_range_updates_metallicity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_build_atm"
+mesa_source = "star/public/star_lib.f90:683-690"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_build_atm"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_build_atm_valid_surface_produces_nonempty_points"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_change_to_new_small_net"
+mesa_source = "star/public/star_lib.f90:932-941"
+rust_target = "crates/spyres-star/src/micro/micro.rs::change_model_network_with_adjust+change_model_network"
+python_name = ""
+status = "ported"
+transform = "split:change_model_network_with_adjust+change_model_network"
+evidence = "test:spyres-star::change_net_parity::test_change_model_network_basic_to_o18_ne22_high_z_exact_hex_parity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_check_limits"
+mesa_source = "star/public/star_lib.f90:610-615"
+rust_target = "crates/spyres-star/src/evolve/termination.rs::do_check_limits+eval_check_limits_core"
+python_name = ""
+status = "ported"
+transform = "split:do_check_limits+eval_check_limits_core"
+evidence = "test:spyres-star::r2_star_step::check_limits_matches_mesa"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_create_RSP2_model"
+mesa_source = "star/public/star_lib.f90:3168-3173"
+rust_target = "crates/spyres-star/src/state/star_lib_ext.rs::star_create_rsp2_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::state::star_lib_ext::tests::relax_and_remove_shells_guard_smoke"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_ejecta_mass"
+mesa_source = "star/public/star_lib.f90:3258-3266"
+rust_target = "crates/spyres-star/src/evolve/core_masses.rs::get_ejecta_mass"
+python_name = ""
+status = "ported"
+transform = "rename:get_ejecta_mass"
+evidence = "test:spyres-star::unit_tests::io_history_eval::test_newly_added_scalar_history_columns_match_oracles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_evolve_to_check_point"
+mesa_source = "star/public/star_lib.f90:1595-1646"
+rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_internal_evolve+override_controls_for_relax"
+python_name = ""
+status = "ported"
+transform = "split:do_internal_evolve+override_controls_for_relax"
+evidence = "test:spyres-star::unit_tests::core_hydro_evolve::test_1011_do_internal_evolve_clears_first_model_only_at_finish_step"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_get_XYZ"
+mesa_source = "star/public/star_lib.f90:1946-1957"
+rust_target = "crates/spyres-star/src/state/star_utils_misc.rs::get_xyz"
+python_name = ""
+status = "ported"
+transform = "rename:get_xyz"
+evidence = "test:spyres-star::unit_tests::state_star_utils_face_xh::xyz_clips_and_csound_flags_negative_squares"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_get_eos"
+mesa_source = "star/public/star_lib.f90:2058-2081"
+rust_target = "crates/spyres-star/src/micro/eos_support.rs::get_eos"
+python_name = ""
+status = "ported"
+transform = "rename:get_eos"
+evidence = "test:spyres-star::r2_star_solver::r2_eos_support_all8"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_get_kap"
+mesa_source = "star/public/star_lib.f90:2170-2195"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_get_kap"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_get_kap_surface_zone_returns_positive_opacity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_get_profile_val"
+mesa_source = "star/public/star_lib.f90:2969-2974"
+rust_target = "crates/spyres-star/src/state/star_lib_io.rs::star_get_profile_val"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::unit_tests::io_logs_writer::test_1923_pgstar_populates_extra_profile_cols_and_star_lib_io_reads_them"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_history_specs"
+mesa_source = "star/public/star_lib.f90:2934-2942"
+rust_target = "crates/spyres-star/src/state/star_lib_io.rs::star_history_specs"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::hist_prof_152::star_lib_history_and_profile_queries_forward_like_upstream"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_history_values"
+mesa_source = "star/public/star_lib.f90:2945-2957"
+rust_target = "crates/spyres-star/src/state/star_lib_io.rs::star_history_values"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::hist_prof_152::star_lib_history_and_profile_queries_forward_like_upstream"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_info_at_q"
+mesa_source = "star/public/star_lib.f90:1978-1994"
+rust_target = "crates/spyres-star/src/state/core_boundaries.rs::get_info_at_q"
+python_name = ""
+status = "ported"
+transform = "rename:get_info_at_q"
+evidence = "test:spyres-star::r2_star_io::r2_star_io_report_and_boundaries"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_load_restart_photo"
+mesa_source = "star/public/star_lib.f90:474-480"
+rust_target = "crates/spyres-star/src/init/restart.rs::load_restart_photo+finish_restart"
+python_name = ""
+status = "ported"
+transform = "split:load_restart_photo+finish_restart"
+evidence = "test:spyres-star::init::load_model::tests::finish_load_model_standalone_for_photo_restart_matches_finish_restart"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_mlt_gradT"
+mesa_source = "star/public/star_lib.f90:3077-3098"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_mlt_grad_t"
+python_name = ""
+status = "ported"
+transform = "rename:star_mlt_grad_t"
+evidence = "test:spyres-star::cov4a2_hydro_vars_atm::star_mlt_grad_t_other_mlt_hook_overrides_gradient"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_mlt_results"
+mesa_source = "star/public/star_lib.f90:3101-3133"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_mlt_results"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a2_hydro_vars_atm::star_mlt_results_max_conv_vel_cap_bounds_convective_speed"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_relax_angular_momentum"
+mesa_source = "star/public/star_lib.f90:1427-1442"
+rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_angular_momentum"
+python_name = ""
+status = "ported"
+transform = "rename:do_relax_angular_momentum"
+evidence = "test:spyres-star::r2_star_init::set_flags_relax::run_star_support_and_relax_drivers_0ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_relax_composition"
+mesa_source = "star/public/star_lib.f90:1408-1425"
+rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_composition"
+python_name = ""
+status = "ported"
+transform = "rename:do_relax_composition"
+evidence = "test:spyres-star::init::run_star_support_extra::tests::merger_rejects_nan_entropy_clears_rotation_and_surface_bounds_check"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_relax_entropy"
+mesa_source = "star/public/star_lib.f90:1444-1459"
+rust_target = "crates/spyres-star/src/init/relax_entropy.rs::do_relax_entropy"
+python_name = ""
+status = "ported"
+transform = "rename:do_relax_entropy"
+evidence = "test:spyres-star::unit_tests::time_primary::relax_entropy_with_time_zeroed_advances_star_age_from_zero_and_restores_the_clock"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_relax_num_steps"
+mesa_source = "star/public/star_lib.f90:1573-1579"
+rust_target = "crates/spyres-star/src/init/relax_driver.rs::do_relax_num_steps"
+python_name = ""
+status = "ported"
+transform = "rename:do_relax_num_steps"
+evidence = "test:spyres-star::rsp_step_relax_oracle::rsp_relax_num_steps_matches_mesa_26_4_1_oracle_0ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_remnant_mass"
+mesa_source = "star/public/star_lib.f90:3247-3255"
+rust_target = "crates/spyres-star/src/evolve/core_masses.rs::get_remnant_mass"
+python_name = ""
+status = "ported"
+transform = "rename:get_remnant_mass"
+evidence = "test:spyres-star::unit_tests::io_history_eval::test_newly_added_scalar_history_columns_match_oracles"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_remove_center_by_mass_fraction_q"
+mesa_source = "star/public/star_lib.f90:2434-2440"
+rust_target = "crates/spyres-star/src/mesh/remove_center.rs::do_remove_inner_fraction_q"
+python_name = ""
+status = "ported"
+transform = "rename:do_remove_inner_fraction_q"
+evidence = "test:spyres-star::r2_star_init::remove_shells::remove_center_cases_0ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_RSP2_flag"
+mesa_source = "star/public/star_lib.f90:831-840"
+rust_target = "crates/spyres-star/src/state/star_lib_ext.rs::star_set_rsp2_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::evolve_driver_618::test_1289_rsp2_step_does_not_cap_dt_next_by_period"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_RSP_flag"
+mesa_source = "star/public/star_lib.f90:843-849"
+rust_target = "crates/spyres-star/src/state/star_lib_ext.rs::star_set_rsp_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::evolve_driver_618::test_1289_rsp2_step_does_not_cap_dt_next_by_period"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_abundance_ratio"
+mesa_source = "star/public/star_lib.f90:1047-1057"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_set_abundance_ratio"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_set_abundance_ratio_whole_star_updates_species_ratio"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_am_nu_rot_flag"
+mesa_source = "star/public/star_lib.f90:861-867"
+rust_target = "crates/spyres-star/src/init/job_flags.rs::set_am_nu_rot_flag"
+python_name = ""
+status = "ported"
+transform = "rename:set_am_nu_rot_flag"
+evidence = "test:spyres-star::init::job_flags::tests::j_rot_flag_needs_w_div_wc_with_rotation_or_change_j_rot_flag"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_composition"
+mesa_source = "star/public/star_lib.f90:1014-1024"
+rust_target = "crates/spyres-star/src/init/adjust_xyz_extra.rs::set_composition"
+python_name = ""
+status = "ported"
+transform = "rename:set_composition"
+evidence = "test:spyres-star::r2_star_init::adjust_xyz_net::adjust_xyz_composition_and_mixing_0ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_uniform_composition"
+mesa_source = "star/public/star_lib.f90:1004-1011"
+rust_target = "crates/spyres-star/src/init/adjust_xyz_extra.rs::set_uniform_composition"
+python_name = ""
+status = "ported"
+transform = "rename:set_uniform_composition"
+evidence = "test:spyres-star::r2_star_init::adjust_xyz_net::adjust_xyz_composition_and_mixing_0ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_xqs"
+mesa_source = "star/public/star_lib.f90:2048-2055"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_set_xqs"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_set_xqs_valid_dq_complements_q"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_set_y"
+mesa_source = "star/public/star_lib.f90:1079-1090"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_set_y"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_star_set_y_whole_star_updates_helium_fraction"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_total_energy_integrals"
+mesa_source = "star/public/star_lib.f90:2317-2335"
+rust_target = "crates/spyres-star/src/evolve/support.rs::eval_total_energy_integrals"
+python_name = ""
+status = "ported"
+transform = "rename:eval_total_energy_integrals"
+evidence = "test:spyres-star::energy_accounting_151::test_eval_total_energy_integrals_quad_pe_ke_rotation_tdc_rsp_and_rsp2"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::star_xa_for_standard_metals"
+mesa_source = "star/public/star_lib.f90:1960-1975"
+rust_target = "crates/spyres-star/src/state/star_lib.rs::star_xa_for_standard_metals"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a1_star_lib_and_utils::star_lib_xa_for_standard_metals_valid_inputs_sums_to_unity"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/public/star_lib.f90::val_for_profile"
+mesa_source = "star/public/star_lib.f90:1786-1795"
+rust_target = "crates/spyres-star/src/state/star_lib_io.rs::val_for_profile"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::hist_prof_152::star_lib_history_and_profile_queries_forward_like_upstream"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "utils/public/utils_lib.f90::append_data"
+mesa_source = "utils/public/utils_lib.f90:1011-1034"
+rust_target = "crates/spyres-utils/src/unwired.rs::append_data"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-utils::utils_append::append_writers_match_mesa_bytes_after_every_call"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "utils/public/utils_lib.f90::append_data_filter_badnums"
+mesa_source = "utils/public/utils_lib.f90:1036-1063"
+rust_target = "crates/spyres-utils/src/unwired.rs::append_data_filter_badnums"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-utils::utils_append::append_writers_match_mesa_bytes_after_every_call"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "utils/public/utils_lib.f90::append_line"
+mesa_source = "utils/public/utils_lib.f90:987-1008"
+rust_target = "crates/spyres-utils/src/unwired.rs::append_line"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-utils::utils_append::append_writers_match_mesa_bytes_after_every_call"
+issues = []
+notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
