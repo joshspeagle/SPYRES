@@ -210,7 +210,7 @@ impl AsteroExtras for SearchAsteroExtras {
 }
 
 /// Handler for `astero/example_astero` checking `1.0 < best_chi2 < 15.0`
-/// and returning `"xtra1"` on success.
+/// and returning `"good chi^2"` on success.
 #[derive(Debug, Default, Clone)]
 pub struct ExampleAsteroExtras {
     /// Last recorded `best_chi2`.
@@ -262,8 +262,9 @@ impl AsteroExtras for ExampleAsteroExtras {
         self.testhub_extras = vec![(String::from("chi2"), best_chi2)];
         self.termination_code_str = None;
         if best_chi2 > 1.0 && best_chi2 < 15.0 {
+            // `astero/test_suite/example_astero/src/run_star_extras.f90:211-214`.
             self.termination_code_str = Some(String::from("good chi^2"));
-            return Ok(Some(String::from("xtra1")));
+            return Ok(Some(String::from("good chi^2")));
         }
         Ok(None)
     }

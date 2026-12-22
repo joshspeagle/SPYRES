@@ -381,10 +381,12 @@ fn double_bh_covers_wind_audited_writes_and_termination_branches() {
     // L2 overflow at ZAMS terminates.
     bin.set_ignore_rlof_flag(true);
     bin.rl_relative_gap = [0.5, -0.2];
-    assert!(matches!(
+    assert_eq!(
         extras.finish_step(&mut bin),
-        BinaryExtrasAction::Terminate(msg) if msg.contains("L2 at ZAMS")
-    ));
+        BinaryExtrasAction::Terminate(String::from(
+            "extras_binary_finish_step"
+        ))
+    );
 
     // Both stars depleted in He4 transitions point_mass_i and terminates.
     let mut s1_dep = synthetic_star(4, 0.0, 0.0, 0.0);
@@ -400,10 +402,12 @@ fn double_bh_covers_wind_audited_writes_and_termination_branches() {
         s2_dep.xa[k * sp + c12_idx] = 1.0;
     }
     let mut bin_dep = synthetic_binary_two_stars(s1_dep, s2_dep, 50.0);
-    assert!(matches!(
+    assert_eq!(
         extras.finish_step(&mut bin_dep),
-        BinaryExtrasAction::Terminate(msg) if msg.contains("helium depletion")
-    ));
+        BinaryExtrasAction::Terminate(String::from(
+            "extras_binary_finish_step"
+        ))
+    );
     assert_eq!(bin_dep.point_mass_i, 1);
 }
 
@@ -427,10 +431,12 @@ fn jdot_and_wind_fed_binary_handlers_match_formulas_and_xtra() {
     bin.separation = 10.0 * RSUN;
     assert_eq!(gr.check_model(&mut bin), BinaryExtrasAction::KeepGoing);
     bin.donor.mstar_dot = -1.0;
-    assert!(matches!(
+    assert_eq!(
         gr.check_model(&mut bin),
-        BinaryExtrasAction::Terminate(msg) if msg.contains("RLO")
-    ));
+        BinaryExtrasAction::Terminate(String::from(
+            "extras_binary_check_model"
+        ))
+    );
 
     // jdot_ml_check
     let mut ml = JdotMlCheckBinaryExtras::new();
@@ -442,10 +448,12 @@ fn jdot_and_wind_fed_binary_handlers_match_formulas_and_xtra() {
     let cols_ml = ml.extra_binary_history_columns(&bin);
     assert_eq!(cols_ml[0].0, "expected_separation");
     assert!(cols_ml[0].1.is_finite());
-    assert!(matches!(
+    assert_eq!(
         ml.check_model(&mut bin),
-        BinaryExtrasAction::Terminate(msg) if msg.contains("orbital separation")
-    ));
+        BinaryExtrasAction::Terminate(String::from(
+            "extras_binary_check_model"
+        ))
+    );
 
     // jdot_ls_check (exact upstream typo `spin_orital_period_ratio`)
     let ls = JdotLsCheckBinaryExtras::new();
@@ -576,7 +584,7 @@ fn astero_handlers_cover_search_example_files_and_surface_checks() {
     let mut ex = ExampleAsteroExtras::new();
     assert_eq!(
         ex.extras_after_evolve(&model, 5.0).expect("good chi2"),
-        Some(String::from("xtra1"))
+        Some(String::from("good chi^2"))
     );
     assert_eq!(ex.termination_code_str.as_deref(), Some("good chi^2"));
     assert_eq!(

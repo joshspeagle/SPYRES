@@ -208,8 +208,13 @@ impl BinaryExtras for DoubleBhBinaryExtras {
             if thermal < 0.005 && s1_age > 1.0e2 {
                 let gap1 = bin.rl_relative_gap_by_star()[0];
                 if gap1 > 0.320_819_224 {
+                    // `binary/test_suite/double_bh/src/run_binary_extras.f90:177-180`.
+                    eprintln!(
+                        "extras_binary_finish_step: Terminate due to overflow \
+                         of L2 at ZAMS"
+                    );
                     return BinaryExtrasAction::Terminate(String::from(
-                        "Terminate due to overflow of L2 at ZAMS",
+                        "extras_binary_finish_step",
                     ));
                 }
                 if gap1 > 0.0 {
@@ -264,8 +269,13 @@ impl BinaryExtras for DoubleBhBinaryExtras {
             (h1, he4, surface_avg_x_by_name(s1, "he4"))
         };
         if s1_h1 > 1.0e-3 && (s1_he4 - s1_surf_he4) > 0.2 {
+            // `binary/test_suite/double_bh/src/run_binary_extras.f90:210-214`.
+            eprintln!(
+                "extras_binary_finish_step: Terminate due to primary not \
+                 evolving homogeneously"
+            );
             return BinaryExtrasAction::Terminate(String::from(
-                "Terminate due to primary not evolving homogeneously",
+                "extras_binary_finish_step",
             ));
         }
 
@@ -286,8 +296,13 @@ impl BinaryExtras for DoubleBhBinaryExtras {
             (h1, he4, surface_avg_x_by_name(s2, "he4"))
         };
         if s2_h1 > 1.0e-3 && (s2_he4 - s2_surf_he4) > 0.2 {
+            // `binary/test_suite/double_bh/src/run_binary_extras.f90:217-221`.
+            eprintln!(
+                "extras_binary_finish_step: Terminate due to secondary not \
+                 evolving homogeneously"
+            );
             return BinaryExtrasAction::Terminate(String::from(
-                "Terminate due to secondary not evolving homogeneously",
+                "extras_binary_finish_step",
             ));
         }
 
@@ -309,8 +324,12 @@ impl BinaryExtras for DoubleBhBinaryExtras {
             }
         }
         if (pm_i == 1 && s2_he4 < 1.0e-5) || (pm_i == 2 && s1_he4 < 1.0e-5) {
+            // `binary/test_suite/double_bh/src/run_binary_extras.f90:243-255`.
+            eprintln!(
+                "extras_binary_finish_step: Terminate due to helium depletion"
+            );
             return BinaryExtrasAction::Terminate(String::from(
-                "Terminate due to helium depletion",
+                "extras_binary_finish_step",
             ));
         }
         BinaryExtrasAction::KeepGoing
@@ -405,14 +424,23 @@ impl BinaryExtras for JdotGrCheckBinaryExtras {
     fn check_model(&mut self, bin: &mut BinarySystem) -> BinaryExtrasAction {
         let s1_mdot = bin.star_slot_ref(1).map_or(0.0, |s| s.mstar_dot);
         if s1_mdot != 0.0 {
+            // `binary/test_suite/jdot_gr_check/src/run_binary_extras.f90:161-163`.
+            eprintln!(
+                "extras_binary_check_model: terminate due to beginning of RLO"
+            );
             return BinaryExtrasAction::Terminate(String::from(
-                "terminate due to beginning of RLO",
+                "extras_binary_check_model",
             ));
         }
         let _ = self.update_expected_separation(bin);
         if self.separation_error.abs() > 1.0e-2 {
+            // `binary/test_suite/jdot_gr_check/src/run_binary_extras.f90:164-167`.
+            eprintln!(
+                "extras_binary_check_model: Terminate because of large error \
+                 in orbital separation"
+            );
             return BinaryExtrasAction::Terminate(String::from(
-                "Terminate because of large error in orbital separation",
+                "extras_binary_check_model",
             ));
         }
         BinaryExtrasAction::KeepGoing
@@ -507,8 +535,13 @@ impl BinaryExtras for JdotMlCheckBinaryExtras {
     fn check_model(&mut self, bin: &mut BinarySystem) -> BinaryExtrasAction {
         let _ = self.update_expected_separation(bin);
         if self.separation_error.abs() > 1.0e-4 {
+            // `binary/test_suite/jdot_ml_check/src/run_binary_extras.f90:173-176`.
+            eprintln!(
+                "extras_binary_check_model: Terminate because of large error \
+                 in orbital separation"
+            );
             return BinaryExtrasAction::Terminate(String::from(
-                "Terminate because of large error in orbital separation",
+                "extras_binary_check_model",
             ));
         }
         BinaryExtrasAction::KeepGoing
