@@ -2144,7 +2144,7 @@ parent = ""
 first = 82
 last = 129
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2153,7 +2153,7 @@ parent = ""
 first = 133
 last = 170
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2162,7 +2162,7 @@ parent = ""
 first = 174
 last = 192
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2171,7 +2171,7 @@ parent = ""
 first = 196
 last = 210
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2180,7 +2180,7 @@ parent = ""
 first = 214
 last = 228
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2189,7 +2189,7 @@ parent = ""
 first = 232
 last = 269
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2198,7 +2198,7 @@ parent = ""
 first = 273
 last = 291
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2207,7 +2207,7 @@ parent = ""
 first = 295
 last = 309
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2216,7 +2216,7 @@ parent = ""
 first = 313
 last = 334
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2225,7 +2225,7 @@ parent = ""
 first = 338
 last = 354
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2234,7 +2234,7 @@ parent = ""
 first = 358
 last = 373
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2243,7 +2243,7 @@ parent = ""
 first = 377
 last = 393
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
@@ -2252,7 +2252,7 @@ parent = ""
 first = 397
 last = 410
 category = "dead_code"
-reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; homogeneous-sphere analytic model constructed only via model_factory_m.fypp:117 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/losc_file_m.fypp"
@@ -2270,7 +2270,7 @@ parent = ""
 first = 69
 last = 145
 category = "dead_code"
-reason = "Dispatches model_type/file_format of the standalone gyre executable to the file readers and analytic models; gyre_mesa_m builds its evol_model_t through init_mesa_model."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; standalone GYRE model dispatcher used by frontend/gyre/gyre_map.fypp:41; gyre_mesa_m builds evol_model_t directly via init_mesa_model/read_mesa_model."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/osc_file_m.fypp"
@@ -2315,7 +2315,7 @@ parent = ""
 first = 94
 last = 193
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2324,7 +2324,7 @@ parent = ""
 first = 197
 last = 230
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2333,7 +2333,7 @@ parent = ""
 first = 234
 last = 294
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2342,7 +2342,7 @@ parent = ""
 first = 298
 last = 312
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2351,7 +2351,7 @@ parent = ""
 first = 316
 last = 334
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2360,7 +2360,7 @@ parent = ""
 first = 338
 last = 387
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2369,7 +2369,7 @@ parent = ""
 first = 391
 last = 408
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2378,7 +2378,7 @@ parent = ""
 first = 412
 last = 445
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2387,7 +2387,7 @@ parent = ""
 first = 449
 last = 463
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2396,7 +2396,7 @@ parent = ""
 first = 467
 last = 481
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2405,7 +2405,7 @@ parent = ""
 first = 485
 last = 500
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2414,7 +2414,7 @@ parent = ""
 first = 504
 last = 519
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2423,7 +2423,7 @@ parent = ""
 first = 523
 last = 544
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2432,7 +2432,7 @@ parent = ""
 first = 548
 last = 566
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2441,7 +2441,7 @@ parent = ""
 first = 570
 last = 585
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2450,7 +2450,7 @@ parent = ""
 first = 589
 last = 605
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
@@ -2459,7 +2459,7 @@ parent = ""
 first = 609
 last = 622
 category = "dead_code"
-reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAIT analytic model read only via model_factory_m.fypp:109 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfaitd_file_m.fypp"
@@ -2495,7 +2495,7 @@ parent = ""
 first = 67
 last = 85
 category = "dead_code"
-reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAITD analytic model read only via model_factory_m.fypp:113 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfaitd_model_m.fypp"
@@ -2504,7 +2504,7 @@ parent = ""
 first = 89
 last = 103
 category = "dead_code"
-reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAITD analytic model read only via model_factory_m.fypp:113 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfaitd_model_m.fypp"
@@ -2513,7 +2513,7 @@ parent = ""
 first = 107
 last = 122
 category = "dead_code"
-reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAITD analytic model read only via model_factory_m.fypp:113 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/parfaitd_model_m.fypp"
@@ -2522,7 +2522,7 @@ parent = ""
 first = 126
 last = 140
 category = "dead_code"
-reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; PARFAITD analytic model read only via model_factory_m.fypp:113 in standalone GYRE frontends."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_file_m.fypp"
@@ -2540,7 +2540,7 @@ parent = ""
 first = 102
 last = 251
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2549,7 +2549,7 @@ parent = ""
 first = 255
 last = 269
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2558,7 +2558,7 @@ parent = ""
 first = 273
 last = 287
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2567,7 +2567,7 @@ parent = ""
 first = 291
 last = 305
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2576,7 +2576,7 @@ parent = ""
 first = 309
 last = 323
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2585,7 +2585,7 @@ parent = ""
 first = 327
 last = 348
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2594,7 +2594,7 @@ parent = ""
 first = 352
 last = 397
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2603,7 +2603,7 @@ parent = ""
 first = 401
 last = 438
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2612,7 +2612,7 @@ parent = ""
 first = 442
 last = 477
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2621,7 +2621,7 @@ parent = ""
 first = 481
 last = 509
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2630,7 +2630,7 @@ parent = ""
 first = 513
 last = 546
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2639,7 +2639,7 @@ parent = ""
 first = 550
 last = 572
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2648,7 +2648,7 @@ parent = ""
 first = 576
 last = 621
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2657,7 +2657,7 @@ parent = ""
 first = 625
 last = 662
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2666,7 +2666,7 @@ parent = ""
 first = 666
 last = 729
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2675,7 +2675,7 @@ parent = ""
 first = 733
 last = 748
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2684,7 +2684,7 @@ parent = ""
 first = 752
 last = 803
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2693,7 +2693,7 @@ parent = ""
 first = 807
 last = 829
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2702,7 +2702,7 @@ parent = ""
 first = 833
 last = 854
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2711,7 +2711,7 @@ parent = ""
 first = 858
 last = 878
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2720,7 +2720,7 @@ parent = ""
 first = 882
 last = 939
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2729,7 +2729,7 @@ parent = ""
 first = 943
 last = 999
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
@@ -2738,7 +2738,7 @@ parent = ""
 first = 1003
 last = 1016
 category = "dead_code"
-reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; numerical polytrope model read only via model_factory_m.fypp:105, frontend/tools/poly_to_fgong.fypp:87, and frontend/tools/poly_to_txt.fypp:72."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/wdec_file_m.fypp"
@@ -2783,7 +2783,7 @@ parent = ""
 first = 46
 last = 320
 category = "dead_code"
-reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; Lane-Emden solver used only by frontend/tools/build_poly.fypp:28,105 and standalone polytrope builders."
 
 [[na]]
 upstream_path = "gyre/gyre/src/poly/lane_emden_m.fypp"
@@ -2792,7 +2792,7 @@ parent = "solve_lane_emden"
 first = 251
 last = 271
 category = "dead_code"
-reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; Lane-Emden solver used only by frontend/tools/build_poly.fypp:28,105 and standalone polytrope builders."
 
 [[na]]
 upstream_path = "gyre/gyre/src/poly/lane_emden_m.fypp"
@@ -2801,7 +2801,7 @@ parent = "solve_lane_emden"
 first = 275
 last = 297
 category = "dead_code"
-reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; Lane-Emden solver used only by frontend/tools/build_poly.fypp:28,105 and standalone polytrope builders."
 
 [[na]]
 upstream_path = "gyre/gyre/src/poly/lane_emden_m.fypp"
@@ -2810,7 +2810,7 @@ parent = "solve_lane_emden"
 first = 301
 last = 318
 category = "dead_code"
-reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; Lane-Emden solver used only by frontend/tools/build_poly.fypp:28,105 and standalone polytrope builders."
 
 [[na]]
 upstream_path = "gyre/gyre/src/common/string_m.fypp"
@@ -2907,266 +2907,266 @@ upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
 routine = "sad_bound_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
 routine = "stencil_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
 routine = "build_i"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
 routine = "build_regular_i_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
 routine = "build_o"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
 routine = "build_vacuum_o_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bvp_m.fypp"
 routine = "sad_bvp_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP constructed only by tide/tidal_resp_m.fypp:155 and frontend/tools/eval_love.fypp:51,121."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bvp_m.fypp"
 routine = "wave_t_inhom_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP constructed only by tide/tidal_resp_m.fypp:155 and frontend/tools/eval_love.fypp:51,121."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_bvp_m.fypp"
 routine = "wave_t_y_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP constructed only by tide/tidal_resp_m.fypp:155 and frontend/tools/eval_love.fypp:51,121."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_diff_m.fypp"
 routine = "sad_diff_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_diff_m.fypp"
 routine = "build"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
 routine = "sad_eqns_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
 routine = "stencil"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
 routine = "A"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
 routine = "xA"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_match_m.fypp"
 routine = "sad_match_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_match_m.fypp"
 routine = "stencil_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_match_m.fypp"
 routine = "build"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "sad_trans_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "stencil"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "trans_eqns"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "trans_cond"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "trans_vars"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "G_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "H_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
 routine = "dH_"
 parent = ""
 category = "dead_code"
-reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; static-adiabatic BVP component constructed only via sad_bvp_t (tide/tidal_resp_m.fypp:155, frontend/tools/eval_love.fypp:51,121)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
 routine = "tnad_bvp_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP constructed only by tide/tidal_resp_m.fypp:150 and frontend/gyre/gyre.fypp:252."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
 routine = "wave_t_hom_"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP constructed only by tide/tidal_resp_m.fypp:150 and frontend/gyre/gyre.fypp:252."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
 routine = "wave_t_inhom_"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP constructed only by tide/tidal_resp_m.fypp:150 and frontend/gyre/gyre.fypp:252."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
 routine = "wave_t_y_"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP constructed only by tide/tidal_resp_m.fypp:150 and frontend/gyre/gyre.fypp:252."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_diff_m.fypp"
 routine = "tnad_diff_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_diff_m.fypp"
 routine = "build"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
 routine = "tnad_eqns_t_"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
 routine = "stencil"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
 routine = "A"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
 routine = "xA"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
 routine = "y_trb"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
 routine = "F_trb"
 parent = ""
 category = "dead_code"
-reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; time-domain nonadiabatic BVP component constructed only via tnad_bvp_t (tide/tidal_resp_m.fypp:150, frontend/gyre/gyre.fypp:252)."
 
 [[na]]
 upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
@@ -3511,7 +3511,7 @@ parent = ""
 first = 82
 last = 243
 category = "dead_code"
-reason = "Tidal response driver (eval_resp, setup_tides_), reachable only from the standalone gyre tides front end and the eval_love tool; gyre_mesa_m builds no tidal response."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; tidal response driver called only by frontend/gyre/gyre_tides.fypp:167."
 
 [[na]]
 upstream_path = "gyre/gyre/src/tide/tidal_resp_m.fypp"
@@ -3520,4 +3520,4 @@ parent = ""
 first = 247
 last = 378
 category = "dead_code"
-reason = "Tidal response driver (eval_resp, setup_tides_), reachable only from the standalone gyre tides front end and the eval_love tool; gyre_mesa_m builds no tidal response."
+reason = "Unreachable from MESA entry points astero/private/gyre_support.f90 and star/job/gyre_in_mesa_extras_set_velocities.inc via gyre_mesa_m::{init,final,get_par,set_par,set_constant,read_model,set_model,get_modes} per notes/audit/gyre_call_graph_2101.json; tidal response driver called only by frontend/gyre/gyre_tides.fypp:167."
