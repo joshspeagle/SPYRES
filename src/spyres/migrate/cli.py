@@ -122,18 +122,21 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
 
     p_lookup = sub.add_parser(
         "lookup",
-        help="Search MESA controls, columns, hooks, fields, and routines.",
+        help=(
+            "Search MESA controls, columns, hooks, fields, routines, and "
+            "internal writes."
+        ),
     )
     p_lookup.add_argument(
         "query",
         help=(
             "Identifier or substring to search across MESA, Rust, Python, "
-            "and routine keys."
+            "routine, and internal-write keys."
         ),
     )
     p_lookup.add_argument(
         "--kind",
-        choices=[k.value for k in schema.EntryKind],
+        choices=list(lookup.LOOKUP_KINDS),
         default=None,
         help="Filter results to one migration-map entry kind.",
     )
@@ -459,6 +462,8 @@ def _run_lookup(
         loaded.entries,
         loaded.entry_origins,
         args.query,
+        internal_writes=loaded.internal_writes,
+        internal_write_origins=loaded.internal_write_origins,
         kind=args.kind,
         status=args.status,
         exact=args.exact,
