@@ -201,6 +201,14 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_other_kap_get: bool,
     pub(super) has_set_op_mono_factors: bool,
     pub(super) has_other_surface_pt: bool,
+    pub(super) has_other_astero_freq_corr: bool,
+    pub(super) has_other_diffusion: bool,
+    pub(super) has_other_diffusion_coefficients: bool,
+    pub(super) has_other_diffusion_factor: bool,
+    pub(super) has_other_eps_grav: bool,
+    pub(super) has_other_kap_get_op_mono: bool,
+    pub(super) has_other_net_derivs: bool,
+    pub(super) has_other_net_get: bool,
     pub(super) has_other_wind: bool,
     pub(super) has_other_adjust_mdot: bool,
     pub(super) has_other_torque: bool,
@@ -238,6 +246,7 @@ impl PyStarExtrasAdapter {
     ///
     /// # Errors
     /// Returns [`PyErr`] if attribute inspection fails.
+    #[allow(clippy::too_many_lines)]
     pub fn new(py: Python<'_>, obj: Py<PyAny>) -> PyResult<Self> {
         let b = obj.bind(py);
         Ok(Self {
@@ -267,6 +276,26 @@ impl PyStarExtrasAdapter {
             has_other_kap_get: hook_is_active(b, "other_kap_get")?,
             has_set_op_mono_factors: hook_is_active(b, "set_op_mono_factors")?,
             has_other_surface_pt: hook_is_active(b, "other_surface_pt")?,
+            has_other_astero_freq_corr: hook_is_active(
+                b,
+                "other_astero_freq_corr",
+            )?,
+            has_other_diffusion: hook_is_active(b, "other_diffusion")?,
+            has_other_diffusion_coefficients: hook_is_active(
+                b,
+                "other_diffusion_coefficients",
+            )?,
+            has_other_diffusion_factor: hook_is_active(
+                b,
+                "other_diffusion_factor",
+            )?,
+            has_other_eps_grav: hook_is_active(b, "other_eps_grav")?,
+            has_other_kap_get_op_mono: hook_is_active(
+                b,
+                "other_kap_get_op_mono",
+            )?,
+            has_other_net_derivs: hook_is_active(b, "other_net_derivs")?,
+            has_other_net_get: hook_is_active(b, "other_net_get")?,
             has_other_wind: hook_is_active(b, "other_wind")?,
             has_other_adjust_mdot: hook_is_active(b, "other_adjust_mdot")?,
             has_other_torque: hook_is_active(b, "other_torque")?,

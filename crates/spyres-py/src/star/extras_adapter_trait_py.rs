@@ -11,11 +11,14 @@ use spyres_star::inlist::runner::{
 };
 use spyres_star::mesh::remove_surface_cut::remove_surface_at_cell_k;
 use spyres_star::micro::other_hooks::{
-    OtherKapGetHandle, OtherRateGetHandle, OtherScreeningHandle,
+    OtherKapGetHandle, OtherKapGetOpMonoHandle, OtherNetDerivsHandle,
+    OtherNetGetHandle, OtherRateGetHandle, OtherScreeningHandle,
     SetOpMonoFactorsHandle,
 };
 use spyres_star::state::aux_hooks::{
-    OtherAdjustMltGradtFractionHandle, OtherBeforeStructBurnMixHandle,
+    OtherAdjustMltGradtFractionHandle, OtherAsteroFreqCorrHandle,
+    OtherBeforeStructBurnMixHandle, OtherDiffusionCoefficientsHandle,
+    OtherDiffusionFactorHandle, OtherDiffusionHandle, OtherEpsGravHandle,
     OtherOvershootingSchemeHandle, OtherSurfacePtHandle, StarModelHookHandle,
 };
 use spyres_star::{
@@ -32,13 +35,16 @@ use super::extras_directives_py::{
 };
 use super::extras_hooks_py::{
     PyOtherAdjustMltGradtFractionHook, PyOtherAlphaMltHook,
-    PyOtherBeforeStructBurnMixHook, PyOtherCgravHook,
+    PyOtherAsteroFreqCorrHook, PyOtherBeforeStructBurnMixHook,
+    PyOtherCgravHook, PyOtherDiffusionCoefficientsHook,
+    PyOtherDiffusionFactorHook, PyOtherDiffusionHook, PyOtherEpsGravHook,
     PyOtherMeshDeltaCoeffFactorHook, PyOtherMeshFunctionsHook,
     PyOtherOpacityFactorHook, PyOtherOvershootingSchemeHook,
     PyOtherSurfacePtHook,
 };
 use super::extras_micro_hooks_py::{
-    PyOtherKapGetHook, PyOtherRateGetHook, PyOtherScreeningHook,
+    PyOtherKapGetHook, PyOtherKapGetOpMonoHook, PyOtherNetDerivsHook,
+    PyOtherNetGetHook, PyOtherRateGetHook, PyOtherScreeningHook,
     PySetOpMonoFactorsHook,
 };
 use super::extras_rsp_py::PyRspBuildContext;
@@ -945,6 +951,85 @@ impl StarExtras for PyStarExtrasAdapter {
             OtherSurfacePtHandle::new(PyOtherSurfacePtHook {
                 py_obj: Arc::clone(&self.py_obj),
                 state: Arc::clone(&self.state),
+            })
+        })
+    }
+
+    fn other_astero_freq_corr_handle(
+        &self,
+    ) -> Option<OtherAsteroFreqCorrHandle> {
+        self.has_other_astero_freq_corr.then(|| {
+            OtherAsteroFreqCorrHandle::new(PyOtherAsteroFreqCorrHook {
+                py_obj: Arc::clone(&self.py_obj),
+                state: Arc::clone(&self.state),
+            })
+        })
+    }
+
+    fn other_diffusion_handle(&self) -> Option<OtherDiffusionHandle> {
+        self.has_other_diffusion.then(|| {
+            OtherDiffusionHandle::new(PyOtherDiffusionHook {
+                py_obj: Arc::clone(&self.py_obj),
+                state: Arc::clone(&self.state),
+            })
+        })
+    }
+
+    fn other_diffusion_coefficients_handle(
+        &self,
+    ) -> Option<OtherDiffusionCoefficientsHandle> {
+        self.has_other_diffusion_coefficients.then(|| {
+            OtherDiffusionCoefficientsHandle::new(
+                PyOtherDiffusionCoefficientsHook {
+                    py_obj: Arc::clone(&self.py_obj),
+                    state: Arc::clone(&self.state),
+                },
+            )
+        })
+    }
+
+    fn other_diffusion_factor_handle(
+        &self,
+    ) -> Option<OtherDiffusionFactorHandle> {
+        self.has_other_diffusion_factor.then(|| {
+            OtherDiffusionFactorHandle::new(PyOtherDiffusionFactorHook {
+                py_obj: Arc::clone(&self.py_obj),
+                state: Arc::clone(&self.state),
+            })
+        })
+    }
+
+    fn other_eps_grav_handle(&self) -> Option<OtherEpsGravHandle> {
+        self.has_other_eps_grav.then(|| {
+            OtherEpsGravHandle::new(PyOtherEpsGravHook {
+                py_obj: Arc::clone(&self.py_obj),
+                state: Arc::clone(&self.state),
+            })
+        })
+    }
+
+    fn other_kap_get_op_mono_handle(&self) -> Option<OtherKapGetOpMonoHandle> {
+        self.has_other_kap_get_op_mono.then(|| {
+            OtherKapGetOpMonoHandle::new(PyOtherKapGetOpMonoHook {
+                py_obj: Arc::clone(&self.py_obj),
+                state: Arc::clone(&self.state),
+            })
+        })
+    }
+
+    fn other_net_derivs_handle(&self) -> Option<OtherNetDerivsHandle> {
+        self.has_other_net_derivs.then(|| {
+            OtherNetDerivsHandle::new(PyOtherNetDerivsHook {
+                py_obj: Arc::clone(&self.py_obj),
+            })
+        })
+    }
+
+    fn other_net_get_handle(&self) -> Option<OtherNetGetHandle> {
+        self.has_other_net_get.then(|| {
+            OtherNetGetHandle::new(PyOtherNetGetHook {
+                py_obj: Arc::clone(&self.py_obj),
+                has_other_screening: self.has_other_screening,
             })
         })
     }
