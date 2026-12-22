@@ -634,8 +634,8 @@ fn test_init_applies_and_zero_skips_remove_initial_center_by_temperature() {
     let bundle_zero =
         InlistBundle::from_file(&inlist_zero).expect("strict parse zero");
     let mut m_keep_in = base;
-    m_keep_in.replace_job_pre_freeze(bundle_zero.job.clone());
-    m_keep_in.replace_controls_pre_freeze(bundle_zero.controls.clone());
+    m_keep_in.restore_controls_snapshot("stage_1", "test_setup", None, Some(bundle_zero.job.clone()), None, None);
+    m_keep_in.restore_controls_snapshot("stage_1", "test_setup", Some(bundle_zero.controls.clone()), None, None, None);
     let m_kept = init_or_update_model_from_bundle(
         &bundle_zero,
         Some(m_keep_in),

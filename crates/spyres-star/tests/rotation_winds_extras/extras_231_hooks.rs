@@ -267,8 +267,8 @@ impl StarExtras for IsothermalBallExtras {
         controls.rotation_flag = false;
 
         let mut model = StarModel::new(nz, net.chem_id.clone(), job, controls);
-        model.replace_eos_config_pre_freeze(bundle.eos_config);
-        model.replace_kap_config_pre_freeze(bundle.kap_config.clone());
+        model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(bundle.eos_config), None);
+        model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(bundle.kap_config.clone()));
         model.mstar = mstar;
         model.xmstar = mstar;
         model.mstar_start = mstar;

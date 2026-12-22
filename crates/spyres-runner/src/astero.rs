@@ -13,8 +13,9 @@ use spyres_astero::inlist::overrides::{
 };
 use spyres_astero::inlist::parser::parse_astero_search_controls_with_options;
 use spyres_astero::search::driver::{
-    init_obs_controls_for_bundle, run_star_astero_from_bundle_with_case_hooks,
-    run_star_astero_with_case_hooks, validate_astero_case_controls,
+    init_obs_controls_for_bundle,
+    run_star_astero_from_frozen_bundle_with_case_hooks,
+    run_star_astero_frozen_with_case_hooks, validate_astero_case_controls,
     AsteroCaseHooks, AsteroSearchReport,
 };
 use spyres_schema::provenance::{ControlWriteLog, ProvenanceValue};
@@ -374,7 +375,12 @@ pub(crate) fn run_astero_search_case_with_run_record(
         spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
     let ctrl =
         parse_astero_search_controls_with_options(case_dir, inlist_opts)?;
-    let mut frozen_ctrl = FrozenAsteroControls::freeze_default(ctrl, "stage_1");
+    let mut frozen_ctrl = FrozenAsteroControls::freeze_initial(
+        ctrl,
+        "stage_1",
+        "astero_search_controls",
+        "inlist_astero_search_controls",
+    );
     if frozen_ctrl.mesa_dir.is_none() {
         if let Some(mesa_dir) = resolve_mesa_dir_env() {
             override_astero_control(
@@ -398,7 +404,7 @@ pub(crate) fn run_astero_search_case_with_run_record(
         None
     };
 
-    let search_outcome = run_star_astero_with_case_hooks(
+    let search_outcome = run_star_astero_frozen_with_case_hooks(
         case_dir,
         "inlist",
         max_steps_per_stage,
@@ -435,7 +441,10 @@ pub(crate) fn run_astero_search_case_with_run_record(
     }
     let mut logs = vec![(
         String::from("astero:search_controls"),
-        frozen_ctrl.write_log().clone(),
+        search_rep
+            .astero_write_log
+            .clone()
+            .unwrap_or_else(|| frozen_ctrl.write_log().clone()),
     )];
     logs.extend(collect_star_model_logs("stage_1", last_mod));
     let run_record = build_suite_run_record("astero", case_name, &logs);
@@ -634,7 +643,7 @@ pub fn run_astero_config_with_run_record(
     } else {
         None
     };
-    let search_outcome = run_star_astero_from_bundle_with_case_hooks(
+    let search_outcome = run_star_astero_from_frozen_bundle_with_case_hooks(
         &bundle.star.bundle,
         max_steps_per_stage,
         &frozen_ctrl,
@@ -676,7 +685,10 @@ pub fn run_astero_config_with_run_record(
     prepend_config_stage_logs_onto_collected(&bundle.star, &mut star_logs);
     let mut logs = vec![(
         String::from("astero:search_controls"),
-        frozen_ctrl.write_log().clone(),
+        search_rep
+            .astero_write_log
+            .clone()
+            .unwrap_or_else(|| frozen_ctrl.write_log().clone()),
     )];
     logs.extend(star_logs);
     let run_record = build_config_run_record(

@@ -80,13 +80,13 @@ fn build_pulse_model(o: &mut Oracle) -> StarModel {
     };
 
     let mut model = StarModel::new(nz, net.chem_id.clone(), job, ctrl);
-    model.replace_kap_config_pre_freeze(KapConfig {
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(KapConfig {
         kap_option: KapOption::A09,
         kap_co_option: KapCoOption::A09Co,
         kap_low_t_option: KapLowTOption::LowTFa05A09p,
         zbase: 0.007,
         ..KapConfig::default()
-    });
+    }));
     model.mstar = o.input(cid, "mstar");
     model.xmstar = o.input(cid, "xmstar");
     model.m_center = o.input(cid, "M_center");

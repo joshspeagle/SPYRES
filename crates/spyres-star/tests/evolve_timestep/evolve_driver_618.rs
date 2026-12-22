@@ -235,7 +235,7 @@ fn test_618_extras_terminate_runs_other_timestep_limit_without_overriding_termin
     // (returning Redo), keeps step 1's dt_next untouched, and stops cleanly.
     let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
     let mut model = load_1m_zams_with(bundle.controls.clone());
-    model.replace_job_pre_freeze(bundle.job.clone());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, Some(bundle.job.clone()), None, None);
     let mut extras = TerminateTlimProbe::new(Some(1), true, 1.0);
     let report = run_inlist_stage(&mut model, &bundle, &mut extras, Some(3))
         .expect("ExtrasDirective::Terminate should stop cleanly");
@@ -690,7 +690,7 @@ fn test_967_first_model_keeps_phase_starting_in_evolve_and_logs() {
     .expect("write inlist");
     let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
     let mut model = load_1m_zams_with(bundle.controls.clone());
-    model.replace_job_pre_freeze(bundle.job.clone());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, Some(bundle.job.clone()), None, None);
     assert!(model.doing_first_model_of_run);
     let mut extras = DefaultStarExtras;
     let mut logs =
@@ -746,7 +746,7 @@ fn test_967_post_relax_first_step_skips_off_interval_history_row() {
     .expect("write inlist");
     let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
     let mut model = load_1m_zams_with(bundle.controls.clone());
-    model.replace_job_pre_freeze(bundle.job.clone());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, Some(bundle.job.clone()), None, None);
     model.doing_first_model_of_run = false;
     model.dt_next = 1.0e4 * SECYER;
     let mut extras = DefaultStarExtras;

@@ -88,7 +88,11 @@ pub fn star_read_controls(
         case_dir, &section, &model.job, allow,
     )?;
     keep_star_state(&mut controls, &model.controls);
-    model.replace_controls_pre_freeze(controls);
+    model.with_internal_controls_diff(
+        "ctrls_io:read_controls",
+        "star/private/ctrls_io.f90:628-638",
+        |c| *c = controls,
+    );
     model.apply_star_job_job_diff("read_controls", |j| {
         j.use_other_build_initial_model = job.use_other_build_initial_model;
         j.pulse_data_format = job.pulse_data_format;

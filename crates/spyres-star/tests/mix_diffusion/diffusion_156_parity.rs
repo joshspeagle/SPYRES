@@ -414,7 +414,7 @@ fn build_crystallizing_co_wd_with_diffusion() -> StarModel {
     };
     eos.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
     eos.skye.skye_use_ion_offsets = true;
-    model.replace_eos_config_pre_freeze(eos);
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(eos), None);
     model.override_kap_config_with("test:diffusion_156_parity", "test setup", |__cfg| {
         __cfg.use_type2_opacities = true;
         __cfg.zbase = 0.02;
@@ -655,7 +655,7 @@ fn test_wd_diffusion_m1408_1409_states_match_mesa_26_4_1_and_cgs_sensitivity() {
             StarJobControls::default(),
             StarControls::default(),
         );
-        eos_model.replace_eos_config_pre_freeze(EosConfig::default());
+        eos_model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
         eos_model.dq.fill(0.5);
         eos_model.set_qs().expect("set_qs");
         for (k, o) in WD_DIFFUSION_ORACLES.iter().enumerate() {
@@ -705,7 +705,7 @@ fn test_wd_diffusion_m1408_1409_states_match_mesa_26_4_1_and_cgs_sensitivity() {
                 .expect("load zams base");
         let nz = 12_usize;
         diff_base.resize_zones(nz);
-        diff_base.replace_eos_config_pre_freeze(EosConfig::default());
+        diff_base.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
         diff_base.override_kap_config_with("test:diffusion_156_parity", "test setup", |__cfg| {
             __cfg.use_type2_opacities = true;
             __cfg.zbase = 0.02;

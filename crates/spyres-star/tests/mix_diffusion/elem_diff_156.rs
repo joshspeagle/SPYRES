@@ -571,7 +571,7 @@ fn build_16_zone_test_model() -> StarModel {
         .expect("load zams base");
     let nz = 16_usize;
     model.resize_zones(nz);
-    model.replace_eos_config_pre_freeze(EosConfig::default());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
     model.override_kap_config_with("test:elem_diff_156", "test setup", |__cfg| {
         __cfg.use_type2_opacities = true;
         __cfg.zbase = 0.02;

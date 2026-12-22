@@ -637,8 +637,8 @@ impl crate::inlist::runner::StarExtras for RateFactorRouteProbe {
             model.job.get().clone(),
         )?;
         built.net_definition = model.net_definition;
-        built.replace_eos_config_pre_freeze(*model.eos_config.get());
-        built.replace_kap_config_pre_freeze(model.kap_config.get().clone());
+        built.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(*model.eos_config.get()), None);
+        built.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(model.kap_config.get().clone()));
         built.aux.rate_factors = model.aux.rate_factors.clone();
         built.aux.net_search_dir = model.aux.net_search_dir.clone();
         built.rates_run = model.rates_run.clone();

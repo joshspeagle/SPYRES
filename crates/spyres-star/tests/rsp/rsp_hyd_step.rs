@@ -306,8 +306,8 @@ fn test_rsp_hyd_multicycle_period_save_load_and_photo_restart_parity() {
     let mut loaded =
         read_mod_str(&mod_txt, loaded_ctrl, StarJobControls::default())
             .expect("read .mod");
-    loaded.replace_eos_config_pre_freeze(EosConfig::default());
-    loaded.replace_kap_config_pre_freeze(kap);
+    loaded.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
+    loaded.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(kap));
     rsp_setup_model(&mut loaded, false, false).expect("rsp_setup_model loaded");
     let rep_loaded = star_evolve_step(&mut loaded, false, true, true)
         .expect("step after .mod load");

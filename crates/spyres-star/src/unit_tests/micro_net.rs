@@ -29,7 +29,7 @@ fn assert_eval_zone_eps_nuc_categories_matches_do_net(
         ..Default::default()
     };
     let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
-    model.replace_eos_config_pre_freeze(EosConfig::default());
+    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
     model.lnd[0] = log10_rho * LN10;
     model.ln_t[0] = log10_t * LN10;
     model.ln_r[0] = 20.0;
@@ -206,7 +206,7 @@ fn do_net_skip_jacobian_preserves_general_net_eps_nuc_and_categories() {
                 ..Default::default()
             };
             let mut m = StarModel::new(1, g.chem_id.clone(), job, ctrls);
-            m.replace_eos_config_pre_freeze(EosConfig::default());
+            m.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
             m.lnd[0] = 6.5 * LN10;
             m.ln_t[0] = 9.05 * LN10;
             m.ln_r[0] = 20.0;
@@ -291,7 +291,7 @@ fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
         ..Default::default()
     };
     let mut base = StarModel::new(2, g.chem_id.clone(), job, ctrls);
-    base.replace_eos_config_pre_freeze(EosConfig::default());
+    base.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
     for k in 0..2 {
         base.lnd[k] = 6.5 * LN10;
         base.ln_t[k] = 9.05 * LN10;
@@ -639,7 +639,7 @@ fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
             ..Default::default()
         };
         let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
-        model.replace_eos_config_pre_freeze(EosConfig::default());
+        model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(EosConfig::default()), None);
         model.lnd[0] = 2.0 * LN10;
         model.ln_t[0] = 7.2 * LN10;
         model.ln_r[0] = 20.0;

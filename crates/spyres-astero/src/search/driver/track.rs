@@ -382,9 +382,11 @@ pub fn validate_astero_case_controls(
                 inlist_opts,
             )?;
         let mut frozen =
-            spyres_schema::provenance::FrozenControls::freeze_default(
+            spyres_schema::provenance::FrozenControls::freeze_initial(
                 astero_ctrl,
                 "stage_1",
+                "astero_search_controls",
+                "inlist_astero_search_controls",
             );
         if first_bundle.job.astero_just_call_my_extras_check_model {
             init_obs_controls_for_bundle(first_bundle, &mut frozen)?;
@@ -417,15 +419,47 @@ pub fn run_single_astero_track_with_case_hooks(
     logs_opts: StarLogsOptions<'_>,
     set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<(AsteroSampleResult, StageRunReport, StarModel), StarError> {
+    let mut active_ctrl =
+        spyres_schema::provenance::FrozenControls::freeze_initial(
+            ctrl.clone(),
+            "stage_1",
+            "astero_search_controls",
+            &base_bundle.entry_inlist,
+        );
+    run_single_astero_track_from_frozen_with_case_hooks(
+        base_bundle,
+        &mut active_ctrl,
+        params,
+        sample_number,
+        max_steps_cap,
+        case_dir,
+        logs_opts,
+        set_param,
+    )
+}
+
+/// [`run_single_astero_track_with_case_hooks`] mutating the caller's session
+/// [`spyres_schema::provenance::FrozenControls`] log in place so `init_obs` writes are retained instead
+/// of discarded on a temporary copy.
+///
+/// # Errors
+/// Returns [`StarError`] when a named search parameter has no hook, the hook
+/// fails, or the track fails.
+#[allow(clippy::too_many_arguments)]
+pub fn run_single_astero_track_from_frozen_with_case_hooks(
+    base_bundle: &InlistBundle,
+    active_ctrl: &mut FrozenAsteroControls,
+    params: AsteroParamSet,
+    sample_number: usize,
+    max_steps_cap: Option<usize>,
+    case_dir: &Path,
+    logs_opts: StarLogsOptions<'_>,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+) -> Result<(AsteroSampleResult, StageRunReport, StarModel), StarError> {
     // `run1_star` loads the star again for each sample, defining its net
     // again (`astero/private/astero_run_support.f90:224-235`, #1656).
     spyres_star::micro::rates_run::begin_star();
-    let mut active_ctrl =
-        spyres_schema::provenance::FrozenControls::freeze_default(
-            ctrl.clone(),
-            "stage_1",
-        );
-    init_obs_controls_for_bundle(base_bundle, &mut active_ctrl)?;
+    init_obs_controls_for_bundle(base_bundle, active_ctrl)?;
     let output_root = logs_opts.output_root.unwrap_or(case_dir);
     // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
     // `astero_def.f90:590` leaves `surf_coef1`/`surf_coef2` uninitialized in
@@ -436,7 +470,7 @@ pub fn run_single_astero_track_with_case_hooks(
     let mut persistent_state = PersistentStarState::from_job(&base_bundle.job);
     let outcome = run_track(
         base_bundle,
-        &active_ctrl,
+        active_ctrl,
         params,
         sample_number,
         max_steps_cap,

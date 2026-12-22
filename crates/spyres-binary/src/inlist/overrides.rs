@@ -922,7 +922,11 @@ mod tests {
 
         assert_eq!(sys.controls.max_implicit_abs_mdot.to_bits(), initial_mdot);
         assert_eq!(sys.controls.history_interval, initial_hist);
-        assert_eq!(sys.control_write_log().events(), []);
+        assert_eq!(sys.control_write_log().events().len(), 1);
+        assert_eq!(
+            sys.control_write_log().events()[0].key,
+            "__freeze_initial__"
+        );
     }
 
     #[test]
@@ -987,20 +991,21 @@ mod tests {
         );
 
         let events = sys.control_write_log().events();
-        assert_eq!(events.len(), 5);
-        assert_eq!(events[0].kind, WriteKind::ExplicitOverride);
-        assert_eq!(events[0].actor.as_deref(), Some("test:override"));
-        assert_eq!(events[0].reason.as_deref(), Some("seed negative zero"));
-        assert_eq!(events[1].kind, WriteKind::ExtrasHook);
-        assert_eq!(events[1].actor.as_deref(), Some("extras:test_hook"));
-        assert_eq!(events[2].kind, WriteKind::MesaInternalWrite);
+        assert_eq!(events.len(), 6);
+        assert_eq!(events[0].kind, WriteKind::StageDefault);
+        assert_eq!(events[1].kind, WriteKind::ExplicitOverride);
+        assert_eq!(events[1].actor.as_deref(), Some("test:override"));
+        assert_eq!(events[1].reason.as_deref(), Some("seed negative zero"));
+        assert_eq!(events[2].kind, WriteKind::ExtrasHook);
+        assert_eq!(events[2].actor.as_deref(), Some("extras:test_hook"));
+        assert_eq!(events[3].kind, WriteKind::MesaInternalWrite);
         assert_eq!(
-            events[2].old_value,
+            events[3].old_value,
             Some(ProvenanceValue::float(neg_zero))
         );
-        assert_eq!(events[2].value, ProvenanceValue::float(pos_zero));
-        assert_eq!(events[3].value, ProvenanceValue::float(nan_a));
-        assert_eq!(events[4].value, ProvenanceValue::float(nan_b));
+        assert_eq!(events[3].value, ProvenanceValue::float(pos_zero));
+        assert_eq!(events[4].value, ProvenanceValue::float(nan_a));
+        assert_eq!(events[5].value, ProvenanceValue::float(nan_b));
         assert_eq!(sys.controls.max_implicit_abs_mdot.to_bits(), nan_b.to_bits());
 
         let notes = sys.control_write_log().internal_write_notes();

@@ -125,12 +125,44 @@ pub fn run_star_astero_with_case_hooks(
     inlist_opts: InlistLoadOptions,
     set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<AsteroSearchReport, StarError> {
+    let frozen = FrozenControls::freeze_initial(
+        ctrl.clone(),
+        "stage_1",
+        "astero_search_controls",
+        entry_inlist,
+    );
+    run_star_astero_frozen_with_case_hooks(
+        case_dir,
+        entry_inlist,
+        max_steps_per_stage,
+        &frozen,
+        logs_opts,
+        inlist_opts,
+        set_param,
+    )
+}
+
+/// [`run_star_astero_with_case_hooks`] preserving the caller's session
+/// [`FrozenControls`] write log (including `mesa_dir` env overrides).
+///
+/// # Errors
+/// Returns [`StarError`] when a named search parameter has no hook, the hook
+/// fails, or a track fails.
+pub fn run_star_astero_frozen_with_case_hooks(
+    case_dir: &Path,
+    entry_inlist: &str,
+    max_steps_per_stage: Option<usize>,
+    ctrl: &FrozenControls<AsteroSearchControls>,
+    logs_opts: StarLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+) -> Result<AsteroSearchReport, StarError> {
     let base_bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir,
         entry_inlist,
         inlist_opts,
     )?;
-    run_star_astero_from_bundle_with_case_hooks(
+    run_star_astero_from_frozen_bundle_with_case_hooks(
         &base_bundle,
         max_steps_per_stage,
         ctrl,
@@ -152,6 +184,37 @@ pub fn run_star_astero_from_bundle_with_case_hooks(
     max_steps_per_stage: Option<usize>,
     ctrl: &AsteroSearchControls,
     logs_opts: StarLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+) -> Result<AsteroSearchReport, StarError> {
+    let frozen = FrozenControls::freeze_initial(
+        ctrl.clone(),
+        "stage_1",
+        "astero_search_controls",
+        &base_bundle.entry_inlist,
+    );
+    run_star_astero_from_frozen_bundle_with_case_hooks(
+        base_bundle,
+        max_steps_per_stage,
+        &frozen,
+        logs_opts,
+        inlist_opts,
+        set_param,
+    )
+}
+
+/// [`run_star_astero_from_bundle_with_case_hooks`] preserving the caller's
+/// session [`FrozenControls`] write log and returning the updated log in
+/// [`AsteroSearchReport::astero_write_log`].
+///
+/// # Errors
+/// Returns [`StarError`] when a named search parameter has no hook, the hook
+/// fails, or a track fails.
+pub fn run_star_astero_from_frozen_bundle_with_case_hooks(
+    base_bundle: &InlistBundle,
+    max_steps_per_stage: Option<usize>,
+    ctrl: &FrozenControls<AsteroSearchControls>,
+    logs_opts: StarLogsOptions<'_>,
     _inlist_opts: InlistLoadOptions,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<AsteroSearchReport, StarError> {
@@ -171,8 +234,7 @@ pub fn run_star_astero_from_bundle_with_case_hooks(
         ))
     })?;
 
-    let mut active_ctrl =
-        FrozenControls::freeze_default(ctrl.clone(), "stage_1");
+    let mut active_ctrl = ctrl.clone();
     if max_steps_per_stage.is_some() {
         override_astero_control(
             &mut active_ctrl,
@@ -526,6 +588,7 @@ pub fn run_star_astero_from_bundle_with_case_hooks(
         .min_by(|(_, a), (_, b)| a.chi2.total_cmp(&b.chi2))
         .map(|(i, _)| i);
     let best_chi2 = best_sample_idx.map_or(f64::INFINITY, |i| samples[i].chi2);
+    let astero_write_log = Some(active_ctrl.write_log().clone());
     Ok(AsteroSearchReport {
         search_type: ctrl.search_type.clone(),
         samples,
@@ -536,5 +599,6 @@ pub fn run_star_astero_from_bundle_with_case_hooks(
         best_termination,
         last_termination,
         last_model,
+        astero_write_log,
     })
 }
