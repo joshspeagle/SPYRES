@@ -1,0 +1,144 @@
+{
+  "compiler": "gfortran 15.2.0",
+  "math_backend": "CRMATH",
+  "mesa_version": "r26.4.1",
+  "numerics_mode": "strict",
+  "omp_num_threads": 1,
+  "rayon_num_threads": 1,
+  "scenarios": {
+    "astero_work": {
+      "best_chi2_spectro": 0.7745880264,
+      "best_model": 620,
+      "cap_note": null,
+      "capped": false,
+      "case": "work",
+      "comparison": {
+        "differing": [],
+        "differing_files": 0,
+        "extra_checks": [
+          "tracks/sample_0001_history.data==LOGS/history"
+        ],
+        "extra_run_files": 0,
+        "identical_files": 4,
+        "missing": [],
+        "missing_run_files": 0,
+        "status": "ok",
+        "total_ref_files": 4
+      },
+      "extras": {
+        "handler": null,
+        "language": "none"
+      },
+      "mesa_termination": "limit_num_chi2_too_big",
+      "mesa_wall_s": 781,
+      "run_record_file": "astero_work/run_record.json",
+      "run_record_gate": {
+        "errors": [],
+        "stats": {
+          "internal_write_events": 1066,
+          "internal_write_notes": 47,
+          "provenance_events": 1094,
+          "provenance_keys": 51,
+          "runtime_overrides": 2,
+          "warnings_acknowledged": 0,
+          "warnings_emitted": 49
+        }
+      },
+      "run_record_redacted_placeholders": [
+        "<MESA_DIR>",
+        "<STAGE_DIR>"
+      ],
+      "spyres_termination": "astero_use_first_values_samples=1_best_chi2=7.745880e-1_term=limit_num_chi2_too_big",
+      "spyres_wall_s": 314.6,
+      "steps": 676,
+      "suite": "astero"
+    },
+    "binary_work_1000": {
+      "cap_note": "capped at 1000 binary models: stock template sets no termination",
+      "capped": true,
+      "case": "work",
+      "comparison": {
+        "differing": [],
+        "differing_files": 0,
+        "extra_checks": [],
+        "extra_run_files": 0,
+        "identical_files": 4,
+        "missing": [],
+        "missing_run_files": 0,
+        "status": "ok",
+        "total_ref_files": 4
+      },
+      "extras": {
+        "handler": null,
+        "language": "none"
+      },
+      "mesa_termination": "max_model_number",
+      "mesa_wall_s": 2008,
+      "run_record_file": "binary_work_1000/run_record.json",
+      "run_record_gate": {
+        "errors": [],
+        "stats": {
+          "internal_write_events": 5578,
+          "internal_write_notes": 6,
+          "provenance_events": 5601,
+          "provenance_keys": 27,
+          "runtime_overrides": 1,
+          "warnings_acknowledged": 0,
+          "warnings_emitted": 7
+        }
+      },
+      "run_record_redacted_placeholders": [
+        "<STAGE_DIR>"
+      ],
+      "spyres_termination": "MaxStepsCap",
+      "spyres_wall_s": 761.2,
+      "steps": 1000,
+      "suite": "binary"
+    },
+    "star_work": {
+      "cap_note": null,
+      "capped": false,
+      "case": "work",
+      "comparison": {
+        "differing": [],
+        "differing_files": 0,
+        "extra_checks": [],
+        "extra_run_files": 0,
+        "identical_files": 3,
+        "missing": [],
+        "missing_run_files": 0,
+        "status": "ok",
+        "total_ref_files": 3
+      },
+      "extras": {
+        "handler": null,
+        "language": "none"
+      },
+      "mesa_termination": "Lnuc_div_L_zams_limit",
+      "mesa_wall_s": 163,
+      "run_record_file": "star_work/run_record.json",
+      "run_record_gate": {
+        "errors": [],
+        "stats": {
+          "internal_write_events": 70,
+          "internal_write_notes": 43,
+          "provenance_events": 89,
+          "provenance_keys": 40,
+          "runtime_overrides": 1,
+          "warnings_acknowledged": 0,
+          "warnings_emitted": 44
+        }
+      },
+      "run_record_redacted_placeholders": [
+        "<STAGE_DIR>"
+      ],
+      "spyres_termination": "Lnuc_div_L_zams_limit",
+      "spyres_wall_s": 60.5,
+      "steps": 207,
+      "suite": "star"
+    }
+  },
+  "schema": "spyres-stock-work-comparison/1",
+  "sdk_version": "x86_64-linux-26.6.1",
+  "timing_note": "Single-machine wall-clock timings (1 thread each); not a cross-machine performance claim."
+}

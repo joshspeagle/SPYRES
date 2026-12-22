@@ -795,3 +795,9 @@ module = "tooling"
 kind = "invariant"
 provenance = "Unit and hermetic restart tests for spyres run --restart and spyres trace --restart covering photo discovery, companion validation, astero refusal, single/double interrupt self-consistency, and committed MESA 26.4.1 ./re oracle manifest SHA-256 verification (#586)."
 
+[[tests]]
+path = "tests/migrate/test_stock_work_templates.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Stock MESA 26.4.1 work template oracle manifest SHA-256 checks, recipe alignment, case-run.yml spyres_run wiring, comparator drift tests, and zero-unclassified conversion checks (#2005)."

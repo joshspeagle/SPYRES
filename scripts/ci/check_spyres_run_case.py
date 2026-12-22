@@ -63,6 +63,46 @@ _WRAPPER_MODULE_NAME = "spyres_run_extras_factory"
 
 
 @dataclass(frozen=True)
+class StockWorkSpec:
+    """Reference metadata for one stock MESA 26.4.1 work template (#2005)."""
+
+    scenario: str
+    expected_steps: int
+    expected_termination_exact: str | None
+    expected_termination_suffix: str | None
+    max_steps: int | None = None
+    cap_note: str | None = None
+    check_astero_track_copy: bool = False
+
+
+STOCK_WORK_SPECS: dict[tuple[str, str], StockWorkSpec] = {
+    ("star", "work"): StockWorkSpec(
+        scenario="star_work",
+        expected_steps=207,
+        expected_termination_exact="Lnuc_div_L_zams_limit",
+        expected_termination_suffix=None,
+    ),
+    ("binary", "work"): StockWorkSpec(
+        scenario="binary_work_1000",
+        expected_steps=1000,
+        expected_termination_exact="MaxStepsCap",
+        expected_termination_suffix=None,
+        max_steps=1000,
+        cap_note=(
+            "capped at 1000 binary models: stock template sets no termination"
+        ),
+    ),
+    ("astero", "work"): StockWorkSpec(
+        scenario="astero_work",
+        expected_steps=676,
+        expected_termination_exact=None,
+        expected_termination_suffix="term=limit_num_chi2_too_big",
+        check_astero_track_copy=True,
+    ),
+}
+
+
+@dataclass(frozen=True)
 class ResolvedHandlerSpec:
     """Resolved Python ``pkg.mod:factory`` binding for a manifest case."""
 
@@ -702,6 +742,368 @@ def _resolve_case_dir(
     return candidate
 
 
+def _is_mesa_table_name(name: str) -> bool:
+    return name in ("history.data", "binary_history.data") or (
+        name.startswith("profile") and name.endswith(".data")
+    )
+
+
+def _compare_mesa_table_lines(
+    ref_path: pathlib.Path,
+    run_path: pathlib.Path,
+    *,
+    ignored_header_keys: frozenset[str] = DEFAULT_IGNORED_HEADER_KEYS,
+) -> list[str]:
+    """Compare a MESA table file while masking header provenance keys."""
+    ref_lines = ref_path.read_text(encoding="utf-8").splitlines()
+    run_lines = run_path.read_text(encoding="utf-8").splitlines()
+    if len(ref_lines) != len(run_lines):
+        return [
+            f"line count mismatch: ref={len(ref_lines)}, run={len(run_lines)}"
+        ]
+    if len(ref_lines) < 3:
+        return ["exact byte mismatch"] if ref_lines != run_lines else []
+
+    diffs: list[str] = []
+    ref_cols = ref_lines[1].split()
+    run_cols = run_lines[1].split()
+    ref_vals = ref_lines[2].split()
+    run_vals = run_lines[2].split()
+    if len(ref_cols) != len(ref_vals) or len(run_cols) != len(run_vals):
+        diffs.append("header column/value count mismatch")
+    elif ref_cols == run_cols:
+        if ref_lines[0] != run_lines[0]:
+            diffs.append("line 1 differs")
+        if ref_lines[1] != run_lines[1]:
+            diffs.append("line 2 differs")
+        for idx, (col, rv, sv) in enumerate(
+            zip(ref_cols, ref_vals, run_vals, strict=True)
+        ):
+            if rv != sv and col not in ignored_header_keys:
+                diffs.append(
+                    f"header key {col!r} (col {idx + 1}) differs: "
+                    f"ref={rv!r}, run={sv!r}"
+                )
+    else:
+        # MESA 26.4.1 binary_history.data omits math_backend in its 8-column
+        # header while SPYRES emits the 9-column header including math_backend.
+        ref_map = dict(zip(ref_cols, ref_vals, strict=True))
+        run_map = dict(zip(run_cols, run_vals, strict=True))
+        ref_non_ign = [c for c in ref_cols if c not in ignored_header_keys]
+        run_non_ign = [c for c in run_cols if c not in ignored_header_keys]
+        if ref_non_ign != run_non_ign:
+            diffs.append(
+                f"header non-ignored columns differ: "
+                f"ref={ref_non_ign}, run={run_non_ign}"
+            )
+        else:
+            for col in ref_non_ign:
+                if ref_map[col] != run_map[col]:
+                    diffs.append(
+                        f"header key {col!r} differs: "
+                        f"ref={ref_map[col]!r}, run={run_map[col]!r}"
+                    )
+
+    for idx in range(3, len(ref_lines)):
+        if ref_lines[idx] != run_lines[idx]:
+            diffs.append(f"first body mismatch at line {idx + 1}")
+            break
+    return diffs
+
+
+def compare_stock_work_outputs(
+    ref_dir: pathlib.Path,
+    run_dir: pathlib.Path,
+    spec: StockWorkSpec,
+    *,
+    ignored_header_keys: frozenset[str] = DEFAULT_IGNORED_HEADER_KEYS,
+) -> dict[str, Any]:
+    """Compare a ``spyres run`` output directory against committed refs."""
+    ref_files = sorted(
+        p
+        for p in ref_dir.rglob("*")
+        if p.is_file() and p.name != "run_record.json"
+    )
+    identical = 0
+    differing: list[dict[str, Any]] = []
+    missing: list[str] = []
+    for ref_path in ref_files:
+        rel = ref_path.relative_to(ref_dir).as_posix()
+        run_path = run_dir / rel
+        if not run_path.is_file():
+            missing.append(rel)
+            continue
+        if _is_mesa_table_name(ref_path.name):
+            reasons = _compare_mesa_table_lines(
+                ref_path, run_path, ignored_header_keys=ignored_header_keys
+            )
+        elif ref_path.read_bytes() != run_path.read_bytes():
+            reasons = ["exact byte mismatch"]
+        else:
+            reasons = []
+        if reasons:
+            differing.append({"file": rel, "reasons": reasons})
+        else:
+            identical += 1
+    extra_checks: list[str] = []
+    if spec.check_astero_track_copy:
+        track = run_dir / "tracks" / "sample_0001_history.data"
+        hist = run_dir / "LOGS" / "history.data"
+        if not track.is_file():
+            missing.append("tracks/sample_0001_history.data")
+        elif hist.is_file() and track.read_bytes() != hist.read_bytes():
+            differing.append(
+                {
+                    "file": "tracks/sample_0001_history.data",
+                    "reasons": ["does not match LOGS/history.data"],
+                }
+            )
+        else:
+            extra_checks.append("tracks/sample_0001_history.data==LOGS/history")
+    ok = not missing and not differing and bool(ref_files)
+    return {
+        "status": "ok" if ok else "mismatch",
+        "identical_files": identical,
+        "total_ref_files": len(ref_files),
+        "differing_files": len(differing),
+        "missing_run_files": len(missing),
+        "extra_run_files": 0,
+        "differing": differing,
+        "missing": missing,
+        "extra_checks": extra_checks,
+    }
+
+
+def _resolve_stock_work_dir(
+    suite: str,
+    mesa_dir: pathlib.Path | None,
+) -> pathlib.Path:
+    """Resolve ``<MESA_DIR>/<suite>/work`` without importing ``_rust``."""
+    base = (
+        mesa_dir.expanduser().resolve()
+        if mesa_dir is not None
+        else fetch.resolve_mesa_test_inputs_dir().resolve()
+    )
+    candidate = base / suite / "work"
+    if not candidate.is_dir():
+        raise FileNotFoundError(
+            f"stock work directory not found: {candidate} "
+            "(run 'spyres data fetch --include-test-inputs' or set MESA_DIR)"
+        )
+    return candidate
+
+
+def _run_stock_work_check(
+    suite: str,
+    spec: StockWorkSpec,
+    out_dir: pathlib.Path,
+    *,
+    timeout_sec: float | None = None,
+    max_rss_gb: float | None = None,
+    mesa_dir: pathlib.Path | None = None,
+    repo_root: pathlib.Path | None = None,
+) -> int:
+    """Convert, execute, and compare one stock MESA 26.4.1 work template."""
+    from spyres.migrate import convert
+
+    eff_repo_root = (
+        repo_root.resolve()
+        if repo_root is not None
+        else case_manifest.repo_root()
+    )
+    eff_mesa_dir = (
+        mesa_dir
+        if mesa_dir is not None
+        else (
+            pathlib.Path(os.environ["MESA_DIR"])
+            if os.environ.get("MESA_DIR", "").strip()
+            else None
+        )
+    )
+    case_dir = _resolve_stock_work_dir(suite, eff_mesa_dir)
+    ref_dir = (
+        eff_repo_root
+        / "benchmarks"
+        / "fortran_mesa"
+        / "stock_work_oracles"
+        / spec.scenario
+    )
+    if not ref_dir.is_dir():
+        print(
+            f"error: stock work oracle dir not found: {ref_dir}",
+            file=sys.stderr,
+        )
+        return 1
+
+    out_root = out_dir.resolve()
+    work_dir = out_root / "work" / suite / "work"
+    log_copy_dir = out_root / "logs" / suite / "work"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    log_copy_dir.mkdir(parents=True, exist_ok=True)
+
+    env = dict(os.environ)
+    src_dir = str(eff_repo_root / "src")
+    repo_dir = str(eff_repo_root)
+    prev_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join(
+        [src_dir, repo_dir, *([prev_pp] if prev_pp else [])]
+    )
+    expected_extras: dict[str, str | None] = {
+        "language": "none",
+        "handler": None,
+    }
+
+    with tempfile.TemporaryDirectory(prefix="spyres_stock_work_") as tmp_raw:
+        staging_dir = pathlib.Path(tmp_raw)
+        cfg_dir = staging_dir / "cfg"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        conv = convert.convert_case(
+            case_dir,
+            mesa_dir=eff_mesa_dir,
+            suite=suite,
+            repo_root=eff_repo_root,
+            validate=True,
+        )
+        config_path = cfg_dir / "spyres.toml"
+        prov_path = cfg_dir / "spyres.provenance.toml"
+        config_path.write_text(conv.config_toml, encoding="utf-8")
+        prov_path.write_text(conv.provenance_toml, encoding="utf-8")
+
+        conv_errors: list[str] = []
+        if conv.unclassified_count != 0:
+            conv_errors.append(f"unclassified_count={conv.unclassified_count}")
+        if conv.extras_refusals:
+            conv_errors.append(
+                f"unexpected extras refusals: {len(conv.extras_refusals)}"
+            )
+
+        neg_ctrl = run_negative_control(
+            conv.config_toml,
+            staging_dir,
+            timeout_sec=timeout_sec,
+            env=env,
+        )
+        cmd = _spyres_run_cmd(config_path, work_dir)
+        if spec.max_steps is not None:
+            cmd.extend(["--max-steps", str(spec.max_steps)])
+        t0 = time.monotonic()
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            check=False,
+        )
+        elapsed_sec = time.monotonic() - t0
+        (log_copy_dir / "stdout.log").write_text(proc.stdout, encoding="utf-8")
+        (log_copy_dir / "stderr.log").write_text(proc.stderr, encoding="utf-8")
+
+    report: dict[str, Any] = {}
+    parse_errors: list[str] = []
+    try:
+        report = _parse_trailing_json_object(proc.stdout)
+    except ValueError as exc:
+        parse_errors.append(str(exc))
+
+    rec_errors, rec_path, _rec_payload = _check_run_record(
+        work_dir,
+        log_copy_dir,
+        suite=suite,
+        case="work",
+        expected_extras=expected_extras,
+    )
+    all_rec_errors = [*conv_errors, *parse_errors, *rec_errors]
+    arts_comp = compare_stock_work_outputs(ref_dir, work_dir, spec)
+
+    actual_steps = report.get("total_steps")
+    actual_term = str(report.get("termination_code") or "")
+    steps_ok = actual_steps == spec.expected_steps
+    if spec.expected_termination_exact is not None:
+        term_ok = actual_term == spec.expected_termination_exact
+    elif spec.expected_termination_suffix is not None:
+        term_ok = actual_term.endswith(spec.expected_termination_suffix)
+    else:
+        term_ok = bool(actual_term)
+
+    ok = (
+        bool(neg_ctrl.get("passed", False))
+        and proc.returncode == 0
+        and not all_rec_errors
+        and steps_ok
+        and term_ok
+        and arts_comp["status"] == "ok"
+    )
+    verdict = "pass" if ok else "fail"
+    row = {
+        "suite": suite,
+        "case": "work",
+        "verdict": verdict,
+        "steps": actual_steps,
+        "steps_pair": f"{actual_steps}/{spec.expected_steps}",
+        "termination_code": actual_term,
+        "expected_steps": spec.expected_steps,
+        "elapsed_sec": round(elapsed_sec, 3),
+        "artifacts_comparison": arts_comp,
+    }
+    payload: dict[str, Any] = {
+        "schema": "spyres-stock-work-check/1",
+        "numerics_mode": "strict",
+        "cases": [row],
+        "spyres_run_check": {
+            "suite": suite,
+            "case": "work",
+            "scenario": spec.scenario,
+            "cap_note": spec.cap_note,
+            "max_rss_gb": max_rss_gb,
+            "expected_extras": expected_extras,
+            "negative_control": neg_ctrl,
+            "run_returncode": proc.returncode,
+            "run_record_path": str(rec_path) if rec_path is not None else None,
+            "run_record_errors": all_rec_errors,
+            "steps_ok": steps_ok,
+            "term_ok": term_ok,
+            "artifacts_ok": arts_comp["status"] == "ok",
+        },
+    }
+    md_lines = [
+        f"# spyres run Stock Work Check ({suite}/work)",
+        "",
+        f"- **Verdict:** `{verdict}`",
+        f"- **Steps:** `{actual_steps}/{spec.expected_steps}`",
+        f"- **Termination:** `{actual_term}`",
+        (
+            f"- **Artifacts:** `{arts_comp['identical_files']}/"
+            f"{arts_comp['total_ref_files']}` "
+            f"(diff=`{arts_comp['differing_files']}`, "
+            f"miss=`{arts_comp['missing_run_files']}`)"
+        ),
+        (
+            f"- **Negative control (`{BROKEN_HANDLER_SPEC}`):** "
+            f"`{'pass' if neg_ctrl['passed'] else 'fail'}` "
+            f"(exit `{neg_ctrl['returncode']}`)"
+        ),
+        f"- **Run record errors:** `{len(all_rec_errors)}`",
+    ]
+    if spec.cap_note is not None:
+        md_lines.append(f"- **Cap note:** {spec.cap_note}")
+    for err in all_rec_errors:
+        md_lines.append(f"  - `{err}`")
+    for diff in arts_comp["differing"]:
+        md_lines.append(f"  - diff `{diff['file']}`: {diff['reasons']}")
+    for miss in arts_comp["missing"]:
+        md_lines.append(f"  - missing `{miss}`")
+    md_lines.append("")
+    (out_root / "case_table.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    (out_root / "case_table.md").write_text(
+        "\n".join(md_lines), encoding="utf-8"
+    )
+    return 0 if ok else 1
+
+
 def run_check(
     suite: str,
     case: str,
@@ -713,7 +1115,18 @@ def run_check(
     mesa_dir: pathlib.Path | None = None,
     repo_root: pathlib.Path | None = None,
 ) -> int:
-    """Execute the full ``spyres run`` check for one manifest case."""
+    """Execute the full ``spyres run`` check for one manifest or work case."""
+    stock_spec = STOCK_WORK_SPECS.get((suite, case))
+    if stock_spec is not None:
+        return _run_stock_work_check(
+            suite,
+            stock_spec,
+            out_dir,
+            timeout_sec=timeout_sec,
+            max_rss_gb=max_rss_gb,
+            mesa_dir=mesa_dir,
+            repo_root=repo_root,
+        )
     eff_repo_root = (
         repo_root.resolve()
         if repo_root is not None

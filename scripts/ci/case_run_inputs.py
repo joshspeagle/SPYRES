@@ -39,6 +39,14 @@ from collections.abc import Iterable, Mapping
 
 MAX_CASES = 16
 MODES = ("harness", "trace", "compare", "determinism")
+# Stock MESA 26.4.1 work templates supported under mode=harness + spyres_run
+# without adding them to case_manifest.toml (#2005). Values are default
+# per-case hosted timeouts in seconds (s).
+STOCK_WORK_CASES: dict[tuple[str, str], int] = {
+    ("star", "work"): 600,
+    ("binary", "work"): 3600,
+    ("astero", "work"): 1800,
+}
 # determinism mode: most 1-thread/4-thread pairs one job may run.
 MAX_REPEAT = 50
 # Time added to the case budget for the build artifact download, the data
@@ -181,10 +189,29 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     Raises:
         InputError: On an invalid input.
     """
-    cases = parse_cases(env.get("CASES", ""), manifest_keys(root))
     mode = env.get("MODE", "")
     if mode not in MODES:
         raise InputError(f"mode must be one of {MODES}, got {mode!r}")
+    raw_sr = env.get("SPYRES_RUN", "").strip().lower()
+    if raw_sr not in ("", "true", "false"):
+        raise InputError(f"bad spyres_run: {raw_sr!r}")
+    spyres_run = raw_sr == "true"
+    manifest_set = manifest_keys(root)
+    known = (
+        manifest_set | set(STOCK_WORK_CASES)
+        if mode == "harness" and spyres_run
+        else manifest_set
+    )
+    cases = parse_cases(env.get("CASES", ""), known)
+    stock_work_hits = [c for c in cases if c in STOCK_WORK_CASES]
+    stock_work_only = bool(stock_work_hits) and len(stock_work_hits) == len(
+        cases
+    )
+    if stock_work_hits and not stock_work_only:
+        raise InputError(
+            "stock work templates cannot be mixed with manifest cases in one "
+            "dispatch"
+        )
     window = env.get("WINDOW", "").strip()
     if window:
         if mode != "compare":
@@ -224,10 +251,6 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     if raw_rx not in ("", "true", "false"):
         raise InputError(f"bad rust_extras: {raw_rx!r}")
     rust_extras = raw_rx == "true"
-    raw_sr = env.get("SPYRES_RUN", "").strip().lower()
-    if raw_sr not in ("", "true", "false"):
-        raise InputError(f"bad spyres_run: {raw_sr!r}")
-    spyres_run = raw_sr == "true"
     run_id = env.get("ARTIFACTS_RUN_ID", "").strip()
     if mode != "harness":
         if run_id:
@@ -247,7 +270,17 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
                 "via_config, rust_extras, and spyres_run cannot be combined"
             )
         compare_artifacts = raw_ca != "false"
-        if compare_artifacts or photo_restart_check:
+        if stock_work_only:
+            if run_id:
+                raise InputError(
+                    "artifacts_run_id is not supported for stock work templates"
+                )
+            if photo_restart_check:
+                raise InputError(
+                    "photo_restart_check is not supported for stock work "
+                    "templates"
+                )
+        elif compare_artifacts or photo_restart_check:
             if run_id:
                 if not _RUN_ID_RE.fullmatch(run_id):
                     raise InputError(f"bad artifacts_run_id: {run_id!r}")
@@ -283,7 +316,13 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     max_job_minutes = 0
     for suite, case in cases:
         timeout = (
-            override if override is not None else budgets.get((suite, case))
+            override
+            if override is not None
+            else (
+                STOCK_WORK_CASES[(suite, case)]
+                if (suite, case) in STOCK_WORK_CASES
+                else budgets.get((suite, case))
+            )
         )
         if timeout is None:
             raise InputError(
@@ -316,6 +355,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "via_config": "true" if via_config else "false",
         "rust_extras": "true" if rust_extras else "false",
         "spyres_run": "true" if spyres_run else "false",
+        "stock_work_only": "true" if stock_work_only else "false",
         "artifacts_run_id": run_id,
     }
 

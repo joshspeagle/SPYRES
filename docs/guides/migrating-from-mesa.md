@@ -3,7 +3,7 @@
 This guide walks through converting an existing MESA `26.4.1` work directory into a validated `spyres-config/1` TOML configuration, a companion provenance sidecar, a 5-status conversion report, and (when custom Fortran hooks exist) Rust or Python extras stubs.
 
 !!! note "Current CLI status"
-    The inspection, conversion, policy, and stub-generation commands shown below (`spyres map lookup`, `spyres map resolve`, `spyres map analyze-extras`, `spyres convert`, and `spyres extras skeleton`) are available today. Unified config-driven execution via **`spyres run` (`#1828`) is planned and not yet merged**; today, converted configurations feed the provenance/policy checks and Rust runner crates described in [Rust Extras Loading](../design/rust-extras-loading.md) and [Custom Physics Hooks](custom-physics-hooks.md).
+    The inspection, conversion, policy, stub-generation, and execution commands shown below (`spyres map lookup`, `spyres map resolve`, `spyres map analyze-extras`, `spyres convert`, `spyres extras skeleton`, and `spyres run`) are available today. Converted configurations also feed the provenance/policy checks and Rust runner crates described in [Rust Extras Loading](../design/rust-extras-loading.md) and [Custom Physics Hooks](custom-physics-hooks.md).
 
 ## End-to-End Migration Workflow
 
@@ -381,9 +381,33 @@ The generated `extras_skeleton.rs` targets the static-dispatch user Cargo crate 
 - **Python stub (`extras_skeleton.py`):** Mirrors the same hook names and field access summaries for rapid prototyping and notebook inspection while raising `NotImplementedError` on every unported method until implemented.
 - **Clearing the refusal gate:** Once the stub is implemented and wired, remove `extras.status` or set `extras.status = "active"` in `spyres.toml` before passing the config to a runner.
 
+## Walkthrough 3: Stock MESA `26.4.1` Work Templates
+
+All three stock MESA `26.4.1` work directories (`star/work`, `binary/work`, and `astero/work`) convert with `0` unclassified items, `0` extras refusals, and `0` validation errors, and execute end to end through `spyres run --numerics-mode strict` against reference outputs recorded in `benchmarks/fortran_mesa/stock_work_oracles/` (recipe: `benchmarks/fortran_mesa/recipes/stock_work_oracles.toml`, manifest: `mesa_26_4_1_stock_work_manifest.tsv`, saved comparison output: `comparison_summary.json`, path-redacted execution records: `*/run_record.json`).
+
+Step counts (`207`, `1000`, `676`), termination codes, and the `astero/work` best-model summary (`model 620`, `chi^2 = 0.7745880264`) are recorded in `benchmarks/fortran_mesa/stock_work_oracles/comparison_summary.json`. Wall-clock durations below are single-machine timings (1 thread each) captured during reference generation, not cross-machine performance claims.
+
+| Template | Scope | Steps | Termination | MESA `26.4.1` (1t, single machine) | `spyres run` (1t, single machine) | Compared outputs |
+| :--- | :--- | ---: | :--- | ---: | ---: | :--- |
+| `star/work` | Uncapped | 207 | `Lnuc_div_L_zams_limit` | 163 s | 60.5 s | `LOGS/history.data`, `LOGS/profiles.index`, `LOGS/profile1..6.data` |
+| `binary/work` | Capped prefix (1000 binary models) | 1000 | `max_model_number` / `MaxStepsCap` | 2008 s | 761 s | `LOGS1/history.data`, `LOGS1/profiles.index`, `LOGS1/profile1..21.data`, `binary_history.data` |
+| `astero/work` | Uncapped | 676 | `limit_num_chi2_too_big` (best model 620, `chi^2 = 0.7745880264`) | 781 s | 314.6 s | `LOGS/history.data`, `LOGS/profiles.index`, `LOGS/profile1..15.data`, `outputs/sample_0001.data` |
+
+The stock `binary/work` template enables no termination control (an uncapped 3-hour MESA `26.4.1` run passed model `4055` while still evolving), so the reference caps `binary/work` externally via wrapper inlists (`inlist_k5_cap` and `inlist1_k5_cap` setting `max_model_number = 1000`) while leaving stock `inlist`, `inlist_project`, `inlist1`, and `inlist2` unmodified. For `binary_history.data`, MESA `26.4.1` writes an 8-column header without `math_backend` while SPYRES emits the 9-column header including `math_backend`; header provenance keys (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`) are masked and every body row matches byte-for-byte.
+
+```console
+# Convert and execute a stock template locally (add --max-steps 1000 for binary/work)
+spyres convert resolve "$MESA_DIR/star/work" --mesa-dir "$MESA_DIR" --out build/star_cfg
+spyres run build/star_cfg/spyres.toml --out build/star_out --numerics-mode strict --json
+
+# Run all three stock work templates on hosted CI via case-run.yml
+gh workflow run case-run.yml --ref <branch> \
+  -f mode=harness -f spyres_run=true -f cases="star/work binary/work astero/work"
+```
+
 ## Next Steps
 
 - [Config Schema v1](../design/config-schema-v1.md): canonical TOML tables, subscript rules, `[multi_stars.*]`, `[extras]`, and `spyres-provenance/1` sidecar specification.
 - [Settings & Conflict Contract](../design/settings-contract.md): full catalogue of `CFG-OVR-*`, `CFG-INERT-*`, `CFG-INCON-*`, `CFG-STAGE-*`, and `CFG-RTW-*` rules and `spyres-run-record/1` fields.
-- [Rust Extras Loading](../design/rust-extras-loading.md): user Cargo crate layout, crate-root trait exports, and pending trait freeze (`#1833`) and `spyres run` (`#1828`) milestones.
-- [Custom Physics Hooks](custom-physics-hooks.md): live Python and Rust hook recipes while `spyres run` is in development.
+- [Rust Extras Loading](../design/rust-extras-loading.md): user Cargo crate layout, crate-root trait exports, and trait freeze milestone (`#1833`).
+- [Custom Physics Hooks](custom-physics-hooks.md): Python and Rust hook recipes for `spyres run` and standalone Cargo runners.

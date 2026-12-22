@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe for stock work templates (#2005).
+
+schema_version = 1
+
+[recipe]
+id = "stock_work_oracles"
+kind = "suite"
+description = "Stock MESA 26.4.1 work template references: star/work (uncapped, 207 steps, Lnuc_div_L_zams_limit), binary/work (capped at 1000 binary models: stock template sets no termination; external wrapper inlists leave stock inlists unmodified), and astero/work (uncapped, 676 steps, limit_num_chi2_too_big, best model 620), plus a SHA-256 manifest recording provenance and uncommitted intermediate profile*.data checksums."
+modules = ["star", "binary", "astero"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/stock_work_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/stock_work_oracles/run_stock_work_oracles.sh",
+]
+upstream_inputs = [
+  "astero/work/adipls.c.in",
+  "astero/work/adipls.c.pruned.in",
+  "astero/work/gyre.in",
+  "astero/work/inlist",
+  "astero/work/inlist_astero_search_controls",
+  "astero/work/inlist_pgstar",
+  "astero/work/inlist_project",
+  "astero/work/redistrb.c.in",
+  "astero/work/rn",
+  "astero/work/src/run.f90",
+  "astero/work/src/run_star_extras.f90",
+  "binary/work/inlist",
+  "binary/work/inlist1",
+  "binary/work/inlist2",
+  "binary/work/inlist_project",
+  "binary/work/rn",
+  "binary/work/src/binary_run.f90",
+  "binary/work/src/run_binary_extras.f90",
+  "binary/work/src/run_star_extras.f90",
+  "star/work/inlist",
+  "star/work/inlist_project",
+  "star/work/rn",
+  "star/work/src/run.f90",
+  "star/work/src/run_star_extras.f90",
+]
+commands = [
+  "bash run_stock_work_oracles.sh",
+]
+outputs = [
+  "benchmarks/fortran_mesa/stock_work_oracles/astero_work/LOGS/history.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/astero_work/LOGS/profile15.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/astero_work/LOGS/profiles.index",
+  "benchmarks/fortran_mesa/stock_work_oracles/astero_work/outputs/sample_0001.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/binary_work_1000/LOGS1/history.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/binary_work_1000/LOGS1/profile21.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/binary_work_1000/LOGS1/profiles.index",
+  "benchmarks/fortran_mesa/stock_work_oracles/binary_work_1000/binary_history.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/mesa_26_4_1_stock_work_manifest.tsv",
+  "benchmarks/fortran_mesa/stock_work_oracles/star_work/LOGS/history.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/star_work/LOGS/profile6.data",
+  "benchmarks/fortran_mesa/stock_work_oracles/star_work/LOGS/profiles.index",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
