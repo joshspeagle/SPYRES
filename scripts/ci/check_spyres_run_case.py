@@ -70,34 +70,63 @@ class StockWorkSpec:
     expected_steps: int
     expected_termination_exact: str | None
     expected_termination_suffix: str | None
+    case_id: str = ""
     max_steps: int | None = None
+    max_model_number_section: str | None = None
+    max_model_number: int | None = None
     cap_note: str | None = None
     check_astero_track_copy: bool = False
+    excluded_files: tuple[tuple[str, str], ...] = ()
 
 
 STOCK_WORK_SPECS: dict[tuple[str, str], StockWorkSpec] = {
     ("star", "work"): StockWorkSpec(
         scenario="star_work",
+        case_id="star/work",
         expected_steps=207,
         expected_termination_exact="Lnuc_div_L_zams_limit",
         expected_termination_suffix=None,
+        excluded_files=(
+            (
+                "LOGS/pgstar.dat",
+                "PGPLOT live-plot state file written by MESA; not emitted "
+                "headlessly (deferred under #804).",
+            ),
+        ),
     ),
     ("binary", "work"): StockWorkSpec(
         scenario="binary_work_1000",
+        case_id="binary/work",
         expected_steps=1000,
-        expected_termination_exact="MaxStepsCap",
+        expected_termination_exact="max_model_number",
         expected_termination_suffix=None,
-        max_steps=1000,
+        max_model_number_section="[binary.star1.controls]",
+        max_model_number=1000,
         cap_note=(
             "capped at 1000 binary models: stock template sets no termination"
+        ),
+        excluded_files=(
+            (
+                "LOGS1/pgstar.dat",
+                "PGPLOT live-plot state file written by MESA; not emitted "
+                "headlessly (deferred under #804).",
+            ),
         ),
     ),
     ("astero", "work"): StockWorkSpec(
         scenario="astero_work",
+        case_id="astero/work",
         expected_steps=676,
         expected_termination_exact=None,
         expected_termination_suffix="term=limit_num_chi2_too_big",
         check_astero_track_copy=True,
+        excluded_files=(
+            (
+                "tracks/sample_0001_history.data",
+                "SPYRES-only copy of LOGS/history.data (not emitted by MESA "
+                "astero/work); checked byte-equal to LOGS/history.data.",
+            ),
+        ),
     ),
 }
 
@@ -811,14 +840,39 @@ def _compare_mesa_table_lines(
     return diffs
 
 
+def _inject_max_model_number(
+    config_toml: str,
+    section: str,
+    max_model_number: int,
+) -> str:
+    """Insert ``max_model_number`` into ``section`` of a converted TOML."""
+    lines = config_toml.splitlines(keepends=True)
+    for idx, line in enumerate(lines):
+        if line.strip() == section:
+            lines.insert(idx + 1, f"max_model_number = {max_model_number}\n")
+            return "".join(lines)
+    raise ValueError(f"section {section!r} not found in converted spyres.toml")
+
+
 def compare_stock_work_outputs(
     ref_dir: pathlib.Path,
     run_dir: pathlib.Path,
     spec: StockWorkSpec,
     *,
     ignored_header_keys: frozenset[str] = DEFAULT_IGNORED_HEADER_KEYS,
+    repo_root: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Compare a ``spyres run`` output directory against committed refs."""
+    from spyres.testing.compare import artifact_masks
+
+    eff_repo_root = (
+        repo_root.resolve()
+        if repo_root is not None
+        else case_manifest.repo_root()
+    )
+    masks = artifact_masks.load_artifact_masks(
+        artifact_masks.default_masks_path(eff_repo_root)
+    )
     ref_files = sorted(
         p
         for p in ref_dir.rglob("*")
@@ -827,24 +881,70 @@ def compare_stock_work_outputs(
     identical = 0
     differing: list[dict[str, Any]] = []
     missing: list[str] = []
+    compared_files: list[dict[str, Any]] = []
     for ref_path in ref_files:
         rel = ref_path.relative_to(ref_dir).as_posix()
         run_path = run_dir / rel
+        is_photo = rel.startswith("photos/")
+        if _is_mesa_table_name(ref_path.name):
+            kind = "mesa_table"
+        elif is_photo:
+            kind = "photo"
+        else:
+            kind = "exact_file"
         if not run_path.is_file():
             missing.append(rel)
+            compared_files.append(
+                {
+                    "relpath": rel,
+                    "kind": kind,
+                    "status": "missing",
+                    "masks_applied": {},
+                }
+            )
             continue
-        if _is_mesa_table_name(ref_path.name):
+        masks_applied: dict[str, int] = {}
+        if kind == "mesa_table":
             reasons = _compare_mesa_table_lines(
                 ref_path, run_path, ignored_header_keys=ignored_header_keys
             )
+        elif kind == "photo":
+            masked = artifact_masks.equal_under_masks(
+                rel,
+                ref_path.read_bytes(),
+                run_path.read_bytes(),
+                masks,
+                case=spec.case_id or None,
+            )
+            if masked is None:
+                reasons = ["photo byte mismatch outside declared masks"]
+            else:
+                masks_applied = dict(masked)
+                reasons = []
         elif ref_path.read_bytes() != run_path.read_bytes():
             reasons = ["exact byte mismatch"]
         else:
             reasons = []
         if reasons:
             differing.append({"file": rel, "reasons": reasons})
+            compared_files.append(
+                {
+                    "relpath": rel,
+                    "kind": kind,
+                    "status": "mismatch",
+                    "masks_applied": masks_applied,
+                }
+            )
         else:
             identical += 1
+            compared_files.append(
+                {
+                    "relpath": rel,
+                    "kind": kind,
+                    "status": "masked_ok" if masks_applied else "ok",
+                    "masks_applied": masks_applied,
+                }
+            )
     extra_checks: list[str] = []
     if spec.check_astero_track_copy:
         track = run_dir / "tracks" / "sample_0001_history.data"
@@ -871,6 +971,11 @@ def compare_stock_work_outputs(
         "differing": differing,
         "missing": missing,
         "extra_checks": extra_checks,
+        "compared_files": compared_files,
+        "excluded_files": [
+            {"relpath": rel, "reason": reason}
+            for rel, reason in spec.excluded_files
+        ],
     }
 
 
@@ -964,9 +1069,19 @@ def _run_stock_work_check(
             repo_root=eff_repo_root,
             validate=True,
         )
+        config_text = conv.config_toml
+        if (
+            spec.max_model_number_section is not None
+            and spec.max_model_number is not None
+        ):
+            config_text = _inject_max_model_number(
+                config_text,
+                spec.max_model_number_section,
+                spec.max_model_number,
+            )
         config_path = cfg_dir / "spyres.toml"
         prov_path = cfg_dir / "spyres.provenance.toml"
-        config_path.write_text(conv.config_toml, encoding="utf-8")
+        config_path.write_text(config_text, encoding="utf-8")
         prov_path.write_text(conv.provenance_toml, encoding="utf-8")
 
         conv_errors: list[str] = []
@@ -1014,7 +1129,9 @@ def _run_stock_work_check(
         expected_extras=expected_extras,
     )
     all_rec_errors = [*conv_errors, *parse_errors, *rec_errors]
-    arts_comp = compare_stock_work_outputs(ref_dir, work_dir, spec)
+    arts_comp = compare_stock_work_outputs(
+        ref_dir, work_dir, spec, repo_root=eff_repo_root
+    )
 
     actual_steps = report.get("total_steps")
     actual_term = str(report.get("termination_code") or "")

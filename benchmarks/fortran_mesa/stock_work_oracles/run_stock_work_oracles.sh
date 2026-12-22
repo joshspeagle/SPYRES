@@ -209,34 +209,37 @@ def read_elapsed(d: pathlib.Path) -> str:
     return (d / "elapsed_s.txt").read_text(encoding="utf-8").strip()
 
 
+def collect_committed(src: pathlib.Path, subdirs: list[str]) -> list[str]:
+    rels: list[str] = []
+    for sub in subdirs:
+        sub_dir = src / sub
+        if sub_dir.is_dir():
+            for p in sorted(sub_dir.iterdir()):
+                if p.is_file() and p.name != "pgstar.dat":
+                    rels.append(p.relative_to(src).as_posix())
+    if (src / "binary_history.data").is_file():
+        rels.append("binary_history.data")
+    photos_dir = src / "photos"
+    if photos_dir.is_dir():
+        for p in sorted(photos_dir.iterdir()):
+            if p.is_file():
+                rels.append(p.relative_to(src).as_posix())
+    return sorted(rels)
+
+
 scenarios = [
-    (
-        "star_work",
-        star_dir,
-        ["LOGS/history.data", "LOGS/profiles.index", "LOGS/profile6.data"],
-        [f"LOGS/profile{i}.data" for i in range(1, 6)],
-    ),
+    ("star_work", star_dir, collect_committed(star_dir, ["LOGS"]), []),
     (
         "binary_work_1000",
         bin_dir,
-        [
-            "LOGS1/history.data",
-            "LOGS1/profiles.index",
-            "LOGS1/profile21.data",
-            "binary_history.data",
-        ],
-        [f"LOGS1/profile{i}.data" for i in range(1, 21)],
+        collect_committed(bin_dir, ["LOGS1"]),
+        [],
     ),
     (
         "astero_work",
         ast_dir,
-        [
-            "LOGS/history.data",
-            "LOGS/profiles.index",
-            "LOGS/profile15.data",
-            "outputs/sample_0001.data",
-        ],
-        [f"LOGS/profile{i}.data" for i in range(1, 15)],
+        collect_committed(ast_dir, ["LOGS", "outputs"]),
+        [],
     ),
 ]
 

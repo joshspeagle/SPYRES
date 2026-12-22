@@ -389,14 +389,14 @@ Step counts (`207`, `1000`, `676`), termination codes, and the `astero/work` bes
 
 | Template | Scope | Steps | Termination | MESA `26.4.1` (1t, single machine) | `spyres run` (1t, single machine) | Compared outputs |
 | :--- | :--- | ---: | :--- | ---: | ---: | :--- |
-| `star/work` | Uncapped | 207 | `Lnuc_div_L_zams_limit` | 163 s | 60.5 s | `LOGS/history.data`, `LOGS/profiles.index`, `LOGS/profile1..6.data` |
-| `binary/work` | Capped prefix (1000 binary models) | 1000 | `max_model_number` / `MaxStepsCap` | 2008 s | 761 s | `LOGS1/history.data`, `LOGS1/profiles.index`, `LOGS1/profile1..21.data`, `binary_history.data` |
-| `astero/work` | Uncapped | 676 | `limit_num_chi2_too_big` (best model 620, `chi^2 = 0.7745880264`) | 781 s | 314.6 s | `LOGS/history.data`, `LOGS/profiles.index`, `LOGS/profile1..15.data`, `outputs/sample_0001.data` |
+| `star/work` | Uncapped | 207 | `Lnuc_div_L_zams_limit` | 163 s | 60.5 s | `LOGS/history.data`, `LOGS/profiles.index`, `LOGS/profile1..6.data`, `photos/*` (5) |
+| `binary/work` | Capped prefix (1000 binary models) | 1000 | `max_model_number` | 2008 s | 718.9 s | `LOGS1/history.data`, `LOGS1/profiles.index`, `LOGS1/profile1..21.data`, `binary_history.data`, `photos/*` (40) |
+| `astero/work` | Uncapped | 676 | `limit_num_chi2_too_big` (best model 620, `chi^2 = 0.7745880264`) | 781 s | 314.6 s | `LOGS/history.data`, `LOGS/profiles.index`, `LOGS/profile1..15.data`, `outputs/sample_0001.data`, `photos/*` (14) |
 
-The stock `binary/work` template enables no termination control (an uncapped 3-hour MESA `26.4.1` run passed model `4055` while still evolving), so the reference caps `binary/work` externally via wrapper inlists (`inlist_k5_cap` and `inlist1_k5_cap` setting `max_model_number = 1000`) while leaving stock `inlist`, `inlist_project`, `inlist1`, and `inlist2` unmodified. For `binary_history.data`, MESA `26.4.1` writes an 8-column header without `math_backend` while SPYRES emits the 9-column header including `math_backend`; header provenance keys (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`) are masked and every body row matches byte-for-byte.
+The stock `binary/work` template enables no termination control (an uncapped 3-hour MESA `26.4.1` run passed model `4055` while still evolving), so the reference caps `binary/work` externally via wrapper inlists (`inlist_k5_cap` and `inlist1_k5_cap` setting `max_model_number = 1000`) while leaving stock `inlist`, `inlist_project`, `inlist1`, and `inlist2` unmodified; `spyres run` sets the matching `max_model_number = 1000` under `[binary.star1.controls]` so terminal photo `photos/b_1000` also matches byte-for-byte. All 59 photos pass under `benchmarks/history_harness/artifact_masks.toml` (`star_photo_unset_rotation_arrays` only). For `binary_history.data`, MESA `26.4.1` writes an 8-column header without `math_backend` while SPYRES emits the 9-column header including `math_backend`; header provenance keys (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`) are masked and every body row matches byte-for-byte. Deliberately excluded files (`LOGS/pgstar.dat`, `LOGS1/pgstar.dat`, and SPYRES-only copy `tracks/sample_0001_history.data`) are listed with reasons in `comparison_summary.json`.
 
 ```console
-# Convert and execute a stock template locally (add --max-steps 1000 for binary/work)
+# Convert and execute a stock template locally (set max_model_number = 1000 under [binary.star1.controls] for binary/work)
 spyres convert resolve "$MESA_DIR/star/work" --mesa-dir "$MESA_DIR" --out build/star_cfg
 spyres run build/star_cfg/spyres.toml --out build/star_out --numerics-mode strict --json
 

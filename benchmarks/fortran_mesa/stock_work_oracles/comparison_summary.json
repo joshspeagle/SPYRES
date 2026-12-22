@@ -13,17 +13,245 @@
       "capped": false,
       "case": "work",
       "comparison": {
+        "compared_files": [
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/history.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile1.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile10.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile11.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile12.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile13.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile14.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile15.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile2.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile3.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile4.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile5.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile6.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile7.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile8.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile9.data",
+            "status": "ok"
+          },
+          {
+            "kind": "exact_file",
+            "masks_applied": {},
+            "relpath": "LOGS/profiles.index",
+            "status": "ok"
+          },
+          {
+            "kind": "exact_file",
+            "masks_applied": {},
+            "relpath": "outputs/sample_0001.data",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 696
+            },
+            "relpath": "photos/x050",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 696
+            },
+            "relpath": "photos/x100",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 732
+            },
+            "relpath": "photos/x150",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 765
+            },
+            "relpath": "photos/x200",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 767
+            },
+            "relpath": "photos/x250",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 768
+            },
+            "relpath": "photos/x300",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 768
+            },
+            "relpath": "photos/x350",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 768
+            },
+            "relpath": "photos/x400",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 769
+            },
+            "relpath": "photos/x450",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 770
+            },
+            "relpath": "photos/x500",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 770
+            },
+            "relpath": "photos/x550",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 772
+            },
+            "relpath": "photos/x600",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 772
+            },
+            "relpath": "photos/x650",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 772
+            },
+            "relpath": "photos/x676",
+            "status": "masked_ok"
+          }
+        ],
         "differing": [],
         "differing_files": 0,
+        "excluded_files": [
+          {
+            "reason": "SPYRES-only copy of LOGS/history.data (not emitted by MESA astero/work); checked byte-equal to LOGS/history.data.",
+            "relpath": "tracks/sample_0001_history.data"
+          }
+        ],
         "extra_checks": [
           "tracks/sample_0001_history.data==LOGS/history"
         ],
         "extra_run_files": 0,
-        "identical_files": 4,
+        "identical_files": 32,
         "missing": [],
         "missing_run_files": 0,
         "status": "ok",
-        "total_ref_files": 4
+        "total_ref_files": 32
       },
       "extras": {
         "handler": null,
@@ -58,15 +286,447 @@
       "capped": true,
       "case": "work",
       "comparison": {
+        "compared_files": [
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/history.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile1.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile10.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile11.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile12.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile13.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile14.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile15.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile16.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile17.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile18.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile19.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile2.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile20.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile21.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile3.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile4.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile5.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile6.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile7.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile8.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS1/profile9.data",
+            "status": "ok"
+          },
+          {
+            "kind": "exact_file",
+            "masks_applied": {},
+            "relpath": "LOGS1/profiles.index",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "binary_history.data",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_1000",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x050",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x100",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x150",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x200",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x250",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x300",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x350",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x400",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x450",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x500",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x550",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x600",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x650",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x700",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x750",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x800",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x850",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x900",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 12
+            },
+            "relpath": "photos/1_x950",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_1000",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x050",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x100",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x150",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x200",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x250",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x300",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x350",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x400",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x450",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x500",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x550",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x600",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x650",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x700",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x750",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x800",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x850",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x900",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {},
+            "relpath": "photos/b_x950",
+            "status": "ok"
+          }
+        ],
         "differing": [],
         "differing_files": 0,
+        "excluded_files": [
+          {
+            "reason": "PGPLOT live-plot state file written by MESA; not emitted headlessly (deferred under #804).",
+            "relpath": "LOGS1/pgstar.dat"
+          }
+        ],
         "extra_checks": [],
         "extra_run_files": 0,
-        "identical_files": 4,
+        "identical_files": 64,
         "missing": [],
         "missing_run_files": 0,
         "status": "ok",
-        "total_ref_files": 4
+        "total_ref_files": 64
       },
       "extras": {
         "handler": null,
@@ -80,8 +740,8 @@
         "stats": {
           "internal_write_events": 5578,
           "internal_write_notes": 6,
-          "provenance_events": 5601,
-          "provenance_keys": 27,
+          "provenance_events": 5602,
+          "provenance_keys": 28,
           "runtime_overrides": 1,
           "warnings_acknowledged": 0,
           "warnings_emitted": 7
@@ -90,8 +750,8 @@
       "run_record_redacted_placeholders": [
         "<STAGE_DIR>"
       ],
-      "spyres_termination": "MaxStepsCap",
-      "spyres_wall_s": 761.2,
+      "spyres_termination": "max_model_number",
+      "spyres_wall_s": 718.9,
       "steps": 1000,
       "suite": "binary"
     },
@@ -100,15 +760,111 @@
       "capped": false,
       "case": "work",
       "comparison": {
+        "compared_files": [
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/history.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile1.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile2.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile3.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile4.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile5.data",
+            "status": "ok"
+          },
+          {
+            "kind": "mesa_table",
+            "masks_applied": {},
+            "relpath": "LOGS/profile6.data",
+            "status": "ok"
+          },
+          {
+            "kind": "exact_file",
+            "masks_applied": {},
+            "relpath": "LOGS/profiles.index",
+            "status": "ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 488
+            },
+            "relpath": "photos/x050",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 524
+            },
+            "relpath": "photos/x100",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 653
+            },
+            "relpath": "photos/x150",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 867
+            },
+            "relpath": "photos/x200",
+            "status": "masked_ok"
+          },
+          {
+            "kind": "photo",
+            "masks_applied": {
+              "star_photo_unset_rotation_arrays": 139
+            },
+            "relpath": "photos/x207",
+            "status": "masked_ok"
+          }
+        ],
         "differing": [],
         "differing_files": 0,
+        "excluded_files": [
+          {
+            "reason": "PGPLOT live-plot state file written by MESA; not emitted headlessly (deferred under #804).",
+            "relpath": "LOGS/pgstar.dat"
+          }
+        ],
         "extra_checks": [],
         "extra_run_files": 0,
-        "identical_files": 3,
+        "identical_files": 13,
         "missing": [],
         "missing_run_files": 0,
         "status": "ok",
-        "total_ref_files": 3
+        "total_ref_files": 13
       },
       "extras": {
         "handler": null,
@@ -140,5 +896,5 @@
   },
   "schema": "spyres-stock-work-comparison/1",
   "sdk_version": "x86_64-linux-26.6.1",
-  "timing_note": "Single-machine wall-clock timings (1 thread each); not a cross-machine performance claim."
+  "timing_note": "Single-machine, single-thread timings recorded during reference generation; not a cross-machine performance claim."
 }

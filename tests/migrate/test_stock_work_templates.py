@@ -33,19 +33,19 @@ RECIPE_PATH = (
 PROV_KEYS = frozenset(
     {"compiler", "build", "MESA_SDK_version", "math_backend", "date"}
 )
-EXPECTED_COMMITTED = {
-    ("star_work", "LOGS/history.data"),
-    ("star_work", "LOGS/profiles.index"),
-    ("star_work", "LOGS/profile6.data"),
-    ("binary_work_1000", "LOGS1/history.data"),
-    ("binary_work_1000", "LOGS1/profiles.index"),
-    ("binary_work_1000", "LOGS1/profile21.data"),
-    ("binary_work_1000", "binary_history.data"),
-    ("astero_work", "LOGS/history.data"),
-    ("astero_work", "LOGS/profiles.index"),
-    ("astero_work", "LOGS/profile15.data"),
-    ("astero_work", "outputs/sample_0001.data"),
-}
+
+
+def _expected_committed() -> set[tuple[str, str]]:
+    out: set[tuple[str, str]] = set()
+    for scen in ("star_work", "binary_work_1000", "astero_work"):
+        sdir = ORACLE_DIR / scen
+        for p in sdir.rglob("*"):
+            if p.is_file() and p.name != "run_record.json":
+                out.add((scen, p.relative_to(sdir).as_posix()))
+    return out
+
+
+EXPECTED_COMMITTED = _expected_committed()
 EXPECTED_RUN_RECORDS = {
     "star_work/run_record.json",
     "binary_work_1000/run_record.json",
@@ -142,7 +142,8 @@ def test_stock_work_manifest_headers_and_checksums() -> None:
     }
     uncommitted = [r for r in rows if r["committed"] == "no"]
     assert committed == EXPECTED_COMMITTED
-    assert len(uncommitted) == 39
+    assert len(committed) == 109
+    assert len(uncommitted) == 0
 
     for row in rows:
         if row["committed"] != "yes":
@@ -237,16 +238,24 @@ def test_stock_work_comparison_summary_and_run_records() -> None:
     assert "Single-machine" in summary["timing_note"]
 
     expected = {
-        "star_work": (207, False, "Lnuc_div_L_zams_limit"),
-        "binary_work_1000": (1000, True, "MaxStepsCap"),
-        "astero_work": (676, False, "term=limit_num_chi2_too_big"),
+        "star_work": (207, False, "Lnuc_div_L_zams_limit", 13),
+        "binary_work_1000": (1000, True, "max_model_number", 64),
+        "astero_work": (676, False, "term=limit_num_chi2_too_big", 32),
     }
-    for scen, (steps, capped, term_tok) in expected.items():
+    for scen, (steps, capped, term_tok, total_files) in expected.items():
         entry = summary["scenarios"][scen]
         assert entry["steps"] == steps
         assert entry["capped"] is capped
         assert term_tok in entry["spyres_termination"]
-        assert entry["comparison"]["status"] == "ok"
+        comp = entry["comparison"]
+        assert comp["status"] == "ok"
+        assert comp["identical_files"] == total_files
+        assert comp["total_ref_files"] == total_files
+        assert len(comp["compared_files"]) == total_files
+        assert {c["relpath"] for c in comp["compared_files"]} == {
+            rel for s, rel in EXPECTED_COMMITTED if s == scen
+        }
+        assert len(comp["excluded_files"]) >= 1
         assert entry["extras"] == {"handler": None, "language": "none"}
         rec_path = ORACLE_DIR / entry["run_record_file"]
         rec_text = rec_path.read_text(encoding="utf-8")
@@ -384,16 +393,34 @@ def test_stock_work_comparator_masks_provenance_and_catches_drift(
             dst.write_bytes(p.read_bytes())
 
     spec_bin = chk.STOCK_WORK_SPECS[("binary", "work")]
-    ok_res = chk.compare_stock_work_outputs(bin_ref, bin_run, spec_bin)
+    ok_res = chk.compare_stock_work_outputs(
+        bin_ref, bin_run, spec_bin, repo_root=REPO_ROOT
+    )
     assert ok_res["status"] == "ok", ok_res
+    assert ok_res["total_ref_files"] == 64
+    assert len(ok_res["compared_files"]) == 64
 
     bad_bh = bin_run / "binary_history.data"
     body = bad_bh.read_text(encoding="utf-8").splitlines()
     body[-1] = body[-1].replace("1", "9", 1)
     bad_bh.write_text("\n".join(body) + "\n", encoding="utf-8")
-    bad_res = chk.compare_stock_work_outputs(bin_ref, bin_run, spec_bin)
+    bad_res = chk.compare_stock_work_outputs(
+        bin_ref, bin_run, spec_bin, repo_root=REPO_ROOT
+    )
     assert bad_res["status"] == "mismatch"
     assert bad_res["differing_files"] == 1
+
+    # Restore binary_history and corrupt a photo byte outside masks.
+    bad_bh.write_bytes((bin_ref / "binary_history.data").read_bytes())
+    b_photo = bin_run / "photos" / "b_1000"
+    b_bytes = bytearray(b_photo.read_bytes())
+    b_bytes[36] ^= 0x01
+    b_photo.write_bytes(bytes(b_bytes))
+    bad_photo_res = chk.compare_stock_work_outputs(
+        bin_ref, bin_run, spec_bin, repo_root=REPO_ROOT
+    )
+    assert bad_photo_res["status"] == "mismatch"
+    assert bad_photo_res["differing"][0]["file"] == "photos/b_1000"
 
     ast_ref = ORACLE_DIR / "astero_work"
     ast_run = tmp_path / "ast_missing_track"
@@ -403,15 +430,20 @@ def test_stock_work_comparator_masks_provenance_and_catches_drift(
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(p.read_bytes())
     spec_ast = chk.STOCK_WORK_SPECS[("astero", "work")]
-    miss_res = chk.compare_stock_work_outputs(ast_ref, ast_run, spec_ast)
+    miss_res = chk.compare_stock_work_outputs(
+        ast_ref, ast_run, spec_ast, repo_root=REPO_ROOT
+    )
     assert miss_res["status"] == "mismatch"
     assert "tracks/sample_0001_history.data" in miss_res["missing"]
 
     track = ast_run / "tracks" / "sample_0001_history.data"
     track.parent.mkdir(parents=True, exist_ok=True)
     track.write_bytes((ast_run / "LOGS" / "history.data").read_bytes())
-    ast_ok = chk.compare_stock_work_outputs(ast_ref, ast_run, spec_ast)
+    ast_ok = chk.compare_stock_work_outputs(
+        ast_ref, ast_run, spec_ast, repo_root=REPO_ROOT
+    )
     assert ast_ok["status"] == "ok", ast_ok
+    assert ast_ok["total_ref_files"] == 32
 
     table_path = tmp_path / "case_table.json"
     table_path.write_text(
