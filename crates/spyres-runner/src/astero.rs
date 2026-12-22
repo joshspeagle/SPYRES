@@ -580,13 +580,30 @@ pub fn run_astero_config_with_run_record(
                 .filter(|p| !p.as_os_str().is_empty())
         });
         ex.set_output_dir(output_dir);
-        let stage = run_do_one_stage_from_config_stage(
+        let pre_snapshot = if logs_opts.output_root.is_some() {
+            Some(snapshot_staged_files(case_dir)?)
+        } else {
+            None
+        };
+        let stage_result = run_do_one_stage_from_config_stage(
             &bundle.star,
             max_steps_per_stage,
             logs_opts,
             ex,
             t0,
-        )?;
+        );
+        if let (Some(out_root), Some(pre_snap)) =
+            (logs_opts.output_root, pre_snapshot.as_ref())
+        {
+            if let Err(copy_err) =
+                copy_generated_staged_artifacts(case_dir, pre_snap, out_root)
+            {
+                if stage_result.is_ok() {
+                    return Err(copy_err);
+                }
+            }
+        }
+        let stage = stage_result?;
         cold_nets_guard.flush()?;
         let mut logs = vec![(
             String::from("astero:search_controls"),

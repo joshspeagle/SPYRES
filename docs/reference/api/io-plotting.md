@@ -145,3 +145,11 @@ print(
 ::: spyres.migrate.extras_skeleton
 
 ::: spyres.migrate.cli
+
+---
+
+## Native Config Execution (`spyres.run`)
+
+`spyres.run` implements the user-facing `spyres run <config_or_work_dir>` command (`#1828`), executing `spyres-config/1` TOML files or auto-converted MESA `26.4.1` work directories across `star`, `rsp`, `binary`, and `astero` without importing `spyres.testing`, enforcing fail-closed Fortran stub and missing Rust handler checks, loading Python `pkg.mod:factory` extras via `spyres.extras.loader`, and applying `[policy]` warning disclosure on `run_record.json`.
+
+::: spyres.run

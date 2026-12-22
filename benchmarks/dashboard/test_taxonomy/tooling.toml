@@ -767,3 +767,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Public spyres.extras base classes, FieldReadable protocol, hooks.toml 133-row HOOK_REGISTRY alignment, pkg.mod:factory load_handler error modes, and negative-control tests (#2003)."
 
+[[tests]]
+path = "tests/migrate/test_spyres_run.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "User-facing spyres run CLI tests covering zero spyres.testing imports, Fortran stub and missing Rust handler refusals, Python pkg.mod:factory loading and adapter proxying, raw work-dir conversion, policy enforcement, and runner dispatch (#1828)."
+
