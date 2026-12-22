@@ -16,6 +16,7 @@ description = "MESA 26.4.1 ADIPLS `gensr` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/adipls_gensr_oracles"
 covered_subdirs = ["adipls_gensr_oracles"]
 modules = ["adipls"]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_gensr_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -31,6 +32,7 @@ description = "MESA 26.4.1 ADIPLS `kiner` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/adipls_kiner_oracles"
 covered_subdirs = ["adipls_kiner_oracles"]
 modules = ["adipls"]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_kiner_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -49,6 +51,7 @@ modules = [
   "adipls",
   "astero",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -121,6 +124,7 @@ description = "MESA 26.4.1 ADIPLS Solver-Path Reference Oracles"
 workdir = "benchmarks/fortran_mesa/adipls_solver_oracles"
 covered_subdirs = ["adipls_solver_oracles"]
 modules = ["adipls"]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_solver_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -204,6 +208,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = []
 notes = "Captured from modified star/test_suite/4M_pre_ms_to_wd per README.md."
+non_runnable_reason = "Manual star/work procedure documented in README.md using inlist_project and run_star_extras_h1.inc; no local Makefile or runner script exists in this directory."
 
 [[suites]]
 id = "all_columns_oracle"
@@ -250,6 +255,7 @@ description = "MESA 26.4.1 Astero Kjeldsen Surface Correction and Ratio Sigma Or
 workdir = "benchmarks/fortran_mesa/astero_surface_ratios_oracle"
 covered_subdirs = ["astero_surface_ratios_oracle"]
 modules = ["astero"]
+recipe = "benchmarks/fortran_mesa/recipes/astero_surface_ratios_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -271,6 +277,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = ["OUT=\"${SCRATCH_DIR}\" bash run_tracks.sh"]
 notes = "Requires STORED_THINNED pointing at mesa_histories/thinned/astero."
+no_recipe_reason = "Produces unbundled archive mesa-astero-tracks-v1.tar.zst, which is not listed in MESA_ORIGIN_BUNDLES, with no committed output files under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "atm_oracles"
@@ -337,6 +344,7 @@ description = "MESA 26.4.1 `auto_diff` Max/Min Reference Oracles"
 workdir = "benchmarks/fortran_mesa/autodiff_minmax_oracles"
 covered_subdirs = ["autodiff_minmax_oracles"]
 modules = ["auto_diff"]
+recipe = "benchmarks/fortran_mesa/recipes/autodiff_minmax_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -358,6 +366,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = []
 notes = "Static operand-order audit tables for auto_diff int minmax."
+non_runnable_reason = "Static operand-order audit tables (int_minmax_operand_order.txt, libgfortran_sources.tsv); no generator or driver script lives in this directory."
 
 [[suites]]
 id = "autodiff_tdc_minmax_oracles"
@@ -366,6 +375,7 @@ description = "MESA 26.4.1 `auto_diff_real_tdc` Max/Min Reference Oracles"
 workdir = "benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles"
 covered_subdirs = ["autodiff_tdc_minmax_oracles"]
 modules = ["auto_diff"]
+recipe = "benchmarks/fortran_mesa/recipes/autodiff_tdc_minmax_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -381,6 +391,7 @@ description = "MESA 26.4.1 `band_multiply_xa` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/band_multiply_xa_oracles"
 covered_subdirs = ["band_multiply_xa_oracles"]
 modules = ["mtx"]
+recipe = "benchmarks/fortran_mesa/recipes/band_multiply_xa_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -403,6 +414,7 @@ runnable_in_batch = true
 commands = [
   "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
 ]
+no_recipe_reason = "Stdout-only Fortran driver printing IEEE-754 hex bits directly to standard output; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "binary_r2_oracles"
@@ -433,6 +445,7 @@ modules = [
   "binary",
   "star",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/binary_rlof_fixture.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -448,6 +461,7 @@ description = "MESA 26.4.1 `binary_search` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/binary_search_oracles"
 covered_subdirs = ["binary_search_oracles"]
 modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/binary_search_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -463,6 +477,7 @@ description = "MESA 26.4.1 `brent_safe_zero` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/brent_oracles"
 covered_subdirs = ["brent_oracles"]
 modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/brent_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -478,6 +493,7 @@ description = "MESA 26.4.1 `center_omega_div_omega_crit` Evaluation-Order Oracle
 workdir = "benchmarks/fortran_mesa/center_omega_oracle"
 covered_subdirs = ["center_omega_oracle"]
 modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/center_omega_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -541,6 +557,7 @@ runnable_in_batch = true
 commands = [
   "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
 ]
+no_recipe_reason = "Stdout-only Fortran driver printing IEEE-754 hex bits directly to standard output; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "colors_loader_oracles"
@@ -549,6 +566,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/colors_load
 workdir = "benchmarks/fortran_mesa/colors_loader_oracles"
 covered_subdirs = ["colors_loader_oracles"]
 modules = ["colors"]
+recipe = "benchmarks/fortran_mesa/recipes/colors_loader_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -604,6 +622,7 @@ description = "MESA 26.4.1 `conv_time_scale` Operand-Order Reference Oracle (`#1
 workdir = "benchmarks/fortran_mesa/conv_time_scale_oracle"
 covered_subdirs = ["conv_time_scale_oracle"]
 modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/conv_time_scale_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -652,6 +671,7 @@ commands = [
   "GCOV_OVERLAY=\"${SCRATCH_DIR}/gcov_overlay\" bash build_gcov_overlay.sh",
 ]
 notes = "Multi-stage gcov MESA overlay build and full case_manifest census."
+no_recipe_reason = "Runtime gcov overlay builder writing solely to $GCOV_OVERLAY and caller-chosen output paths; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "diffusion_oracles"
@@ -681,6 +701,7 @@ modules = [
   "star",
   "auto_diff",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/drag_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -705,6 +726,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = []
 notes = "Applies eos_ierr_tap.patch in an overlay and runs compare_history.py."
+non_runnable_reason = "Manual private MESA overlay procedure documented in README.md (apply_tap.py, eos_ierr_tap.patch, compare_history.py); no overlay builder script lives in this directory."
 
 [[suites]]
 id = "eos_oracles"
@@ -732,6 +754,7 @@ description = "MESA 26.4.1 EOS Parity `#1161` Hex Oracle Generator"
 workdir = "benchmarks/fortran_mesa/eos_parity_1161_oracles"
 covered_subdirs = ["eos_parity_1161_oracles"]
 modules = ["eos"]
+recipe = "benchmarks/fortran_mesa/recipes/eos_parity_1161_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -883,6 +906,7 @@ description = "MESA 26.4.1 `find0` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/find0_oracles"
 covered_subdirs = ["find0_oracles"]
 modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/find0_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -949,6 +973,7 @@ runnable_in_batch = true
 commands = [
   "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}/build\" clean run run_wave2 run_wave3a run_wave3b run_wave4 run_wave5",
 ]
+no_recipe_reason = "Wall-clock benchmark suite writing timing output to stdout and ${BUILD_DIR}; no committed reference output exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "fvbicub_fd_probe"
@@ -967,6 +992,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = []
 notes = "Manual finite-difference probe drivers comparing MESA interp_2d partials."
+non_runnable_reason = "Standalone Fortran probe sources (fd_atm.f90, fd_ion.f90) with no Makefile or runner script; README.md documents manual compilation against libatm.a and libionization.a."
 
 [[suites]]
 id = "gyre_band_oracles"
@@ -975,6 +1001,7 @@ description = "MESA 26.4.1 GYRE Band System-Matrix Reference Oracle"
 workdir = "benchmarks/fortran_mesa/gyre_band_oracles"
 covered_subdirs = ["gyre_band_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_band_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -990,6 +1017,7 @@ description = "MESA 26.4.1 GYRE `ext_real_m` / `ext_complex_m` Reference Oracle"
 workdir = "benchmarks/fortran_mesa/gyre_ext_oracles"
 covered_subdirs = ["gyre_ext_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_ext_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1005,6 +1033,7 @@ description = "GYRE G1 Numerics-Substrate Reference Vectors from MESA 26.4.1 (`#
 workdir = "benchmarks/fortran_mesa/gyre_g1_vectors"
 covered_subdirs = ["gyre_g1_vectors"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_g1_vectors.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1020,6 +1049,7 @@ description = "GYRE G2 Real LAPACK/BLAS Reference Vectors (`#170`, Package G2)"
 workdir = "benchmarks/fortran_mesa/gyre_g2_vectors"
 covered_subdirs = ["gyre_g2_vectors"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_g2_vectors.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1035,6 +1065,7 @@ description = "GYRE G4 Complex LAPACK/BLAS Reference Vectors (`#170`, Package G4
 workdir = "benchmarks/fortran_mesa/gyre_g4_vectors"
 covered_subdirs = ["gyre_g4_vectors"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_g4_vectors.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1050,6 +1081,7 @@ description = "GYRE Real SVD Reference Values (`#170`)"
 workdir = "benchmarks/fortran_mesa/gyre_lapack_dsvd_oracles"
 covered_subdirs = ["gyre_lapack_dsvd_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_lapack_dsvd_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1065,6 +1097,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_lapack
 workdir = "benchmarks/fortran_mesa/gyre_lapack_misc_oracles"
 covered_subdirs = ["gyre_lapack_misc_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_lapack_misc_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1080,6 +1113,7 @@ description = "GYRE LAPACK NaN and Special-Value Rows (`#1455`, `#1976`, `#1981`
 workdir = "benchmarks/fortran_mesa/gyre_lapack_nan_oracle"
 covered_subdirs = ["gyre_lapack_nan_oracle"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_lapack_nan_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1095,6 +1129,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_lapack
 workdir = "benchmarks/fortran_mesa/gyre_lapack_zeig_oracles"
 covered_subdirs = ["gyre_lapack_zeig_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_lapack_zeig_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1110,6 +1145,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_lapack
 workdir = "benchmarks/fortran_mesa/gyre_lapack_zsvd_oracles"
 covered_subdirs = ["gyre_lapack_zsvd_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_lapack_zsvd_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1125,6 +1161,7 @@ description = "GYRE MAX/MIN Operand-Order Rows (`#1301`)"
 workdir = "benchmarks/fortran_mesa/gyre_minmax_oracle"
 covered_subdirs = ["gyre_minmax_oracle"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_minmax_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1144,6 +1181,7 @@ modules = [
   "star",
   "astero",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1165,6 +1203,7 @@ modules = [
   "star",
   "astero",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_pulse_data.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1197,6 +1236,7 @@ description = "MESA 26.4.1 GYRE `scale_` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/gyre_scale_oracles"
 covered_subdirs = ["gyre_scale_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_scale_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1212,6 +1252,7 @@ description = "GYRE Signed-Zero Rows (`#1301`)"
 workdir = "benchmarks/fortran_mesa/gyre_signed_zero_oracle"
 covered_subdirs = ["gyre_signed_zero_oracle"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_signed_zero_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1227,6 +1268,7 @@ description = "GYRE MAX/MIN Call-Site Rows (`#1455`)"
 workdir = "benchmarks/fortran_mesa/gyre_site_oracles"
 covered_subdirs = ["gyre_site_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_site_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1242,6 +1284,7 @@ description = "MESA 26.4.1 GYRE Special-Function Reference Oracle"
 workdir = "benchmarks/fortran_mesa/gyre_special_oracles"
 covered_subdirs = ["gyre_special_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_special_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1257,6 +1300,7 @@ description = "MESA 26.4.1 GYRE TAR Reference Oracle"
 workdir = "benchmarks/fortran_mesa/gyre_tar_oracles"
 covered_subdirs = ["gyre_tar_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_tar_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1272,6 +1316,7 @@ description = "MESA 26.4.1 GYRE Tidal-Coefficient Reference Oracle"
 workdir = "benchmarks/fortran_mesa/gyre_tidal_oracles"
 covered_subdirs = ["gyre_tidal_oracles"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_tidal_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1287,6 +1332,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_zgesvx
 workdir = "benchmarks/fortran_mesa/gyre_zgesvx_vectors"
 covered_subdirs = ["gyre_zgesvx_vectors"]
 modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_zgesvx_vectors.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1342,6 +1388,7 @@ modules = [
   "interp_2d",
   "atm",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/interp2d_hint_probe.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1387,6 +1434,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = []
 notes = "Requires mesa_interp2d_tap.patch applied in an instrumented MESA overlay."
+non_runnable_reason = "Patch-only overlay specification (mesa_interp2d_tap.patch and README.md); no builder script, runner script, or committed output file lives in this directory."
 
 [[suites]]
 id = "interp_1d_r2_oracles"
@@ -1512,6 +1560,7 @@ description = "`star/test_suite/hb_2M` `use_Ledoux_criterion` 2x2 Experiment (`#
 workdir = "benchmarks/fortran_mesa/ledoux_hb_2m_experiment"
 covered_subdirs = ["ledoux_hb_2m_experiment"]
 modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/ledoux_hb_2m_experiment.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1535,6 +1584,7 @@ modules = [
   "adipls",
   "gyre",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/libm_inventory.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1553,6 +1603,7 @@ modules = [
   "star",
   "mtx",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/lina_dgeev_oracle.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1566,6 +1617,7 @@ description = "GNU Fortran List-Directed `real(dp)` Reference Oracle (`#1022`)"
 workdir = "benchmarks/fortran_mesa/list_directed_real"
 covered_subdirs = ["list_directed_real"]
 modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/list_directed_real.toml"
 requires_mesa = false
 requires_sdk = true
 requires_on_demand = false
@@ -1663,6 +1715,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = []
 notes = "Static operand-order audit tables generated from reference object files."
+non_runnable_reason = "Static operand-order audit tables (minmax_audit.tsv, minmax_exact_join.tsv, minmax_reference_instructions.tsv) derived from reference object disassembly; no generator script lives here."
 
 [[suites]]
 id = "module_hex"
@@ -1828,6 +1881,7 @@ description = "MESA 26.4.1 `neu_get` Cutoff & Validation Oracles (`#1153`)"
 workdir = "benchmarks/fortran_mesa/neu_get_oracles"
 covered_subdirs = ["neu_get_oracles"]
 modules = ["neu"]
+recipe = "benchmarks/fortran_mesa/recipes/neu_get_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1894,6 +1948,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/num_lib_nan
 workdir = "benchmarks/fortran_mesa/num_lib_nan_oracles"
 covered_subdirs = ["num_lib_nan_oracles"]
 modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/num_lib_nan_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -1951,6 +2006,7 @@ modules = [
   "kap",
   "star",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/op_mono_hu_kap.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = true
@@ -1970,6 +2026,7 @@ modules = [
   "kap",
   "star",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/op_mono_hu_radacc.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = true
@@ -1986,6 +2043,7 @@ description = "MESA 26.4.1 Mombarg Master-Grid Loader Reference (`#286`)"
 workdir = "benchmarks/fortran_mesa/op_mono_master_grid"
 covered_subdirs = ["op_mono_master_grid"]
 modules = ["kap"]
+recipe = "benchmarks/fortran_mesa/recipes/op_mono_master_grid.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = true
@@ -2005,6 +2063,7 @@ modules = [
   "kap",
   "star",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/op_mono_mombarg_kap.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = true
@@ -2021,6 +2080,7 @@ description = "MESA 26.4.1 OP4STARS Loader Reference (`#286`)"
 workdir = "benchmarks/fortran_mesa/op_mono_op4stars"
 covered_subdirs = ["op_mono_op4stars"]
 modules = ["kap"]
+recipe = "benchmarks/fortran_mesa/recipes/op_mono_op4stars.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = true
@@ -2061,11 +2121,16 @@ modules = [
   "gyre",
   "adipls",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/pulse_export_tap.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = false
-commands = []
+commands = [
+  "gfortran -O2 -ffree-form -ffree-line-length-none -fopenmp -I\"${MESA_DIR}/include\" -c pulse_dump_tap.f90 -o \"${SCRATCH_DIR}/pulse_dump_tap.o\"",
+  "gcc -O2 -c pulse_dump_wrap.c -o \"${SCRATCH_DIR}/pulse_dump_wrap.o\"",
+  "OUT=\"${SCRATCH_DIR}/runs\" PULSE_TAP_OBJS=\"${SCRATCH_DIR}/pulse_dump_tap.o ${SCRATCH_DIR}/pulse_dump_wrap.o\" bash ../../../scripts/mesa_reference/run_mesa_case_26_4_1.sh astero fast_from_file",
+]
 notes = "Built and invoked via PULSE_TAP_OBJS with run_mesa_case_26_4_1.sh."
 
 [[suites]]
@@ -2146,6 +2211,7 @@ requires_on_demand = false
 runnable_in_batch = false
 commands = []
 notes = "Applies mesa_omega_tap.patch in an overlay and runs compare_omega_reads.py."
+non_runnable_reason = "Manual private MESA overlay measurement (mesa_omega_tap.patch, compare_omega_reads.py, stored MESA tap, and historical SPYRES output); no overlay builder script lives in this directory."
 
 [[suites]]
 id = "relax_154_oracles"
@@ -2154,6 +2220,7 @@ description = "MESA 26.4.1 Initial-Model Captures for the `#154` Oracle Tests"
 workdir = "benchmarks/fortran_mesa/relax_154_oracles"
 covered_subdirs = ["relax_154_oracles"]
 modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/relax_154_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -2304,6 +2371,7 @@ commands = [
   "RSP_ICAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" bash build_overlay.sh",
   "RSP_ICAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" bash run_cases.sh",
 ]
+no_recipe_reason = "Overlay tap runner writing solely to runtime ${SCRATCH_DIR}/taps.txt; no committed output file exists under REPO_REF_PREFIXES."
 
 [[suites]]
 id = "simplex_op_code_oracles"
@@ -2312,6 +2380,7 @@ description = "MESA 26.4.1 `simplex_op_code` Reference Oracles"
 workdir = "benchmarks/fortran_mesa/simplex_op_code_oracles"
 covered_subdirs = ["simplex_op_code_oracles"]
 modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/simplex_op_code_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -2327,6 +2396,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/simplex_ora
 workdir = "benchmarks/fortran_mesa/simplex_oracles"
 covered_subdirs = ["simplex_oracles"]
 modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/simplex_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -2361,6 +2431,7 @@ description = "MESA 26.4.1 `star` #1177 Reference Oracles"
 workdir = "benchmarks/fortran_mesa/star_1177_oracles"
 covered_subdirs = ["star_1177_oracles"]
 modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_1177_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
@@ -2530,11 +2601,15 @@ modules = [
   "turb",
   "star",
 ]
+recipe = "benchmarks/fortran_mesa/recipes/sticky_gradr_tap.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = false
-commands = []
+commands = [
+  "STICKY_TAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" MESA_PRISTINE=\"${MESA_DIR}\" bash build_overlay.sh",
+  "STICKY_TAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" MESA_CACHES_DIR=\"${MESA_CACHES_DIR:-${SCRATCH_DIR}/caches}\" bash run_cases.sh pisn ccsn_IIp",
+]
 notes = "Builds overlay via build_overlay.sh and runs selected test cases."
 
 [[suites]]
@@ -2678,6 +2753,7 @@ description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/weak_info_o
 workdir = "benchmarks/fortran_mesa/weak_info_oracles"
 covered_subdirs = ["weak_info_oracles"]
 modules = ["rates"]
+recipe = "benchmarks/fortran_mesa/recipes/weak_info_oracles.toml"
 requires_mesa = true
 requires_sdk = true
 requires_on_demand = false

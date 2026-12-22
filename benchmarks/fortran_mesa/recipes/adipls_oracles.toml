@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "adipls_oracles"
+kind = "tap"
+description = "ADIPLS Reach Measurement and Hex Oracles from MESA 26.4.1 (`#171`, Package A0)"
+modules = [
+  "adipls",
+  "astero",
+]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "benchmarks/fortran_mesa/adipls_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/adipls_oracles/Makefile",
+  "benchmarks/fortran_mesa/adipls_oracles/adipls_libm_wrap.c",
+  "benchmarks/fortran_mesa/adipls_oracles/adipls_oracle_driver.f90",
+  "benchmarks/fortran_mesa/adipls_oracles/adipls_tap.c",
+  "benchmarks/fortran_mesa/adipls_oracles/apply_adipls_taps.py",
+  "benchmarks/fortran_mesa/adipls_oracles/apply_astero_taps.py",
+  "benchmarks/fortran_mesa/adipls_oracles/astero_glue_tap.inc",
+  "benchmarks/fortran_mesa/adipls_oracles/build_adipls_overlay.sh",
+  "benchmarks/fortran_mesa/adipls_oracles/build_mesa_overlay.sh",
+  "benchmarks/fortran_mesa/adipls_oracles/coverage_report.py",
+  "benchmarks/fortran_mesa/adipls_oracles/data/tap_inputs/calls.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/fitting_point_model.py",
+  "benchmarks/fortran_mesa/adipls_oracles/run_mesa_captures.sh",
+  "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py",
+  "benchmarks/fortran_mesa/adipls_oracles/srdist_oracle_driver.f90",
+  "benchmarks/fortran_mesa/adipls_oracles/srdist_oracle_refs.py",
+  "benchmarks/fortran_mesa/adipls_oracles/state_carry_inputs.py",
+  "benchmarks/fortran_mesa/adipls_oracles/tap_inputs.py",
+]
+legacy_recipes = ["benchmarks/fortran_mesa/adipls_oracles/Makefile"]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT=\"${SCRATCH_DIR}/adipls_oracle_driver\"",
+  "python3 run_oracles.py oracles --driver \"${SCRATCH_DIR}/adipls_oracle_driver\" --out \"${SCRATCH_DIR}/data\"",
+]
+outputs = [
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.modes.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__example_astero__c000029.modes.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__example_astero__c000029.taps.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__fast_scan_grid__c000211.modes.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__fast_scan_grid__c000211.taps.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000002.modes.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000002.taps.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000004.modes.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000004.taps.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/calls.list",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/calls_trial.list",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/model.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_A.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_B.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_D.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_E.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_T.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/pruned_A.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/pruned_B.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/pruned_D.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/pruned_E.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/pruned_T.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/trial.gsm",
+  "benchmarks/fortran_mesa/adipls_oracles/data/oracle_summary.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/calls_I.list",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/calls_N.list",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/calls_S.list",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/calls_T.list",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/calls_X.list",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_I.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_N.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_S.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_T.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_V.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_X.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/pruned_I.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/pruned_N.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/pruned_V.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/pruned_X.in",
+  "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/trial.gsm",
+  "benchmarks/fortran_mesa/adipls_oracles/data/tap_inputs/astero_adipls__call_000001.amdl.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/tap_inputs/example_astero__call_000027.amdl.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/tap_inputs/fast_scan_grid__call_000210.amdl.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/tap_inputs/surface_effects__call_000002.amdl.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/data/tap_inputs/surface_effects__call_000003.amdl.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/adipls_reach_files.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/adipls_reach_procedures.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/adipls_sp_literals_reached.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/libm_effect.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/libm_effect_glibc_no_fma.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/libm_mismatch_samples.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/libm_sites.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/libm_sites_glibc_no_fma.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/reach_summary.md",
+  "benchmarks/fortran_mesa/adipls_oracles/results/verify_coverage_build.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/verify_glibc_no_fma.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/verify_poison_aa_rows_6_9.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/verify_pristine_chain.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/verify_pristine_isolated.tsv",
+  "benchmarks/fortran_mesa/adipls_oracles/results/verify_taps.tsv",
+]

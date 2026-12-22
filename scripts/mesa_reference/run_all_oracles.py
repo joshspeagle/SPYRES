@@ -52,6 +52,8 @@ class OracleSuiteSpec:
     recipe: str = ""
     notes: str = ""
     env: tuple[tuple[str, str], ...] = ()
+    non_runnable_reason: str = ""
+    no_recipe_reason: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -160,6 +162,24 @@ def _parse_covered_subdirs(item: dict[str, Any]) -> tuple[str, ...]:
     )
 
 
+def _parse_optional_reason(item: dict[str, Any], field_name: str) -> str:
+    """Parse and validate an optional non-empty reason string field."""
+    if field_name not in item:
+        return ""
+    suite_id = item.get("id", "<unknown>")
+    val = item[field_name]
+    if not isinstance(val, str):
+        raise ValueError(
+            f"{suite_id}: {field_name} must be a string, "
+            f"got {type(val).__name__}"
+        )
+    if not val.strip():
+        raise ValueError(
+            f"{suite_id}: {field_name} must be non-empty when present"
+        )
+    return val
+
+
 def load_oracle_manifest(manifest_path: pathlib.Path) -> OracleManifest:
     """Load and parse ``oracle_suites.toml`` into an ``OracleManifest``.
 
@@ -212,6 +232,12 @@ def load_oracle_manifest(manifest_path: pathlib.Path) -> OracleManifest:
                 recipe=str(item.get("recipe", "")),
                 notes=str(item.get("notes", "")),
                 env=tuple(sorted((str(k), str(v)) for k, v in env_raw.items())),
+                non_runnable_reason=_parse_optional_reason(
+                    item, "non_runnable_reason"
+                ),
+                no_recipe_reason=_parse_optional_reason(
+                    item, "no_recipe_reason"
+                ),
             )
         )
     return OracleManifest(
@@ -346,10 +372,32 @@ def validate_oracle_manifest(
         if not wd.is_dir():
             errors.append(f"{suite.id}: missing workdir {suite.workdir!r}")
 
-        if suite.runnable_in_batch and not suite.commands:
-            errors.append(
-                f"{suite.id}: runnable_in_batch requires non-empty commands"
-            )
+        if suite.non_runnable_reason:
+            if suite.runnable_in_batch:
+                errors.append(
+                    f"{suite.id}: non_runnable_reason conflicts with "
+                    "runnable_in_batch=true"
+                )
+            if suite.commands:
+                errors.append(
+                    f"{suite.id}: non_runnable_reason requires empty commands"
+                )
+        else:
+            if not suite.commands:
+                errors.append(
+                    f"{suite.id}: empty commands without non_runnable_reason"
+                )
+            if suite.no_recipe_reason:
+                if suite.recipe:
+                    errors.append(
+                        f"{suite.id}: no_recipe_reason conflicts with linked "
+                        f"recipe {suite.recipe!r}"
+                    )
+            elif not suite.recipe:
+                errors.append(
+                    f"{suite.id}: missing recipe without non_runnable_reason "
+                    "or no_recipe_reason"
+                )
 
         for sd in suite.covered_subdirs:
             if not (bm_dir / sd).is_dir():
@@ -765,7 +813,9 @@ def run_suites(
                     "modules": list(suite.modules),
                     "workdir": suite.workdir,
                     "status": "skipped_no_commands",
-                    "reason": suite.notes or "Static audit/reference table.",
+                    "reason": suite.non_runnable_reason
+                    or suite.notes
+                    or "Static audit/reference table.",
                     "commands": [],
                     "wall_seconds": 0.0,
                 }

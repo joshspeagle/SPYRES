@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "simplex_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/simplex_oracles."
+modules = ["num"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "benchmarks/fortran_mesa/simplex_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/simplex_oracles/Makefile",
+  "benchmarks/fortran_mesa/simplex_oracles/simplex_oracle.f90",
+]
+legacy_recipes = ["benchmarks/fortran_mesa/simplex_oracles/Makefile"]
+commands = ["make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean"]
+outputs = [
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_er_ars.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quad_power_half.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quant_ars.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quant_shrink.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quant_shrink_fail.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_random.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_nan_f.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_nan_x.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_plain.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_restart.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_retry.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_stop.hex",
+  "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_wood_ars.hex",
+]
