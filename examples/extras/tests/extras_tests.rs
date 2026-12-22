@@ -84,7 +84,7 @@ fn dispatch_req<'a>(
 
 #[test]
 fn dispatch_resolves_all_linked_star_handlers() {
-    assert_eq!(LINKED_STAR_HANDLERS.len(), 11);
+    assert_eq!(LINKED_STAR_HANDLERS.len(), 19);
     let rsp_keys = [
         "examples_extras::star::rsp_BEP",
         "examples_extras::star::rsp_BLAP",

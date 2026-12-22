@@ -14,6 +14,11 @@ enter `crates/spyres-*`.
   `star/test_suite/T_tau_gradr/src/run_star_extras.f90` using
   `StarModel::apply_extras_controls_diff` to record `CFG-RTW-002` `ExtrasHook`
   updates.
+- `src/star_atm_pulse.rs`: Safe Rust ports of the eight remaining
+  `tests/case_extras/star_atm_pulse.py` handlers (`GyreInMesaStarExtras` shared
+  by six `gyre_in_mesa_*` cases, `CheckPulseAtmStarExtras`, and
+  `MsOpMonoStarExtras`), reusing `eval_t_tau_q`, `cycle_atm_t_tau_relation`,
+  `fortran_e`, `spyres_star::export_fgong`, and `spyres_gyre::mesa::GyreMesa`.
 - `src/rsp_format.rs`: GNU Fortran edit descriptors (`fortran_d`, `fortran_e`,
   `fmt_d`, `fmt_list_real`) and `list_directed_real`.
 - `src/rsp_period_limit.rs`: `RspPeriodLimitExtras` (LINA summary file,
@@ -37,8 +42,11 @@ enter `crates/spyres-*`.
   (`compiler`, `build`, `MESA_SDK_version`, `math_backend`, `date`).
 - `tests/extras_tests.rs`: Dispatch, formatting, hook, and failure-path tests
   for `LINKED_STAR_HANDLERS` and the ten RSP and multi-star handlers.
+- `tests/star_atm_pulse_tests.rs`: Unit and dispatch tests for the eight
+  `star_atm_pulse` handlers (`1.4M_ms_op_mono`, `check_pulse_atm`, and the six
+  `gyre_in_mesa_*` cases).
 
-## Linked `StarExtras` Handlers (11)
+## Linked `StarExtras` Handlers (19)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
@@ -53,6 +61,14 @@ enter `crates/spyres-*`.
 | `examples_extras::star::rsp_gyre` | `RspGyreExtras` | no | no | no | `other_rsp_linear_analysis` |
 | `examples_extras::star::rsp_check_2nd_crossing` | `RspCheck2ndCrossingExtras` | no | no | no | `other_rsp_build_model` |
 | `examples_extras::star::twin_studies` | `TwinStudiesExtras` | no | no | no | `extras_finish_step` (`multi_stars_extras.inc` runs in `spyres_star::run_multi_stars_stage`) |
+| `examples_extras::star::1.4M_ms_op_mono` | `MsOpMonoStarExtras` | no | no | no | `extras_controls`, `extra_profile_columns` (`dlnkap_dlnd`, `dlnkap_dlnT`) |
+| `examples_extras::star::check_pulse_atm` | `CheckPulseAtmStarExtras` | no | no | no | `extras_startup`, `extras_check_model`, `extra_profile_columns`, `extras_after_evolve`, `export_fgong`, `apply_extras_controls_diff` |
+| `examples_extras::star::gyre_in_mesa_bcep` | `GyreInMesaStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `GyreMesa` |
+| `examples_extras::star::gyre_in_mesa_envelope` | `GyreInMesaStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `GyreMesa` |
+| `examples_extras::star::gyre_in_mesa_ms` | `GyreInMesaStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `GyreMesa` |
+| `examples_extras::star::gyre_in_mesa_rsg` | `GyreInMesaStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `GyreMesa` |
+| `examples_extras::star::gyre_in_mesa_spb` | `GyreInMesaStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `GyreMesa` |
+| `examples_extras::star::gyre_in_mesa_wd` | `GyreInMesaStarExtras` | no | no | no | `extras_startup`, `extras_finish_step`, `extras_after_evolve`, `GyreMesa` |
 
 ## RSP Notes and Open Gaps (`#1834`)
 
@@ -79,6 +95,14 @@ enter `crates/spyres-*`.
 6. `RspPeriodLimitExtras::extras_start_step` requires `set_staged_case_dir`
    before writing `x_character_ctrl(10)` and fails with
    `ExtrasDirective::Error` rather than silently skipping the write.
+7. `GyreInMesaStarExtras` and `CheckPulseAtmStarExtras` likewise rely on
+   `set_staged_case_dir` (invoked by `spyres_runner::star`, not by
+   `spyres_star::run_do_one_stage`) and fail loudly if unset.
+8. `GyreInMesaStarExtras` returns `ExtrasDirective::Error` when
+   `x_logical_ctrl(2)` requests eigenfunction output (`#170`), matching the
+   Python handler.
+9. `CheckPulseAtmStarExtras` uses the upstream defaults `keep_surface_point_for_pulse_data = false`
+   and `atm_build_tau_outer = 1.0e-3`, matching `tests/case_extras/star_atm_pulse.py`.
 
 ## Commands
 
