@@ -101,7 +101,9 @@ pub use physics::roche_deformation::{
 pub use step::driver::BinaryStepOutcome;
 pub use step::extras::{BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras};
 pub use step::session::{
-    run_binary_case, run_binary_case_from_config_with_logs_and_record,
+    run_binary_case,
+    run_binary_case_from_config_photo_restart_with_logs_and_record,
+    run_binary_case_from_config_with_logs_and_record,
     run_binary_photo_restart_case, BinaryCaseRunReport, BinaryLogsOptions,
     BinaryPhotoRestartReport,
 };

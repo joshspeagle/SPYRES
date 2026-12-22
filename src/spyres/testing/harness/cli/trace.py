@@ -11,6 +11,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from spyres import _dispatch
+from spyres._restart import resolve_restart_photo
 from spyres.schema import namelist as _namelist
 from spyres.testing.compare import stepdump_compare
 from spyres.testing.harness import _trace_types, harness_runner, runner_paths
@@ -153,6 +154,27 @@ def _build_trace_parser() -> argparse.ArgumentParser:
         help=(
             "Restart the final stage from PHOTO_PATH (star or binary only) "
             "instead of starting from zero."
+        ),
+    )
+    parser.add_argument(
+        "--restart",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="PHOTO",
+        help=(
+            "Continue a run from a saved photo using MESA ./re semantics "
+            "(appending to existing LOGS/ and continuing remaining stages). "
+            "Omit PHOTO to select the latest photo in photos/."
+        ),
+    )
+    parser.add_argument(
+        "--restart-stage",
+        default=None,
+        metavar="STAGE",
+        help=(
+            "With --restart on a multi-stage star case: stage name "
+            "(stage_N), inlist filename, or 1-based stage index to resume."
         ),
     )
     parser.add_argument(
@@ -604,6 +626,25 @@ def trace_main(argv: list[str] | None = None) -> int:
             parser.error("--photo cannot be combined with --explicit-file")
     if ns.final_model is not None and ns.photo is None:
         parser.error("--final-model requires --photo")
+    if ns.restart is not None:
+        if ns.photo is not None:
+            parser.error("--restart cannot be combined with --photo")
+        if ns.suite not in ("star", "binary"):
+            parser.error("--restart supports only 'star' and 'binary' suites")
+        if ns.compare is not None:
+            parser.error("--restart cannot be combined with --compare")
+        if ns.explicit_file:
+            parser.error("--restart cannot be combined with --explicit-file")
+        if ns.timeout_sec is not None or ns.max_rss_gb is not None:
+            parser.error(
+                "--restart runs in-process and cannot be combined with "
+                "--timeout-sec or --max-rss-gb"
+            )
+    if ns.restart_stage is not None:
+        if ns.restart is None:
+            parser.error("--restart-stage requires --restart")
+        if ns.suite != "star":
+            parser.error("--restart-stage supports only the 'star' suite")
     eff_mode = runner_paths.resolve_effective_numerics_mode(ns.numerics_mode)
     case_dir = runner_paths.resolve_case_dir(
         ns.suite, ns.case, mesa_dir=ns.mesa_dir
@@ -691,6 +732,32 @@ def trace_main(argv: list[str] | None = None) -> int:
             final_model=ns.final_model,
             rates_cache=ns.rates_cache,
         )
+    elif ns.restart is not None:
+        try:
+            photo_path = resolve_restart_photo(
+                ns.suite,
+                ns.restart,
+                output_dir=pathlib.Path(ns.out),
+                inputs_base_dir=case_dir,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        outcome = harness_runner.run_traced_restart(
+            ns.suite,
+            case_dir,
+            photo_path,
+            pathlib.Path(ns.out),
+            restart_stage=ns.restart_stage,
+            max_steps=ns.max_steps,
+            skip_optional=not ns.full_stages,
+            respect_intervals=ns.respect_intervals,
+            write_profiles=ns.write_profiles,
+            numerics_mode=eff_mode,
+            allow_unsupported_controls=bool(ns.allow_unsupported_controls),
+            extras_factory=extras_factory,
+            rates_cache=ns.rates_cache,
+        )
     else:
         keep_artifacts = bool(
             ns.keep_artifacts
@@ -716,7 +783,12 @@ def trace_main(argv: list[str] | None = None) -> int:
     print(f"rates cache: {outcome.rates_cache_state}", file=sys.stderr)
     mesa_total_steps: int | None = None
     mesa_total_retries: int | None = None
-    if entry is not None and ns.max_steps is None and ns.photo is None:
+    if (
+        entry is not None
+        and ns.max_steps is None
+        and ns.photo is None
+        and ns.restart is None
+    ):
         try:
             from spyres.testing.harness import _reference_paths, _step_gate
         except ImportError:

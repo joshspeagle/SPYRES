@@ -11,7 +11,9 @@ use std::time::Instant;
 use spyres_schema::run_record::RunRecord;
 use spyres_star::controls::StarError;
 use spyres_star::init::rn_parser::{parse_rn_stages_with_multi_stars, RnStage};
-use spyres_star::inlist::config_intake::{load_star_config, StarConfigBundle};
+use spyres_star::inlist::config_intake::{
+    load_star_config, StarConfigBundle, StarConfigStage,
+};
 use spyres_star::inlist::config_v1::ConfigLoadOptions;
 use spyres_star::inlist::parser::InlistLoadOptions;
 use spyres_star::inlist::runner::{
@@ -871,6 +873,435 @@ fn load_staged_star_bundle(
         .map_err(|e| StarError::InvalidInput(e.to_string()))
 }
 
+fn same_file_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+fn copy_file_if_different(src: &Path, dst: &Path) -> Result<(), StarError> {
+    if same_file_path(src, dst) {
+        return Ok(());
+    }
+    if let Some(parent) = dst.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to create directory {}: {e}",
+                parent.display()
+            ))
+        })?;
+    }
+    fs::copy(src, dst).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to copy {} -> {}: {e}",
+            src.display(),
+            dst.display()
+        ))
+    })?;
+    Ok(())
+}
+
+fn model_exists_in_roots(
+    name: &str,
+    out_root: Option<&Path>,
+    orig_base: &Path,
+) -> bool {
+    out_root.is_some_and(|r| r.join(name).is_file())
+        || orig_base.join(name).is_file()
+}
+
+/// Selects the 0-based stage index to resume for a `spyres-config/1` star
+/// restart (`star/work/re:1-31`, extended to multi-stage configs).
+///
+/// With `restart_stage = None`, picks the first active (non-skipped) stage
+/// whose `output_model` is absent from both `out_root` and `orig_base`, or the
+/// last active stage if all declared outputs already exist.
+fn resolve_config_restart_stage_index(
+    stages: &[StarConfigStage],
+    skip_optional: bool,
+    restart_stage: Option<&str>,
+    out_root: Option<&Path>,
+    orig_base: &Path,
+) -> Result<usize, StarError> {
+    let active: Vec<usize> = (0..stages.len())
+        .filter(|&i| !(stages[i].optional && skip_optional))
+        .collect();
+    if active.is_empty() {
+        return Err(StarError::InvalidInput(String::from(
+            "no active stages available for photo restart",
+        )));
+    }
+    if let Some(raw_spec) = restart_stage {
+        let spec = raw_spec.trim();
+        if spec.is_empty() {
+            return Err(StarError::InvalidInput(String::from(
+                "restart_stage must not be empty",
+            )));
+        }
+        let matched = stages
+            .iter()
+            .position(|st| st.name == spec)
+            .or_else(|| {
+                spec.parse::<usize>()
+                    .ok()
+                    .and_then(|n| n.checked_sub(1))
+                    .filter(|&idx| idx < stages.len())
+            })
+            .ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "restart_stage '{spec}' does not match any configured stage"
+                ))
+            })?;
+        if stages[matched].optional && skip_optional {
+            return Err(StarError::InvalidInput(format!(
+                "restart_stage '{spec}' refers to an optional stage skipped by skip_optional=true"
+            )));
+        }
+        return Ok(matched);
+    }
+    if active.len() == 1 {
+        return Ok(active[0]);
+    }
+    Ok(active
+        .iter()
+        .copied()
+        .find(|&idx| {
+            stages[idx]
+                .output_model
+                .as_deref()
+                .is_none_or(|m| !model_exists_in_roots(m, out_root, orig_base))
+        })
+        .unwrap_or_else(|| active[active.len() - 1]))
+}
+
+/// Selects the 0-based `rn_stages` index to resume for a raw `./rn` star
+/// restart (`star/work/re:1-31`).
+fn resolve_rn_restart_stage_index(
+    rn_stages: &[RnStage],
+    restart_stage: Option<&str>,
+    out_root: Option<&Path>,
+    orig_case_dir: &Path,
+) -> Result<usize, StarError> {
+    let do_one: Vec<(usize, &str, Option<&str>)> = rn_stages
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, st)| match st {
+            RnStage::DoOne {
+                inlist, output_mod, ..
+            } => Some((idx, inlist.as_str(), output_mod.as_deref())),
+            RnStage::CopyCheckpoint { .. } => None,
+        })
+        .collect();
+    if do_one.is_empty() {
+        return Err(StarError::InvalidInput(String::from(
+            "no do_one stage found in rn script for photo restart",
+        )));
+    }
+    if let Some(raw_spec) = restart_stage {
+        let spec = raw_spec.trim();
+        if spec.is_empty() {
+            return Err(StarError::InvalidInput(String::from(
+                "restart_stage must not be empty",
+            )));
+        }
+        let matched = do_one
+            .iter()
+            .enumerate()
+            .find_map(|(pos, &(rn_idx, inlist, _))| {
+                let stage_tag = format!("stage_{}", pos + 1);
+                (spec == stage_tag || spec == inlist).then_some(rn_idx)
+            })
+            .or_else(|| {
+                spec.parse::<usize>()
+                    .ok()
+                    .and_then(|n| n.checked_sub(1))
+                    .and_then(|pos| do_one.get(pos))
+                    .map(|&(rn_idx, _, _)| rn_idx)
+            })
+            .ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "restart_stage '{spec}' does not match any do_one stage in rn"
+                ))
+            })?;
+        return Ok(matched);
+    }
+    if do_one.len() == 1 {
+        return Ok(do_one[0].0);
+    }
+    Ok(do_one
+        .iter()
+        .find_map(|&(rn_idx, _, output_mod)| {
+            output_mod
+                .is_none_or(|m| {
+                    !model_exists_in_roots(m, out_root, orig_case_dir)
+                })
+                .then_some(rn_idx)
+        })
+        .unwrap_or_else(|| do_one[do_one.len() - 1].0))
+}
+
+fn remove_staged_restart_photo(case_dir: &Path) {
+    let p = case_dir.join(spyres_star::init::restart::RESTART_PHOTO_NAME);
+    if p.is_file() {
+        let _ = fs::remove_file(&p);
+    }
+}
+
+fn stage_prior_config_handoffs(
+    stages: &[StarConfigStage],
+    start_stage_idx: usize,
+    out_root: Option<&Path>,
+    case_dir: &Path,
+) -> Result<(), StarError> {
+    let Some(out_root) = out_root else {
+        return Ok(());
+    };
+    for st in &stages[..start_stage_idx] {
+        for name in st
+            .output_model
+            .as_deref()
+            .into_iter()
+            .chain(st.fallback_model.as_deref())
+        {
+            let src = out_root.join(name);
+            if src.is_file() {
+                copy_file_if_different(&src, &case_dir.join(name))?;
+            }
+        }
+    }
+    if let Some(input_name) = stages[start_stage_idx].input_model.as_deref() {
+        let src = out_root.join(input_name);
+        if src.is_file() {
+            copy_file_if_different(&src, &case_dir.join(input_name))?;
+        }
+    }
+    Ok(())
+}
+
+/// Restarts a raw `./rn` star case directory from `photo_path` (resuming in the
+/// active stage and continuing through any remaining stages while preserving
+/// existing `LOGS/` and persisting newly generated artifacts to `output_root`;
+/// `star/work/re:1-31`, `star/job/run_star_support.f90:433-488`).
+///
+/// Unlike [`run_test_suite_photo_restart_with_extras`], this entry point does
+/// not delete or demand a harness `final_model`.
+///
+/// # Errors
+/// Returns [`StarError`] if `photo_path` is missing, `restart_stage` is
+/// invalid, the target stage belongs to a `multi_stars` block, or evolution
+/// fails.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn run_test_suite_restart_with_extras(
+    orig_case_dir: &Path,
+    photo_path: &Path,
+    restart_stage: Option<&str>,
+    skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    logs_opts: StarLogsOptions<'_>,
+    load_opts: InlistLoadOptions,
+    extras: &mut dyn StarExtras,
+) -> Result<StarPhotoRestartReport, StarError> {
+    if !photo_path.is_file() {
+        return Err(StarError::IoError(format!(
+            "restart photo {} does not exist",
+            photo_path.display()
+        )));
+    }
+    let load_opts = apply_runner_inlist_env(load_opts)?;
+    let t0 = Instant::now();
+    let staging = TempCaseStaging::new_temp_copy(orig_case_dir)?;
+    let case_dir = staging.staged_dir.as_path();
+    let _net_dir_guard =
+        spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
+    prepare_extras_for_case(extras, case_dir, logs_opts);
+    let case_name = orig_case_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown")
+        .to_string();
+
+    let (rn_stages, multi_stars) =
+        parse_rn_stages_with_multi_stars(case_dir, skip_optional)?;
+    let start_idx = resolve_rn_restart_stage_index(
+        &rn_stages,
+        restart_stage,
+        logs_opts.output_root,
+        orig_case_dir,
+    )?;
+    if multi_stars
+        .as_ref()
+        .is_some_and(|j| j.first_stage + j.num_stars > start_idx)
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "single-photo restart (`run_test_suite_restart_with_extras`) \
+             applies to single-star stages; multi_stars stages restart per \
+             star via `inlist_multi_stars_job::restart_names(i)` in \
+             `run_multi_stars_stage` (star/job/multi_stars_extras.inc:35-61)",
+        )));
+    }
+
+    if let Some(out_root) = logs_opts.output_root {
+        for st in &rn_stages[..start_idx] {
+            let name = match st {
+                RnStage::DoOne { output_mod, .. } => output_mod.as_deref(),
+                RnStage::CopyCheckpoint { dst_mod, .. } => {
+                    Some(dst_mod.as_str())
+                }
+            };
+            if let Some(name) = name {
+                let src = out_root.join(name);
+                if src.is_file() {
+                    copy_file_if_different(&src, &case_dir.join(name))?;
+                }
+            }
+        }
+    }
+
+    let staged_photo =
+        case_dir.join(spyres_star::init::restart::RESTART_PHOTO_NAME);
+    copy_file_if_different(photo_path, &staged_photo)?;
+    let pre_snapshot = logs_opts
+        .output_root
+        .map(|_| crate::astero::snapshot_staged_files(case_dir))
+        .transpose()?;
+
+    let mut last_stage_model: Option<StarModel> = None;
+    let mut stage_reports = Vec::new();
+    let (mut total_steps, mut total_newton, mut total_retries) = (0, 0, 0);
+    let mut terminated_in_init = false;
+    let mut last_stage_terminated_by_extras = false;
+    let mut all_required_terminations_ok = true;
+    let mut abnormal_termination = false;
+    let mut first_photo_model_number = 0_usize;
+    let mut first_history_path: Option<PathBuf> = None;
+    let mut consumed_restart_photo = false;
+    let mut stage_counter = rn_stages[..start_idx]
+        .iter()
+        .filter(|s| matches!(s, RnStage::DoOne { .. }))
+        .count();
+
+    let exec_result: Result<(), StarError> = (|| {
+        for st in &rn_stages[start_idx..] {
+            match st {
+                RnStage::CopyCheckpoint { src_mod, dst_mod } => {
+                    last_stage_model = None;
+                    last_stage_terminated_by_extras = false;
+                    abnormal_termination = false;
+                    let (src, dst) =
+                        (case_dir.join(src_mod), case_dir.join(dst_mod));
+                    if !src.exists() {
+                        return Err(StarError::IoError(format!(
+                            "missing checkpoint '{}' for copy to '{}'",
+                            src.display(),
+                            dst.display()
+                        )));
+                    }
+                    copy_file_if_different(&src, &dst)?;
+                }
+                RnStage::DoOne {
+                    inlist,
+                    output_mod,
+                    logs_dir,
+                } => {
+                    let stage_tag = format!("stage_{}", stage_counter + 1);
+                    let stage = run_do_one_stage_with_stage_id(
+                        case_dir,
+                        inlist,
+                        output_mod.as_deref(),
+                        logs_dir.as_deref(),
+                        max_steps_per_stage,
+                        logs_opts,
+                        load_opts,
+                        extras,
+                        t0,
+                        &stage_tag,
+                    )?;
+                    if !consumed_restart_photo {
+                        // Prevent later stages from restarting from this photo.
+                        remove_staged_restart_photo(case_dir);
+                        first_photo_model_number = stage.photo_model_number;
+                        first_history_path.clone_from(&stage.history_path);
+                        consumed_restart_photo = true;
+                    }
+                    if !stage.required_termination_ok {
+                        all_required_terminations_ok = false;
+                    }
+                    if stage.terminated_in_init {
+                        terminated_in_init = true;
+                        stage_reports.push(stage.report);
+                        break;
+                    }
+                    last_stage_terminated_by_extras =
+                        stage.terminated_by_extras;
+                    abnormal_termination = stage.abnormal_termination;
+                    if let Some(model) = stage.model {
+                        total_steps += stage.report.steps_taken;
+                        total_newton += stage.report.total_newton_iterations;
+                        total_retries += stage.report.total_retries;
+                        stage_reports.push(stage.report);
+                        let capped_missing_handoff = stage.is_capped_smoke
+                            && output_mod.as_ref().is_some_and(|out_name| {
+                                !case_dir.join(out_name).is_file()
+                            });
+                        stage_counter += 1;
+                        last_stage_model = Some(model);
+                        if abnormal_termination
+                            || stage.stage_term_mismatch
+                            || capped_missing_handoff
+                            || stage.is_stepdump_done
+                        {
+                            break;
+                        }
+                    }
+                    if spyres_star::io::stepdump::stage_dump_complete() {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
+    })();
+    remove_staged_restart_photo(case_dir);
+    if let (Some(out_root), Some(pre_snap)) =
+        (logs_opts.output_root, pre_snapshot.as_ref())
+    {
+        if let Err(copy_err) = crate::astero::copy_generated_staged_artifacts(
+            case_dir, pre_snap, out_root,
+        ) {
+            if exec_result.is_ok() {
+                return Err(copy_err);
+            }
+        }
+    }
+    exec_result?;
+
+    let report = finalize_case_run_report(
+        case_name,
+        t0,
+        terminated_in_init,
+        last_stage_model.as_ref(),
+        stage_reports,
+        total_steps,
+        total_newton,
+        total_retries,
+        last_stage_terminated_by_extras,
+        all_required_terminations_ok,
+        abnormal_termination,
+        false,
+        false,
+    )?;
+    Ok(StarPhotoRestartReport {
+        report,
+        photo_model_number: first_photo_model_number,
+        saved_model_path: None,
+        history_path: first_history_path,
+    })
+}
+
 /// Executes a single-star, multi-stage, or `multi_stars` run natively from a
 /// `spyres-config/1` TOML file and returns the [`CaseRunReport`] alongside the
 /// assembled `spyres-run-record/1` provenance record (`#1827`).
@@ -881,7 +1312,7 @@ fn load_staged_star_bundle(
 /// # Errors
 /// Returns [`StarError`] on config validation, staging, stage execution, or
 /// run-record output failure.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn run_star_config_with_run_record(
     config_path: &Path,
     cfg_opts: &ConfigLoadOptions,
@@ -891,11 +1322,55 @@ pub fn run_star_config_with_run_record(
     logs_opts: StarLogsOptions<'_>,
     extras: &mut dyn StarExtras,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
+    run_star_config_with_restart_and_run_record(
+        config_path,
+        cfg_opts,
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        None,
+        None,
+        logs_opts,
+        extras,
+    )
+}
+
+/// Variant of [`run_star_config_with_run_record`] supporting MESA `./re` photo
+/// restart (`restart_photo`) and optional explicit multi-stage selection
+/// (`restart_stage`) (`star/work/re:1-31`, `star/job/run_star_support.f90:433-488`).
+///
+/// When `restart_photo` is `None`, any stale `restart_photo` in the staged
+/// directory is removed so fresh runs never restart unexpectedly.
+///
+/// # Errors
+/// Returns [`StarError`] on config validation, invalid `restart_photo` or
+/// `restart_stage`, `multi_stars` restart refusal, staging, stage execution,
+/// or run-record output failure.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn run_star_config_with_restart_and_run_record(
+    config_path: &Path,
+    cfg_opts: &ConfigLoadOptions,
+    skip_optional: bool,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    restart_photo: Option<&Path>,
+    restart_stage: Option<&str>,
+    logs_opts: StarLogsOptions<'_>,
+    extras: &mut dyn StarExtras,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
     let eff_opts = effective_config_opts(cfg_opts)?;
     // Fail closed on unmigrated extras, schema violations, or bad input digests
     // before touching staging or taking any evolution step.
     let _validated = load_star_config(config_path, &eff_opts)
         .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+    if let Some(photo) = restart_photo {
+        if !photo.is_file() {
+            return Err(StarError::IoError(format!(
+                "restart photo {} does not exist",
+                photo.display()
+            )));
+        }
+    }
 
     let orig_base = config_base_dir(config_path, &eff_opts);
     let t0 = Instant::now();
@@ -913,16 +1388,54 @@ pub fn run_star_config_with_run_record(
         .unwrap_or("unknown")
         .to_string();
 
+    let start_stage_idx = if let Some(photo) = restart_photo {
+        if bundle.multi_stars.is_some() {
+            return Err(StarError::InvalidInput(String::from(
+                "single-photo restart is not supported for multi_stars configs; \
+                 use multi_stars_job::restart_flag and restart_names \
+                 (star/job/multi_stars_extras.inc:35-61)",
+            )));
+        }
+        let idx = resolve_config_restart_stage_index(
+            &bundle.stages,
+            skip_optional,
+            restart_stage,
+            logs_opts.output_root,
+            &orig_base,
+        )?;
+        stage_prior_config_handoffs(
+            &bundle.stages,
+            idx,
+            logs_opts.output_root,
+            case_dir,
+        )?;
+        copy_file_if_different(
+            photo,
+            &case_dir.join(spyres_star::init::restart::RESTART_PHOTO_NAME),
+        )?;
+        idx
+    } else {
+        if restart_stage.is_some() {
+            return Err(StarError::InvalidInput(String::from(
+                "restart_stage requires restart_photo",
+            )));
+        }
+        // Fresh `./rn` runs never accidentally pick up a stale `restart_photo`.
+        remove_staged_restart_photo(case_dir);
+        0
+    };
+
     let mut last_stage_model: Option<StarModel> = None;
     let mut stage_reports = Vec::new();
     let mut provenance_logs = Vec::new();
-    let mut stage_counter = 0_usize;
+    let mut stage_counter = start_stage_idx;
     let (mut total_steps, mut total_newton, mut total_retries) = (0, 0, 0);
     let mut photo_restart_verified = false;
     let mut terminated_in_init = false;
     let mut last_stage_terminated_by_extras = false;
     let mut all_required_terminations_ok = true;
     let mut abnormal_termination = false;
+    let mut consumed_restart_photo = restart_photo.is_none();
 
     let pre_snapshot = if logs_opts.output_root.is_some() {
         Some(crate::astero::snapshot_staged_files(case_dir)?)
@@ -980,7 +1493,7 @@ pub fn run_star_config_with_run_record(
                 }
             }
         } else {
-            for stage_cfg in &bundle.stages {
+            for stage_cfg in &bundle.stages[start_stage_idx..] {
                 if stage_cfg.optional && skip_optional {
                     if let (Some(src_name), Some(dst_name)) = (
                         stage_cfg.fallback_model.as_deref(),
@@ -989,13 +1502,7 @@ pub fn run_star_config_with_run_record(
                         let (src, dst) =
                             (case_dir.join(src_name), case_dir.join(dst_name));
                         if src.is_file() {
-                            fs::copy(&src, &dst).map_err(|e| {
-                                StarError::IoError(format!(
-                                    "failed to copy fallback model {} -> {}: {e}",
-                                    src.display(),
-                                    dst.display()
-                                ))
-                            })?;
+                            copy_file_if_different(&src, &dst)?;
                         }
                     }
                     continue;
@@ -1009,6 +1516,11 @@ pub fn run_star_config_with_run_record(
                     t0,
                     &stage_tag,
                 )?;
+                if !consumed_restart_photo {
+                    // Prevent stage k+1 from restarting from stage k's photo.
+                    remove_staged_restart_photo(case_dir);
+                    consumed_restart_photo = true;
+                }
                 if !stage.required_termination_ok {
                     all_required_terminations_ok = false;
                 }
@@ -1057,6 +1569,7 @@ pub fn run_star_config_with_run_record(
         }
         Ok(())
     })();
+    remove_staged_restart_photo(case_dir);
     if let (Some(out_root), Some(pre_snap)) =
         (logs_opts.output_root, pre_snapshot.as_ref())
     {
@@ -1286,6 +1799,197 @@ mod tests {
             msg.contains("restart_names")
                 && msg.contains("run_multi_stars_stage"),
             "{msg}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_rn_restart_stage_selects_first_missing_output_or_explicit() {
+        let root = scratch_dir("rn_restart_stage");
+        let out = root.join("out");
+        let case = root.join("case");
+        fs::create_dir_all(&out).unwrap();
+        fs::create_dir_all(&case).unwrap();
+        let stages = vec![
+            RnStage::DoOne {
+                inlist: String::from("inlist_1"),
+                output_mod: Some(String::from("m1.mod")),
+                logs_dir: None,
+            },
+            RnStage::DoOne {
+                inlist: String::from("inlist_2"),
+                output_mod: Some(String::from("m2.mod")),
+                logs_dir: None,
+            },
+            RnStage::DoOne {
+                inlist: String::from("inlist_3"),
+                output_mod: Some(String::from("m3.mod")),
+                logs_dir: None,
+            },
+        ];
+        assert_eq!(
+            resolve_rn_restart_stage_index(&stages, None, Some(&out), &case)
+                .unwrap(),
+            0
+        );
+        fs::write(out.join("m1.mod"), b"m1").unwrap();
+        assert_eq!(
+            resolve_rn_restart_stage_index(&stages, None, Some(&out), &case)
+                .unwrap(),
+            1
+        );
+        fs::write(out.join("m2.mod"), b"m2").unwrap();
+        assert_eq!(
+            resolve_rn_restart_stage_index(&stages, None, Some(&out), &case)
+                .unwrap(),
+            2
+        );
+        fs::write(out.join("m3.mod"), b"m3").unwrap();
+        assert_eq!(
+            resolve_rn_restart_stage_index(&stages, None, Some(&out), &case)
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            resolve_rn_restart_stage_index(
+                &stages,
+                Some("stage_2"),
+                Some(&out),
+                &case
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            resolve_rn_restart_stage_index(
+                &stages,
+                Some("inlist_1"),
+                Some(&out),
+                &case
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            resolve_rn_restart_stage_index(
+                &stages,
+                Some("3"),
+                Some(&out),
+                &case
+            )
+            .unwrap(),
+            2
+        );
+        assert!(resolve_rn_restart_stage_index(
+            &stages,
+            Some("stage_9"),
+            Some(&out),
+            &case
+        )
+        .is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_config_restart_stage_honors_optional_and_outputs() {
+        let root = scratch_dir("cfg_restart_stage");
+        let out = root.join("out");
+        let case = root.join("case");
+        fs::create_dir_all(&out).unwrap();
+        fs::create_dir_all(&case).unwrap();
+        let make_stage = |name: &str, optional: bool, output: &str| {
+            let dummy =
+                spyres_star::inlist::parser::InlistBundle::from_sections_in_case_dir(
+                    &case,
+                    name,
+                    std::collections::HashMap::new(),
+                    InlistLoadOptions::default(),
+                )
+                .unwrap();
+            StarConfigStage {
+                name: name.to_string(),
+                optional,
+                fallback_model: None,
+                handoff: String::from("fresh"),
+                input_model: None,
+                output_model: Some(output.to_string()),
+                logs_dir: None,
+                bundle: dummy,
+                job: spyres_schema::provenance::FrozenControls::freeze_initial(
+                    spyres_star::controls::StarJobControls::default(),
+                    name,
+                    "star_job",
+                    "test",
+                ),
+                controls:
+                    spyres_schema::provenance::FrozenControls::freeze_initial(
+                        spyres_star::controls::StarControls::default(),
+                        name,
+                        "controls",
+                        "test",
+                    ),
+                eos_config:
+                    spyres_schema::provenance::FrozenControls::freeze_initial(
+                        spyres_eos::EosConfig::default(),
+                        name,
+                        "eos",
+                        "test",
+                    ),
+                kap_config:
+                    spyres_schema::provenance::FrozenControls::freeze_initial(
+                        spyres_kap::KapConfig::default(),
+                        name,
+                        "kap",
+                        "test",
+                    ),
+            }
+        };
+        let stages = vec![
+            make_stage("stage_1", true, "opt.mod"),
+            make_stage("stage_2", false, "s2.mod"),
+            make_stage("stage_3", false, "s3.mod"),
+        ];
+        assert_eq!(
+            resolve_config_restart_stage_index(
+                &stages,
+                true,
+                None,
+                Some(&out),
+                &case
+            )
+            .unwrap(),
+            1
+        );
+        assert!(resolve_config_restart_stage_index(
+            &stages,
+            true,
+            Some("stage_1"),
+            Some(&out),
+            &case
+        )
+        .is_err());
+        fs::write(out.join("s2.mod"), b"s2").unwrap();
+        assert_eq!(
+            resolve_config_restart_stage_index(
+                &stages,
+                true,
+                None,
+                Some(&out),
+                &case
+            )
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            resolve_config_restart_stage_index(
+                &stages,
+                false,
+                Some("1"),
+                Some(&out),
+                &case
+            )
+            .unwrap(),
+            0
         );
         let _ = fs::remove_dir_all(&root);
     }
