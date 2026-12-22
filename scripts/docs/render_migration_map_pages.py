@@ -72,7 +72,7 @@ STATUS_DESCRIPTIONS: dict[schema.MigrationStatus, str] = {
 
 UNMEASURED_MARKER: str = "not measured (#2058)"
 PENDING_EVIDENCE_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2058"
-INTERNAL_WRITES_INDEX_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2004"
+INTERNAL_WRITES_INDEX_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2072"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -576,7 +576,7 @@ def render_index_markdown(
                 "sites in `benchmarks/migration_map/internal_writes.toml` "
                 "(not yet indexed in `spyres map lookup` or these interactive "
                 f"tables; tracked under "
-                f"[#2004]({INTERNAL_WRITES_INDEX_ISSUE_URL}))."
+                f"[#2072]({INTERNAL_WRITES_INDEX_ISSUE_URL}))."
             ),
             "",
             "## Status Definitions",

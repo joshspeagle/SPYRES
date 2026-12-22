@@ -681,7 +681,7 @@ def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
     )
     assert "| Category | Entries | Measured | Not Measured |" in index_md
     assert "#2058" in index_md
-    assert "#2004" in index_md
+    assert "#2072" in index_md
     assert "not yet indexed" in index_md
     assert "spyres map check" in index_md
     for slug in ("controls", "columns", "hooks", "fields", "routines"):
