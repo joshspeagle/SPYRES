@@ -161,8 +161,14 @@ jobs:
           if [ "$VIA_CONFIG" = "true" ]; then
             EXTRA_ARGS="--via-config"
           fi
+          # Omit --photo-restart-check when RUST_EXTRAS is true because
+          # --rust-extras cannot be combined with --photo-restart-check
+          # (#1835); restart checking stays covered by the nightly on the
+          # Python path and the CLI ./re job.
+          PHOTO_RESTART_ARGS=(--photo-restart-check)
           RUST_EXTRAS_ARGS=()
           if [ "$RUST_EXTRAS" = "true" ]; then
+            PHOTO_RESTART_ARGS=()
             RUST_EXTRAS_ARGS=(--rust-extras --rust-extras-bin "$PWD/examples/extras/target/release/spyres-examples-extras")
           fi
           # shellcheck disable=SC2086
@@ -170,7 +176,7 @@ jobs:
             $HARNESS_SELECT \
             $EXTRA_ARGS \
             --compare-artifacts \
-            --photo-restart-check \
+            "${PHOTO_RESTART_ARGS[@]}" \
             --jobs "$JOBS" \
             --deadline-sec "$DEADLINE" \
             --max-rss-gb "$MAX_RSS" \

@@ -499,11 +499,10 @@ def test_workflows_wire_rust_extras_boolean_default_false() -> None:
     case_steps = [s.get("name", "") for s in case_run["jobs"]["case"]["steps"]]
     assert "Download Rust extras runner binary" in case_steps
 
-    campaign = yaml.safe_load(
-        (REPO_ROOT / ".github" / "workflows" / "campaign.yml").read_text(
-            encoding="utf-8"
-        )
-    )
+    campaign_text = (
+        REPO_ROOT / ".github" / "workflows" / "campaign.yml"
+    ).read_text(encoding="utf-8")
+    campaign = yaml.safe_load(campaign_text)
     camp_inputs = campaign[True]["workflow_dispatch"]["inputs"]
     assert camp_inputs["rust_extras"]["type"] == "boolean"
     assert camp_inputs["rust_extras"]["default"] is False
@@ -512,12 +511,28 @@ def test_workflows_wire_rust_extras_boolean_default_false() -> None:
         "full-history-harness-shard-retry",
     ):
         assert "rust_extras" in campaign["jobs"][job_id]["with"]
-
-    shard = yaml.safe_load(
-        (REPO_ROOT / ".github" / "workflows" / "campaign-shard.yml").read_text(
-            encoding="utf-8"
-        )
+    for retry_job in (
+        "full-history-harness-retry-plan",
+        "full-history-harness-shard-retry",
+    ):
+        cond = str(campaign["jobs"][retry_job]["if"])
+        assert "!cancelled()" in cond
+        assert "always()" not in cond
+    merge_steps = campaign["jobs"]["full-history-harness"]["steps"]
+    merge_step = next(s for s in merge_steps if s.get("id") == "merge")
+    assert (
+        merge_step["env"]["RUST_EXTRAS"] == "${{ inputs.rust_extras || false }}"
     )
+    merge_run = merge_step["run"]
+    assert "KNOWN_GAPS_PHOTO_ARGS=(--require-photo-restart)" in merge_run
+    assert 'if [ "$RUST_EXTRAS" = "true" ]; then' in merge_run
+    assert "KNOWN_GAPS_PHOTO_ARGS=()" in merge_run
+    assert '"${KNOWN_GAPS_PHOTO_ARGS[@]}"' in merge_run
+
+    shard_text = (
+        REPO_ROOT / ".github" / "workflows" / "campaign-shard.yml"
+    ).read_text(encoding="utf-8")
+    shard = yaml.safe_load(shard_text)
     shard_inputs = shard[True]["workflow_call"]["inputs"]
     assert shard_inputs["rust_extras"]["type"] == "boolean"
     assert shard_inputs["rust_extras"]["default"] is False
@@ -526,6 +541,17 @@ def test_workflows_wire_rust_extras_boolean_default_false() -> None:
     assert shard_steps.index(
         "Build Rust extras runner binary"
     ) < shard_steps.index("Mark that the cases have started")
+    run_step = next(
+        s
+        for s in shard["jobs"]["shard"]["steps"]
+        if s.get("name")
+        == "Execute one shard of the strict harness with the step cap"
+    )
+    run_script = run_step["run"]
+    assert "PHOTO_RESTART_ARGS=(--photo-restart-check)" in run_script
+    assert 'if [ "$RUST_EXTRAS" = "true" ]; then' in run_script
+    assert "PHOTO_RESTART_ARGS=()" in run_script
+    assert '"${PHOTO_RESTART_ARGS[@]}"' in run_script
 
 
 def test_extras_provenance_stock_and_case_table_round_trip(
