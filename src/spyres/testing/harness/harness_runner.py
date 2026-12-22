@@ -60,6 +60,8 @@ def run_trace_inprocess(
     allow_unsupported_controls: bool = False,
     extras_factory: str | None = None,
     extras: Any = None,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
 ) -> dict[str, Any]:
     """Invoke the compiled Safe Rust tracer directly in the current process.
 
@@ -123,6 +125,9 @@ def run_trace_inprocess(
                 if factory is not None
                 else None
             ),
+            via_config=via_config,
+            mesa_dir=mesa_dir,
+            extras_handler=extras_factory,
         )
     resolved_extras = extras
     if resolved_extras is None and factory is not None:
@@ -140,6 +145,26 @@ def run_trace_inprocess(
             numerics_mode=eff_mode,
             allow_unsupported_controls=allow_unsupported_controls,
             extras=resolved_extras,
+            via_config=via_config,
+            mesa_dir=mesa_dir,
+            extras_handler=extras_factory,
+        )
+    if via_config and suite in ("binary", "astero"):
+        return _stage_logs_runner.run_binary_or_astero_via_config(
+            suite,
+            case_dir,
+            out_target,
+            max_steps=max_steps,
+            skip_optional=skip_optional,
+            respect_intervals=respect_intervals,
+            write_profiles=write_profiles,
+            is_logs_dir=is_logs_dir,
+            numerics_mode=eff_mode,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras=resolved_extras,
+            keep_artifacts=False,
+            mesa_dir=mesa_dir,
+            extras_handler=extras_factory,
         )
     if suite == "binary":
         return dict(
@@ -194,6 +219,8 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "p.add_argument('--numerics-mode', choices=('strict', 'fast'),",
         "               default='strict')",
         "p.add_argument('--allow-unsupported-controls', action='store_true')",
+        "p.add_argument('--via-config', action='store_true')",
+        "p.add_argument('--mesa-dir', default=None)",
         "ns = p.parse_args()",
         "if ns.max_steps is not None and ns.max_steps < 0:",
         "    raise ValueError(f'max_steps must be >= 0, got {ns.max_steps}')",
@@ -214,6 +241,8 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "        allow_unsupported_controls=bool(",
         "            ns.allow_unsupported_controls",
         "        ),",
+        "        via_config=bool(ns.via_config),",
+        "        mesa_dir=ns.mesa_dir,",
         "    )",
         "elif (",
         "    ns.suite in ('binary', 'astero')",
@@ -235,6 +264,23 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "        allow_unsupported_controls=bool(",
         "            ns.allow_unsupported_controls",
         "        ),",
+        "        via_config=bool(ns.via_config),",
+        "        mesa_dir=ns.mesa_dir,",
+        "    )",
+        "elif ns.via_config and ns.suite in ('binary', 'astero'):",
+        "    rep = _stage_logs_runner.run_binary_or_astero_via_config(",
+        "        ns.suite, pathlib.Path(ns.case_dir), out,",
+        "        max_steps=ns.max_steps,",
+        "        skip_optional=not ns.full_stages,",
+        "        respect_intervals=ns.respect_intervals,",
+        "        write_profiles=ns.write_profiles,",
+        "        is_logs_dir=bool(ns.is_logs_dir),",
+        "        numerics_mode=ns.numerics_mode,",
+        "        allow_unsupported_controls=bool(",
+        "            ns.allow_unsupported_controls",
+        "        ),",
+        "        keep_artifacts=False,",
+        "        mesa_dir=ns.mesa_dir,",
         "    )",
         "elif ns.suite == 'binary':",
         "    rep = dict(_rust.trace_binary_case(",
@@ -405,6 +451,8 @@ def _run_traced_worker(
     monitor: early_stop.RunMonitor | None = None,
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
 ) -> _trace_types.TraceRunOutcome:
     case_name = case_dir.name
     with tempfile.TemporaryDirectory(prefix="spyres_worker_") as meta_dir:
@@ -460,6 +508,10 @@ def _run_traced_worker(
             cmd.append("--keep-artifacts")
         if allow_unsupported_controls:
             cmd.append("--allow-unsupported-controls")
+        if via_config:
+            cmd.append("--via-config")
+        if mesa_dir:
+            cmd.extend(["--mesa-dir", mesa_dir])
         if not use_rust_only and extras_factory:
             cmd.extend(["--extras-factory", extras_factory])
 
@@ -688,6 +740,8 @@ def run_traced_case(
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
     rates_cache: str = "warm",
+    via_config: bool = False,
+    mesa_dir: str | None = None,
     rust_extras: bool = False,
     rust_extras_bin: str | pathlib.Path | None = None,
 ) -> _trace_types.TraceRunOutcome:
@@ -778,6 +832,8 @@ def run_traced_case(
                 monitor=monitor,
                 monitor_interval_sec=monitor_interval_sec,
                 step_cap=step_cap,
+                via_config=via_config,
+                mesa_dir=mesa_dir,
                 rust_extras=rust_extras,
                 rust_extras_bin=rust_extras_bin,
             )
@@ -992,10 +1048,14 @@ def _run_traced_case_once(
     monitor: early_stop.RunMonitor | None = None,
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
     rust_extras: bool = False,
     rust_extras_bin: str | pathlib.Path | None = None,
 ) -> _trace_types.TraceRunOutcome:
     """Run one case once, without the stale-output clearing of the caller."""
+    if via_config and rust_extras:
+        raise ValueError("via_config and rust_extras cannot be combined")
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
     case_name = case_dir.name
     t0 = time.monotonic()
@@ -1049,6 +1109,8 @@ def _run_traced_case_once(
             monitor=monitor,
             monitor_interval_sec=monitor_interval_sec,
             step_cap=step_cap,
+            via_config=via_config,
+            mesa_dir=mesa_dir,
         )
 
     # The in-process path does not capture stdout (stdout_text stays None),
@@ -1068,6 +1130,8 @@ def _run_traced_case_once(
             numerics_mode=eff_mode,
             allow_unsupported_controls=allow_unsupported_controls,
             extras_factory=extras_factory,
+            via_config=via_config,
+            mesa_dir=mesa_dir,
         )
         wall = time.monotonic() - t0
         hist = runner_paths.locate_written_history(
@@ -1198,6 +1262,8 @@ def run_case_with_diagnostic(
     step_cap: int | None = None,
     deadline: float | None = None,
     rates_cache: str = "warm",
+    via_config: bool = False,
+    mesa_dir: str | None = None,
     rust_extras: bool = False,
     rust_extras_bin: str | pathlib.Path | None = None,
 ) -> _trace_types.TraceRunOutcome:
@@ -1260,6 +1326,8 @@ def run_case_with_diagnostic(
             monitor_interval_sec=monitor_interval_sec,
             step_cap=step_cap,
             rates_cache=rates_cache,
+            via_config=via_config,
+            mesa_dir=mesa_dir,
             rust_extras=rust_extras,
             rust_extras_bin=rust_extras_bin,
         )
@@ -1307,6 +1375,8 @@ def run_case_with_diagnostic(
         monitor_interval_sec=monitor_interval_sec,
         step_cap=step_cap,
         rates_cache=rates_cache,
+        via_config=via_config,
+        mesa_dir=mesa_dir,
         rust_extras=rust_extras,
         rust_extras_bin=rust_extras_bin,
     )
