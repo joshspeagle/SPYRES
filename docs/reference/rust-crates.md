@@ -1,6 +1,6 @@
 # Safe Rust Workspace Crates (`crates/spyres-*`)
 
-`SPYRES` organizes all physics kernels, evolution solvers, and binary data formats across 32 Cargo workspace crates under `crates/`. Every crate enforces `#![forbid(unsafe_code)]` via `[workspace.lints.rust]` except `spyres-crlibm-sys`, which wraps vendored C99 `crlibm 1.0beta4` math functions with `#![deny(unsafe_op_in_unsafe_fn)]`.
+`SPYRES` organizes all physics kernels, evolution solvers, and binary data formats across its Cargo workspace crates under `crates/`. Every crate enforces `#![forbid(unsafe_code)]` via `[workspace.lints.rust]` except `spyres-crlibm-sys`, which wraps vendored C99 `crlibm 1.0beta4` math functions with `#![deny(unsafe_op_in_unsafe_fn)]`.
 
 Build and browse the full native Rust API documentation locally with `cargo doc`:
 
@@ -49,6 +49,7 @@ Online documentation deployments publish the generated crate pages at [Rust API 
 | `spyres-astero` | Asteroseismic scaling relations, surface corrections, separation ratios, and optimization drivers for `SPYRES` |
 | `spyres-gyre` | Safe Rust port of the `GYRE 8.1` oscillation code as bundled with MESA `26.4.1` |
 | `spyres-adipls` | Safe Rust port of MESA `26.4.1` `ADIPLS` (parameter parsing, `FGONG`/`AMDL` models, shooting solver, and mode post-processing) |
+| `spyres-stella` | Safe Rust port of MESA `26.4.1` `STELLA` (supernova light-curve pipeline; `eve2` initial-model preparation, EOS, opacity, and I/O helpers; `#172`) |
 
 ## Schemas, Tables, Testing, and Python Extension
 

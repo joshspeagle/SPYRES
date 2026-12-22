@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Safe Rust port of MESA 26.4.1 STELLA (S1a: eve2 initial-model preparation, EOS, opacity, and I/O helpers; #172)"
 
 [dependencies]
+spyres-const = { path = "../spyres-const" }
 spyres-math = { path = "../spyres-math" }
 spyres-utils = { path = "../spyres-utils" }
 

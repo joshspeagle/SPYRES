@@ -28,7 +28,7 @@ pub const KOMAX: usize = 80;
 
 // Exact STELLA physical and unit constants (`evesn2.f:12-16`, `opazr.f:12-16`).
 /// Pi (`3.1415926535897932d+00`).
-pub const PI: f64 = std::f64::consts::PI;
+pub const PI: f64 = spyres_const::PI;
 /// Reduced Planck constant (erg s).
 pub const H_PLANC: f64 = 1.054_571_628_0e-27;
 /// Speed of light (cm s^-1).

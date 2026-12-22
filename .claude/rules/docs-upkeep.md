@@ -35,6 +35,7 @@ Every Cargo crate and Python subpackage maps to specific concept explainers, use
 | `spyres-astero` | `astero` | `concepts/asteroseismology.md` | `guides/inlists-and-models.md` | `reference/api/astero.md` | `reference/bibliography.md`, `reference/rust-crates.md` |
 | `spyres-gyre` | (none yet; wired through `astero` in G3, `#170`) | `concepts/asteroseismology.md` | `guides/inlists-and-models.md` | `reference/api/astero.md` | `reference/bibliography.md`, `reference/rust-crates.md` |
 | `spyres-adipls` | (wired through `astero` in A3, `#171`) | `concepts/asteroseismology.md` | `guides/inlists-and-models.md` | `reference/api/astero.md` | `reference/bibliography.md`, `reference/rust-crates.md` |
+| `spyres-stella` | (none yet; wired through no Python package yet, `#172`) | `how-it-works/architecture.md` | `guides/performance-and-numerics.md` | (none yet) | `reference/rust-crates.md` |
 
 ---
 
