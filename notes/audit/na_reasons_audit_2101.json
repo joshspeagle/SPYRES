@@ -2,14 +2,30 @@
   "issue": "#2101",
   "baseline_revision": "cb2d2c4c56d968279ac33d44404ce02dad20c710",
   "seed": 2101,
-  "population_total": 2010,
-  "sample_total": 250,
-  "failing_groups_total": 584,
+  "population_total": 2012,
+  "current_population_total": 2010,
+  "sample_total": 252,
+  "failing_groups_total": 586,
+  "current_failing_groups_total": 584,
   "passing_groups_sampled": 185,
   "passing_groups_unsampled": 1241,
-  "pr1_remapped_terminal_output": [
-    "star/public/star_lib.f90::show_log_description",
-    "star/private/do_one_utils.f90::do_show_log_description"
+  "corrections_applied": [
+    {
+      "row": "star/public/star_lib.f90::show_log_description",
+      "module": "star",
+      "old": "not_applicable (terminal_output): Writes explanatory terminal log column descriptions to Fortran stdout (`do_one_utils::do_show_log_description`).",
+      "new": "ported -> crates/spyres-star/src/init/job_init.rs::show_log_description",
+      "evidence": "case:star/R_CrB_star (8 cases in case_reached.toml)",
+      "pr": "PR1"
+    },
+    {
+      "row": "star/private/do_one_utils.f90::do_show_log_description",
+      "module": "star__step",
+      "old": "not_applicable (terminal_output): Prints explanatory terminal column descriptions to Fortran stdout.",
+      "new": "ported -> crates/spyres-star/src/init/job_init.rs::show_log_description",
+      "evidence": "case:star/R_CrB_star (8 cases in case_reached.toml)",
+      "pr": "PR1"
+    }
   ],
   "sample_summary": {
     "alternate_backend": {
@@ -107,9 +123,10 @@
       }
     },
     "terminal_output": {
-      "population": 7,
-      "sample_size": 7,
+      "population": 9,
+      "sample_size": 9,
       "verdicts": {
+        "FAIL": 2,
         "PASS": 7
       }
     },
@@ -123,7 +140,8 @@
   },
   "full_audit_counts": {
     "terminal_output": {
-      "confirmed_na": 7
+      "confirmed_na": 7,
+      "ported_live": 2
     },
     "fortran_io": {
       "confirmed_na": 112,
@@ -2618,19 +2636,29 @@
         "last": 104,
         "verdict": "PASS",
         "evidence": "Confirmed stdout/terminal formatting omitted by SPYRES (gyre/gyre/src/common/util_m.fypp)"
+      },
+      {
+        "module": "star",
+        "upstream_path": "star/public/star_lib.f90",
+        "routine": "show_log_description",
+        "parent": "",
+        "first": null,
+        "last": null,
+        "verdict": "FAIL",
+        "evidence": "ported_live: crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description)"
+      },
+      {
+        "module": "star__step",
+        "upstream_path": "star/private/do_one_utils.f90",
+        "routine": "do_show_log_description",
+        "parent": "",
+        "first": null,
+        "last": null,
+        "verdict": "FAIL",
+        "evidence": "ported_live: crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description)"
       }
     ],
     "unused_library_helper": [
-      {
-        "module": "gyre",
-        "upstream_path": "gyre/gyre/src/forum/src/lib/string_m.fypp",
-        "routine": "extract",
-        "parent": "",
-        "first": 314,
-        "last": 344,
-        "verdict": "PASS",
-        "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
-      },
       {
         "module": "gyre",
         "upstream_path": "gyre/gyre/src/forum/src/lib/string_m.fypp",
@@ -2638,6 +2666,16 @@
         "parent": "",
         "first": 78,
         "last": 92,
+        "verdict": "PASS",
+        "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
+      },
+      {
+        "module": "gyre",
+        "upstream_path": "gyre/gyre/src/forum/src/lib/string_m.fypp",
+        "routine": "get_set_",
+        "parent": "",
+        "first": 156,
+        "last": 173,
         "verdict": "PASS",
         "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
       },
@@ -2654,20 +2692,30 @@
       {
         "module": "gyre",
         "upstream_path": "gyre/gyre/src/forum/src/lib/string_m.fypp",
-        "routine": "put_line_",
+        "routine": "insert",
         "parent": "",
-        "first": 273,
-        "last": 287,
+        "first": 348,
+        "last": 367,
         "verdict": "PASS",
         "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
       },
       {
         "module": "gyre",
         "upstream_path": "gyre/gyre/src/forum/src/lib/string_m.fypp",
-        "routine": "put_line_unit_",
+        "routine": "put_",
         "parent": "",
-        "first": 291,
-        "last": 310,
+        "first": 236,
+        "last": 247,
+        "verdict": "PASS",
+        "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
+      },
+      {
+        "module": "gyre",
+        "upstream_path": "gyre/gyre/src/forum/src/lib/string_m.fypp",
+        "routine": "put_line_",
+        "parent": "",
+        "first": 273,
+        "last": 287,
         "verdict": "PASS",
         "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
       },
@@ -2698,16 +2746,6 @@
         "parent": "",
         "first": 409,
         "last": 424,
-        "verdict": "PASS",
-        "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
-      },
-      {
-        "module": "gyre",
-        "upstream_path": "gyre/gyre/src/forum/src/lib/string_m.fypp",
-        "routine": "replace_fixed_",
-        "parent": "",
-        "first": 428,
-        "last": 454,
         "verdict": "PASS",
         "evidence": "0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path"
       },
@@ -2822,6 +2860,34 @@
         "reason": "Formats the headers the standalone gyre front ends print; gyre_mesa_m prints none.",
         "verdict": "confirmed_na",
         "evidence": "Confirmed stdout/terminal formatting omitted by SPYRES (gyre/gyre/src/common/util_m.fypp)"
+      },
+      {
+        "module_file": "star.toml",
+        "module": "star",
+        "entry_idx": 106,
+        "upstream_path": "star/public/star_lib.f90",
+        "routine": "show_log_description",
+        "parent": "",
+        "first": null,
+        "last": null,
+        "category": "terminal_output",
+        "reason": "Writes explanatory terminal log column descriptions to Fortran stdout (`do_one_utils::do_show_log_description`).",
+        "verdict": "ported_live",
+        "evidence": "crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description)"
+      },
+      {
+        "module_file": "star__step.toml",
+        "module": "star__step",
+        "entry_idx": 11,
+        "upstream_path": "star/private/do_one_utils.f90",
+        "routine": "do_show_log_description",
+        "parent": "",
+        "first": null,
+        "last": null,
+        "category": "terminal_output",
+        "reason": "Prints explanatory terminal column descriptions to Fortran stdout.",
+        "verdict": "ported_live",
+        "evidence": "crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description)"
       }
     ],
     "fortran_io": [
@@ -4634,7 +4700,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 18,
+        "entry_idx": 19,
         "upstream_path": "star/private/evolve.f90",
         "routine": "failed",
         "parent": "do_step_part1",
@@ -4648,7 +4714,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 19,
+        "entry_idx": 20,
         "upstream_path": "star/private/evolve.f90",
         "routine": "failed",
         "parent": "do_step_part2",
@@ -4662,7 +4728,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 22,
+        "entry_idx": 23,
         "upstream_path": "star/private/evolve.f90",
         "routine": "failed",
         "parent": "prepare_for_new_step",
@@ -4676,7 +4742,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 23,
+        "entry_idx": 24,
         "upstream_path": "star/private/evolve.f90",
         "routine": "failed",
         "parent": "set_start_of_step_info",
@@ -4690,7 +4756,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 16,
+        "entry_idx": 17,
         "upstream_path": "star/private/evolve.f90",
         "routine": "report_problems",
         "parent": "",
@@ -4704,7 +4770,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 28,
+        "entry_idx": 29,
         "upstream_path": "star/private/mix_info.f90",
         "routine": "failed",
         "parent": "set_mixing_info",
@@ -4718,7 +4784,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 30,
+        "entry_idx": 31,
         "upstream_path": "star/private/rotation_mix_info.f90",
         "routine": "failed",
         "parent": "set_rotation_mixing_info",
@@ -10866,7 +10932,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 11,
+        "entry_idx": 12,
         "upstream_path": "star/private/do_one_utils.f90",
         "routine": "model_is_okay",
         "parent": "",
@@ -10880,7 +10946,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 12,
+        "entry_idx": 13,
         "upstream_path": "star/private/do_one_utils.f90",
         "routine": "save_profile",
         "parent": "",
@@ -10894,7 +10960,7 @@
       {
         "module_file": "star__step.toml",
         "module": "star__step",
-        "entry_idx": 35,
+        "entry_idx": 36,
         "upstream_path": "star/private/struct_burn_mix.f90",
         "routine": "restore",
         "parent": "do_burn",

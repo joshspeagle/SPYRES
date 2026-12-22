@@ -1,13 +1,13 @@
 # Audit of `not_applicable` Routine Reasons (`#2101`)
 
-- **Baseline audit revision:** `cb2d2c4c56d968279ac33d44404ce02dad20c710` (`2,012` rows)
-- **Seed:** `2101`
+- **Baseline audit revision:** `cb2d2c4c56d968279ac33d44404ce02dad20c710` (`2012` rows across `15` categories)
 - **Current tree population:** `2010` rows across `benchmarks/dashboard/port_status_na/*.toml` (`15` categories)
-- **PR1 status (`terminal_output`):** remapped `star/public/star_lib.f90::show_log_description` and `star/private/do_one_utils.f90::do_show_log_description` to `crates/spyres-star/src/init/job_init.rs::show_log_description` (reached by 8 manifest cases in `case_reached.toml`, including `star/custom_colors`).
-- **Current sample:** `250` / `2010` (`max(10, ceil(10%))` per category, or full category when size <= 10)
-- **Audited group rows remaining in tree:** `terminal_output` (`7`), `fortran_io` (`140`), `dead_code` (`437`) = `584` rows
+- **Corrections applied since `cb2d2c4c5`:** `2` rows
+- **Seed:** `2101`
+- **Baseline sample:** `252` / `2012` (`max(10, ceil(10%))` per category, or full category when size <= 10; pinned to `cb2d2c4c5`)
+- **Audited group rows at baseline `cb2d2c4c5`:** `terminal_output` (`9`), `fortran_io` (`140`), `dead_code` (`437`) = `586` rows (`584` remaining in tree)
 
-## 1. Category Population and Sample Summary
+## 1. Baseline Category Population and Sample Summary (`cb2d2c4c5`)
 
 | Category | Population | Sample | Sample Verdicts |
 | :--- | ---: | ---: | :--- |
@@ -23,17 +23,25 @@
 | `file_output` | 33 | 10 | PASS=10 |
 | `unused_library_helper` | 15 | 10 | PASS=10 |
 | `superseded` | 12 | 10 | PASS=10 |
+| `terminal_output` | 9 | 9 | FAIL=2, PASS=7 |
 | `alternate_backend` | 8 | 8 | PASS=8 |
-| `terminal_output` | 7 | 7 | PASS=7 |
 | `language_builtin` | 1 | 1 | PASS=1 |
 
-## 2. Full-Audit Counts for Audited Groups
+## 2. Corrections Applied (diff vs `cb2d2c4c5`)
 
-### `terminal_output` (7 rows)
+| Row | Old status/reason | New status/reason | Evidence | PR |
+| :--- | :--- | :--- | :--- | :--- |
+| `star/public/star_lib.f90::show_log_description` | not_applicable (terminal_output): Writes explanatory terminal log column descriptions to Fortran stdout (`do_one_utils::do_show_log_description`). | ported -> crates/spyres-star/src/init/job_init.rs::show_log_description | case:star/R_CrB_star (8 cases in case_reached.toml) | PR1 |
+| `star/private/do_one_utils.f90::do_show_log_description` | not_applicable (terminal_output): Prints explanatory terminal column descriptions to Fortran stdout. | ported -> crates/spyres-star/src/init/job_init.rs::show_log_description | case:star/R_CrB_star (8 cases in case_reached.toml) | PR1 |
+
+## 3. Baseline Full-Audit Counts for Audited Groups (`cb2d2c4c5`)
+
+### `terminal_output` (9 rows)
 
 | Verdict | Count |
 | :--- | ---: |
 | `confirmed_na` | 7 |
+| `ported_live` | 2 |
 
 ### `fortran_io` (140 rows)
 
@@ -74,10 +82,12 @@
 | `rates` | 1 | confirmed_dead_code=1 |
 | `star__io` | 1 | confirmed_dead_code=1 |
 
-## 3. Actionable Remaining Rows (`fortran_io`, `dead_code`)
+## 4. Baseline Actionable Rows (`terminal_output`, `fortran_io`, `dead_code`)
 
 ### Live Ported or Partially Implemented Rows
 
+- `terminal_output` | `star/public/star_lib.f90::show_log_description` (`first=None`) -> `ported_live`: crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description)
+- `terminal_output` | `star/private/do_one_utils.f90::do_show_log_description` (`first=None`) -> `ported_live`: crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description)
 - `fortran_io` | `adipls/adipack.c/adipls/dump_obs.c.d.f::dump_obs` (`first=None`) -> `ported_live`: crates/spyres-adipls/src/driver/io.rs:573,597 (dump_obs_output)
 - `fortran_io` | `gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::alloc_read_${obj_type}$_${suffix}$_${rank}$_` (`first=714`) -> `stale_hdf5io_implemented`: crates/spyres-gyre/src/hdf5io.rs:122,194 (alloc_read_dset_r1, alloc_read_dset; partial subset)
 - `fortran_io` | `gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::final_` (`first=228`) -> `stale_hdf5io_implemented`: crates/spyres-gyre/src/hdf5io.rs:108 (Hdf5Io::final_)
@@ -106,14 +116,14 @@
 - `ionization` (`22` rows): builds `data/ionization_data/*.data (packed into ion_tables_full.bin)`; SPYRES prebuilt: Yes (in-repo: crates/spyres-ionization/data/ion_tables_full.bin)
 - `kap` (`98` rows): builds `data/kap_data/* opacity tables (packed into kap_tables_full.bin)`; SPYRES prebuilt: Yes (in-repo: crates/spyres-kap/data/condtabl.data; release bundle kap_full on data-v1)
 
-## 4. Separate Observations in Passing Groups
+## 5. Separate Observations in Passing Groups
 
 - debug: star/private/rsp_def.f90::rsp_dump_for_debug cites lines 777-804, actual lines 670-709.
 - fortran_global: binary/public/binary_def.f90::is_donor cites system/init.rs:557, actual line 651.
 - fortran_global: utils/private/utils_openmp.f90::eval_OMP_SET_NUM_THREADS omits Rust function name utils_omp_set_num_threads at crates/spyres-utils/src/unwired.rs:77.
 - pgstar_plotting (unsampled): star__init.toml tags star/private/relax.f90::failed as pgstar_plotting.
 
-## 5. Current Sample Records (`seed = 2101`)
+## 6. Baseline Sample Records (`cb2d2c4c5`, `seed = 2101`)
 
 Full row-by-row JSON records live in `notes/audit/na_reasons_audit_2101.json`.
 
@@ -359,19 +369,21 @@ Full row-by-row JSON records live in `notes/audit/na_reasons_audit_2101.json`.
 | `terminal_output` | `binary` | `binary/private/binary_do_one_utils.f90` | `output_binary_terminal_summary` | `PASS` | Confirmed stdout/terminal formatting omitted by SPYRES (binary/private/binary_do_one_utils.f90) |
 | `terminal_output` | `binary` | `binary/private/binary_do_one_utils.f90` | `write_binary_terminal_header` | `PASS` | Confirmed stdout/terminal formatting omitted by SPYRES (binary/private/binary_do_one_utils.f90) |
 | `terminal_output` | `gyre` | `gyre/gyre/src/common/util_m.fypp` | `form_header` | `PASS` | Confirmed stdout/terminal formatting omitted by SPYRES (gyre/gyre/src/common/util_m.fypp) |
-| `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `extract` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
+| `terminal_output` | `star` | `star/public/star_lib.f90` | `show_log_description` | `FAIL` | ported_live: crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description) |
+| `terminal_output` | `star__step` | `star/private/do_one_utils.f90` | `do_show_log_description` | `FAIL` | ported_live: crates/spyres-star/src/init/job_init.rs:1164,3914 (show_log_description) |
 | `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `get_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
+| `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `get_set_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
 | `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `get_unit_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
+| `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `insert` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
+| `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `put_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
 | `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `put_line_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
-| `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `put_line_unit_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
 | `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `put_unit_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
 | `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `remove` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
 | `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `replace_auto_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
-| `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `replace_fixed_` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
 | `unused_library_helper` | `gyre` | `gyre/gyre/src/forum/src/lib/string_m.fypp` | `split` | `PASS` | 0 callers of these 10 string_m.fypp helpers from gyre_mesa_m path |
 
 ## Not Verified
 
-- **1241 unsampled rows in the 12 passing categories** were not individually read in this audit (`185` sampled across those 12 categories had zero failures, and `584` rows in the 3 audited groups remain in the tree; `1241 + 185 + 584 = 2010`).
+- **1241 unsampled rows in the 12 passing categories** were not individually read in this audit (`185` sampled across those 12 categories had zero failures, and `586` rows were in the 3 audited groups at baseline `cb2d2c4c5`; `1241 + 185 + 586 = 2012`).
 - **Open follow-up PRs (`fortran_io`, `dead_code`):** those TOML corrections are deferred to PR2 through PR7 and remain recorded as findings above.
-- **Passing-group minor findings** (Section 4) were recorded without editing those TOML files.
+- **Passing-group minor findings** (Section 5) were recorded without editing those TOML files.

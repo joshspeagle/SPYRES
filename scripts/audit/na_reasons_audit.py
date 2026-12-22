@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Deterministic audit report for `port_status_na` routine reasons (#2101).
 
-Loads every `benchmarks/dashboard/port_status_na/*.toml` fragment, draws a
+Reads the baseline `benchmarks/dashboard/port_status_na/*.toml` fragments from
+`--baseline-rev` (default `cb2d2c4c56d968279ac33d44404ce02dad20c710`), draws a
 fixed-seed (`seed = 2101`) stratified sample of `max(10, ceil(10%))` rows per
-category (or the entire category when size <= 10), checks the three groups
-flagged by the initial sample (`terminal_output`, `fortran_io`, `dead_code`) in
-full against the MESA 26.4.1 tree and SPYRES sources, and writes
-`notes/audit/na_reasons_audit_2101.{json,md}`.
+category (or the entire category when size <= 10), audits the three baseline
+groups flagged by that sample (`terminal_output`, `fortran_io`, `dead_code`) in
+full against the MESA 26.4.1 tree and SPYRES sources, diffs the baseline
+against the current working tree to emit a "Corrections Applied" table, and
+writes `notes/audit/na_reasons_audit_2101.{json,md}`.
 """
 
 from __future__ import annotations
@@ -17,19 +19,45 @@ import json
 import math
 import pathlib
 import random
+import subprocess
 import sys
 import tomllib
 from typing import Any
 
+DEFAULT_BASELINE_REV = "cb2d2c4c56d968279ac33d44404ce02dad20c710"
 DEFAULT_SEED = 2101
 DEFAULT_JSON_RELPATH = pathlib.Path("notes/audit/na_reasons_audit_2101.json")
 DEFAULT_MD_RELPATH = pathlib.Path("notes/audit/na_reasons_audit_2101.md")
 NA_FRAG_DIR_RELPATH = pathlib.Path("benchmarks/dashboard/port_status_na")
+MANIFEST_DIR_RELPATH = pathlib.Path("benchmarks/dashboard/port_manifest")
+CASE_REACHED_RELPATH = pathlib.Path(
+    "benchmarks/dashboard/reach/case_reached.toml"
+)
+ROUTINES_MAP_RELPATH = pathlib.Path("benchmarks/migration_map/routines.toml")
 AUDITED_FULL_GROUPS: tuple[str, ...] = (
     "terminal_output",
     "fortran_io",
     "dead_code",
 )
+
+RowKey = tuple[str, str, str, str, int | None]
+
+CORRECTION_PR_TAGS: dict[RowKey, str] = {
+    (
+        "star.toml",
+        "star/public/star_lib.f90",
+        "show_log_description",
+        "",
+        None,
+    ): "PR1",
+    (
+        "star__step.toml",
+        "star/private/do_one_utils.f90",
+        "do_show_log_description",
+        "",
+        None,
+    ): "PR1",
+}
 
 HDF5_IMPL_ROUTES: dict[tuple[str, int | None], str] = {
     (
@@ -115,19 +143,30 @@ BONUS_OBSERVATIONS: list[str] = [
 ]
 
 
-def _load_na_rows(
-    repo_root: pathlib.Path,
+def _row_key(row: dict[str, Any]) -> RowKey:
+    """Return the unique key identifying one `port_status_na` row."""
+    return (
+        str(row["module_file"]),
+        str(row["upstream_path"]),
+        str(row["routine"]),
+        str(row["parent"]),
+        row["first"],
+    )
+
+
+def _parse_na_fragments(
+    fragments: list[tuple[str, str]],
 ) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
-    """Load and deterministically sort all `[[na]]` entries."""
-    pna_dir = repo_root / NA_FRAG_DIR_RELPATH
+    """Parse `(filename, toml_text)` pairs into sorted `[[na]]` records."""
     all_rows: list[dict[str, Any]] = []
     by_cat: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
-    for frag_path in sorted(pna_dir.glob("*.toml")):
-        data = tomllib.loads(frag_path.read_text(encoding="utf-8"))
+    for filename, text in sorted(fragments):
+        data = tomllib.loads(text)
+        stem = pathlib.Path(filename).stem
         for idx, item in enumerate(data.get("na", [])):
             row: dict[str, Any] = {
-                "module_file": frag_path.name,
-                "module": frag_path.stem,
+                "module_file": filename,
+                "module": stem,
                 "entry_idx": idx,
                 "upstream_path": str(item["upstream_path"]),
                 "routine": str(item["routine"]),
@@ -149,6 +188,229 @@ def _load_na_rows(
             )
         )
     return all_rows, by_cat
+
+
+def _load_na_rows(
+    repo_root: pathlib.Path,
+) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Load and deterministically sort all `[[na]]` entries on disk."""
+    pna_dir = repo_root / NA_FRAG_DIR_RELPATH
+    fragments = [
+        (p.name, p.read_text(encoding="utf-8"))
+        for p in sorted(pna_dir.glob("*.toml"))
+    ]
+    return _parse_na_fragments(fragments)
+
+
+def _load_na_rows_from_git(
+    repo_root: pathlib.Path,
+    rev: str,
+) -> tuple[str, list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Load all `[[na]]` entries from a git commit revision."""
+    full_sha = subprocess.check_output(
+        ["git", "-C", str(repo_root), "rev-parse", rev],
+        text=True,
+    ).strip()
+    rel_dir = NA_FRAG_DIR_RELPATH.as_posix()
+    paths = subprocess.check_output(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "ls-tree",
+            "--name-only",
+            full_sha,
+            f"{rel_dir}/",
+        ],
+        text=True,
+    ).splitlines()
+    fragments: list[tuple[str, str]] = []
+    for rel_path in sorted(paths):
+        if not rel_path.endswith(".toml"):
+            continue
+        text = subprocess.check_output(
+            ["git", "-C", str(repo_root), "show", f"{full_sha}:{rel_path}"],
+            text=True,
+        )
+        fragments.append((pathlib.Path(rel_path).name, text))
+    all_rows, by_cat = _parse_na_fragments(fragments)
+    return full_sha, all_rows, by_cat
+
+
+def _load_case_reached_summary(
+    repo_root: pathlib.Path,
+) -> dict[str, tuple[int, str]]:
+    """Return `{census_key: (case_count, first_case)}` from case_reached."""
+    path = repo_root / CASE_REACHED_RELPATH
+    if not path.is_file():
+        return {}
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    cases: list[str] = [str(c) for c in data.get("census", {}).get("cases", [])]
+    out: dict[str, tuple[int, str]] = {}
+    for key, mask_hex in data.get("routines", {}).items():
+        mask = int(str(mask_hex), 16)
+        hit_cases = [c for idx, c in enumerate(cases) if (mask >> idx) & 1]
+        if hit_cases:
+            out[str(key)] = (len(hit_cases), hit_cases[0])
+    return out
+
+
+def _load_manifest_targets(
+    repo_root: pathlib.Path,
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Return `{(upstream_path, map_key): (status, rust_target)}`."""
+    manifest_dir = repo_root / MANIFEST_DIR_RELPATH
+    if not manifest_dir.is_dir():
+        return {}
+    out: dict[tuple[str, str], tuple[str, str]] = {}
+    for frag_path in sorted(manifest_dir.glob("*.toml")):
+        data = tomllib.loads(frag_path.read_text(encoding="utf-8"))
+        for entry in data.get("files", []):
+            up = str(entry.get("upstream_path", ""))
+            partial_set = {str(k) for k in entry.get("routine_map_partial", [])}
+            for raw_key, target in entry.get("routine_map", {}).items():
+                key = str(raw_key)
+                status = "partial" if key in partial_set else "ported"
+                out[(up, key)] = (status, str(target))
+    return out
+
+
+def _load_routine_overrides(
+    repo_root: pathlib.Path,
+) -> dict[tuple[str, str, int | None], dict[str, str]]:
+    """Load explicit override entries from `migration_map/routines.toml`."""
+    path = repo_root / ROUTINES_MAP_RELPATH
+    if not path.is_file():
+        return {}
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    out: dict[tuple[str, str, int | None], dict[str, str]] = {}
+    for item in data.get("routines", []):
+        mesa_ref = str(item.get("mesa_ref", ""))
+        up, _, rest = mesa_ref.partition(":")
+        name = str(item.get("routine", rest.split("-")[0]))
+        first: int | None = None
+        if rest and ":" not in rest:
+            head = rest.split("-", 1)[0]
+            if head.isdigit():
+                first = int(head)
+        rec = {
+            "status": str(item.get("status", "")),
+            "rust_target": str(item.get("rust_target", "")),
+            "evidence": str(item.get("evidence", "")),
+        }
+        out[(up, name, first)] = rec
+        out.setdefault((up, name, None), rec)
+    return out
+
+
+def _build_corrections_applied(
+    baseline_rows: list[dict[str, Any]],
+    current_rows: list[dict[str, Any]],
+    repo_root: pathlib.Path,
+) -> list[dict[str, str]]:
+    """Diff baseline `port_status_na` rows against the current tree."""
+    base_map = {_row_key(r): r for r in baseline_rows}
+    curr_map = {_row_key(r): r for r in current_rows}
+    if len(base_map) != len(baseline_rows):
+        raise ValueError("duplicate keys in baseline port_status_na rows")
+    if len(curr_map) != len(current_rows):
+        raise ValueError("duplicate keys in current port_status_na rows")
+
+    manifest = _load_manifest_targets(repo_root)
+    overrides = _load_routine_overrides(repo_root)
+    reached = _load_case_reached_summary(repo_root)
+
+    corrections: list[dict[str, str]] = []
+    for key in sorted(
+        base_map,
+        key=lambda k: (k[0], k[1], k[2], k[3], -1 if k[4] is None else k[4]),
+    ):
+        old = base_map[key]
+        row_label = f"{old['upstream_path']}::{old['routine']}"
+        if old["parent"]:
+            row_label = (
+                f"{old['upstream_path']}::{old['parent']}::{old['routine']}"
+            )
+        if old["first"] is not None:
+            row_label = f"{row_label} (L{old['first']})"
+        old_desc = f"not_applicable ({old['category']}): {old['reason']}"
+        pr_tag = CORRECTION_PR_TAGS.get(key, "untagged")
+
+        if key not in curr_map:
+            map_key = (
+                f"{old['parent']}::{old['routine']}"
+                if old["parent"]
+                else str(old["routine"])
+            )
+            ov = overrides.get((old["upstream_path"], map_key, old["first"]))
+            if ov is None:
+                ov = overrides.get((old["upstream_path"], map_key, None))
+            mf = manifest.get((old["upstream_path"], map_key))
+            if ov is not None and ov["rust_target"]:
+                status = ov["status"] or (mf[0] if mf else "ported")
+                target = ov["rust_target"]
+            elif mf is not None:
+                status, target = mf
+            else:
+                status, target = "removed", ""
+            new_desc = f"{status} -> {target}" if target else status
+
+            census_key = f"{old['upstream_path']}:{map_key}"
+            ev = ""
+            if ov is not None and ov["evidence"]:
+                ev = ov["evidence"]
+            elif census_key in reached:
+                count, first_case = reached[census_key]
+                ev = f"case:{first_case} ({count} cases in case_reached.toml)"
+            corrections.append(
+                {
+                    "row": row_label,
+                    "module": str(old["module"]),
+                    "old": old_desc,
+                    "new": new_desc,
+                    "evidence": ev,
+                    "pr": pr_tag,
+                }
+            )
+            continue
+
+        cur = curr_map[key]
+        if cur["category"] != old["category"] or cur["reason"] != old["reason"]:
+            new_desc = f"not_applicable ({cur['category']}): {cur['reason']}"
+            corrections.append(
+                {
+                    "row": row_label,
+                    "module": str(old["module"]),
+                    "old": old_desc,
+                    "new": new_desc,
+                    "evidence": "reason/category updated in port_status_na",
+                    "pr": pr_tag,
+                }
+            )
+
+    for key in sorted(
+        set(curr_map) - set(base_map),
+        key=lambda k: (k[0], k[1], k[2], k[3], -1 if k[4] is None else k[4]),
+    ):
+        cur = curr_map[key]
+        row_label = f"{cur['upstream_path']}::{cur['routine']}"
+        if cur["parent"]:
+            row_label = (
+                f"{cur['upstream_path']}::{cur['parent']}::{cur['routine']}"
+            )
+        if cur["first"] is not None:
+            row_label = f"{row_label} (L{cur['first']})"
+        corrections.append(
+            {
+                "row": row_label,
+                "module": str(cur["module"]),
+                "old": "(absent in baseline)",
+                "new": f"not_applicable ({cur['category']}): {cur['reason']}",
+                "evidence": "added to port_status_na",
+                "pr": CORRECTION_PR_TAGS.get(key, "untagged"),
+            }
+        )
+    return corrections
 
 
 def _load_makefiles(mesa_dir: pathlib.Path | None) -> dict[str, str]:
@@ -187,7 +449,7 @@ def _classify_full_row(
             return (
                 "ported_live",
                 "crates/spyres-star/src/init/job_init.rs:1164,3914 "
-                "(show_log_description; remapped in PR1 with case: evidence)",
+                "(show_log_description)",
             )
         return (
             "confirmed_na",
@@ -455,15 +717,20 @@ def build_report(
     repo_root: pathlib.Path,
     mesa_dir: pathlib.Path | None,
     seed: int,
+    baseline_rev: str = DEFAULT_BASELINE_REV,
 ) -> tuple[dict[str, Any], str]:
     """Build the structured JSON payload and Markdown audit report."""
-    all_rows, by_cat = _load_na_rows(repo_root)
+    baseline_sha, base_rows, base_by_cat = _load_na_rows_from_git(
+        repo_root, baseline_rev
+    )
+    curr_rows, curr_by_cat = _load_na_rows(repo_root)
+    corrections = _build_corrections_applied(base_rows, curr_rows, repo_root)
     makefiles = _load_makefiles(mesa_dir)
 
     rng = random.Random(seed)
     sample_by_cat: dict[str, list[dict[str, Any]]] = {}
-    for cat in sorted(by_cat):
-        pool = by_cat[cat]
+    for cat in sorted(base_by_cat):
+        pool = base_by_cat[cat]
         count = len(pool)
         sample_size = count if count <= 10 else max(10, math.ceil(count * 0.10))
         chosen = rng.sample(pool, sample_size)
@@ -485,7 +752,7 @@ def build_report(
     for cat in AUDITED_FULL_GROUPS:
         rows_out: list[dict[str, Any]] = []
         ctr: collections.Counter[str] = collections.Counter()
-        for row in by_cat[cat]:
+        for row in base_by_cat[cat]:
             verdict, ev = _classify_full_row(row, makefiles)
             entry = dict(row)
             entry["verdict"] = verdict
@@ -519,34 +786,39 @@ def build_report(
             )
         sample_records[cat] = recs
         sample_summary[cat] = {
-            "population": len(by_cat[cat]),
+            "population": len(base_by_cat[cat]),
             "sample_size": len(recs),
             "verdicts": dict(sorted(ctr.items())),
         }
 
     passing_unsampled = sum(
-        len(by_cat[c]) - len(sample_by_cat[c])
-        for c in by_cat
+        len(base_by_cat[c]) - len(sample_by_cat[c])
+        for c in base_by_cat
         if c not in AUDITED_FULL_GROUPS
     )
     passing_sampled = sum(
-        len(sample_by_cat[c]) for c in by_cat if c not in AUDITED_FULL_GROUPS
+        len(sample_by_cat[c])
+        for c in base_by_cat
+        if c not in AUDITED_FULL_GROUPS
     )
-    failing_total = sum(len(by_cat[c]) for c in AUDITED_FULL_GROUPS)
+    failing_total = sum(len(base_by_cat[c]) for c in AUDITED_FULL_GROUPS)
+    curr_failing_total = sum(
+        len(curr_by_cat.get(c, [])) for c in AUDITED_FULL_GROUPS
+    )
+    short_sha = baseline_sha[:9]
 
     payload: dict[str, Any] = {
         "issue": "#2101",
-        "baseline_revision": "cb2d2c4c56d968279ac33d44404ce02dad20c710",
+        "baseline_revision": baseline_sha,
         "seed": seed,
-        "population_total": len(all_rows),
+        "population_total": len(base_rows),
+        "current_population_total": len(curr_rows),
         "sample_total": sum(len(v) for v in sample_by_cat.values()),
         "failing_groups_total": failing_total,
+        "current_failing_groups_total": curr_failing_total,
         "passing_groups_sampled": passing_sampled,
         "passing_groups_unsampled": passing_unsampled,
-        "pr1_remapped_terminal_output": [
-            "star/public/star_lib.f90::show_log_description",
-            "star/private/do_one_utils.f90::do_show_log_description",
-        ],
+        "corrections_applied": corrections,
         "sample_summary": sample_summary,
         "full_audit_counts": full_counts,
         "dead_code_by_module": {
@@ -560,27 +832,26 @@ def build_report(
     md_lines = [
         "# Audit of `not_applicable` Routine Reasons (`#2101`)",
         "",
-        "- **Baseline audit revision:** "
-        "`cb2d2c4c56d968279ac33d44404ce02dad20c710` (`2,012` rows)",
+        f"- **Baseline audit revision:** `{baseline_sha}` "
+        f"(`{len(base_rows)}` rows across `{len(base_by_cat)}` categories)",
+        f"- **Current tree population:** `{len(curr_rows)}` rows across "
+        f"`benchmarks/dashboard/port_status_na/*.toml` "
+        f"(`{len(curr_by_cat)}` categories)",
+        f"- **Corrections applied since `{short_sha}`:** "
+        f"`{len(corrections)}` rows",
         f"- **Seed:** `{seed}`",
-        f"- **Current tree population:** `{len(all_rows)}` rows across "
-        f"`benchmarks/dashboard/port_status_na/*.toml` (`{len(by_cat)}` "
-        "categories)",
-        "- **PR1 status (`terminal_output`):** remapped "
-        "`star/public/star_lib.f90::show_log_description` and "
-        "`star/private/do_one_utils.f90::do_show_log_description` to "
-        "`crates/spyres-star/src/init/job_init.rs::show_log_description` "
-        "(reached by 8 manifest cases in `case_reached.toml`, including "
-        "`star/custom_colors`).",
-        f"- **Current sample:** `{payload['sample_total']}` / "
-        f"`{len(all_rows)}` (`max(10, ceil(10%))` per category, or full "
-        "category when size <= 10)",
-        f"- **Audited group rows remaining in tree:** `terminal_output` "
-        f"(`{len(by_cat['terminal_output'])}`), `fortran_io` "
-        f"(`{len(by_cat['fortran_io'])}`), `dead_code` "
-        f"(`{len(by_cat['dead_code'])}`) = `{failing_total}` rows",
+        f"- **Baseline sample:** `{payload['sample_total']}` / "
+        f"`{len(base_rows)}` (`max(10, ceil(10%))` per category, or full "
+        "category when size <= 10; pinned to "
+        f"`{short_sha}`)",
+        f"- **Audited group rows at baseline `{short_sha}`:** "
+        f"`terminal_output` (`{len(base_by_cat['terminal_output'])}`), "
+        f"`fortran_io` (`{len(base_by_cat['fortran_io'])}`), "
+        f"`dead_code` (`{len(base_by_cat['dead_code'])}`) = "
+        f"`{failing_total}` rows (`{curr_failing_total}` remaining in tree)",
         "",
-        "## 1. Category Population and Sample Summary",
+        f"## 1. Baseline Category Population and Sample Summary "
+        f"(`{short_sha}`)",
         "",
         "| Category | Population | Sample | Sample Verdicts |",
         "| :--- | ---: | ---: | :--- |",
@@ -596,7 +867,28 @@ def build_report(
     md_lines.extend(
         [
             "",
-            "## 2. Full-Audit Counts for Audited Groups",
+            f"## 2. Corrections Applied (diff vs `{short_sha}`)",
+            "",
+            "| Row | Old status/reason | New status/reason | Evidence | PR |",
+            "| :--- | :--- | :--- | :--- | :--- |",
+        ]
+    )
+    if corrections:
+        for corr in corrections:
+            old_c = corr["old"].replace("|", "/")
+            new_c = corr["new"].replace("|", "/")
+            ev_c = corr["evidence"].replace("|", "/") or "(none)"
+            md_lines.append(
+                f"| `{corr['row']}` | {old_c} | {new_c} | {ev_c} | "
+                f"{corr['pr']} |"
+            )
+    else:
+        md_lines.append("| (none) | - | - | - | - |")
+    md_lines.extend(
+        [
+            "",
+            f"## 3. Baseline Full-Audit Counts for Audited Groups "
+            f"(`{short_sha}`)",
             "",
         ]
     )
@@ -625,7 +917,8 @@ def build_report(
     md_lines.extend(
         [
             "",
-            "## 3. Actionable Remaining Rows (`fortran_io`, `dead_code`)",
+            "## 4. Baseline Actionable Rows "
+            "(`terminal_output`, `fortran_io`, `dead_code`)",
             "",
             "### Live Ported or Partially Implemented Rows",
             "",
@@ -668,7 +961,7 @@ def build_report(
     md_lines.extend(
         [
             "",
-            "## 4. Separate Observations in Passing Groups",
+            "## 5. Separate Observations in Passing Groups",
             "",
         ]
     )
@@ -677,7 +970,7 @@ def build_report(
     md_lines.extend(
         [
             "",
-            f"## 5. Current Sample Records (`seed = {seed}`)",
+            f"## 6. Baseline Sample Records (`{short_sha}`, `seed = {seed}`)",
             "",
             "Full row-by-row JSON records live in "
             "`notes/audit/na_reasons_audit_2101.json`.",
@@ -701,14 +994,14 @@ def build_report(
             f"- **{passing_unsampled} unsampled rows in the 12 passing "
             "categories** were not individually read in this audit "
             f"(`{passing_sampled}` sampled across those 12 categories had "
-            f"zero failures, and `{failing_total}` rows in the 3 audited "
-            "groups remain in the tree; "
+            f"zero failures, and `{failing_total}` rows were in the 3 audited "
+            f"groups at baseline `{short_sha}`; "
             f"`{passing_unsampled} + {passing_sampled} + {failing_total} = "
-            f"{len(all_rows)}`).",
+            f"{len(base_rows)}`).",
             "- **Open follow-up PRs (`fortran_io`, `dead_code`):** those "
             "TOML corrections are deferred to PR2 through PR7 and remain "
             "recorded as findings above.",
-            "- **Passing-group minor findings** (Section 4) were recorded "
+            "- **Passing-group minor findings** (Section 5) were recorded "
             "without editing those TOML files.",
             "",
         ]
@@ -732,6 +1025,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional MESA 26.4.1 source tree for makefile checks.",
     )
     parser.add_argument(
+        "--baseline-rev",
+        type=str,
+        default=DEFAULT_BASELINE_REV,
+        help="Git revision holding the fixed baseline port_status_na tables.",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=DEFAULT_SEED,
@@ -748,7 +1047,9 @@ def main(argv: list[str] | None = None) -> int:
     mesa_dir: pathlib.Path | None = (
         args.mesa_dir.resolve() if args.mesa_dir is not None else None
     )
-    payload, md_text = build_report(repo_root, mesa_dir, args.seed)
+    payload, md_text = build_report(
+        repo_root, mesa_dir, args.seed, baseline_rev=args.baseline_rev
+    )
     json_text = json.dumps(payload, indent=2) + "\n"
 
     json_path = repo_root / DEFAULT_JSON_RELPATH
@@ -772,8 +1073,12 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         print(
-            f"#2101 audit report up to date ({payload['population_total']} "
-            f"rows, sample {payload['sample_total']}, seed {args.seed})."
+            f"#2101 audit report up to date (baseline "
+            f"{payload['population_total']} rows, sample "
+            f"{payload['sample_total']}, current "
+            f"{payload['current_population_total']} rows, "
+            f"{len(payload['corrections_applied'])} corrections, "
+            f"seed {args.seed})."
         )
         return 0
 
@@ -781,9 +1086,12 @@ def main(argv: list[str] | None = None) -> int:
     json_path.write_text(json_text, encoding="utf-8")
     md_path.write_text(md_text, encoding="utf-8")
     print(
-        f"Wrote {DEFAULT_JSON_RELPATH} and {DEFAULT_MD_RELPATH} "
-        f"({payload['population_total']} rows, sample "
-        f"{payload['sample_total']}, seed {args.seed})."
+        f"Wrote {DEFAULT_JSON_RELPATH} and {DEFAULT_MD_RELPATH} (baseline "
+        f"{payload['population_total']} rows, sample "
+        f"{payload['sample_total']}, current "
+        f"{payload['current_population_total']} rows, "
+        f"{len(payload['corrections_applied'])} corrections, "
+        f"seed {args.seed})."
     )
     return 0
 
