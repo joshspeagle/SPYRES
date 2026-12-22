@@ -44,6 +44,9 @@ def _make_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     (
         tmp_path / "benchmarks" / "migration_map_evidence_allowlist.toml"
     ).write_text("fragments = []\n")
+    (
+        tmp_path / "benchmarks" / "migration_map_unevidenced_ratchet.toml"
+    ).write_text("schema_version = 1\n")
     return tmp_path
 
 
@@ -53,6 +56,7 @@ def _make_repo(tmp_path: pathlib.Path) -> pathlib.Path:
         ("benchmarks/migration_map/controls.toml", True),
         ("benchmarks/migration_map/README.md", True),
         ("benchmarks/migration_map_evidence_allowlist.toml", True),
+        ("benchmarks/migration_map_unevidenced_ratchet.toml", True),
         ("crates/spyres-star/src/lib.rs", True),
         ("crates/spyres-star/src/controls/mod.rs", True),
         ("src/spyres/migrate/cli.py", True),
@@ -214,6 +218,18 @@ def test_fragment_targets_accept_stem_filename_path_glob_aggregate_allowlist(
                 "Map-Impact: "
                 "benchmarks/migration_map_evidence_allowlist.toml: trim"
             ),
+        ),
+        (
+            ["benchmarks/migration_map_unevidenced_ratchet.toml"],
+            "Map-Impact: ratchet: lower unevidenced ceiling",
+        ),
+        (
+            [
+                "benchmarks/migration_map/controls.toml",
+                "benchmarks/migration_map_unevidenced_ratchet.toml",
+            ],
+            "Map-Impact: benchmarks/migration_map: refresh; "
+            "benchmarks/migration_map_unevidenced_ratchet.toml: lower",
         ),
     ]
     for paths, body in cases:

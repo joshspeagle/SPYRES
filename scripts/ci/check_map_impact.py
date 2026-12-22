@@ -27,6 +27,7 @@ from collections.abc import Sequence
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MAP_DIR_REL = "benchmarks/migration_map"
 ALLOWLIST_REL = "benchmarks/migration_map_evidence_allowlist.toml"
+RATCHET_REL = "benchmarks/migration_map_unevidenced_ratchet.toml"
 MIGRATE_DIR_PREFIX = "src/spyres/migrate/"
 SPYRES_PY_PREFIX = "src/spyres/"
 AGGREGATE_TARGETS: frozenset[str] = frozenset(
@@ -69,23 +70,27 @@ def normalize_repo_path(raw: str) -> str:
 
 
 def is_map_path(path: str) -> bool:
-    """Return ``True`` for ``benchmarks/migration_map/`` or allowlist paths."""
+    """Return ``True`` for map dir, ratchet, or legacy allowlist paths."""
     norm = normalize_repo_path(path)
-    return norm.startswith(f"{MAP_DIR_REL}/") or norm == ALLOWLIST_REL
+    return norm.startswith(f"{MAP_DIR_REL}/") or norm in {
+        ALLOWLIST_REL,
+        RATCHET_REL,
+    }
 
 
 def is_map_fragment_or_allowlist(path: str) -> bool:
-    """Return ``True`` for ``benchmarks/migration_map/*.toml`` or allowlist."""
+    """Return ``True`` for map ``*.toml``, ratchet, or legacy allowlist."""
     norm = normalize_repo_path(path)
     return (
         norm.startswith(f"{MAP_DIR_REL}/") and norm.endswith(".toml")
-    ) or norm == ALLOWLIST_REL
+    ) or norm in {ALLOWLIST_REL, RATCHET_REL}
 
 
 def is_map_impact_trigger(path: str) -> bool:
     """Return ``True`` when a changed path requires a ``Map-Impact:`` trailer.
 
     Triggers on ``benchmarks/migration_map/**``,
+    ``benchmarks/migration_map_unevidenced_ratchet.toml``,
     ``benchmarks/migration_map_evidence_allowlist.toml``,
     ``crates/<crate>/src/**`` (excluding ``crates/<crate>/tests/**``), and
     ``src/spyres/**``.
@@ -184,10 +189,11 @@ def _discover_existing_map_files(
             all_files.add(rel)
             if entry.suffix == ".toml":
                 toml_files.add(rel)
-    allowlist_path = repo_root / ALLOWLIST_REL
-    if allowlist_path.is_file():
-        toml_files.add(ALLOWLIST_REL)
-        all_files.add(ALLOWLIST_REL)
+    for special_rel in (ALLOWLIST_REL, RATCHET_REL):
+        special_path = repo_root / special_rel
+        if special_path.is_file():
+            toml_files.add(special_rel)
+            all_files.add(special_rel)
     return toml_files, all_files
 
 
@@ -195,11 +201,18 @@ def _resolve_explicit_target(
     target: str,
     all_map_files: set[str],
     toml_files: set[str],
+    changed_map_all: set[str] | None = None,
 ) -> str | None:
     """Resolve one non-glob target to a canonical repo-relative map path."""
     norm = normalize_repo_path(target)
+    known = all_map_files | (changed_map_all or set())
     if norm.lower() == "allowlist" or norm == ALLOWLIST_REL:
-        return ALLOWLIST_REL if ALLOWLIST_REL in all_map_files else None
+        return ALLOWLIST_REL if ALLOWLIST_REL in known else None
+    if (
+        norm.lower() in {"ratchet", "unevidenced_ratchet"}
+        or norm == RATCHET_REL
+    ):
+        return RATCHET_REL if RATCHET_REL in known else None
     if norm in all_map_files:
         return norm
     prefixed = f"{MAP_DIR_REL}/{norm}"
@@ -466,13 +479,16 @@ def check_map_impact(
             continue
 
         resolved = _resolve_explicit_target(
-            target_norm, all_map_files, toml_files
+            target_norm,
+            all_map_files,
+            toml_files,
+            changed_map_all=set(changed_map_all),
         )
         if resolved is None:
             errors.append(
                 f"Map-Impact target {target!r} does not match any existing "
-                f"fragment under {MAP_DIR_REL}/, allowlist, aggregate target, "
-                "or converter/extras"
+                f"fragment under {MAP_DIR_REL}/, ratchet, allowlist, "
+                "aggregate target, or converter/extras"
             )
             continue
         if resolved not in changed_map_all:
