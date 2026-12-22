@@ -108,7 +108,16 @@ def test_internal_writes_invariants_and_exclusions() -> None:
     for entry in entries:
         assert entry.trigger.strip(), f"{entry.site_id}: empty trigger"
         if entry.status in schema.EVIDENCE_REQUIRED_STATUSES:
-            assert entry.evidence.strip(), f"{entry.site_id}: empty evidence"
+            if entry.evidence.strip():
+                assert schema.UNEVIDENCED_TRACKING_ISSUE not in entry.issues, (
+                    f"{entry.site_id}: non-empty evidence must not cite "
+                    f"{schema.UNEVIDENCED_TRACKING_ISSUE}"
+                )
+            else:
+                assert schema.UNEVIDENCED_TRACKING_ISSUE in entry.issues, (
+                    f"{entry.site_id}: empty evidence requires "
+                    f"{schema.UNEVIDENCED_TRACKING_ISSUE} in issues"
+                )
 
         key = entry.site_id.lower()
         assert key not in seen_ids, f"duplicate site_id: {entry.site_id}"
