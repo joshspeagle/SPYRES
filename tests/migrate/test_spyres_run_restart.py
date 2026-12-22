@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 
 import pytest
+import yaml
 
 from spyres import _restart
 from spyres import run as run_cli
@@ -758,3 +759,42 @@ def test_cli_restart_oracle_manifest_provenance_and_sha256() -> None:
     assert headers.get("sdk_version") == "x86_64-linux-26.6.1"
     assert headers.get("math_backend") == "CRMATH"
     assert committed == 26
+
+
+def test_cli_restart_checker_wired_in_t1_and_nightly_workflows() -> None:
+    """``check_spyres_restart.py`` runs in T1/train CI and nightly campaign."""
+    ci_doc = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    campaign_doc = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "campaign.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert isinstance(ci_doc, dict) and isinstance(campaign_doc, dict)
+
+    ci_job = ci_doc["jobs"]["cli-restart"]
+    ci_if = str(ci_job["if"])
+    assert "startsWith(github.head_ref, 'train-')" in ci_if
+    assert "inputs.tier == 't1'" in ci_if
+    assert "needs.changes.outputs.engine_runs == 'true'" in ci_if
+    ci_runs = "\n".join(
+        str(s["run"])
+        for s in ci_job["steps"]
+        if isinstance(s, dict) and "run" in s
+    )
+    assert "scripts/ci/check_spyres_restart.py --mesa-dir" in ci_runs
+
+    night_job = campaign_doc["jobs"]["cli-restart"]
+    night_if = str(night_job["if"])
+    assert "!inputs.harness_only" in night_if
+    assert "!inputs.rust_ignored_only" in night_if
+    night_runs = "\n".join(
+        str(s["run"])
+        for s in night_job["steps"]
+        if isinstance(s, dict) and "run" in s
+    )
+    assert "scripts/ci/check_spyres_restart.py --mesa-dir" in night_runs
+    assert "cli-restart" in campaign_doc["jobs"]["campaign-report"]["needs"]
