@@ -8,6 +8,12 @@ module = "plotting"
 kind = "invariant"
 
 [[tests]]
+path = "tests/plotting/test_plotting_controls_map.py"
+language = "python"
+module = "plotting"
+kind = "invariant"
+
+[[tests]]
 path = "tests/plotting/test_plotting_inc2.py"
 language = "python"
 module = "plotting"

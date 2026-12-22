@@ -82,9 +82,14 @@ def test_headless_plotting_rows_accepted_with_no_runtime_effect() -> None:
                 f"{fname}:{ident}: expected spyres.plotting.* plot_option, "
                 f"got {po!r}"
             )
-            assert any(
-                tok.startswith("test:tests/plotting/") for tok in ev.split()
-            ), f"{fname}:{ident}: expected plotting test evidence, got {ev!r}"
+            expected_ev = (
+                "test:tests/plotting/test_plotting_controls_map.py::"
+                "test_every_mapped_plotting_control_affects_parsed_spec"
+                f"[{nl}:{ident}]"
+            )
+            assert ev == expected_ev, (
+                f"{fname}:{ident}: expected {expected_ev!r}, got {ev!r}"
+            )
         else:
             assert po == "", f"{fname}:{ident}: ignored row has plot_option"
             assert schema.IGNORED_PLOTTING_ISSUE in issues, (
@@ -127,8 +132,8 @@ def test_plotting_controls_generator_check_and_drift_detection(
     assert rc == 0, diffs
     assert diffs == []
     assert counts["honoured"] == 497
-    assert counts["approximated"] == 260
-    assert counts["ignored"] == 3602
+    assert counts["approximated"] == 242
+    assert counts["ignored"] == 3620
 
     # Mirror just the inputs the generator reads and drift one row.
     src_plot = REPO_ROOT / "src" / "spyres" / "plotting" / "pgstar"
@@ -144,9 +149,7 @@ def test_plotting_controls_generator_check_and_drift_detection(
         (dst_plot / fn).write_bytes((src_plot / fn).read_bytes())
     dst_tests = tmp_path / "tests"
     for rel in (
-        "plotting/test_plotting_pgstar_case.py",
-        "plotting/test_plotting_inc2.py",
-        "plotting/test_plotting_inc3.py",
+        "plotting/test_plotting_controls_map.py",
         "migrate/test_migration_map_nonruntime.py",
     ):
         p = dst_tests / rel

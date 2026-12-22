@@ -29,6 +29,12 @@ TARGET_FRAGMENTS: tuple[str, ...] = (
     "controls_pgbinary.toml",
     "controls_astero.toml",
 )
+GENERATED_TEST_REL: pathlib.Path = (
+    pathlib.Path("tests") / "plotting" / "test_plotting_controls_map.py"
+)
+GENERATED_TEST_FUNC: str = (
+    "test_every_mapped_plotting_control_affects_parsed_spec"
+)
 PLOT_NAMELISTS: frozenset[str] = frozenset(
     {"pgstar", "pgbinary", "astero_pgstar_controls"}
 )
@@ -37,35 +43,6 @@ IGNORED_EVIDENCE: str = (
     "test:tests/migrate/test_migration_map_nonruntime.py::"
     "test_headless_plotting_rows_accepted_with_no_runtime_effect"
 )
-READER_TEST_ALL: str = (
-    "test:tests/plotting/test_plotting_pgstar_case.py::"
-    "test_grid_namelist_and_panel_specs_parse_all_reader_keys"
-)
-ENABLED_PANELS_TESTS: str = (
-    "test:tests/plotting/test_plotting_pgstar_case.py::"
-    "test_enabled_panels_lists_only_true_flags_with_output_kinds "
-    "test:tests/plotting/test_plotting_pgstar_case.py::"
-    "test_enabled_panels_any_file_enabling_wins_over_other_files"
-)
-GRID_TESTS: str = (
-    "test:tests/plotting/test_plotting_inc2.py::"
-    "test_pgstar_history_tracks_panels_and_inlist_grid_composer "
-    f"{READER_TEST_ALL}"
-)
-TEXT_SUMMARY_TESTS: str = (
-    "test:tests/plotting/test_plotting_inc3.py::"
-    "test_text_summary_renders_defaults_and_inlist_2d_layouts "
-    f"{READER_TEST_ALL}"
-)
-CMD_TESTS: str = (
-    "test:tests/plotting/test_plotting_inc3.py::"
-    "test_color_magnitude_explicit_inlist_autodetect_and_grid "
-    "test:tests/plotting/test_plotting_inc3.py::"
-    "test_parse_inlist_cmd_spec_omitted_reversals_default_false "
-    "test:tests/plotting/test_plotting_inc3.py::"
-    "test_parse_inlist_cmd_spec_indexed_reversals_apply_per_panel "
-    f"{READER_TEST_ALL}"
-)
 _BLOCK_HEADER_RE: re.Pattern[str] = re.compile(r"^\s*\[\[rows\]\]\s*$")
 _KEY_ASSIGN_RE: re.Pattern[str] = re.compile(
     r"^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)"
@@ -73,15 +50,15 @@ _KEY_ASSIGN_RE: re.Pattern[str] = re.compile(
 _IGNORED_NOTE: str = (
     "Headless plotting control: ignored by spyres.plotting (deferred to #804)."
 )
+_UNAPPLIED_NUM_PLOTS_NOTE: str = (
+    "Headless plotting control: ignored by spyres.plotting (num_plots only "
+    "sets a lower bound max(num_plots, max(names)) while empty names are "
+    "skipped, so it does not alter the parsed grid; deferred to #804)."
+)
 _ENABLED_FLAG_APPROX_NOTE: str = (
     "Headless plotting control: approximated by spyres.plotting "
     "(renders static matplotlib figures instead of interactive PGPLOT windows "
     "or file cadence; any file enabling a flag wins across inlists)."
-)
-_GRID_NUM_PLOTS_APPROX_NOTE: str = (
-    "Headless plotting control: approximated by spyres.plotting "
-    "(used as a lower-bound slot count max(num_plots, max(names)) instead of "
-    "truncating higher-numbered slots)."
 )
 
 
@@ -90,10 +67,11 @@ class ReaderRule:
     """One namelist-matching rule derived from the Python plotter AST."""
 
     reader_ref: str
+    reader_kind: str
     namelists: frozenset[str]
     pattern: re.Pattern[str]
-    evidence: str
     approx_tails: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    ignored_tails: Mapping[str, str] = dataclasses.field(default_factory=dict)
     whole_rule_approx_note: str = ""
 
 
@@ -106,6 +84,7 @@ class PlotClassification:
     evidence: str
     issues: list[str]
     notes: str
+    reader_kind: str = ""
 
 
 def _parse_module_ast(path: pathlib.Path) -> ast.Module:
@@ -291,9 +270,9 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
     rules.append(
         ReaderRule(
             reader_ref="spyres.plotting.pgstar.case:enabled_panels",
+            reader_kind="enabled_panels",
             namelists=flag_blocks,
             pattern=flag_pat,
-            evidence=ENABLED_PANELS_TESTS,
             whole_rule_approx_note=_ENABLED_FLAG_APPROX_NOTE,
         )
     )
@@ -308,11 +287,11 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
             reader_ref=(
                 "spyres.plotting.pgstar._grid_namelist:parse_grid_namelist"
             ),
+            reader_kind="grid_star_sub",
             namelists=grid_blocks,
             pattern=re.compile(
                 f"^(?:{'|'.join(re.escape(k) for k in grid_sub_keys)})$"
             ),
-            evidence=GRID_TESTS,
         )
     )
     rules.append(
@@ -320,13 +299,13 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
             reader_ref=(
                 "spyres.plotting.pgstar._grid_namelist:parse_grid_namelist"
             ),
+            reader_kind="grid",
             namelists=grid_blocks,
             pattern=re.compile(
                 f"^{re.escape(grid_stem)}[1-9]_"
                 f"(?P<tail>{'|'.join(re.escape(t) for t in grid_tails)})$"
             ),
-            evidence=GRID_TESTS,
-            approx_tails={"num_plots": _GRID_NUM_PLOTS_APPROX_NOTE},
+            ignored_tails={"num_plots": _UNAPPLIED_NUM_PLOTS_NOTE},
         )
     )
 
@@ -340,11 +319,11 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
                     "spyres.plotting.pgstar._grid_namelist:"
                     "_parse_stacked_panel_spec"
                 ),
+                reader_kind=stem,
                 namelists=nls,
                 pattern=re.compile(
                     f"^{re.escape(stem)}[1-9]_(?P<tail>{stacked_alt})$"
                 ),
-                evidence=READER_TEST_ALL,
             )
         )
 
@@ -357,12 +336,12 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
                 "spyres.plotting.pgstar._grid_namelist:"
                 "_parse_history_track_spec"
             ),
+            reader_kind="history_track",
             namelists=frozenset({"pgstar", "pgbinary"}),
             pattern=re.compile(
                 f"^{re.escape(track_stem)}[1-9]_"
                 f"(?P<tail>{'|'.join(re.escape(t) for t in track_tails)})$"
             ),
-            evidence=READER_TEST_ALL,
         )
     )
 
@@ -375,12 +354,12 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
             reader_ref=(
                 "spyres.plotting.pgstar.text:parse_inlist_text_summary_spec"
             ),
+            reader_kind="text_summary",
             namelists=text_blocks,
             pattern=re.compile(
                 f"^{re.escape(text_stem)}[1-9]_"
                 f"(?P<tail>{'|'.join(re.escape(t) for t in text_tails)})$"
             ),
-            evidence=TEXT_SUMMARY_TESTS,
         )
     )
 
@@ -391,12 +370,12 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
     rules.append(
         ReaderRule(
             reader_ref="spyres.plotting.pgstar.cmd:parse_inlist_cmd_spec",
+            reader_kind="color_magnitude",
             namelists=cmd_blocks,
             pattern=re.compile(
                 f"^{re.escape(cmd_stem)}[1-9]_"
                 f"(?P<tail>{'|'.join(re.escape(t) for t in cmd_tails)})$"
             ),
-            evidence=CMD_TESTS,
         )
     )
 
@@ -404,26 +383,286 @@ def extract_reader_rules(repo_root: pathlib.Path) -> tuple[ReaderRule, ...]:
 
 
 def _verify_evidence_nodes_exist(
-    repo_root: pathlib.Path, rules: Sequence[ReaderRule]
+    repo_root: pathlib.Path,
 ) -> None:
-    cache: dict[pathlib.Path, set[str]] = {}
-    tokens: set[str] = {IGNORED_EVIDENCE}
-    for rule in rules:
-        tokens.update(rule.evidence.split())
-    for tok in sorted(tokens):
-        if not tok.startswith("test:") or "::" not in tok:
-            raise ValueError(f"evidence token must be test:<node>: {tok!r}")
+    for tok in (
+        IGNORED_EVIDENCE,
+        f"test:{GENERATED_TEST_REL.as_posix()}::{GENERATED_TEST_FUNC}",
+    ):
         rel_str, fn_name = tok[5:].split("::", 1)
-        path = repo_root / rel_str
-        if path not in cache:
-            tree = _parse_module_ast(path)
-            cache[path] = {
-                node.name
-                for node in tree.body
-                if isinstance(node, ast.FunctionDef)
-            }
-        if fn_name not in cache[path]:
+        tree = _parse_module_ast(repo_root / rel_str)
+        names = {
+            node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+        }
+        if fn_name not in names:
             raise ValueError(f"missing test node referenced by map: {tok!r}")
+
+
+def _evidence_for_row(namelist: str, mesa_name: str) -> str:
+    return (
+        f"test:{GENERATED_TEST_REL.as_posix()}::"
+        f"{GENERATED_TEST_FUNC}[{namelist}:{mesa_name}]"
+    )
+
+
+def _render_generated_test(
+    mapped_rows: Sequence[tuple[str, str, str]],
+) -> str:
+    header = '''# SPDX-License-Identifier: GPL-3.0-or-later
+"""Generated single-control parsed-spec checks for plotting controls (#2102).
+
+Do not edit by hand; regenerate with
+``python scripts/audit/generate_plotting_controls_map.py``.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+
+import pytest
+
+from spyres.plotting.pgstar import _grid_namelist, cmd, text
+from spyres.plotting.pgstar import case as pgstar_case
+
+MAPPED_PLOTTING_CONTROLS: tuple[tuple[str, str, str], ...] = (
+'''
+    body_lines = [
+        f'    ("{nl}", "{mesa_name}", "{rkind}"),'
+        for nl, mesa_name, rkind in mapped_rows
+    ]
+    footer = '''
+)
+
+
+def _write_inlist(path: pathlib.Path, namelist: str, body: str) -> pathlib.Path:
+    path.write_text(f"&{namelist}\\n{body}/\\n", encoding="utf-8")
+    return path
+
+
+def _probe_differs(
+    namelist: str,
+    mesa_name: str,
+    reader_kind: str,
+    tmp_path: pathlib.Path,
+) -> bool:
+    low = mesa_name.lower()
+    base_path = tmp_path / "base.inlist"
+    mod_path = tmp_path / "mod.inlist"
+
+    if reader_kind == "enabled_panels":
+        base = pgstar_case.enabled_panels(
+            [_write_inlist(base_path, namelist, "")]
+        )
+        mod = pgstar_case.enabled_panels(
+            [_write_inlist(mod_path, namelist, f"  {mesa_name} = .true.\\n")]
+        )
+        return base != mod
+
+    if reader_kind == "grid_star_sub":
+        slot = "Star1" if low.startswith("star1") else "Star2"
+        b_txt = (
+            "  Grid1_num_rows = 1\\n"
+            "  Grid1_num_cols = 1\\n"
+            f"  Grid1_plot_name(1) = '{slot}'\\n"
+            "  Grid1_plot_row(1) = 1\\n"
+            "  Grid1_plot_col(1) = 1\\n"
+        )
+        base_g = _grid_namelist.parse_grid_namelist(
+            _write_inlist(base_path, namelist, b_txt),
+            grid_index=1,
+            namelist_name=namelist,
+        )
+        mod_g = _grid_namelist.parse_grid_namelist(
+            _write_inlist(
+                mod_path, namelist, f"{b_txt}  {mesa_name} = 'TRho'\\n"
+            ),
+            grid_index=1,
+            namelist_name=namelist,
+        )
+        return base_g != mod_g
+
+    if reader_kind == "grid":
+        match = re.match(r"^grid([1-9])_([a-z_]+)$", low)
+        assert match is not None
+        idx, tail = int(match.group(1)), match.group(2)
+        b_txt = (
+            f"  Grid{idx}_num_rows = 2\\n"
+            f"  Grid{idx}_num_cols = 2\\n"
+            f"  Grid{idx}_plot_name(1) = 'HR'\\n"
+            f"  Grid{idx}_plot_row(1) = 1\\n"
+            f"  Grid{idx}_plot_col(1) = 1\\n"
+        )
+        grid_vals = {
+            "num_rows": f"  Grid{idx}_num_rows = 4\\n",
+            "num_cols": f"  Grid{idx}_num_cols = 4\\n",
+            "title": f"  Grid{idx}_title = 'Probe Title'\\n",
+            "plot_name": f"  Grid{idx}_plot_name(1) = 'TRho'\\n",
+            "plot_row": f"  Grid{idx}_plot_row(1) = 2\\n",
+            "plot_col": f"  Grid{idx}_plot_col(1) = 2\\n",
+            "plot_rowspan": f"  Grid{idx}_plot_rowspan(1) = 2\\n",
+            "plot_colspan": f"  Grid{idx}_plot_colspan(1) = 2\\n",
+        }
+        base_g = _grid_namelist.parse_grid_namelist(
+            _write_inlist(base_path, namelist, b_txt),
+            grid_index=idx,
+            namelist_name=namelist,
+        )
+        mod_g = _grid_namelist.parse_grid_namelist(
+            _write_inlist(mod_path, namelist, b_txt + grid_vals[tail]),
+            grid_index=idx,
+            namelist_name=namelist,
+        )
+        return base_g != mod_g
+
+    if reader_kind in ("profile_panels", "history_panels"):
+        match = re.match(
+            r"^(profile_panels|history_panels)([1-9])_([a-z_]+)$", low
+        )
+        assert match is not None
+        fam, idx, tail = match.group(1), int(match.group(2)), match.group(3)
+        is_bin = namelist == "pgbinary"
+        b_txt = (
+            f"  {fam}{idx}_num_panels = 2\\n"
+            f"  {fam}{idx}_yaxis_name(1) = 'logT'\\n"
+            f"  {fam}{idx}_yaxis_name(2) = 'logRho'\\n"
+        )
+        stacked_vals = {
+            "xaxis_name": f"  {fam}{idx}_xaxis_name = 'probe_x'\\n",
+            "num_panels": f"  {fam}{idx}_num_panels = 1\\n",
+            "yaxis_name": f"  {fam}{idx}_yaxis_name(1) = 'probe_y'\\n",
+            "other_yaxis_name": (
+                f"  {fam}{idx}_other_yaxis_name(1) = 'probe_oy'\\n"
+            ),
+        }
+        base_s = _grid_namelist._parse_stacked_panel_spec(
+            _write_inlist(base_path, namelist, b_txt),
+            f"{fam}{idx}_",
+            is_binary=is_bin,
+        )
+        mod_s = _grid_namelist._parse_stacked_panel_spec(
+            _write_inlist(mod_path, namelist, b_txt + stacked_vals[tail]),
+            f"{fam}{idx}_",
+            is_binary=is_bin,
+        )
+        return base_s != mod_s
+
+    if reader_kind == "history_track":
+        match = re.match(r"^history_track([1-9])_([a-z_]+)$", low)
+        assert match is not None
+        idx, tail = int(match.group(1)), match.group(2)
+        is_bin = namelist == "pgbinary"
+        track_vals = {
+            "xname": f"  History_Track{idx}_xname = 'probe_x'\\n",
+            "yname": f"  History_Track{idx}_yname = 'probe_y'\\n",
+            "reverse_xaxis": f"  History_Track{idx}_reverse_xaxis = .false.\\n",
+            "reverse_yaxis": f"  History_Track{idx}_reverse_yaxis = .true.\\n",
+        }
+        base_t = _grid_namelist._parse_history_track_spec(
+            _write_inlist(base_path, namelist, ""), idx, is_binary=is_bin
+        )
+        mod_t = _grid_namelist._parse_history_track_spec(
+            _write_inlist(mod_path, namelist, track_vals[tail]),
+            idx,
+            is_binary=is_bin,
+        )
+        return base_t != mod_t
+
+    if reader_kind == "text_summary":
+        match = re.match(r"^text_summary([1-9])_([a-z_]+)$", low)
+        assert match is not None
+        idx, tail = int(match.group(1)), match.group(2)
+        b_txt = (
+            f"  Text_Summary{idx}_num_rows = 2\\n"
+            f"  Text_Summary{idx}_num_cols = 2\\n"
+            f"  Text_Summary{idx}_name(1,1) = 'model_number'\\n"
+        )
+        ts_vals = {
+            "num_rows": f"  Text_Summary{idx}_num_rows = 4\\n",
+            "num_cols": f"  Text_Summary{idx}_num_cols = 4\\n",
+            "title": f"  Text_Summary{idx}_title = 'Probe Title'\\n",
+            "name": f"  Text_Summary{idx}_name(1,1) = 'probe_col'\\n",
+        }
+        base_ts = text.parse_inlist_text_summary_spec(
+            _write_inlist(base_path, namelist, b_txt),
+            summary_index=idx,
+            namelist_name=namelist,
+        )
+        mod_ts = text.parse_inlist_text_summary_spec(
+            _write_inlist(mod_path, namelist, b_txt + ts_vals[tail]),
+            summary_index=idx,
+            namelist_name=namelist,
+        )
+        return base_ts != mod_ts
+
+    if reader_kind == "color_magnitude":
+        match = re.match(r"^color_magnitude([1-9])_([a-z0-9_]+)$", low)
+        assert match is not None
+        idx, tail = int(match.group(1)), match.group(2)
+        b_txt = (
+            f"  Color_magnitude{idx}_xaxis1_name = 'abs_mag_B'\\n"
+            f"  Color_magnitude{idx}_num_panels = 2\\n"
+            f"  Color_magnitude{idx}_yaxis1_name(1) = 'abs_mag_V'\\n"
+            f"  Color_magnitude{idx}_yaxis1_name(2) = 'abs_mag_I'\\n"
+        )
+        cmd_vals = {
+            "xaxis1_name": (
+                f"  Color_magnitude{idx}_xaxis1_name = 'abs_mag_U'\\n"
+            ),
+            "xaxis2_name": (
+                f"  Color_magnitude{idx}_xaxis2_name = 'abs_mag_V'\\n"
+            ),
+            "xaxis_reversed": (
+                f"  Color_magnitude{idx}_xaxis_reversed = .true.\\n"
+            ),
+            "title": f"  Color_magnitude{idx}_title = 'Probe CMD'\\n",
+            "num_panels": f"  Color_magnitude{idx}_num_panels = 1\\n",
+            "yaxis1_name": (
+                f"  Color_magnitude{idx}_yaxis1_name(1) = 'abs_mag_R'\\n"
+            ),
+            "yaxis2_name": (
+                f"  Color_magnitude{idx}_yaxis2_name(1) = 'abs_mag_K'\\n"
+            ),
+            "other_yaxis1_name": (
+                f"  Color_magnitude{idx}_other_yaxis1_name(1) = 'abs_mag_J'\\n"
+            ),
+            "other_yaxis2_name": (
+                f"  Color_magnitude{idx}_other_yaxis2_name(1) = 'abs_mag_H'\\n"
+            ),
+            "yaxis_reversed": (
+                f"  Color_magnitude{idx}_yaxis_reversed(1) = .true.\\n"
+            ),
+            "other_yaxis_reversed": (
+                f"  Color_magnitude{idx}_other_yaxis_reversed(1) = .true.\\n"
+            ),
+        }
+        base_c = cmd.parse_inlist_cmd_spec(
+            _write_inlist(base_path, namelist, b_txt), panel_index=idx
+        )
+        mod_c = cmd.parse_inlist_cmd_spec(
+            _write_inlist(mod_path, namelist, b_txt + cmd_vals[tail]),
+            panel_index=idx,
+        )
+        return base_c != mod_c
+
+    raise ValueError(f"unknown reader_kind: {reader_kind!r}")
+
+
+@pytest.mark.parametrize(
+    ("namelist", "mesa_name", "reader_kind"),
+    MAPPED_PLOTTING_CONTROLS,
+    ids=[f"{nl}:{name}" for nl, name, _rk in MAPPED_PLOTTING_CONTROLS],
+)
+def test_every_mapped_plotting_control_affects_parsed_spec(
+    namelist: str,
+    mesa_name: str,
+    reader_kind: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Each honoured/approximated plotting control changes the parsed spec."""
+    assert _probe_differs(namelist, mesa_name, reader_kind, tmp_path)
+'''
+    return header + "\n".join(body_lines) + footer
 
 
 def classify_plotting_control(
@@ -440,33 +679,45 @@ def classify_plotting_control(
         match = rule.pattern.match(low)
         if match is None:
             continue
-        option = f"{rule.reader_ref}:{low}"
         tail = match.groupdict().get("tail", "")
+        if tail and tail in rule.ignored_tails:
+            return PlotClassification(
+                plot_support="ignored",
+                plot_option="",
+                evidence=IGNORED_EVIDENCE,
+                issues=[IGNORED_ISSUE],
+                notes=rule.ignored_tails[tail],
+            )
+        option = f"{rule.reader_ref}:{low}"
+        ev = _evidence_for_row(nl, mesa_name)
         if rule.whole_rule_approx_note:
             return PlotClassification(
                 plot_support="approximated",
                 plot_option=option,
-                evidence=rule.evidence,
+                evidence=ev,
                 issues=[],
                 notes=rule.whole_rule_approx_note,
+                reader_kind=rule.reader_kind,
             )
         if tail and tail in rule.approx_tails:
             return PlotClassification(
                 plot_support="approximated",
                 plot_option=option,
-                evidence=rule.evidence,
+                evidence=ev,
                 issues=[],
                 notes=rule.approx_tails[tail],
+                reader_kind=rule.reader_kind,
             )
         return PlotClassification(
             plot_support="honoured",
             plot_option=option,
-            evidence=rule.evidence,
+            evidence=ev,
             issues=[],
             notes=(
                 f"Headless plotting control: honoured by spyres.plotting "
                 f"({rule.reader_ref})."
             ),
+            reader_kind=rule.reader_kind,
         )
     return PlotClassification(
         plot_support="ignored",
@@ -485,8 +736,9 @@ def _patch_fragment(
     original_text: str,
     updates_by_index: Mapping[int, Mapping[str, str | list[str]]],
     inserts_by_index: Mapping[int, Mapping[str, str]],
+    deletes_by_index: Mapping[int, frozenset[str]] | None = None,
 ) -> str:
-    if not updates_by_index and not inserts_by_index:
+    if not updates_by_index and not inserts_by_index and not deletes_by_index:
         return original_text
     lines = original_text.splitlines(keepends=True)
     current_idx = -1
@@ -512,9 +764,16 @@ def _patch_fragment(
             continue
 
         block_updates = updates_by_index.get(current_idx)
+        block_deletes = (
+            deletes_by_index.get(current_idx, frozenset())
+            if deletes_by_index
+            else frozenset()
+        )
         key_match = _KEY_ASSIGN_RE.match(stripped_nl)
         if key_match is not None:
             key = key_match.group(1)
+            if key in block_deletes:
+                continue
             if block_updates is not None and key in block_updates:
                 new_val = block_updates[key]
                 out.append(f"{key} = {_format_toml_value(new_val)}{newline}")
@@ -539,13 +798,13 @@ def run_generator(
     *,
     check_only: bool,
 ) -> tuple[int, dict[str, int], list[str]]:
-    """Apply or verify generated plotting-control metadata."""
+    """Apply or check generated plotting-control metadata and test file."""
     rules = extract_reader_rules(repo_root)
-    _verify_evidence_nodes_exist(repo_root, rules)
 
     map_dir = repo_root / MAP_DIR_REL
     counts: collections.Counter[str] = collections.Counter()
     diffs: list[str] = []
+    mapped_rows: list[tuple[str, str, str]] = []
 
     for filename in TARGET_FRAGMENTS:
         frag_path = map_dir / filename
@@ -554,6 +813,7 @@ def run_generator(
         rows = data.get("rows", [])
         updates_by_index: dict[int, dict[str, str | list[str]]] = {}
         inserts_by_index: dict[int, dict[str, str]] = {}
+        deletes_by_index: dict[int, frozenset[str]] = {}
 
         for idx, row in enumerate(rows):
             nl = str(row.get("namelist", "")).strip().lower()
@@ -564,9 +824,12 @@ def run_generator(
             cls = classify_plotting_control(nl, mesa_name, rules)
             counts[cls.plot_support] += 1
             counts[f"{nl}:{cls.plot_support}"] += 1
+            if cls.plot_support in ("honoured", "approximated"):
+                mapped_rows.append((nl, mesa_name, cls.reader_kind))
 
             row_updates: dict[str, str | list[str]] = {}
             row_inserts: dict[str, str] = {}
+            row_deletes: set[str] = set()
             for field_name, target_val in (
                 ("plot_support", cls.plot_support),
                 ("plot_option", cls.plot_option),
@@ -574,6 +837,10 @@ def run_generator(
                 ("issues", cls.issues),
                 ("notes", cls.notes),
             ):
+                if field_name == "plot_option" and target_val == "":
+                    if field_name in row:
+                        row_deletes.add(field_name)
+                    continue
                 if field_name in row:
                     cur = row[field_name]
                     if cur != target_val:
@@ -584,15 +851,39 @@ def run_generator(
                 updates_by_index[idx] = row_updates
             if row_inserts:
                 inserts_by_index[idx] = row_inserts
+            if row_deletes:
+                deletes_by_index[idx] = frozenset(row_deletes)
 
-        if updates_by_index or inserts_by_index:
-            changed_rows = len(set(updates_by_index) | set(inserts_by_index))
+        if updates_by_index or inserts_by_index or deletes_by_index:
+            changed_rows = len(
+                set(updates_by_index)
+                | set(inserts_by_index)
+                | set(deletes_by_index)
+            )
             diffs.append(f"{filename}: {changed_rows} row(s) differ")
             if not check_only:
                 patched = _patch_fragment(
-                    raw_text, updates_by_index, inserts_by_index
+                    raw_text,
+                    updates_by_index,
+                    inserts_by_index,
+                    deletes_by_index,
                 )
                 frag_path.write_text(patched, encoding="utf-8", newline="\n")
+
+    mapped_rows.sort(key=lambda item: (item[0], item[1].lower(), item[1]))
+    test_path = repo_root / GENERATED_TEST_REL
+    expected_test = _render_generated_test(mapped_rows)
+    current_test = (
+        test_path.read_text(encoding="utf-8") if test_path.is_file() else None
+    )
+    if current_test != expected_test:
+        diffs.append(f"{GENERATED_TEST_REL.as_posix()}: out of date")
+        if not check_only:
+            test_path.parent.mkdir(parents=True, exist_ok=True)
+            test_path.write_text(expected_test, encoding="utf-8", newline="\n")
+
+    if not check_only or not diffs:
+        _verify_evidence_nodes_exist(repo_root)
 
     rc = 1 if (check_only and diffs) else 0
     return rc, dict(sorted(counts.items())), diffs
