@@ -160,10 +160,17 @@ def test_hook_registry_aligns_with_all_implemented_hooks_toml_rows() -> None:
         )
         assert callable(getattr(base_cls, method_name))
         suite_methods[target].add(method_name)
-        if existing_py:
-            assert method_name == existing_py, (
-                f"{mesa_name}: proposed {method_name!r} drifts from "
-                f"hooks.toml python_name {existing_py!r}"
+        assert existing_py == method_name, (
+            f"{mesa_name}: hooks.toml python_name {existing_py!r} != "
+            f"HOOK_REGISTRY {method_name!r}"
+        )
+
+    for row in rows:
+        mesa_name = str(row["mesa_name"])
+        if mesa_name not in implemented:
+            assert str(row.get("python_name", "")) == "", (
+                f"{mesa_name}: non-implemented hook row must have empty "
+                f"python_name"
             )
 
     assert internal_count == 7
