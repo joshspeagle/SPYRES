@@ -886,6 +886,24 @@ pub struct SurfaceEffectsExtras {
     pub okay: bool,
 }
 
+fn format_es26_16(val: f64) -> String {
+    let raw = format!("{val:.16E}");
+    let Some((mantissa, exp_str)) = raw.split_once('E') else {
+        return format!("{raw:>26}");
+    };
+    let (sign, digits) = if let Some(rest) = exp_str.strip_prefix('-') {
+        ('-', rest)
+    } else {
+        ('+', exp_str.strip_prefix('+').unwrap_or(exp_str))
+    };
+    let formatted = if digits.len() < 2 {
+        format!("{mantissa}E{sign}0{digits}")
+    } else {
+        format!("{mantissa}E{sign}{digits}")
+    };
+    format!("{formatted:>26}")
+}
+
 impl SurfaceEffectsExtras {
     /// Constructs a new [`SurfaceEffectsExtras`] handler.
     #[must_use]
@@ -1037,11 +1055,11 @@ impl SurfaceEffectsExtras {
             for i in 0..ctrl.nl[el] {
                 let _ = writeln!(
                     out,
-                    "{el:5}{:26.16E}{:26.16E}{:26.16E}{:26.16E}",
-                    ctrl.freq_target[el][i],
-                    ctrl.freq_sigma[el][i],
-                    mm.freqs[i],
-                    mm.inertias[i],
+                    "{el:5}{}{}{}{}",
+                    format_es26_16(ctrl.freq_target[el][i]),
+                    format_es26_16(ctrl.freq_sigma[el][i]),
+                    format_es26_16(mm.freqs[i]),
+                    format_es26_16(mm.inertias[i]),
                 );
             }
         }
@@ -1369,5 +1387,14 @@ mod tests {
         assert_eq!((adipls_freq, adipls_ok), (120.0, false));
         // When expected_freq <= 0, no mode is inspected and okay stays true.
         assert_eq!(check_mode_match(&modes, 4, -1.0, false), (0.0, true));
+    }
+
+    #[test]
+    fn format_es26_16_matches_gfortran_signed_two_digit_exponent() {
+        assert_eq!(format_es26_16(972.615), "    9.7261500000000001E+02");
+        assert_eq!(format_es26_16(2.0e-3), "    2.0000000000000000E-03");
+        assert_eq!(format_es26_16(0.0), "    0.0000000000000000E+00");
+        assert_eq!(format_es26_16(-1.25e-12), "   -1.2499999999999999E-12");
+        assert_eq!(format_es26_16(1.0e100), "   1.0000000000000000E+100");
     }
 }
