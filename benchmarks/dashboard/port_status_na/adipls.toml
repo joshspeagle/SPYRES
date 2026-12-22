@@ -630,7 +630,7 @@ parent = ""
 first = 1623
 last = 1639
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/adiajobs/sr/wrfreq.d.f"
@@ -657,7 +657,7 @@ parent = ""
 first = 2
 last = 22
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a; called only by dmpgsm.d.f:49 and dmpmde.d.f:51, both of which have 0 callers in MESA 26.4.1 adipls/ or astero/ (unreachable from libadipls.a entry points)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/adipls/decicd.d.f"
@@ -666,7 +666,7 @@ parent = ""
 first = 1
 last = 39
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/adipls/rdfrqr.d.f"
@@ -675,7 +675,7 @@ parent = ""
 first = 227
 last = 296
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (distinct from adiajobs/sr/rdfreq.d.f:257)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/adipls/readsm.d.f"
@@ -684,7 +684,7 @@ parent = ""
 first = 1
 last = 120
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/adipls/setsum.d.f"
@@ -693,7 +693,7 @@ parent = ""
 first = 1
 last = 53
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -702,7 +702,7 @@ parent = ""
 first = 1
 last = 23
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -711,7 +711,7 @@ parent = ""
 first = 24
 last = 34
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -720,7 +720,7 @@ parent = ""
 first = 35
 last = 43
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -729,7 +729,7 @@ parent = ""
 first = 44
 last = 57
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -738,7 +738,7 @@ parent = ""
 first = 58
 last = 69
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -747,7 +747,7 @@ parent = ""
 first = 70
 last = 84
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -756,7 +756,7 @@ parent = ""
 first = 85
 last = 100
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -765,7 +765,7 @@ parent = ""
 first = 101
 last = 111
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -774,7 +774,7 @@ parent = ""
 first = 112
 last = 119
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -783,7 +783,7 @@ parent = ""
 first = 120
 last = 127
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -792,7 +792,7 @@ parent = ""
 first = 128
 last = 135
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -801,7 +801,7 @@ parent = ""
 first = 136
 last = 145
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
@@ -810,7 +810,7 @@ parent = ""
 first = 146
 last = 153
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/getcas.f"
@@ -819,7 +819,7 @@ parent = ""
 first = 1
 last = 38
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/getcas.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/izero.f"
@@ -828,7 +828,7 @@ parent = ""
 first = 1
 last = 13
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/izero.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/lsqpol.d.f"
@@ -837,7 +837,7 @@ parent = ""
 first = 1
 last = 103
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/lsqpol.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/lstsqr.f"
@@ -846,7 +846,7 @@ parent = ""
 first = 1
 last = 53
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/lstsqr.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/ofiles.f"
@@ -963,7 +963,7 @@ parent = ""
 first = 1
 last = 107
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/sort.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/spline.d.f"
@@ -972,7 +972,7 @@ parent = ""
 first = 1
 last = 31
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a (adipls/make/makefile_adipls:33) but unreachable from libadipls.a entry points; called only by standalone adiajobs/redistrb.d.f:541 (adipls/make/makefile_adiajobs:66-67,140)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/spline.d.f"
@@ -981,7 +981,7 @@ parent = ""
 first = 32
 last = 53
 category = "dead_code"
-reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+reason = "Compiled in libadipls.a (adipls/make/makefile_adipls:33) but unreachable from libadipls.a entry points; called only by standalone adiajobs/redistrb.d.f:593 (adipls/make/makefile_adiajobs:66-67,140)."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/squint.d.f"
@@ -990,4 +990,4 @@ parent = ""
 first = 1
 last = 62
 category = "dead_code"
-reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+reason = "Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/squint.d.f); 0 compiled references in MESA 26.4.1 libadipls.a."

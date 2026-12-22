@@ -11,12 +11,228 @@
   "passing_groups_unsampled": 1241,
   "corrections_applied": [
     {
+      "row": "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::phidsc (L1623)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/adipls/cmparr.d.f::cmparr (L2)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a; called only by dmpgsm.d.f:49 and dmpmde.d.f:51, both of which have 0 callers in MESA 26.4.1 adipls/ or astero/ (unreachable from libadipls.a entry points).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/adipls/decicd.d.f::decicd (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
       "row": "adipls/adipack.c/adipls/dump_obs.c.d.f::dump_obs",
       "module": "adipls",
       "old": "not_applicable (fortran_io): Opens Fortran unit 99 and writes formatted common/cobs_param/ (obs_st) summaries to disk; replaced in Rust by AdiplsCallResult::{icobs_st, obs_st}.",
       "new": "ported -> crates/spyres-adipls/src/driver/io.rs::AdiplsSolver::dump_obs_output",
       "evidence": "test:spyres-adipls::program::adipls_program_irotkr_11_matches_mesa_outputs_and_rotker_byte_for_byte",
       "pr": "PR2"
+    },
+    {
+      "row": "adipls/adipack.c/adipls/rdfrqr.d.f::rdobsf (L227)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (distinct from adiajobs/sr/rdfreq.d.f:257).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/adipls/readsm.d.f::readsm (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/adipls/setsum.d.f::setsum (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a but has 0 call sites in MESA 26.4.1 adipls/, astero/, or star/ (unreachable from adipls, srdist, setups_adi, store, and sclasl).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::cvmgm (L146)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::cvmgn (L128)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::cvmgp (L112)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::cvmgt (L136)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::cvmgz (L120)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::isamax (L85)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::ismax (L70)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::ismin (L44)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::saxpy (L101)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::scopy (L58)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::sdot (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::sscal (L35)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/craysub.d.f::ssum (L24)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/craysub.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/getcas.f::getcas (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/getcas.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/izero.f::izero (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/izero.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/lsqpol.d.f::lsqpol (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/lsqpol.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/lstsqr.f::lstsqr (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/lstsqr.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/sort.d.f::sort (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/sort.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/spline.d.f::spline (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a (adipls/make/makefile_adipls:33) but unreachable from libadipls.a entry points; called only by standalone adiajobs/redistrb.d.f:541 (adipls/make/makefile_adiajobs:66-67,140).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/spline.d.f::splint (L32)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a).",
+      "new": "not_applicable (dead_code): Compiled in libadipls.a (adipls/make/makefile_adipls:33) but unreachable from libadipls.a entry points; called only by standalone adiajobs/redistrb.d.f:593 (adipls/make/makefile_adiajobs:66-67,140).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "adipls/adipack.c/gensr/squint.d.f::squint (L1)",
+      "module": "adipls",
+      "old": "not_applicable (dead_code): Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it.",
+      "new": "not_applicable (dead_code): Excluded from adipls/make/makefile_adipls LIB_SRCS (adipls/adipack.c/gensr/squint.d.f); 0 compiled references in MESA 26.4.1 libadipls.a.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
     },
     {
       "row": "atm/preprocessor/src/ckread.f90::ckread (L20)",
@@ -457,6 +673,54 @@
       "new": "not_applicable (offline_builder): Offline table-builder driver excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (all:); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
       "evidence": "reason/category updated in port_status_na",
       "pr": "PR4"
+    },
+    {
+      "row": "eos/private/gauss_fermi.f90::dqlag010 (L658)",
+      "module": "eos",
+      "old": "not_applicable (dead_code): Unused 10-point Gauss-Laguerre quadrature variant; call in dfermi (line 123) is commented out in MESA 26.4.1.",
+      "new": "not_applicable (dead_code): Unused 10-point Gauss-Laguerre quadrature variant; call in dfermi (eos/private/gauss_fermi.f90:123) is commented out in MESA 26.4.1 (active call uses dqlag020 at :130).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "eos/private/gauss_fermi.f90::dqlag040 (L838)",
+      "module": "eos",
+      "old": "not_applicable (dead_code): Unused 40-point Gauss-Laguerre quadrature variant; call in dfermi (line 137) is commented out in MESA 26.4.1.",
+      "new": "not_applicable (dead_code): Unused 40-point Gauss-Laguerre quadrature variant; call in dfermi (eos/private/gauss_fermi.f90:137) is commented out in MESA 26.4.1 (active call uses dqlag020 at :130).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "eos/private/gauss_fermi.f90::dqlag080 (L979)",
+      "module": "eos",
+      "old": "not_applicable (dead_code): Unused 80-point Gauss-Laguerre quadrature variant; call in dfermi (line 143) is commented out in MESA 26.4.1.",
+      "new": "not_applicable (dead_code): Unused 80-point Gauss-Laguerre quadrature variant; call in dfermi (eos/private/gauss_fermi.f90:143) is commented out in MESA 26.4.1 (active call uses dqlag020 at :130).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "eos/private/gauss_fermi.f90::dqleg010 (L236)",
+      "module": "eos",
+      "old": "not_applicable (dead_code): Unused 10-point Gauss-Legendre quadrature variant; calls in dfermi (lines 120-123) are commented out in MESA 26.4.1.",
+      "new": "not_applicable (dead_code): Unused 10-point Gauss-Legendre quadrature variant; calls in dfermi (eos/private/gauss_fermi.f90:120-122) are commented out in MESA 26.4.1 (active calls use dqleg020 at :127-129).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "eos/private/gauss_fermi.f90::dqleg040 (L401)",
+      "module": "eos",
+      "old": "not_applicable (dead_code): Unused 40-point Gauss-Legendre quadrature variant; calls in dfermi (lines 134-137) are commented out in MESA 26.4.1.",
+      "new": "not_applicable (dead_code): Unused 40-point Gauss-Legendre quadrature variant; calls in dfermi (eos/private/gauss_fermi.f90:134-136) are commented out in MESA 26.4.1 (active calls use dqleg020 at :127-129).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "eos/private/gauss_fermi.f90::dqleg080 (L509)",
+      "module": "eos",
+      "old": "not_applicable (dead_code): Unused 80-point Gauss-Legendre quadrature variant; calls in dfermi (lines 140-143) are commented out in MESA 26.4.1.",
+      "new": "not_applicable (dead_code): Unused 80-point Gauss-Legendre quadrature variant; calls in dfermi (eos/private/gauss_fermi.f90:140-142) are commented out in MESA 26.4.1 (active calls use dqleg020 at :127-129).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
     },
     {
       "row": "gyre/gyre/src/common/freq_m.fypp::freq_scale_parfaitd_model_ (L135)",
@@ -3315,6 +3579,78 @@
       "pr": "PR3"
     },
     {
+      "row": "net/private/net_burn_const_p.f90::burn_1_zone_const_P::burn_sjac (L535)",
+      "module": "net",
+      "old": "not_applicable (dead_code): uncalled sparse Jacobian routine (net_burn_const_p.f90:535-576); burn_1_zone_const_P accepts only which_decsol==lapack (:134-141) and do_isolve passes null_sjac (:270) with zero callers in MESA net/.",
+      "new": "not_applicable (dead_code): Uncalled sparse Jacobian routine (net/private/net_burn_const_p.f90:535-576); burn_1_zone_const_P accepts only which_decsol == lapack (:134-141) and passes null_sjac (:270); 0 callers in net/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "net/private/net_derivs.f90::get_derivs::Check (L1055)",
+      "module": "net",
+      "old": "not_applicable (dead_code): uncalled contained debug printer inside get_derivs checking deriv_flgs gated by checking_deriv_flags=.false. (net_derivs.f90:1055-1067).",
+      "new": "not_applicable (dead_code): Uncalled contained helper inside get_derivs (net/private/net_derivs.f90:1055-1067); 0 call sites in net_derivs.f90.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "net/private/net_eval.f90::get_T_limit_factor (L733)",
+      "module": "net",
+      "old": "not_applicable (dead_code): uncalled internal helper in net/private/net_eval.f90:733-754 with zero callers across the entire MESA source tree.",
+      "new": "not_applicable (dead_code): Uncalled internal helper (net/private/net_eval.f90:733-754); 0 callers in MESA 26.4.1 net/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "num/private/mod_newton.f90::do_newton_wrapper::bad_isize (L214)",
+      "module": "num",
+      "old": "not_applicable (dead_code): Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns.",
+      "new": "not_applicable (dead_code): Contained size-check helper (num/private/mod_newton.f90:214-222) with 0 callers in MESA 26.4.1 num/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "num/private/mod_newton.f90::do_newton_wrapper::bad_size (L224)",
+      "module": "num",
+      "old": "not_applicable (dead_code): Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns.",
+      "new": "not_applicable (dead_code): Contained size-check helper (num/private/mod_newton.f90:224-232) with 0 callers in MESA 26.4.1 num/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "num/private/mod_newton.f90::do_newton_wrapper::bad_size_dble (L234)",
+      "module": "num",
+      "old": "not_applicable (dead_code): Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns.",
+      "new": "not_applicable (dead_code): Contained size-check helper (num/private/mod_newton.f90:234-242) with 0 callers in MESA 26.4.1 num/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "num/private/mod_newton.f90::do_newton_wrapper::bad_sizes (L244)",
+      "module": "num",
+      "old": "not_applicable (dead_code): Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns.",
+      "new": "not_applicable (dead_code): Contained size-check helper (num/private/mod_newton.f90:244-252) with 0 callers in MESA 26.4.1 num/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "num/private/slvseu.dek::slvseu (L1)",
+      "module": "num",
+      "old": "not_applicable (dead_code): mod_dc_decsol.f does not include slvseu.dek (it includes decomc, decomr, estrad, decsol_done, slvrad and slvrod), so the SEULEX solve routine is never compiled or called.",
+      "new": "not_applicable (dead_code): num/private/mod_dc_decsol.f:7-12 includes only decomc, decomr, estrad, decsol_done, slvrad, and slvrod (not slvseu.dek); 0 callers in MESA 26.4.1 num/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "rates/private/rates_reverses.f90::set_reaction_reverses (L27)",
+      "module": "rates",
+      "old": "not_applicable (dead_code): Never called upstream: rates_init does not call it (see crates/spyres-net/src/reverse_pairs.rs).",
+      "new": "not_applicable (dead_code): Uncalled routine (rates/private/rates_reverses.f90:27-168); 0 callers in MESA 26.4.1 rates/, net/, or star/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
       "row": "star/public/star_lib.f90::show_log_description",
       "module": "star",
       "old": "not_applicable (terminal_output): Writes explanatory terminal log column descriptions to Fortran stdout (`do_one_utils::do_show_log_description`).",
@@ -3347,12 +3683,68 @@
       "pr": "PR2"
     },
     {
+      "row": "star/private/profile_getval.f90::getval_for_profile::pt",
+      "module": "star__io",
+      "old": "not_applicable (dead_code): Contained face-interpolation helper inside getval_for_profile with zero callers in profile_getval.f90 or profile_getval.o; profile_getval calls star_utils::interp_val_to_pt instead.",
+      "new": "not_applicable (dead_code): Contained face-interpolation helper (star/private/profile_getval.f90:2422) with 0 call sites in profile_getval.f90.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "star/private/hydro_vars.f90::check_rs",
+      "module": "star__solver",
+      "old": "not_applicable (dead_code): Subroutine in hydro_vars.f90 with zero callers anywhere in upstream MESA 26.4.1 (hydro_vars.f90:672-693).",
+      "new": "not_applicable (dead_code): Subroutine (star/private/hydro_vars.f90:672-693) with 0 callers in MESA 26.4.1 star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "star/private/star_solver.f90::do_solver::set_xtras",
+      "module": "star__solver",
+      "old": "not_applicable (dead_code): contained helper in do_solver with zero callers anywhere in upstream MESA 26.4.1 (star_solver.f90:1668-1692).",
+      "new": "not_applicable (dead_code): Contained helper in do_solver (star/private/star_solver.f90:1668-1692) with 0 callers in do_solver (distinct from hydro_temperature.f90:209).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "star/private/tdc_hydro.f90::compute_d_v_div_r_opt_time_center",
+      "module": "star__solver",
+      "old": "not_applicable (dead_code): Private function with no caller in tdc_hydro.f90; hydro_rsp2.f90 calls its own copy (hydro_rsp2.f90:653).",
+      "new": "not_applicable (dead_code): Private function (star/private/tdc_hydro.f90:475-489) with 0 callers in tdc_hydro.f90; hydro_rsp2.f90:768 calls its own copy (hydro_rsp2.f90:653).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
       "row": "star/private/do_one_utils.f90::do_show_log_description",
       "module": "star__step",
       "old": "not_applicable (terminal_output): Prints explanatory terminal column descriptions to Fortran stdout.",
       "new": "ported -> crates/spyres-star/src/init/job_init.rs::show_log_description",
       "evidence": "case:star/R_CrB_star (8 cases in case_reached.toml)",
       "pr": "PR1"
+    },
+    {
+      "row": "star/private/do_one_utils.f90::model_is_okay",
+      "module": "star__step",
+      "old": "not_applicable (dead_code): Private unexported function with zero callers anywhere in MESA star/ and absent from compiled do_one_utils.o.",
+      "new": "not_applicable (dead_code): Private unexported function (star/private/do_one_utils.f90:43-48) with 0 callers in MESA 26.4.1 star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "star/private/do_one_utils.f90::save_profile",
+      "module": "star__step",
+      "old": "not_applicable (dead_code): Private unexported wrapper calling set_save_profiles_info with zero callers in MESA star/ and absent from do_one_utils.o (public star_lib::save_profile calls profile::write_profile_info).",
+      "new": "not_applicable (dead_code): Private unexported subroutine (star/private/do_one_utils.f90:554-562; module is private at :28) with 0 callers in do_one_utils.f90 (public star_lib::save_profile is separate).",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
+    },
+    {
+      "row": "star/private/struct_burn_mix.f90::do_burn::restore",
+      "module": "star__step",
+      "old": "not_applicable (dead_code): Unreachable internal helper after return and mesa_error in the do_burn nonzero ierr branch (struct_burn_mix.f90:923-949).",
+      "new": "not_applicable (dead_code): Unreachable contained helper (star/private/struct_burn_mix.f90:942-949); its only call (:933) sits after return (:925) and mesa_error (:926) in the ierr /= 0 branch.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR7"
     }
   ],
   "sample_summary": {

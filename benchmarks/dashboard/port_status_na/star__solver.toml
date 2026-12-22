@@ -62,7 +62,7 @@ upstream_path = "star/private/hydro_vars.f90"
 routine = "check_rs"
 parent = ""
 category = "dead_code"
-reason = "Subroutine in hydro_vars.f90 with zero callers anywhere in upstream MESA 26.4.1 (hydro_vars.f90:672-693)."
+reason = "Subroutine (star/private/hydro_vars.f90:672-693) with 0 callers in MESA 26.4.1 star/, binary/, or astero/."
 
 [[na]]
 upstream_path = "star/private/hydro_vars.f90"
@@ -230,11 +230,11 @@ upstream_path = "star/private/star_solver.f90"
 routine = "set_xtras"
 parent = "do_solver"
 category = "dead_code"
-reason = "contained helper in do_solver with zero callers anywhere in upstream MESA 26.4.1 (star_solver.f90:1668-1692)."
+reason = "Contained helper in do_solver (star/private/star_solver.f90:1668-1692) with 0 callers in do_solver (distinct from hydro_temperature.f90:209)."
 
 [[na]]
 upstream_path = "star/private/tdc_hydro.f90"
 routine = "compute_d_v_div_r_opt_time_center"
 parent = ""
 category = "dead_code"
-reason = "Private function with no caller in tdc_hydro.f90; hydro_rsp2.f90 calls its own copy (hydro_rsp2.f90:653)."
+reason = "Private function (star/private/tdc_hydro.f90:475-489) with 0 callers in tdc_hydro.f90; hydro_rsp2.f90:768 calls its own copy (hydro_rsp2.f90:653)."
