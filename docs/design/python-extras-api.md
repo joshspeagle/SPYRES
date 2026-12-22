@@ -3,7 +3,7 @@
 - **Status:** Accepted part 1 (`#2003`; `#1827` `ca227656d` and `#1833` `c197de63c` merged on `main`; follow-up wiring listed in Section 6)
 - **Decision Date:** 2026-12-19 (project lead decision recorded in `#2003`)
 - **Companions:** [Rust Extras Build and Loading Model](rust-extras-loading.md) (`#2002`), [Rust Extras API Reference](../reference/rust-extras-api.md) (`#1833`), [Config Schema v1](config-schema-v1.md) (`#1824`), [Settings & Conflict Contract](settings-contract.md) (`#1810`)
-- **Downstream Work:** `spyres run` (`#1828`), `tests/case_extras/` migration onto `spyres.extras`, `hooks.toml` `python_name` population (pending `#2065`; `#2056` merged at `8e502eea0`), and `python_name` enforcement in `spyres map check` (`#2004`)
+- **Downstream Work:** `spyres run` (`#1828`), `tests/case_extras/` migration onto `spyres.extras`, `hooks.toml` `python_name` population (merged in `#2065` at `6382f1aa4`; `#2056` merged at `8e502eea0`), and `python_name` enforcement in `spyres map check` (`#2004`)
 
 ---
 
@@ -20,7 +20,7 @@ Per the project lead decision recorded on 2026-12-19 in `#2003`:
 - **Read-only field access:** state reads go through `s.get(name)` / `b.get(name)` by MESA field name, matching the `StarFieldView` and `BinaryFieldView` bindings added under `#1832`. Writes stay on explicit, recorded return dictionaries or control-override paths rather than mutating state fields in place.
 - **Alternative not taken:** a function registry decorator API was considered and not taken.
 
-Per the `V2-M3` (`#1820`) decision recorded on 2026-12-20, `status` in `benchmarks/migration_map/hooks.toml` tracks Rust engine fidelity to MESA `26.4.1`, while Python exposure is tracked only by `python_name`. Populating `python_name` for every implemented (`ported`, `partial`, or `inert_unless_enabled`) row in `hooks.toml` is part of the `#2003` follow-up (pending `#2065`; `#2056` merged at `8e502eea0`) and unblocks `#2004` (`spyres map check` enforcement). This PR keeps the mapping inside `src/spyres/extras/registry.py` and Section 3 below without modifying `benchmarks/migration_map/hooks.toml`.
+Per the `V2-M3` (`#1820`) decision recorded on 2026-12-20, `status` in `benchmarks/migration_map/hooks.toml` tracks Rust engine fidelity to MESA `26.4.1`, while Python exposure is tracked only by `python_name`. Populating `python_name` for every implemented (`ported`, `partial`, or `inert_unless_enabled`) row in `hooks.toml` merged in `#2065` (`6382f1aa4`, after `#2056` at `8e502eea0`), unblocking `#2004` (`spyres map check` enforcement). This initial design PR kept the mapping inside `src/spyres/extras/registry.py` and Section 3 below without modifying `benchmarks/migration_map/hooks.toml`.
 
 ---
 
@@ -260,5 +260,5 @@ With `#1827` (`ca227656d`) and `#1833` (`c197de63c`) merged on `main`, finishing
 
 1. **Wire `spyres run` (`#1828`):** call `spyres.extras.load_handler` when `[extras] language = "python"`, failing loudly on any `ExtrasError` before step 1.
 2. **Migrate `tests/case_extras/`:** subclass `StarExtras`, `BinaryExtras`, or `AsteroExtras` across all `106` handlers with unchanged behavior (and align `src/spyres/migrate/extras_skeleton.py` with Section 5), then run the T1 gate plus one full strict campaign against the committed baseline.
-3. **Populate `hooks.toml` (pending `#2065`; `#2056` merged at `8e502eea0`):** write the finalized `python_name` values into `benchmarks/migration_map/hooks.toml` and enable `#2004` enforcement.
+3. **Populate `hooks.toml` (merged in `#2065` at `6382f1aa4`; `#2056` merged at `8e502eea0`):** wrote the finalized `python_name` values into `benchmarks/migration_map/hooks.toml`, unblocking `#2004` enforcement.
 4. **Add CI negative control:** assert in the harness/CI gate that a deliberately broken Python handler fails before step 1 rather than silently falling back.
