@@ -257,7 +257,7 @@ fn wd_cool_and_nova_burst_hooks_and_photo_round_trip() {
     model.photosphere = Some(synthetic_phot(500.0, 0.01));
     assert_eq!(
         restored.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(String::from("have finished burst"))
+        ExtrasDirective::Terminate(String::from("extras_check_model"))
     );
 
     assert!(restored.other_photo_read(&mut model, &[]).is_err());

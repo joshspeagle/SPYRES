@@ -252,8 +252,11 @@ impl StarExtras for WdNovaBurstStarExtras {
             let done = self.num_bursts >= 1;
             self.waiting_for_burst = true;
             if done {
+                // `star/test_suite/wd_nova_burst/src/run_star_extras.f90:121-125`
+                // sets `s% termination_code = t_extras_check_model`.
+                eprintln!("extras_check_model: have finished burst");
                 return ExtrasDirective::Terminate(String::from(
-                    "have finished burst",
+                    "extras_check_model",
                 ));
             }
         }
