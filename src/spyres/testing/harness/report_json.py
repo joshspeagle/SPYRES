@@ -329,6 +329,11 @@ def record_to_dict(
         )
     if rec.artifacts_comparison is not None:
         out["artifacts_comparison"] = rec.artifacts_comparison.to_dict()
+    if rec.extras_language:
+        out["extras"] = {
+            "language": rec.extras_language,
+            "handler": rec.extras_handler,
+        }
     return out
 
 

@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from spyres import _rust
@@ -349,6 +349,8 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "for key in ('star1_final_model_number', 'star1_retries'):",
         "    if rep.get(key) is not None:",
         "        payload[key] = int(rep[key])",
+        "if isinstance(rep.get('extras'), dict):",
+        "    payload['extras'] = rep['extras']",
         "pathlib.Path(ns.meta_json).write_text(",
         "    json.dumps(payload, allow_nan=False), encoding='utf-8'",
         ")",
@@ -414,6 +416,18 @@ def _has_active_extras_handler(
     except (AttributeError, ImportError, ValueError):
         # Defer malformed factory diagnostics to the normal worker path.
         return True
+
+
+def _extract_extras(mapping: Mapping[str, Any]) -> tuple[str, str | None]:
+    """Return ``(language, handler)`` from a worker/report ``extras`` block."""
+    raw = mapping.get("extras")
+    if not isinstance(raw, Mapping):
+        return ("", None)
+    lang = raw.get("language")
+    if not isinstance(lang, str) or not lang:
+        return ("", None)
+    handler = raw.get("handler")
+    return (lang, handler if isinstance(handler, str) else None)
 
 
 def _run_traced_worker(
@@ -673,6 +687,8 @@ def _run_traced_worker(
                     {"stages": payload.get("stage_counters", ())}
                 ),
                 numerics_mode=numerics_mode,
+                extras_language=_extract_extras(payload)[0],
+                extras_handler=_extract_extras(payload)[1],
             )
 
         return _trace_types.TraceRunOutcome(
@@ -1164,6 +1180,8 @@ def _run_traced_case_once(
             iters=hist_iters,
             mean_iters=hist_mean_iters,
             numerics_mode=eff_mode,
+            extras_language=_extract_extras(rep)[0],
+            extras_handler=_extract_extras(rep)[1],
         )
     except BaseException as err:
         if isinstance(err, (KeyboardInterrupt, SystemExit, GeneratorExit)):

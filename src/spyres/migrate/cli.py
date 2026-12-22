@@ -96,9 +96,17 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         help=(
-            "Optional transitional allowlist TOML file for source-path "
-            "evidence warnings (defaults to sibling "
-            "migration_map_evidence_allowlist.toml if present)."
+            "Deprecated unused option retained for CLI compatibility after "
+            "retiring migration_map_evidence_allowlist.toml."
+        ),
+    )
+    p_check.add_argument(
+        "--unevidenced-ratchet",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Optional unevidenced ratchet TOML file (defaults to sibling "
+            "migration_map_unevidenced_ratchet.toml if present)."
         ),
     )
     output_group = p_check.add_mutually_exclusive_group()
@@ -366,6 +374,11 @@ def _run_check(args: argparse.Namespace) -> int:
         if args.evidence_allowlist is not None
         else None
     )
+    ratchet_path = (
+        args.unevidenced_ratchet.resolve()
+        if args.unevidenced_ratchet is not None
+        else None
+    )
     report = check.check_migration_map(
         map_dir,
         repo_root,
@@ -373,37 +386,34 @@ def _run_check(args: argparse.Namespace) -> int:
         include_routines=not args.no_routines,
         github_snapshot=github_snapshot,
         evidence_allowlist=allowlist_path,
+        unevidenced_ratchet=ratchet_path,
     )
 
     if args.json:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
     elif args.warning_counts:
-        print("[fragment_max_warnings]")
-        for frag, count in sorted(report.warnings_by_fragment.items()):
-            print(f"{json.dumps(frag)} = {count}")
+        print("[max_unevidenced]")
+        for bucket, count in sorted(report.unevidenced_by_kind_status.items()):
+            print(f"{json.dumps(bucket)} = {count}")
+
+    total_unevidenced = sum(report.unevidenced_by_kind_status.values())
+    if total_unevidenced and (args.warning_counts or not args.quiet):
+        if not args.json and not (args.quiet and not args.warning_counts):
+            print(
+                f"Migration map check: {total_unevidenced} unevidenced row(s) "
+                f"tracked under {check.DEFAULT_UNEVIDENCED_ISSUE} across "
+                f"{len(report.unevidenced_by_kind_status)} bucket(s).",
+                file=sys.stderr,
+            )
 
     if report.warnings:
         total_warnings = len(report.warnings)
-        if args.warning_counts:
-            if not args.quiet:
-                print(
-                    f"Migration map check: {total_warnings} allowlisted "
-                    f"evidence warning(s) across "
-                    f"{len(report.warnings_by_fragment)} fragment(s) pending "
-                    "V2-M7 (#2004).",
-                    file=sys.stderr,
-                )
-        else:
+        if not args.warning_counts:
             for idx, warn in enumerate(report.warnings, start=1):
                 print(
                     f"WARNING [{idx}/{total_warnings}]: {warn}",
                     file=sys.stderr,
                 )
-            print(
-                f"Migration map check: {total_warnings} allowlisted "
-                "evidence warning(s) pending V2-M7 (#2004).",
-                file=sys.stderr,
-            )
 
     if not report.ok:
         for err in report.errors:
@@ -415,8 +425,11 @@ def _run_check(args: argparse.Namespace) -> int:
         return 1
 
     if not args.json and not args.warning_counts and not args.quiet:
-        warn_suffix = (
-            f" ({len(report.warnings)} warning(s))" if report.warnings else ""
+        ue_suffix = (
+            f" ({total_unevidenced} unevidenced tracked under "
+            f"{check.DEFAULT_UNEVIDENCED_ISSUE})"
+            if total_unevidenced
+            else ""
         )
         print(
             f"Migration map OK: {len(report.files_checked)} fragment(s), "
@@ -424,7 +437,7 @@ def _run_check(args: argparse.Namespace) -> int:
             f"({report.routine_table_count} from routine_table, "
             f"{report.routine_override_count} override(s), "
             f"{report.deferred_issue_count} deferred issue(s)), "
-            f"{report.internal_write_count} internal write(s){warn_suffix}."
+            f"{report.internal_write_count} internal write(s){ue_suffix}."
         )
     return 0
 
