@@ -126,7 +126,8 @@ on:
           harness only: convert each case directory to spyres-config/1 and
           execute through the `spyres run` CLI, comparing
           LOGS/artifacts/run_record.json against MESA 26.4.1 via
-          `scripts/ci/check_spyres_run_case.py` (default false)
+          `scripts/ci/check_spyres_run_case.py` (also supports stock
+          star/work, binary/work, and astero/work; default false)
         required: false
         type: boolean
         default: false
@@ -169,6 +170,7 @@ jobs:
       via_config: ${{ steps.plan.outputs.via_config }}
       rust_extras: ${{ steps.plan.outputs.rust_extras }}
       spyres_run: ${{ steps.plan.outputs.spyres_run }}
+      stock_work_only: ${{ steps.plan.outputs.stock_work_only }}
       artifacts_run_id: ${{ steps.plan.outputs.artifacts_run_id }}
     steps:
       - name: Checkout repository
@@ -329,6 +331,7 @@ jobs:
       # when compare_artifacts is enabled without an explicit artifacts_run_id,
       # unpacked outside ~/.cache/spyres.
       - name: Fetch the on-demand data bundles of the case
+        if: needs.plan.outputs.stock_work_only != 'true'
         uses: ./.github/actions/fetch-case-bundles
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -340,7 +343,7 @@ jobs:
       # status is ok and whose step counts matched the ledgers is a reference;
       # anything else stops the job (fail closed).
       - name: Download the MESA outputs of the case (compare_artifacts override)
-        if: (needs.plan.outputs.compare_artifacts == 'true' || needs.plan.outputs.photo_restart_check == 'true') && needs.plan.outputs.artifacts_run_id != ''
+        if: (needs.plan.outputs.compare_artifacts == 'true' || needs.plan.outputs.photo_restart_check == 'true') && needs.plan.outputs.artifacts_run_id != '' && needs.plan.outputs.stock_work_only != 'true'
         uses: actions/download-artifact@v8
         with:
           name: mesa-overlay-artifacts-${{ matrix.id }}
@@ -349,7 +352,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check the MESA outputs are a reference (compare_artifacts override)
-        if: (needs.plan.outputs.compare_artifacts == 'true' || needs.plan.outputs.photo_restart_check == 'true') && needs.plan.outputs.artifacts_run_id != ''
+        if: (needs.plan.outputs.compare_artifacts == 'true' || needs.plan.outputs.photo_restart_check == 'true') && needs.plan.outputs.artifacts_run_id != '' && needs.plan.outputs.stock_work_only != 'true'
         env:
           SUITE: ${{ matrix.suite }}
           CASE: ${{ matrix.case }}
