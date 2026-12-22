@@ -20,6 +20,8 @@ import pathlib
 import random
 import subprocess
 import sys
+import tarfile
+import tempfile
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -218,23 +220,77 @@ def _resolve_base_sha(repo_root: pathlib.Path, explicit_sha: str) -> str:
     return "unknown"
 
 
+def _extract_map_dir_from_git(
+    repo_root: pathlib.Path,
+    git_rev: str,
+    dest_dir: pathlib.Path,
+) -> pathlib.Path:
+    archive_path = dest_dir / "migration_map.tar"
+    proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "archive",
+            "--format=tar",
+            "-o",
+            str(archive_path),
+            git_rev,
+            "benchmarks/migration_map",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(
+            f"git archive {git_rev!r} benchmarks/migration_map failed: {detail}"
+        )
+    with tarfile.open(archive_path, "r:") as tf:
+        tf.extractall(dest_dir, filter="data")
+    extracted = dest_dir / "benchmarks" / "migration_map"
+    if not extracted.is_dir():
+        raise RuntimeError(
+            f"git archive {git_rev!r} did not contain benchmarks/migration_map"
+        )
+    return extracted
+
+
 def collect_ported_candidates(
     repo_root: pathlib.Path,
     *,
     map_dir: pathlib.Path | None = None,
     github_snapshot: pathlib.Path | None = None,
+    git_rev: str | None = None,
 ) -> list[AuditCandidate]:
-    """Load all ``status == "ported"`` rows via ``store.load_migration_map``."""
-    target_map_dir = (
-        map_dir
-        if map_dir is not None
-        else repo_root / "benchmarks" / "migration_map"
-    )
-    loaded = store.load_migration_map(
-        target_map_dir,
-        repo_root=repo_root,
-        github_snapshot=github_snapshot,
-    )
+    """Load all ``status == "ported"`` rows via ``store.load_migration_map``.
+
+    When ``git_rev`` is given and ``map_dir`` is ``None``, archives
+    ``benchmarks/migration_map`` from ``git_rev`` into a temporary directory
+    and fails closed if ``git archive`` fails.
+    """
+    if git_rev is not None and map_dir is None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            extracted_map_dir = _extract_map_dir_from_git(
+                repo_root, git_rev, pathlib.Path(tmp_str)
+            )
+            loaded = store.load_migration_map(
+                extracted_map_dir,
+                repo_root=repo_root,
+                github_snapshot=github_snapshot,
+            )
+    else:
+        target_map_dir = (
+            map_dir
+            if map_dir is not None
+            else repo_root / "benchmarks" / "migration_map"
+        )
+        loaded = store.load_migration_map(
+            target_map_dir,
+            repo_root=repo_root,
+            github_snapshot=github_snapshot,
+        )
     candidates: list[AuditCandidate] = []
     for entry in loaded.entries:
         if entry.status != schema.MigrationStatus.PORTED:
@@ -662,11 +718,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         else _resolve_repo_root()
     )
     base_sha = _resolve_base_sha(repo_root, args.base_sha)
-    candidates = collect_ported_candidates(
-        repo_root,
-        map_dir=args.map_dir,
-        github_snapshot=args.github_snapshot,
+    explicit_git_rev = (
+        args.base_sha.strip()
+        if args.base_sha.strip() and args.map_dir is None
+        else None
     )
+    try:
+        candidates = collect_ported_candidates(
+            repo_root,
+            map_dir=args.map_dir,
+            github_snapshot=args.github_snapshot,
+            git_rev=explicit_git_rev,
+        )
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     plan = draw_stratified_sample(
         candidates,
         seed=args.seed,

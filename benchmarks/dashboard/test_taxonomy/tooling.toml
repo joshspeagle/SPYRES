@@ -685,6 +685,13 @@ kind = "invariant"
 provenance = "Unit and real-repo tests for spyres map regenerate [--check], Rust symbol relocation, shifted MESA defaults lines, and hand-edited field preservation (#2004)."
 
 [[tests]]
+path = "tests/migrate/test_migration_map_nonruntime.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Checks every headless_plotting, unused, and not_applicable migration-map row carries empty python_name, valid status, control namelist, and upstream source citation (#2004)."
+
+[[tests]]
 path = "tests/migrate/test_extras_skeleton.py"
 language = "python"
 module = "tooling"
@@ -724,6 +731,12 @@ path = "tests/harness/test_run_record_gate.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_rust_extras_harness.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
 provenance = "Pure-Python spyres-run-record/1 validation, multi-stage merge, attempt-2 retry precedence, 106-case gate checks, and static FrozenControls write-audit tests (#1815)."
 
 [[tests]]
@@ -746,4 +759,11 @@ language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Bijective catalog cross-checks for all 1079 fields_star.toml and 169 fields.toml rows plus live PyO3 StarFieldView and BinaryFieldView read-only binding checks (#1832)."
+
+[[tests]]
+path = "tests/migrate/test_python_extras_api.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Public spyres.extras base classes, FieldReadable protocol, hooks.toml 133-row HOOK_REGISTRY alignment, pkg.mod:factory load_handler error modes, and negative-control tests (#2003)."
 

@@ -1,0 +1,27 @@
+{
+  "binary_case": "evolve_both_stars",
+  "files": {
+    "binary_history.tsv": "0cd10a30a0a128476fbf24ea5a4fcc0c5466049b446633658c95f0a1637f14c7",
+    "history.tsv": "58d0422331f8d586adc80e3b8021456761dd85f518def55835b5de012c1d3da3",
+    "profile_sample.tsv": "435ec2879790ac9f0c6d4094afce8ff68d07a139cf4c3f1d64306776221fae43"
+  },
+  "max_model_number": 3,
+  "mesa_release": "26.4.1",
+  "profile_nz": 1673,
+  "profile_sample_indices": [
+    0,
+    418,
+    836,
+    1254,
+    1672
+  ],
+  "profile_source": "profile3.data",
+  "schema_version": 1,
+  "skipped": [
+    "history:abs_mag",
+    "history:bc",
+    "history:log_lum_band",
+    "history:lum_band"
+  ],
+  "star_case": "1.5M_with_diffusion"
+}

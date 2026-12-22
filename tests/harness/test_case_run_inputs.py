@@ -275,3 +275,17 @@ def test_plan_photo_restart_check_harness_only() -> None:
     assert out_off["photo_restart_check"] == "false"
     with pytest.raises(cri.InputError, match="harness"):
         cri.plan(_env(MODE="trace", PHOTO_RESTART_CHECK="true"), REPO_ROOT)
+
+
+def test_plan_rust_extras_harness_only_and_validates_booleans() -> None:
+    out_default = cri.plan(_env(), REPO_ROOT)
+    assert out_default["rust_extras"] == "false"
+    out_on = cri.plan(_env(RUST_EXTRAS="true"), REPO_ROOT)
+    assert out_on["rust_extras"] == "true"
+    out_off = cri.plan(_env(RUST_EXTRAS="false"), REPO_ROOT)
+    assert out_off["rust_extras"] == "false"
+    with pytest.raises(cri.InputError, match="bad rust_extras"):
+        cri.plan(_env(RUST_EXTRAS="maybe"), REPO_ROOT)
+    for mode in ("trace", "compare", "determinism"):
+        with pytest.raises(cri.InputError, match="harness"):
+            cri.plan(_env(MODE=mode, RUST_EXTRAS="true"), REPO_ROOT)

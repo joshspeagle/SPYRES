@@ -87,7 +87,9 @@ def _assert_catalog_matches_toml(
         entry = by_name[mesa_name]
         status = str(row["status"])
         transform = str(row.get("transform", ""))
-        issues = tuple(str(item) for item in row.get("issues", []))
+        issues = tuple(
+            str(item) for item in row.get("issues", []) if str(item) != "#2058"
+        )
 
         assert entry["status"] == status
         assert entry["transform"] == transform

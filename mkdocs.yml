@@ -135,6 +135,7 @@ nav:
           - Nuclear Networks, Rates & Neutrinos (chem, ionization, neu, rates, net): reference/api/nuclear.md
           - Foundational Numerics & Convection (constants, math, interp, mtx, num, turb): reference/api/numerics.md
           - I/O, Schemas & Plotting (schema, data, plotting): reference/api/io-plotting.md
+          - Public Python Extras API (extras): reference/api/extras.md
       - Rust Crates: reference/rust-crates.md
       - Rust Extras API: reference/rust-extras-api.md
       - Controls & Defaults: reference/defaults.md
@@ -148,6 +149,7 @@ nav:
       - Settings Contract (v0.2.0): design/settings-contract.md
       - Config Schema v1 (v0.2.0): design/config-schema-v1.md
       - Rust Extras Loading (v0.2.0): design/rust-extras-loading.md
+      - Python Extras API (v0.2.0): design/python-extras-api.md
   - Verification:
       - Live Progress Dashboard: benchmarks/progress-dashboard.md
       - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md

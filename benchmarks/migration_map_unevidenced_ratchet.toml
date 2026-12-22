@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Ratchet for evidence-requiring migration-map rows that currently have no
+# mechanically derivable case, oracle, or test identifier (#2058, #2004).
+#
+# Every row counted here must carry evidence = "" and cite "#2058" in issues.
+# Ceilings may only go down relative to origin/main; count != ceiling fails.
+
+schema_version = 1
+tracking_issue = "#2058"
+
+[max_unevidenced]
+"column:partial" = 4
+"column:ported" = 13
+"control:inert_unless_enabled" = 4
+"control:ported" = 6
+"field:ported" = 12
+"hook:ported" = 1
+"internal_write:ported" = 94
+"routine:partial" = 14
+"routine:ported" = 572
