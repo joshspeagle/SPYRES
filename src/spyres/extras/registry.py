@@ -205,7 +205,7 @@ HOOK_REGISTRY: dict[str, tuple[HookTargetKind, str]] = {
         "other_tidal_deformation_switch_function",
     ),
     "binary:other_tsync": ("binary", "other_tsync"),
-    # --- AsteroExtras (13 rows -> 11 methods) ---
+    # --- AsteroExtras(StarExtras) (13 rows -> 4 own + 7 inherited) ---
     "astero:data_for_extra_history_columns": (
         "astero",
         "extra_history_columns",

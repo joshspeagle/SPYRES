@@ -12,8 +12,11 @@ and ``spyres-config/1`` intake (``#1827``, ``ca227656d``). Runtime wiring in
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from spyres.extras.types import (
     AdjustMdotResult,
+    AfterEvolveResult,
     ControlUpdates,
     FieldReadable,
     HistoryColumn,
@@ -119,13 +122,21 @@ class StarExtras:
         del model
         return None
 
-    def extras_after_evolve(self, model: FieldReadable) -> None:
+    def extras_after_evolve(self, model: FieldReadable) -> AfterEvolveResult:
         """Run once after the stage evolution loop terminates.
+
+        Single-star runners ignore the return value; :class:`AsteroExtras`
+        search runners accept optional termination directives.
 
         Args:
             model: Read-only star field view.
+
+        Returns:
+            Optional termination directive for astero search tracks, or
+            ``None``.
         """
         del model
+        return None
 
     def finish_relax_step(self, model: FieldReadable) -> StarDirective:
         """Inspect each step of a ``star_job`` relaxation phase.
@@ -308,7 +319,7 @@ class StarExtras:
         """
         del model
 
-    def other_remove_surface(self, model: FieldReadable) -> int:
+    def other_remove_surface(self, model: FieldReadable) -> int | None:
         """Return the number of outer zones to strip before a step.
 
         Args:
@@ -559,7 +570,7 @@ class StarExtras:
         return None
 
     def other_mesh_delta_coeff_factor(
-        self, model: FieldReadable, current: float
+        self, model: FieldReadable, current: Sequence[float] | None
     ) -> object | None:
         """Scale ``mesh_delta_coeff`` per cell (dimensionless factor)."""
         del model, current

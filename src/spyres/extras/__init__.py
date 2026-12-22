@@ -31,6 +31,7 @@ FieldReadable = types.FieldReadable
 HOOK_REGISTRY = registry.HOOK_REGISTRY
 SUITE_BASE_CLASSES = loader.SUITE_BASE_CLASSES
 StarExtras = star.StarExtras
+hook_is_active = loader.hook_is_active
 load_handler = loader.load_handler
 parse_handler_spec = loader.parse_handler_spec
 validate_handler = loader.validate_handler
@@ -49,6 +50,7 @@ __all__ = [
     "ExtrasSuiteMismatchError",
     "FieldReadable",
     "StarExtras",
+    "hook_is_active",
     "load_handler",
     "parse_handler_spec",
     "validate_handler",

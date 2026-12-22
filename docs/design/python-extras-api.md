@@ -250,7 +250,7 @@ Cross-checking `crates/spyres-py` against `src/spyres/migrate/extras_skeleton.py
 4. **`other_wind_msun_yr`:** `PyBinaryExtrasAdapter` calls `(snap, star_idx, ignore_rlof_flag, l1, m1, r1, t1)` (`binary_extras_adapter_py.rs:293-296`), matching `BinaryExtras.other_wind_msun_yr`; this live callback has no dedicated `binary:` row in `hooks.toml`.
 5. **`PyAsteroCaseHooksAdapter` signatures:** live adapter calls `extras_controls(snap)`, `set_param(snap, name, val)`, `set_constraint_value(snap, name)`, and `extras_after_evolve(snap)` (matching `AsteroExtras`, and also checks optional `set_rate_factors`, `astero_case_hooks_py.rs:51`); `extras_skeleton.py` still emits `(bundle, ctrl)` / `(model, ctrl, name)` shapes.
 6. **Side-channel handler attributes:** live adapters inspect `extra_iwork`, `extra_work`, `extra_star_history_columns`, `binary_xtra` / `set_binary_xtra`, `wants_star_model`, `supports_photo_xtra`, and `other_torque_calls_star_surface_omega_crit` (`extras_adapter_setup_py.rs:199-230`, `binary_extras_adapter_py.rs:68-87`). Follow-up work will decide whether to expose these on the base classes or keep them internal to the harness.
-7. **Internal bridge rows in `#2004`:** with `#2056` merged (`8e502eea0`), confirm whether the 7 internal binary-to-star bridge rows carry an explicit exemption when `spyres map check` enforces non-empty `python_name` on implemented hook rows.
+7. **Internal bridge rows in `#2004` (closed in `#2065`, `6382f1aa4`):** `HOOK_REGISTRY` marks the 7 internal binary-to-star bridge rows as `("internal", "")`, and `test_hooks_toml_python_name_matches_hook_registry` enforces that mapping against `benchmarks/migration_map/hooks.toml`.
 
 ---
 

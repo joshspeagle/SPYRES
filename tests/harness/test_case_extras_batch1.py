@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 import pytest
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable
 from spyres.testing.harness import harness_runner, runner_paths
 from tests import case_extras
 from tests.case_extras import (
@@ -21,6 +22,7 @@ from tests.case_extras import (
     star_wd_hooks,
     star_winds_hooks,
 )
+from tests.case_extras._helpers import require_field
 
 _STOCK_CASES_BATCH1: tuple[str, ...] = (
     "make_zams",
@@ -1659,7 +1661,7 @@ def test_carbon_kh_snapshot_exposes_solver_dx_and_matches_model1_oracle(
             super().__init__()
             self.captured: dict[str, list[float] | float] = {}
 
-        def extras_finish_step(self, state: dict[str, Any]) -> str:
+        def extras_finish_step(self, state: FieldReadable) -> str:
             keys = (
                 "dm",
                 "energy",
@@ -1678,8 +1680,12 @@ def test_carbon_kh_snapshot_exposes_solver_dx_and_matches_model1_oracle(
                 "dxh_lnd",
                 "lnd",
             )
-            self.captured = {k: [float(v) for v in state[k]] for k in keys}
-            self.captured["total_energy_end"] = float(state["total_energy_end"])
+            self.captured = {
+                k: [float(v) for v in require_field(state, k)] for k in keys
+            }
+            self.captured["total_energy_end"] = float(
+                require_field(state, "total_energy_end")
+            )
             return super().extras_finish_step(state)
 
     extras = _CapturingCarbonKhExtras()

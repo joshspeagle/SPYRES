@@ -15,10 +15,12 @@ import pathlib
 from typing import Any, ClassVar
 
 from spyres import constants
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import require_field
 
 
-class C13PocketStarExtras:
+class C13PocketStarExtras(StarExtras):
     r"""Multi-stage MS/CHeB, thermal-pulse 3DUP, and $^{13}\mathrm{C}$-pocket
     tracker from `star/test_suite/c13_pocket/src/run_star_extras.f90:30-583`.
     """
@@ -33,10 +35,10 @@ class C13PocketStarExtras:
     }
 
     def other_photo_read(
-        self, state: dict[str, Any], records: list[bytes]
+        self, state: FieldReadable, records: list[bytes]
     ) -> dict[str, Any] | None:
         """Restore stage trackers from `extras_photo_read` (`:44-65`)."""
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 1:
             (
                 self.ms_t0,
@@ -82,10 +84,10 @@ class C13PocketStarExtras:
             )
         return None
 
-    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, state: FieldReadable) -> list[bytes]:
         """`extras_photo_write` (`run_star_extras.f90`): one record chosen
         by `x_integer_ctrl(1)`; part 3 writes none."""
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 1:
             values: list[float | int | bool] = [
                 float(self.ms_t0),
@@ -140,11 +142,11 @@ class C13PocketStarExtras:
         self.testhub_extras: dict[str, float] = {}
         self.within_tolerance: bool | None = None
 
-    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, restart: bool) -> None:
         """Initialize stage trackers when not restarting (`:125-163`)."""
         if restart:
             return
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 1:
             self.ms_t0 = 0.0
             self.ms_t1 = 0.0
@@ -165,45 +167,54 @@ class C13PocketStarExtras:
         elif part == 4:
             self.tp_count = 0
             self.in_lhe_peak = False
-            self.initial_surface_c12 = float(state["surface_c12"])
+            self.initial_surface_c12 = float(
+                require_field(state, "surface_c12")
+            )
 
-    def extras_start_step(self, _state: dict[str, Any]) -> str:
+    def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:166-174`)."""
         return "keep_going"
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:178-189`)."""
         return "keep_going"
 
-    def _finish_part1(self, state: dict[str, Any]) -> None:
+    def _finish_part1(self, state: FieldReadable) -> None:
         """Track MS/CHeB lifetimes and first dredge-up (`:335-374`)."""
-        age = float(state["star_age"])
-        l_surf = float(state["surface_l_lsun"])
+        age = float(require_field(state, "star_age"))
+        l_surf = float(require_field(state, "surface_l_lsun"))
         if self.ms_t0 == 0.0:
-            if float(state["power_h_burn"]) > 0.99 * l_surf:
+            if float(require_field(state, "power_h_burn")) > 0.99 * l_surf:
                 self.ms_t0 = age
-        elif self.ms_t1 == 0.0 and float(state["center_h1"]) < 1.0e-4:
+        elif (
+            self.ms_t1 == 0.0
+            and float(require_field(state, "center_h1")) < 1.0e-4
+        ):
             self.ms_t1 = age
 
         if self.ms_t1 != 0.0 and self.cheb_t0 == 0.0:
-            if float(state["power_he_burn"]) > 0.01 * l_surf:
+            if float(require_field(state, "power_he_burn")) > 0.01 * l_surf:
                 self.cheb_t0 = age
-        elif self.cheb_t1 == 0.0 and float(state["center_he4"]) < 1.0e-4:
+        elif (
+            self.cheb_t1 == 0.0
+            and float(require_field(state, "center_he4")) < 1.0e-4
+        ):
             self.cheb_t1 = age
-            self.mcore_tacheb = float(state["he_core_mass"])
+            self.mcore_tacheb = float(require_field(state, "he_core_mass"))
 
         if self.ms_t1 > 0.0 and self.cheb_t0 == 0.0:
-            conv_bot = float(state["conv_mx1_bot"])
-            if float(state["conv_mx1_top"]) - conv_bot > 0.1:
+            conv_bot = float(require_field(state, "conv_mx1_bot"))
+            if float(require_field(state, "conv_mx1_top")) - conv_bot > 0.1:
                 self.m_1dup = min(
-                    conv_bot * float(state["star_mass"]), self.m_1dup
+                    conv_bot * float(require_field(state, "star_mass")),
+                    self.m_1dup,
                 )
 
-    def _finish_part2(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def _finish_part2(self, state: FieldReadable) -> str | dict[str, str]:
         """Track thermal pulses and stop after 3rd 3DUP pulse (`:375-421`)."""
-        he_core = float(state["he_core_mass"])
-        age = float(state["star_age"])
-        p_he = float(state["power_he_burn"])
+        he_core = float(require_field(state, "he_core_mass"))
+        age = float(require_field(state, "star_age"))
+        p_he = float(require_field(state, "power_he_burn"))
         if not self.in_lhe_peak:
             if p_he > 1.0e4:
                 self.in_lhe_peak = True
@@ -220,7 +231,10 @@ class C13PocketStarExtras:
                 ):
                     self.mcore_2tp_with_3dup = he_core
                     self.age_2tp_with_3dup = age
-        elif _helpers.fdiv(float(state["power_h_burn"]), p_he) > 10.0:
+        elif (
+            _helpers.fdiv(float(require_field(state, "power_h_burn")), p_he)
+            > 10.0
+        ):
             self.in_lhe_peak = False
 
         if self.tp_count > 0:
@@ -245,18 +259,21 @@ class C13PocketStarExtras:
             }
         return "keep_going"
 
-    def _finish_part4(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def _finish_part4(self, state: FieldReadable) -> str | dict[str, str]:
         """Stop after one TP cycle and update `pgstar` `c13` window
         (`:424-461`).
         """
         result: str | dict[str, str] = "keep_going"
-        p_he = float(state["power_he_burn"])
+        p_he = float(require_field(state, "power_he_burn"))
         if not self.in_lhe_peak:
             if p_he > 1.0e4:
                 self.in_lhe_peak = True
                 self.tp_count += 1
                 self.mcore_min_after_tp = self.mcore_at_tp
-        elif _helpers.fdiv(float(state["power_h_burn"]), p_he) > 10.0:
+        elif (
+            _helpers.fdiv(float(require_field(state, "power_h_burn")), p_he)
+            > 10.0
+        ):
             self.in_lhe_peak = False
 
         if not self.in_lhe_peak and self.tp_count == 1:
@@ -268,20 +285,20 @@ class C13PocketStarExtras:
                 "termination_code_str": "one thermal pulse cycle complete",
             }
 
-        nz = int(state["nz"])
-        xa_c13 = state["xa_c13"]
+        nz = int(require_field(state, "nz"))
+        xa_c13 = require_field(state, "xa_c13")
         k_max = max(range(nz), key=lambda idx: float(xa_c13[idx]))
         if float(xa_c13[k_max]) > 0.01:
-            m_msun = float(state["m"][k_max]) / constants.MSUN
+            m_msun = float(require_field(state, "m")[k_max]) / constants.MSUN
             self.pg_abundance_xrange = (m_msun - 0.0001, m_msun + 0.0001)
         else:
-            he_core = float(state["he_core_mass"])
+            he_core = float(require_field(state, "he_core_mass"))
             self.pg_abundance_xrange = (he_core - 0.0125, he_core + 0.0025)
         return result
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_finish_step(self, state: FieldReadable) -> str | dict[str, str]:
         """Dispatch per-stage step-end tracking (`:317-463`)."""
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 1:
             self._finish_part1(state)
             return "keep_going"
@@ -291,11 +308,11 @@ class C13PocketStarExtras:
             return self._finish_part4(state)
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         r"""Populate `testhub_extras` and check part-4 $^{13}\mathrm{C}$ pocket
         tolerances (`:466-582`).
         """
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 1:
             self.testhub_extras = {
                 "MS_lifetime": (self.ms_t1 - self.ms_t0) / 1.0e9,
@@ -317,18 +334,18 @@ class C13PocketStarExtras:
         elif part == 4:
             self._after_evolve_part4(state)
 
-    def _after_evolve_part4(self, state: dict[str, Any]) -> None:
+    def _after_evolve_part4(self, state: FieldReadable) -> None:
         r"""Evaluate $^{13}\mathrm{C}$ pocket metrics and tolerances
         (`:515-576`).
         """
-        nz = int(state["nz"])
-        xa_c13 = state["xa_c13"]
-        q = state["q"]
-        dq = state["dq"]
+        nz = int(require_field(state, "nz"))
+        xa_c13 = require_field(state, "xa_c13")
+        q = require_field(state, "q")
+        dq = require_field(state, "dq")
         k_max = max(range(nz), key=lambda idx: float(xa_c13[idx]))
         max_c13 = float(xa_c13[k_max])
         mass_max_c13 = (
-            float(state["mstar"])
+            float(require_field(state, "mstar"))
             * (float(q[k_max]) + float(dq[k_max]) / 2.0)
             / constants.MSUN
         )
@@ -336,9 +353,10 @@ class C13PocketStarExtras:
         for k in range(nz):
             if float(xa_c13[k]) > 5.0e-3:
                 pocket_dq += float(dq[k])
-        pocket_mass_c13 = pocket_dq * float(state["star_mass"])
+        pocket_mass_c13 = pocket_dq * float(require_field(state, "star_mass"))
         delta_surface_c12 = (
-            float(state["surface_c12"]) - self.initial_surface_c12
+            float(require_field(state, "surface_c12"))
+            - self.initial_surface_c12
         )
         self.testhub_extras = {
             "max_c13": max_c13,
@@ -346,7 +364,7 @@ class C13PocketStarExtras:
             "pocket_mass_c13": pocket_mass_c13,
             "delta_surface_c12": delta_surface_c12,
         }
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         self.within_tolerance = not (
             abs(max_c13 - float(x_ctrl[0])) > 1.0e-2
             or abs(mass_max_c13 - float(x_ctrl[1])) > 1.0e-2
@@ -355,7 +373,7 @@ class C13PocketStarExtras:
         )
 
 
-class Hb2MStarExtras:
+class Hb2MStarExtras(StarExtras):
     r"""Core-He-burning convective core mass at $Y_c = 0.5$ tracker from
     `star/test_suite/hb_2M/src/run_star_extras.f90:30-240`.
     """
@@ -374,10 +392,10 @@ class Hb2MStarExtras:
     }
 
     def other_photo_read(
-        self, state: dict[str, Any], records: list[bytes]
+        self, state: FieldReadable, records: list[bytes]
     ) -> dict[str, Any] | None:
         """Restore `mass_conv_core_y050` in part 3 (`:39-53`)."""
-        part = int(state["x_integer_ctrl"][0])
+        part = int(require_field(state, "x_integer_ctrl")[0])
         if part == 3:
             (self._mass_conv_core_y050,) = _helpers.unpack_photo_records(
                 "hb_2M part 3", records, "<d"
@@ -386,9 +404,9 @@ class Hb2MStarExtras:
             _helpers.unpack_photo_records(f"hb_2M part {part}", records, None)
         return None
 
-    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+    def other_photo_write(self, state: FieldReadable) -> list[bytes]:
         """`extras_photo_write`: `mass_conv_core_y050` in part 3 only."""
-        if int(state["x_integer_ctrl"][0]) != 3:
+        if int(require_field(state, "x_integer_ctrl")[0]) != 3:
             return []
         return [_helpers.unformatted_record([float(self._mass_conv_core_y050)])]
 
@@ -397,48 +415,50 @@ class Hb2MStarExtras:
         self.testhub_extras: dict[str, float] = {}
         self.within_tolerance: bool | None = None
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, _state: FieldReadable, restart: bool) -> None:
         """Initialize `mass_conv_core_y050` when not restarting (`:94-109`)."""
         if not restart:
             self._mass_conv_core_y050 = -1.0
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:154-162`)."""
         return "keep_going"
 
     def extra_history_columns(
-        self, _state: dict[str, Any]
+        self, _state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return `mass_conv_core_y050` history column (`:165-187`)."""
         return [("mass_conv_core_y050", self._mass_conv_core_y050)]
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return `zbar_div_abar` profile column (`:202-218`)."""
         return _helpers.zbar_div_abar_profile_column(state)
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str:
+    def extras_finish_step(self, state: FieldReadable) -> str:
         """Record `mass_conv_core` on first drop below `center_he4 = 0.5` in
         part 3 (`:222-239`).
         """
-        if int(state["x_integer_ctrl"][0]) == 3:
+        if int(require_field(state, "x_integer_ctrl")[0]) == 3:
             if (
-                float(state["center_he4"]) < 0.5
+                float(require_field(state, "center_he4")) < 0.5
                 and self._mass_conv_core_y050 < 0.0
             ):
-                self._mass_conv_core_y050 = float(state["mass_conv_core"])
+                self._mass_conv_core_y050 = float(
+                    require_field(state, "mass_conv_core")
+                )
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Record `testhub_extras` and check `x_ctrl(1:2)` bounds in part 3
         (`:112-150`).
         """
-        if int(state["x_integer_ctrl"][0]) == 3:
+        if int(require_field(state, "x_integer_ctrl")[0]) == 3:
             self.testhub_extras = {
                 "mass_conv_core_y050": self._mass_conv_core_y050
             }
-            x_ctrl = state["x_ctrl"]
+            x_ctrl = require_field(state, "x_ctrl")
             min_m = float(x_ctrl[0])
             max_m = float(x_ctrl[1])
             self.within_tolerance = not (
@@ -447,7 +467,7 @@ class Hb2MStarExtras:
             )
 
 
-class LowZStarExtras:
+class LowZStarExtras(StarExtras):
     """Extra history and profile `mixing_length_alpha` header items from
     `star/test_suite/low_z/src/run_star_extras.f90:38-204`.
     """
@@ -459,34 +479,44 @@ class LowZStarExtras:
         "how_many_extra_profile_header_items": "extra_profile_header_items",
     }
 
-    def extras_controls(self, _state: dict[str, Any]) -> None:
+    def extras_controls(self, _state: FieldReadable) -> None:
         """Header-item hooks (`:38-60`) are now auto-discovered by
         `PyStarExtrasAdapter`.
         """
         return None
 
     def extra_history_header_items(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return `mixing_length_alpha` history header item (`:109-129`)."""
-        return [("mixing_length_alpha", float(state["mixing_length_alpha"]))]
+        return [
+            (
+                "mixing_length_alpha",
+                float(require_field(state, "mixing_length_alpha")),
+            )
+        ]
 
     def extra_profile_header_items(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return `mixing_length_alpha` profile header item (`:132-152`)."""
-        return [("mixing_length_alpha", float(state["mixing_length_alpha"]))]
+        return [
+            (
+                "mixing_length_alpha",
+                float(require_field(state, "mixing_length_alpha")),
+            )
+        ]
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:88-96`)."""
         return "keep_going"
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:195-203`)."""
         return "keep_going"
 
 
-class RCrBStarExtras:
+class RCrBStarExtras(StarExtras):
     """Post-evolution `T > 1e8 K` cell locator writing `inlist_nzhi` from
     `star/test_suite/R_CrB_star/src/run_star_extras.f90:37-182`.
     """
@@ -498,26 +528,26 @@ class RCrBStarExtras:
     def __init__(self) -> None:
         self.saved_nzhi: int | None = None
 
-    def extras_start_step(self, _state: dict[str, Any]) -> str:
+    def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:99-107`)."""
         return "keep_going"
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:111-119`)."""
         return "keep_going"
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:173-181`)."""
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Write `&star_job set_nzhi = k /` to `inlist_nzhi` when
         `x_logical_ctrl(1)` is true (`:68-96`).
         """
-        if not bool(state["x_logical_ctrl"][0]):
+        if not bool(require_field(state, "x_logical_ctrl")[0]):
             return
-        nz = int(state["nz"])
-        t_arr = state["t"]
+        nz = int(require_field(state, "nz"))
+        t_arr = require_field(state, "t")
         # Matches Fortran `do k = 1, s% nz; if (s% T(k) > 1d8) exit; end do`,
         # which leaves `k == nz + 1` when no cell exceeds `1d8 K` (:84-86).
         k_1based = nz + 1
@@ -526,7 +556,9 @@ class RCrBStarExtras:
                 k_1based = k + 1
                 break
         self.saved_nzhi = k_1based
-        out_path = pathlib.Path(str(state["case_dir"])) / "inlist_nzhi"
+        out_path = (
+            pathlib.Path(str(require_field(state, "case_dir"))) / "inlist_nzhi"
+        )
         out_path.write_text(
             f" &star_job\n  set_nzhi = {k_1based:4d}\n /\n",
             encoding="utf-8",

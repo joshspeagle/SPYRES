@@ -17,11 +17,17 @@ import inspect
 import pathlib
 import pkgutil
 import struct
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import pytest
 
 import tests.case_extras as case_extras
+from spyres.extras import (
+    ExtrasSignatureError,
+    ExtrasSuiteMismatchError,
+    validate_handler,
+)
+from spyres.extras.types import SuiteName
 from spyres.testing.harness import case_manifest, runner_paths
 from tests.case_extras import _helpers, routine_diff
 
@@ -406,3 +412,76 @@ def test_cepheid_extra_iwork_holds_the_flags_finish_step_stored() -> None:
     assert handler.extra_iwork({}) == [0, 0]
     handler.extras_finish_step({})
     assert handler.extra_iwork({}) == [1, 0]
+
+
+_STAR_MODE_ASTERO_HANDLERS = frozenset(
+    {
+        "AsteroAdiplsExtras",
+        "AsteroGyreExtras",
+        "SurfaceEffectsExtras",
+    }
+)
+
+
+def test_all_case_extras_handlers_pass_validate_handler() -> None:
+    """Every ``tests/case_extras`` handler passes ``validate_handler``."""
+    checked = {"star": 0, "binary": 0, "astero": 0}
+    for info in pkgutil.iter_modules(case_extras.__path__):
+        mod = importlib.import_module(f"tests.case_extras.{info.name}")
+        for name, cls in inspect.getmembers(mod, inspect.isclass):
+            if cls.__module__ != mod.__name__ or name.startswith("_"):
+                continue
+            suite: SuiteName
+            if info.name == "binary_extras":
+                suite = "binary"
+                require_astero = True
+            elif info.name == "astero_extras":
+                suite = "astero"
+                require_astero = name not in _STAR_MODE_ASTERO_HANDLERS
+            else:
+                suite = "star"
+                require_astero = True
+            if info.name == "rsp_extras":
+                handler = cast(Any, cls)(
+                    emit_eight_history_columns=False, write_lina_file=False
+                )
+            else:
+                handler = cls()
+            validate_handler(
+                handler,
+                expected_suite=suite,
+                spec_label=f"{mod.__name__}:{name}",
+                require_astero_callbacks=require_astero,
+            )
+            checked[suite] += 1
+    assert checked == {"star": 53, "binary": 5, "astero": 9}
+
+    # Also verify every handler attached across the 106 manifest cases.
+    attached = _attached_cases()
+    assert attached
+    for suite_str, case_name, _case_dir, handler in attached:
+        require_astero = (
+            type(handler).__name__ not in _STAR_MODE_ASTERO_HANDLERS
+        )
+        validate_handler(
+            handler,
+            expected_suite=cast(SuiteName, suite_str),
+            spec_label=f"{suite_str}/{case_name}",
+            require_astero_callbacks=require_astero,
+        )
+
+    # Negative control: star-mode astero handler fails strict search gate,
+    # and binary handler fails star suite validation.
+    ast_mod = importlib.import_module("tests.case_extras.astero_extras")
+    with pytest.raises(ExtrasSignatureError, match="set_param"):
+        validate_handler(
+            ast_mod.SurfaceEffectsExtras(),
+            expected_suite="astero",
+            require_astero_callbacks=True,
+        )
+    bin_mod = importlib.import_module("tests.case_extras.binary_extras")
+    with pytest.raises(ExtrasSuiteMismatchError, match="StarExtras"):
+        validate_handler(
+            bin_mod.DoubleBhBinaryExtras(),
+            expected_suite="star",
+        )

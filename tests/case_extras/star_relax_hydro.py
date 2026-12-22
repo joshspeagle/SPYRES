@@ -18,7 +18,9 @@ import struct
 from typing import Any, ClassVar
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import get_field, require_field
 
 # Exact IEEE-754 single-precision literal `1e-5` promoted to `real(dp)` at
 # `star/test_suite/accreted_material_j/src/run_star_extras.f90:125`.
@@ -36,14 +38,18 @@ def _fmt_d26_18(val: float) -> str:
     return f"{float(val):26.18E}"
 
 
-def _surface_luminosity_erg_s(state: dict[str, Any]) -> float:
+_MISSING = object()
+
+
+def _surface_luminosity_erg_s(state: FieldReadable) -> float:
     """Return surface luminosity $L_1$ in erg/s from `l` or `surface_l_lsun`."""
-    if "l" in state:
-        return float(state["l"][0])
-    return float(state["surface_l_lsun"]) * float(constants.LSUN)
+    l_arr = get_field(state, "l", _MISSING)
+    if l_arr is not _MISSING:
+        return float(l_arr[0])
+    return float(require_field(state, "surface_l_lsun")) * float(constants.LSUN)
 
 
-class RelaxCompositionJEntropyStarExtras:
+class RelaxCompositionJEntropyStarExtras(StarExtras):
     """Relaxation-profile generator and `(Teff, L)` checker
     (`star/test_suite/relax_composition_j_entropy/src/run_star_extras.f90`).
     """
@@ -88,19 +94,21 @@ class RelaxCompositionJEntropyStarExtras:
         self.target_l = _parse_fortran_float(t_lines[1])
         return init_mass
 
-    def extras_controls(self, state: dict[str, Any]) -> dict[str, float] | None:
+    def extras_controls(self, state: FieldReadable) -> dict[str, float] | None:
         """Load part-2 targets and return `initial_mass` when
         `x_integer_ctrl(1) == 2` (`:41-105`).
         """
-        if int(state["x_integer_ctrl"][0]) != 2:
+        if int(require_field(state, "x_integer_ctrl")[0]) != 2:
             return None
-        init_mass = self.load_part2_targets(str(state["case_dir"]))
+        init_mass = self.load_part2_targets(
+            str(require_field(state, "case_dir"))
+        )
         return {"initial_mass": init_mass}
 
-    def extras_check_model(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_check_model(self, state: FieldReadable) -> str | dict[str, str]:
         """Verify relaxed `(Teff, L(1))` within 0.5% in part 2 (`:124-159`)."""
-        if int(state["x_integer_ctrl"][0]) == 2:
-            teff = float(state["teff"])
+        if int(require_field(state, "x_integer_ctrl")[0]) == 2:
+            teff = float(require_field(state, "teff"))
             l_surf_erg = _surface_luminosity_erg_s(state)
             bad_teff = (
                 teff > self.target_teff * 1.005
@@ -129,12 +137,12 @@ class RelaxCompositionJEntropyStarExtras:
             }
         return "keep_going"
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_finish_step(self, state: FieldReadable) -> str | dict[str, str]:
         """Write the 5 relaxation `.dat` files once `Teff < 8000 K` in part 1
         (`:232-348`).
         """
-        if int(state["x_integer_ctrl"][0]) == 1:
-            teff = float(state["teff"])
+        if int(require_field(state, "x_integer_ctrl")[0]) == 1:
+            teff = float(require_field(state, "teff"))
             if teff < 8000.0:
                 self._write_relax_files(state)
                 return {
@@ -145,18 +153,18 @@ class RelaxCompositionJEntropyStarExtras:
         return "keep_going"
 
     def _build_zone_relax_tables(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> tuple[list[str], list[str], list[str]]:
         """Format cell-wise entropy, angular-momentum, and composition tables
         (`:260-307`).
         """
-        nz = int(state["nz"])
-        species = int(state["species"])
-        q = state["q"]
-        dq = state["dq"]
-        entropy = state["entropy"]
-        j_rot = state["j_rot"]
-        xa = state["xa"]
+        nz = int(require_field(state, "nz"))
+        species = int(require_field(state, "species"))
+        q = require_field(state, "q")
+        dq = require_field(state, "dq")
+        entropy = require_field(state, "entropy")
+        j_rot = require_field(state, "j_rot")
+        xa = require_field(state, "xa")
         ent_lines = [f" {nz}"]
         ang_lines = [f" {nz}"]
         comp_lines = [f" {nz} {species}"]
@@ -178,11 +186,11 @@ class RelaxCompositionJEntropyStarExtras:
             comp_lines.append(f"{_fmt_d26_18(xq_mid)}{xa_fmt}")
         return ent_lines, ang_lines, comp_lines
 
-    def _write_relax_files(self, state: dict[str, Any]) -> None:
+    def _write_relax_files(self, state: FieldReadable) -> None:
         """Write `entropy.dat`, `angular_momentum.dat`, `composition.dat`,
         `initial_mass.dat`, and `target_vals.dat` (`:260-339`).
         """
-        root = pathlib.Path(str(state["case_dir"]))
+        root = pathlib.Path(str(require_field(state, "case_dir")))
         ent_lines, ang_lines, comp_lines = self._build_zone_relax_tables(state)
         (root / "entropy.dat").write_text(
             "\n".join(ent_lines) + "\n", encoding="utf-8"
@@ -194,19 +202,20 @@ class RelaxCompositionJEntropyStarExtras:
             "\n".join(comp_lines) + "\n", encoding="utf-8"
         )
         (root / "initial_mass.dat").write_text(
-            f"{_fmt_d26_18(float(state['star_mass']))}\n", encoding="utf-8"
+            f"{_fmt_d26_18(float(require_field(state, 'star_mass')))}\n",
+            encoding="utf-8",
         )
         l1 = _surface_luminosity_erg_s(state)
-        teff = float(state["teff"])
+        teff = float(require_field(state, "teff"))
         (root / "target_vals.dat").write_text(
             f"{_fmt_d26_18(teff)}\n{_fmt_d26_18(l1)}\n", encoding="utf-8"
         )
 
-    def extras_after_evolve(self, _state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, _state: FieldReadable) -> None:
         """Complete post-evolution hook (`:351-362`)."""
 
 
-class AccretedMaterialJStarExtras:
+class AccretedMaterialJStarExtras(StarExtras):
     """Keplerian `accreted_material_j` hook and angular-momentum budget check
     from `star/test_suite/accreted_material_j/src/run_star_extras.f90:37-246`.
     """
@@ -222,23 +231,29 @@ class AccretedMaterialJStarExtras:
         self._lxtra2 = False
         self.wind_switch_ok: bool | None = None
 
-    def extras_controls(self, _state: dict[str, Any]) -> None:
+    def extras_controls(self, _state: FieldReadable) -> None:
         """Reset `lxtra(1:2)` flags (`:37-61`)."""
         self._lxtra1 = False
         self._lxtra2 = False
 
     def compute_accretor_adjust_mdot(
-        self, state: dict[str, Any], current_mdot: float
+        self, state: FieldReadable, current_mdot: float
     ) -> tuple[float, float]:
         r"""Compute `(accreted_material_j, mstar_dot)` in
         $(\mathrm{cm^2\,s^{-1}}, \mathrm{g\,s^{-1}})$ (`:63-74`).
         """
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         # Fortran evaluates `cgrav(1) * mstar * photosphere_r * Rsun`
         # left-to-right (`:69`).
-        r_phot = float(state["photosphere_r"])
+        r_phot = float(require_field(state, "photosphere_r"))
         j_acc = float(x_ctrl[0]) * math.sqrt(
-            ((float(state["cgrav"][0]) * float(state["mstar"])) * r_phot)
+            (
+                (
+                    float(require_field(state, "cgrav")[0])
+                    * float(require_field(state, "mstar"))
+                )
+                * r_phot
+            )
             * constants.RSUN
         )
         mdot_new = float(current_mdot) + (
@@ -248,7 +263,7 @@ class AccretedMaterialJStarExtras:
         return j_acc, mdot_new
 
     def other_adjust_mdot(
-        self, state: dict[str, Any], current_mdot: float
+        self, state: FieldReadable, current_mdot: float
     ) -> dict[str, float]:
         """Set `accreted_material_j` and `mstar_dot` via `accretor_adjust_mdot`
         (`:63-74`).
@@ -260,22 +275,22 @@ class AccretedMaterialJStarExtras:
         }
 
     def extras_check_model(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, str] | dict[str, str]:
         """Check step accreted `J` error and implicit-wind sign flip
         (`:101-158`).
         """
         result: str | tuple[str, str] = "keep_going"
-        model_number = int(state["model_number"])
-        mstar_dot = float(state["mstar_dot"])
+        model_number = int(require_field(state, "model_number"))
+        mstar_dot = float(require_field(state, "mstar_dot"))
         if model_number > 1 and mstar_dot > 0.0:
             expected_dj = (
-                float(state["accreted_material_j"])
+                float(require_field(state, "accreted_material_j"))
                 * mstar_dot
-                * float(state["dt"])
+                * float(require_field(state, "dt"))
             )
-            j_cur = float(state["total_angular_momentum"])
-            j_old = float(state["total_angular_momentum_old"])
+            j_cur = float(require_field(state, "total_angular_momentum"))
+            j_old = float(require_field(state, "total_angular_momentum_old"))
             am_error = _helpers.fdiv(expected_dj - (j_cur - j_old), expected_dj)
             if (
                 abs(am_error) > 1.0e-5
@@ -283,14 +298,14 @@ class AccretedMaterialJStarExtras:
             ):
                 result = ("terminate", "Error in accreted J is too high!")
 
-        if model_number > 1 and int(state["generations"]) > 1:
-            mstar_dot_old = float(state["mstar_dot_old"])
+        if model_number > 1 and int(require_field(state, "generations")) > 1:
+            mstar_dot_old = float(require_field(state, "mstar_dot_old"))
             if mstar_dot < 0.0 and mstar_dot_old > 0.0:
                 self._lxtra1 = True
             if mstar_dot > 0.0 and mstar_dot_old < 0.0:
                 self._lxtra2 = True
 
-        if float(state["center_h1"]) < 1.0e-6:
+        if float(require_field(state, "center_h1")) < 1.0e-6:
             self.wind_switch_ok = self._lxtra1
             # `s% termination_code = t_xa_central_lower_limit` or
             # `t_extras_check_model` (`:139-147`).
@@ -308,12 +323,12 @@ class AccretedMaterialJStarExtras:
 
         return result
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:225-245`)."""
         return "keep_going"
 
 
-class MakeSdbStarExtras:
+class MakeSdbStarExtras(StarExtras):
     """Hydrogen-envelope retry and wind-shutoff controller from
     `star/test_suite/make_sdb/src/run_star_extras.f90:38-180`.
     """
@@ -324,11 +339,13 @@ class MakeSdbStarExtras:
     }
 
     def extras_startup(
-        self, state: dict[str, Any], _restart: bool
+        self, state: FieldReadable, _restart: bool
     ) -> dict[str, float] | None:
         """Turn off winds when initial `h_env_mass < x_ctrl(1)` (`:57-76`)."""
-        h_upper_limit = float(state["x_ctrl"][0])
-        h_env_mass = float(state["star_mass"]) - float(state["he_core_mass"])
+        h_upper_limit = float(require_field(state, "x_ctrl")[0])
+        h_env_mass = float(require_field(state, "star_mass")) - float(
+            require_field(state, "he_core_mass")
+        )
         if h_env_mass < h_upper_limit:
             return {
                 "reimers_scaling_factor": 0.0,
@@ -337,20 +354,22 @@ class MakeSdbStarExtras:
         return None
 
     def extras_check_model(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, dict[str, float]]:
         """Retry below `h_lower_limit` or shut off winds inside target window
         (`:92-117`).
         """
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         h_upper_limit = float(x_ctrl[0])
         h_lower_limit = (1.0 - float(x_ctrl[1])) * h_upper_limit
-        h_env_mass = float(state["star_mass"]) - float(state["he_core_mass"])
+        h_env_mass = float(require_field(state, "star_mass")) - float(
+            require_field(state, "he_core_mass")
+        )
         if h_env_mass > h_upper_limit:
             return "keep_going"
         if (
             h_env_mass < h_lower_limit
-            and float(state["reimers_scaling_factor"]) > 0.0
+            and float(require_field(state, "reimers_scaling_factor")) > 0.0
         ):
             return "retry"
         return (
@@ -361,12 +380,12 @@ class MakeSdbStarExtras:
             },
         )
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:171-179`)."""
         return "keep_going"
 
 
-class ConserveAngularMomentumStarExtras:
+class ConserveAngularMomentumStarExtras(StarExtras):
     """Total angular-momentum conservation monitor (`1e-9` relative tolerance,
     `star/test_suite/conserve_angular_momentum/src/run_star_extras.f90:32-177`).
     """
@@ -381,19 +400,17 @@ class ConserveAngularMomentumStarExtras:
         self._total_angular_momentum = 0.0
         self.rel_err_total_j: float | None = None
 
-    def extras_controls(self, _state: dict[str, Any]) -> None:
+    def extras_controls(self, _state: FieldReadable) -> None:
         """Zero reference angular momentum (`:40-56`)."""
         self._total_angular_momentum = 0.0
 
-    def extras_check_model(
-        self, state: dict[str, Any]
-    ) -> str | tuple[str, str]:
+    def extras_check_model(self, state: FieldReadable) -> str | tuple[str, str]:
         """Record initial `total_angular_momentum` and check `1e-9` drift
         (`:91-114`).
         """
-        if bool(state["create_pre_main_sequence_model"]):
+        if bool(require_field(state, "create_pre_main_sequence_model")):
             return "keep_going"
-        j_cur = float(state["total_angular_momentum"])
+        j_cur = float(require_field(state, "total_angular_momentum"))
         if self._total_angular_momentum == 0.0:
             self._total_angular_momentum = j_cur
             return "keep_going"
@@ -407,22 +424,22 @@ class ConserveAngularMomentumStarExtras:
             )
         return "keep_going"
 
-    def extras_finish_step(self, _state: dict[str, Any]) -> str:
+    def extras_finish_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:168-176`)."""
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Compute final relative angular-momentum drift (`:71-87`)."""
-        if not bool(state["create_pre_main_sequence_model"]):
-            _ = int(state["model_number"])
-            j_cur = float(state["total_angular_momentum"])
+        if not bool(require_field(state, "create_pre_main_sequence_model")):
+            _ = int(require_field(state, "model_number"))
+            j_cur = float(require_field(state, "total_angular_momentum"))
             self.rel_err_total_j = _helpers.fdiv(
                 self._total_angular_momentum - j_cur,
                 self._total_angular_momentum,
             )
 
 
-class HseRiemannStarExtras:
+class HseRiemannStarExtras(StarExtras):
     """Hydrostatic Riemann shock-reach stop and Mach-number check from
     `star/test_suite/hse_riemann/src/run_star_extras.f90:37-216`.
     """
@@ -438,7 +455,7 @@ class HseRiemannStarExtras:
         self.max_abs_v_div_cs: float | None = None
         self.within_tolerance: bool | None = None
 
-    def extras_check_model(self, _state: dict[str, Any]) -> str:
+    def extras_check_model(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:95-103`)."""
         return "keep_going"
 
@@ -481,30 +498,32 @@ class HseRiemannStarExtras:
             ("Pmax_m_div_Msun", float(m[k]) / constants.MSUN),
         ]
 
-    def extras_finish_step(
-        self, state: dict[str, Any]
-    ) -> str | tuple[str, str]:
+    def extras_finish_step(self, state: FieldReadable) -> str | tuple[str, str]:
         """Stop when a supersonic cell exceeds `x_ctrl(9) * Rsun`
         (`:197-215`).
         """
-        x9 = float(state["x_ctrl"][8])
+        x9 = float(require_field(state, "x_ctrl")[8])
         if x9 <= 0.0:
             return "keep_going"
-        nz = int(state["nz"])
-        v = state["v"]
-        cs = state["csound"]
-        r = state["r"]
+        nz = int(require_field(state, "nz"))
+        v = require_field(state, "v")
+        cs = require_field(state, "csound")
+        r = require_field(state, "r")
         r_target = x9 * constants.RSUN
         for k in range(nz):
             if float(v[k]) > float(cs[k]) and float(r[k]) > r_target:
                 return ("terminate", "shock has reached target location")
         return "keep_going"
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Check `max(|v|/cs) <= 0.1` and `time >= 0.99e5 s` (`:68-91`)."""
-        nz = int(state["nz"])
-        vel = state["u"] if bool(state["u_flag"]) else state["v"]
-        cs = state["csound"]
+        nz = int(require_field(state, "nz"))
+        vel = (
+            require_field(state, "u")
+            if bool(require_field(state, "u_flag"))
+            else require_field(state, "v")
+        )
+        cs = require_field(state, "csound")
         max_mach = max(
             (
                 abs(_helpers.fdiv(float(vel[k]), float(cs[k])))
@@ -513,7 +532,7 @@ class HseRiemannStarExtras:
             default=0.0,
         )
         self.max_abs_v_div_cs = max_mach
-        time_sec = float(state["time"])
+        time_sec = float(require_field(state, "time"))
         self.within_tolerance = (not (max_mach > 0.1)) and (
             not (time_sec < 0.99e5)
         )

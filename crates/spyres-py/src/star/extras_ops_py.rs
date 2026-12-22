@@ -36,6 +36,8 @@ use pyo3::types::{PyBool, PyDict, PyList};
 use spyres_star::inlist::runner::StarExtras;
 use spyres_star::{StarError, StarModel};
 
+use super::extras_adapter_setup_py::hook_is_active;
+
 /// Key of the ordered `star_lib` calls in a hook's result dict.
 pub(crate) const OPS_KEY: &str = "ops";
 /// Key naming the handler method that continues the hook after its ops.
@@ -333,7 +335,7 @@ pub(crate) fn extract_ops_request(
                 "{method}: '{CONTINUE_KEY}' must be a method name"
             ))
         })?;
-        let callable = handler.hasattr(next.as_str())?
+        let callable = hook_is_active(handler, next.as_str())?
             && handler.getattr(next.as_str())?.is_callable();
         if !callable {
             return Err(PyValueError::new_err(format!(

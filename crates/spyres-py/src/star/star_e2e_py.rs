@@ -22,7 +22,9 @@ use spyres_star::{
 };
 
 use crate::binary_astero::binary_extras_adapter_py::run_with_binary_extras;
-use crate::star::extras_adapter_setup_py::run_with_star_extras;
+use crate::star::extras_adapter_setup_py::{
+    hook_is_active, run_with_star_extras,
+};
 use crate::star::star_helpers_py::to_py_err;
 use crate::star::star_py::PyStarModel;
 
@@ -335,7 +337,7 @@ pub fn star_run_astero_test_suite_case<'py>(
         resolution_factor: None,
     };
     let is_case_hooks = match &extras {
-        Some(obj) => obj.bind(py).hasattr("set_param")?,
+        Some(obj) => hook_is_active(obj.bind(py), "set_param")?,
         None => true,
     };
     if !is_case_hooks {
