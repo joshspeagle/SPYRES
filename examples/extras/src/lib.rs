@@ -13,6 +13,8 @@ pub mod star_agb_hb;
 pub mod star_atm_pulse;
 pub mod star_burn_flame;
 pub mod star_extras_cases;
+pub mod star_mixing_init;
+pub mod star_ns_wd_simplex;
 pub mod star_relax_hydro;
 pub mod star_winds_hooks;
 pub mod t_tau_gradr;
@@ -31,13 +33,19 @@ pub use t_tau_gradr::TTauGradrExtras;
 /// Static registry of `StarExtras` handlers linked into this binary.
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
+    "examples_extras::star::1M_pre_ms_to_wd",
     "examples_extras::star::T_tau_gradr",
     "examples_extras::star::accreted_material_j",
     "examples_extras::star::check_redo",
     "examples_extras::star::conserve_angular_momentum",
+    "examples_extras::star::extended_convective_penetration",
     "examples_extras::star::hse_riemann",
     "examples_extras::star::magnetic_braking",
+    "examples_extras::star::make_env",
     "examples_extras::star::make_sdb",
+    "examples_extras::star::ns_c",
+    "examples_extras::star::ns_h",
+    "examples_extras::star::ns_he",
     "examples_extras::star::other_physics_hooks",
     "examples_extras::star::relax_composition_j_entropy",
     "examples_extras::star::rsp_BEP",
@@ -49,7 +57,11 @@ pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::star::rsp_check_2nd_crossing",
     "examples_extras::star::rsp_gyre",
     "examples_extras::star::rsp_save_and_load_file",
+    "examples_extras::star::simplex_solar_calibration",
     "examples_extras::star::twin_studies",
+    "examples_extras::star::tzo",
+    "examples_extras::star::wd_cool_0.6M",
+    "examples_extras::star::wd_nova_burst",
     "examples_extras::star::1.4M_ms_op_mono",
     "examples_extras::star::check_pulse_atm",
     "examples_extras::star::gyre_in_mesa_bcep",
@@ -290,82 +302,99 @@ fn check_common_gates(
     }
 }
 
-/// Statically dispatches a [`StarExtras`] handler or fails closed.
-///
-/// # Errors
-/// Returns [`DispatchError`] on stub status, Python language requests, missing
-/// or unknown handlers, or unknown languages.
-#[allow(clippy::too_many_lines)]
-pub fn dispatch_star_handler(
-    req: &ExtrasDispatchRequest<'_>,
-) -> Result<Box<dyn StarExtras>, DispatchError> {
-    let Some(handler) = check_common_gates(req, LINKED_STAR_HANDLERS)? else {
-        return Ok(Box::new(DefaultStarExtras));
-    };
-    match handler.as_str() {
+fn dispatch_core_star_handler(handler: &str) -> Option<Box<dyn StarExtras>> {
+    match handler {
         "examples_extras::TTauGradrExtras"
         | "examples_extras::star::T_tau_gradr" => {
-            Ok(Box::new(TTauGradrExtras::default()))
+            Some(Box::new(TTauGradrExtras::default()))
+        }
+        "examples_extras::star::1M_pre_ms_to_wd" => {
+            Some(Box::new(star::pre_ms_1m_to_wd::extras()))
         }
         "examples_extras::star::accreted_material_j" => {
-            Ok(Box::new(star::accreted_material_j::extras()))
+            Some(Box::new(star::accreted_material_j::extras()))
         }
         "examples_extras::star::check_redo" => {
-            Ok(Box::new(star::check_redo::extras()))
+            Some(Box::new(star::check_redo::extras()))
         }
         "examples_extras::star::conserve_angular_momentum" => {
-            Ok(Box::new(star::conserve_angular_momentum::extras()))
+            Some(Box::new(star::conserve_angular_momentum::extras()))
+        }
+        "examples_extras::star::extended_convective_penetration" => {
+            Some(Box::new(star::extended_convective_penetration::extras()))
         }
         "examples_extras::star::hse_riemann" => {
-            Ok(Box::new(star::hse_riemann::extras()))
+            Some(Box::new(star::hse_riemann::extras()))
         }
         "examples_extras::star::magnetic_braking" => {
-            Ok(Box::new(star::magnetic_braking::extras()))
+            Some(Box::new(star::magnetic_braking::extras()))
+        }
+        "examples_extras::star::make_env" => {
+            Some(Box::new(star::make_env::extras()))
         }
         "examples_extras::star::make_sdb" => {
-            Ok(Box::new(star::make_sdb::extras()))
+            Some(Box::new(star::make_sdb::extras()))
         }
+        "examples_extras::star::ns_c" => Some(Box::new(star::ns_c::extras())),
+        "examples_extras::star::ns_h" => Some(Box::new(star::ns_h::extras())),
+        "examples_extras::star::ns_he" => Some(Box::new(star::ns_he::extras())),
         "examples_extras::star::other_physics_hooks" => {
-            Ok(Box::new(star::other_physics_hooks::extras()))
+            Some(Box::new(star::other_physics_hooks::extras()))
         }
         "examples_extras::star::relax_composition_j_entropy" => {
-            Ok(Box::new(star::relax_composition_j_entropy::extras()))
+            Some(Box::new(star::relax_composition_j_entropy::extras()))
         }
         "examples_extras::star::rsp_BEP" => {
-            Ok(Box::new(star::rsp_bep::extras()))
+            Some(Box::new(star::rsp_bep::extras()))
         }
         "examples_extras::star::rsp_BLAP" => {
-            Ok(Box::new(star::rsp_blap::extras()))
+            Some(Box::new(star::rsp_blap::extras()))
         }
         "examples_extras::star::rsp_Cepheid" => {
-            Ok(Box::new(star::rsp_cepheid::extras()))
+            Some(Box::new(star::rsp_cepheid::extras()))
         }
         "examples_extras::star::rsp_Delta_Scuti" => {
-            Ok(Box::new(star::rsp_delta_scuti::extras()))
+            Some(Box::new(star::rsp_delta_scuti::extras()))
         }
         "examples_extras::star::rsp_RR_Lyrae" => {
-            Ok(Box::new(star::rsp_rr_lyrae::extras()))
+            Some(Box::new(star::rsp_rr_lyrae::extras()))
         }
         "examples_extras::star::rsp_Type_II_Cepheid" => {
-            Ok(Box::new(star::rsp_type_ii_cepheid::extras()))
+            Some(Box::new(star::rsp_type_ii_cepheid::extras()))
         }
         "examples_extras::star::rsp_check_2nd_crossing" => {
-            Ok(Box::new(star::rsp_check_2nd_crossing::extras()))
+            Some(Box::new(star::rsp_check_2nd_crossing::extras()))
         }
         "examples_extras::star::rsp_gyre" => {
-            Ok(Box::new(star::rsp_gyre::extras()))
+            Some(Box::new(star::rsp_gyre::extras()))
         }
         "examples_extras::star::rsp_save_and_load_file" => {
-            Ok(Box::new(star::rsp_save_and_load_file::extras()))
+            Some(Box::new(star::rsp_save_and_load_file::extras()))
+        }
+        "examples_extras::star::simplex_solar_calibration" => {
+            Some(Box::new(star::simplex_solar_calibration::extras()))
         }
         "examples_extras::star::twin_studies" => {
-            Ok(Box::new(star::twin_studies::extras()))
+            Some(Box::new(star::twin_studies::extras()))
         }
+        "examples_extras::star::tzo" => Some(Box::new(star::tzo::extras())),
+        "examples_extras::star::wd_cool_0.6M" => {
+            Some(Box::new(star::wd_cool_0_6m::extras()))
+        }
+        "examples_extras::star::wd_nova_burst" => {
+            Some(Box::new(star::wd_nova_burst::extras()))
+        }
+        _ => None,
+    }
+}
+
+fn dispatch_suite_star_handler(handler: &str) -> Option<Box<dyn StarExtras>> {
+    match handler {
         "examples_extras::star::1.4M_ms_op_mono" => {
-            Ok(Box::new(star_atm_pulse::ms_op_mono_extras()))
+            Some(Box::new(star_atm_pulse::ms_op_mono_extras()))
         }
         "examples_extras::star::check_pulse_atm" => {
-            Ok(Box::new(star_atm_pulse::check_pulse_atm_extras()))
+            Some(Box::new(star_atm_pulse::check_pulse_atm_extras()))
         }
         "examples_extras::star::gyre_in_mesa_bcep"
         | "examples_extras::star::gyre_in_mesa_envelope"
@@ -373,48 +402,64 @@ pub fn dispatch_star_handler(
         | "examples_extras::star::gyre_in_mesa_rsg"
         | "examples_extras::star::gyre_in_mesa_spb"
         | "examples_extras::star::gyre_in_mesa_wd" => {
-            Ok(Box::new(star_atm_pulse::gyre_in_mesa_extras()))
+            Some(Box::new(star_atm_pulse::gyre_in_mesa_extras()))
         }
         "examples_extras::star::R_CrB_star" => {
-            Ok(Box::new(star_agb_hb::r_crb_star_extras()))
+            Some(Box::new(star_agb_hb::r_crb_star_extras()))
         }
         "examples_extras::star::c13_pocket" => {
-            Ok(Box::new(star_agb_hb::c13_pocket_extras()))
+            Some(Box::new(star_agb_hb::c13_pocket_extras()))
         }
         "examples_extras::star::hb_2M" => {
-            Ok(Box::new(star_agb_hb::hb_2m_extras()))
+            Some(Box::new(star_agb_hb::hb_2m_extras()))
         }
         "examples_extras::star::low_z" => {
-            Ok(Box::new(star_agb_hb::low_z_extras()))
+            Some(Box::new(star_agb_hb::low_z_extras()))
         }
         "examples_extras::star::5M_cepheid_blue_loop" => {
-            Ok(Box::new(star_burn_flame::cepheid_blue_loop_extras()))
+            Some(Box::new(star_burn_flame::cepheid_blue_loop_extras()))
         }
         "examples_extras::star::adjust_net" => {
-            Ok(Box::new(star_burn_flame::adjust_net_extras()))
+            Some(Box::new(star_burn_flame::adjust_net_extras()))
         }
         "examples_extras::star::carbon_kh" => {
-            Ok(Box::new(star_burn_flame::carbon_kh_extras()))
+            Some(Box::new(star_burn_flame::carbon_kh_extras()))
         }
         "examples_extras::star::cburn_inward" => {
-            Ok(Box::new(star_burn_flame::cburn_inward_extras()))
+            Some(Box::new(star_burn_flame::cburn_inward_extras()))
         }
         "examples_extras::star::conductive_flame" => {
-            Ok(Box::new(star_burn_flame::conductive_flame_extras()))
+            Some(Box::new(star_burn_flame::conductive_flame_extras()))
         }
         "examples_extras::star::pisn" => {
-            Ok(Box::new(star_burn_flame::pisn_extras()))
+            Some(Box::new(star_burn_flame::pisn_extras()))
         }
-        other => Err(DispatchError::UnknownHandler {
+        _ => None,
+    }
+}
+
+/// Statically dispatches a [`StarExtras`] handler or fails closed.
+///
+/// # Errors
+/// Returns [`DispatchError`] on stub status, Python language requests, missing
+/// or unknown handlers, or unknown languages.
+pub fn dispatch_star_handler(
+    req: &ExtrasDispatchRequest<'_>,
+) -> Result<Box<dyn StarExtras>, DispatchError> {
+    let Some(handler) = check_common_gates(req, LINKED_STAR_HANDLERS)? else {
+        return Ok(Box::new(DefaultStarExtras));
+    };
+    dispatch_core_star_handler(&handler)
+        .or_else(|| dispatch_suite_star_handler(&handler))
+        .ok_or_else(|| DispatchError::UnknownHandler {
             config_path: req.config_path.to_owned(),
             table_name: req.table_name.to_owned(),
-            handler: other.to_owned(),
+            handler,
             linked: LINKED_STAR_HANDLERS
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
-        }),
-    }
+        })
 }
 
 /// Statically dispatches a [`BinaryExtras`] handler or fails closed.
