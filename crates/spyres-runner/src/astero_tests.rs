@@ -455,3 +455,125 @@ fn test_run_astero_search_case_copies_staged_artifacts_on_error() {
     drop(staging);
     fs::remove_dir_all(&base).expect("cleanup");
 }
+
+const ASTERO_EXTRAS_CFG_TOML: &str = "\
+schema = \"spyres-config/1\"
+mesa_release = \"26.4.1\"
+
+[run]
+suite = \"astero\"
+physics = \"mesa-26.4.1\"
+arithmetic = \"strict\"
+backend = \"rust\"
+
+[extras]
+language = \"none\"
+
+[star_job]
+astero_just_call_my_extras_check_model = true
+
+[controls]
+
+[astero_search_controls]
+";
+
+#[test]
+fn test_run_astero_config_just_call_extras_copies_staged_artifacts() {
+    use std::path::{Path, PathBuf};
+
+    use spyres_star::controls::StarError;
+    use spyres_star::inlist::config_v1::ConfigLoadOptions;
+    use spyres_star::inlist::runner::{StarExtras, StarLogsOptions};
+
+    #[derive(Default)]
+    struct StagingArtifactExtras {
+        staged_dir: Option<PathBuf>,
+    }
+
+    impl StarExtras for StagingArtifactExtras {
+        fn set_staged_case_dir(&mut self, case_dir: &Path) {
+            self.staged_dir = Some(case_dir.to_path_buf());
+        }
+
+        fn extras_controls(
+            &mut self,
+            _model: &mut StarModel,
+        ) -> Result<(), StarError> {
+            let staged = self
+                .staged_dir
+                .as_deref()
+                .expect("runner must supply staged case dir before stage");
+            fs::write(staged.join("adipls-status.log"), b"status ok\n")
+                .expect("write extras output");
+            fs::write(staged.join("final.mod"), b"model bytes\n")
+                .expect("write final model");
+            fs::create_dir_all(staged.join("photos")).expect("photos dir");
+            fs::write(staged.join("photos").join("x001"), b"photo bytes")
+                .expect("write photo");
+            Err(StarError::InvalidInput(String::from(
+                "stop after staged writes",
+            )))
+        }
+    }
+
+    let base = std::env::temp_dir()
+        .join(format!("spyres_astero_cfg_copy_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let src_dir = base.join("cfg_case");
+    let out_root = base.join("out");
+    fs::create_dir_all(&src_dir).expect("src_dir");
+    fs::create_dir_all(&out_root).expect("out_root");
+    let cfg_path = base.join("spyres.toml");
+    fs::write(&cfg_path, ASTERO_EXTRAS_CFG_TOML).expect("write spyres.toml");
+
+    let cfg_opts = ConfigLoadOptions {
+        inputs_base_dir: Some(src_dir.clone()),
+        verify_input_files: false,
+        allow_unsupported_controls: false,
+        resolution_factor: None,
+        audit_allow_unported_extras: false,
+    };
+    let logs_opts = StarLogsOptions {
+        output_root: Some(&out_root),
+        ..StarLogsOptions::default()
+    };
+    let mut extras = StagingArtifactExtras::default();
+    let err = super::run_astero_config_with_run_record(
+        &cfg_path,
+        &cfg_opts,
+        true,
+        None,
+        false,
+        logs_opts,
+        None,
+        Some(&mut extras),
+    )
+    .expect_err("expected controlled stop after writing staged artifacts");
+    assert!(
+        matches!(err, StarError::InvalidInput(ref m) if m == "stop after staged writes"),
+        "unexpected error: {err}"
+    );
+    assert_eq!(
+        fs::read(out_root.join("adipls-status.log"))
+            .expect("extras output copied to output_root"),
+        b"status ok\n"
+    );
+    assert_eq!(
+        fs::read(out_root.join("final.mod"))
+            .expect("final.mod copied to output_root"),
+        b"model bytes\n"
+    );
+    assert_eq!(
+        fs::read(out_root.join("photos").join("x001"))
+            .expect("photo copied to output_root"),
+        b"photo bytes"
+    );
+    assert!(
+        !src_dir.join("adipls-status.log").exists()
+            && !src_dir.join("final.mod").exists()
+            && !src_dir.join("photos").exists(),
+        "inner TempCaseStaging must keep source dir untouched"
+    );
+
+    fs::remove_dir_all(&base).expect("cleanup");
+}
