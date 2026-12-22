@@ -361,3 +361,20 @@ last = 257
 category = "fortran_io"
 reason = "Public wrapper over do_pretty_print_reaction; no test case calls it."
 
+[[na]]
+upstream_path = "rates/private/ratelib.f90"
+routine = "rate_tripalf_reaclib"
+parent = ""
+first = 454
+last = 480
+category = "dead_code"
+reason = "Unreachable in MESA 26.4.1: unconditional return at rates/private/ratelib.f90:442 precedes call rate_tripalf_reaclib at :443 (#2011)."
+
+[[na]]
+upstream_path = "rates/private/ratelib.f90"
+routine = "do_reaclib"
+parent = ""
+first = 4226
+last = 4252
+category = "dead_code"
+reason = "Called solely by unreachable rate_tripalf_reaclib (rates/private/ratelib.f90:464,468,472; caller bypassed by return at :442, #2011)."

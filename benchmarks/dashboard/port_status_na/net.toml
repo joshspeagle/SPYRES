@@ -245,3 +245,12 @@ first = 526
 last = 545
 category = "fortran_mem"
 reason = "Handle-based Fortran integer pointer alias (net_reaction_ptr => g% net_reaction); Rust uses NetGeneralInfo.net_reaction_by_id / net_reaction_by_name maps without raw pointer aliasing."
+
+[[na]]
+upstream_path = "net/private/net_approx21.f90"
+routine = "species"
+parent = ""
+first = 3362
+last = 3371
+category = "superseded"
+reason = "Two-branch constant selector returning species_co56 (22) or species_21 (21), superseded by NetGeneralInfo.species and APPROX21_SPECIES/APPROX21_CO56_SPECIES; audit caller match at data/star_data/zams_models/create_z2m2_y28/src/run_star_extras.f90:277 is a lexical match on local integer variable species (#2011)."

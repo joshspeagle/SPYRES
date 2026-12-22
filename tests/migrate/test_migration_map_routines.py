@@ -301,7 +301,7 @@ def test_real_repo_routines_and_deferred_issues(
         assert "Demoted to partial" not in row.notes
         assert "#174" not in row.issues
 
-    # Unwired audit classifies 429 rows: 200 engine_called -> partial,
+    # Unwired audit classifies 340 rows: 111 engine_called -> partial,
     # 229 library_only -> ported.
     unwired_rows = [
         r
@@ -312,14 +312,14 @@ def test_real_repo_routines_and_deferred_issues(
             or r.notes.startswith("Library entry point")
         )
     ]
-    assert len(unwired_rows) == 429
+    assert len(unwired_rows) == 340
     unwired_partial = [
         r for r in unwired_rows if r.status == schema.MigrationStatus.PARTIAL
     ]
     unwired_ported = [
         r for r in unwired_rows if r.status == schema.MigrationStatus.PORTED
     ]
-    assert len(unwired_partial) == 200
+    assert len(unwired_partial) == 111
     assert len(unwired_ported) == 229
     for row in unwired_partial:
         assert "Unwired in SPYRES; MESA 26.4.1 engine calls via " in row.notes
