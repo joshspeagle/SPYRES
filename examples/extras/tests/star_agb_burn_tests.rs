@@ -259,7 +259,7 @@ fn cepheid_blue_loop_tracks_crossings_and_guards_extra_info() {
     model.teff = spyres_math::pow(10.0, 3.7);
     assert_eq!(
         handler.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(String::from("extras_check_model"))
+        ExtrasDirective::Terminate(String::new())
     );
 }
 
@@ -279,6 +279,48 @@ fn cburn_inward_photo_round_trip_and_ignition_check() {
     );
     // No CO core on minimal model -> not ignited.
     assert!(!has_ignited(&model, 0).expect("has_ignited"));
+}
+
+#[test]
+fn cburn_inward_finish_step_terminates_at_half_ignition_mass() {
+    let iso_names = ["he4", "c12", "o16", "ne20", "na23", "mg24"];
+    let mut model = minimal_model(2, &iso_names);
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    model.chem_id = iso_names
+        .iter()
+        .map(|name| {
+            catalog
+                .get_nuclide_index(name)
+                .expect("builtin nuclide index")
+        })
+        .collect();
+    model.apply_extras_controls_diff("test:cburn_term", |c| {
+        c.x_integer_ctrl = vec![2];
+    });
+    // Zone 0 sets co_core_mass = 1.0 Msun; zone 1 satisfies ignition criteria.
+    model.m = vec![MSUN, 0.8 * MSUN];
+    model.q = vec![1.0, 0.8];
+    model.xa = vec![
+        // zone 0 (CO core boundary)
+        0.0, 0.5, 0.5, 0.0, 0.0, 0.0,
+        // zone 1 (ne20 > na23 > mg24, he4 = 0)
+        0.0, 0.0, 0.0, 0.6, 0.3, 0.1,
+    ];
+    model.eps_nuc = vec![0.0, 1.0e5];
+    model.non_nuc_neu = vec![0.0, 0.0];
+
+    let mut handler = CburnInwardStarExtras::new();
+    assert_eq!(
+        handler.extras_finish_step(&mut model),
+        ExtrasDirective::KeepGoing
+    );
+
+    // Flame moves below 0.5 * ign_mass (0.3 < 0.4 Msun) -> terminates with slot.
+    model.m[1] = 0.3 * MSUN;
+    assert_eq!(
+        handler.extras_finish_step(&mut model),
+        ExtrasDirective::Terminate(String::from("extras_finish_step"))
+    );
 }
 
 #[test]

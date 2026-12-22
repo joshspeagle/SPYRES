@@ -145,9 +145,11 @@ impl StarExtras for CepheidBlueLoopStarExtras {
             self.have_crossed_blue_edge = true;
         }
         if log_t < blue_log_t && self.have_crossed_blue_edge {
-            return ExtrasDirective::Terminate(String::from(
-                "extras_check_model",
-            ));
+            // `star/test_suite/5M_cepheid_blue_loop/src/run_star_extras.f90:125-128`
+            // sets `extras_check_model = terminate` and leaves
+            // `s% termination_code` unset (0), so
+            // `termination_code_string_okay` allows termination saves.
+            return ExtrasDirective::Terminate(String::new());
         }
         ExtrasDirective::KeepGoing
     }
@@ -295,8 +297,15 @@ impl StarExtras for CburnInwardStarExtras {
                     }
                     self.flame_mass = m_flame;
                     if self.ign_mass > 0.0 && m_flame < 0.5 * self.ign_mass {
+                        // `star/test_suite/cburn_inward/src/run_star_extras.f90:217-221`
+                        // sets `extras_finish_step = terminate`, prints the
+                        // message, and sets
+                        // `s% termination_code = t_extras_finish_step`.
+                        eprintln!(
+                            "extras_finish_step: Terminate as flame reached half way"
+                        );
                         return Ok(ExtrasDirective::Terminate(String::from(
-                            "Terminate as flame reached half way",
+                            "extras_finish_step",
                         )));
                     }
                 }
