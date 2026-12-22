@@ -721,3 +721,128 @@ def test_static_check_rejects_public_frozen_constructors_outside_provenance(
     assert not any("restore_controls_snapshot" in v for v in viols)
     assert not any("private_helper" in v for v in viols)
     assert not any("test_only" in v for v in viols)
+
+
+def test_extras_block_validation_merge_and_rust_extras_gate(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Validate optional extras provenance, merge checks, and gate rules."""
+    for block in (
+        {"language": "rust", "handler": "examples_extras::star::rsp_BEP"},
+        {"language": "python", "handler": "tests.case_extras.rsp_extras:X"},
+        {"language": "none", "handler": None},
+    ):
+        rec = _make_valid_record()
+        rec["extras"] = block
+        errs, _ = run_record_gate.validate_run_record(rec, label="star/ok")
+        assert errs == []
+
+    bad_blocks: list[Any] = [
+        "rust",
+        {"language": "rust"},
+        {"language": "rust", "handler": "a", "extra": 1},
+        {"language": "julia", "handler": "j"},
+        {"language": "none", "handler": "should_be_null"},
+        {"language": "rust", "handler": None},
+        {"language": "rust", "handler": "   "},
+        {"language": "python", "handler": ""},
+    ]
+    for bad in bad_blocks:
+        rec = _make_valid_record()
+        rec["extras"] = bad
+        errs, _ = run_record_gate.validate_run_record(rec, label="star/bad")
+        assert errs, f"expected rejection for {bad!r}"
+
+    # Merge preserves matching extras in sorted key order.
+    s1 = _make_valid_record("star", "p1")
+    s2 = _make_valid_record("star", "p2")
+    s1["extras"] = {"language": "rust", "handler": "examples_extras::star::x"}
+    s2["extras"] = {"language": "rust", "handler": "examples_extras::star::x"}
+    merged = run_record_gate.merge_stage_run_records([("p1", s1), ("p2", s2)])
+    assert merged["extras"] == s1["extras"]
+    assert list(merged.keys()) == sorted(merged.keys())
+    assert (
+        set(merged.keys())
+        == run_record_gate.RUN_RECORD_KEYS
+        | run_record_gate.OPTIONAL_RUN_RECORD_KEYS
+    )
+
+    # Disagreeing or mixed presence across stages fails loudly.
+    s2_diff = dict(
+        s2, extras={"language": "rust", "handler": "examples_extras::star::y"}
+    )
+    with pytest.raises(ValueError, match="disagrees"):
+        run_record_gate.merge_stage_run_records([("p1", s1), ("p2", s2_diff)])
+    s2_miss = {k: v for k, v in s2.items() if k != "extras"}
+    with pytest.raises(ValueError, match="omits 'extras'"):
+        run_record_gate.merge_stage_run_records([("p1", s1), ("p2", s2_miss)])
+    with pytest.raises(ValueError, match="sets 'extras'"):
+        run_record_gate.merge_stage_run_records([("p1", s2_miss), ("p2", s1)])
+
+    # Gate checks under run.rust_extras = True.
+    shards = tmp_path / "shards"
+    rr_missing = _make_valid_record("star", "no_extras")
+    rr_python = _make_valid_record("star", "py_extras")
+    rr_python["extras"] = {
+        "language": "python",
+        "handler": "tests.case_extras:Foo",
+    }
+    rr_mismatch = _make_valid_record("star", "mismatch")
+    rr_mismatch["extras"] = {
+        "language": "rust",
+        "handler": "examples_extras::star::rsp_BEP",
+    }
+    rr_good = _make_valid_record("star", "good")
+    rr_good["extras"] = {
+        "language": "rust",
+        "handler": "examples_extras::star::rsp_Cepheid",
+    }
+    for case_name, payload in (
+        ("no_extras", rr_missing),
+        ("py_extras", rr_python),
+        ("mismatch", rr_mismatch),
+        ("good", rr_good),
+    ):
+        _write_case_record(shards, "shard-1", "star", case_name, payload)
+
+    table_path = tmp_path / "case_table.json"
+    table_path.write_text(
+        json.dumps(
+            {
+                "run": {
+                    "rust_extras": True,
+                    "missing_shards": [],
+                    "untested_cases": [],
+                },
+                "cases": [
+                    {"suite": "star", "case": "no_extras", "executed": True},
+                    {"suite": "star", "case": "py_extras", "executed": True},
+                    {
+                        "suite": "star",
+                        "case": "mismatch",
+                        "executed": True,
+                        "extras": {"language": "none", "handler": None},
+                    },
+                    {
+                        "suite": "star",
+                        "case": "good",
+                        "executed": True,
+                        "extras": {
+                            "language": "rust",
+                            "handler": "examples_extras::star::rsp_Cepheid",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    res = run_record_gate.verify_run_record_gate(
+        shards, table_path, require_all_measured=True
+    )
+    assert not res.ok
+    assert res.validated_cases == 1
+    joined = "\n".join(res.invalid_records)
+    assert "star/no_extras: missing required 'extras'" in joined
+    assert "star/py_extras: rust_extras run forbids" in joined
+    assert "star/mismatch: run_record extras" in joined

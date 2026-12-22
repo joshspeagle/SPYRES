@@ -86,6 +86,8 @@ def _run_worker(argv: list[str]) -> int:
     for key in ("star1_final_model_number", "star1_retries"):
         if rep.get(key) is not None:
             payload[key] = int(rep[key])
+    if isinstance(rep.get("extras"), dict):
+        payload["extras"] = rep["extras"]
     pathlib.Path(ns.meta_json).write_text(
         json.dumps(payload, allow_nan=False), encoding="utf-8"
     )

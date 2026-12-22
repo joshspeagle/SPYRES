@@ -178,6 +178,15 @@ def records_from_stored_rows(
             if isinstance(raw_mode, str) and raw_mode.strip()
             else default_numerics_mode
         )
+        raw_extras = stored.get("extras")
+        row_extras_lang = ""
+        row_extras_handler: str | None = None
+        if isinstance(raw_extras, dict) and isinstance(
+            raw_extras.get("language"), str
+        ):
+            row_extras_lang = raw_extras["language"]
+            raw_h = raw_extras.get("handler")
+            row_extras_handler = raw_h if isinstance(raw_h, str) else None
         outcome = _verdict_types.TraceRunOutcome(
             suite=entry.suite,
             case=entry.case,
@@ -212,6 +221,8 @@ def records_from_stored_rows(
             mean_iters=(
                 float(raw_mean_iters) if raw_mean_iters is not None else None
             ),
+            extras_language=row_extras_lang,
+            extras_handler=row_extras_handler,
         )
         has_mesa_meta = any(
             k in stored for k in ("mesa_steps", "mesa_retries", "mesa_iters")
