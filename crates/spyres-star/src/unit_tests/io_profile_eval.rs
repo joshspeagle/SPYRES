@@ -365,6 +365,14 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     // copied at the start of a step (`star/private/struct_burn_mix.f90:323`)
     // and `set_grads` fills `grad_density` and `grad_temperature`
     // (`star/private/hydro_vars.f90:550, 1050-1076`).
+    // `grav_eff` fails closed when `v_flag = false` and `zero_when_allocate`
+    // is false (`star/private/alloc.f90:600,1754`, #2061); enable
+    // `zero_when_allocate` only for the 582-column sweep below and restore it.
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.zero_when_allocate = true;
+        })
+        .unwrap();
     model.mu_start.clone_from(&model.mu);
     crate::rotation::mix_info::set_grad_density_and_temperature(&mut model);
     crate::io::report::do_report_summaries(&mut model)
@@ -407,6 +415,11 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     .expect("evaluate ported columns");
     assert_eq!(data.names.len(), 582 - NOT_PORTED_PROFILE_COLUMNS.len());
     assert_eq!(data.n_rows, 3);
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.zero_when_allocate = false;
+        })
+        .unwrap();
 
     // Negative `N^2`, zero `N^2` with negative zero, and direct division fields
     // preserve exact `maxsd` / IEEE semantics without synthetic `1e-99` masking.
@@ -707,4 +720,45 @@ fn test_extra_diffusion_factor_errors_when_aux_array_unset() {
         0,
     )
     .is_err());
+}
+
+#[test]
+fn test_grav_eff_zero_when_allocate_with_fp_rot_below_one_returns_nan() {
+    let mut model = s3_profile_eval_test_model();
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = false;
+            ctl_mut.mix_wind.zero_when_allocate = true;
+            ctl_mut.rotation_flag = true;
+        })
+        .unwrap();
+    model.dt = 10.0;
+    model.aux.fp_rot = vec![0.9; model.nz];
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    let val = eval_float("grav_eff", &model, &ctx, &pfx, 0);
+    assert!(
+        val.is_nan(),
+        "expected NaN for truncated fp_rot < 1, got {val}"
+    );
+}
+
+#[test]
+fn test_grav_eff_zero_when_allocate_with_fp_rot_one_returns_pos_zero() {
+    let mut model = s3_profile_eval_test_model();
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.v_flag = false;
+            ctl_mut.mix_wind.zero_when_allocate = true;
+            ctl_mut.rotation_flag = true;
+        })
+        .unwrap();
+    model.dt = 10.0;
+    model.aux.fp_rot = vec![1.0; model.nz];
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    let val = eval_float("grav_eff", &model, &ctx, &pfx, 0);
+    assert_eq!(
+        val.to_bits(),
+        0.0_f64.to_bits(),
+        "expected +0.0, got {val}"
+    );
 }

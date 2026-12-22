@@ -1126,8 +1126,9 @@ pub fn eps_nuc_time_scale(model: &StarModel, k: usize) -> f64 {
 #[must_use]
 pub fn cooling_time_scale(model: &StarModel, k: usize) -> f64 {
     let t = model.t[k];
-    let thermal_conductivity = (4.0 * CRAD * CLIGHT * t * t * t)
-        / (3.0 * model.opacity[k] * model.rho[k] * model.cp[k]);
+    let thermal_conductivity =
+        (4.0 * CRAD * CLIGHT * spyres_math::pow3(t))
+            / (3.0 * model.opacity[k] * model.rho[k] * model.cp[k]);
     spyres_math::pow2(model.scale_height[k]) / thermal_conductivity
 }
 

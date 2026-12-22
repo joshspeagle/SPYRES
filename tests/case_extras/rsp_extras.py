@@ -14,7 +14,9 @@ from typing import Any, ClassVar
 import numpy as np
 
 from spyres import _rust, constants, interp_1d
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import get_field, require_field
 
 _FORTRAN_REAL_RE = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([EeDd][+-]?\d+)?")
 _FORTRAN_NAME_RE = re.compile(r"[A-Za-z_]\w*")
@@ -133,7 +135,7 @@ def _emit_both(out_lines: list[str], line: str) -> None:
     print(line, flush=True)
 
 
-class RspPeriodLimitExtras:
+class RspPeriodLimitExtras(StarExtras):
     """Upstream period-limit termination and extra history columns for RSP
     cases (`star/test_suite/rsp_BEP/src/run_star_extras.f90:57-184`,
     `star/test_suite/rsp_BLAP/src/run_star_extras.f90:56-183`,
@@ -174,32 +176,32 @@ class RspPeriodLimitExtras:
         self._write_lina_file = write_lina_file
         self._need_lina_file = False
 
-    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
+    def extras_startup(self, state: FieldReadable, restart: bool) -> None:
         """Record whether an initial `LINA` summary file should be emitted."""
         if not self._write_lina_file:
             return
-        x_char = state.get("x_character_ctrl", [])
+        x_char = get_field(state, "x_character_ctrl", [])
         out_name = x_char[9].strip() if len(x_char) >= 10 else ""
         self._need_lina_file = (not restart) and bool(out_name)
 
-    def extras_start_step(self, state: dict[str, Any]) -> str:
+    def extras_start_step(self, state: FieldReadable) -> str:
         """Write `x_character_ctrl(10)` `LINA` summary on the first step."""
         if not self._need_lina_file:
             return "keep_going"
-        x_char = state.get("x_character_ctrl", [])
+        x_char = get_field(state, "x_character_ctrl", [])
         out_name = x_char[9].strip() if len(x_char) >= 10 else ""
-        case_dir = str(state.get("case_dir", "")).strip()
+        case_dir = str(get_field(state, "case_dir", "")).strip()
         if out_name and case_dir:
             out_path = pathlib.Path(case_dir) / out_name
-            nmodes = int(state.get("rsp_nmodes", 0))
-            periods = state.get("rsp_lina_periods", [])
-            growths = state.get("rsp_lina_growth_rates", [])
+            nmodes = int(get_field(state, "rsp_nmodes", 0))
+            periods = get_field(state, "rsp_lina_periods", [])
+            growths = get_field(state, "rsp_lina_growth_rates", [])
             # Upstream format `'(99d16.5)'`:
             # `star/test_suite/rsp_Cepheid/src/run_star_extras.f90:86-87`.
             vals = [
-                _fortran_d(float(state["rsp_mass"]), 16, 5),
-                _fortran_d(float(state["rsp_l"]), 16, 5),
-                _fortran_d(float(state["rsp_teff"]), 16, 5),
+                _fortran_d(float(require_field(state, "rsp_mass")), 16, 5),
+                _fortran_d(float(require_field(state, "rsp_l")), 16, 5),
+                _fortran_d(float(require_field(state, "rsp_teff")), 16, 5),
             ]
             for idx in range(nmodes):
                 vals.append(_fortran_d(float(periods[idx]), 16, 5))
@@ -208,35 +210,38 @@ class RspPeriodLimitExtras:
         self._need_lina_file = False
         return "keep_going"
 
-    def extras_finish_step(self, state: dict[str, Any]) -> str:
+    def extras_finish_step(self, state: FieldReadable) -> str:
         """Terminate once `rsp_num_periods >= x_integer_ctrl(1)`."""
-        x_int = state.get("x_integer_ctrl", [])
+        x_int = get_field(state, "x_integer_ctrl", [])
         target_periods = int(x_int[0]) if x_int else 0
         if target_periods <= 0:
             return "keep_going"
-        if int(state.get("rsp_num_periods", 0)) < target_periods:
+        if int(get_field(state, "rsp_num_periods", 0)) < target_periods:
             return "keep_going"
         return "terminate"
 
     def extra_history_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, float]]:
         """Return upstream 8 `RSP` history columns when enabled."""
         if not self._emit_eight_history_columns:
             return []
         return [
-            ("num_periods", float(state.get("rsp_num_periods", 0))),
-            ("period", float(state.get("rsp_period", 0.0)) / constants.SECDAY),
-            ("growth", float(state.get("rsp_grekm_avg_abs", 0.0))),
+            ("num_periods", float(get_field(state, "rsp_num_periods", 0))),
+            (
+                "period",
+                float(get_field(state, "rsp_period", 0.0)) / constants.SECDAY,
+            ),
+            ("growth", float(get_field(state, "rsp_grekm_avg_abs", 0.0))),
             ("max_v_div_cs", 0.0),
-            ("delta_R", float(state.get("rsp_delta_r", 0.0))),
+            ("delta_R", float(get_field(state, "rsp_delta_r", 0.0))),
             ("delta_Teff", 0.0),
-            ("delta_logL", float(state.get("rsp_delta_mag", 0.0)) / 2.5),
+            ("delta_logL", float(get_field(state, "rsp_delta_mag", 0.0)) / 2.5),
             ("delta_Mag", 0.0),
         ]
 
     def extra_profile_columns(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[tuple[str, list[float]]]:
         """Return the `sign_Lc` profile column when the source adds it
         (`star/test_suite/rsp_Cepheid/src/run_star_extras.f90:198-217`).
@@ -245,7 +250,7 @@ class RspPeriodLimitExtras:
             return []
         vals = [
             0.0 if abs(lc) < 1e-6 else math.copysign(1.0, lc)
-            for lc in (float(v) for v in state["rsp_lc"])
+            for lc in (float(v) for v in require_field(state, "rsp_lc"))
         ]
         return [("sign_Lc", vals)]
 
@@ -303,17 +308,20 @@ class RspGyreExtras(RspPeriodLimitExtras):
 
     def other_rsp_linear_analysis(
         self,
-        state: dict[str, Any],
-        gyre_str: str,
-        case_dir: str,
-        _log_dir: str | None,
+        state: FieldReadable,
+        gyre_str: object,
+        case_dir: object,
+        _log_dir: object,
     ) -> dict[str, Any]:
         """Compute initial RSP velocities and linear period using `GYRE`.
 
         Writes `gyre.data` and `eigfunc.<n_pg>.dat` for the first three modes
         into the run directory, as upstream does.
         """
-        resolved_dir = pathlib.Path(case_dir or str(state["case_dir"]))
+        case_dir_str = str(case_dir) if case_dir else ""
+        resolved_dir = pathlib.Path(
+            case_dir_str or str(require_field(state, "case_dir"))
+        )
         gyre = _rust.GyreMesa(str(resolved_dir / "gyre.in"))
         mesa_dir = (os.environ.get("MESA_DIR") or "").strip() or "mesa"
         gyre.set_mesa_constants(mesa_dir)
@@ -321,8 +329,8 @@ class RspGyreExtras(RspPeriodLimitExtras):
         # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:119-121`): the
         # caller passes the `write_gyre_data` text of the same
         # `star_get_pulse_data` call as `gyre_str`.
-        (resolved_dir / "gyre.data").write_text(gyre_str, encoding="ascii")
-        gyre.set_model(state["star_model"], False, False, False)
+        (resolved_dir / "gyre.data").write_text(str(gyre_str), encoding="ascii")
+        gyre.set_model(require_field(state, "star_model"), False, False, False)
 
         modes = gyre.get_modes_full(0)
         max_modes = 3
@@ -356,7 +364,7 @@ class RspGyreExtras(RspPeriodLimitExtras):
             v_modes[idx] = [xr for xr, _xi in md.xi_r]
             _write_eigfunc(resolved_dir, md)
 
-        x_ctrl = state["x_ctrl"]
+        x_ctrl = require_field(state, "x_ctrl")
         amix1 = float(x_ctrl[3])
         amix2 = float(x_ctrl[4])
         velkm = float(x_ctrl[5])
@@ -367,7 +375,7 @@ class RspGyreExtras(RspPeriodLimitExtras):
             )
         amix_f = 1.0 - (amix1 + amix2)
 
-        nz = int(state["nz"])
+        nz = int(require_field(state, "nz"))
         expected_n = nz - 1
         if amix_f > 0.0 and npts[0] != expected_n:
             raise RuntimeError(
@@ -413,7 +421,7 @@ class RspGyreExtras(RspPeriodLimitExtras):
             if nz >= 2:
                 v_star[0] = v_star[1]
 
-        mode_idx = int(state["mode_for_setting_periodlin"])
+        mode_idx = int(require_field(state, "mode_for_setting_periodlin"))
         if mode_idx < 0 or mode_idx >= max_modes or periods[mode_idx] <= 0.0:
             raise ValueError(
                 "rsp_gyre: missing solved period for "

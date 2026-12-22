@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyAttributeError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use spyres_star::inlist::runner::{
@@ -29,6 +29,72 @@ pub(crate) fn format_py_err(py: Python<'_>, err: &PyErr) -> String {
 
 pub(crate) fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn attr_present(obj: &Bound<'_, PyAny>, name: &str) -> PyResult<bool> {
+    let py = obj.py();
+    match obj.getattr(name) {
+        Ok(_) => Ok(true),
+        Err(err) if err.is_instance_of::<PyAttributeError>(py) => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+/// Returns `true` when hook `name` is active on `handler`.
+///
+/// For instances of `spyres.extras.{AsteroExtras,BinaryExtras,StarExtras}`
+/// (checked with `AsteroExtras` before `StarExtras` because `AsteroExtras`
+/// inherits `StarExtras`), a hook declared on the matching base class is
+/// active only when overridden on the subclass or present in
+/// `handler.__dict__`. Non-subclass duck-typed objects and side-channel
+/// attributes absent from the base class keep `getattr` presence semantics.
+///
+/// # Errors
+/// Returns [`PyErr`] if attribute inspection raises an exception other than
+/// `AttributeError`.
+pub(crate) fn hook_is_active(
+    handler: &Bound<'_, PyAny>,
+    name: &str,
+) -> PyResult<bool> {
+    let py = handler.py();
+    let modules = py.import("sys")?.getattr("modules")?;
+    let base_cls = match modules.cast::<PyDict>()?.get_item("spyres.extras")? {
+        Some(extras_mod) => {
+            let mut matched = None;
+            for cls_name in ["AsteroExtras", "BinaryExtras", "StarExtras"] {
+                if let Ok(cls) = extras_mod.getattr(cls_name) {
+                    if handler.is_instance(&cls)? {
+                        matched = Some(cls);
+                        break;
+                    }
+                }
+            }
+            matched
+        }
+        None => None,
+    };
+    let Some(base_cls) = base_cls else {
+        return attr_present(handler, name);
+    };
+    let base_attr = match base_cls.getattr(name) {
+        Ok(attr) => attr,
+        Err(err) if err.is_instance_of::<PyAttributeError>(py) => {
+            return attr_present(handler, name);
+        }
+        Err(err) => return Err(err),
+    };
+    if let Ok(inst_dict) = handler.getattr("__dict__") {
+        if let Ok(d) = inst_dict.cast::<PyDict>() {
+            if d.contains(name)? {
+                return Ok(true);
+            }
+        }
+    }
+    match handler.get_type().getattr(name) {
+        Ok(cls_attr) => Ok(!cls_attr.is(&base_attr)),
+        Err(err) if err.is_instance_of::<PyAttributeError>(py) => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 #[derive(Default)]
@@ -175,59 +241,95 @@ impl PyStarExtrasAdapter {
     pub fn new(py: Python<'_>, obj: Py<PyAny>) -> PyResult<Self> {
         let b = obj.bind(py);
         Ok(Self {
-            has_controls: b.hasattr("extras_controls")?,
-            has_startup: b.hasattr("extras_startup")?,
-            has_set_rate_factors: b.hasattr("set_rate_factors")?,
-            has_start_step: b.hasattr("extras_start_step")?,
-            has_check_model: b.hasattr("extras_check_model")?,
-            has_other_timestep_limit: b.hasattr("other_timestep_limit")?,
-            has_finish_step: b.hasattr("extras_finish_step")?,
-            has_after_evolve: b.hasattr("extras_after_evolve")?,
-            has_other_cgrav: b.hasattr("other_cgrav")?,
-            has_other_alpha_mlt: b.hasattr("other_alpha_mlt")?,
-            has_other_opacity_factor: b.hasattr("other_opacity_factor")?,
-            has_other_before_struct_burn_mix: b
-                .hasattr("other_before_struct_burn_mix")?,
-            has_other_screening: b.hasattr("other_screening")?,
-            has_other_rate_get: b.hasattr("other_rate_get")?,
-            has_other_kap_get: b.hasattr("other_kap_get")?,
-            has_set_op_mono_factors: b.hasattr("set_op_mono_factors")?,
-            has_other_surface_pt: b.hasattr("other_surface_pt")?,
-            has_other_wind: b.hasattr("other_wind")?,
-            has_other_adjust_mdot: b.hasattr("other_adjust_mdot")?,
-            has_other_torque: b.hasattr("other_torque")?,
-            other_torque_calls_star_surface_omega_crit: b
-                .hasattr("other_torque_calls_star_surface_omega_crit")?
-                && b.getattr("other_torque_calls_star_surface_omega_crit")?
-                    .is_truthy()?,
-            has_other_energy: b.hasattr("other_energy")?,
-            has_other_overshooting_scheme: b
-                .hasattr("other_overshooting_scheme")?,
-            has_other_adjust_mlt_gradt_fraction: b
-                .hasattr("other_adjust_mlt_gradt_fraction")?,
-            has_other_mesh_delta_coeff_factor: b
-                .hasattr("other_mesh_delta_coeff_factor")?,
-            has_other_mesh_functions: b.hasattr("other_mesh_functions")?,
-            has_other_build_initial_model: b
-                .hasattr("other_build_initial_model")?,
-            has_other_rsp_build_model: b.hasattr("other_rsp_build_model")?,
-            has_other_rsp_linear_analysis: b
-                .hasattr("other_rsp_linear_analysis")?,
-            has_extra_history_columns: b.hasattr("extra_history_columns")?,
-            has_extra_profile_columns: b.hasattr("extra_profile_columns")?,
-            has_other_photo_write: b.hasattr("other_photo_write")?,
-            has_other_photo_read: b.hasattr("other_photo_read")?,
+            has_controls: hook_is_active(b, "extras_controls")?,
+            has_startup: hook_is_active(b, "extras_startup")?,
+            has_set_rate_factors: hook_is_active(b, "set_rate_factors")?,
+            has_start_step: hook_is_active(b, "extras_start_step")?,
+            has_check_model: hook_is_active(b, "extras_check_model")?,
+            has_other_timestep_limit: hook_is_active(
+                b,
+                "other_timestep_limit",
+            )?,
+            has_finish_step: hook_is_active(b, "extras_finish_step")?,
+            has_after_evolve: hook_is_active(b, "extras_after_evolve")?,
+            has_other_cgrav: hook_is_active(b, "other_cgrav")?,
+            has_other_alpha_mlt: hook_is_active(b, "other_alpha_mlt")?,
+            has_other_opacity_factor: hook_is_active(
+                b,
+                "other_opacity_factor",
+            )?,
+            has_other_before_struct_burn_mix: hook_is_active(
+                b,
+                "other_before_struct_burn_mix",
+            )?,
+            has_other_screening: hook_is_active(b, "other_screening")?,
+            has_other_rate_get: hook_is_active(b, "other_rate_get")?,
+            has_other_kap_get: hook_is_active(b, "other_kap_get")?,
+            has_set_op_mono_factors: hook_is_active(b, "set_op_mono_factors")?,
+            has_other_surface_pt: hook_is_active(b, "other_surface_pt")?,
+            has_other_wind: hook_is_active(b, "other_wind")?,
+            has_other_adjust_mdot: hook_is_active(b, "other_adjust_mdot")?,
+            has_other_torque: hook_is_active(b, "other_torque")?,
+            other_torque_calls_star_surface_omega_crit: hook_is_active(
+                b,
+                "other_torque_calls_star_surface_omega_crit",
+            )? && b
+                .getattr("other_torque_calls_star_surface_omega_crit")?
+                .is_truthy()?,
+            has_other_energy: hook_is_active(b, "other_energy")?,
+            has_other_overshooting_scheme: hook_is_active(
+                b,
+                "other_overshooting_scheme",
+            )?,
+            has_other_adjust_mlt_gradt_fraction: hook_is_active(
+                b,
+                "other_adjust_mlt_gradt_fraction",
+            )?,
+            has_other_mesh_delta_coeff_factor: hook_is_active(
+                b,
+                "other_mesh_delta_coeff_factor",
+            )?,
+            has_other_mesh_functions: hook_is_active(
+                b,
+                "other_mesh_functions",
+            )?,
+            has_other_build_initial_model: hook_is_active(
+                b,
+                "other_build_initial_model",
+            )?,
+            has_other_rsp_build_model: hook_is_active(
+                b,
+                "other_rsp_build_model",
+            )?,
+            has_other_rsp_linear_analysis: hook_is_active(
+                b,
+                "other_rsp_linear_analysis",
+            )?,
+            has_extra_history_columns: hook_is_active(
+                b,
+                "extra_history_columns",
+            )?,
+            has_extra_profile_columns: hook_is_active(
+                b,
+                "extra_profile_columns",
+            )?,
+            has_other_photo_write: hook_is_active(b, "other_photo_write")?,
+            has_other_photo_read: hook_is_active(b, "other_photo_read")?,
             supports_photo_xtra: b
                 .getattr("supports_photo_xtra")
                 .and_then(|v| v.is_truthy())
                 .unwrap_or(false),
-            has_extra_iwork: b.hasattr("extra_iwork")?,
-            has_extra_work: b.hasattr("extra_work")?,
-            has_extra_history_header_items: b
-                .hasattr("extra_history_header_items")?,
-            has_extra_profile_header_items: b
-                .hasattr("extra_profile_header_items")?,
-            wants_star_model: b.hasattr("wants_star_model")?
+            has_extra_iwork: hook_is_active(b, "extra_iwork")?,
+            has_extra_work: hook_is_active(b, "extra_work")?,
+            has_extra_history_header_items: hook_is_active(
+                b,
+                "extra_history_header_items",
+            )?,
+            has_extra_profile_header_items: hook_is_active(
+                b,
+                "extra_profile_header_items",
+            )?,
+            wants_star_model: hook_is_active(b, "wants_star_model")?
                 && b.getattr("wants_star_model")?.is_truthy()?,
             py_obj: Arc::new(obj),
             state: Arc::new(PyAdapterState::default()),

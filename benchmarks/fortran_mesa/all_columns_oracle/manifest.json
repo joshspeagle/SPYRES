@@ -2,8 +2,9 @@
   "binary_case": "evolve_both_stars",
   "files": {
     "binary_history.tsv": "0cd10a30a0a128476fbf24ea5a4fcc0c5466049b446633658c95f0a1637f14c7",
-    "history.tsv": "58d0422331f8d586adc80e3b8021456761dd85f518def55835b5de012c1d3da3",
-    "profile_sample.tsv": "435ec2879790ac9f0c6d4094afce8ff68d07a139cf4c3f1d64306776221fae43"
+    "history.tsv": "f79aa3a63d37422a768ff0f490294491a9aacc81097cba4abecb4936593ab5b6",
+    "profile_sample.tsv": "1957ef1f73ca606fb522ed8950c10c5d1f136f1caad5ccb3b5052c02b860268d",
+    "vflag_profile_sample.tsv": "cdf304b2b00afb1c51d697b44d1bd57ee00b5137e184d7adab730b7730b4792d"
   },
   "max_model_number": 3,
   "mesa_release": "26.4.1",
@@ -23,5 +24,16 @@
     "history:log_lum_band",
     "history:lum_band"
   ],
-  "star_case": "1.5M_with_diffusion"
+  "star_case": "1.5M_with_diffusion",
+  "star_zero_when_allocate": true,
+  "vflag_profile_nz": 641,
+  "vflag_profile_sample_indices": [
+    0,
+    160,
+    320,
+    480,
+    640
+  ],
+  "vflag_profile_source": "profile1.data",
+  "vflag_star_case": "wd_stable_h_burn"
 }

@@ -15,7 +15,9 @@ import pathlib
 from typing import Any, ClassVar
 
 from spyres import _rust, constants, num
+from spyres.extras import FieldReadable, StarExtras
 from tests.case_extras import _helpers
+from tests.case_extras._helpers import get_field, require_field
 
 
 def evaluate_hp(
@@ -35,57 +37,57 @@ def evaluate_hp(
     return p_val / (rho_val * cgrav * (m_center + xmstar * q) / (r * r))
 
 
-def calc_peclet_number(state: dict[str, Any], k: int) -> float:
+def calc_peclet_number(state: FieldReadable, k: int) -> float:
     """Evaluate cell Peclet number (dimensionless) at 0-based index `k`
     (`:420-435` of `extended_convective_penetration`).
     """
-    t_k = float(state["t"][k])
-    rho_k = float(state["rho"][k])
+    t_k = float(require_field(state, "t")[k])
+    rho_k = float(require_field(state, "rho")[k])
     conductivity = (
         16.0
         * constants.BOLTZ_SIGMA
         * (t_k * t_k * t_k)
         / (
             3.0
-            * float(state["opacity"][k])
+            * float(require_field(state, "opacity")[k])
             * (rho_k * rho_k)
-            * float(state["cp"][k])
+            * float(require_field(state, "cp")[k])
         )
     )
     hp = evaluate_hp(
-        float(state["ln_peos"][k]),
-        float(state["lnd"][k]),
-        float(state["cgrav"][k]),
-        float(state["m_center"]),
-        float(state["xmstar"]),
-        float(state["q"][k]),
-        float(state["r"][k]),
+        float(require_field(state, "ln_peos")[k]),
+        float(require_field(state, "lnd")[k]),
+        float(require_field(state, "cgrav")[k]),
+        float(require_field(state, "m_center")),
+        float(require_field(state, "xmstar")),
+        float(require_field(state, "q")[k]),
+        float(require_field(state, "r")[k]),
     )
     return (
-        float(state["conv_vel"][k])
+        float(require_field(state, "conv_vel")[k])
         * hp
-        * float(state["mixing_length_alpha"])
+        * float(require_field(state, "mixing_length_alpha"))
         / conductivity
     )
 
 
 def _taper_overshoot_params(
-    state: dict[str, Any], j_param: int
+    state: FieldReadable, j_param: int
 ) -> tuple[float, float, float, float, float]:
     """Extract and mass-taper `(f, f0, f2, d0, delta0)` (`:267-295`)."""
-    f = float(state["overshoot_f"][j_param])
-    f0 = float(state["overshoot_f0"][j_param])
-    f2 = float(state["x_ctrl"][j_param])
-    d0 = float(state["overshoot_d0"][j_param])
-    delta0 = float(state["overshoot_delta0"][j_param])
+    f = float(require_field(state, "overshoot_f")[j_param])
+    f0 = float(require_field(state, "overshoot_f0")[j_param])
+    f2 = float(require_field(state, "x_ctrl")[j_param])
+    d0 = float(require_field(state, "overshoot_d0")[j_param])
+    delta0 = float(require_field(state, "overshoot_delta0")[j_param])
     if f < 0.0 or f0 <= 0.0 or f2 < 0.0:
         raise ValueError(
             "for extended convective penetration, must set f0 > 0, and f "
             "and f2 >= 0"
         )
-    star_mass = float(state["star_mass"])
-    m_on = float(state["overshoot_mass_full_on"][j_param])
-    m_off = float(state["overshoot_mass_full_off"][j_param])
+    star_mass = float(require_field(state, "star_mass"))
+    m_on = float(require_field(state, "overshoot_mass_full_on")[j_param])
+    m_off = float(require_field(state, "overshoot_mass_full_off")[j_param])
     if star_mass < m_on:
         if star_mass > m_off:
             w = (star_mass - m_off) / (m_on - m_off)
@@ -150,7 +152,7 @@ def _locate_mass_cells(m_arr: Any, nz: int) -> tuple[int, int, int, int]:
     return k1, k2, k3, k4
 
 
-class ExtendedConvectivePenetrationStarExtras:
+class ExtendedConvectivePenetrationStarExtras(StarExtras):
     """Michielsen et al. (2019) convective penetration and Peclet `gradT` blend
     (`:37-452` of `extended_convective_penetration` cited in module docstring).
     """
@@ -170,12 +172,14 @@ class ExtendedConvectivePenetrationStarExtras:
         self._pre_ms: bool = False
         self.checks_okay: bool | None = None
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Record whether pre-MS skips penetration hooks (`:37-60`)."""
-        self._pre_ms = bool(state["create_pre_main_sequence_model"])
+        self._pre_ms = bool(
+            require_field(state, "create_pre_main_sequence_model")
+        )
 
     def other_adjust_mlt_gradt_fraction(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[float] | None:
         """Compute Peclet `adjust_mlt_gradT_fraction` outside pre-MS (`:57`)."""
         if self._pre_ms:
@@ -183,7 +187,7 @@ class ExtendedConvectivePenetrationStarExtras:
         return self.other_adjust_mlt_gradt_fraction_peclet(state)
 
     def other_overshooting_scheme(
-        self, state: dict[str, Any], i_bdy: int, j_param: int
+        self, state: FieldReadable, i_bdy: int, j_param: int
     ) -> tuple[int, int, list[float], list[float]] | None:
         """Evaluate extended convective penetration profile (`:58`)."""
         if self._pre_ms:
@@ -191,18 +195,20 @@ class ExtendedConvectivePenetrationStarExtras:
         return self.eval_penetration_profile(state, i_bdy, j_param)
 
     def other_adjust_mlt_gradt_fraction_peclet(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> list[float]:
         """Compute `adjust_mlt_gradT_fraction` `(nz,)` (`:378-416`)."""
-        frac_out = [float(v) for v in state["adjust_mlt_gradt_fraction"]]
-        d_mix = state["d_mix"]
+        frac_out = [
+            float(v) for v in require_field(state, "adjust_mlt_gradt_fraction")
+        ]
+        d_mix = require_field(state, "d_mix")
         d0 = float(d_mix[0])
         if math.isnan(d0) or math.isinf(d0):
             return frac_out
-        if int(state["num_conv_boundaries"]) < 1:
+        if int(require_field(state, "num_conv_boundaries")) < 1:
             return frac_out
-        nz = int(state["nz"])
-        min_d_mix = float(state["min_d_mix"])
+        nz = int(require_field(state, "nz"))
+        min_d_mix = float(require_field(state, "min_d_mix"))
         for k in range(nz - 1, -1, -1):
             if float(d_mix[k]) <= min_d_mix:
                 break
@@ -216,15 +222,15 @@ class ExtendedConvectivePenetrationStarExtras:
         return frac_out
 
     def eval_penetration_profile(
-        self, state: dict[str, Any], i_bdy: int, j_param: int
+        self, state: FieldReadable, i_bdy: int, j_param: int
     ) -> tuple[int, int, list[float], list[float]]:
         """Evaluate `(k_a, k_b, D, vc)` (0-based indices) for boundary `i_bdy`
         (`:236-372`).
         """
         f, f0, f2, d0, delta0 = _taper_overshoot_params(state, j_param)
-        nz = int(state["nz"])
-        hp_cb = float(state["conv_bdy_hp"][i_bdy])
-        eval_ob = state.get("eval_over_bdy_params")
+        nz = int(require_field(state, "nz"))
+        hp_cb = float(require_field(state, "conv_bdy_hp")[i_bdy])
+        eval_ob = get_field(state, "eval_over_bdy_params")
         if callable(eval_ob):
             k_ob_val, r_ob_val, d_ob_val, vc_ob_val = eval_ob(i_bdy, f0)
             k_ob = int(k_ob_val)
@@ -232,17 +238,17 @@ class ExtendedConvectivePenetrationStarExtras:
             d_ob = float(d_ob_val)
             vc_ob = float(vc_ob_val)
         else:
-            k_ob = int(state["over_bdy_k"][i_bdy])
-            r_ob = float(state["over_bdy_r"][i_bdy])
-            d_ob = float(state["over_bdy_d"][i_bdy])
-            vc_ob = float(state["over_bdy_vc"][i_bdy])
-        outward = bool(state["top_conv_bdy"][i_bdy])
+            k_ob = int(require_field(state, "over_bdy_k")[i_bdy])
+            r_ob = float(require_field(state, "over_bdy_r")[i_bdy])
+            d_ob = float(require_field(state, "over_bdy_d")[i_bdy])
+            vc_ob = float(require_field(state, "over_bdy_vc")[i_bdy])
+        outward = bool(require_field(state, "top_conv_bdy")[i_bdy])
         k_a, k_b, dk = (k_ob, 0, -1) if outward else (k_ob + 1, nz - 1, 1)
         r_step = f * hp_cb if f > 0.0 else 0.0
         d_arr = [0.0] * nz
         vc_arr = [0.0] * nz
-        d_min = float(state["overshoot_d_min"])
-        r_arr = state["r"]
+        d_min = float(require_field(state, "overshoot_d_min"))
+        r_arr = require_field(state, "r")
         k = k_a
         while (k >= k_b) if dk < 0 else (k <= k_b):
             r_k = float(r_arr[k])
@@ -263,20 +269,20 @@ class ExtendedConvectivePenetrationStarExtras:
             k += dk
         return k_a, k_b, d_arr, vc_arr
 
-    def extras_after_evolve(self, state: dict[str, Any]) -> None:
+    def extras_after_evolve(self, state: FieldReadable) -> None:
         """Run all 11 post-evolution mixing and `gradT` tolerance checks
         (`:145-232`).
         """
-        if bool(state["create_pre_main_sequence_model"]):
+        if bool(require_field(state, "create_pre_main_sequence_model")):
             return
-        nz = int(state["nz"])
-        k1, k2, k3, k4 = _locate_mass_cells(state["m"], nz)
-        mix = state["mixing_type"]
-        grada = state["grada"]
-        gradr = state["gradr"]
-        gradt = state["gradt"]
-        d_mix = state["d_mix"]
-        bdy0 = int(state["conv_bdy_loc"][0])
+        nz = int(require_field(state, "nz"))
+        k1, k2, k3, k4 = _locate_mass_cells(require_field(state, "m"), nz)
+        mix = require_field(state, "mixing_type")
+        grada = require_field(state, "grada")
+        gradr = require_field(state, "gradr")
+        gradt = require_field(state, "gradt")
+        d_mix = require_field(state, "d_mix")
+        bdy0 = int(require_field(state, "conv_bdy_loc")[0])
         pe = calc_peclet_number(state, k3)
         fraction = (_rust.safe_log10(pe) + 2.0) / 4.0
         gradient = fraction * float(grada[k3]) + (1.0 - fraction) * float(
@@ -360,7 +366,7 @@ def match_make_env_extras(norm_star: str) -> MakeEnvStarExtras | None:
     return MakeEnvStarExtras()
 
 
-class MakeEnvStarExtras:
+class MakeEnvStarExtras(StarExtras):
     """Static envelope constructor `create_env` from
     `star/test_suite/make_env/src/run_star_extras.f90:36-605`.
 
@@ -376,11 +382,11 @@ class MakeEnvStarExtras:
 
     wants_star_model = True
 
-    def extras_controls(self, state: dict[str, Any]) -> dict[str, Any] | None:
+    def extras_controls(self, state: FieldReadable) -> dict[str, Any] | None:
         """Return when `x_logical_ctrl(1)` is false; otherwise call
         `create_env` (`:36-57`).
         """
-        if not bool(state["x_logical_ctrl"][0]):
+        if not bool(require_field(state, "x_logical_ctrl")[0]):
             return None
         return create_env(state)
 
@@ -397,7 +403,7 @@ def _pow4(x: float) -> float:
     return x * x * x * x
 
 
-def create_env(state: dict[str, Any]) -> dict[str, Any]:
+def create_env(state: FieldReadable) -> dict[str, Any]:
     """Build the envelope model and write `start.mod`
     (`star/test_suite/make_env/src/run_star_extras.f90:158-337`).
 
@@ -407,15 +413,15 @@ def create_env(state: dict[str, Any]) -> dict[str, Any]:
     Raises:
         ValueError: When a solve fails, where upstream stops the run.
     """
-    x_ctrl = state["x_ctrl"]
-    x_logical_ctrl = state["x_logical_ctrl"]
-    nz = int(state["x_integer_ctrl"][0])
+    x_ctrl = require_field(state, "x_ctrl")
+    x_logical_ctrl = require_field(state, "x_logical_ctrl")
+    nz = int(require_field(state, "x_integer_ctrl")[0])
     max_iters = 100
-    net_name = str(state["x_character_ctrl"][0]).strip()
-    case_dir = str(state["case_dir"])
+    net_name = str(require_field(state, "x_character_ctrl")[0]).strip()
+    case_dir = str(require_field(state, "case_dir"))
 
     s = _rust.StarLibModel.new_for_build(
-        state["star_model"], net_name, nz, search_dir=case_dir
+        require_field(state, "star_model"), net_name, nz, search_dir=case_dir
     )
     msun = constants.MSUN
     lsun = constants.LSUN
@@ -656,7 +662,7 @@ class _EnvCell:
         self.log_rho = log_rho
 
 
-class TzoStarExtras:
+class TzoStarExtras(StarExtras):
     """Thorne-Zytkow object TOV `other_cgrav` and NS core accretion hooks from
     `star/test_suite/tzo/src/run_star_extras.f90:40-260`.
     """
@@ -675,44 +681,46 @@ class TzoStarExtras:
         self._eta_medd = 0.0
         self._target_mass = 0.0
 
-    def extras_controls(self, state: dict[str, Any]) -> None:
+    def extras_controls(self, state: FieldReadable) -> None:
         """Cache `x_logical_ctrl(1)`, `x_integer_ctrl(1)`, and `x_ctrl(1:3)`
         (`:40-69`).
         """
-        self._use_hydro = bool(state["x_logical_ctrl"][0])
-        self._inlist_part = int(state["x_integer_ctrl"][0])
-        x_ctrl = state["x_ctrl"]
+        self._use_hydro = bool(require_field(state, "x_logical_ctrl")[0])
+        self._inlist_part = int(require_field(state, "x_integer_ctrl")[0])
+        x_ctrl = require_field(state, "x_ctrl")
         self._eta_ledd = float(x_ctrl[0])
         self._eta_medd = float(x_ctrl[1])
         self._target_mass = float(x_ctrl[2])
 
     def compute_part4_center_step(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> dict[str, float | bool]:
         """Evaluate part-4 Eddington core accretion quantities (`:108-125`)."""
-        nz = int(state["nz"])
-        m_center_old = float(state["m_center"])
-        kap_center = float(state["opacity"][nz - 1])
+        nz = int(require_field(state, "nz"))
+        m_center_old = float(require_field(state, "m_center"))
+        kap_center = float(require_field(state, "opacity")[nz - 1])
         c = constants.CLIGHT
         l_center_edd = (
             4.0 * constants.PI * constants.STANDARD_CGRAV * m_center_old * c
         ) / kap_center
         mdot_center = self._eta_medd * l_center_edd / (c * c)
-        m_center_new = m_center_old + mdot_center * float(state["dt"])
+        m_center_new = m_center_old + mdot_center * float(
+            require_field(state, "dt")
+        )
         enable_hydro = (
-            float(state["star_age"]) > 100.0
-            and (not bool(state["v_flag"]))
+            float(require_field(state, "star_age")) > 100.0
+            and (not bool(require_field(state, "v_flag")))
             and self._use_hydro
         )
         return {
             "enable_v_flag": enable_hydro,
             "m_center": m_center_new,
-            "xmstar": float(state["mstar"]) - m_center_new,
+            "xmstar": float(require_field(state, "mstar")) - m_center_new,
             "l_center": self._eta_ledd * l_center_edd,
         }
 
     def extras_start_step(
-        self, state: dict[str, Any]
+        self, state: FieldReadable
     ) -> str | tuple[str, dict[str, Any]]:
         """Keep going for parts 1..3; update center and hydro in part 4
         (`:96-129`).
@@ -729,9 +737,9 @@ class TzoStarExtras:
             updates["v_flag"] = True
         return ("keep_going", updates)
 
-    def extras_check_model(self, state: dict[str, Any]) -> str | dict[str, str]:
+    def extras_check_model(self, state: FieldReadable) -> str | dict[str, str]:
         """Stop when `m_center / Msun > target_mass` in part 4 (`:133-148`)."""
-        m_center_msun = float(state["m_center"]) / constants.MSUN
+        m_center_msun = float(require_field(state, "m_center")) / constants.MSUN
         if m_center_msun > self._target_mass and self._inlist_part == 4:
             return {
                 "action": "terminate",
@@ -740,15 +748,15 @@ class TzoStarExtras:
             }
         return "keep_going"
 
-    def other_cgrav(self, state: dict[str, Any]) -> list[float]:
+    def other_cgrav(self, state: FieldReadable) -> list[float]:
         """Evaluate TOV `cgrav(1:nz)` in $\\mathrm{cm^3\\,g^{-1}\\,s^{-2}}$
         (`:216-259`).
         """
-        nz = int(state["nz"])
-        r_arr = state["r"]
-        m_arr = state["m"]
-        rho_arr = state["rho"]
-        peos_arr = state["peos"]
+        nz = int(require_field(state, "nz"))
+        r_arr = require_field(state, "r")
+        m_arr = require_field(state, "m")
+        rho_arr = require_field(state, "rho")
+        peos_arr = require_field(state, "peos")
         g_const = constants.STANDARD_CGRAV
         c2 = constants.CLIGHT * constants.CLIGHT
         out: list[float] = []

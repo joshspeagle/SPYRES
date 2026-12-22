@@ -241,6 +241,7 @@ dependencies = [
  "spyres-binary",
  "spyres-chem",
  "spyres-const",
+ "spyres-eos",
  "spyres-gyre",
  "spyres-interp1d",
  "spyres-math",

@@ -716,3 +716,159 @@ fn star_lib_history_and_profile_queries_forward_like_upstream() {
     .is_err());
     assert!(val_for_profile(&model, usize::MAX, 1, &extras).is_err());
 }
+
+/// Issue `#2055`: `profile:QQ` reads `model.aux.qq` (non-RSP) or
+/// `model.aux.rsp.qq_rsp` (RSP), `profile:tau_cool` uses `pow3(T)` grouping
+/// (`star/private/star_utils.f90:3780`), and `profile:grav_eff` evaluates
+/// `dxh_v / dt / (int_val * g)` (`star/private/profile_getval.f90:1196-1198`),
+/// matching MESA `26.4.1` (`zero_when_allocate = .true.` for `v_flag = .false.`,
+/// where upstream leaves `s% dxh_v` uninitialized at `alloc.f90:600,1754`).
+#[test]
+fn profile_qq_tau_cool_and_grav_eff_match_mesa_26_4_1() {
+    use spyres_star::evolve::evolve::star_evolve_step;
+    use spyres_star::init::job_init::init_or_update_model_from_bundle;
+    use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
+    use spyres_star::inlist::runner::DefaultStarExtras;
+    use spyres_star::io::profile::eval::ProfileEvalExtras;
+    use spyres_star::state::star_lib_io::star_get_profile_output;
+
+    let Some(case_dir) = spyres_utils::require_mesa_test_input_path(
+        "star/test_suite/1.5M_with_diffusion",
+    ) else {
+        return;
+    };
+    let mut bundle = InlistBundle::from_file_in_case_dir_with_options(
+        &case_dir,
+        "inlist_1.5M_with_diffusion_header",
+        InlistLoadOptions::default(),
+    )
+    .expect("load bundle");
+    bundle.job.saved_model_name = String::from("standard_1.5_zams.mod");
+    bundle.job.save_model_when_terminate = false;
+    bundle.job.pgstar_flag = false;
+    bundle.controls.output.max_num_profile_zones = -1;
+    let mut extras_hooks = DefaultStarExtras;
+    let mut model =
+        init_or_update_model_from_bundle(&bundle, None, &mut extras_hooks)
+            .expect("init model");
+    for _ in 0..3 {
+        let op_split = model.controls.op_split_burn;
+        star_evolve_step(&mut model, true, op_split, true)
+            .expect("evolve step");
+    }
+    assert_eq!((model.model_number, model.nz), (3, 1673));
+    let zones: [usize; 5] = [1, 419, 837, 1255, 1673];
+    let expected_qq: [f64; 5] = [
+        6.897_000_877_392_732e3, 1.290_507_831_956_381_5e1,
+        1.154_226_486_684_16e-3, 9.092_515_064_751_142e-8,
+        6.561_583_062_265_606e-10,
+    ];
+    let expected_tau_cool: [f64; 5] = [
+        6.400_152_721_103_167_5e7, 3.503_696_625_948_189e10,
+        8.438_270_608_130_253e11, 1.666_735_491_913_647_2e12,
+        5.901_553_190_875_382e12,
+    ];
+    let extras = ProfileEvalExtras::default();
+    for (idx, &z) in zones.iter().enumerate() {
+        let qq = star_get_profile_output(&model, "QQ", z, &extras, &[], &[])
+            .expect("QQ");
+        let tc = star_get_profile_output(&model, "tau_cool", z, &extras, &[], &[])
+            .expect("tau_cool");
+        let msg = star_get_profile_output(&model, "grav_eff", z, &extras, &[], &[])
+            .expect_err("grav_eff must fail closed under #2061")
+            .to_string();
+        assert!(msg.contains("grav_eff") && msg.contains("#2061"), "{msg}");
+        assert_eq!(qq.to_bits(), expected_qq[idx].to_bits(), "QQ zone {z}");
+        assert_eq!(tc.to_bits(), expected_tau_cool[idx].to_bits(), "tau_cool {z}");
+    }
+
+    // With `zero_when_allocate = true` and `v_flag = false`, matches MESA 0.0.
+    model
+        .override_controls_with("test:hist_prof_152", "zero_when_allocate", |c| {
+            c.mix_wind.zero_when_allocate = true;
+        })
+        .expect("override zero_when_allocate");
+    for &z in &zones {
+        let got_ge =
+            star_get_profile_output(&model, "grav_eff", z, &extras, &[], &[])
+                .expect("grav_eff with zero_when_allocate");
+        assert_eq!(got_ge.to_bits(), 0.0_f64.to_bits(), "grav_eff zone {z}");
+    }
+
+    // Verify RSP branch of `QQ` reads `model.aux.rsp.qq_rsp`.
+    let mut rsp_model = load_zams_hydro(1.0);
+    rsp_model.aux.rsp.qq_rsp = vec![42.5; rsp_model.nz];
+    rsp_model.aux.qq = vec![1.25; rsp_model.nz];
+    rsp_model
+        .override_controls_with("test:hist_prof_152", "test rsp QQ", |c| {
+            c.rsp_flag = true;
+        })
+        .expect("override rsp_flag");
+    let got_rsp_qq =
+        star_get_profile_output(&rsp_model, "QQ", 1, &extras, &[], &[])
+            .expect("RSP QQ");
+    assert_eq!(got_rsp_qq.to_bits(), 42.5_f64.to_bits());
+}
+
+/// Issue `#2055`: nonzero `profile:grav_eff` under `v_flag = true` matches
+/// live MESA `26.4.1` `wd_stable_h_burn` model 3 (`nz = 641`) at 0 ULPs
+/// (`star/private/profile_getval.f90:1196-1198`).
+#[test]
+fn profile_grav_eff_with_v_flag_matches_mesa_26_4_1() {
+    use spyres_star::evolve::evolve::star_evolve_step;
+    use spyres_star::init::job_init::init_or_update_model_from_bundle;
+    use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
+    use spyres_star::inlist::runner::DefaultStarExtras;
+    use spyres_star::io::profile::eval::ProfileEvalExtras;
+    use spyres_star::state::star_lib_io::star_get_profile_output;
+
+    let Some(case_dir) = spyres_utils::require_mesa_test_input_path(
+        "star/test_suite/wd_stable_h_burn",
+    ) else {
+        return;
+    };
+    let mut bundle = InlistBundle::from_file_in_case_dir_with_options(
+        &case_dir,
+        "inlist_wd_stable_h_burn_header",
+        InlistLoadOptions::default(),
+    )
+    .expect("load bundle");
+    bundle.job.save_model_when_terminate = false;
+    bundle.job.pgstar_flag = false;
+    bundle.controls.output.max_num_profile_zones = -1;
+    let mut extras_hooks = DefaultStarExtras;
+    let mut model = init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut extras_hooks,
+    )
+    .expect("init wd_stable_h_burn");
+    assert!(model.controls.v_flag);
+    for _ in 0..3 {
+        let op_split = model.controls.op_split_burn;
+        let _rep = star_evolve_step(&mut model, true, op_split, true)
+            .expect("evolve step");
+    }
+    assert_eq!(model.model_number, 3);
+    assert_eq!(model.nz, 641);
+    let zones: [usize; 5] = [1, 161, 321, 481, 641];
+    let expected: [f64; 5] = [
+        -5.299_861_334_870_945e-12,
+        1.108_567_428_281_099_8e-14,
+        3.488_722_486_293_371e-16,
+        -3.850_037_336_834_997_6e-18,
+        1.561_143_328_124_018_1e-19,
+    ];
+    let extras = ProfileEvalExtras::default();
+    for (idx, &z) in zones.iter().enumerate() {
+        let got =
+            star_get_profile_output(&model, "grav_eff", z, &extras, &[], &[])
+                .expect("grav_eff");
+        let ulp = got.to_bits().abs_diff(expected[idx].to_bits());
+        println!(
+            "zone={z:>3} grav_eff={got:.16e} exp={:.16e} ulp={ulp}",
+            expected[idx]
+        );
+        assert_eq!(got.to_bits(), expected[idx].to_bits(), "zone {z} ulp={ulp}");
+    }
+}

@@ -157,6 +157,15 @@ def _build_harness_parser() -> argparse.ArgumentParser:
         ),
     )
     p_run.add_argument(
+        "--via-config",
+        action="store_true",
+        help=(
+            "Convert each case directory to spyres-config/1 in temporary "
+            "staging and execute it through trace_{star,binary,astero}_config "
+            "without mutating source inputs (#1843)."
+        ),
+    )
+    p_run.add_argument(
         "--extras-factory",
         default=None,
         help=(
@@ -620,6 +629,7 @@ def _execute_one_entry(
     compare_artifacts: bool = False,
     artifacts_ref_dir: str | None = None,
     strict_headers: bool = False,
+    via_config: bool = False,
     rust_extras: bool = False,
     rust_extras_bin: str | None = None,
 ) -> _verdict_types.CaseHarnessRecord:
@@ -657,6 +667,8 @@ def _execute_one_entry(
         step_cap=step_cap,
         deadline=deadline,
         rates_cache=entry.reference_rates_cache,
+        via_config=via_config,
+        mesa_dir=mesa_dir,
         rust_extras=rust_extras,
         rust_extras_bin=rust_extras_bin,
     )
@@ -1061,6 +1073,7 @@ def _run_selected_entries(
             bool(getattr(ns, "compare_artifacts", False)),
             getattr(ns, "artifacts_ref_dir", None),
             bool(getattr(ns, "strict_headers", False)),
+            bool(getattr(ns, "via_config", False)),
             bool(getattr(ns, "rust_extras", False)),
             getattr(ns, "rust_extras_bin", None),
         )
@@ -1093,6 +1106,12 @@ def harness_main(argv: list[str] | None = None) -> int:
     if ns.rust_extras_bin and not ns.rust_extras:
         print(
             "--rust-extras-bin requires --rust-extras",
+            file=sys.stderr,
+        )
+        return 1
+    if ns.rust_extras and ns.via_config:
+        print(
+            "--via-config cannot be combined with --rust-extras",
             file=sys.stderr,
         )
         return 1
@@ -1368,6 +1387,7 @@ def harness_main(argv: list[str] | None = None) -> int:
             _cli_common._label(k): v for k, v in sorted(ns.prefix_caps.items())
         },
         "allow_unsupported_controls": bool(ns.allow_unsupported_controls),
+        "via_config": bool(getattr(ns, "via_config", False)),
         "timeout_sec": ns.timeout_sec,
         "short_budget_sec": ns.short_budget_sec,
         "max_rss_gb": ns.max_rss_gb,

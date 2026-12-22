@@ -665,7 +665,7 @@ def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
     assert ctrl_by_name["initial_mass"]["evidence_measured"] is True
     assert ctrl_by_name["initial_mass"]["evidence_marker"] == ""
     assert ctrl_by_name["Zbase"]["evidence_measured"] is False
-    assert ctrl_by_name["Zbase"]["evidence_marker"] == "not measured (#2004)"
+    assert ctrl_by_name["Zbase"]["evidence_marker"] == "not measured (#2058)"
     assert controls_json["namelists"] == [
         "controls",
         "kap",
@@ -680,7 +680,8 @@ def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
         in index_md
     )
     assert "| Category | Entries | Measured | Not Measured |" in index_md
-    assert "#2004" in index_md
+    assert "#2058" in index_md
+    assert "#2072" in index_md
     assert "not yet indexed" in index_md
     assert "spyres map check" in index_md
     for slug in ("controls", "columns", "hooks", "fields", "routines"):
@@ -689,7 +690,7 @@ def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
             "| Status | Entries | Measured | Not Measured | Share | Meaning |"
             in page_md
         )
-        assert "not measured (#2004)" in page_md
+        assert "not measured (#2058)" in page_md
         assert (
             "ported; measured only where evidence names a case, oracle or test"
             in page_md
@@ -722,7 +723,7 @@ def test_render_migration_map_pages_real_repo_wires_hooks_and_discloses() -> (
         summary["measured_count"] + summary["not_measured_count"]
         == summary["total_entries"]
     )
-    assert "not measured (#2004)" in real_files["mesa-to-spyres/routines.md"]
+    assert "not measured (#2058)" in real_files["mesa-to-spyres/routines.md"]
     assert (
         "ported; measured only where evidence names a case, oracle or test"
         in real_files["mesa-to-spyres/index.md"]

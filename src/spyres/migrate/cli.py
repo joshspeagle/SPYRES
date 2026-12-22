@@ -92,15 +92,6 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         ),
     )
     p_check.add_argument(
-        "--evidence-allowlist",
-        type=pathlib.Path,
-        default=None,
-        help=(
-            "Deprecated unused option retained for CLI compatibility after "
-            "retiring migration_map_evidence_allowlist.toml."
-        ),
-    )
-    p_check.add_argument(
         "--unevidenced-ratchet",
         type=pathlib.Path,
         default=None,
@@ -119,8 +110,8 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         "--warning-counts",
         action="store_true",
         help=(
-            "Emit deterministic per-fragment allowlisted warning counts as "
-            "TOML [fragment_max_warnings] on stdout."
+            "Emit deterministic unevidenced row counts as TOML "
+            "[max_unevidenced] on stdout."
         ),
     )
     p_check.add_argument(
@@ -369,11 +360,6 @@ def _resolve_common_paths(
 def _run_check(args: argparse.Namespace) -> int:
     repo_root, map_dir, github_snapshot = _resolve_common_paths(args)
     mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
-    allowlist_path = (
-        args.evidence_allowlist.resolve()
-        if args.evidence_allowlist is not None
-        else None
-    )
     ratchet_path = (
         args.unevidenced_ratchet.resolve()
         if args.unevidenced_ratchet is not None
@@ -385,7 +371,6 @@ def _run_check(args: argparse.Namespace) -> int:
         mesa_dir=mesa_dir,
         include_routines=not args.no_routines,
         github_snapshot=github_snapshot,
-        evidence_allowlist=allowlist_path,
         unevidenced_ratchet=ratchet_path,
     )
 

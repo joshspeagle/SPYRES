@@ -19,6 +19,7 @@ import pytest
 
 from spyres import _rust, astero, binary, constants, star
 from spyres.data import fetch
+from spyres.extras import hook_is_active
 from spyres.testing.harness import harness_runner, runner_paths
 from tests import case_extras
 from tests.case_extras import astero_extras, binary_extras, star_extras
@@ -873,7 +874,7 @@ def test_surface_effects_resolution_relocation_and_ledger(
     assert isinstance(matched, astero_extras.SurfaceEffectsExtras)
     resolved = case_extras.resolve_case_extras("astero", orig)
     assert isinstance(resolved, astero_extras.SurfaceEffectsExtras)
-    assert not hasattr(resolved, "set_param")
+    assert not hook_is_active(resolved, "set_param")
     assert getattr(resolved, "unported_routines", ()) == ()
     assert case_extras.classify_case_extras("astero", orig) == "ported"
 

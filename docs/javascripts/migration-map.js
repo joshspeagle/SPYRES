@@ -94,7 +94,7 @@
           : "";
       const issuesText = Array.isArray(row.issues) ? row.issues.join(" ") : "";
       const evidenceTag =
-        row.evidence_measured === false ? "not measured (#2004)" : "measured";
+        row.evidence_measured === false ? "not measured (#2058)" : "measured";
       const haystack = [
         row.namelist || "",
         row.mesa_name || "",
@@ -250,15 +250,15 @@
       }
       if (row.evidence_measured === false) {
         const marker = el("div", "spyres-map-unmeasured", "not measured (");
-        const href2004 = parseIssueHref("#2004", issueBase);
-        if (href2004) {
-          const a = el("a", "spyres-map-issue-link", "#2004");
-          a.href = href2004;
+        const href2058 = parseIssueHref("#2058", issueBase);
+        if (href2058) {
+          const a = el("a", "spyres-map-issue-link", "#2058");
+          a.href = href2058;
           a.target = "_blank";
           a.rel = "noopener noreferrer";
           marker.appendChild(a);
         } else {
-          marker.appendChild(document.createTextNode("#2004"));
+          marker.appendChild(document.createTextNode("#2058"));
         }
         marker.appendChild(document.createTextNode(")"));
         tdEvidence.appendChild(marker);
