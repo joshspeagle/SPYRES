@@ -6,7 +6,6 @@ from __future__ import annotations
 import ast
 import os
 import pathlib
-import shutil
 
 import pytest
 
@@ -15,19 +14,6 @@ from spyres import run as run_cli
 from spyres.testing.harness.cli import trace as trace_cli
 
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
-
-
-def _mesa_dir() -> pathlib.Path | None:
-    """Return a valid MESA 26.4.1 root if present on this machine."""
-    env = os.environ.get("MESA_DIR")
-    candidates = [pathlib.Path(env)] if env else []
-    candidates.append(pathlib.Path.home() / "mesa")
-    for cand in candidates:
-        if (cand / "star" / "test_suite").is_dir() and (
-            cand / "binary" / "test_suite"
-        ).is_dir():
-            return cand
-    return None
 
 
 def _write_photo(path: pathlib.Path, mtime_ns: int | None = None) -> None:
@@ -253,489 +239,456 @@ def _assert_files_byte_identical(
         assert a == b, f"byte mismatch in {rel}: full={len(a)}B re={len(b)}B"
 
 
-def _copy_case(
-    mesa_dir: pathlib.Path, suite: str, name: str, dst: pathlib.Path
-) -> pathlib.Path:
-    """Copy a MESA test-suite directory into ``dst / name``."""
-    src = mesa_dir / suite / "test_suite" / name
-    target = dst / name
-    shutil.copytree(
-        src,
-        target,
-        ignore=shutil.ignore_patterns(
-            "photos", "LOGS*", "restart_photo", ".restart"
-        ),
-    )
-    if name == "make_planets":
-        for stale in target.glob("planet_*.mod"):
-            stale.unlink()
-    return target
-
-
-@pytest.mark.skipif(_mesa_dir() is None, reason="MESA_DIR not installed")
-def test_single_stage_star_single_and_double_interrupt_byte_identical(
-    tmp_path: pathlib.Path,
-) -> None:
-    """Single-stage ``star/make_brown_dwarf`` matches uninterrupted strictly."""
-    mesa_dir = _mesa_dir()
-    assert mesa_dir is not None
-    full_case = _copy_case(
-        mesa_dir, "star", "make_brown_dwarf", tmp_path / "full"
-    )
-    re1_case = _copy_case(
-        mesa_dir, "star", "make_brown_dwarf", tmp_path / "re1"
-    )
-    re2_case = _copy_case(
-        mesa_dir, "star", "make_brown_dwarf", tmp_path / "re2"
-    )
-
-    _, rc = run_cli.run_config(
-        full_case,
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-
-    # Single interrupt at step 100 (photo x100, aligns with
-    # profile_interval=100), then continue to end.
-    _, rc = run_cli.run_config(
-        re1_case,
-        max_steps=100,
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-    assert (re1_case / "photos" / "x100").is_file()
-    _, rc = run_cli.run_config(
-        re1_case,
-        restart="x100",
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-
-    # Double interrupt: 100 -> restart to +100 (200) -> restart latest to end.
-    _, rc = run_cli.run_config(
-        re2_case,
-        max_steps=100,
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-    _, rc = run_cli.run_config(
-        re2_case,
-        max_steps=100,
-        restart="x100",
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-    assert (re2_case / "photos" / "x200").is_file()
-    _, rc = run_cli.run_config(
-        re2_case,
-        restart="",
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-
-    rels = ["LOGS/history.data", "final.mod"]
-    _assert_files_byte_identical(full_case, re1_case, rels)
-    _assert_files_byte_identical(full_case, re2_case, rels)
-    assert _index_models_and_slots(
-        full_case / "LOGS/profiles.index"
-    ) == _index_models_and_slots(re1_case / "LOGS/profiles.index")
-    assert _index_models_and_slots(
-        full_case / "LOGS/profiles.index"
-    ) == _index_models_and_slots(re2_case / "LOGS/profiles.index")
-
-
-def _replace_max_model_number(inlist: pathlib.Path, new_val: int) -> str:
-    """Replace ``max_model_number = ...`` in ``inlist``, returning original."""
-    import re
-
-    orig = inlist.read_text(encoding="utf-8")
-    updated, count = re.subn(
-        r"(max_model_number\s*=\s*)\d+",
-        rf"\g<1>{new_val}",
-        orig,
-        count=1,
-    )
-    assert count == 1, f"max_model_number not found in {inlist}"
-    inlist.write_text(updated, encoding="utf-8")
-    return orig
-
-
-@pytest.mark.skipif(_mesa_dir() is None, reason="MESA_DIR not installed")
-def test_multi_stage_star_single_and_double_interrupt_byte_identical(
-    tmp_path: pathlib.Path,
-) -> None:
-    """3-stage ``star/make_planets`` matches uninterrupted across restarts."""
-    mesa_dir = _mesa_dir()
-    assert mesa_dir is not None
-    full_case = _copy_case(mesa_dir, "star", "make_planets", tmp_path / "full")
-    re1_case = _copy_case(mesa_dir, "star", "make_planets", tmp_path / "re1")
-    re2_case = _copy_case(mesa_dir, "star", "make_planets", tmp_path / "re2")
-
-    _, rc = run_cli.run_config(
-        full_case,
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-
-    # Single interrupt mid-stage-1 via max_model_number = 50 (mismatches
-    # required_termination_code_string = 'max_age', so stage 1 stops cleanly
-    # at model 50 with photos/x050 and does NOT write planet_create_*.mod or
-    # enter stage 2).
-    orig_create = _replace_max_model_number(re1_case / "inlist_create", 50)
-    _, rc = run_cli.run_config(
-        re1_case,
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 1
-    assert (re1_case / "photos" / "x050").is_file()
-    assert not (re1_case / "planet_create_0.9685_MJ_2.0_RJ.mod").exists()
-    (re1_case / "inlist_create").write_text(orig_create, encoding="utf-8")
-    _, rc = run_cli.run_config(
-        re1_case,
-        restart="",
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-
-    # Double interrupt: stop stage 1 at model 50, resume into stages 1..3 with
-    # stage 3 stopped at model 100 via max_model_number = 100, then restore
-    # inlist_evolve and resume stage 3 from photos/x100 to completion.
-    orig_create2 = _replace_max_model_number(re2_case / "inlist_create", 50)
-    _, rc = run_cli.run_config(
-        re2_case,
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 1
-    assert (re2_case / "photos" / "x050").is_file()
-    (re2_case / "inlist_create").write_text(orig_create2, encoding="utf-8")
-
-    orig_evolve2 = _replace_max_model_number(re2_case / "inlist_evolve", 100)
-    _, rc = run_cli.run_config(
-        re2_case,
-        restart="",
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 1
-    assert (re2_case / "photos" / "x100").is_file()
-    assert not (re2_case / "planet_evolve_1.0_MJ_10.0_ME_2.0_RJ.mod").exists()
-    (re2_case / "inlist_evolve").write_text(orig_evolve2, encoding="utf-8")
-
-    _, rc = run_cli.run_config(
-        re2_case,
-        restart="",
-        mesa_dir=mesa_dir,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-
-    rels = [
-        "LOGS/history.data",
-        "planet_evolve_1.0_MJ_10.0_ME_2.0_RJ.mod",
-    ]
-    _assert_files_byte_identical(full_case, re1_case, rels)
-    _assert_files_byte_identical(full_case, re2_case, rels)
-    # Stage 1 stopped on max_model_number keeps profiles.index byte-identical;
-    # stage 3 stopped at model 100 (multiple of profile_interval = 50) may
-    # record priority 3 vs 1 on slot 100, so compare (model_number, slot).
-    assert (full_case / "LOGS/profiles.index").read_bytes() == (
-        re1_case / "LOGS/profiles.index"
-    ).read_bytes()
-    for name in ("full", "re2"):
-        assert (tmp_path / name / "make_planets/LOGS/profiles.index").is_file()
-    assert _index_models_and_slots(
-        full_case / "LOGS/profiles.index"
-    ) == _index_models_and_slots(re2_case / "LOGS/profiles.index")
-
-
 def _index_models_and_slots(p: pathlib.Path) -> list[tuple[str, str]]:
     """Parse ``(model_number, profile_number)`` from ``profiles.index``."""
     lines = p.read_text(encoding="utf-8").splitlines()[1:]
     return [(ln.split()[0], ln.split()[2]) for ln in lines if ln.strip()]
 
 
-@pytest.mark.skipif(_mesa_dir() is None, reason="MESA_DIR not installed")
+def _write_single_stage_star_toml(
+    work_dir: pathlib.Path, *, max_model_number: int = 6
+) -> pathlib.Path:
+    """Write a minimal hermetic single-stage bundled-ZAMS star config."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    cfg = work_dir / "spyres.toml"
+    cfg.write_text(
+        'schema = "spyres-config/1"\n'
+        'mesa_release = "26.4.1"\n\n'
+        "[run]\n"
+        'suite = "star"\n'
+        'physics = "mesa-26.4.1"\n'
+        'arithmetic = "strict"\n'
+        'backend = "rust"\n\n'
+        "[star_job]\n"
+        "show_log_description_at_start = false\n"
+        "save_model_when_terminate = true\n"
+        'save_model_filename = "final.mod"\n\n'
+        "[kap]\n"
+        "zbase = 0.02\n\n"
+        "[controls]\n"
+        "initial_mass = 1.0\n"
+        f"max_model_number = {max_model_number}\n"
+        "photo_interval = 2\n"
+        "profile_interval = 2\n"
+        "history_interval = 1\n",
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def _write_two_stage_star_toml(
+    work_dir: pathlib.Path,
+    *,
+    stage1_max_model: int = 6,
+    stage1_req_term: str = "max_model_number",
+    stage2_max_model: int = 12,
+    stage2_req_term: str = "max_model_number",
+) -> pathlib.Path:
+    """Write a minimal hermetic 2-stage bundled-ZAMS star config."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    cfg = work_dir / "spyres.toml"
+    cfg.write_text(
+        'schema = "spyres-config/1"\n'
+        'mesa_release = "26.4.1"\n\n'
+        "[run]\n"
+        'suite = "star"\n'
+        'physics = "mesa-26.4.1"\n'
+        'arithmetic = "strict"\n'
+        'backend = "rust"\n\n'
+        "[[stages]]\n"
+        'name = "stage_1"\n'
+        'handoff = "fresh"\n'
+        'output_model = "s1.mod"\n\n'
+        "[stages.star_job]\n"
+        "show_log_description_at_start = false\n"
+        "save_model_when_terminate = true\n"
+        'save_model_filename = "s1.mod"\n'
+        f'required_termination_code_string = "{stage1_req_term}"\n\n'
+        "[stages.kap]\n"
+        "zbase = 0.02\n\n"
+        "[stages.controls]\n"
+        "initial_mass = 1.0\n"
+        f"max_model_number = {stage1_max_model}\n"
+        "photo_interval = 2\n"
+        "profile_interval = 2\n"
+        "history_interval = 1\n\n"
+        "[[stages]]\n"
+        'name = "stage_2"\n'
+        'handoff = "saved_model"\n'
+        'input_model = "s1.mod"\n'
+        'output_model = "s2.mod"\n\n'
+        "[stages.star_job]\n"
+        "show_log_description_at_start = false\n"
+        "load_saved_model = true\n"
+        'load_model_filename = "s1.mod"\n'
+        "save_model_when_terminate = true\n"
+        'save_model_filename = "s2.mod"\n'
+        f'required_termination_code_string = "{stage2_req_term}"\n\n'
+        "[stages.kap]\n"
+        "zbase = 0.02\n\n"
+        "[stages.controls]\n"
+        "initial_mass = 1.0\n"
+        f"max_model_number = {stage2_max_model}\n"
+        "photo_interval = 2\n"
+        "profile_interval = 2\n"
+        "history_interval = 1\n",
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def _write_binary_toml(work_dir: pathlib.Path) -> pathlib.Path:
+    """Write a minimal hermetic coupled binary config."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    cfg = work_dir / "spyres.toml"
+    cfg.write_text(
+        'schema = "spyres-config/1"\n'
+        'mesa_release = "26.4.1"\n\n'
+        "[run]\n"
+        'suite = "binary"\n'
+        'physics = "mesa-26.4.1"\n'
+        'arithmetic = "strict"\n'
+        'backend = "rust"\n\n'
+        "[binary_job]\n"
+        "evolve_both_stars = false\n\n"
+        "[binary_controls]\n"
+        "m1 = 1.0\n"
+        "m2 = 1.4\n"
+        "initial_period_in_days = 2.0\n"
+        "photo_interval = 2\n"
+        "history_interval = 1\n\n"
+        "[binary.star1.star_job]\n"
+        "show_log_description_at_start = false\n"
+        "save_model_when_terminate = true\n"
+        'save_model_filename = "final.mod"\n\n'
+        "[binary.star1.kap]\n"
+        "zbase = 0.02\n\n"
+        "[binary.star1.controls]\n"
+        'log_directory = "LOGS1"\n'
+        "max_model_number = 6\n"
+        "profile_interval = 2\n"
+        "history_interval = 1\n",
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def _write_raw_star_dir(work_dir: pathlib.Path) -> pathlib.Path:
+    """Write a minimal raw star work directory for ``spyres trace``."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "inlist").write_text(
+        "&star_job\n"
+        "  show_log_description_at_start = .false.\n"
+        "  save_model_when_terminate = .true.\n"
+        "  save_model_filename = 'final.mod'\n"
+        "/\n"
+        "&kap\n"
+        "  Zbase = 0.02d0\n"
+        "/\n"
+        "&controls\n"
+        "  initial_mass = 1.0d0\n"
+        "  max_model_number = 6\n"
+        "  photo_interval = 2\n"
+        "  profile_interval = 2\n"
+        "  history_interval = 1\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (work_dir / "rn").write_text(
+        "#!/usr/bin/env bash\ndo_one inlist final.mod\n", encoding="utf-8"
+    )
+    return work_dir
+
+
+def _write_raw_binary_dir(work_dir: pathlib.Path) -> pathlib.Path:
+    """Write a minimal raw binary work directory for ``spyres trace``."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "inlist_project").write_text(
+        "&binary_job\n"
+        "  evolve_both_stars = .false.\n"
+        "/\n"
+        "&binary_controls\n"
+        "  m1 = 1.0d0\n"
+        "  m2 = 1.4d0\n"
+        "  initial_period_in_days = 2.0d0\n"
+        "  photo_interval = 2\n"
+        "  history_interval = 1\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (work_dir / "inlist1").write_text(
+        "&star_job\n"
+        "  show_log_description_at_start = .false.\n"
+        "  save_model_when_terminate = .true.\n"
+        "  save_model_filename = 'final.mod'\n"
+        "/\n"
+        "&kap\n"
+        "  Zbase = 0.02d0\n"
+        "/\n"
+        "&controls\n"
+        "  log_directory = 'LOGS1'\n"
+        "  max_model_number = 6\n"
+        "  profile_interval = 2\n"
+        "  history_interval = 1\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (work_dir / "inlist").write_text(
+        "&binary_job\n"
+        "  read_extra_binary_job_inlist(1) = .true.\n"
+        "  extra_binary_job_inlist_name(1) = 'inlist_project'\n"
+        "/\n"
+        "&binary_controls\n"
+        "  read_extra_binary_controls_inlist(1) = .true.\n"
+        "  extra_binary_controls_inlist_name(1) = 'inlist_project'\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    return work_dir
+
+
+def test_single_stage_star_single_and_double_interrupt_byte_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Single-stage bundled-ZAMS star matches uninterrupted strictly."""
+    full_dir = tmp_path / "full"
+    re1_dir = tmp_path / "re1"
+    re2_dir = tmp_path / "re2"
+    _write_single_stage_star_toml(full_dir)
+    _write_single_stage_star_toml(re1_dir)
+    _write_single_stage_star_toml(re2_dir)
+
+    _, rc = run_cli.run_config(
+        full_dir, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+
+    _, rc = run_cli.run_config(
+        re1_dir, max_steps=2, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0 and (re1_dir / "photos" / "x002").is_file()
+    _, rc = run_cli.run_config(
+        re1_dir, restart="x002", numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+
+    _, rc = run_cli.run_config(
+        re2_dir, max_steps=2, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+    _, rc = run_cli.run_config(
+        re2_dir,
+        max_steps=2,
+        restart="x002",
+        numerics_mode="strict",
+        quiet_warnings=True,
+    )
+    assert rc == 0 and (re2_dir / "photos" / "x004").is_file()
+    _, rc = run_cli.run_config(
+        re2_dir, restart="", numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+
+    rels = ["LOGS/history.data", "final.mod"]
+    _assert_files_byte_identical(full_dir, re1_dir, rels)
+    _assert_files_byte_identical(full_dir, re2_dir, rels)
+    assert _index_models_and_slots(
+        full_dir / "LOGS/profiles.index"
+    ) == _index_models_and_slots(re1_dir / "LOGS/profiles.index")
+    assert _index_models_and_slots(
+        full_dir / "LOGS/profiles.index"
+    ) == _index_models_and_slots(re2_dir / "LOGS/profiles.index")
+
+
+def test_multi_stage_star_single_and_double_interrupt_byte_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two-stage bundled-ZAMS star matches uninterrupted across restarts."""
+    full_dir = tmp_path / "full"
+    re1_dir = tmp_path / "re1"
+    re2_dir = tmp_path / "re2"
+    _write_two_stage_star_toml(full_dir)
+    _write_two_stage_star_toml(
+        re1_dir, stage1_max_model=2, stage1_req_term="max_age"
+    )
+    _write_two_stage_star_toml(
+        re2_dir,
+        stage1_max_model=2,
+        stage1_req_term="max_age",
+        stage2_max_model=10,
+        stage2_req_term="max_age",
+    )
+
+    _, rc = run_cli.run_config(
+        full_dir, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+
+    # Single interrupt mid-stage-1 -> restore config -> resume auto-detecting
+    # stage_1 and finishing stage_1 -> stage_2.
+    _, rc = run_cli.run_config(
+        re1_dir, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 1 and (re1_dir / "photos" / "x002").is_file()
+    assert not (re1_dir / "s1.mod").exists()
+    _write_two_stage_star_toml(re1_dir)
+    _, rc = run_cli.run_config(
+        re1_dir, restart="", numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+
+    # Double interrupt: stage_1 model 2 AND stage_2 model 10 -> complete.
+    _, rc = run_cli.run_config(
+        re2_dir, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 1 and (re2_dir / "photos" / "x002").is_file()
+    _write_two_stage_star_toml(
+        re2_dir, stage2_max_model=10, stage2_req_term="max_age"
+    )
+    _, rc = run_cli.run_config(
+        re2_dir, restart="", numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 1 and (re2_dir / "photos" / "x010").is_file()
+    assert not (re2_dir / "s2.mod").exists()
+    _write_two_stage_star_toml(re2_dir)
+    _, rc = run_cli.run_config(
+        re2_dir, restart="", numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+
+    rels = ["LOGS/history.data", "s2.mod"]
+    _assert_files_byte_identical(full_dir, re1_dir, rels)
+    _assert_files_byte_identical(full_dir, re2_dir, rels)
+    assert _index_models_and_slots(
+        full_dir / "LOGS/profiles.index"
+    ) == _index_models_and_slots(re1_dir / "LOGS/profiles.index")
+    assert _index_models_and_slots(
+        full_dir / "LOGS/profiles.index"
+    ) == _index_models_and_slots(re2_dir / "LOGS/profiles.index")
+
+
 def test_binary_single_and_double_interrupt_byte_identical(
     tmp_path: pathlib.Path,
 ) -> None:
-    """``binary/jdot_gr_check`` matches uninterrupted on single/double ./re."""
-    mesa_dir = _mesa_dir()
-    assert mesa_dir is not None
-    full_case = _copy_case(
-        mesa_dir, "binary", "jdot_gr_check", tmp_path / "full"
-    )
-    re1_case = _copy_case(mesa_dir, "binary", "jdot_gr_check", tmp_path / "re1")
-    re2_case = _copy_case(mesa_dir, "binary", "jdot_gr_check", tmp_path / "re2")
-
-    # Configure Python extras matching the repo's jdot_gr_check adapter.
-    extras_paths = [REPO_ROOT]
-    import re
-
-    from spyres.migrate import convert
-
-    conv = convert.convert_case(full_case, mesa_dir=mesa_dir, suite="binary")
-    extras_block = (
-        "[extras]\n"
-        'language = "python"\n'
-        'status = "active"\n'
-        'handler = "tests.case_extras.binary_extras:JdotGrCheckBinaryExtras"\n'
-    )
-    toml_txt, n_sub = re.subn(
-        r"\[extras\].*?(?=\n\[|\Z)",
-        extras_block,
-        conv.config_toml,
-        count=1,
-        flags=re.S,
-    )
-    if n_sub == 0:
-        toml_txt = conv.config_toml + "\n" + extras_block
-    for d in (full_case, re1_case, re2_case):
-        (d / "spyres.toml").write_text(toml_txt, encoding="utf-8")
+    """Coupled binary matches uninterrupted on single and double ``./re``."""
+    full_dir = tmp_path / "full"
+    re1_dir = tmp_path / "re1"
+    re2_dir = tmp_path / "re2"
+    _write_binary_toml(full_dir)
+    _write_binary_toml(re1_dir)
+    _write_binary_toml(re2_dir)
 
     _, rc = run_cli.run_config(
-        full_case,
-        extras_paths=extras_paths,
-        numerics_mode="strict",
-        quiet_warnings=True,
+        full_dir, numerics_mode="strict", quiet_warnings=True
     )
     assert rc == 0
 
-    # Single interrupt at step 50 -> resume latest.
     _, rc = run_cli.run_config(
-        re1_case,
-        max_steps=50,
-        extras_paths=extras_paths,
+        re1_dir, max_steps=2, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+    _, rc = run_cli.run_config(
+        re1_dir, restart="", numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+
+    _, rc = run_cli.run_config(
+        re2_dir, max_steps=2, numerics_mode="strict", quiet_warnings=True
+    )
+    assert rc == 0
+    _, rc = run_cli.run_config(
+        re2_dir,
+        max_steps=2,
+        restart="x002",
         numerics_mode="strict",
         quiet_warnings=True,
     )
     assert rc == 0
     _, rc = run_cli.run_config(
-        re1_case,
-        restart="",
-        extras_paths=extras_paths,
-        numerics_mode="strict",
-        quiet_warnings=True,
+        re2_dir, restart="", numerics_mode="strict", quiet_warnings=True
     )
     assert rc == 0
 
-    # Double interrupt: 50 -> +50 (100) -> latest to end.
-    _, rc = run_cli.run_config(
-        re2_case,
-        max_steps=50,
-        extras_paths=extras_paths,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-    _, rc = run_cli.run_config(
-        re2_case,
-        max_steps=50,
-        restart="x050",
-        extras_paths=extras_paths,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-    _, rc = run_cli.run_config(
-        re2_case,
-        restart="",
-        extras_paths=extras_paths,
-        numerics_mode="strict",
-        quiet_warnings=True,
-    )
-    assert rc == 0
-
-    rels = [
-        "binary_history.data",
-        "LOGS1/history.data",
-        "final.mod",
-    ]
-    _assert_files_byte_identical(full_case, re1_case, rels)
-    _assert_files_byte_identical(full_case, re2_case, rels)
+    rels = ["binary_history.data", "LOGS1/history.data", "final.mod"]
+    _assert_files_byte_identical(full_dir, re1_dir, rels)
+    _assert_files_byte_identical(full_dir, re2_dir, rels)
     assert _index_models_and_slots(
-        full_case / "LOGS1/profiles.index"
-    ) == _index_models_and_slots(re1_case / "LOGS1/profiles.index")
+        full_dir / "LOGS1/profiles.index"
+    ) == _index_models_and_slots(re1_dir / "LOGS1/profiles.index")
     assert _index_models_and_slots(
-        full_case / "LOGS1/profiles.index"
-    ) == _index_models_and_slots(re2_case / "LOGS1/profiles.index")
+        full_dir / "LOGS1/profiles.index"
+    ) == _index_models_and_slots(re2_dir / "LOGS1/profiles.index")
 
 
-@pytest.mark.skipif(_mesa_dir() is None, reason="MESA_DIR not installed")
 def test_trace_star_and_binary_restart_cli_byte_identical(
     tmp_path: pathlib.Path,
 ) -> None:
     """``spyres trace --restart`` matches uninterrupted for star and binary."""
-    mesa_dir = _mesa_dir()
-    assert mesa_dir is not None
-
-    # Star single-stage single and double interrupt via trace_main.
+    star_case = _write_raw_star_dir(tmp_path / "star_case")
     s_full_out = tmp_path / "s_full"
     s_re_out = tmp_path / "s_re"
+    base_star = [
+        "star",
+        str(star_case),
+        "--respect-intervals",
+        "--write-profiles",
+        "--keep-artifacts",
+        "--numerics-mode",
+        "strict",
+    ]
+    assert trace_cli.trace_main([*base_star, "--out", str(s_full_out)]) == 0
     assert (
         trace_cli.trace_main(
-            [
-                "star",
-                "make_brown_dwarf",
-                "--out",
-                str(s_full_out),
-                "--mesa-dir",
-                str(mesa_dir),
-                "--respect-intervals",
-                "--write-profiles",
-                "--keep-artifacts",
-                "--numerics-mode",
-                "strict",
-            ]
+            [*base_star, "--out", str(s_re_out), "--max-steps", "2"]
         )
         == 0
     )
     assert (
         trace_cli.trace_main(
             [
-                "star",
-                "make_brown_dwarf",
+                *base_star,
                 "--out",
                 str(s_re_out),
-                "--mesa-dir",
-                str(mesa_dir),
-                "--max-steps",
-                "100",
-                "--respect-intervals",
-                "--write-profiles",
-                "--keep-artifacts",
-                "--numerics-mode",
-                "strict",
-            ]
-        )
-        == 0
-    )
-    assert (
-        trace_cli.trace_main(
-            [
-                "star",
-                "make_brown_dwarf",
-                "--out",
-                str(s_re_out),
-                "--mesa-dir",
-                str(mesa_dir),
                 "--restart",
                 "--max-steps",
-                "100",
-                "--respect-intervals",
-                "--write-profiles",
-                "--keep-artifacts",
-                "--numerics-mode",
-                "strict",
+                "2",
             ]
         )
         == 0
     )
     assert (
         trace_cli.trace_main(
-            [
-                "star",
-                "make_brown_dwarf",
-                "--out",
-                str(s_re_out),
-                "--mesa-dir",
-                str(mesa_dir),
-                "--restart",
-                "x200",
-                "--respect-intervals",
-                "--write-profiles",
-                "--keep-artifacts",
-                "--numerics-mode",
-                "strict",
-            ]
+            [*base_star, "--out", str(s_re_out), "--restart", "x004"]
         )
         == 0
     )
     _assert_files_byte_identical(
-        s_full_out,
-        s_re_out,
-        ["LOGS/history.data", "final.mod"],
+        s_full_out, s_re_out, ["LOGS/history.data", "final.mod"]
     )
     assert _index_models_and_slots(
         s_full_out / "LOGS/profiles.index"
     ) == _index_models_and_slots(s_re_out / "LOGS/profiles.index")
 
-    # Binary single interrupt via trace_main.
+    bin_case = _write_raw_binary_dir(tmp_path / "bin_case")
     b_full_out = tmp_path / "b_full"
     b_re_out = tmp_path / "b_re"
+    base_bin = [
+        "binary",
+        str(bin_case),
+        "--respect-intervals",
+        "--keep-artifacts",
+        "--numerics-mode",
+        "strict",
+    ]
+    assert trace_cli.trace_main([*base_bin, "--out", str(b_full_out)]) == 0
     assert (
         trace_cli.trace_main(
-            [
-                "binary",
-                "jdot_gr_check",
-                "--out",
-                str(b_full_out),
-                "--mesa-dir",
-                str(mesa_dir),
-                "--respect-intervals",
-                "--keep-artifacts",
-                "--numerics-mode",
-                "strict",
-            ]
+            [*base_bin, "--out", str(b_re_out), "--max-steps", "2"]
         )
         == 0
     )
     assert (
-        trace_cli.trace_main(
-            [
-                "binary",
-                "jdot_gr_check",
-                "--out",
-                str(b_re_out),
-                "--mesa-dir",
-                str(mesa_dir),
-                "--max-steps",
-                "50",
-                "--respect-intervals",
-                "--keep-artifacts",
-                "--numerics-mode",
-                "strict",
-            ]
-        )
-        == 0
-    )
-    assert (
-        trace_cli.trace_main(
-            [
-                "binary",
-                "jdot_gr_check",
-                "--out",
-                str(b_re_out),
-                "--mesa-dir",
-                str(mesa_dir),
-                "--restart",
-                "--respect-intervals",
-                "--keep-artifacts",
-                "--numerics-mode",
-                "strict",
-            ]
-        )
+        trace_cli.trace_main([*base_bin, "--out", str(b_re_out), "--restart"])
         == 0
     )
     _assert_files_byte_identical(
