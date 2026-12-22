@@ -321,7 +321,9 @@ def test_real_repository_migration_map_passes_check(
     assert set(wc_parsed) == {"max_unevidenced"}
     wc_counts = wc_parsed["max_unevidenced"]
     assert isinstance(wc_counts, dict)
-    allowlist_path = REAL_MAP_DIR.parent / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME
+    allowlist_path = (
+        REAL_MAP_DIR.parent / "migration_map_evidence_allowlist.toml"
+    )
     assert not allowlist_path.exists()
     ratchet_path = REAL_MAP_DIR.parent / check.DEFAULT_UNEVIDENCED_RATCHET_NAME
     assert ratchet_path.is_file()
@@ -1329,136 +1331,6 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
     assert any(
         "below committed ceiling (2)" in e for e in rep_zero_slack.errors
     ), rep_zero_slack.errors
-
-
-def test_allowlist_schema_rejects_global_max_and_unlisted_ceiling() -> None:
-    """Allowlist rejects removed ``max_warnings`` and unlisted ceiling keys."""
-    _, errs_max = check.parse_evidence_allowlist_text(
-        "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        "max_warnings = 5\n"
-        'fragments = ["controls.toml"]\n\n'
-        "[fragment_max_warnings]\n",
-        origin="allowlist.toml",
-    )
-    assert any(
-        "unknown top-level key(s): ['max_warnings']" in e for e in errs_max
-    )
-
-    _, errs_unlisted = check.parse_evidence_allowlist_text(
-        "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        'fragments = ["controls.toml"]\n\n'
-        "[fragment_max_warnings]\n"
-        '"hooks.toml" = 1\n',
-        origin="allowlist.toml",
-    )
-    assert any(
-        "ceiling declared for unlisted fragment 'hooks.toml'" in e
-        for e in errs_unlisted
-    )
-
-
-def test_allowlist_monotonic_ratchet_rules() -> None:
-    """Ratchet allows one-time ceiling add and lowering, rejects increases."""
-    m0 = check.EvidenceAllowlist(
-        fragments=frozenset({"controls.toml", "hooks.toml"}),
-        fragment_max_warnings={},
-    )
-    assert check.check_allowlist_ratchet(None, m0) == []
-    assert check.check_allowlist_ratchet(
-        None,
-        check.EvidenceAllowlist(
-            fragments=frozenset({"controls.toml"}),
-            fragment_max_warnings={"hooks.toml": 1},
-        ),
-    ) == ["ceiling declared for non-allowlisted fragment 'hooks.toml'"]
-
-    with_ceilings = check.EvidenceAllowlist(
-        fragments=frozenset({"controls.toml", "hooks.toml"}),
-        fragment_max_warnings={"controls.toml": 5, "hooks.toml": 5},
-    )
-    assert check.check_allowlist_ratchet(m0, with_ceilings) == []
-    assert check.check_allowlist_ratchet(with_ceilings, None) == []
-    assert (
-        check.check_allowlist_ratchet(
-            with_ceilings,
-            check.EvidenceAllowlist(
-                fragments=frozenset({"controls.toml", "hooks.toml"}),
-                fragment_max_warnings={"controls.toml": 4, "hooks.toml": 0},
-            ),
-        )
-        == []
-    )
-    assert (
-        check.check_allowlist_ratchet(
-            with_ceilings,
-            check.EvidenceAllowlist(
-                fragments=frozenset({"controls.toml"}),
-                fragment_max_warnings={"controls.toml": 5},
-            ),
-        )
-        == []
-    )
-    errs = check.check_allowlist_ratchet(
-        with_ceilings,
-        check.EvidenceAllowlist(
-            fragments=frozenset({"controls.toml", "hooks.toml", "new.toml"}),
-            fragment_max_warnings={"controls.toml": 6},
-        ),
-    )
-    err_text = "\n".join(errs)
-    assert "ceiling for 'controls.toml' increased from 5 to 6" in err_text
-    assert "new allowlisted fragment 'new.toml' added" in err_text
-    assert "ceiling for 'hooks.toml' (was 5) was removed" in err_text
-
-
-def test_real_allowlist_ceiling_does_not_increase_vs_origin_main() -> None:
-    """Committed allowlist warnings never increase relative to origin/main."""
-    ref_proc = subprocess.run(
-        ["git", "rev-parse", "--verify", "origin/main"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert ref_proc.returncode == 0, (
-        "missing required git ref 'origin/main' for allowlist ratchet check: "
-        f"{ref_proc.stderr.strip()}"
-    )
-    rel = f"benchmarks/{check.DEFAULT_EVIDENCE_ALLOWLIST_NAME}"
-    exists_proc = subprocess.run(
-        ["git", "cat-file", "-e", f"origin/main:{rel}"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if exists_proc.returncode != 0:
-        base: check.EvidenceAllowlist | None = check.EvidenceAllowlist(
-            fragments=frozenset(),
-            fragment_max_warnings={},
-        )
-    else:
-        proc = subprocess.run(
-            ["git", "show", f"origin/main:{rel}"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr.strip()
-        base, base_errs = check.parse_evidence_allowlist_text(
-            proc.stdout, origin=f"origin/main:{rel}"
-        )
-        assert not base_errs, base_errs
-    current_path = REPO_ROOT / rel
-    if not current_path.exists():
-        current: check.EvidenceAllowlist | None = None
-    else:
-        current, errs = check.load_evidence_allowlist(current_path)
-        assert not errs, errs
-    assert check.check_allowlist_ratchet(base, current) == []
 
 
 def test_real_unevidenced_ratchet_does_not_increase_vs_origin_main() -> None:
