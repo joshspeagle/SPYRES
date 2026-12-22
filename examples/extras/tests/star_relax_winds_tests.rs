@@ -256,9 +256,7 @@ fn accreted_material_j_updates_control_and_checks_budget_and_wind_flip() {
     model.aux.step_hist.total_angular_momentum = Some(1.0e50);
     assert_eq!(
         ex.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(String::from(
-            "Error in accreted J is too high!"
-        ))
+        ExtrasDirective::Terminate(String::new())
     );
 
     // Wind flip sets lxtra(1) and terminates cleanly when center_h1 < 1e-6.
@@ -267,9 +265,7 @@ fn accreted_material_j_updates_control_and_checks_budget_and_wind_flip() {
     model.xa = vec![0.0, 1.0, 0.0, 1.0];
     assert_eq!(
         ex.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(String::from(
-            "Test has finished with no problems."
-        ))
+        ExtrasDirective::Terminate(String::from("xa_central_lower_limit"))
     );
     assert_eq!(ex.wind_switch_ok, Some(true));
     assert!(model.aux.step_hist.lxtra[0]);
@@ -279,9 +275,7 @@ fn accreted_material_j_updates_control_and_checks_budget_and_wind_flip() {
     model.aux.step_hist.mstar_dot_old = -1.0e18;
     assert_eq!(
         ex.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(String::from(
-            "Apparent problem with implicit wind."
-        ))
+        ExtrasDirective::Terminate(String::from("extras_check_model"))
     );
     assert_eq!(ex.wind_switch_ok, Some(false));
 }
@@ -345,9 +339,7 @@ fn conserve_angular_momentum_skips_pre_ms_and_enforces_tolerance() {
     model.aux.step_hist.total_angular_momentum = Some(1.0e51 * (1.0 - 2.0e-9));
     assert_eq!(
         ex.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(String::from(
-            "failed to keep constant total angular momentum"
-        ))
+        ExtrasDirective::Terminate(String::new())
     );
     ex.extras_after_evolve(&mut model).expect("after_evolve");
     assert!((ex.rel_err_total_j.expect("rel err") - 2.0e-9).abs() < 1.0e-15);
@@ -365,9 +357,7 @@ fn hse_riemann_stops_at_shock_and_checks_mach() {
     let mut ex = HseRiemannStarExtras::new();
     assert_eq!(
         ex.extras_finish_step(&mut model),
-        ExtrasDirective::Terminate(String::from(
-            "shock has reached target location"
-        ))
+        ExtrasDirective::Terminate(String::new())
     );
     assert_eq!(ex.extra_history_columns(&model).expect("hist"), []);
 

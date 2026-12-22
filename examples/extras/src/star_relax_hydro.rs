@@ -377,9 +377,12 @@ impl StarExtras for AccretedMaterialJStarExtras {
             let am_error = (expected_dj - (j_cur - j_old)) / expected_dj;
             if am_error.abs() > 1.0e-5 && expected_dj > REAL4_1E_MINUS_5 * j_cur
             {
-                result = ExtrasDirective::Terminate(String::from(
-                    "Error in accreted J is too high!",
-                ));
+                // `star/test_suite/accreted_material_j/src/run_star_extras.f90:125-128`
+                // leaves `s% termination_code` unset.
+                eprintln!(
+                    "extras_check_model: Error in accreted J is too high!"
+                );
+                result = ExtrasDirective::Terminate(String::new());
             }
         }
 
@@ -400,13 +403,20 @@ impl StarExtras for AccretedMaterialJStarExtras {
         if xh1_center < 1.0e-6 {
             let switched = model.aux.step_hist.lxtra[0];
             self.wind_switch_ok = Some(switched);
+            // `star/test_suite/accreted_material_j/src/run_star_extras.f90:140-147`.
             if switched {
+                eprintln!(
+                    "extras_check_model: Test has finished with no problems."
+                );
                 return ExtrasDirective::Terminate(String::from(
-                    "Test has finished with no problems.",
+                    "xa_central_lower_limit",
                 ));
             }
+            eprintln!(
+                "extras_check_model: Apparent problem with implicit wind."
+            );
             return ExtrasDirective::Terminate(String::from(
-                "Apparent problem with implicit wind.",
+                "extras_check_model",
             ));
         }
 
@@ -514,9 +524,13 @@ impl StarExtras for ConserveAngularMomentumStarExtras {
         if (self.ref_total_angular_momentum - j_cur).abs()
             > 1.0e-9 * self.ref_total_angular_momentum
         {
-            return ExtrasDirective::Terminate(String::from(
-                "failed to keep constant total angular momentum",
-            ));
+            // `star/test_suite/conserve_angular_momentum/src/run_star_extras.f90:107-111`
+            // leaves `s% termination_code` unset.
+            eprintln!(
+                "extras_check_model: failed to keep constant total angular \
+                 momentum"
+            );
+            return ExtrasDirective::Terminate(String::new());
         }
         ExtrasDirective::KeepGoing
     }
@@ -626,9 +640,12 @@ impl StarExtras for HseRiemannStarExtras {
         let nz = model.nz;
         for k in 0..nz {
             if model.v[k] > model.csound[k] && model.r[k] > r_target {
-                return ExtrasDirective::Terminate(String::from(
-                    "shock has reached target location",
-                ));
+                // `star/test_suite/hse_riemann/src/run_star_extras.f90:209-213`
+                // leaves `s% termination_code` unset.
+                eprintln!(
+                    "extras_finish_step: shock has reached target location"
+                );
+                return ExtrasDirective::Terminate(String::new());
             }
         }
         ExtrasDirective::KeepGoing
