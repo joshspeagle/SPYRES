@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe.
+
+schema_version = 1
+
+[recipe]
+id = "fortran_mesa_benchmarks"
+kind = "suite"
+description = "Wave 1 to Wave 5 standalone Fortran MESA benchmark suite measuring wall-clock timings and reference checksums."
+modules = [
+  "star",
+  "binary",
+  "astero",
+  "adipls",
+  "gyre",
+  "eos",
+  "kap",
+  "net",
+  "rates",
+  "neu",
+  "atm",
+  "turb",
+  "chem",
+  "colors",
+  "ionization",
+  "mtx",
+  "num",
+  "interp_1d",
+  "interp_2d",
+  "auto_diff",
+  "math",
+  "const",
+  "utils",
+]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+workdir = "benchmarks/fortran_mesa"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = false
+sources = [
+  "benchmarks/fortran_mesa/Makefile",
+  "benchmarks/fortran_mesa/bench_harness.f90",
+  "benchmarks/fortran_mesa/bench_kernels_micro.f90",
+  "benchmarks/fortran_mesa/bench_kernels_solver.f90",
+  "benchmarks/fortran_mesa/bench_kernels_wave2.f90",
+  "benchmarks/fortran_mesa/bench_kernels_wave3a.f90",
+  "benchmarks/fortran_mesa/bench_kernels_wave3b.f90",
+  "benchmarks/fortran_mesa/bench_kernels_wave4.f90",
+  "benchmarks/fortran_mesa/bench_kernels_wave5.f90",
+  "benchmarks/fortran_mesa/bench_tridiag.f90",
+  "benchmarks/fortran_mesa/run_wave1_bench.f90",
+  "benchmarks/fortran_mesa/run_wave2_bench.f90",
+  "benchmarks/fortran_mesa/run_wave3a_bench.f90",
+  "benchmarks/fortran_mesa/run_wave3b_bench.f90",
+  "benchmarks/fortran_mesa/run_wave4_bench.f90",
+  "benchmarks/fortran_mesa/run_wave5_bench.f90",
+]
+legacy_recipes = ["benchmarks/fortran_mesa/Makefile"]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}/build\" clean run run_wave2 run_wave3a run_wave3b run_wave4 run_wave5",
+]
+outputs = [
+  "benchmarks/fortran_mesa/fortran_mesa_benchmarks_mesa_26_4_1.txt",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "4"
+OPENBLAS_NUM_THREADS = "1"

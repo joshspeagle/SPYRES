@@ -1,0 +1,10 @@
+# mesa_version: r26.4.1
+# compiler: gfortran 15.2.0
+# mesa_sdk_version: x86_64-linux-26.6.1
+# math_backend: CRMATH
+# omp_num_threads: 1
+# generator: benchmarks/fortran_mesa/binary_edd_oracle/gen_binary_edd_oracle.f90
+mdot_edd_eta=3FDB0CB174DF99C6  4.2264973081037416E-001
+mdot_edd=43CB4F3F699EBA4D  3.9357225701026432E+018
+accretion_luminosity=481192E820C78858  1.4950182006893599E+039
+component_mdot_accretor=43BF88CC28431251  2.2722904853044472E+018
