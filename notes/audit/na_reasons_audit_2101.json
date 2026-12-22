@@ -6,7 +6,7 @@
   "current_population_total": 2000,
   "sample_total": 252,
   "failing_groups_total": 586,
-  "current_failing_groups_total": 503,
+  "current_failing_groups_total": 429,
   "passing_groups_sampled": 185,
   "passing_groups_unsampled": 1241,
   "corrections_applied": [
@@ -17,6 +17,446 @@
       "new": "ported -> crates/spyres-adipls/src/driver/io.rs::AdiplsSolver::dump_obs_output",
       "evidence": "test:spyres-adipls::program::adipls_program_irotkr_11_matches_mesa_outputs_and_rotker_byte_for_byte",
       "pr": "PR2"
+    },
+    {
+      "row": "atm/preprocessor/src/ckread.f90::ckread (L20)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline Castelli & Kurucz (2003) atmosphere table converter CLI; never called at runtime by libatm or star.",
+      "new": "not_applicable (offline_builder): Offline Castelli & Kurucz table converter excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target ckread (all:); produces intermediate .tbl inputs for table_merge building data/atm_data/*.tbl; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/ckread.f90::ckread::interp (L129)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline Castelli & Kurucz (2003) atmosphere table converter CLI; never called at runtime by libatm or star.",
+      "new": "not_applicable (offline_builder): Offline Castelli & Kurucz table converter excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target ckread (all:); produces intermediate .tbl inputs for table_merge building data/atm_data/*.tbl; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/ckread.f90::ckread::locate (L147)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline Castelli & Kurucz (2003) atmosphere table converter CLI; never called at runtime by libatm or star.",
+      "new": "not_applicable (offline_builder): Offline Castelli & Kurucz table converter excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target ckread (all:); produces intermediate .tbl inputs for table_merge building data/atm_data/*.tbl; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_BT_Settl.f90::build_BT_Settl_tables (L37)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline BT-Settl grid builder excluded from atm/make/makefile_base; explicit target make_BT_Settl in atm/preprocessor/make/makefile_base (not in default all:); builds atm_data/BT_Settl_M*_tau{100,10,1,phot}_{Pgas,T}.data (not shipped in MESA 26.4.1 data/atm_data/); prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_BT_Settl.f90::create_BT_Settl (L382)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline BT-Settl grid builder excluded from atm/make/makefile_base; explicit target make_BT_Settl in atm/preprocessor/make/makefile_base (not in default all:); builds atm_data/BT_Settl_M*_tau{100,10,1,phot}_{Pgas,T}.data (not shipped in MESA 26.4.1 data/atm_data/); prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_BT_Settl.f90::build_BT_Settl_tables::read_BT_Settl (L188)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline BT-Settl grid builder excluded from atm/make/makefile_base; explicit target make_BT_Settl in atm/preprocessor/make/makefile_base (not in default all:); builds atm_data/BT_Settl_M*_tau{100,10,1,phot}_{Pgas,T}.data (not shipped in MESA 26.4.1 data/atm_data/); prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_BT_Settl.f90::build_BT_Settl_tables::read_file (L233)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline BT-Settl grid builder excluded from atm/make/makefile_base; explicit target make_BT_Settl in atm/preprocessor/make/makefile_base (not in default all:); builds atm_data/BT_Settl_M*_tau{100,10,1,phot}_{Pgas,T}.data (not shipped in MESA 26.4.1 data/atm_data/); prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_BT_Settl.f90::build_BT_Settl_tables::read_vals (L363)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline BT-Settl grid builder excluded from atm/make/makefile_base; explicit target make_BT_Settl in atm/preprocessor/make/makefile_base (not in default all:); builds atm_data/BT_Settl_M*_tau{100,10,1,phot}_{Pgas,T}.data (not shipped in MESA 26.4.1 data/atm_data/); prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_BT_Settl.f90::build_BT_Settl_tables::write_output (L147)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline BT-Settl grid builder excluded from atm/make/makefile_base; explicit target make_BT_Settl in atm/preprocessor/make/makefile_base (not in default all:); builds atm_data/BT_Settl_M*_tau{100,10,1,phot}_{Pgas,T}.data (not shipped in MESA 26.4.1 data/atm_data/); prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_BT_Settl.f90::build_BT_Settl_tables::write_plots (L110)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline BT-Settl grid builder excluded from atm/make/makefile_base; explicit target make_BT_Settl in atm/preprocessor/make/makefile_base (not in default all:); builds atm_data/BT_Settl_M*_tau{100,10,1,phot}_{Pgas,T}.data (not shipped in MESA 26.4.1 data/atm_data/); prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_table_atm.f90::create_table_atm (L27)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline atmosphere table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_table_atm (all:); builds data/atm_data/{100_Zp00,10_Zp00,1_Zp00,1m1_Zp00,Zm*,Zp*}.tbl and table*_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_table_atm.f90::create_table_atm::eos_proc (L228)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline atmosphere table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_table_atm (all:); builds data/atm_data/{100_Zp00,10_Zp00,1_Zp00,1m1_Zp00,Zm*,Zp*}.tbl and table*_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_table_atm.f90::create_table_atm::kap_proc (L269)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline atmosphere table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_table_atm (all:); builds data/atm_data/{100_Zp00,10_Zp00,1_Zp00,1m1_Zp00,Zm*,Zp*}.tbl and table*_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_table_atm.f90::create_table_atm::mesa_init (L141)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline atmosphere table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_table_atm (all:); builds data/atm_data/{100_Zp00,10_Zp00,1_Zp00,1m1_Zp00,Zm*,Zp*}.tbl and table*_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_table_atm.f90::create_table_atm::mesa_shutdown (L168)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline atmosphere table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_table_atm (all:); builds data/atm_data/{100_Zp00,10_Zp00,1_Zp00,1m1_Zp00,Zm*,Zp*}.tbl and table*_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_table_atm.f90::create_table_atm::set_table_composition (L178)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline atmosphere table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_table_atm (all:); builds data/atm_data/{100_Zp00,10_Zp00,1_Zp00,1m1_Zp00,Zm*,Zp*}.tbl and table*_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables (L54)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::create_tau100 (L669)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::eos_proc (L565)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::eval1_Ttau (L489)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::fill_and_smooth_CK_corner (L171)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::kap_proc (L606)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::locate (L472)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::mesa_init (L639)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::mesa_shutdown (L659)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::read_CK (L427)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::read_COND (L340)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::read_file (L387)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::read_phx (L349)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::read_vals (L415)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::set_table_composition (L526)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::smooth (L236)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::write_output (L309)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_tau100.f90::build_tau_tables::write_plots (L271)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline tau=100 BC table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target create_tau100 (all:); builds data/atm_data/tau{100,10,1,1m1}_{T,Pgas}.data; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_wd_tau25.f90::build_wd_tau_25_tables (L35)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline white-dwarf tau=25 atmosphere table builder executable; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline white-dwarf tau=25 table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target make_wd_tau25 (all:); builds data/atm_data/{wd_25,db_wd_tau25}.tbl and table_*wd_25_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/create_wd_tau25.f90::create_wd_tau_25 (L166)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline white-dwarf tau=25 atmosphere table builder executable; not part of runtime libatm.",
+      "new": "not_applicable (offline_builder): Offline white-dwarf tau=25 table builder excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target make_wd_tau25 (all:); builds data/atm_data/{wd_25,db_wd_tau25}.tbl and table_*wd_25_summary.txt; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/nextgen.f90::make_nextgen (L30)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline NextGen atmosphere grid extractor executable; never called at runtime.",
+      "new": "not_applicable (dead_code): Standalone NextGen grid extractor excluded from both atm/make/makefile_base and atm/preprocessor/make/makefile_base; 0 callers or references in MESA 26.4.1 atm/, star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/nextgen.f90::nextgen (L187)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline NextGen atmosphere grid extractor executable; never called at runtime.",
+      "new": "not_applicable (dead_code): Standalone NextGen grid extractor excluded from both atm/make/makefile_base and atm/preprocessor/make/makefile_base; 0 callers or references in MESA 26.4.1 atm/, star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/nextgen.f90::make_nextgen::read_nextgen (L145)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline NextGen atmosphere grid extractor executable; never called at runtime.",
+      "new": "not_applicable (dead_code): Standalone NextGen grid extractor excluded from both atm/make/makefile_base and atm/preprocessor/make/makefile_base; 0 callers or references in MESA 26.4.1 atm/, star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/nextgen.f90::make_nextgen::read_vals (L173)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline NextGen atmosphere grid extractor executable; never called at runtime.",
+      "new": "not_applicable (dead_code): Standalone NextGen grid extractor excluded from both atm/make/makefile_base and atm/preprocessor/make/makefile_base; 0 callers or references in MESA 26.4.1 atm/, star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/nextgen.f90::make_nextgen::write_logg_header (L138)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline NextGen atmosphere grid extractor executable; never called at runtime.",
+      "new": "not_applicable (dead_code): Standalone NextGen grid extractor excluded from both atm/make/makefile_base and atm/preprocessor/make/makefile_base; 0 callers or references in MESA 26.4.1 atm/, star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/table_merge.f90::table_merge (L20)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline table-merging utility blending Eddington, CK, and PHOENIX Pgas grids; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline table-merge utility excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target table_merge (all:); merges Eddington, CK, and PHOENIX Pgas grids into data/atm_data/*.tbl; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "atm/preprocessor/src/table_merge.f90::table_merge::transparency (L213)",
+      "module": "atm",
+      "old": "not_applicable (dead_code): Standalone offline table-merging utility blending Eddington, CK, and PHOENIX Pgas grids; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline table-merge utility excluded from atm/make/makefile_base and built via atm/preprocessor/make/makefile_base target table_merge (all:); merges Eddington, CK, and PHOENIX Pgas grids into data/atm_data/*.tbl; prebuilt in SPYRES: crates/spyres-atm/data/atm_tables.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::cleanup (L256)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::init_preprocessor (L79)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::parse_line (L324)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::parse_line_mass_unit (L260)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::parse_line_nuclides_header (L282)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::parse_line_pfcn (L307)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::process_winvn_table (L144)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::read_input_parameters (L46)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::read_mass_table (L89)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::read_mass_table::skip_header (L135)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/chem_support.f90::process_winvn_table::write_entry (L248)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem.",
+      "new": "not_applicable (offline_builder): Offline table-builder support module excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (OBJS = chem_support.o); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "chem/preprocessor/src/create_table.f90::create_table (L1)",
+      "module": "chem",
+      "old": "not_applicable (dead_code): Standalone offline isotopes.data table-builder driver program; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline table-builder driver excluded from chem/make/makefile_base and built into chem/preprocessor/cchem via chem/preprocessor/make/makefile (all:); builds data/chem_data/isotopes.data; prebuilt in SPYRES: crates/spyres-chem/data/nuclides_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
     },
     {
       "row": "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::${obj_type}$_names (L374)",
@@ -209,6 +649,198 @@
       "new": "not_applicable (fortran_io): Logical-typed HDF5 attribute/dataset write template (hdf5io_m.fypp:885-902) is not implemented in crates/spyres-gyre/src/hdf5io.rs (Data stores only I32, F64, C128) and is not called by cheb_fit_m or tar_fit_m on the gyre_mesa_m path.",
       "evidence": "reason/category updated in port_status_na",
       "pr": "PR2"
+    },
+    {
+      "row": "ionization/preprocessor/src/lib_rkqsstep.f90::rkqs::rkck (L121)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Cash-Karp Runge-Kutta stepper for the standalone offline TFDH ionization-table generator; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH Cash-Karp RK stepper excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/lib_rkqsstep.f90::rkqs (L64)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Cash-Karp Runge-Kutta stepper for the standalone offline TFDH ionization-table generator; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH Cash-Karp RK stepper excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/main.f90::main (L8)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Standalone offline TFDH ionization-table generation executable; runtime uses prebuilt tables in libionization.",
+      "new": "not_applicable (offline_builder): Offline TFDH table-builder driver excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile (all:); builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/main.f90::main::write_header (L472)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Standalone offline TFDH ionization-table generation executable; runtime uses prebuilt tables in libionization.",
+      "new": "not_applicable (offline_builder): Offline TFDH table-builder driver excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile (all:); builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/maintest.f90::maintest (L12)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Standalone build-verification test driver for the offline TFDH ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (standalone_program): Standalone TFDH test driver excluded from ionization/make/makefile_base and built only via ionization/preprocessor/src/makefile target test: tfdh_test; 0 runtime callers in MESA 26.4.1 ionization/, star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/maintest.f90::maintest::write_header (L99)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Standalone build-verification test driver for the offline TFDH ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (standalone_program): Standalone TFDH test driver excluded from ionization/make/makefile_base and built only via ionization/preprocessor/src/makefile target test: tfdh_test; 0 runtime callers in MESA 26.4.1 ionization/, star/, binary/, or astero/.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_bi.f90::bound_integral (L19)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Bound-electron Fermi-Dirac integrator for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH bound-electron Fermi-Dirac integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_bi.f90::d_fermidirac (L71)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Bound-electron Fermi-Dirac integrator for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH bound-electron Fermi-Dirac integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_density.f90::ne_bound (L82)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_density.f90::ne_plasma (L72)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_density.f90::ne_total (L52)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_density.f90::qi_total (L32)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_density.f90::qi_vector (L41)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_fast_tfdh.f90::d_fasttfdh (L90)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Stripped TFDH integrator used only by the standalone offline ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline stripped TFDH integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_fast_tfdh.f90::fasttfdh (L22)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Stripped TFDH integrator used only by the standalone offline ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline stripped TFDH integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_gfdi.f90::gfdi::f_gfdi (L74)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Generalized Fermi-Dirac integral evaluator for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH generalized Fermi-Dirac integral evaluator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_gfdi.f90::gfdi (L20)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Generalized Fermi-Dirac integral evaluator for the standalone offline TFDH preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH generalized Fermi-Dirac integral evaluator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_run_tfdh.f90::run_tfdh (L25)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): TFDH driver routine used only by the standalone offline ionization-table generator; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH runner excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_tfdh.f90::d_tfdh (L165)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Full TFDH Poisson-equation integrator for the standalone offline ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline full TFDH Poisson integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/mod_tfdh.f90::tfdh (L22)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Full TFDH Poisson-equation integrator for the standalone offline ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline full TFDH Poisson integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/root_chi.f90::rootfind_chi::bracket_chi (L124)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH chemical-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/root_chi.f90::rootfind_chi::delta_ne (L119)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH chemical-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/root_chi.f90::rootfind_chi (L22)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH chemical-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
+    },
+    {
+      "row": "ionization/preprocessor/src/root_vex.f90::rootfind_vex (L16)",
+      "module": "ionization",
+      "old": "not_applicable (dead_code): Central-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime.",
+      "new": "not_applicable (offline_builder): Offline TFDH central-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin.",
+      "evidence": "reason/category updated in port_status_na",
+      "pr": "PR4"
     },
     {
       "row": "kap/plotter/src/kap_plotter.f90::kap_plotter::Set_Composition (L448)",
