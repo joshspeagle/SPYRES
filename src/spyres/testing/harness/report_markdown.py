@@ -142,6 +142,9 @@ def render_case_table_markdown(
         "for the same reason. The summary counts of strict and diagnostic "
         "runs above count control validation only, so a run with unported "
         "extras is counted there as strict. "
+        "`Extras` records which extras runtime ran (`rust:<handler>`, "
+        "`python:<handler>`, `none` for stock templates, or `-` when not "
+        "reported). "
         "`Steps (MESA)` reports, for a single-stage case, SPYRES steps "
         "followed in parentheses by the steps spanned by the stored MESA "
         "`26.4.1` reference history (`#152`). For a case with more than one "
@@ -181,14 +184,14 @@ def render_case_table_markdown(
         "(`star/rsp_check_2nd_crossing`) are outside `stage_logs/`.",
         "",
         "| Suite | Case | Reference Status | Required Termination | "
-        "Run Mode | Observed Term | Steps (MESA) | Retries (MESA) | "
+        "Run Mode | Extras | Observed Term | Steps (MESA) | Retries (MESA) | "
         "Iters (MESA) | Peak RSS | num_zones Track Diff | Final Coord Diff | "
         "Max Track Diff | First Div Step | Bit-Identical | "
         "First Diff (Model / Col) | Full Max Diff | Declared Gap | Verdict |"
         + (" Figure |" if include_figures else ""),
-        "| :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | "
-        "---: | ---: | ---: | :--- | ---: | :---: | :--- | :--- | :--- | :--- |"
-        + (" :--- |" if include_figures else ""),
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | "
+        "---: | ---: | ---: | ---: | :--- | ---: | :---: | :--- | :--- | "
+        ":--- | :--- |" + (" :--- |" if include_figures else ""),
     ]
 
     for rec in records:
@@ -209,7 +212,8 @@ def render_case_table_markdown(
             fig_cell = f" [compare]({fig_target}) |" if fig_target else " - |"
         lines.append(
             f"| `{rec.suite}` | `{rec.case}` | `{rec.reference_status}` | "
-            f"`{rec.required_termination}` | {rec.run_mode} | {obs_term} | "
+            f"`{rec.required_termination}` | {rec.run_mode} | "
+            f"{report_sections._fmt_extras(rec)} | {obs_term} | "
             f"{report_sections._fmt_steps_pair(rec)} | "
             f"{report_sections._fmt_retries_pair(rec)} | "
             f"{report_sections._fmt_iters_pair(rec)} | "
