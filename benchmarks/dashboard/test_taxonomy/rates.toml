@@ -328,7 +328,6 @@ reference = "benchmarks/fortran_mesa/rates_r2_oracles/mesa_26_4_1_rates_r2_oracl
 recipe = "benchmarks/fortran_mesa/recipes/rates_r2_oracles.toml"
 precision = "exact"
 routines = [
-  "rates/private/ratelib.f90::do_reaclib",
   "rates/private/ratelib.f90::ecapnuc",
   "rates/private/ratelib.f90::fowthrsh",
   "rates/private/ratelib.f90::get_partition_fcn_indx",
@@ -451,7 +450,6 @@ routines = [
   "rates/private/ratelib.f90::rate_ti44ap_fxt",
   "rates/private/ratelib.f90::rate_tripalf_fxt",
   "rates/private/ratelib.f90::rate_tripalf_nacre",
-  "rates/private/ratelib.f90::rate_tripalf_reaclib",
   "rates/private/ratelib.f90::rate_v44pg_jina",
   "rates/private/ratelib.f90::rate_v45pg_jina",
   "rates/private/ratelib.f90::rate_v47pg_fxt",

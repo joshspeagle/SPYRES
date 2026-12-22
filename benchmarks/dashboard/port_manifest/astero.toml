@@ -6,8 +6,8 @@ upstream_path = "astero/private/adipls_support.f90"
 module = "astero"
 upstream_lines = 1071
 upstream_sha256 = "0b2eab361494f3bd7901d410364f8a49d794d72b2e4807c2fbd767f289b7c6e8"
-spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-astero/src/pulse/adipls_support_unwired.rs", "crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/model.rs"]
-notes = "Mass-port Wave 1 M6 PR-b3: 14 full (6 promoted + 8 prior), 0 N/A, 0 unmapped. Port completion pass: `store_model_for_adipls::redist_amdl` (`adipls_support.f90:302-324`) runs `srdist` on the stored model (`AsteroAdipls::redist_amdl`), so `run_adipls` and `store_model_for_adipls` no longer reject `do_redistribute_mesh`; only rows 1-5 of the redistributed `aa` are defined (row 6 comes from the unset row 6, #479)."
+spyres_files = ["crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/model.rs", "crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-astero/src/pulse/adipls_support_unwired.rs"]
+notes = "Mass-port Wave 1 M6 PR-b3: 14 full (6 promoted + 8 prior), 0 N/A, 0 unmapped. Port completion pass: `store_model_for_adipls::redist_amdl` (`adipls_support.f90:302-324`) runs `srdist` on the stored model (`AsteroAdipls::redist_amdl`), so `run_adipls` and `store_model_for_adipls` no longer reject `do_redistribute_mesh`; only rows 1-5 of the redistributed `aa` are defined (row 6 comes from the unset row 6, #479). Remapped store_model_for_adipls::redist_amdl to active AsteroAdipls::redist_amdl (#2011)."
 [files.routine_map]
 "adipls_mode_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AdiplsModeSaveSigoutHandler::on_sigout+adipls_mode_info"
 "check_arg_data" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::check_arg_data"
@@ -24,7 +24,7 @@ notes = "Mass-port Wave 1 M6 PR-b3: 14 full (6 promoted + 8 prior), 0 N/A, 0 unm
 "show_adipls_results" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::show_adipls_results"
 "store_amdl" = "crates/spyres-adipls/src/model.rs::store_amdl"
 "store_model_for_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::store_model_with_caller_flags+AsteroAdipls::redist_amdl"
-"store_model_for_adipls::redist_amdl" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::redist_amdl"
+"store_model_for_adipls::redist_amdl" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::redist_amdl"
 
 [[files]]
 upstream_path = "astero/private/adipls_support_procs.f90"
@@ -56,7 +56,7 @@ module = "astero"
 upstream_lines = 1127
 upstream_sha256 = "ac5b23f3675f5b78640dea55fa054e78177aadabcd1072c29ac4dae3fc1e9689"
 spyres_files = ["crates/spyres-astero/src/inlist/parser.rs", "crates/spyres-astero/src/search/driver/hooks.rs", "crates/spyres-astero/src/search/driver/mod.rs", "crates/spyres-astero/src/search/driver/run.rs", "crates/spyres-astero/src/search/driver/track.rs", "crates/spyres-astero/src/search/methods.rs", "crates/spyres-astero/src/search/powell_grid.rs", "crates/spyres-astero/src/search/run_support_unwired.rs", "crates/spyres-astero/src/search/simplex.rs", "crates/spyres-astero/src/search/track_extras.rs"]
-notes = "Mass-port Wave 1 M6 PR-b2: 22 full, 0 partial, 0 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b2: 22 full, 0 partial, 0 N/A, 0 unmapped. Left simplex_inverse and simplex_param on run_support_unwired.rs pending #2103 rename so oracle scope and test_taxonomy evidence stay intact (#2058, #605); active engine scales varied slices via search/methods.rs::apply_varied_slice (identity when scale_simplex_params = .false., #2011)."
 [files.routine_map]
 "bobyqa_fun" = "crates/spyres-astero/src/search/driver/run.rs::run_star_astero_with_case_hooks"
 "bobyqa_or_newuoa_fun" = "crates/spyres-astero/src/search/driver/run.rs::run_star_astero_with_case_hooks"
