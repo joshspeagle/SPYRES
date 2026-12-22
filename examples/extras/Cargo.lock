@@ -247,6 +247,7 @@ dependencies = [
  "spyres-math",
  "spyres-num",
  "spyres-runner",
+ "spyres-schema",
  "spyres-star",
 ]
 

@@ -28,6 +28,7 @@ pub use t_tau_gradr::TTauGradrExtras;
 pub const LINKED_STAR_HANDLERS: &[&str] = &[
     "examples_extras::TTauGradrExtras",
     "examples_extras::star::1M_pre_ms_to_wd",
+    "examples_extras::star::T_tau_gradr",
     "examples_extras::star::extended_convective_penetration",
     "examples_extras::star::make_env",
     "examples_extras::star::ns_c",
@@ -281,7 +282,8 @@ pub fn dispatch_star_handler(
         return Ok(Box::new(DefaultStarExtras));
     };
     match handler.as_str() {
-        "examples_extras::TTauGradrExtras" => {
+        "examples_extras::TTauGradrExtras"
+        | "examples_extras::star::T_tau_gradr" => {
             Ok(Box::new(TTauGradrExtras::default()))
         }
         "examples_extras::star::1M_pre_ms_to_wd" => {

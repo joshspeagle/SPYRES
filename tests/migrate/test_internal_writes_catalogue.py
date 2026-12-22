@@ -107,7 +107,17 @@ def test_internal_writes_invariants_and_exclusions() -> None:
     prefixes: set[str] = set()
     for entry in entries:
         assert entry.trigger.strip(), f"{entry.site_id}: empty trigger"
-        assert entry.evidence.strip(), f"{entry.site_id}: empty evidence"
+        if entry.status in schema.EVIDENCE_REQUIRED_STATUSES:
+            if entry.evidence.strip():
+                assert schema.UNEVIDENCED_TRACKING_ISSUE not in entry.issues, (
+                    f"{entry.site_id}: non-empty evidence must not cite "
+                    f"{schema.UNEVIDENCED_TRACKING_ISSUE}"
+                )
+            else:
+                assert schema.UNEVIDENCED_TRACKING_ISSUE in entry.issues, (
+                    f"{entry.site_id}: empty evidence requires "
+                    f"{schema.UNEVIDENCED_TRACKING_ISSUE} in issues"
+                )
 
         key = entry.site_id.lower()
         assert key not in seen_ids, f"duplicate site_id: {entry.site_id}"
@@ -171,7 +181,12 @@ def test_internal_writes_r7_landed_sites_are_ported_and_no_closed_issues() -> (
         row = by_id[site_id]
         assert row.status is schema.MigrationStatus.PORTED, site_id
         assert row.rust_target, site_id
-        assert all(tok.startswith("test:") for tok in row.evidence.split()), (
+        ev_toks = row.evidence.split()
+        assert any(tok.startswith("test:") for tok in ev_toks), (
+            site_id,
+            row.evidence,
+        )
+        assert all(tok.startswith(("test:", "case:")) for tok in ev_toks), (
             site_id,
             row.evidence,
         )

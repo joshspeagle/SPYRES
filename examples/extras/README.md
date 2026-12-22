@@ -38,7 +38,7 @@ enter `crates/spyres-*`.
   `MakeEnvStarExtras`, and `TzoStarExtras` (including shared TOV
   `other_cgrav`).
 - `src/main.rs`: Minimal CLI binary (`spyres-examples-extras`) listing linked
-  handlers and running dispatched star cases.
+  handlers and running dispatched star, binary, and astero cases.
 - `tests/t_tau_gradr_oracle.rs`: Integration check comparing `T_tau_gradr`
   `LOGS/history.data` byte-for-byte against stored MESA `26.4.1` output on every
   line outside the five toolchain-provenance strings on header line 3
@@ -48,12 +48,13 @@ enter `crates/spyres-*`.
 - `tests/star_ns_wd_mix_tests.rs`: Dispatch and unit tests for the ten
   `star_ns_wd_simplex` and `star_mixing_init` handlers.
 
-## Linked `StarExtras` Handlers (21)
+## Linked `StarExtras` Handlers (22)
 
 | Handler Key | Implementation | 8 hist cols | `LINA` file | `sign_Lc` | Extra Hooks |
 |---|---|---:|---:|---:|---|
 | `examples_extras::TTauGradrExtras` | `TTauGradrExtras` | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::1M_pre_ms_to_wd` | `PreMs1MToWdStarExtras` | no | no | no | `extras_controls`, `other_mesh_delta_coeff_factor` |
+| `examples_extras::star::T_tau_gradr` | `TTauGradrExtras` (alias) | no | no | no | `extras_controls`, `extras_finish_step`, `apply_extras_controls_diff` |
 | `examples_extras::star::extended_convective_penetration` | `ExtendedConvectivePenetrationStarExtras` | no | no | no | `extras_controls`, `other_adjust_mlt_gradt_fraction`, `other_overshooting_scheme`, `extras_after_evolve` |
 | `examples_extras::star::make_env` | `MakeEnvStarExtras` | no | no | no | `extras_controls` (`star_lib` envelope builder writing `start.mod`) |
 | `examples_extras::star::ns_c` | `NeutronStarEnvStarExtras` | no | no | no | `other_cgrav` |
