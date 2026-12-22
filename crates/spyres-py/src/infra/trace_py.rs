@@ -35,7 +35,7 @@ use crate::star::star_e2e_py::{
 };
 use crate::star::star_helpers_py::to_py_err;
 
-fn parse_opt_mode(
+pub(crate) fn parse_opt_mode(
     mode: Option<&str>,
 ) -> PyResult<Option<spyres_math::NumericsMode>> {
     mode.map(|raw| {
@@ -45,7 +45,10 @@ fn parse_opt_mode(
     .transpose()
 }
 
-fn run_in_opt_mode<T, F>(mode: Option<spyres_math::NumericsMode>, f: F) -> T
+pub(crate) fn run_in_opt_mode<T, F>(
+    mode: Option<spyres_math::NumericsMode>,
+    f: F,
+) -> T
 where
     F: FnOnce() -> T,
 {

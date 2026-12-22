@@ -81,6 +81,10 @@ fn finalize_run_record(
         .map(|(label, log)| (label.as_str(), log))
         .collect();
     let mut record = build_run_record_from_logs("", inputs, &borrowed);
+    record.strict_numerics = matches!(
+        spyres_math::numerics_mode(),
+        spyres_math::NumericsMode::Strict
+    );
     let canonical = record.canonical_provenance_json();
     record.config_digest_sha256 = compute_sha256_bytes(canonical.as_bytes());
     record

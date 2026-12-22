@@ -924,95 +924,40 @@ pub fn run_star_config_with_run_record(
     let mut all_required_terminations_ok = true;
     let mut abnormal_termination = false;
 
-    if let Some(ref ms) = bundle.multi_stars {
-        let outcomes = run_multi_stars_stage_from_config(
-            ms,
-            case_dir,
-            &logs_opts,
-            extras,
-            max_steps_per_stage,
-        )?;
-        for o in outcomes {
-            let (rep, model) = (o.report, o.model);
-            stage_counter += 1;
-            provenance_logs.extend(collect_star_model_logs(
-                &format!("stage_{stage_counter}"),
-                &model,
-            ));
-            last_stage_terminated_by_extras = o.terminated_by_extras;
-            let stage_abnormal = !o.forced_stop
-                && model.aux.step_hist.result_reason != ResultReason::Normal;
-            abnormal_termination |= stage_abnormal;
-            let stage_term_ok = o.forced_stop
-                || termination_code_string_okay_opt(
-                    &model.job.required_termination_code_string,
-                    rep.termination_code_opt(),
-                );
-            if !stage_term_ok {
-                all_required_terminations_ok = false;
-            }
-            if verify_restart
-                && !photo_restart_verified
-                && !abnormal_termination
-            {
-                let (c1, c2) =
-                    verify_photo_restart_parity(&model, 1, &*extras)?;
-                photo_restart_verified = c1 == c2;
-            }
-            total_steps += rep.steps_taken;
-            total_newton += rep.total_newton_iterations;
-            total_retries += rep.total_retries;
-            stage_reports.push(rep);
-            last_stage_model = Some(model);
-            let is_capped_smoke = max_steps_per_stage.is_some()
-                && stage_reports
-                    .last()
-                    .is_some_and(|s| s.termination_code == "max_steps_cap");
-            if stage_abnormal || (!stage_term_ok && !is_capped_smoke) {
-                break;
-            }
-        }
+    let pre_snapshot = if logs_opts.output_root.is_some() {
+        Some(crate::astero::snapshot_staged_files(case_dir)?)
     } else {
-        for stage_cfg in &bundle.stages {
-            if stage_cfg.optional && skip_optional {
-                if let (Some(src_name), Some(dst_name)) = (
-                    stage_cfg.fallback_model.as_deref(),
-                    stage_cfg.output_model.as_deref(),
-                ) {
-                    let (src, dst) =
-                        (case_dir.join(src_name), case_dir.join(dst_name));
-                    if src.is_file() {
-                        fs::copy(&src, &dst).map_err(|e| {
-                            StarError::IoError(format!(
-                                "failed to copy fallback model {} -> {}: {e}",
-                                src.display(),
-                                dst.display()
-                            ))
-                        })?;
-                    }
-                }
-                continue;
-            }
-            let stage_tag = format!("stage_{}", stage_counter + 1);
-            let stage = run_do_one_stage_from_config_stage_with_stage_id(
-                stage_cfg,
-                max_steps_per_stage,
-                logs_opts,
+        None
+    };
+    let exec_result: Result<(), StarError> = (|| {
+        if let Some(ref ms) = bundle.multi_stars {
+            let outcomes = run_multi_stars_stage_from_config(
+                ms,
+                case_dir,
+                &logs_opts,
                 extras,
-                t0,
-                &stage_tag,
+                max_steps_per_stage,
             )?;
-            if !stage.required_termination_ok {
-                all_required_terminations_ok = false;
-            }
-            if stage.terminated_in_init {
-                terminated_in_init = true;
-                stage_reports.push(stage.report);
-                break;
-            }
-            last_stage_terminated_by_extras = stage.terminated_by_extras;
-            abnormal_termination = stage.abnormal_termination;
-            if let Some(model) = stage.model {
+            for o in outcomes {
+                let (rep, model) = (o.report, o.model);
+                stage_counter += 1;
+                provenance_logs.extend(collect_star_model_logs(
+                    &format!("stage_{stage_counter}"),
+                    &model,
+                ));
+                last_stage_terminated_by_extras = o.terminated_by_extras;
+                let stage_abnormal = !o.forced_stop
+                    && model.aux.step_hist.result_reason
+                        != ResultReason::Normal;
+                abnormal_termination |= stage_abnormal;
+                let stage_term_ok = o.forced_stop
+                    || termination_code_string_okay_opt(
+                        &model.job.required_termination_code_string,
+                        rep.termination_code_opt(),
+                    );
+                if !stage_term_ok {
+                    all_required_terminations_ok = false;
+                }
                 if verify_restart
                     && !photo_restart_verified
                     && !abnormal_termination
@@ -1021,33 +966,109 @@ pub fn run_star_config_with_run_record(
                         verify_photo_restart_parity(&model, 1, &*extras)?;
                     photo_restart_verified = c1 == c2;
                 }
-                total_steps += stage.report.steps_taken;
-                total_newton += stage.report.total_newton_iterations;
-                total_retries += stage.report.total_retries;
-                stage_reports.push(stage.report);
-                let capped_missing_handoff = stage.is_capped_smoke
-                    && stage_cfg.output_model.as_deref().is_some_and(
-                        |out_name| !case_dir.join(out_name).is_file(),
-                    );
-                stage_counter += 1;
-                provenance_logs.extend(collect_star_model_logs(
-                    &format!("stage_{stage_counter}"),
-                    &model,
-                ));
+                total_steps += rep.steps_taken;
+                total_newton += rep.total_newton_iterations;
+                total_retries += rep.total_retries;
+                stage_reports.push(rep);
                 last_stage_model = Some(model);
-                if abnormal_termination
-                    || stage.stage_term_mismatch
-                    || capped_missing_handoff
-                    || stage.is_stepdump_done
-                {
+                let is_capped_smoke = max_steps_per_stage.is_some()
+                    && stage_reports
+                        .last()
+                        .is_some_and(|s| s.termination_code == "max_steps_cap");
+                if stage_abnormal || (!stage_term_ok && !is_capped_smoke) {
                     break;
                 }
             }
-            if spyres_star::io::stepdump::stage_dump_complete() {
-                break;
+        } else {
+            for stage_cfg in &bundle.stages {
+                if stage_cfg.optional && skip_optional {
+                    if let (Some(src_name), Some(dst_name)) = (
+                        stage_cfg.fallback_model.as_deref(),
+                        stage_cfg.output_model.as_deref(),
+                    ) {
+                        let (src, dst) =
+                            (case_dir.join(src_name), case_dir.join(dst_name));
+                        if src.is_file() {
+                            fs::copy(&src, &dst).map_err(|e| {
+                                StarError::IoError(format!(
+                                    "failed to copy fallback model {} -> {}: {e}",
+                                    src.display(),
+                                    dst.display()
+                                ))
+                            })?;
+                        }
+                    }
+                    continue;
+                }
+                let stage_tag = format!("stage_{}", stage_counter + 1);
+                let stage = run_do_one_stage_from_config_stage_with_stage_id(
+                    stage_cfg,
+                    max_steps_per_stage,
+                    logs_opts,
+                    extras,
+                    t0,
+                    &stage_tag,
+                )?;
+                if !stage.required_termination_ok {
+                    all_required_terminations_ok = false;
+                }
+                if stage.terminated_in_init {
+                    terminated_in_init = true;
+                    stage_reports.push(stage.report);
+                    break;
+                }
+                last_stage_terminated_by_extras = stage.terminated_by_extras;
+                abnormal_termination = stage.abnormal_termination;
+                if let Some(model) = stage.model {
+                    if verify_restart
+                        && !photo_restart_verified
+                        && !abnormal_termination
+                    {
+                        let (c1, c2) =
+                            verify_photo_restart_parity(&model, 1, &*extras)?;
+                        photo_restart_verified = c1 == c2;
+                    }
+                    total_steps += stage.report.steps_taken;
+                    total_newton += stage.report.total_newton_iterations;
+                    total_retries += stage.report.total_retries;
+                    stage_reports.push(stage.report);
+                    let capped_missing_handoff = stage.is_capped_smoke
+                        && stage_cfg.output_model.as_deref().is_some_and(
+                            |out_name| !case_dir.join(out_name).is_file(),
+                        );
+                    stage_counter += 1;
+                    provenance_logs.extend(collect_star_model_logs(
+                        &format!("stage_{stage_counter}"),
+                        &model,
+                    ));
+                    last_stage_model = Some(model);
+                    if abnormal_termination
+                        || stage.stage_term_mismatch
+                        || capped_missing_handoff
+                        || stage.is_stepdump_done
+                    {
+                        break;
+                    }
+                }
+                if spyres_star::io::stepdump::stage_dump_complete() {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    })();
+    if let (Some(out_root), Some(pre_snap)) =
+        (logs_opts.output_root, pre_snapshot.as_ref())
+    {
+        if let Err(copy_err) = crate::astero::copy_generated_staged_artifacts(
+            case_dir, pre_snap, out_root,
+        ) {
+            if exec_result.is_ok() {
+                return Err(copy_err);
             }
         }
     }
+    exec_result?;
 
     cold_nets_guard.flush()?;
     let run_record = build_config_run_record(
