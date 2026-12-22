@@ -2,7 +2,7 @@
 """Public ``StarExtras`` base class for single-star Python hooks (``#2003``).
 
 Each method corresponds to one user-facing MESA ``26.4.1`` ``star`` hook row
-in ``benchmarks/migration_map/hooks.toml`` (70 methods covering 76 rows; 7
+in ``benchmarks/migration_map/hooks.toml`` (78 methods covering 84 rows; 7
 internal binary-to-star bridge rows are intentionally excluded).
 
 Aligned with the frozen ``StarExtras`` Rust trait (``#1833``, ``c197de63c``)
@@ -467,6 +467,11 @@ class StarExtras:
         del model
         return None
 
+    def other_astero_freq_corr(self, model: FieldReadable) -> object | None:
+        """Override asteroseismic surface-effect frequency corrections."""
+        del model
+        return None
+
     def other_before_struct_burn_mix(
         self, model: FieldReadable, dt: float
     ) -> object | None:
@@ -504,6 +509,23 @@ class StarExtras:
         del model
         return None
 
+    def other_diffusion(self, model: FieldReadable) -> object | None:
+        """Replace element diffusion velocity calculation."""
+        del model
+        return None
+
+    def other_diffusion_coefficients(
+        self, model: FieldReadable
+    ) -> object | None:
+        """Adjust Burgers element-diffusion collision coefficients."""
+        del model
+        return None
+
+    def other_diffusion_factor(self, model: FieldReadable) -> object | None:
+        """Supply per-zone extra element-diffusion scaling factors."""
+        del model
+        return None
+
     def other_edit_pulse_data(self, model: FieldReadable) -> object | None:
         """Modify exported pulsation model arrays (partial, ``#2010``)."""
         del model
@@ -531,6 +553,11 @@ class StarExtras:
 
     def other_eos_results(self, model: FieldReadable) -> object | None:
         """Post-process EOS output arrays (partial, ``#2010``)."""
+        del model
+        return None
+
+    def other_eps_grav(self, model: FieldReadable) -> object | None:
+        """Adjust gravitational energy generation rate [erg g^-1 s^-1]."""
         del model
         return None
 
@@ -569,6 +596,11 @@ class StarExtras:
         del call
         return None
 
+    def other_kap_get_op_mono(self, call: object) -> object | None:
+        """Evaluate custom OP monochromatic opacity [cm^2 g^-1]."""
+        del call
+        return None
+
     def other_mesh_delta_coeff_factor(
         self, model: FieldReadable, current: Sequence[float] | None
     ) -> object | None:
@@ -596,6 +628,16 @@ class StarExtras:
 
     def other_momentum_implicit(self, model: FieldReadable) -> object | None:
         """Supply implicit extra momentum-equation term [cm s^-2]."""
+        del model
+        return None
+
+    def other_net_derivs(self, model: FieldReadable) -> object | None:
+        """Adjust molar network derivatives and energy generation terms."""
+        del model
+        return None
+
+    def other_net_get(self, model: FieldReadable) -> object | None:
+        """Replace single-cell nuclear reaction network evaluation."""
         del model
         return None
 

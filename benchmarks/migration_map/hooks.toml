@@ -421,7 +421,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_am_mixing"
 status = "ported"
 transform = "trait_method:StarExtras::other_am_mixing_handle"
-evidence = "test:spyres_star::unit_tests::rotation_mix::test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing"
+evidence = "test:spyres_star::unit_tests::rotation_mix::test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_am_mixing_handle onto model.aux.other_am_mixing and dispatched in rotation/mix.rs (star/private/mix_info.f90:1737)."
 [[rows]]
@@ -429,10 +429,10 @@ kind = "hook"
 mesa_name = "star:other_astero_freq_corr"
 mesa_source = "star_data/public/star_data_procedures.inc:164-165"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_astero_freq_corr_handle"
-python_name = ""
+python_name = "other_astero_freq_corr"
 status = "ported"
 transform = "trait_method:StarExtras::other_astero_freq_corr_handle"
-evidence = "test:spyres_astero::eval::sample::tests::other_astero_freq_corr_dispatches_and_missing_hook_fails"
+evidence = "test:spyres_astero::eval::sample::tests::other_astero_freq_corr_dispatches_and_missing_hook_fails case:astero/example_astero case:astero/fast_from_file case:astero/fast_scan_grid"
 issues = ["#1707"]
 notes = "Installed via StarExtras::other_astero_freq_corr_handle and dispatched in spyres-astero eval/sample.rs (astero/private/astero_support.f90:1277); fails loudly when use_other_astero_freq_corr = true with no hook installed (#1707)."
 [[rows]]
@@ -512,7 +512,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_compton_opacity"
 status = "ported"
 transform = "trait_method:StarExtras::other_kap_hooks_handle"
-evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag"
+evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_kap_hooks_handle and gated by &kap use_other_compton_opacity in micro::eval_kap_for_range (kap/private/kap_eval.f90:145-146); fails loudly without an installed handler."
 [[rows]]
@@ -532,10 +532,10 @@ kind = "hook"
 mesa_name = "star:other_diffusion"
 mesa_source = "star_data/public/star_data_procedures.inc:119-120"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_diffusion_handle"
-python_name = ""
+python_name = "other_diffusion"
 status = "ported"
 transform = "trait_method:StarExtras::other_diffusion_handle"
-evidence = "test:spyres_star::unit_tests::diffusion_diffusion::test_other_diffusion_hooks_dispatch_and_modify_outputs"
+evidence = "test:spyres_star::unit_tests::diffusion_diffusion::test_other_diffusion_hooks_dispatch_and_modify_outputs case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_diffusion_handle onto model.aux.other_diffusion and dispatched in diffusion/element.rs (star/private/element_diffusion.f90:103-108)."
 [[rows]]
@@ -543,10 +543,10 @@ kind = "hook"
 mesa_name = "star:other_diffusion_coefficients"
 mesa_source = "star_data/public/star_data_procedures.inc:65-66"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_diffusion_coefficients_handle"
-python_name = ""
+python_name = "other_diffusion_coefficients"
 status = "ported"
 transform = "trait_method:StarExtras::other_diffusion_coefficients_handle"
-evidence = "test:spyres_star::unit_tests::diffusion_diffusion::test_other_diffusion_hooks_dispatch_and_modify_outputs"
+evidence = "test:spyres_star::unit_tests::diffusion_diffusion::test_other_diffusion_hooks_dispatch_and_modify_outputs case:astero/fast_from_file case:astero/fast_newuoa case:star/1.5M_with_diffusion"
 issues = []
 notes = "Installed via StarExtras::other_diffusion_coefficients_handle and threaded to get1_burgers_coeffs_with_hook in diffusion/support.rs (star/private/diffusion_support.f90:427-430)."
 [[rows]]
@@ -554,10 +554,10 @@ kind = "hook"
 mesa_name = "star:other_diffusion_factor"
 mesa_source = "star_data/public/star_data_procedures.inc:91-92"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_diffusion_factor_handle"
-python_name = ""
+python_name = "other_diffusion_factor"
 status = "ported"
 transform = "trait_method:StarExtras::other_diffusion_factor_handle"
-evidence = "test:spyres_star::unit_tests::diffusion_diffusion::test_other_diffusion_hooks_dispatch_and_modify_outputs"
+evidence = "test:spyres_star::unit_tests::diffusion_diffusion::test_other_diffusion_hooks_dispatch_and_modify_outputs case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_diffusion_factor_handle onto model.aux.other_diffusion_factor and dispatched in diffusion/element.rs (star/private/element_diffusion.f90:95-101)."
 [[rows]]
@@ -568,7 +568,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_edit_pulse_data"
 status = "ported"
 transform = "trait_method:StarExtras::other_edit_pulse_data_handle"
-evidence = "test:spyres_star::unit_tests::pulse_write::test_pulse_data_aux_hooks_via_star_extras"
+evidence = "test:spyres_star::unit_tests::pulse_write::test_pulse_data_aux_hooks_via_star_extras case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_edit_pulse_data_handle onto model.aux.other_edit_pulse_data and dispatched in pulse::get_pulse_data (star/private/pulse.f90:141-143)."
 [[rows]]
@@ -579,7 +579,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_elect_cond_opacity"
 status = "ported"
 transform = "trait_method:StarExtras::other_kap_hooks_handle"
-evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag"
+evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_kap_hooks_handle and gated by &kap use_other_elect_cond_opacity in micro::eval_kap_for_range (kap/private/kap_eval.f90:726-727); fails loudly without an installed handler."
 [[rows]]
@@ -613,7 +613,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_eos_component"
 status = "ported"
 transform = "trait_method:StarExtras::other_eos_hooks_handle"
-evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag"
+evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_eos_hooks_handle and dispatched in micro::do_eos when &eos use_other_eos_component = true (eos/private/eosdt_eval.f90:299); fails loudly without an installed handler."
 [[rows]]
@@ -624,7 +624,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_eos_frac"
 status = "ported"
 transform = "trait_method:StarExtras::other_eos_hooks_handle"
-evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag"
+evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_eos_hooks_handle and dispatched in micro::do_eos under &eos use_other_eos_component = true (eos/private/eosdt_eval.f90:345-346); fails loudly without an installed handler."
 [[rows]]
@@ -635,7 +635,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_eos_results"
 status = "ported"
 transform = "trait_method:StarExtras::other_eos_hooks_handle"
-evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag"
+evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_eos_hooks_handle and dispatched in micro::do_eos when &eos use_other_eos_results = true (eos/private/eosdt_eval.f90:256-257); fails loudly without an installed handler."
 [[rows]]
@@ -643,10 +643,10 @@ kind = "hook"
 mesa_name = "star:other_eps_grav"
 mesa_source = "star_data/public/star_data_procedures.inc:93-94"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_eps_grav_handle"
-python_name = ""
+python_name = "other_eps_grav"
 status = "ported"
 transform = "trait_method:StarExtras::other_eps_grav_handle"
-evidence = "test:spyres_star::unit_tests::hydro_eps_grav::test_other_eps_grav_custom_hook_dispatches_and_flag_false_keeps_default"
+evidence = "test:spyres_star::unit_tests::hydro_eps_grav::test_other_eps_grav_custom_hook_dispatches_and_flag_false_keeps_default case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_eps_grav_handle onto model.aux.other_eps_grav and dispatched in hydro/eps_grav.rs (star/private/eps_grav.f90:60-64)."
 [[rows]]
@@ -657,7 +657,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_eval_fp_ft"
 status = "ported"
 transform = "trait_method:StarExtras::other_eval_fp_ft_handle"
-evidence = "test:spyres_star::unit_tests::rotation_refresh::test_other_eval_fp_ft_hook_sets_factors_and_radii"
+evidence = "test:spyres_star::unit_tests::rotation_refresh::test_other_eval_fp_ft_hook_sets_factors_and_radii case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_eval_fp_ft_handle onto model.aux.other_eval_fp_ft and dispatched in hydro/rotation.rs (star/private/hydro_rotation.f90:556)."
 [[rows]]
@@ -668,7 +668,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_eval_i_rot"
 status = "ported"
 transform = "trait_method:StarExtras::other_eval_i_rot_handle"
-evidence = "test:spyres_star::unit_tests::rotation_refresh::test_other_eval_i_rot_hook_and_missing_hook_error"
+evidence = "test:spyres_star::unit_tests::rotation_refresh::test_other_eval_i_rot_hook_and_missing_hook_error case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_eval_i_rot_handle onto model.aux.other_eval_i_rot and dispatched in hydro/rotation.rs (star/private/hydro_rotation.f90:326)."
 [[rows]]
@@ -679,7 +679,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_export_pulse_data"
 status = "ported"
 transform = "trait_method:StarExtras::other_export_pulse_data_handle"
-evidence = "test:spyres_star::unit_tests::pulse_write::test_pulse_data_aux_hooks_via_star_extras"
+evidence = "test:spyres_star::unit_tests::pulse_write::test_pulse_data_aux_hooks_via_star_extras case:astero/fast_from_file case:astero/fast_newuoa case:astero/fast_scan_grid"
 issues = []
 notes = "Installed via StarExtras::other_export_pulse_data_handle onto model.aux.other_export_pulse_data and dispatched in pulse::export_pulse_data (star/private/pulse.f90:67-71)."
 [[rows]]
@@ -702,7 +702,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_get_pulse_data"
 status = "ported"
 transform = "trait_method:StarExtras::other_get_pulse_data_handle"
-evidence = "test:spyres_star::unit_tests::pulse_write::test_pulse_data_aux_hooks_via_star_extras"
+evidence = "test:spyres_star::unit_tests::pulse_write::test_pulse_data_aux_hooks_via_star_extras case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_get_pulse_data_handle onto model.aux.other_get_pulse_data and dispatched in pulse::get_pulse_data (star/private/pulse.f90:113-117)."
 [[rows]]
@@ -745,10 +745,10 @@ kind = "hook"
 mesa_name = "star:other_kap_get_op_mono"
 mesa_source = "star_data/public/star_data_procedures.inc:136-137"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_kap_get_op_mono_handle"
-python_name = ""
+python_name = "other_kap_get_op_mono"
 status = "ported"
 transform = "trait_method:StarExtras::other_kap_get_op_mono_handle"
-evidence = "test:spyres_star::micro::op_mono::tests::test_other_kap_get_op_mono_hook_dispatches"
+evidence = "test:spyres_star::micro::op_mono::tests::test_other_kap_get_op_mono_hook_dispatches case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_kap_get_op_mono_handle onto model.aux.other_kap_get_op_mono and dispatched in micro/op_mono.rs::get_kap_op_mono_with_hook (star/private/kap_support.f90:392-397)."
 [[rows]]
@@ -815,10 +815,10 @@ kind = "hook"
 mesa_name = "star:other_net_derivs"
 mesa_source = "star_data/public/star_data_procedures.inc:125-126"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_net_derivs_handle"
-python_name = ""
+python_name = "other_net_derivs"
 status = "ported"
 transform = "trait_method:StarExtras::other_net_derivs_handle"
-evidence = "test:spyres_star::unit_tests::micro_net::test_other_net_get_and_other_net_derivs_custom_hooks"
+evidence = "test:spyres_star::unit_tests::micro_net::test_other_net_get_and_other_net_derivs_custom_hooks case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_net_derivs_handle and threaded to spyres_net::get_derivs_with_hook (net/public/net_def.f90:273, net/private/net_derivs.f90:204-208); keeps approx-net rejection (star/private/net.f90:85-91)."
 [[rows]]
@@ -826,10 +826,10 @@ kind = "hook"
 mesa_name = "star:other_net_get"
 mesa_source = "star_data/public/star_data_procedures.inc:108-109"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_net_get_handle"
-python_name = ""
+python_name = "other_net_get"
 status = "ported"
 transform = "trait_method:StarExtras::other_net_get_handle"
-evidence = "test:spyres_star::unit_tests::micro_net::test_other_net_get_and_other_net_derivs_custom_hooks"
+evidence = "test:spyres_star::unit_tests::micro_net::test_other_net_get_and_other_net_derivs_custom_hooks case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_net_get_handle onto model.aux.other_net_get and dispatched in micro/net.rs (star/private/net.f90:231-244)."
 [[rows]]
@@ -932,7 +932,7 @@ rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras
 python_name = "other_radiative_opacity"
 status = "ported"
 transform = "trait_method:StarExtras::other_kap_hooks_handle"
-evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag"
+evidence = "test:spyres_star::micro_controls_161::test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 notes = "Installed via StarExtras::other_kap_hooks_handle and gated by &kap use_other_radiative_opacity in micro::eval_kap_for_range (kap/private/kap_eval.f90:175-176); fails loudly without an installed handler."
 [[rows]]
@@ -1545,7 +1545,7 @@ rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_tide
 python_name = "other_sync_spin_to_orbit"
 status = "ported"
 transform = "trait_method:BinaryExtras::other_tides_handle"
-evidence = "test:spyres_binary::system::tides::tests::test_binary_extras_other_tides_handle_installs_and_runs"
+evidence = "test:spyres_binary::system::tides::tests::test_binary_extras_other_tides_handle_installs_and_runs case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 notes = "Forwarded via BinaryExtras::other_tides_handle onto BinarySystem::other_tides and dispatched in BinarySpinOrbitTorqueHook (binary/private/binary_tides.f90:86)."
 [[rows]]
@@ -1568,7 +1568,7 @@ rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_tide
 python_name = "other_tsync"
 status = "ported"
 transform = "trait_method:BinaryExtras::other_tides_handle"
-evidence = "test:spyres_binary::system::tides::tests::test_binary_extras_other_tides_handle_installs_and_runs"
+evidence = "test:spyres_binary::system::tides::tests::test_binary_extras_other_tides_handle_installs_and_runs case:binary/double_bh case:binary/evolve_both_stars case:binary/jdot_gr_check"
 issues = []
 notes = "Forwarded via BinaryExtras::other_tides_handle onto BinarySystem::other_tides and dispatched in eval_sync_spin_to_orbit_delta_j (binary/private/binary_tides.f90:171)."
 [[rows]]
@@ -1682,7 +1682,7 @@ rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks:
 python_name = "other_adipls_mode_info"
 status = "ported"
 transform = "trait_method:AsteroCaseHooks::other_adipls_mode_info"
-evidence = "test:spyres_astero::eval::sample::tests::astero_case_hooks_other_adipls_mode_info_default_and_override"
+evidence = "test:spyres_astero::eval::sample::tests::astero_case_hooks_other_adipls_mode_info_default_and_override case:astero/astero_adipls case:astero/example_astero case:astero/fast_scan_grid"
 issues = []
 notes = "Forwarded via AsteroCaseHooks::other_adipls_mode_info through AsteroTrackExtras and DegreeScanner::init_with_mode_info to AsteroAdipls::set_other_adipls_mode_info (astero/private/adipls_support.f90:176-177)."
 [[rows]]

@@ -538,13 +538,7 @@ def test_hooks_coverage_and_optional_full_mesa_sync() -> None:
             schema.MigrationStatus.UNIMPLEMENTED,
         }
     ]
-    assert len(unwired_rows) == 23
-    for row in unwired_rows:
-        assert "#2010" in row.issues, (row.mesa_name, row.issues)
-        assert not (set(row.issues) & closed_issues), (
-            row.mesa_name,
-            row.issues,
-        )
+    assert len(unwired_rows) == 0, [r.mesa_name for r in unwired_rows]
     for row in hook_rows:
         assert not (set(row.issues) & closed_issues), (
             row.mesa_name,

@@ -27,7 +27,7 @@ HOOK_REGISTRY: dict[str, tuple[HookTargetKind, str]] = {
     "star:binary_other_torque_implicit": ("internal", ""),
     "star:data_for_binary_history_columns": ("internal", ""),
     "star:how_many_binary_history_columns": ("internal", ""),
-    # --- StarExtras (76 rows -> 70 unique methods) ---
+    # --- StarExtras (84 rows -> 78 unique methods) ---
     "extras_startup": ("star", "extras_startup"),
     "star:data_for_extra_history_columns": ("star", "extra_history_columns"),
     "star:data_for_extra_history_header_items": (
@@ -72,6 +72,7 @@ HOOK_REGISTRY: dict[str, tuple[HookTargetKind, str]] = {
     "star:other_after_struct_burn_mix": ("star", "other_after_struct_burn_mix"),
     "star:other_alpha_mlt": ("star", "other_alpha_mlt"),
     "star:other_am_mixing": ("star", "other_am_mixing"),
+    "star:other_astero_freq_corr": ("star", "other_astero_freq_corr"),
     "star:other_before_struct_burn_mix": (
         "star",
         "other_before_struct_burn_mix",
@@ -83,6 +84,12 @@ HOOK_REGISTRY: dict[str, tuple[HookTargetKind, str]] = {
     "star:other_close_gaps": ("star", "other_close_gaps"),
     "star:other_compton_opacity": ("star", "other_compton_opacity"),
     "star:other_D_mix": ("star", "other_d_mix"),
+    "star:other_diffusion": ("star", "other_diffusion"),
+    "star:other_diffusion_coefficients": (
+        "star",
+        "other_diffusion_coefficients",
+    ),
+    "star:other_diffusion_factor": ("star", "other_diffusion_factor"),
     "star:other_edit_pulse_data": ("star", "other_edit_pulse_data"),
     "star:other_elect_cond_opacity": ("star", "other_elect_cond_opacity"),
     "star:other_energy": ("star", "other_energy"),
@@ -90,6 +97,7 @@ HOOK_REGISTRY: dict[str, tuple[HookTargetKind, str]] = {
     "star:other_eos_component": ("star", "other_eos_component"),
     "star:other_eos_frac": ("star", "other_eos_frac"),
     "star:other_eos_results": ("star", "other_eos_results"),
+    "star:other_eps_grav": ("star", "other_eps_grav"),
     "star:other_eval_fp_ft": ("star", "other_eval_fp_ft"),
     "star:other_eval_i_rot": ("star", "other_eval_i_rot"),
     "star:other_export_pulse_data": ("star", "other_export_pulse_data"),
@@ -97,6 +105,7 @@ HOOK_REGISTRY: dict[str, tuple[HookTargetKind, str]] = {
     "star:other_gradr_factor": ("star", "other_gradr_factor"),
     "star:other_j_for_adjust_J_lost": ("star", "other_j_for_adjust_j_lost"),
     "star:other_kap_get": ("star", "other_kap_get"),
+    "star:other_kap_get_op_mono": ("star", "other_kap_get_op_mono"),
     "star:other_mesh_delta_coeff_factor": (
         "star",
         "other_mesh_delta_coeff_factor",
@@ -105,6 +114,8 @@ HOOK_REGISTRY: dict[str, tuple[HookTargetKind, str]] = {
     "star:other_mlt_results": ("star", "other_mlt_results"),
     "star:other_momentum": ("star", "other_momentum"),
     "star:other_momentum_implicit": ("star", "other_momentum_implicit"),
+    "star:other_net_derivs": ("star", "other_net_derivs"),
+    "star:other_net_get": ("star", "other_net_get"),
     "star:other_neu": ("star", "other_neu"),
     "star:other_new_generation": ("star", "other_new_generation"),
     "star:other_opacity_factor": ("star", "other_opacity_factor"),

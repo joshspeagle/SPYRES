@@ -128,7 +128,7 @@ def test_suite_base_class_defaults_and_required_astero_callbacks() -> None:
 
 
 def test_hook_registry_aligns_with_all_implemented_hooks_toml_rows() -> None:
-    """``HOOK_REGISTRY`` matches all 133 implemented ``hooks.toml`` rows."""
+    """``HOOK_REGISTRY`` matches all 141 implemented ``hooks.toml`` rows."""
     raw = tomllib.loads(HOOKS_TOML.read_text(encoding="utf-8"))
     rows: list[dict[str, object]] = raw["rows"]
     implemented = {
@@ -136,7 +136,7 @@ def test_hook_registry_aligns_with_all_implemented_hooks_toml_rows() -> None:
         for row in rows
         if row.get("status") in ("ported", "partial", "inert_unless_enabled")
     }
-    assert len(implemented) == 133
+    assert len(implemented) == 141
     assert set(HOOK_REGISTRY.keys()) == set(implemented.keys())
 
     internal_count = 0
@@ -174,7 +174,7 @@ def test_hook_registry_aligns_with_all_implemented_hooks_toml_rows() -> None:
             )
 
     assert internal_count == 7
-    assert len(suite_methods["star"]) == 70
+    assert len(suite_methods["star"]) == 78
     assert len(suite_methods["binary"]) == 33
     assert len(suite_methods["astero"]) == 11
     assert hasattr(BinaryExtras, "other_wind_msun_yr")
