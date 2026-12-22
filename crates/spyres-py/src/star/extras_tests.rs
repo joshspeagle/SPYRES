@@ -945,4 +945,164 @@ mod unconditional_hooks_py_adapter_tests {
             assert!(json.contains("extras:extras_binary_start_step"));
         });
     }
+
+    #[test]
+    fn hook_is_active_distinguishes_base_defaults_overrides_and_duck_types() {
+        use std::ffi::CString;
+        use std::path::Path;
+
+        use crate::star::extras_adapter_setup_py::hook_is_active;
+
+        init_py();
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../src")
+            .canonicalize()
+            .expect("canonical src dir");
+        Python::attach(|py| {
+            let sys_path = py.import("sys").unwrap().getattr("path").unwrap();
+            let src_str = src_dir.to_string_lossy().into_owned();
+            let present: bool = sys_path
+                .call_method1("__contains__", (&src_str,))
+                .unwrap()
+                .extract()
+                .unwrap();
+            if !present {
+                sys_path.call_method1("insert", (0, &src_str)).unwrap();
+            }
+
+            let code = CString::new(
+                "from spyres.extras import AsteroExtras, BinaryExtras, StarExtras\n\
+                 class BareStar(StarExtras):\n\
+                 \x20   pass\n\
+                 class OneStar(StarExtras):\n\
+                 \x20   def other_wind(self, model, l, m, r, t):\n\
+                 \x20       return None\n\
+                 class InstStar(StarExtras):\n\
+                 \x20   pass\n\
+                 inst_star = InstStar()\n\
+                 inst_star.other_cgrav = lambda model: None\n\
+                 class BareBinary(BinaryExtras):\n\
+                 \x20   pass\n\
+                 class OneBinary(BinaryExtras):\n\
+                 \x20   def finish_step(self, b):\n\
+                 \x20       return 'keep_going'\n\
+                 class BareAstero(AsteroExtras):\n\
+                 \x20   pass\n\
+                 class StarModeAstero(AsteroExtras):\n\
+                 \x20   def extras_check_model(self, model):\n\
+                 \x20       return 'keep_going'\n\
+                 class SearchAstero(AsteroExtras):\n\
+                 \x20   def set_param(self, model, name, val):\n\
+                 \x20       return {}\n\
+                 \x20   def set_constraint_value(self, model, name):\n\
+                 \x20       return 0.0\n\
+                 class Duck:\n\
+                 \x20   def other_wind(self, *a):\n\
+                 \x20       return None\n\
+                 \x20   def set_param(self, *a):\n\
+                 \x20       return {}\n\
+                 bare_star = BareStar()\n\
+                 one_star = OneStar()\n\
+                 bare_bin = BareBinary()\n\
+                 one_bin = OneBinary()\n\
+                 bare_ast = BareAstero()\n\
+                 star_ast = StarModeAstero()\n\
+                 search_ast = SearchAstero()\n\
+                 duck = Duck()\n",
+            )
+            .expect("cstring");
+            let ns = pyo3::types::PyDict::new(py);
+            py.run(code.as_c_str(), Some(&ns), Some(&ns)).expect("run");
+
+            // Bare StarExtras subclass activates zero hooks; parallel_safe
+            // microphysics hooks stay None and photo_read error is preserved.
+            let bare_star = ns.get_item("bare_star").unwrap();
+            for name in [
+                "extras_controls",
+                "extras_startup",
+                "other_surface_pt",
+                "other_screening",
+                "other_kap_get",
+                "other_rate_get",
+                "set_op_mono_factors",
+                "other_photo_read",
+                "other_photo_write",
+                "other_wind",
+                "other_rsp_linear_analysis",
+                "set_rate_factors",
+            ] {
+                assert!(
+                    !hook_is_active(&bare_star, name).unwrap(),
+                    "bare StarExtras must not activate {name}"
+                );
+            }
+            let mut bare_adapter =
+                PyStarExtrasAdapter::new(py, bare_star.unbind())
+                    .expect("bare adapter");
+            assert!(bare_adapter.other_screening_handle().is_none());
+            assert!(bare_adapter.other_kap_get_handle().is_none());
+            assert!(bare_adapter.other_rate_get_handle().is_none());
+            assert!(bare_adapter.set_op_mono_factors_handle().is_none());
+            assert!(bare_adapter.other_surface_pt_handle().is_none());
+            let mut model = StarModel::new(
+                0,
+                Vec::new(),
+                spyres_star::StarJobControls::default(),
+                spyres_star::StarControls::default(),
+            );
+            let photo_err = bare_adapter
+                .other_photo_read(&mut model, &[vec![1_u8]])
+                .expect_err("non-empty photo records must still fail");
+            assert!(photo_err
+                .to_string()
+                .contains("provides no other_photo_read handler"));
+
+            // Single class override activates exactly that one hook.
+            let one_star = ns.get_item("one_star").unwrap();
+            assert!(hook_is_active(&one_star, "other_wind").unwrap());
+            assert!(!hook_is_active(&one_star, "other_cgrav").unwrap());
+            assert!(!hook_is_active(&one_star, "other_screening").unwrap());
+
+            // Single instance-dict override activates exactly that one hook.
+            let inst_star = ns.get_item("inst_star").unwrap();
+            assert!(hook_is_active(&inst_star, "other_cgrav").unwrap());
+            assert!(!hook_is_active(&inst_star, "other_wind").unwrap());
+
+            // BinaryExtras: bare activates zero; single override activates one.
+            let bare_bin = ns.get_item("bare_bin").unwrap();
+            assert!(!hook_is_active(&bare_bin, "extras_binary_startup").unwrap());
+            assert!(!hook_is_active(&bare_bin, "finish_step").unwrap());
+            assert!(!hook_is_active(&bare_bin, "other_wind_msun_yr").unwrap());
+            let one_bin = ns.get_item("one_bin").unwrap();
+            assert!(hook_is_active(&one_bin, "finish_step").unwrap());
+            assert!(!hook_is_active(&one_bin, "check_model").unwrap());
+
+            // AsteroExtras(StarExtras): bare rejects PyAsteroCaseHooksAdapter;
+            // star-mode subclass activates only its override (not set_param).
+            let bare_ast = ns.get_item("bare_ast").unwrap();
+            assert!(!hook_is_active(&bare_ast, "set_param").unwrap());
+            assert!(!hook_is_active(&bare_ast, "set_constraint_value").unwrap());
+            assert!(!hook_is_active(&bare_ast, "extras_check_model").unwrap());
+            assert!(!hook_is_active(&bare_ast, "other_wind").unwrap());
+            assert!(
+                PyAsteroCaseHooksAdapter::new(py, bare_ast.unbind()).is_err()
+            );
+            let star_ast = ns.get_item("star_ast").unwrap();
+            assert!(!hook_is_active(&star_ast, "set_param").unwrap());
+            assert!(hook_is_active(&star_ast, "extras_check_model").unwrap());
+            let search_ast = ns.get_item("search_ast").unwrap();
+            assert!(hook_is_active(&search_ast, "set_param").unwrap());
+            assert!(hook_is_active(&search_ast, "set_constraint_value").unwrap());
+            assert!(!hook_is_active(&search_ast, "extras_after_evolve").unwrap());
+            assert!(
+                PyAsteroCaseHooksAdapter::new(py, search_ast.unbind()).is_ok()
+            );
+
+            // Duck-typed non-subclass keeps hasattr behavior.
+            let duck = ns.get_item("duck").unwrap();
+            assert!(hook_is_active(&duck, "other_wind").unwrap());
+            assert!(hook_is_active(&duck, "set_param").unwrap());
+            assert!(!hook_is_active(&duck, "other_cgrav").unwrap());
+        });
+    }
 }

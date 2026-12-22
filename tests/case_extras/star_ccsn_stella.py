@@ -16,8 +16,9 @@ from typing import Any
 import numpy as np
 
 from spyres import _rust, constants
+from spyres.extras import FieldReadable
 from tests.case_extras import _helpers
-from tests.case_extras._helpers import fortran_sum
+from tests.case_extras._helpers import fortran_sum, get_field, require_field
 
 # Lodders 2009 na/n (`star/test_suite/ccsn_IIp/src/stella/stella.inc:345`).
 _F_NA23 = 0.044538489161177
@@ -153,7 +154,7 @@ def _interp1_pm(
         ) from exc
 
 
-def write_stella_data(state: dict[str, Any], params: dict[str, Any]) -> None:
+def write_stella_data(state: FieldReadable, params: dict[str, Any]) -> None:
     """Port ``write_stella_data``
     (``star/test_suite/ccsn_IIp/src/stella/stella.inc:44-55``).
     """
@@ -174,7 +175,7 @@ def write_stella_data(state: dict[str, Any], params: dict[str, Any]) -> None:
 
 
 def write_stella_files(
-    state: dict[str, Any],
+    state: FieldReadable,
     *,
     fname: str,
     min_surf_log_rho: float,
@@ -191,35 +192,35 @@ def write_stella_files(
     """Write ``<fname>.hyd`` and ``<fname>.abn`` into ``state["case_dir"]``
     (``star/test_suite/ccsn_IIp/src/stella/stella.inc:58-646``).
     """
-    case_dir = pathlib.Path(str(state.get("case_dir", ".")))
-    net_iso_map = state["net_iso"]
+    case_dir = pathlib.Path(str(get_field(state, "case_dir", ".")))
+    net_iso_map = require_field(state, "net_iso")
     iso_slot: dict[str, int] = {
         name: int(net_iso_map.get(name, 0)) for name in _STELLA_ISOTOPES
     }
 
-    nz = int(state["nz"])
+    nz = int(require_field(state, "nz"))
     n = num_points - nz_extra
     msun = constants.MSUN
     secyer = constants.SECYER
     ln10 = constants.LN10
     pi = constants.PI
 
-    m_arr = state["m"]
-    r_arr = state["r"]
-    tau_arr = state["tau"]
-    u_arr = state["u"]
-    rho_arr = state["rho"]
-    peos_arr = state["peos"]
-    t_arr = state["t"]
-    energy_arr = state["energy"]
-    entropy_arr = state["entropy"]
-    opacity_arr = state["opacity"]
-    csound_arr = state["csound"]
-    lnd_arr = state["lnd"]
-    dm_arr = state["dm"]
-    xa_arr = state["xa"]
-    m_center_star = float(state["m_center"])
-    r_center_star = float(state["r_center"])
+    m_arr = require_field(state, "m")
+    r_arr = require_field(state, "r")
+    tau_arr = require_field(state, "tau")
+    u_arr = require_field(state, "u")
+    rho_arr = require_field(state, "rho")
+    peos_arr = require_field(state, "peos")
+    t_arr = require_field(state, "t")
+    energy_arr = require_field(state, "energy")
+    entropy_arr = require_field(state, "entropy")
+    opacity_arr = require_field(state, "opacity")
+    csound_arr = require_field(state, "csound")
+    lnd_arr = require_field(state, "lnd")
+    dm_arr = require_field(state, "dm")
+    xa_arr = require_field(state, "xa")
+    m_center_star = float(require_field(state, "m_center"))
+    r_center_star = float(require_field(state, "r_center"))
 
     if nz_extra > 0:
         radius_wind = (

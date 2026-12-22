@@ -22,7 +22,9 @@ use spyres_star::io::log_reader::{read_mesa_log_file, MesaHeaderValue};
 use spyres_star::InlistLoadOptions;
 
 use crate::binary_astero::binary_extras_adapter_py::run_with_binary_extras;
-use crate::star::extras_adapter_setup_py::run_with_star_extras;
+use crate::star::extras_adapter_setup_py::{
+    hook_is_active, run_with_star_extras,
+};
 use crate::star::star_e2e_py::{
     binary_report_to_pydict, case_report_to_pydict,
 };
@@ -355,7 +357,7 @@ pub fn trace_astero_case<'py>(
     // a case with `astero_just_call_my_extras_check_model` supplies star
     // extras instead (`extras_check_model` and the other hooks).
     let is_case_hooks = match &extras {
-        Some(obj) => obj.bind(py).hasattr("set_param")?,
+        Some(obj) => hook_is_active(obj.bind(py), "set_param")?,
         None => true,
     };
     if !is_case_hooks {
