@@ -275,10 +275,12 @@ def collect_ported_candidates(
             extracted_map_dir = _extract_map_dir_from_git(
                 repo_root, git_rev, pathlib.Path(tmp_str)
             )
+            # Historical git_rev snapshots predate #2102's plot_support field.
             loaded = store.load_migration_map(
                 extracted_map_dir,
                 repo_root=repo_root,
                 github_snapshot=github_snapshot,
+                require_plot_support=False,
             )
     else:
         target_map_dir = (

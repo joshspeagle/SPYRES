@@ -840,6 +840,7 @@ def _validate_plot_support_fields(
     evidence: str | None,
     issues: tuple[str, ...] | None,
     *,
+    require_plot_support: bool = True,
     origin: str,
     errors: list[str],
 ) -> None:
@@ -859,6 +860,13 @@ def _validate_plot_support_fields(
                 f"for headless_plotting controls in "
                 f"{sorted(PLOT_SUPPORT_NAMELISTS)}"
             )
+        if po:
+            errors.append(
+                f"{origin}: non-empty 'plot_option' ({po!r}) is only allowed "
+                "when plot_support is 'honoured' or 'approximated'"
+            )
+        return
+    if not ps and not require_plot_support:
         if po:
             errors.append(
                 f"{origin}: non-empty 'plot_option' ({po!r}) is only allowed "
@@ -926,6 +934,7 @@ def parse_row_mapping(
     *,
     origin: str,
     expected_kind: EntryKind | None = None,
+    require_plot_support: bool = True,
 ) -> tuple[MigrationEntry | None, list[str]]:
     """Parse and validate a single ``[[rows]]`` TOML table.
 
@@ -1035,6 +1044,7 @@ def parse_row_mapping(
         status,
         evidence,
         issues,
+        require_plot_support=require_plot_support,
         origin=origin,
         errors=errors,
     )
