@@ -18,8 +18,7 @@ use spyres_star::state::model::StarModel;
 
 use crate::eval::mode_scan::scan_and_save_mode_at_number;
 use crate::eval::sample::{
-    eval_model_astero_sample_with_output_root, eval_spectro_and_delta_nu_chi2,
-    AsteroSampleResult,
+    eval_spectro_and_delta_nu_chi2, AsteroSampleResult,
 };
 use crate::inlist::controls::{
     AsteroParamSet, AsteroSearchControls, MAX_CONSTRAINTS,
@@ -443,7 +442,11 @@ impl AsteroTrackExtras<'_, '_> {
         model: &StarModel,
         values: &[f64; MAX_CONSTRAINTS],
     ) -> Result<AsteroSampleResult, ExtrasDirective> {
-        eval_model_astero_sample_with_output_root(
+        let mode_info = self
+            .hooks
+            .as_deref()
+            .and_then(|h| h.other_adipls_mode_info());
+        crate::eval::sample::eval_model_astero_sample_with_output_root_and_mode_info(
             model,
             self.ctrl,
             values,
@@ -451,6 +454,7 @@ impl AsteroTrackExtras<'_, '_> {
             self.sample_number,
             self.case_dir,
             self.output_root,
+            mode_info,
         )
         .map_err(|e| {
             self.eval_error = Some(e);

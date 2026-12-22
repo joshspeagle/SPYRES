@@ -2,7 +2,7 @@
 """Public ``StarExtras`` base class for single-star Python hooks (``#2003``).
 
 Each method corresponds to one user-facing MESA ``26.4.1`` ``star`` hook row
-in ``benchmarks/migration_map/hooks.toml`` (70 methods covering 76 rows; 7
+in ``benchmarks/migration_map/hooks.toml`` (78 methods covering 84 rows; 7
 internal binary-to-star bridge rows are intentionally excluded).
 
 Aligned with the frozen ``StarExtras`` Rust trait (``#1833``, ``c197de63c``)
@@ -12,7 +12,7 @@ and ``spyres-config/1`` intake (``#1827``, ``ca227656d``). Runtime wiring in
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from spyres.extras.types import (
     AdjustMdotResult,
@@ -467,6 +467,28 @@ class StarExtras:
         del model
         return None
 
+    def other_astero_freq_corr(
+        self, model: FieldReadable, args: Mapping[str, object]
+    ) -> Mapping[str, object]:
+        """Override asteroseismic surface-effect frequency corrections.
+
+        Args:
+            model: Read-only star snapshot dictionary.
+            args: Dict containing ``radial_only``, ``model_freqs``,
+                ``model_inertias``, ``freq_target``, ``freq_sigma``,
+                ``dnu_obs``, ``numax_obs``, ``nu_max_uhz``, and
+                ``delta_nu_uhz`` (all frequencies in [uHz]).
+
+        Returns:
+            Mapping with ``corrected`` (sequence matching
+            ``len(args["model_freqs"])``), ``a_div_r``, ``correction_r``,
+            ``surf_coef1``, ``surf_coef2``, and ``delta_nu_uhz``.
+        """
+        del model, args
+        raise NotImplementedError(
+            "override other_astero_freq_corr to return corrected frequencies"
+        )
+
     def other_before_struct_burn_mix(
         self, model: FieldReadable, dt: float
     ) -> object | None:
@@ -504,6 +526,60 @@ class StarExtras:
         del model
         return None
 
+    def other_diffusion(
+        self, model: FieldReadable, dt: float
+    ) -> Mapping[str, Sequence[float]] | None:
+        """Replace element diffusion velocity calculation.
+
+        Args:
+            model: Read-only star snapshot dictionary.
+            dt: Timestep [s].
+
+        Returns:
+            ``None`` to leave ``edv`` unchanged, or ``{"edv": values}`` with
+            length ``nz * species`` [cm s^-1].
+        """
+        del model, dt
+        return None
+
+    def other_diffusion_coefficients(
+        self,
+        args: Mapping[str, object],
+        state: Mapping[str, Sequence[float]],
+    ) -> Mapping[str, Sequence[float]] | None:
+        """Adjust Burgers element-diffusion collision coefficients.
+
+        Args:
+            args: Dict containing ``k``, ``nc``, ``m``, ``rho`` [g cm^-3],
+                ``t`` [K], ``a``, ``x``, ``z``, ``c``, ``charge``, and ``na``
+                [cm^-3].
+            state: Dict holding current row-major ``(m, m)`` arrays ``d_diff``,
+                ``k_diff``, ``z_diff``, ``z_diff1``, ``z_diff2``, and ``ath``.
+
+        Returns:
+            ``None`` to leave arrays unchanged, or a dict mapping any subset of
+            those six keys to replacement finite float sequences of equal
+            length.
+        """
+        del args, state
+        return None
+
+    def other_diffusion_factor(
+        self, model: FieldReadable, current: Sequence[float]
+    ) -> Sequence[float] | None:
+        """Supply per-zone extra element-diffusion scaling factors.
+
+        Args:
+            model: Read-only star snapshot dictionary.
+            current: Current ``extra_diffusion_factor`` buffer.
+
+        Returns:
+            ``None`` to leave ``current`` unchanged, or a finite float sequence
+            of length ``len(current)``.
+        """
+        del model, current
+        return None
+
     def other_edit_pulse_data(self, model: FieldReadable) -> object | None:
         """Modify exported pulsation model arrays (partial, ``#2010``)."""
         del model
@@ -532,6 +608,25 @@ class StarExtras:
     def other_eos_results(self, model: FieldReadable) -> object | None:
         """Post-process EOS output arrays (partial, ``#2010``)."""
         del model
+        return None
+
+    def other_eps_grav(
+        self, model: FieldReadable, k: int, dt: float
+    ) -> float | Mapping[str, object] | None:
+        """Adjust gravitational energy generation rate [erg g^-1 s^-1].
+
+        Args:
+            model: Read-only star snapshot dictionary (includes
+                ``eps_grav_ad_k`` for the current cell value).
+            k: Zero-based zone index.
+            dt: Timestep [s].
+
+        Returns:
+            ``None`` to keep the current value, a finite float to set
+            ``eps_grav_ad[k]`` as a constant, or ``{"val": float}`` (with
+            optional ``"d1"`` length-27 AD partial vector).
+        """
+        del model, k, dt
         return None
 
     def other_eval_fp_ft(self, model: FieldReadable) -> object | None:
@@ -569,6 +664,29 @@ class StarExtras:
         del call
         return None
 
+    def other_kap_get_op_mono(
+        self, call: Mapping[str, object]
+    ) -> (
+        tuple[float, float, float]
+        | tuple[float, float, float, int]
+        | Mapping[str, float | int]
+    ):
+        """Evaluate custom OP monochromatic opacity [cm^2 g^-1].
+
+        Args:
+            call: Dict containing ``zbar``, ``log10_rho``, ``log10_t``,
+                ``use_op_mono_alt_get_kap``, ``nel``, ``izzp``, ``fap``,
+                ``fac``, and ``screening``.
+
+        Returns:
+            ``(kap, dlnkap_dlnrho, dlnkap_dlnt)``, a 4-tuple adding ``ierr``, or
+            a dict with those keys (``ierr`` defaults to ``0``).
+        """
+        del call
+        raise NotImplementedError(
+            "override other_kap_get_op_mono to return monochromatic opacity"
+        )
+
     def other_mesh_delta_coeff_factor(
         self, model: FieldReadable, current: Sequence[float] | None
     ) -> object | None:
@@ -598,6 +716,51 @@ class StarExtras:
         """Supply implicit extra momentum-equation term [cm s^-2]."""
         del model
         return None
+
+    def other_net_derivs(
+        self,
+        args: Mapping[str, object],
+        dydt: Sequence[Sequence[float]],
+        eps_nuc_mev: Sequence[float],
+    ) -> Mapping[str, object] | None:
+        """Adjust molar network derivatives and energy generation terms.
+
+        Args:
+            args: Dict containing ``net_name``, ``num_isos``,
+                ``num_reactions``, ``eta``, ``ye``, ``logtemp``, ``temp`` [K],
+                ``den`` [g cm^-3], ``abar``, ``zbar``, ``rate_factors``,
+                ``symbolic``, and ``just_dydt``.
+            dydt: Current ``(num_isos, 3)`` molar rate-derivative rows.
+            eps_nuc_mev: Current 3-element ``[val, d_dT, d_dRho]`` energy
+                vector [MeV g^-1 s^-1].
+
+        Returns:
+            ``None`` to leave arrays unchanged, or a dict with optional keys
+            ``"dydt"`` and ``"eps_nuc_mev"``.
+        """
+        del args, dydt, eps_nuc_mev
+        return None
+
+    def other_net_get(
+        self, call: object
+    ) -> tuple[float, float | None, float | None, float] | Mapping[str, object]:
+        """Replace single-cell nuclear reaction network evaluation.
+
+        Args:
+            call: Frozen ``NetGetCall`` object exposing cell inputs and
+                ``call.net_get()`` to populate the network work state and
+                return ``(eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho,
+                eps_nuc_neu_total)`` [erg g^-1 s^-1].
+
+        Returns:
+            A 4-tuple ``(eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho,
+            eps_nuc_neu_total)`` or a dict with those keys plus optional
+            ``"dydt"``. ``call.net_get()`` must be invoked before returning.
+        """
+        del call
+        raise NotImplementedError(
+            "override other_net_get to call call.net_get() and return outputs"
+        )
 
     def other_neu(self, model: FieldReadable) -> object | None:
         """Override thermal neutrino energy-loss rate [erg g^-1 s^-1]."""

@@ -1657,3 +1657,406 @@ impl std::fmt::Debug for OtherEvalFpFtHandle {
         f.write_str("OtherEvalFpFtHandle(..)")
     }
 }
+
+/// Callback trait for `other_eps_grav`, invoked per zone after the standard
+/// gravitational-energy evaluation when `use_other_eps_grav` is set
+/// (`star/private/eps_grav.f90:60-64`).
+pub trait OtherEpsGravHook: Send + Sync {
+    /// Adjusts `model.eps_grav_ad[k]` (or auxiliary fields) for 0-based zone `k`
+    /// and timestep `dt` (s).
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        k: usize,
+        dt: f64,
+    ) -> Result<(), crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_eps_grav` routine.
+#[derive(Clone)]
+pub struct OtherEpsGravHandle(pub std::sync::Arc<dyn OtherEpsGravHook>);
+
+impl OtherEpsGravHandle {
+    /// Wraps an [`OtherEpsGravHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherEpsGravHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherEpsGravHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherEpsGravHandle(..)")
+    }
+}
+
+/// Arguments passed to an installed `other_astero_freq_corr` hook
+/// (`astero/private/astero_support.f90:1276-1279`).
+pub struct OtherAsteroFreqCorrArgs<'a> {
+    /// Active stellar model.
+    pub model: &'a crate::state::model::StarModel,
+    /// Whether only radial (`l = 0`) modes are being corrected.
+    pub radial_only: bool,
+    /// Uncorrected model frequencies (microHz).
+    pub model_freqs: &'a [f64],
+    /// Mode inertias matching `model_freqs`.
+    pub model_inertias: &'a [f64],
+    /// Observed target frequencies (microHz).
+    pub freq_target: &'a [f64],
+    /// Observed frequency uncertainties (microHz).
+    pub freq_sigma: &'a [f64],
+    /// Observed large frequency separation (microHz).
+    pub dnu_obs: f64,
+    /// Observed `nu_max` (microHz).
+    pub numax_obs: f64,
+    /// Model `nu_max` (microHz).
+    pub nu_max_uhz: f64,
+    /// Current model `delta_nu` (microHz).
+    pub delta_nu_uhz: f64,
+}
+
+/// Outputs produced by an installed `other_astero_freq_corr` hook
+/// (`astero/private/astero_support.f90:1276-1279`).
+#[derive(Debug, Clone)]
+pub struct OtherAsteroFreqCorrOut {
+    /// Corrected model frequencies (microHz), matching `model_freqs.len()`.
+    pub corrected: Vec<f64>,
+    /// Surface-correction ratio `a_div_r`.
+    pub a_div_r: f64,
+    /// Surface-correction exponent `correction_r`.
+    pub correction_r: f64,
+    /// First reported surface-correction coefficient (`surf_coef1`).
+    pub surf_coef1: f64,
+    /// Second reported surface-correction coefficient (`surf_coef2`).
+    pub surf_coef2: f64,
+    /// Updated model `delta_nu` (microHz).
+    pub delta_nu_uhz: f64,
+}
+
+/// Callback trait for `other_astero_freq_corr`
+/// (`astero/private/astero_support.f90:1276-1279`).
+pub trait OtherAsteroFreqCorrHook: Send + Sync {
+    /// Computes corrected frequencies and surface-correction coefficients.
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    fn call(
+        &self,
+        args: &OtherAsteroFreqCorrArgs<'_>,
+    ) -> Result<OtherAsteroFreqCorrOut, crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_astero_freq_corr` routine.
+#[derive(Clone)]
+pub struct OtherAsteroFreqCorrHandle(
+    pub std::sync::Arc<dyn OtherAsteroFreqCorrHook>,
+);
+
+impl OtherAsteroFreqCorrHandle {
+    /// Wraps an [`OtherAsteroFreqCorrHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherAsteroFreqCorrHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherAsteroFreqCorrHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherAsteroFreqCorrHandle(..)")
+    }
+}
+
+/// Callback trait for `other_diffusion_factor`
+/// (`star/private/element_diffusion.f90:95-101`).
+pub trait OtherDiffusionFactorHook: Send + Sync {
+    /// Populates `extra_diffusion_factor` (length >= `num_classes * nz`).
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        extra_diffusion_factor: &mut [f64],
+    ) -> Result<(), crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_diffusion_factor` routine.
+#[derive(Clone)]
+pub struct OtherDiffusionFactorHandle(
+    pub std::sync::Arc<dyn OtherDiffusionFactorHook>,
+);
+
+impl OtherDiffusionFactorHandle {
+    /// Wraps an [`OtherDiffusionFactorHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherDiffusionFactorHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherDiffusionFactorHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherDiffusionFactorHandle(..)")
+    }
+}
+
+/// Callback trait for `other_diffusion`
+/// (`star/private/element_diffusion.f90:103-108`).
+pub trait OtherDiffusionHook: Send + Sync {
+    /// Replaces element diffusion for timestep `dt` (s).
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        dt: f64,
+    ) -> Result<(), crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_diffusion` routine.
+#[derive(Clone)]
+pub struct OtherDiffusionHandle(pub std::sync::Arc<dyn OtherDiffusionHook>);
+
+impl OtherDiffusionHandle {
+    /// Wraps an [`OtherDiffusionHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherDiffusionHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherDiffusionHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherDiffusionHandle(..)")
+    }
+}
+
+/// Read-only inputs passed to `other_diffusion_coefficients`
+/// (`star/private/diffusion_support.f90:427-430`).
+pub struct OtherDiffusionCoefficientsArgs<'a> {
+    /// 0-based zone index (`k - 1`).
+    pub k: usize,
+    /// Number of ion diffusion classes.
+    pub nc: usize,
+    /// Total number of species including electrons (`nc + 1`).
+    pub m: usize,
+    /// Mass density (g cm^-3).
+    pub rho: f64,
+    /// Temperature (K).
+    pub t: f64,
+    /// Atomic weights `A` (length `m`).
+    pub a: &'a [f64],
+    /// Mass fractions `X` (length `m`).
+    pub x: &'a [f64],
+    /// Atomic numbers `Z` (length `m`).
+    pub z: &'a [f64],
+    /// Number ratios `C` (length `m`).
+    pub c: &'a [f64],
+    /// Effective charges (length `m`).
+    pub charge: &'a [f64],
+    /// Number densities (cm^-3, length `m`).
+    pub na: &'a [f64],
+}
+
+/// Callback trait for `other_diffusion_coefficients`
+/// (`star/private/diffusion_support.f90:427-430`).
+pub trait OtherDiffusionCoefficientsHook: Send + Sync {
+    /// Adjusts Burgers collision coefficient matrices in row-major `(m, m)`
+    /// layout.
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        &self,
+        args: &OtherDiffusionCoefficientsArgs<'_>,
+        d_diff: &mut [f64],
+        k_diff: &mut [f64],
+        z_diff: &mut [f64],
+        z_diff1: &mut [f64],
+        z_diff2: &mut [f64],
+        ath: &mut [f64],
+    );
+}
+
+/// Cloneable handle on an installed `other_diffusion_coefficients` routine.
+#[derive(Clone)]
+pub struct OtherDiffusionCoefficientsHandle(
+    pub std::sync::Arc<dyn OtherDiffusionCoefficientsHook>,
+);
+
+impl OtherDiffusionCoefficientsHandle {
+    /// Wraps an [`OtherDiffusionCoefficientsHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherDiffusionCoefficientsHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherDiffusionCoefficientsHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherDiffusionCoefficientsHandle(..)")
+    }
+}
+
+/// Cloneable handle wrapping a [`spyres_eos::other::OtherEosHooks`] implementation
+/// (`eos/private/eosdt_eval.f90:256, 299, 345`).
+#[derive(Clone)]
+pub struct OtherEosHooksHandle(
+    pub std::sync::Arc<
+        std::sync::Mutex<Box<dyn spyres_eos::other::OtherEosHooks + Send>>,
+    >,
+);
+
+impl OtherEosHooksHandle {
+    /// Wraps a [`spyres_eos::other::OtherEosHooks`] implementation in a handle.
+    #[must_use]
+    pub fn new(
+        hook: impl spyres_eos::other::OtherEosHooks + Send + 'static,
+    ) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Box::new(hook))))
+    }
+}
+
+impl std::fmt::Debug for OtherEosHooksHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherEosHooksHandle(..)")
+    }
+}
+
+/// Cloneable handle wrapping a [`spyres_kap::KapHooks`] implementation
+/// (`kap/private/kap_eval.f90:145, 175, 726`).
+#[derive(Clone)]
+pub struct OtherKapHooksHandle(
+    pub std::sync::Arc<dyn spyres_kap::KapHooks + Send + Sync>,
+);
+
+impl OtherKapHooksHandle {
+    /// Wraps a [`spyres_kap::KapHooks`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl spyres_kap::KapHooks + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherKapHooksHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherKapHooksHandle(..)")
+    }
+}
+
+/// Callback trait for `other_export_pulse_data`
+/// (`star/private/pulse.f90:67-71`).
+pub trait OtherExportPulseDataHook: Send + Sync {
+    /// Exports pulsation data for `data_format` to `filename`.
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        data_format: &str,
+        filename: &std::path::Path,
+        add_center_point: bool,
+        keep_surface_point: bool,
+        add_atmosphere: bool,
+    ) -> Result<(), crate::pulse::write::PulseWriteError>;
+}
+
+/// Cloneable handle on an installed `other_export_pulse_data` routine.
+#[derive(Clone)]
+pub struct OtherExportPulseDataHandle(
+    pub std::sync::Arc<dyn OtherExportPulseDataHook>,
+);
+
+impl OtherExportPulseDataHandle {
+    /// Wraps an [`OtherExportPulseDataHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherExportPulseDataHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherExportPulseDataHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherExportPulseDataHandle(..)")
+    }
+}
+
+/// Callback trait for `other_get_pulse_data`
+/// (`star/private/pulse.f90:113-117`).
+pub trait OtherGetPulseDataHook: Send + Sync {
+    /// Builds pulsation arrays for `data_format`.
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        data_format: &str,
+        add_center_point: bool,
+        keep_surface_point: bool,
+        add_atmosphere: bool,
+    ) -> Result<
+        crate::pulse::pulse::PulseDataset,
+        crate::pulse::write::PulseWriteError,
+    >;
+}
+
+/// Cloneable handle on an installed `other_get_pulse_data` routine.
+#[derive(Clone)]
+pub struct OtherGetPulseDataHandle(
+    pub std::sync::Arc<dyn OtherGetPulseDataHook>,
+);
+
+impl OtherGetPulseDataHandle {
+    /// Wraps an [`OtherGetPulseDataHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherGetPulseDataHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherGetPulseDataHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherGetPulseDataHandle(..)")
+    }
+}
+
+/// Callback trait for `other_edit_pulse_data`
+/// (`star/private/pulse.f90:141-143`).
+pub trait OtherEditPulseDataHook: Send + Sync {
+    /// Edits pulsation arrays for `data_format` in place.
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        data_format: &str,
+        data: &mut crate::pulse::pulse::PulseDataset,
+    ) -> Result<(), crate::pulse::write::PulseWriteError>;
+}
+
+/// Cloneable handle on an installed `other_edit_pulse_data` routine.
+#[derive(Clone)]
+pub struct OtherEditPulseDataHandle(
+    pub std::sync::Arc<dyn OtherEditPulseDataHook>,
+);
+
+impl OtherEditPulseDataHandle {
+    /// Wraps an [`OtherEditPulseDataHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherEditPulseDataHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherEditPulseDataHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherEditPulseDataHandle(..)")
+    }
+}

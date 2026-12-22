@@ -986,10 +986,18 @@ mod unconditional_hooks_py_adapter_tests {
          search_ast = SearchAstero()\n\
          duck = Duck()\n";
 
-    const BARE_STAR_HOOK_NAMES: [&str; 12] = [
+    const BARE_STAR_HOOK_NAMES: [&str; 20] = [
         "extras_controls",
         "extras_startup",
         "other_surface_pt",
+        "other_astero_freq_corr",
+        "other_diffusion",
+        "other_diffusion_coefficients",
+        "other_diffusion_factor",
+        "other_eps_grav",
+        "other_kap_get_op_mono",
+        "other_net_derivs",
+        "other_net_get",
         "other_screening",
         "other_kap_get",
         "other_rate_get",
@@ -1002,6 +1010,7 @@ mod unconditional_hooks_py_adapter_tests {
     ];
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn hook_is_active_distinguishes_base_defaults_overrides_and_duck_types() {
         use std::ffi::CString;
         use std::path::Path;
@@ -1046,6 +1055,16 @@ mod unconditional_hooks_py_adapter_tests {
             assert!(bare_adapter.other_rate_get_handle().is_none());
             assert!(bare_adapter.set_op_mono_factors_handle().is_none());
             assert!(bare_adapter.other_surface_pt_handle().is_none());
+            assert!(bare_adapter.other_astero_freq_corr_handle().is_none());
+            assert!(bare_adapter.other_diffusion_handle().is_none());
+            assert!(bare_adapter
+                .other_diffusion_coefficients_handle()
+                .is_none());
+            assert!(bare_adapter.other_diffusion_factor_handle().is_none());
+            assert!(bare_adapter.other_eps_grav_handle().is_none());
+            assert!(bare_adapter.other_kap_get_op_mono_handle().is_none());
+            assert!(bare_adapter.other_net_derivs_handle().is_none());
+            assert!(bare_adapter.other_net_get_handle().is_none());
             let mut model = StarModel::new(
                 0,
                 Vec::new(),
@@ -1112,5 +1131,634 @@ mod unconditional_hooks_py_adapter_tests {
             assert!(hook_is_active(&duck, "set_param").unwrap());
             assert!(!hook_is_active(&duck, "other_cgrav").unwrap());
         });
+    }
+}
+
+#[cfg(test)]
+mod new_other_hooks_py_tests {
+    use std::ffi::CString;
+    use std::path::Path;
+
+    use pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
+    use pyo3::{Py, PyAny, Python};
+    use spyres_const::LN10;
+    use spyres_eos::EosConfig;
+    use spyres_math::Quad;
+    use spyres_net::types::NUM_RVS;
+    use spyres_net::{NetGeneralInfo, OtherNetDerivsArgs};
+    use spyres_star::diffusion::element::do_element_diffusion_step;
+    use spyres_star::hydro::eps_grav::eval_eps_grav;
+    use spyres_star::inlist::runner::{install_star_aux_hooks, StarExtras};
+    use spyres_star::io::report::set_phot_info;
+    use spyres_star::micro::micro::{do_eos, set_basic_vars};
+    use spyres_star::micro::net::do_net;
+    use spyres_star::micro::other_hooks::OtherKapGetOpMonoArgs;
+    use spyres_star::state::aux_hooks::{
+        OtherAsteroFreqCorrArgs, OtherDiffusionCoefficientsArgs,
+    };
+    use spyres_star::state::star_ad::NUM_STAR_AD_VARS;
+    use spyres_star::{
+        load_zams_model, set_hydro_vars, DiffusionControls, StarControls,
+        StarJobControls, StarModel,
+    };
+
+    use crate::star::extras_adapter_setup_py::PyStarExtrasAdapter;
+
+    fn ensure_src_on_sys_path(py: Python<'_>) {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../src")
+            .canonicalize()
+            .expect("canonical src dir");
+        let sys_path = py.import("sys").unwrap().getattr("path").unwrap();
+        let src_str = src_dir.to_string_lossy().into_owned();
+        let present: bool = sys_path
+            .call_method1("__contains__", (&src_str,))
+            .unwrap()
+            .extract()
+            .unwrap();
+        if !present {
+            sys_path.call_method1("insert", (0, &src_str)).unwrap();
+        }
+    }
+
+    fn py_subclass_instance(
+        py: Python<'_>,
+        script: &str,
+        var: &str,
+    ) -> Py<PyAny> {
+        ensure_src_on_sys_path(py);
+        let code = CString::new(script).expect("cstr");
+        let ns = PyDict::new(py);
+        py.run(code.as_c_str(), Some(&ns), Some(&ns))
+            .expect("python script");
+        ns.get_item(var)
+            .expect("get_item")
+            .expect("var present")
+            .unbind()
+    }
+
+    fn init_py() {
+        static PY_INIT: std::sync::Once = std::sync::Once::new();
+        PY_INIT.call_once(Python::initialize);
+    }
+
+    fn make_adapter(script: &str, var: &str) -> PyStarExtrasAdapter {
+        init_py();
+        Python::attach(|py| {
+            let obj = py_subclass_instance(py, script, var);
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        })
+    }
+
+    fn base_diff_model() -> StarModel {
+        let ctrl = StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            do_element_diffusion: true,
+            diffusion: DiffusionControls {
+                diffusion_dt_limit: 0.0,
+                diffusion_use_full_net: true,
+                diffusion_use_cgs_solver: true,
+                ..DiffusionControls::default()
+            },
+            ..StarControls::default()
+        };
+        let mut m =
+            load_zams_model(ctrl, StarJobControls::default()).expect("1M ZAMS");
+        set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+        let _ = set_phot_info(&mut m);
+        m
+    }
+
+    fn build_net_zone() -> (StarModel, NetGeneralInfo) {
+        let g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+        let job = StarJobControls {
+            net_name: String::from("basic.net"),
+            ..StarJobControls::default()
+        };
+        let ctrls = StarControls {
+            initial_z: 0.02,
+            zbase: 0.02,
+            max_logt_for_net: 10.0,
+            max_abar_for_burning: 100.0,
+            eps_nuc_factor: 1.0,
+            dxdt_nuc_factor: 1.0,
+            ..StarControls::default()
+        };
+        let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
+        model.restore_controls_snapshot(
+            "stage_1",
+            "test_setup",
+            None,
+            None,
+            Some(EosConfig::default()),
+            None,
+        );
+        model.lnd[0] = 2.0 * LN10;
+        model.ln_t[0] = 7.2 * LN10;
+        model.ln_r[0] = 20.0;
+        model.dq[0] = 1.0;
+        model.mstar = 1.988_409_870_698_051e33;
+        model.xmstar = model.mstar;
+        model.dm[0] = model.mstar;
+        let sp = model.species;
+        model.xa.fill(1.0 / (sp as f64));
+        set_basic_vars(&mut model).expect("set_basic_vars");
+        do_eos(&mut model).expect("do_eos");
+        (model, g)
+    }
+
+    #[test]
+    fn py_other_astero_freq_corr_dispatches_and_rejects_bad_returns() {
+        let ok_adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_astero_freq_corr(self, model, args):\n\
+             \x20       return {\n\
+             \x20           'corrected': [f - 1.5 for f in args['model_freqs']],\n\
+             \x20           'a_div_r': 0.1,\n\
+             \x20           'correction_r': 4.8,\n\
+             \x20           'surf_coef1': 2.0,\n\
+             \x20           'surf_coef2': -0.5,\n\
+             \x20           'delta_nu_uhz': args['delta_nu_uhz'] + 0.25,\n\
+             \x20       }\n\
+             h = H()\n",
+            "h",
+        );
+        let handle = ok_adapter
+            .other_astero_freq_corr_handle()
+            .expect("handle present");
+        let model = base_diff_model();
+        let args = OtherAsteroFreqCorrArgs {
+            model: &model,
+            radial_only: true,
+            model_freqs: &[100.0, 200.0],
+            model_inertias: &[1.0, 2.0],
+            freq_target: &[99.0, 198.0],
+            freq_sigma: &[0.1, 0.2],
+            dnu_obs: 100.0,
+            numax_obs: 2000.0,
+            nu_max_uhz: 2010.0,
+            delta_nu_uhz: 99.5,
+        };
+        let out = handle.0.call(&args).expect("ok call");
+        assert_eq!(out.corrected, vec![98.5, 198.5]);
+        assert_eq!(out.surf_coef1, 2.0);
+        assert_eq!(out.delta_nu_uhz, 99.75);
+
+        let bad_adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class BadLen(StarExtras):\n\
+             \x20   def other_astero_freq_corr(self, model, args):\n\
+             \x20       return {\n\
+             \x20           'corrected': [1.0],\n\
+             \x20           'a_div_r': 0.0, 'correction_r': 0.0,\n\
+             \x20           'surf_coef1': 0.0, 'surf_coef2': 0.0,\n\
+             \x20           'delta_nu_uhz': 0.0,\n\
+             \x20       }\n\
+             class BadKey(StarExtras):\n\
+             \x20   def other_astero_freq_corr(self, model, args):\n\
+             \x20       return {'corrected': [1.0, 2.0], 'extra': 0.0}\n\
+             bad_len = BadLen()\n\
+             bad_key = BadKey()\n",
+            "bad_len",
+        );
+        assert!(bad_adapter
+            .other_astero_freq_corr_handle()
+            .unwrap()
+            .0
+            .call(&args)
+            .is_err());
+
+        let bad_key = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class BadKey(StarExtras):\n\
+             \x20   def other_astero_freq_corr(self, model, args):\n\
+             \x20       raise RuntimeError('boom')\n\
+             h = BadKey()\n",
+            "h",
+        );
+        let err = bad_key
+            .other_astero_freq_corr_handle()
+            .unwrap()
+            .0
+            .call(&args)
+            .expect_err("exception propagates");
+        assert!(err.to_string().contains("boom"));
+    }
+
+    #[test]
+    fn py_other_diffusion_dispatches_end_to_end_and_rejects_bad_returns() {
+        let adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_diffusion(self, model, dt):\n\
+             \x20       return {'edv': [1.234e-7] * (model['nz'] * model['species'])}\n\
+             h = H()\n",
+            "h",
+        );
+        assert!(adapter.other_diffusion_handle().is_some());
+        let mut m = base_diff_model();
+        install_star_aux_hooks(&adapter, &mut m);
+        m.override_controls_with("test", "test setup", |c| {
+            c.diffusion.use_other_diffusion = true;
+        })
+        .unwrap();
+        do_element_diffusion_step(&mut m, 1.0e11)
+            .expect("py other_diffusion step");
+        assert!(m
+            .aux
+            .edv
+            .iter()
+            .all(|&v| v.to_bits() == 1.234e-7_f64.to_bits()));
+
+        let bad = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class Bad(StarExtras):\n\
+             \x20   def other_diffusion(self, model, dt):\n\
+             \x20       return {'edv': [1.0], 'oops': 2.0}\n\
+             h = Bad()\n",
+            "h",
+        );
+        assert!(bad
+            .other_diffusion_handle()
+            .unwrap()
+            .0
+            .call(&mut m, 1.0e11)
+            .is_err());
+    }
+
+    #[test]
+    fn py_other_diffusion_factor_dispatches_end_to_end_and_rejects_bad_returns()
+    {
+        let mut m_std = base_diff_model();
+        do_element_diffusion_step(&mut m_std, 1.0e11).expect("baseline step");
+
+        let adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_diffusion_factor(self, model, current):\n\
+             \x20       return [2.5] * len(current)\n\
+             h = H()\n",
+            "h",
+        );
+        let mut m_fac = base_diff_model();
+        install_star_aux_hooks(&adapter, &mut m_fac);
+        m_fac
+            .override_controls_with("test", "test setup", |c| {
+                c.diffusion.use_other_diffusion_factor = true;
+            })
+            .unwrap();
+        do_element_diffusion_step(&mut m_fac, 1.0e11).expect("factor step");
+        assert!(m_fac
+            .aux
+            .extra_diffusion_factor
+            .iter()
+            .all(|&v| v.to_bits() == 2.5_f64.to_bits()));
+        assert_ne!(
+            m_fac
+                .aux
+                .edv
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            m_std
+                .aux
+                .edv
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+        );
+
+        let bad = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class Bad(StarExtras):\n\
+             \x20   def other_diffusion_factor(self, model, current):\n\
+             \x20       return [float('nan')] * len(current)\n\
+             h = Bad()\n",
+            "h",
+        );
+        let mut buf = vec![1.0_f64; 4];
+        assert!(bad
+            .other_diffusion_factor_handle()
+            .unwrap()
+            .0
+            .call(&m_fac, &mut buf)
+            .is_err());
+    }
+
+    #[test]
+    fn py_other_diffusion_coefficients_dispatches_and_records_errors() {
+        let mut m_paq = base_diff_model();
+        m_paq
+            .override_controls_with("test", "test setup", |c| {
+                c.diffusion.diffusion_use_paquette = true;
+            })
+            .unwrap();
+        do_element_diffusion_step(&mut m_paq, 1.0e11)
+            .expect("paquette baseline");
+
+        let adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_diffusion_coefficients(self, args, state):\n\
+             \x20       return {'k_diff': [v * 3.0 for v in state['k_diff']]}\n\
+             h = H()\n",
+            "h",
+        );
+        let mut m_coef = base_diff_model();
+        install_star_aux_hooks(&adapter, &mut m_coef);
+        m_coef
+            .override_controls_with("test", "test setup", |c| {
+                c.diffusion.use_other_diffusion_coefficients = true;
+            })
+            .unwrap();
+        do_element_diffusion_step(&mut m_coef, 1.0e11).expect("coeffs step");
+        adapter.take_pending_py_err().expect("no pending err");
+        assert_ne!(
+            m_coef
+                .aux
+                .edv
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            m_paq
+                .aux
+                .edv
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+        );
+
+        let bad = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class Bad(StarExtras):\n\
+             \x20   def other_diffusion_coefficients(self, args, state):\n\
+             \x20       return {'unknown': [1.0]}\n\
+             h = Bad()\n",
+            "h",
+        );
+        let args = OtherDiffusionCoefficientsArgs {
+            k: 0,
+            nc: 1,
+            m: 2,
+            rho: 1.0,
+            t: 1.0e6,
+            a: &[1.0, 4.0],
+            x: &[0.7, 0.3],
+            z: &[1.0, 2.0],
+            c: &[0.7, 0.075],
+            charge: &[1.0, 2.0],
+            na: &[1.0, 1.0],
+        };
+        let mut d_diff = [1.0; 4];
+        let mut k_diff = [2.0; 4];
+        let mut z_diff = [3.0; 4];
+        let mut z_diff1 = [4.0; 4];
+        let mut z_diff2 = [5.0; 4];
+        let mut ath = [6.0; 4];
+        bad.other_diffusion_coefficients_handle().unwrap().0.call(
+            &args,
+            &mut d_diff,
+            &mut k_diff,
+            &mut z_diff,
+            &mut z_diff1,
+            &mut z_diff2,
+            &mut ath,
+        );
+        assert_eq!(k_diff, [2.0; 4]);
+        let err = bad
+            .take_pending_py_err()
+            .expect_err("invalid key must record pending error");
+        assert!(err.to_string().contains("unknown"));
+    }
+
+    #[test]
+    fn py_other_eps_grav_dispatches_end_to_end_and_rejects_bad_returns() {
+        let adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_eps_grav(self, model, k, dt):\n\
+             \x20       return 123.0 + k\n\
+             h = H()\n",
+            "h",
+        );
+        let mut m = load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                initial_z: 0.02,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1M ZAMS");
+        set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+        let _ = set_phot_info(&mut m);
+        m.dt = 1.0e12;
+        install_star_aux_hooks(&adapter, &mut m);
+        m.override_controls_with("test", "test setup", |c| {
+            c.use_other_eps_grav = true;
+            c.eps_grav_factor = 0.5;
+        })
+        .unwrap();
+        eval_eps_grav(&mut m).expect("eval_eps_grav with py hook");
+        for (k, eg) in m.eps_grav_ad.iter().enumerate().take(m.nz) {
+            assert_eq!(
+                eg.val.to_bits(),
+                f64::midpoint(123.0, k as f64).to_bits()
+            );
+        }
+
+        let dict_adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_eps_grav(self, model, k, dt):\n\
+             \x20       return {'val': 42.0, 'd1': [1.0] + [0.0] * 26}\n\
+             h = H()\n",
+            "h",
+        );
+        dict_adapter
+            .other_eps_grav_handle()
+            .unwrap()
+            .0
+            .call(&mut m, 0, 1.0)
+            .expect("dict update");
+        assert_eq!(m.eps_grav_ad[0].val, 42.0);
+        assert_eq!(m.eps_grav_ad[0].d1[0], 1.0);
+        assert_eq!(m.eps_grav_ad[0].d1.len(), NUM_STAR_AD_VARS);
+
+        let bad = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class Bad(StarExtras):\n\
+             \x20   def other_eps_grav(self, model, k, dt):\n\
+             \x20       return {'val': 1.0, 'd1': [0.0]}\n\
+             h = Bad()\n",
+            "h",
+        );
+        assert!(bad
+            .other_eps_grav_handle()
+            .unwrap()
+            .0
+            .call(&mut m, 0, 1.0)
+            .is_err());
+    }
+
+    #[test]
+    fn py_other_kap_get_op_mono_dispatches_and_records_errors() {
+        let args = OtherKapGetOpMonoArgs {
+            zbar: 1.5,
+            log10_rho: -1.0,
+            log10_t: 6.0,
+            use_op_mono_alt_get_kap: false,
+            nel: 2,
+            izzp: &[1, 2],
+            fap: &[0.9, 0.1],
+            fac: &[1.0, 1.0],
+            screening: true,
+        };
+        let tup_adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_kap_get_op_mono(self, call):\n\
+             \x20       return (1.25, -0.5, -2.5)\n\
+             h = H()\n",
+            "h",
+        );
+        let out = tup_adapter
+            .other_kap_get_op_mono_handle()
+            .unwrap()
+            .0
+            .call(&args);
+        assert_eq!(out.ierr, 0);
+        assert_eq!(out.kap, 1.25);
+        assert_eq!(out.dlnkap_dlnrho, -0.5);
+        assert_eq!(out.dlnkap_dlnt, -2.5);
+        tup_adapter.take_pending_py_err().expect("no error");
+
+        let dict_adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_kap_get_op_mono(self, call):\n\
+             \x20       return {'kap': 2.0, 'dlnkap_dlnrho': 0.1, 'dlnkap_dlnt': -1.0, 'ierr': 0}\n\
+             h = H()\n",
+            "h",
+        );
+        let out_d = dict_adapter
+            .other_kap_get_op_mono_handle()
+            .unwrap()
+            .0
+            .call(&args);
+        assert_eq!(out_d.ierr, 0);
+        assert_eq!(out_d.kap, 2.0);
+        dict_adapter.take_pending_py_err().expect("no error");
+
+        let bad = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class Bad(StarExtras):\n\
+             \x20   def other_kap_get_op_mono(self, call):\n\
+             \x20       return (1.0, 2.0)\n\
+             h = Bad()\n",
+            "h",
+        );
+        let out_bad = bad.other_kap_get_op_mono_handle().unwrap().0.call(&args);
+        assert_eq!(out_bad.ierr, -1);
+        assert_eq!(out_bad.kap, 0.0);
+        assert!(bad.take_pending_py_err().is_err());
+    }
+
+    #[test]
+    fn py_other_net_derivs_and_net_get_dispatch_end_to_end() {
+        let (mut base, g) = build_net_zone();
+        do_net(&mut base, &g, true).expect("baseline net");
+
+        let get_adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_net_get(self, call):\n\
+             \x20       eps, dt, dr, neu = call.net_get()\n\
+             \x20       return (eps + 100.0, dt, dr, neu)\n\
+             h = H()\n",
+            "h",
+        );
+        let (mut m_get, g_get) = build_net_zone();
+        install_star_aux_hooks(&get_adapter, &mut m_get);
+        m_get
+            .override_controls_with("test", "test setup", |c| {
+                c.misc.use_other_net_get = true;
+            })
+            .unwrap();
+        do_net(&mut m_get, &g_get, true).expect("py other_net_get");
+        assert!((m_get.eps_nuc[0] - (base.eps_nuc[0] + 100.0)).abs() < 1e-12);
+
+        let no_call = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class Bad(StarExtras):\n\
+             \x20   def other_net_get(self, call):\n\
+             \x20       return (1.0, 0.0, 0.0, 0.0)\n\
+             h = Bad()\n",
+            "h",
+        );
+        let (mut m_bad_get, g_bad_get) = build_net_zone();
+        install_star_aux_hooks(&no_call, &mut m_bad_get);
+        m_bad_get
+            .override_controls_with("test", "test setup", |c| {
+                c.misc.use_other_net_get = true;
+            })
+            .unwrap();
+        let err = do_net(&mut m_bad_get, &g_bad_get, true)
+            .expect_err("missing call.net_get() must error");
+        assert!(err.to_string().contains("call.net_get()"));
+
+        let der_adapter = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class H(StarExtras):\n\
+             \x20   def other_net_derivs(self, args, dydt, eps_nuc_mev):\n\
+             \x20       eps = list(eps_nuc_mev)\n\
+             \x20       eps[0] += 1.0e-12\n\
+             \x20       return {'eps_nuc_mev': eps}\n\
+             h = H()\n",
+            "h",
+        );
+        let (mut m_der, g_der) = build_net_zone();
+        install_star_aux_hooks(&der_adapter, &mut m_der);
+        m_der
+            .override_controls_with("test", "test setup", |c| {
+                c.misc.use_other_net_derivs = true;
+            })
+            .unwrap();
+        do_net(&mut m_der, &g_der, true).expect("py other_net_derivs");
+        assert!(m_der.eps_nuc[0] > base.eps_nuc[0]);
+
+        let bad_der = make_adapter(
+            "from spyres.extras import StarExtras\n\
+             class Bad(StarExtras):\n\
+             \x20   def other_net_derivs(self, args, dydt, eps_nuc_mev):\n\
+             \x20       return {'eps_nuc_mev': [1.0]}\n\
+             h = Bad()\n",
+            "h",
+        );
+        let mut dydt = vec![[Quad::from_f64(0.0); NUM_RVS]; g.num_isos];
+        let mut eps_mev = [Quad::from_f64(0.0); NUM_RVS];
+        let args = OtherNetDerivsArgs {
+            g: &g,
+            eta: 0.0,
+            ye: 0.5,
+            logtemp: 7.2,
+            temp: 1.58e7,
+            den: 100.0,
+            abar: 1.3,
+            zbar: 1.1,
+            num_reactions: g.num_reactions,
+            rate_factors: &vec![1.0; g.num_reactions],
+            symbolic: false,
+            just_dydt: false,
+        };
+        assert!(bad_der
+            .other_net_derivs_handle()
+            .unwrap()
+            .0
+            .call(&args, &mut dydt, &mut eps_mev)
+            .is_err());
     }
 }

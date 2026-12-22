@@ -168,16 +168,6 @@ fn test_eos_namelist_rejects_unbundled_tables_hooks_and_invalid_options() {
     let tmp = TempCaseGuard::new("eos_loud");
     for (tag, body, needle) in [
         (
-            "hook_comp",
-            "&eos\n  use_other_eos_component = .true.\n/\n",
-            "use_other_eos_component",
-        ),
-        (
-            "hook_res",
-            "&eos\n  use_other_eos_results = .true.\n/\n",
-            "use_other_eos_results",
-        ),
-        (
             "prefix",
             "&eos\n  eosDT_file_prefix = 'custom'\n/\n",
             "eosdt_file_prefix",
@@ -299,21 +289,6 @@ fn test_kap_namelist_rejects_unbundled_tables_hooks_and_invalid_type2_bounds() {
             "kap_file_prefix",
         ),
         (
-            "hook_rad",
-            "&kap\n  use_other_radiative_opacity = .true.\n/\n",
-            "use_other_radiative_opacity",
-        ),
-        (
-            "hook_cond",
-            "&kap\n  use_other_elect_cond_opacity = .true.\n/\n",
-            "use_other_elect_cond_opacity",
-        ),
-        (
-            "hook_comp",
-            "&kap\n  use_other_compton_opacity = .true.\n/\n",
-            "use_other_compton_opacity",
-        ),
-        (
             "type2_gt_071",
             "&kap\n  kap_Type2_full_off_X = 0.75d0\n/\n",
             "0.71",
@@ -359,6 +334,246 @@ fn test_kap_namelist_rejects_unbundled_tables_hooks_and_invalid_type2_bounds() {
     )
     .expect_err("missing AESOPUS_filename must not silently downgrade");
     assert!(err.to_string().contains("AESOPUS_NONEXISTENT_TEST.h5"));
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn test_other_eos_and_kap_hooks_dispatch_and_gate_per_flag() {
+    use spyres_eos::other::OtherEosHooks;
+    use spyres_eos::{
+        EosError, EosEvalOutput, I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_GAMMA1,
+        I_GRAD_AD, I_LN_E, I_LN_PGAS, I_LN_S, I_MU,
+    };
+    use spyres_kap::{KapConfig, KapError, KapHooks};
+    use spyres_star::inlist::runner::{install_star_aux_hooks, StarExtras};
+    use spyres_star::micro::micro::{do_eos, do_kap, set_basic_vars};
+    use spyres_star::{OtherEosHooksHandle, OtherKapHooksHandle, StarModel};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct CustomEos {
+        frac: Arc<AtomicUsize>,
+        comp: Arc<AtomicUsize>,
+        res: Arc<AtomicUsize>,
+    }
+    impl OtherEosHooks for CustomEos {
+        fn other_eos_frac(
+            &mut self,
+            _chem_id: &[usize],
+            _xa: &[f64],
+            _rho: f64,
+            _log10_rho: f64,
+            _t: f64,
+            _log10_t: f64,
+        ) -> Result<(f64, f64, f64), EosError> {
+            self.frac.fetch_add(1, Ordering::SeqCst);
+            Ok((1.0, 0.0, 0.0))
+        }
+        fn other_eos_component(
+            &mut self,
+            _chem_id: &[usize],
+            _xa: &[f64],
+            _rho: f64,
+            _log10_rho: f64,
+            _t: f64,
+            _log10_t: f64,
+            out: &mut EosEvalOutput,
+        ) -> Result<(), EosError> {
+            self.comp.fetch_add(1, Ordering::SeqCst);
+            out.res[I_LN_PGAS] = 33.5;
+            out.res[I_LN_E] = 30.0;
+            out.res[I_LN_S] = 18.0;
+            out.res[I_GAMMA1] = 1.66;
+            out.res[I_GRAD_AD] = 0.4;
+            out.res[I_CHI_T] = 1.0;
+            out.res[I_CHI_RHO] = 1.0;
+            out.res[I_CV] = 1.0e8;
+            out.res[I_CP] = 1.66e8;
+            out.res[I_MU] = 1.0;
+            Ok(())
+        }
+        fn other_eos_results(
+            &mut self,
+            _chem_id: &[usize],
+            _xa: &[f64],
+            _rho: f64,
+            _log10_rho: f64,
+            _t: f64,
+            _log10_t: f64,
+            out: &mut EosEvalOutput,
+        ) -> Result<(), EosError> {
+            self.res.fetch_add(1, Ordering::SeqCst);
+            out.res[I_LN_PGAS] += 2.0;
+            Ok(())
+        }
+    }
+
+    struct CustomKap {
+        cond: Arc<AtomicUsize>,
+        comp: Arc<AtomicUsize>,
+        rad: Arc<AtomicUsize>,
+    }
+    impl KapHooks for CustomKap {
+        fn other_elect_cond_opacity(
+            &self,
+            _cfg: &KapConfig,
+            _zbar: f64,
+            _log_rho: f64,
+            _log_t: f64,
+        ) -> Option<Result<(f64, f64, f64), KapError>> {
+            self.cond.fetch_add(1, Ordering::SeqCst);
+            Some(Ok((4.0, 0.0, 0.0)))
+        }
+        fn other_compton_opacity(
+            &self,
+            _cfg: &KapConfig,
+            _rho: f64,
+            _t: f64,
+            _lnfree_e: f64,
+            _d_lnfree_e_dln_rho: f64,
+            _d_lnfree_e_dln_t: f64,
+            _eta: f64,
+            _d_eta_dln_rho: f64,
+            _d_eta_dln_t: f64,
+        ) -> Option<Result<(f64, f64, f64), KapError>> {
+            self.comp.fetch_add(1, Ordering::SeqCst);
+            Some(Ok((0.5, 0.0, 0.0)))
+        }
+        fn other_radiative_opacity(
+            &self,
+            _cfg: &KapConfig,
+            _x: f64,
+            _z: f64,
+            _xc: f64,
+            _xn: f64,
+            _xo: f64,
+            _xne: f64,
+            _log_rho: f64,
+            _log_t: f64,
+        ) -> Option<Result<(f64, f64, f64, f64, f64, f64), KapError>> {
+            self.rad.fetch_add(1, Ordering::SeqCst);
+            Some(Ok((0.0, 1.0, 0.0, 6.0, 0.0, 0.0)))
+        }
+    }
+
+    struct MicroExtras {
+        eos: OtherEosHooksHandle,
+        kap: OtherKapHooksHandle,
+    }
+    impl StarExtras for MicroExtras {
+        fn other_eos_hooks_handle(&self) -> Option<OtherEosHooksHandle> {
+            Some(self.eos.clone())
+        }
+        fn other_kap_hooks_handle(&self) -> Option<OtherKapHooksHandle> {
+            Some(self.kap.clone())
+        }
+    }
+
+    let tmp = TempCaseGuard::new("eos_kap_hooks_parse");
+    let _ = tmp
+        .load_inlist(
+            "inlist_eos_kap_flags",
+            "&eos\n  use_other_eos_component = .true.\n  use_other_eos_results = .true.\n/\n\
+             &kap\n  use_other_elect_cond_opacity = .true.\n  use_other_compton_opacity = .true.\n  use_other_radiative_opacity = .true.\n/\n",
+        )
+        .expect("use_other_* flags parse cleanly before hook installation");
+
+    let build_model = |log_rho: f64, log_t: f64| -> StarModel {
+        let mut m = spyres_star::init::zams::load_zams_model(
+            spyres_star::StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..spyres_star::StarControls::default()
+            },
+            spyres_star::StarJobControls::default(),
+        )
+        .expect("1M ZAMS");
+        m.lnd.fill(log_rho * spyres_const::LN10);
+        m.ln_t.fill(log_t * spyres_const::LN10);
+        set_basic_vars(&mut m).expect("set_basic_vars");
+        do_eos(&mut m).expect("baseline do_eos");
+        do_kap(&mut m).expect("baseline do_kap");
+        m
+    };
+
+    let (fc, cc, rc) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let (kc_cond, kc_comp, kc_rad) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let extras = MicroExtras {
+        eos: OtherEosHooksHandle::new(CustomEos {
+            frac: fc.clone(),
+            comp: cc.clone(),
+            res: rc.clone(),
+        }),
+        kap: OtherKapHooksHandle::new(CustomKap {
+            cond: kc_cond.clone(),
+            comp: kc_comp.clone(),
+            rad: kc_rad.clone(),
+        }),
+    };
+
+    let base = build_model(-4.0, 5.0);
+    let mut m_off = build_model(-4.0, 5.0);
+    install_star_aux_hooks(&extras, &mut m_off);
+    do_eos(&mut m_off).expect("eos flags false");
+    do_kap(&mut m_off).expect("kap flags false");
+    assert_eq!(
+        m_off.eos_res[0][I_LN_PGAS].to_bits(),
+        base.eos_res[0][I_LN_PGAS].to_bits()
+    );
+    assert_eq!(m_off.opacity[0].to_bits(), base.opacity[0].to_bits());
+    assert_eq!(fc.load(Ordering::SeqCst), 0);
+    assert_eq!(cc.load(Ordering::SeqCst), 0);
+    assert_eq!(rc.load(Ordering::SeqCst), 0);
+    assert_eq!(kc_cond.load(Ordering::SeqCst), 0);
+    assert_eq!(kc_comp.load(Ordering::SeqCst), 0);
+    assert_eq!(kc_rad.load(Ordering::SeqCst), 0);
+
+    // Missing hook fails loudly.
+    let mut m_missing = build_model(-4.0, 5.0);
+    m_missing.aux.use_other_eos_component = true;
+    assert!(do_eos(&mut m_missing).is_err());
+    m_missing.aux.use_other_eos_component = false;
+    m_missing.aux.use_other_radiative_opacity = true;
+    assert!(do_kap(&mut m_missing).is_err());
+
+    // EOS component + frac + results hooks.
+    let mut m_eos = build_model(-4.0, 5.0);
+    install_star_aux_hooks(&extras, &mut m_eos);
+    m_eos.aux.use_other_eos_component = true;
+    m_eos.aux.use_other_eos_results = true;
+    do_eos(&mut m_eos).expect("custom eos hooks");
+    assert!(fc.load(Ordering::SeqCst) > 0);
+    assert!(cc.load(Ordering::SeqCst) > 0);
+    assert!(rc.load(Ordering::SeqCst) > 0);
+    assert_eq!(m_eos.eos_res[0][I_LN_PGAS], 35.5);
+
+    // Kap radiative + elect_cond hooks (log_rho=-4, log_t=5).
+    let mut m_rad = build_model(-4.0, 5.0);
+    install_star_aux_hooks(&extras, &mut m_rad);
+    m_rad.aux.use_other_radiative_opacity = true;
+    m_rad.aux.use_other_elect_cond_opacity = true;
+    do_kap(&mut m_rad).expect("custom rad+cond kap hooks");
+    assert!(kc_rad.load(Ordering::SeqCst) > 0);
+    assert!(kc_cond.load(Ordering::SeqCst) > 0);
+    assert_eq!(kc_comp.load(Ordering::SeqCst), 0);
+    let expected_kap = 1.0 / (1.0 / 6.0 + 1.0 / 4.0);
+    assert!((m_rad.opacity[0] - expected_kap).abs() < 1e-12);
+
+    // Kap Compton hook (log_rho=-10, log_t=9 -> blend=1.0).
+    let mut m_comp = build_model(-10.0, 9.0);
+    install_star_aux_hooks(&extras, &mut m_comp);
+    m_comp.aux.use_other_compton_opacity = true;
+    do_kap(&mut m_comp).expect("custom compton kap hook");
+    assert!(kc_comp.load(Ordering::SeqCst) > 0);
+    assert_ne!(m_comp.opacity[0], 0.0);
 }
 
 #[test]

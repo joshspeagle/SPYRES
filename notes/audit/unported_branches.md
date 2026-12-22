@@ -8,7 +8,7 @@
 | Scanned Rust files | 1236 |
 | Excluded test files | 186 |
 | Excluded test pattern hits | 11 |
-| Suppressed Tier-2 hits | 102 |
+| Suppressed Tier-2 hits | 101 |
 | Tracked code branch hits | 50 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |

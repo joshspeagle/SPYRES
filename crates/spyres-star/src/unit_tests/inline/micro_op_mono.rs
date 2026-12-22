@@ -543,3 +543,87 @@ fn nan_log_t_with_inactive_controls_stays_standard() {
     );
     check_get_kap_op_mono(&inactive, 2, f64::NAN).unwrap();
 }
+
+#[test]
+fn test_other_kap_get_op_mono_hook_dispatches() {
+    use crate::micro::other_hooks::{
+        OtherKapGetOpMonoArgs, OtherKapGetOpMonoHandle, OtherKapGetOpMonoHook,
+        OtherKapGetOpMonoOut,
+    };
+
+    struct FixedOpMono;
+    impl OtherKapGetOpMonoHook for FixedOpMono {
+        fn call(&self, _args: &OtherKapGetOpMonoArgs<'_>) -> OtherKapGetOpMonoOut {
+            OtherKapGetOpMonoOut {
+                kap: 3.5,
+                dlnkap_dlnrho: 0.25,
+                dlnkap_dlnt: -1.5,
+                ierr: 0,
+            }
+        }
+    }
+
+    let c = OpMonoControls {
+        op_mono_method: String::from("hu"),
+        high_logt_op_mono_full_off: 4.0,
+        high_logt_op_mono_full_on: 4.5,
+        low_logt_op_mono_full_on: 7.0,
+        low_logt_op_mono_full_off: 7.5,
+        ..OpMonoControls::default()
+    };
+    let xa = [0.7, 0.3];
+    let species = [("h1", 1.007825), ("he4", 4.002603)];
+    let z_and_a = [(1, 1), (2, 4)];
+    let factors = [1.0, 1.0];
+    let cell = OpMonoCell {
+        k: 2,
+        log_rho: -5.0,
+        log_t: 5.5,
+        zbar: 1.0,
+        xa: &xa,
+        species: &species,
+        z_and_a: &z_and_a,
+        factors: &factors,
+        use_other_kap: true,
+    };
+
+    if spyres_kap::op_mono::loaded_op4stars().is_none() {
+        // Without OP4STARS data loaded, get_kap_op_mono_hu returns at
+        // load_op_mono_data (:364-370) before reaching :392-397; exercise the
+        // hook trait object directly here.
+        let hook = OtherKapGetOpMonoHandle::new(FixedOpMono);
+        let out = hook.0.call(&OtherKapGetOpMonoArgs {
+            zbar: 1.0,
+            log10_rho: -5.0,
+            log10_t: 5.5,
+            use_op_mono_alt_get_kap: false,
+            nel: 2,
+            izzp: &[1, 2],
+            fap: &[0.7, 0.3],
+            fac: &[1.0, 1.0],
+            screening: true,
+        });
+        assert_eq!(out.ierr, 0);
+        assert_eq!(out.kap, 3.5);
+        assert_eq!(out.dlnkap_dlnrho, 0.25);
+        assert_eq!(out.dlnkap_dlnt, -1.5);
+        return;
+    }
+
+    let hook = OtherKapGetOpMonoHandle::new(FixedOpMono);
+    let res = get_kap_op_mono_with_hook(&c, &KapConfig::default(), &cell, Some(&hook))
+        .expect("custom other_kap_get_op_mono succeeds");
+    match res {
+        OpMonoKap::OpMono {
+            kap,
+            dlnkap_dlnd,
+            dlnkap_dlnt,
+        } => {
+            assert_eq!(kap, 3.5);
+            assert_eq!(dlnkap_dlnd, 0.25);
+            assert_eq!(dlnkap_dlnt, -1.5);
+        }
+        other => panic!("expected OpMonoKap::OpMono, got {other:?}"),
+    }
+    assert!(get_kap_op_mono(&c, &KapConfig::default(), &cell).is_err());
+}

@@ -79,19 +79,6 @@ fn apply_micro_indexed_slice<T: Clone>(
     Ok(())
 }
 
-fn reject_true_hook(
-    sec_name: &str,
-    sec: &SectionControls,
-    key: &str,
-) -> Result<(), StarError> {
-    if sec.try_get_bool(sec_name, key)?.unwrap_or(false) {
-        return Err(StarError::InvalidInput(format!(
-            "unsupported '&{sec_name}::{key}' = .true.: custom Fortran physics hooks are not supported"
-        )));
-    }
-    Ok(())
-}
-
 fn validate_terminal_debug_bounds(
     sec_name: &str,
     sec: &SectionControls,
@@ -128,8 +115,8 @@ impl InlistBundle {
             return Ok(());
         };
         validate_terminal_debug_bounds("eos", eos)?;
-        reject_true_hook("eos", eos, "use_other_eos_component")?;
-        reject_true_hook("eos", eos, "use_other_eos_results")?;
+        let _ = eos.try_get_bool("eos", "use_other_eos_component")?;
+        let _ = eos.try_get_bool("eos", "use_other_eos_results")?;
 
         let cfg = &mut self.eos_config;
         eos.try_bool_into("eos", &mut cfg.use_free_eos, "use_freeeos")?;
@@ -459,9 +446,9 @@ impl InlistBundle {
         };
         let _ = kap.try_get_bool("kap", "show_info")?;
         validate_terminal_debug_bounds("kap", kap)?;
-        reject_true_hook("kap", kap, "use_other_elect_cond_opacity")?;
-        reject_true_hook("kap", kap, "use_other_compton_opacity")?;
-        reject_true_hook("kap", kap, "use_other_radiative_opacity")?;
+        let _ = kap.try_get_bool("kap", "use_other_elect_cond_opacity")?;
+        let _ = kap.try_get_bool("kap", "use_other_compton_opacity")?;
+        let _ = kap.try_get_bool("kap", "use_other_radiative_opacity")?;
 
         // Validate user custom-table dimension/grid arrays (`kap_ctrls_io.f90:38-55`).
         // Upstream only activates custom tables when `kap_*_prefix` is unrecognized,

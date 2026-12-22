@@ -459,3 +459,138 @@ fn test_sync_spin_orbit_torque_use_other_flags_match_null_and_custom_hooks() {
         .expect("custom other_sync_spin_to_orbit");
     assert_eq!(custom.calls.load(Ordering::SeqCst), 11);
 }
+
+#[test]
+fn test_binary_extras_other_tides_handle_installs_and_runs() {
+    use std::sync::atomic::AtomicUsize;
+    use crate::step::extras::{BinaryExtras, DefaultBinaryExtras};
+    use crate::system::tides::{
+        BinaryTidesOtherHandle, BinaryTidesOtherHooks,
+    };
+
+    struct CustomTides {
+        tsync_calls: Arc<AtomicUsize>,
+        sync_calls: Arc<AtomicUsize>,
+    }
+    impl BinaryTidesOtherHooks for CustomTides {
+        fn other_tsync(
+            &self,
+            _star: &StarModel,
+            _sync_type: &str,
+            _ftid: f64,
+            _qratio: f64,
+            _m: f64,
+            _r_phot: f64,
+            _osep: f64,
+        ) -> Result<f64, StarError> {
+            self.tsync_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(2.5e11)
+        }
+        fn other_sync_spin_to_orbit(
+            &self,
+            star: &mut StarModel,
+            nz: usize,
+            _osep: f64,
+            _qratio: f64,
+            _rl: f64,
+            _dt_next: f64,
+            _ftid: f64,
+            _sync_type: &str,
+            _sync_mode: &str,
+        ) -> Result<(), StarError> {
+            self.sync_calls.fetch_add(1, Ordering::SeqCst);
+            for k in 0..nz {
+                star.aux.extra_jdot[k] += 7.0e14;
+            }
+            Ok(())
+        }
+    }
+    struct ExtrasWithTides {
+        handle: BinaryTidesOtherHandle,
+    }
+    impl BinaryExtras for ExtrasWithTides {
+        fn other_tides_handle(&self) -> Option<BinaryTidesOtherHandle> {
+            Some(self.handle.clone())
+        }
+    }
+
+    assert!(DefaultBinaryExtras.other_tides_handle().is_none());
+    let tsync_calls = Arc::new(AtomicUsize::new(0));
+    let sync_calls = Arc::new(AtomicUsize::new(0));
+    let extras = ExtrasWithTides {
+        handle: BinaryTidesOtherHandle(Some(Arc::new(CustomTides {
+            tsync_calls: tsync_calls.clone(),
+            sync_calls: sync_calls.clone(),
+        }))),
+    };
+    let installed = extras
+        .other_tides_handle()
+        .expect("BinaryExtras returns custom tides handle");
+
+    let period = 1.0 * SECDAY;
+    let omega_orb = 2.0 * PI / period;
+    let mut star = rotating_zams_star(1.0, 0.8 * omega_orb);
+    star.dt = 1.0e10;
+    spyres_star::micro::micro::do_kap(&mut star).expect("do_kap");
+    spyres_star::io::report::set_phot_info(&mut star);
+    let r_start = star_photosphere_radius_cm(&star).expect("r_phot");
+    let om_surf =
+        spyres_star::io::report::eval_surf_avg_rotation_info(&star).omega;
+    let scratch = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+    let base = BinarySpinOrbitTorqueHook {
+        do_tidal_sync: true,
+        doing_first_model_of_run: false,
+        is_star_1: true,
+        is_donor: true,
+        model_twins_flag: false,
+        separation: 5.0 * RSUN,
+        period,
+        eccentricity: 0.0,
+        rlr: 2.0 * RSUN,
+        m_star: star.mstar,
+        m_companion: 0.8 * MSUN,
+        r_phot: r_start,
+        omega_avg_surf: om_surf,
+        f_tid: 1.0,
+        sync_type: String::from("Hut_conv"),
+        sync_mode: String::from("Uniform"),
+        tidal_reduction: 1.0,
+        t_sync_cells: scratch.clone(),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: installed,
+    };
+    let mut default_star = star.clone();
+    let default_scratch = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+    BinarySpinOrbitTorqueHook {
+        t_sync_cells: default_scratch.clone(),
+        ..base.clone()
+    }
+    .apply(&mut default_star)
+    .expect("flags false keep defaults");
+    assert_eq!(tsync_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(sync_calls.load(Ordering::SeqCst), 0);
+
+    BinarySpinOrbitTorqueHook {
+        use_other_tsync: true,
+        ..base.clone()
+    }
+    .apply(&mut star)
+    .expect("other_tsync runs");
+    assert_eq!(tsync_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(scratch[0].load(Ordering::Relaxed), 2.5e11_f64.to_bits());
+    assert_ne!(
+        scratch[0].load(Ordering::Relaxed),
+        default_scratch[0].load(Ordering::Relaxed)
+    );
+
+    let before_jdot = star.aux.extra_jdot.clone();
+    BinarySpinOrbitTorqueHook {
+        use_other_sync_spin_to_orbit: true,
+        ..base
+    }
+    .apply(&mut star)
+    .expect("other_sync_spin_to_orbit runs");
+    assert_eq!(sync_calls.load(Ordering::SeqCst), 1);
+    assert_ne!(star.aux.extra_jdot, before_jdot);
+}

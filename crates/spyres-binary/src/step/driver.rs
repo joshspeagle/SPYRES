@@ -224,6 +224,9 @@ impl BinarySystem {
         dt: f64,
         extras: &mut dyn BinaryExtras,
     ) -> Result<BinaryStepOutcome, StarError> {
+        if let Some(handle) = extras.other_tides_handle() {
+            self.other_tides = handle;
+        }
         let mt_alpha = self.mass_transfer_alpha;
         self.sync_internal_binary_control_f64(
             "binary_driver:mass_transfer_alpha:sync",

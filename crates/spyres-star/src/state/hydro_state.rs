@@ -802,6 +802,73 @@ pub struct HydroAuxState {
     /// `star/private/star_solver.f90:597-607`).
     #[serde(skip)]
     pub other_solver_monitor: Option<OtherSolverMonitorHandle>,
+    /// Optional `other_eps_grav` hook (`star/private/eps_grav.f90:60-64`).
+    #[serde(skip)]
+    pub other_eps_grav: Option<crate::state::aux_hooks::OtherEpsGravHandle>,
+    /// Optional `other_astero_freq_corr` hook
+    /// (`astero/private/astero_support.f90:1276-1279`).
+    #[serde(skip)]
+    pub other_astero_freq_corr:
+        Option<crate::state::aux_hooks::OtherAsteroFreqCorrHandle>,
+    /// Optional `other_diffusion_factor` hook
+    /// (`star/private/element_diffusion.f90:95-101`).
+    #[serde(skip)]
+    pub other_diffusion_factor:
+        Option<crate::state::aux_hooks::OtherDiffusionFactorHandle>,
+    /// Optional `other_diffusion` hook
+    /// (`star/private/element_diffusion.f90:103-108`).
+    #[serde(skip)]
+    pub other_diffusion: Option<crate::state::aux_hooks::OtherDiffusionHandle>,
+    /// Optional `other_diffusion_coefficients` hook
+    /// (`star/private/diffusion_support.f90:427-430`).
+    #[serde(skip)]
+    pub other_diffusion_coefficients:
+        Option<crate::state::aux_hooks::OtherDiffusionCoefficientsHandle>,
+    /// Optional `other_kap_get_op_mono` hook
+    /// (`star/private/kap_support.f90:392-397`).
+    #[serde(skip)]
+    pub other_kap_get_op_mono:
+        Option<crate::micro::other_hooks::OtherKapGetOpMonoHandle>,
+    /// Optional `other_net_get` hook (`star/private/net.f90:231-244`).
+    #[serde(skip)]
+    pub other_net_get: Option<crate::micro::other_hooks::OtherNetGetHandle>,
+    /// Optional `other_net_derivs` hook (`star/private/net.f90:85-91`).
+    #[serde(skip)]
+    pub other_net_derivs:
+        Option<crate::micro::other_hooks::OtherNetDerivsHandle>,
+    /// Optional `other_eos` hook bundle (`eos/private/eosdt_eval.f90:256,299,345`).
+    #[serde(skip)]
+    pub other_eos: Option<crate::state::aux_hooks::OtherEosHooksHandle>,
+    /// `&eos` flag `use_other_eos_component`.
+    #[serde(default)]
+    pub use_other_eos_component: bool,
+    /// `&eos` flag `use_other_eos_results`.
+    #[serde(default)]
+    pub use_other_eos_results: bool,
+    /// Optional `other_*_opacity` hook bundle (`kap/private/kap_eval.f90:145,175,726`).
+    #[serde(skip)]
+    pub other_kap_hooks: Option<crate::state::aux_hooks::OtherKapHooksHandle>,
+    /// `&kap` flag `use_other_elect_cond_opacity`.
+    #[serde(default)]
+    pub use_other_elect_cond_opacity: bool,
+    /// `&kap` flag `use_other_compton_opacity`.
+    #[serde(default)]
+    pub use_other_compton_opacity: bool,
+    /// `&kap` flag `use_other_radiative_opacity`.
+    #[serde(default)]
+    pub use_other_radiative_opacity: bool,
+    /// Optional `other_export_pulse_data` hook (`star/private/pulse.f90:67-71`).
+    #[serde(skip)]
+    pub other_export_pulse_data:
+        Option<crate::state::aux_hooks::OtherExportPulseDataHandle>,
+    /// Optional `other_get_pulse_data` hook (`star/private/pulse.f90:113-117`).
+    #[serde(skip)]
+    pub other_get_pulse_data:
+        Option<crate::state::aux_hooks::OtherGetPulseDataHandle>,
+    /// Optional `other_edit_pulse_data` hook (`star/private/pulse.f90:141-143`).
+    #[serde(skip)]
+    pub other_edit_pulse_data:
+        Option<crate::state::aux_hooks::OtherEditPulseDataHandle>,
     /// Brunt-Väisälä composition buoyancy term $N_{\mu,k}^2$ in $\mathrm{s^{-2}}$ (`brunt_N2_composition_term`).
     pub brunt_n2_composition_term: Vec<f64>,
     /// Binomial-smoothed Ledoux composition buoyancy term $B_{\mathrm{smooth},k}$ (`smoothed_brunt_B`).
@@ -1172,6 +1239,24 @@ impl HydroAuxState {
             other_momentum: None,
             other_after_solver_setmatrix: None,
             other_solver_monitor: None,
+            other_eps_grav: None,
+            other_astero_freq_corr: None,
+            other_diffusion_factor: None,
+            other_diffusion: None,
+            other_diffusion_coefficients: None,
+            other_kap_get_op_mono: None,
+            other_net_get: None,
+            other_net_derivs: None,
+            other_eos: None,
+            use_other_eos_component: false,
+            use_other_eos_results: false,
+            other_kap_hooks: None,
+            use_other_elect_cond_opacity: false,
+            use_other_compton_opacity: false,
+            use_other_radiative_opacity: false,
+            other_export_pulse_data: None,
+            other_get_pulse_data: None,
+            other_edit_pulse_data: None,
             brunt_n2_composition_term: vec![0.0; nz],
             smoothed_brunt_b: vec![0.0; nz],
             mass_correction: vec![1.0; nz],

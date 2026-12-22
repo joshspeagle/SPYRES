@@ -9,21 +9,31 @@
 //! microphysics loops, so they receive small argument objects rather than a
 //! star snapshot.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use numpy::PyReadonlyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
 use spyres_kap::KapConfig;
+use spyres_math::Quad;
+use spyres_net::types::NUM_RVS;
+use spyres_net::{
+    NetError, NetWorkState, OtherNetDerivsArgs, OtherNetDerivsHook,
+};
 use spyres_rates::{
-    OtherRateGet, OtherScreening, RatesError, ScreenEval, ScreenInfo, TFactors,
+    OtherRateGet, OtherScreening, RatesError, ScreenEval, ScreenInfo,
+    Screening, ScreeningMode, TFactors,
 };
 use spyres_star::micro::other_hooks::{
-    OtherKapGetArgs, OtherKapGetHook, OtherKapGetResult, SetOpMonoFactorsArgs,
-    SetOpMonoFactorsHook,
+    OtherKapGetArgs, OtherKapGetHook, OtherKapGetOpMonoArgs,
+    OtherKapGetOpMonoHook, OtherKapGetOpMonoOut, OtherKapGetResult,
+    OtherNetGetArgs, OtherNetGetHook, OtherScreeningHandle,
+    SetOpMonoFactorsArgs, SetOpMonoFactorsHook,
 };
 use spyres_star::{NetGeneralInfo, StarError, StarModel};
+
+use super::extras_adapter_setup_py::{lock_unpoisoned, PyAdapterState};
 
 use crate::star::extras_snapshot_scalars_py::{
     set_star_control_scalars, set_user_controls,
@@ -658,4 +668,687 @@ pub(crate) fn call_py_set_rate_factors(
             py_err_string(py, &e)
         ))
     })
+}
+
+fn extract_micro_finite_f64(
+    val: &Bound<'_, PyAny>,
+    ctx: &str,
+) -> PyResult<f64> {
+    if val.is_instance_of::<PyBool>() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected finite float, got bool"
+        )));
+    }
+    let v: f64 = val.extract().map_err(|_| {
+        PyValueError::new_err(format!("{ctx}: expected finite float"))
+    })?;
+    if !v.is_finite() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected finite float, got {v}"
+        )));
+    }
+    Ok(v)
+}
+
+fn extract_micro_opt_finite_f64(
+    val: &Bound<'_, PyAny>,
+    ctx: &str,
+) -> PyResult<Option<f64>> {
+    if val.is_none() {
+        return Ok(None);
+    }
+    extract_micro_finite_f64(val, ctx).map(Some)
+}
+
+fn extract_micro_i32(val: &Bound<'_, PyAny>, ctx: &str) -> PyResult<i32> {
+    if val.is_instance_of::<PyBool>() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected int, got bool"
+        )));
+    }
+    val.extract()
+        .map_err(|_| PyValueError::new_err(format!("{ctx}: expected int")))
+}
+
+fn reject_micro_unknown_keys(
+    d: &Bound<'_, PyDict>,
+    allowed: &[&str],
+    ctx: &str,
+) -> PyResult<()> {
+    for (k_obj, _) in d.iter() {
+        let key: String = k_obj.extract().map_err(|_| {
+            PyValueError::new_err(format!("{ctx}: dict keys must be str"))
+        })?;
+        if !allowed.contains(&key.as_str()) {
+            return Err(PyValueError::new_err(format!(
+                "{ctx}: unexpected key '{key}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn extract_micro_rvs_vec(
+    val: &Bound<'_, PyAny>,
+    ctx: &str,
+) -> PyResult<[Quad; NUM_RVS]> {
+    if val.is_instance_of::<PyDict>() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected {NUM_RVS} finite floats, got dict"
+        )));
+    }
+    let mut vals = Vec::with_capacity(NUM_RVS);
+    for (idx, item) in val.try_iter()?.enumerate() {
+        vals.push(extract_micro_finite_f64(&item?, &format!("{ctx}[{idx}]"))?);
+    }
+    if vals.len() != NUM_RVS {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected {NUM_RVS} values, got {}",
+            vals.len()
+        )));
+    }
+    let mut out = [Quad::from_f64(0.0); NUM_RVS];
+    for (dst, src) in out.iter_mut().zip(vals) {
+        *dst = Quad::from_f64(src);
+    }
+    Ok(out)
+}
+
+fn extract_micro_dydt(
+    val: &Bound<'_, PyAny>,
+    expected_rows: usize,
+    ctx: &str,
+) -> PyResult<Vec<[Quad; NUM_RVS]>> {
+    if val.is_instance_of::<PyDict>() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected {expected_rows} rows of {NUM_RVS} finite floats"
+        )));
+    }
+    let mut out = Vec::with_capacity(expected_rows);
+    for (idx, row) in val.try_iter()?.enumerate() {
+        out.push(extract_micro_rvs_vec(&row?, &format!("{ctx}[{idx}]"))?);
+    }
+    if out.len() != expected_rows {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected {expected_rows} rows, got {}",
+            out.len()
+        )));
+    }
+    Ok(out)
+}
+
+/// Bridges Python `other_kap_get_op_mono(call)` to [`OtherKapGetOpMonoHook`].
+/// Because the Rust trait returns [`OtherKapGetOpMonoOut`] directly, Python
+/// exceptions and invalid outputs set `ierr = -1` and record the error via
+/// `PyAdapterState::record_py_err`.
+pub(crate) struct PyOtherKapGetOpMonoHook {
+    pub(crate) py_obj: Arc<Py<PyAny>>,
+    pub(crate) state: Arc<PyAdapterState>,
+}
+
+fn parse_op_mono_result(
+    res: &Bound<'_, PyAny>,
+) -> PyResult<OtherKapGetOpMonoOut> {
+    if let Ok(d) = res.cast::<PyDict>() {
+        reject_micro_unknown_keys(
+            d,
+            &["kap", "dlnkap_dlnrho", "dlnkap_dlnt", "ierr"],
+            "other_kap_get_op_mono",
+        )?;
+        let ierr = match d.get_item("ierr")? {
+            Some(v) => extract_micro_i32(&v, "other_kap_get_op_mono.ierr")?,
+            None => 0,
+        };
+        let req = |key: &str| -> PyResult<f64> {
+            let Some(v) = d.get_item(key)? else {
+                return Err(PyValueError::new_err(format!(
+                    "missing required key '{key}'"
+                )));
+            };
+            if ierr == 0 {
+                extract_micro_finite_f64(
+                    &v,
+                    &format!("other_kap_get_op_mono.{key}"),
+                )
+            } else if v.is_instance_of::<PyBool>() {
+                Err(PyValueError::new_err(format!(
+                    "{key}: expected float, got bool"
+                )))
+            } else {
+                v.extract()
+            }
+        };
+        return Ok(OtherKapGetOpMonoOut {
+            kap: req("kap")?,
+            dlnkap_dlnrho: req("dlnkap_dlnrho")?,
+            dlnkap_dlnt: req("dlnkap_dlnt")?,
+            ierr,
+        });
+    }
+    let tup = res.cast::<PyTuple>().map_err(|_| {
+        PyValueError::new_err(
+            "expected dict or 3/4-tuple (kap, dlnkap_dlnrho, \
+             dlnkap_dlnt[, ierr])",
+        )
+    })?;
+    if tup.len() != 3 && tup.len() != 4 {
+        return Err(PyValueError::new_err(format!(
+            "expected 3-tuple or 4-tuple, got length {}",
+            tup.len()
+        )));
+    }
+    let ierr = if tup.len() == 4 {
+        extract_micro_i32(&tup.get_item(3)?, "other_kap_get_op_mono.ierr")?
+    } else {
+        0
+    };
+    let get_f = |idx: usize, name: &str| -> PyResult<f64> {
+        let v = tup.get_item(idx)?;
+        if ierr == 0 {
+            extract_micro_finite_f64(
+                &v,
+                &format!("other_kap_get_op_mono.{name}"),
+            )
+        } else if v.is_instance_of::<PyBool>() {
+            Err(PyValueError::new_err(format!(
+                "{name}: expected float, got bool"
+            )))
+        } else {
+            v.extract()
+        }
+    };
+    Ok(OtherKapGetOpMonoOut {
+        kap: get_f(0, "kap")?,
+        dlnkap_dlnrho: get_f(1, "dlnkap_dlnrho")?,
+        dlnkap_dlnt: get_f(2, "dlnkap_dlnt")?,
+        ierr,
+    })
+}
+
+impl OtherKapGetOpMonoHook for PyOtherKapGetOpMonoHook {
+    fn call(&self, args: &OtherKapGetOpMonoArgs<'_>) -> OtherKapGetOpMonoOut {
+        Python::attach(|py| {
+            (|| -> PyResult<OtherKapGetOpMonoOut> {
+                let call = PyDict::new(py);
+                call.set_item("zbar", args.zbar)?;
+                call.set_item("log10_rho", args.log10_rho)?;
+                call.set_item("log10_t", args.log10_t)?;
+                call.set_item(
+                    "use_op_mono_alt_get_kap",
+                    args.use_op_mono_alt_get_kap,
+                )?;
+                call.set_item("nel", args.nel)?;
+                call.set_item("izzp", PyList::new(py, args.izzp)?)?;
+                call.set_item("fap", PyList::new(py, args.fap)?)?;
+                call.set_item("fac", PyList::new(py, args.fac)?)?;
+                call.set_item("screening", args.screening)?;
+                let res = self
+                    .py_obj
+                    .bind(py)
+                    .call_method1("other_kap_get_op_mono", (call,))?;
+                parse_op_mono_result(&res)
+            })()
+            .unwrap_or_else(|e| {
+                self.state.record_py_err(
+                    "other_kap_get_op_mono",
+                    py_err_string(py, &e),
+                );
+                OtherKapGetOpMonoOut {
+                    kap: 0.0,
+                    dlnkap_dlnrho: 0.0,
+                    dlnkap_dlnt: 0.0,
+                    ierr: -1,
+                }
+            })
+        })
+    }
+}
+
+/// Bridges Python `other_net_derivs(args, dydt, eps_nuc_mev)` to
+/// [`OtherNetDerivsHook`].
+pub(crate) struct PyOtherNetDerivsHook {
+    pub(crate) py_obj: Arc<Py<PyAny>>,
+}
+
+impl OtherNetDerivsHook for PyOtherNetDerivsHook {
+    fn call(
+        &self,
+        args: &OtherNetDerivsArgs<'_>,
+        dydt: &mut [[Quad; NUM_RVS]],
+        eps_nuc_mev: &mut [Quad; NUM_RVS],
+    ) -> Result<(), NetError> {
+        let n_rows = dydt.len();
+        Python::attach(|py| {
+            let (new_dydt, new_eps) = (|| -> PyResult<(
+                Option<Vec<[Quad; NUM_RVS]>>,
+                Option<[Quad; NUM_RVS]>,
+            )> {
+                let py_args = PyDict::new(py);
+                py_args.set_item("net_name", &args.g.net_filename)?;
+                py_args.set_item("num_isos", args.g.num_isos)?;
+                py_args.set_item("num_reactions", args.num_reactions)?;
+                py_args.set_item("eta", args.eta)?;
+                py_args.set_item("ye", args.ye)?;
+                py_args.set_item("logtemp", args.logtemp)?;
+                py_args.set_item("temp", args.temp)?;
+                py_args.set_item("den", args.den)?;
+                py_args.set_item("abar", args.abar)?;
+                py_args.set_item("zbar", args.zbar)?;
+                py_args.set_item(
+                    "rate_factors",
+                    PyList::new(py, args.rate_factors)?,
+                )?;
+                py_args.set_item("symbolic", args.symbolic)?;
+                py_args.set_item("just_dydt", args.just_dydt)?;
+
+                let py_dydt = PyList::empty(py);
+                for row in dydt.iter() {
+                    let vals = [
+                        row[0].to_f64(),
+                        row[1].to_f64(),
+                        row[2].to_f64(),
+                    ];
+                    py_dydt.append(PyList::new(py, vals)?)?;
+                }
+                let py_eps = PyList::new(
+                    py,
+                    [
+                        eps_nuc_mev[0].to_f64(),
+                        eps_nuc_mev[1].to_f64(),
+                        eps_nuc_mev[2].to_f64(),
+                    ],
+                )?;
+                let res = self.py_obj.bind(py).call_method1(
+                    "other_net_derivs",
+                    (py_args, py_dydt, py_eps),
+                )?;
+                if res.is_none() {
+                    return Ok((None, None));
+                }
+                let d = res.cast::<PyDict>().map_err(|_| {
+                    PyValueError::new_err(
+                        "expected None or dict with optional keys 'dydt' and \
+                         'eps_nuc_mev'",
+                    )
+                })?;
+                reject_micro_unknown_keys(
+                    d,
+                    &["dydt", "eps_nuc_mev"],
+                    "other_net_derivs",
+                )?;
+                let d_upd = match d.get_item("dydt")? {
+                    Some(v) => Some(extract_micro_dydt(
+                        &v,
+                        n_rows,
+                        "other_net_derivs.dydt",
+                    )?),
+                    None => None,
+                };
+                let e_upd = match d.get_item("eps_nuc_mev")? {
+                    Some(v) => Some(extract_micro_rvs_vec(
+                        &v,
+                        "other_net_derivs.eps_nuc_mev",
+                    )?),
+                    None => None,
+                };
+                Ok((d_upd, e_upd))
+            })()
+            .map_err(|e| {
+                NetError::IntegrationError(format!(
+                    "other_net_derivs: {}",
+                    py_err_string(py, &e)
+                ))
+            })?;
+            if let Some(rows) = new_dydt {
+                dydt.copy_from_slice(&rows);
+            }
+            if let Some(eps) = new_eps {
+                *eps_nuc_mev = eps;
+            }
+            Ok(())
+        })
+    }
+}
+
+struct NetGetEvalCache {
+    w: NetWorkState,
+    dydt: Vec<[Quad; NUM_RVS]>,
+    populated: bool,
+}
+
+/// Argument object passed to Python `other_net_get(call)`. Exposes cell inputs
+/// as read-only attributes and `call.net_get()` to evaluate the standard
+/// network into the hook's work state.
+#[allow(clippy::struct_excessive_bools)]
+#[pyclass(name = "NetGetCall", frozen)]
+pub(crate) struct PyNetGetCall {
+    k: usize,
+    g: NetGeneralInfo,
+    just_dxdt: bool,
+    xa: Vec<f64>,
+    temp: f64,
+    log10_temp: f64,
+    rho: f64,
+    log10_rho: f64,
+    abar: f64,
+    zbar: f64,
+    z2bar: f64,
+    ye: f64,
+    eta: f64,
+    d_eta_dlnt: f64,
+    d_eta_dlnrho: f64,
+    rate_factors: Vec<f64>,
+    weak_rate_factor: f64,
+    screening_mode: ScreeningMode,
+    has_other_screening: bool,
+    other_screening: Option<OtherScreeningHandle>,
+    use_3a_fl87: bool,
+    use_suzuki: bool,
+    cache: Mutex<NetGetEvalCache>,
+}
+
+#[pymethods]
+impl PyNetGetCall {
+    #[getter]
+    const fn k(&self) -> usize {
+        self.k
+    }
+    #[getter]
+    fn net_name(&self) -> &str {
+        &self.g.net_filename
+    }
+    #[getter]
+    const fn num_isos(&self) -> usize {
+        self.g.num_isos
+    }
+    #[getter]
+    const fn num_reactions(&self) -> usize {
+        self.g.num_reactions
+    }
+    #[getter]
+    const fn just_dxdt(&self) -> bool {
+        self.just_dxdt
+    }
+    #[getter]
+    fn xa(&self) -> Vec<f64> {
+        self.xa.clone()
+    }
+    #[getter]
+    const fn temp(&self) -> f64 {
+        self.temp
+    }
+    #[getter]
+    const fn log10_temp(&self) -> f64 {
+        self.log10_temp
+    }
+    #[getter]
+    const fn rho(&self) -> f64 {
+        self.rho
+    }
+    #[getter]
+    const fn log10_rho(&self) -> f64 {
+        self.log10_rho
+    }
+    #[getter]
+    const fn abar(&self) -> f64 {
+        self.abar
+    }
+    #[getter]
+    const fn zbar(&self) -> f64 {
+        self.zbar
+    }
+    #[getter]
+    const fn z2bar(&self) -> f64 {
+        self.z2bar
+    }
+    #[getter]
+    const fn ye(&self) -> f64 {
+        self.ye
+    }
+    #[getter]
+    const fn eta(&self) -> f64 {
+        self.eta
+    }
+    #[getter]
+    const fn d_eta_dlnt(&self) -> f64 {
+        self.d_eta_dlnt
+    }
+    #[getter]
+    const fn d_eta_dlnrho(&self) -> f64 {
+        self.d_eta_dlnrho
+    }
+    #[getter]
+    fn rate_factors(&self) -> Vec<f64> {
+        self.rate_factors.clone()
+    }
+    #[getter]
+    const fn weak_rate_factor(&self) -> f64 {
+        self.weak_rate_factor
+    }
+    #[getter]
+    const fn use_3a_fl87(&self) -> bool {
+        self.use_3a_fl87
+    }
+    #[getter]
+    const fn use_suzuki(&self) -> bool {
+        self.use_suzuki
+    }
+
+    /// Evaluates `eval_net_with_work` for this cell, populating the hook's
+    /// internal work state and `dydt`, and returns
+    /// `(eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_nuc_neu_total)`.
+    fn net_get(&self) -> PyResult<(f64, Option<f64>, Option<f64>, f64)> {
+        if self.has_other_screening && self.other_screening.is_none() {
+            return Err(PyValueError::new_err(
+                "net_get: cannot forward non-Python other_screening hook",
+            ));
+        }
+        let screening = Screening::new(
+            self.screening_mode,
+            self.other_screening.as_ref().map(|h| h.0.as_ref()),
+        );
+        let mut cache = lock_unpoisoned(&self.cache);
+        let NetGetEvalCache { w, dydt, populated } = &mut *cache;
+        let out = spyres_net::eval_net_with_work(
+            &self.g,
+            w,
+            dydt,
+            self.just_dxdt,
+            &self.xa,
+            self.temp,
+            self.log10_temp,
+            self.rho,
+            self.log10_rho,
+            self.abar,
+            self.zbar,
+            self.z2bar,
+            self.ye,
+            self.eta,
+            self.d_eta_dlnt,
+            self.d_eta_dlnrho,
+            &self.rate_factors,
+            self.weak_rate_factor,
+            screening,
+            self.use_3a_fl87,
+            self.use_suzuki,
+        )
+        .map_err(|e| PyValueError::new_err(format!("net_get: {e}")))?;
+        *populated = true;
+        Ok(out)
+    }
+}
+
+/// Bridges Python `other_net_get(call)` to [`OtherNetGetHook`].
+pub(crate) struct PyOtherNetGetHook {
+    pub(crate) py_obj: Arc<Py<PyAny>>,
+    pub(crate) has_other_screening: bool,
+}
+
+type NetGetTuple = (f64, Option<f64>, Option<f64>, f64);
+type NetGetParsed = (NetGetTuple, Option<Vec<[Quad; NUM_RVS]>>);
+
+fn parse_net_get_result(
+    res: &Bound<'_, PyAny>,
+    n_rows: usize,
+) -> PyResult<NetGetParsed> {
+    if let Ok(d) = res.cast::<PyDict>() {
+        reject_micro_unknown_keys(
+            d,
+            &[
+                "eps_nuc",
+                "d_eps_nuc_dt",
+                "d_eps_nuc_drho",
+                "eps_nuc_neu_total",
+                "dydt",
+            ],
+            "other_net_get",
+        )?;
+        let req = |key: &str| -> PyResult<f64> {
+            let Some(v) = d.get_item(key)? else {
+                return Err(PyValueError::new_err(format!(
+                    "missing required key '{key}'"
+                )));
+            };
+            extract_micro_finite_f64(&v, &format!("other_net_get.{key}"))
+        };
+        let opt = |key: &str| -> PyResult<Option<f64>> {
+            match d.get_item(key)? {
+                Some(v) => extract_micro_opt_finite_f64(
+                    &v,
+                    &format!("other_net_get.{key}"),
+                ),
+                None => Ok(None),
+            }
+        };
+        let dydt_upd = match d.get_item("dydt")? {
+            Some(v) => {
+                Some(extract_micro_dydt(&v, n_rows, "other_net_get.dydt")?)
+            }
+            None => None,
+        };
+        return Ok((
+            (
+                req("eps_nuc")?,
+                opt("d_eps_nuc_dt")?,
+                opt("d_eps_nuc_drho")?,
+                req("eps_nuc_neu_total")?,
+            ),
+            dydt_upd,
+        ));
+    }
+    let tup = res.cast::<PyTuple>().map_err(|_| {
+        PyValueError::new_err(
+            "expected dict or 4-tuple (eps_nuc, d_eps_nuc_dt, \
+             d_eps_nuc_drho, eps_nuc_neu_total)",
+        )
+    })?;
+    if tup.len() != 4 {
+        return Err(PyValueError::new_err(format!(
+            "expected 4-tuple, got length {}",
+            tup.len()
+        )));
+    }
+    Ok((
+        (
+            extract_micro_finite_f64(
+                &tup.get_item(0)?,
+                "other_net_get.eps_nuc",
+            )?,
+            extract_micro_opt_finite_f64(
+                &tup.get_item(1)?,
+                "other_net_get.d_eps_nuc_dt",
+            )?,
+            extract_micro_opt_finite_f64(
+                &tup.get_item(2)?,
+                "other_net_get.d_eps_nuc_drho",
+            )?,
+            extract_micro_finite_f64(
+                &tup.get_item(3)?,
+                "other_net_get.eps_nuc_neu_total",
+            )?,
+        ),
+        None,
+    ))
+}
+
+impl OtherNetGetHook for PyOtherNetGetHook {
+    fn call(
+        &self,
+        args: &OtherNetGetArgs<'_, '_>,
+        w: &mut NetWorkState,
+        dydt: &mut [[Quad; NUM_RVS]],
+    ) -> Result<NetGetTuple, StarError> {
+        let other_screening =
+            if args.screening.other.is_some() && self.has_other_screening {
+                Some(OtherScreeningHandle::new(PyOtherScreeningHook {
+                    py_obj: Arc::clone(&self.py_obj),
+                }))
+            } else {
+                None
+            };
+        let n_rows = dydt.len();
+        Python::attach(|py| {
+            let (call_obj, res_tuple, dydt_override) =
+                (|| -> PyResult<(Py<PyNetGetCall>, NetGetTuple, Option<Vec<[Quad; NUM_RVS]>>)> {
+                    let call = Py::new(
+                        py,
+                        PyNetGetCall {
+                            k: args.k,
+                            g: args.g.clone(),
+                            just_dxdt: args.just_dxdt,
+                            xa: args.xa.to_vec(),
+                            temp: args.temp,
+                            log10_temp: args.log10_temp,
+                            rho: args.rho,
+                            log10_rho: args.log10_rho,
+                            abar: args.abar,
+                            zbar: args.zbar,
+                            z2bar: args.z2bar,
+                            ye: args.ye,
+                            eta: args.eta,
+                            d_eta_dlnt: args.d_eta_dlnt,
+                            d_eta_dlnrho: args.d_eta_dlnrho,
+                            rate_factors: args.rate_factors.to_vec(),
+                            weak_rate_factor: args.weak_rate_factor,
+                            screening_mode: args.screening.mode,
+                            has_other_screening: args.screening.other.is_some(),
+                            other_screening,
+                            use_3a_fl87: args.use_3a_fl87,
+                            use_suzuki: args.use_suzuki,
+                            cache: Mutex::new(NetGetEvalCache {
+                                w: w.clone(),
+                                dydt: dydt.to_vec(),
+                                populated: false,
+                            }),
+                        },
+                    )?;
+                    let res = self
+                        .py_obj
+                        .bind(py)
+                        .call_method1("other_net_get", (call.clone_ref(py),))?;
+                    let (vals, dydt_upd) = parse_net_get_result(&res, n_rows)?;
+                    Ok((call, vals, dydt_upd))
+                })()
+                .map_err(|e| {
+                    StarError::MicrophysicsError(format!(
+                        "other_net_get: {}",
+                        py_err_string(py, &e)
+                    ))
+                })?;
+            let cache = lock_unpoisoned(&call_obj.get().cache);
+            if !cache.populated {
+                return Err(StarError::MicrophysicsError(String::from(
+                    "other_net_get: call.net_get() must be called to populate \
+                     network work state before returning overrides",
+                )));
+            }
+            *w = cache.w.clone();
+            if let Some(rows) = dydt_override {
+                dydt.copy_from_slice(&rows);
+            } else {
+                dydt.copy_from_slice(&cache.dydt);
+            }
+            Ok(res_tuple)
+        })
+    }
 }

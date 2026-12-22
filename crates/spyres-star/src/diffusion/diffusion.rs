@@ -16,8 +16,8 @@ use crate::diffusion::procs::{
 };
 use crate::diffusion::support::{
     get1_burgers_coeffs, get1_diffusion_velocities, get1_gradient_coeffs,
-    get_dstar_ocp, get_matrix_coeffs, MatrixCoeffsInput, MatrixCoeffsOutput,
-    SMALL_X, TINY_X,
+    get_dstar_ocp, get_matrix_coeffs_with_hook, MatrixCoeffsInput,
+    MatrixCoeffsOutput, SMALL_X, TINY_X,
 };
 
 pub use crate::diffusion::element::do_element_diffusion;
@@ -593,8 +593,30 @@ pub fn do_solve_diffusion_with_stats(
     Result<SolveDiffusionStats, StarError>,
     Option<SolveDiffusionStats>,
 ) {
+    do_solve_diffusion_with_stats_and_hook(inp, out, None)
+}
+
+/// [`do_solve_diffusion_with_stats`] with an optional
+/// `other_diffusion_coefficients` hook
+/// (`star/private/diffusion_support.f90:427-430`).
+#[allow(clippy::too_many_lines, clippy::similar_names)]
+pub fn do_solve_diffusion_with_stats_and_hook(
+    inp: &SolveDiffusionInput<'_>,
+    out: &mut SolveDiffusionOutput<'_>,
+    other_diffusion_coefficients: Option<
+        &crate::state::aux_hooks::OtherDiffusionCoefficientsHandle,
+    >,
+) -> (
+    Result<SolveDiffusionStats, StarError>,
+    Option<SolveDiffusionStats>,
+) {
     let mut partial = None;
-    let res = do_solve_diffusion_core(inp, out, &mut partial);
+    let res = do_solve_diffusion_core(
+        inp,
+        out,
+        &mut partial,
+        other_diffusion_coefficients,
+    );
     if let Ok(st) = res {
         partial = Some(st);
     }
@@ -606,6 +628,9 @@ fn do_solve_diffusion_core(
     inp: &SolveDiffusionInput<'_>,
     out: &mut SolveDiffusionOutput<'_>,
     partial: &mut Option<SolveDiffusionStats>,
+    other_diffusion_coefficients: Option<
+        &crate::state::aux_hooks::OtherDiffusionCoefficientsHandle,
+    >,
 ) -> Result<SolveDiffusionStats, StarError> {
     let nz = inp.nz;
     let species = inp.species;
@@ -1006,6 +1031,7 @@ fn do_solve_diffusion_core(
         xtotal_init: &xtotal_init,
         coeff_inp: &coeff_inp,
         coeff_inp_upd: coeff_inp_upd.as_ref(),
+        other_diffusion_coefficients,
     };
 
     let stats_slot = partial.as_mut().expect("partial stats initialized above");
@@ -1069,6 +1095,9 @@ struct DiffusionCtx<'a> {
     xtotal_init: &'a [f64],
     coeff_inp: &'a MatrixCoeffsInput<'a>,
     coeff_inp_upd: Option<&'a MatrixCoeffsInput<'a>>,
+    other_diffusion_coefficients: Option<
+        &'a crate::state::aux_hooks::OtherDiffusionCoefficientsHandle,
+    >,
 }
 
 struct DiffusionWork {
@@ -1140,7 +1169,11 @@ fn update_coeffs(
         sig_face: &mut work.sig_face,
         sigma_lnc: &mut work.sigma_lnc,
     };
-    get_matrix_coeffs(ci, &mut coeff_out)
+    get_matrix_coeffs_with_hook(
+        ci,
+        &mut coeff_out,
+        ctx.other_diffusion_coefficients,
+    )
 }
 
 /// Fixes up trial mass fractions `y_slice` and refreshes matrix coefficients

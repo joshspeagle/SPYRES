@@ -165,3 +165,57 @@ fn test_eps_grav_nonpositive_dt_errors_and_use_other_eps_grav_runs_null_default(
         );
     }
 }
+
+#[test]
+fn test_other_eps_grav_custom_hook_dispatches_and_flag_false_keeps_default() {
+    use crate::inlist::runner::{install_star_aux_hooks, StarExtras};
+    use crate::state::aux_hooks::{OtherEpsGravHandle, OtherEpsGravHook};
+    use crate::state::star_ad::StarAdOrder1;
+
+    struct OffsetEpsGrav;
+    impl OtherEpsGravHook for OffsetEpsGrav {
+        fn call(
+            &self,
+            model: &mut StarModel,
+            k: usize,
+            _dt: f64,
+        ) -> Result<(), StarError> {
+            model.eps_grav_ad[k] = StarAdOrder1::constant(123.0 + k as f64);
+            Ok(())
+        }
+    }
+    struct EpsGravExtras;
+    impl StarExtras for EpsGravExtras {
+        fn other_eps_grav_handle(&self) -> Option<OtherEpsGravHandle> {
+            Some(OtherEpsGravHandle::new(OffsetEpsGrav))
+        }
+    }
+
+    let mut base = test_solar_model();
+    eval_eps_grav(&mut base).expect("baseline eps_grav");
+
+    let mut m_off = test_solar_model();
+    install_star_aux_hooks(&EpsGravExtras, &mut m_off);
+    eval_eps_grav(&mut m_off).expect("flag false ignores hook");
+    for k in 0..m_off.nz {
+        assert_eq!(
+            m_off.eps_grav_ad[k].val.to_bits(),
+            base.eps_grav_ad[k].val.to_bits()
+        );
+    }
+
+    let mut m_on = test_solar_model();
+    install_star_aux_hooks(&EpsGravExtras, &mut m_on);
+    m_on.override_controls_with("test", "test setup", |c| {
+        c.use_other_eps_grav = true;
+        c.eps_grav_factor = 0.5;
+    })
+    .unwrap();
+    eval_eps_grav(&mut m_on).expect("custom other_eps_grav runs");
+    for k in 0..m_on.nz {
+        assert_eq!(
+            m_on.eps_grav_ad[k].val.to_bits(),
+            (0.5 * (123.0 + k as f64)).to_bits()
+        );
+    }
+}

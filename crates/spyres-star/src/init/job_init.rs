@@ -190,6 +190,77 @@ fn reject_hook_flags_without_handler(
              (star/other/other_eval_fp_ft.f90:43-45, #1921)",
         );
     }
+    if shell.aux.use_other_eos_component && shell.aux.other_eos.is_none() {
+        if allow_unsupported_controls {
+            shell.aux.use_other_eos_component = false;
+        }
+        missing_keys.push((
+            String::from("eos"),
+            String::from("use_other_eos_component"),
+        ));
+        details.push(
+            "use_other_eos_component = .true. requires an other_eos hook \
+             (eos/private/eosdt_eval.f90:299, 345)",
+        );
+    }
+    if shell.aux.use_other_eos_results && shell.aux.other_eos.is_none() {
+        if allow_unsupported_controls {
+            shell.aux.use_other_eos_results = false;
+        }
+        missing_keys.push((
+            String::from("eos"),
+            String::from("use_other_eos_results"),
+        ));
+        details.push(
+            "use_other_eos_results = .true. requires an other_eos hook \
+             (eos/private/eosdt_eval.f90:256)",
+        );
+    }
+    if shell.aux.use_other_elect_cond_opacity
+        && shell.aux.other_kap_hooks.is_none()
+    {
+        if allow_unsupported_controls {
+            shell.aux.use_other_elect_cond_opacity = false;
+        }
+        missing_keys.push((
+            String::from("kap"),
+            String::from("use_other_elect_cond_opacity"),
+        ));
+        details.push(
+            "use_other_elect_cond_opacity = .true. requires an other_kap_hooks \
+             handler (kap/private/kap_eval.f90:726)",
+        );
+    }
+    if shell.aux.use_other_compton_opacity
+        && shell.aux.other_kap_hooks.is_none()
+    {
+        if allow_unsupported_controls {
+            shell.aux.use_other_compton_opacity = false;
+        }
+        missing_keys.push((
+            String::from("kap"),
+            String::from("use_other_compton_opacity"),
+        ));
+        details.push(
+            "use_other_compton_opacity = .true. requires an other_kap_hooks \
+             handler (kap/private/kap_eval.f90:145)",
+        );
+    }
+    if shell.aux.use_other_radiative_opacity
+        && shell.aux.other_kap_hooks.is_none()
+    {
+        if allow_unsupported_controls {
+            shell.aux.use_other_radiative_opacity = false;
+        }
+        missing_keys.push((
+            String::from("kap"),
+            String::from("use_other_radiative_opacity"),
+        ));
+        details.push(
+            "use_other_radiative_opacity = .true. requires an other_kap_hooks \
+             handler (kap/private/kap_eval.f90:175)",
+        );
+    }
     if missing_keys.is_empty() {
         return Ok(());
     }
@@ -314,6 +385,67 @@ pub(crate) fn carry_extras_hooks(
     }
     if src.other_surface_pt.is_some() {
         aux.other_surface_pt.clone_from(&src.other_surface_pt);
+    }
+    if src.other_eps_grav.is_some() {
+        aux.other_eps_grav.clone_from(&src.other_eps_grav);
+    }
+    if src.other_astero_freq_corr.is_some() {
+        aux.other_astero_freq_corr
+            .clone_from(&src.other_astero_freq_corr);
+    }
+    if src.other_diffusion_factor.is_some() {
+        aux.other_diffusion_factor
+            .clone_from(&src.other_diffusion_factor);
+    }
+    if src.other_diffusion.is_some() {
+        aux.other_diffusion.clone_from(&src.other_diffusion);
+    }
+    if src.other_diffusion_coefficients.is_some() {
+        aux.other_diffusion_coefficients
+            .clone_from(&src.other_diffusion_coefficients);
+    }
+    if src.other_kap_get_op_mono.is_some() {
+        aux.other_kap_get_op_mono
+            .clone_from(&src.other_kap_get_op_mono);
+    }
+    if src.other_net_get.is_some() {
+        aux.other_net_get.clone_from(&src.other_net_get);
+    }
+    if src.other_net_derivs.is_some() {
+        aux.other_net_derivs.clone_from(&src.other_net_derivs);
+    }
+    if src.other_eos.is_some() {
+        aux.other_eos.clone_from(&src.other_eos);
+    }
+    if src.use_other_eos_component {
+        aux.use_other_eos_component = true;
+    }
+    if src.use_other_eos_results {
+        aux.use_other_eos_results = true;
+    }
+    if src.other_kap_hooks.is_some() {
+        aux.other_kap_hooks.clone_from(&src.other_kap_hooks);
+    }
+    if src.use_other_elect_cond_opacity {
+        aux.use_other_elect_cond_opacity = true;
+    }
+    if src.use_other_compton_opacity {
+        aux.use_other_compton_opacity = true;
+    }
+    if src.use_other_radiative_opacity {
+        aux.use_other_radiative_opacity = true;
+    }
+    if src.other_export_pulse_data.is_some() {
+        aux.other_export_pulse_data
+            .clone_from(&src.other_export_pulse_data);
+    }
+    if src.other_get_pulse_data.is_some() {
+        aux.other_get_pulse_data
+            .clone_from(&src.other_get_pulse_data);
+    }
+    if src.other_edit_pulse_data.is_some() {
+        aux.other_edit_pulse_data
+            .clone_from(&src.other_edit_pulse_data);
     }
 }
 
@@ -910,6 +1042,23 @@ fn init_or_update_model_impl_inner(
             &bundle.eos_config,
             bundle.kap_config.clone(),
         );
+        let section_bool = |section: &str, key: &str| -> bool {
+            bundle
+                .sections
+                .get(section)
+                .and_then(|s| s.try_get_bool(section, key).ok().flatten())
+                .unwrap_or(false)
+        };
+        shell.aux.use_other_eos_component =
+            section_bool("eos", "use_other_eos_component");
+        shell.aux.use_other_eos_results =
+            section_bool("eos", "use_other_eos_results");
+        shell.aux.use_other_elect_cond_opacity =
+            section_bool("kap", "use_other_elect_cond_opacity");
+        shell.aux.use_other_compton_opacity =
+            section_bool("kap", "use_other_compton_opacity");
+        shell.aux.use_other_radiative_opacity =
+            section_bool("kap", "use_other_radiative_opacity");
         // `star_setup` populates `&controls` namelist state before
         // `extras_controls` (`star/job/run_star_support.f90:382-383, 419-421`,
         // `star/private/ctrls_io.f90:595-611`).

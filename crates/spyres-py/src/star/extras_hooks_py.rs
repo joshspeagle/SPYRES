@@ -7,15 +7,19 @@ use std::sync::Arc;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyBool, PyDict, PyList};
 use spyres_star::inlist::runner::ExtrasDirective;
 use spyres_star::mix::overshoot::{
     eval_conv_bdy_hp, eval_over_bdy_params, OverBdyAnchorCache,
 };
 use spyres_star::state::aux_hooks::{
-    OtherAdjustMltGradtFractionHook, OtherBeforeStructBurnMix,
+    OtherAdjustMltGradtFractionHook, OtherAsteroFreqCorrArgs,
+    OtherAsteroFreqCorrHook, OtherAsteroFreqCorrOut, OtherBeforeStructBurnMix,
+    OtherDiffusionCoefficientsArgs, OtherDiffusionCoefficientsHook,
+    OtherDiffusionFactorHook, OtherDiffusionHook, OtherEpsGravHook,
     OtherOvershootingSchemeHook, OtherSurfacePtHook, StarModelHook,
 };
+use spyres_star::state::star_ad::{StarAdOrder1, NUM_STAR_AD_VARS};
 use spyres_star::{
     OtherMeshDeltaCoeffFactorHook, OtherMeshFunctionColumn,
     OtherMeshFunctionsHook, StarError, StarModel, SurfPt,
@@ -589,6 +593,446 @@ impl OtherMeshFunctionsHook for PyOtherMeshFunctionsHook {
                 });
             }
             Ok(out)
+        })
+    }
+}
+
+fn extract_finite_f64(val: &Bound<'_, PyAny>, ctx: &str) -> PyResult<f64> {
+    if val.is_instance_of::<PyBool>() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected finite float, got bool"
+        )));
+    }
+    let v: f64 = val.extract().map_err(|_| {
+        PyValueError::new_err(format!("{ctx}: expected finite float"))
+    })?;
+    if !v.is_finite() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected finite float, got {v}"
+        )));
+    }
+    Ok(v)
+}
+
+fn extract_finite_f64_vec(
+    val: &Bound<'_, PyAny>,
+    expected_len: usize,
+    ctx: &str,
+) -> PyResult<Vec<f64>> {
+    if val.is_instance_of::<PyDict>() {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected sequence of {expected_len} finite floats, got dict"
+        )));
+    }
+    let mut out = Vec::with_capacity(expected_len);
+    for (idx, item) in val.try_iter()?.enumerate() {
+        out.push(extract_finite_f64(&item?, &format!("{ctx}[{idx}]"))?);
+    }
+    if out.len() != expected_len {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: expected {expected_len} values, got {}",
+            out.len()
+        )));
+    }
+    Ok(out)
+}
+
+fn reject_unknown_keys(
+    d: &Bound<'_, PyDict>,
+    allowed: &[&str],
+    ctx: &str,
+) -> PyResult<()> {
+    for (k_obj, _) in d.iter() {
+        let key: String = k_obj.extract().map_err(|_| {
+            PyValueError::new_err(format!("{ctx}: dict keys must be str"))
+        })?;
+        if !allowed.contains(&key.as_str()) {
+            return Err(PyValueError::new_err(format!(
+                "{ctx}: unexpected key '{key}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn req_finite_f64(
+    d: &Bound<'_, PyDict>,
+    key: &str,
+    ctx: &str,
+) -> PyResult<f64> {
+    let Some(v) = d.get_item(key)? else {
+        return Err(PyValueError::new_err(format!(
+            "{ctx}: missing required key '{key}'"
+        )));
+    };
+    extract_finite_f64(&v, &format!("{ctx}.{key}"))
+}
+
+/// Bridges Python `other_astero_freq_corr(model, args)` to
+/// [`OtherAsteroFreqCorrHook`].
+pub(super) struct PyOtherAsteroFreqCorrHook {
+    pub(super) py_obj: Arc<Py<PyAny>>,
+    pub(super) state: Arc<PyAdapterState>,
+}
+
+impl OtherAsteroFreqCorrHook for PyOtherAsteroFreqCorrHook {
+    fn call(
+        &self,
+        args: &OtherAsteroFreqCorrArgs<'_>,
+    ) -> Result<OtherAsteroFreqCorrOut, StarError> {
+        self.state.take_pending_star_err()?;
+        let case_dir = self.state.staged_dir_string();
+        let n_modes = args.model_freqs.len();
+        Python::attach(|py| {
+            (|| -> PyResult<OtherAsteroFreqCorrOut> {
+                let snap =
+                    build_star_snapshot(py, args.model, &case_dir, false)?;
+                let py_args = PyDict::new(py);
+                py_args.set_item("radial_only", args.radial_only)?;
+                py_args.set_item(
+                    "model_freqs",
+                    PyList::new(py, args.model_freqs)?,
+                )?;
+                py_args.set_item(
+                    "model_inertias",
+                    PyList::new(py, args.model_inertias)?,
+                )?;
+                py_args.set_item(
+                    "freq_target",
+                    PyList::new(py, args.freq_target)?,
+                )?;
+                py_args.set_item(
+                    "freq_sigma",
+                    PyList::new(py, args.freq_sigma)?,
+                )?;
+                py_args.set_item("dnu_obs", args.dnu_obs)?;
+                py_args.set_item("numax_obs", args.numax_obs)?;
+                py_args.set_item("nu_max_uhz", args.nu_max_uhz)?;
+                py_args.set_item("delta_nu_uhz", args.delta_nu_uhz)?;
+                let res = self
+                    .py_obj
+                    .bind(py)
+                    .call_method1("other_astero_freq_corr", (snap, py_args))?;
+                let d = res.cast::<PyDict>().map_err(|_| {
+                    PyValueError::new_err(
+                        "expected dict with corrected, a_div_r, correction_r, \
+                         surf_coef1, surf_coef2, delta_nu_uhz",
+                    )
+                })?;
+                reject_unknown_keys(
+                    d,
+                    &[
+                        "corrected",
+                        "a_div_r",
+                        "correction_r",
+                        "surf_coef1",
+                        "surf_coef2",
+                        "delta_nu_uhz",
+                    ],
+                    "other_astero_freq_corr",
+                )?;
+                let Some(corr_obj) = d.get_item("corrected")? else {
+                    return Err(PyValueError::new_err(
+                        "missing required key 'corrected'",
+                    ));
+                };
+                let corrected = extract_finite_f64_vec(
+                    &corr_obj,
+                    n_modes,
+                    "other_astero_freq_corr.corrected",
+                )?;
+                Ok(OtherAsteroFreqCorrOut {
+                    corrected,
+                    a_div_r: req_finite_f64(
+                        d,
+                        "a_div_r",
+                        "other_astero_freq_corr",
+                    )?,
+                    correction_r: req_finite_f64(
+                        d,
+                        "correction_r",
+                        "other_astero_freq_corr",
+                    )?,
+                    surf_coef1: req_finite_f64(
+                        d,
+                        "surf_coef1",
+                        "other_astero_freq_corr",
+                    )?,
+                    surf_coef2: req_finite_f64(
+                        d,
+                        "surf_coef2",
+                        "other_astero_freq_corr",
+                    )?,
+                    delta_nu_uhz: req_finite_f64(
+                        d,
+                        "delta_nu_uhz",
+                        "other_astero_freq_corr",
+                    )?,
+                })
+            })()
+            .map_err(|e| {
+                StarError::InvalidInput(format!(
+                    "other_astero_freq_corr: {}",
+                    format_py_err(py, &e)
+                ))
+            })
+        })
+    }
+}
+
+/// Bridges Python `other_diffusion(model, dt)` to [`OtherDiffusionHook`].
+pub(super) struct PyOtherDiffusionHook {
+    pub(super) py_obj: Arc<Py<PyAny>>,
+    pub(super) state: Arc<PyAdapterState>,
+}
+
+impl OtherDiffusionHook for PyOtherDiffusionHook {
+    fn call(&self, model: &mut StarModel, dt: f64) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        let case_dir = self.state.staged_dir_string();
+        let expected = model.nz * model.species;
+        Python::attach(|py| {
+            let edv = (|| -> PyResult<Option<Vec<f64>>> {
+                let snap = build_star_snapshot(py, model, &case_dir, false)?;
+                let res = self
+                    .py_obj
+                    .bind(py)
+                    .call_method1("other_diffusion", (snap, dt))?;
+                if res.is_none() {
+                    return Ok(None);
+                }
+                let d = res.cast::<PyDict>().map_err(|_| {
+                    PyValueError::new_err(
+                        "expected None or dict with optional key 'edv'",
+                    )
+                })?;
+                reject_unknown_keys(d, &["edv"], "other_diffusion")?;
+                match d.get_item("edv")? {
+                    Some(v) => Ok(Some(extract_finite_f64_vec(
+                        &v,
+                        expected,
+                        "other_diffusion.edv",
+                    )?)),
+                    None => Ok(None),
+                }
+            })()
+            .map_err(|e| {
+                StarError::InvalidInput(format!(
+                    "other_diffusion: {}",
+                    format_py_err(py, &e)
+                ))
+            })?;
+            if let Some(vals) = edv {
+                model.aux.edv.resize(expected, 0.0);
+                model.aux.edv[..expected].copy_from_slice(&vals);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Bridges Python `other_diffusion_coefficients(args, state)` to
+/// [`OtherDiffusionCoefficientsHook`]. Because the Rust trait method returns
+/// `()`, Python exceptions and invalid return values are recorded into
+/// `PyAdapterState` via `record_py_err`.
+pub(super) struct PyOtherDiffusionCoefficientsHook {
+    pub(super) py_obj: Arc<Py<PyAny>>,
+    pub(super) state: Arc<PyAdapterState>,
+}
+
+impl OtherDiffusionCoefficientsHook for PyOtherDiffusionCoefficientsHook {
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        &self,
+        args: &OtherDiffusionCoefficientsArgs<'_>,
+        d_diff: &mut [f64],
+        k_diff: &mut [f64],
+        z_diff: &mut [f64],
+        z_diff1: &mut [f64],
+        z_diff2: &mut [f64],
+        ath: &mut [f64],
+    ) {
+        Python::attach(|py| {
+            let res = (|| -> PyResult<()> {
+                let py_args = PyDict::new(py);
+                py_args.set_item("k", args.k)?;
+                py_args.set_item("nc", args.nc)?;
+                py_args.set_item("m", args.m)?;
+                py_args.set_item("rho", args.rho)?;
+                py_args.set_item("t", args.t)?;
+                py_args.set_item("a", PyList::new(py, args.a)?)?;
+                py_args.set_item("x", PyList::new(py, args.x)?)?;
+                py_args.set_item("z", PyList::new(py, args.z)?)?;
+                py_args.set_item("c", PyList::new(py, args.c)?)?;
+                py_args.set_item("charge", PyList::new(py, args.charge)?)?;
+                py_args.set_item("na", PyList::new(py, args.na)?)?;
+
+                let py_state = PyDict::new(py);
+                py_state.set_item("d_diff", PyList::new(py, &*d_diff)?)?;
+                py_state.set_item("k_diff", PyList::new(py, &*k_diff)?)?;
+                py_state.set_item("z_diff", PyList::new(py, &*z_diff)?)?;
+                py_state.set_item("z_diff1", PyList::new(py, &*z_diff1)?)?;
+                py_state.set_item("z_diff2", PyList::new(py, &*z_diff2)?)?;
+                py_state.set_item("ath", PyList::new(py, &*ath)?)?;
+
+                let out = self.py_obj.bind(py).call_method1(
+                    "other_diffusion_coefficients",
+                    (py_args, py_state),
+                )?;
+                if out.is_none() {
+                    return Ok(());
+                }
+                let d = out.cast::<PyDict>().map_err(|_| {
+                    PyValueError::new_err(
+                        "expected None or dict of Burgers coefficient arrays",
+                    )
+                })?;
+                let keys =
+                    ["d_diff", "k_diff", "z_diff", "z_diff1", "z_diff2", "ath"];
+                reject_unknown_keys(d, &keys, "other_diffusion_coefficients")?;
+                let bufs: [(&str, &mut [f64]); 6] = [
+                    ("d_diff", d_diff),
+                    ("k_diff", k_diff),
+                    ("z_diff", z_diff),
+                    ("z_diff1", z_diff1),
+                    ("z_diff2", z_diff2),
+                    ("ath", ath),
+                ];
+                let mut parsed: Vec<(usize, Vec<f64>)> = Vec::new();
+                for (idx, (name, buf)) in bufs.iter().enumerate() {
+                    if let Some(val) = d.get_item(*name)? {
+                        let vals = extract_finite_f64_vec(
+                            &val,
+                            buf.len(),
+                            &format!("other_diffusion_coefficients.{name}"),
+                        )?;
+                        parsed.push((idx, vals));
+                    }
+                }
+                let mut_bufs = bufs;
+                for (idx, vals) in parsed {
+                    mut_bufs[idx].1.copy_from_slice(&vals);
+                }
+                Ok(())
+            })();
+            if let Err(e) = res {
+                self.state.record_py_err(
+                    "other_diffusion_coefficients",
+                    format_py_err(py, &e),
+                );
+            }
+        });
+    }
+}
+
+/// Bridges Python `other_diffusion_factor(model, current)` to
+/// [`OtherDiffusionFactorHook`].
+pub(super) struct PyOtherDiffusionFactorHook {
+    pub(super) py_obj: Arc<Py<PyAny>>,
+    pub(super) state: Arc<PyAdapterState>,
+}
+
+impl OtherDiffusionFactorHook for PyOtherDiffusionFactorHook {
+    fn call(
+        &self,
+        model: &StarModel,
+        extra_diffusion_factor: &mut [f64],
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        let case_dir = self.state.staged_dir_string();
+        let expected = extra_diffusion_factor.len();
+        Python::attach(|py| {
+            let vals = (|| -> PyResult<Option<Vec<f64>>> {
+                let snap = build_star_snapshot(py, model, &case_dir, false)?;
+                let current =
+                    PyList::new(py, extra_diffusion_factor.iter().copied())?;
+                let res = self
+                    .py_obj
+                    .bind(py)
+                    .call_method1("other_diffusion_factor", (snap, current))?;
+                if res.is_none() {
+                    return Ok(None);
+                }
+                Ok(Some(extract_finite_f64_vec(
+                    &res,
+                    expected,
+                    "other_diffusion_factor",
+                )?))
+            })()
+            .map_err(|e| {
+                StarError::InvalidInput(format!(
+                    "other_diffusion_factor: {}",
+                    format_py_err(py, &e)
+                ))
+            })?;
+            if let Some(v) = vals {
+                extra_diffusion_factor.copy_from_slice(&v);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Bridges Python `other_eps_grav(model, k, dt)` to [`OtherEpsGravHook`].
+pub(super) struct PyOtherEpsGravHook {
+    pub(super) py_obj: Arc<Py<PyAny>>,
+    pub(super) state: Arc<PyAdapterState>,
+}
+
+impl OtherEpsGravHook for PyOtherEpsGravHook {
+    fn call(
+        &self,
+        model: &mut StarModel,
+        k: usize,
+        dt: f64,
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if k >= model.eps_grav_ad.len() {
+            return Err(StarError::InvalidInput(format!(
+                "other_eps_grav: cell index {k} out of range (len={})",
+                model.eps_grav_ad.len()
+            )));
+        }
+        let case_dir = self.state.staged_dir_string();
+        let cur_val = model.eps_grav_ad[k].val;
+        Python::attach(|py| {
+            let update = (|| -> PyResult<Option<StarAdOrder1>> {
+                let snap = build_star_snapshot(py, model, &case_dir, false)?;
+                snap.set_item("eps_grav_ad_k", cur_val)?;
+                let res = self
+                    .py_obj
+                    .bind(py)
+                    .call_method1("other_eps_grav", (snap, k, dt))?;
+                if res.is_none() {
+                    return Ok(None);
+                }
+                if let Ok(d) = res.cast::<PyDict>() {
+                    reject_unknown_keys(d, &["val", "d1"], "other_eps_grav")?;
+                    let val = req_finite_f64(d, "val", "other_eps_grav")?;
+                    let mut ad = StarAdOrder1::constant(val);
+                    if let Some(d1_obj) = d.get_item("d1")? {
+                        let d1 = extract_finite_f64_vec(
+                            &d1_obj,
+                            NUM_STAR_AD_VARS,
+                            "other_eps_grav.d1",
+                        )?;
+                        ad.d1.copy_from_slice(&d1);
+                    }
+                    return Ok(Some(ad));
+                }
+                let val = extract_finite_f64(&res, "other_eps_grav")?;
+                Ok(Some(StarAdOrder1::constant(val)))
+            })()
+            .map_err(|e| {
+                StarError::InvalidInput(format!(
+                    "other_eps_grav: {}",
+                    format_py_err(py, &e)
+                ))
+            })?;
+            if let Some(ad) = update {
+                model.eps_grav_ad[k] = ad;
+            }
+            Ok(())
         })
     }
 }

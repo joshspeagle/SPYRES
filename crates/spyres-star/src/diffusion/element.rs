@@ -10,7 +10,7 @@ use spyres_eos::I_PHASE;
 use crate::controls::diffusion::MAX_NUM_DIFFUSION_CLASSES;
 use crate::controls::error_layout::StarError;
 use crate::diffusion::diffusion::{
-    do_solve_diffusion_with_stats, set_diffusion_classes, DiffusionScheme,
+    set_diffusion_classes, DiffusionScheme,
     OpMonoRadInputs, SolveDiffusionInput, SolveDiffusionOutput,
 };
 use crate::state::model::StarModel;
@@ -186,10 +186,14 @@ fn do_element_diffusion_step_timed_body(
     if dctrl.use_other_diffusion_factor {
         extra_diffusion_factor =
             vec![0.0_f64; species.max(MAX_NUM_DIFFUSION_CLASSES) * nz];
-        crate::state::star_other_a::default_other_diffusion_factor(
-            model,
-            &mut extra_diffusion_factor,
-        )?;
+        if let Some(hook) = model.aux.other_diffusion_factor.clone() {
+            hook.0.call(model, &mut extra_diffusion_factor)?;
+        } else {
+            crate::state::star_other_a::default_other_diffusion_factor(
+                model,
+                &mut extra_diffusion_factor,
+            )?;
+        }
         let num_classes = if dctrl.diffusion_use_full_net {
             species
         } else {
@@ -210,6 +214,9 @@ fn do_element_diffusion_step_timed_body(
     // return whatever its `ierr`.
     if dctrl.use_other_diffusion {
         model.aux.edv.resize(nz * species, 0.0);
+        if let Some(hook) = model.aux.other_diffusion.clone() {
+            return hook.0.call(model, dt_in);
+        }
         return crate::state::star_other_a::null_other_diffusion(model, dt_in);
     }
 
@@ -635,7 +642,14 @@ fn do_element_diffusion_step_timed_body(
             e_field_face: &mut e_field,
             g_field_face: &mut g_field,
         };
-        do_solve_diffusion_with_stats(&solve_inp, &mut solve_out)
+        crate::diffusion::diffusion::do_solve_diffusion_with_stats_and_hook(
+            &solve_inp,
+            &mut solve_out,
+            dctrl
+                .use_other_diffusion_coefficients
+                .then_some(model.aux.other_diffusion_coefficients.as_ref())
+                .flatten(),
+        )
     };
 
     let Some(stats) = partial_stats else {

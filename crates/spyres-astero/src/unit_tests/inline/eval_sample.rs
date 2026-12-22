@@ -425,8 +425,23 @@ fn kjeldsen_pre_have_all_l0_delta_nu_model_regression_snapshot() {
     // already computed `delta_nu_model = sum_1 / sum_2` and left `surf_coef1/2` untouched.
     let dup_pos = [1900.0, 1900.0, 2100.0];
     let ine = [1.0e-7; 3];
+    let dummy_model = StarModel::new(
+        0,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
     let out_pos = super::eval_l0_surface_stage(
-        false, &ctrl, &dup_pos, &ine, 135.0, 2500.0, 2600.0, 3078.0, 99.5,
+        &dummy_model,
+        false,
+        &ctrl,
+        &dup_pos,
+        &ine,
+        135.0,
+        2500.0,
+        2600.0,
+        3078.0,
+        99.5,
     )
     .expect("l0 stage pos");
     assert!(out_pos.mode_match_failed);
@@ -441,7 +456,16 @@ fn kjeldsen_pre_have_all_l0_delta_nu_model_regression_snapshot() {
     // `a_div_r` keeps `-1.0`.
     let dup_mod = [1000.0, 1000.0, 2500.0];
     let out_dup = super::eval_l0_surface_stage(
-        false, &ctrl, &dup_mod, &ine, 135.0, 2500.0, 2600.0, 3078.0, 99.5,
+        &dummy_model,
+        false,
+        &ctrl,
+        &dup_mod,
+        &ine,
+        135.0,
+        2500.0,
+        2600.0,
+        3078.0,
+        99.5,
     )
     .expect("l0 stage neg r");
     assert!(out_dup.mode_match_failed);
@@ -458,7 +482,16 @@ fn kjeldsen_pre_have_all_l0_delta_nu_model_regression_snapshot() {
     ctrl.correction_factor = 0.0;
     let ok_mod = [1900.0, 2035.0, 2170.0];
     let out_cf0 = super::eval_l0_surface_stage(
-        false, &ctrl, &ok_mod, &ine, 135.0, 2500.0, 2600.0, 3078.0, 142.25,
+        &dummy_model,
+        false,
+        &ctrl,
+        &ok_mod,
+        &ine,
+        135.0,
+        2500.0,
+        2600.0,
+        3078.0,
+        142.25,
     )
     .expect("cf=0 l0 stage");
     assert!(!out_cf0.mode_match_failed);
@@ -565,7 +598,14 @@ fn sample_rejects_bad_seismo_fraction_and_matches_have_all_l0_prev_anchor() {
     };
     l0_ctrl.freq_target[0] = vec![1900.0, 2035.0, 2170.0];
     l0_ctrl.freq_sigma[0] = vec![1.0; 3];
+    let dummy_model = StarModel::new(
+        0,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
     let ok_tail_dup = super::eval_l0_surface_stage(
+        &dummy_model,
         false,
         &l0_ctrl,
         &[1900.0, 2035.0, 2035.0],
@@ -580,6 +620,7 @@ fn sample_rejects_bad_seismo_fraction_and_matches_have_all_l0_prev_anchor() {
     assert!(!ok_tail_dup.mode_match_failed);
 
     let fail_prev_dup = super::eval_l0_surface_stage(
+        &dummy_model,
         false,
         &l0_ctrl,
         &[1900.0, 2035.0, 1900.0],
@@ -592,4 +633,147 @@ fn sample_rejects_bad_seismo_fraction_and_matches_have_all_l0_prev_anchor() {
     )
     .expect("repeat of freq[0] fails");
     assert!(fail_prev_dup.mode_match_failed);
+}
+
+#[test]
+fn other_astero_freq_corr_dispatches_and_missing_hook_fails() {
+    struct ShiftCorr;
+    impl spyres_star::OtherAsteroFreqCorrHook for ShiftCorr {
+        fn call(
+            &self,
+            args: &spyres_star::OtherAsteroFreqCorrArgs<'_>,
+        ) -> Result<spyres_star::OtherAsteroFreqCorrOut, spyres_star::StarError>
+        {
+            assert!(args.radial_only);
+            Ok(spyres_star::OtherAsteroFreqCorrOut {
+                corrected: args.model_freqs.iter().map(|f| f + 12.5).collect(),
+                a_div_r: 0.25,
+                correction_r: 4.5,
+                surf_coef1: 1.5,
+                surf_coef2: -2.5,
+                delta_nu_uhz: 141.0,
+            })
+        }
+    }
+    struct AsteroExtrasWithCorr;
+    impl spyres_star::inlist::runner::StarExtras for AsteroExtrasWithCorr {
+        fn other_astero_freq_corr_handle(
+            &self,
+        ) -> Option<spyres_star::OtherAsteroFreqCorrHandle> {
+            Some(spyres_star::OtherAsteroFreqCorrHandle::new(ShiftCorr))
+        }
+    }
+    let mut ctrl = AsteroSearchControls {
+        correction_scheme: String::from("none"),
+        nl: [3, 0, 0, 0],
+        ..AsteroSearchControls::default()
+    };
+    ctrl.freq_target[0] = vec![1900.0, 2035.0, 2170.0];
+    ctrl.freq_sigma[0] = vec![1.0; 3];
+    let freqs = [1900.0, 2035.0, 2170.0];
+    let ine = [1.0e-7; 3];
+
+    let mut m = StarModel::new(
+        0,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    let err = super::eval_l0_surface_stage(
+        &m, true, &ctrl, &freqs, &ine, 135.0, 2500.0, 2500.0, 3078.0, 135.0,
+    )
+    .err()
+    .expect("missing hook must fail loudly");
+    assert!(
+        err.to_string().contains("#1707")
+            && err.to_string().contains("use_other_astero_freq_corr"),
+        "{err}"
+    );
+
+    spyres_star::inlist::runner::install_star_aux_hooks(
+        &AsteroExtrasWithCorr,
+        &mut m,
+    );
+    let off = super::eval_l0_surface_stage(
+        &m, false, &ctrl, &freqs, &ine, 135.0, 2500.0, 2500.0, 3078.0, 135.0,
+    )
+    .expect("flag false preserves default");
+    assert_eq!(off.model_freqs_corr_0, freqs);
+    assert_eq!(off.surf_coef1, 0.0);
+
+    let on = super::eval_l0_surface_stage(
+        &m, true, &ctrl, &freqs, &ine, 135.0, 2500.0, 2500.0, 3078.0, 135.0,
+    )
+    .expect("custom hook dispatches");
+    assert_eq!(on.model_freqs_corr_0, vec![1912.5, 2047.5, 2182.5]);
+    assert_eq!(on.a_div_r, 0.25);
+    assert_eq!(on.correction_r, 4.5);
+    assert_eq!(on.surf_coef1, 1.5);
+    assert_eq!(on.surf_coef2, -2.5);
+    assert_eq!(on.delta_nu_uhz, 141.0);
+}
+
+#[test]
+fn astero_case_hooks_other_adipls_mode_info_default_and_override() {
+    use crate::pulse::adipls_support::AdiplsModeInfoFn;
+    use crate::search::driver::AsteroCaseHooks;
+    #[allow(clippy::unnecessary_wraps)]
+    fn custom_cb(
+        _el: i32,
+        _order: i32,
+        _em: i32,
+        _freq: f64,
+        _inertia: f64,
+        _x: &[f64],
+        _y: &[f64],
+        _iy: usize,
+        _nn: usize,
+    ) -> Result<(), spyres_star::StarError> {
+        Ok(())
+    }
+    struct DefaultHooks;
+    impl AsteroCaseHooks for DefaultHooks {
+        fn set_param(
+            &mut self,
+            _: &mut spyres_star::inlist::parser::InlistBundle,
+            _: &AsteroSearchControls,
+            _: &str,
+            _: f64,
+        ) -> Result<(), spyres_star::StarError> {
+            Ok(())
+        }
+        fn set_constraint_value(
+            &mut self,
+            _: &StarModel,
+            _: &AsteroSearchControls,
+            _: &str,
+        ) -> Result<f64, spyres_star::StarError> {
+            Ok(0.0)
+        }
+    }
+    struct CustomHooks;
+    impl AsteroCaseHooks for CustomHooks {
+        fn set_param(
+            &mut self,
+            _: &mut spyres_star::inlist::parser::InlistBundle,
+            _: &AsteroSearchControls,
+            _: &str,
+            _: f64,
+        ) -> Result<(), spyres_star::StarError> {
+            Ok(())
+        }
+        fn set_constraint_value(
+            &mut self,
+            _: &StarModel,
+            _: &AsteroSearchControls,
+            _: &str,
+        ) -> Result<f64, spyres_star::StarError> {
+            Ok(0.0)
+        }
+        fn other_adipls_mode_info(&self) -> Option<AdiplsModeInfoFn> {
+            Some(custom_cb)
+        }
+    }
+    assert!(DefaultHooks.other_adipls_mode_info().is_none());
+    assert!(CustomHooks.other_adipls_mode_info().is_some());
 }

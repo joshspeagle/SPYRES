@@ -553,6 +553,107 @@ pub fn eval_net_with_work_and_qs<'s>(
     dydt: &mut [[Quad; NUM_RVS]],
     just_dxdt: bool,
     x: &[f64],
+    temp: f64,
+    log_t: f64,
+    rho: f64,
+    log_rho: f64,
+    abar: f64,
+    zbar: f64,
+    z2bar: f64,
+    ye: f64,
+    eta: f64,
+    d_eta_dln_t: f64,
+    d_eta_dln_rho: f64,
+    rate_factors: &[f64],
+    weak_rate_factor: f64,
+    reaction_qs: &[f64],
+    reaction_neu_qs: &[f64],
+    screening: impl Into<Screening<'s>>,
+    use_3a_fl87: bool,
+    use_suzuki: bool,
+) -> Result<(f64, Option<f64>, Option<f64>, f64), NetError> {
+    eval_net_with_work_and_qs_and_hook(
+        g,
+        w,
+        dydt,
+        just_dxdt,
+        x,
+        temp,
+        log_t,
+        rho,
+        log_rho,
+        abar,
+        zbar,
+        z2bar,
+        ye,
+        eta,
+        d_eta_dln_t,
+        d_eta_dln_rho,
+        rate_factors,
+        weak_rate_factor,
+        reaction_qs,
+        reaction_neu_qs,
+        screening,
+        use_3a_fl87,
+        use_suzuki,
+        None,
+    )
+}
+
+/// Arguments passed to `other_net_derivs` (`net/public/net_def.f90:252-268`,
+/// `net/private/net_derivs.f90:204-208`).
+pub struct OtherNetDerivsArgs<'a> {
+    /// Network metadata.
+    pub g: &'a NetGeneralInfo,
+    /// Electron degeneracy parameter (`eta`).
+    pub eta: f64,
+    /// Electron fraction (`ye`).
+    pub ye: f64,
+    /// `log10(T / K)` (`logtemp`).
+    pub logtemp: f64,
+    /// Temperature `T` (K) (`temp`).
+    pub temp: f64,
+    /// Mass density `rho` (g cm^-3) (`den`).
+    pub den: f64,
+    /// Mean atomic weight (`abar`).
+    pub abar: f64,
+    /// Mean charge (`zbar`).
+    pub zbar: f64,
+    /// Number of reactions (`num_reactions`).
+    pub num_reactions: usize,
+    /// Per-reaction multipliers (`rate_factors`).
+    pub rate_factors: &'a [f64],
+    /// Whether only symbolic Jacobian structure is requested (`symbolic`).
+    pub symbolic: bool,
+    /// Whether only `dydt` is requested (`just_dydt`).
+    pub just_dydt: bool,
+}
+
+/// User-defined network-derivative callback invoked at the end of `get_derivs`
+/// when `use_other_net_derivs` is set on a non-`approx` net
+/// (`star/private/net.f90:85-91`, `net/private/net_derivs.f90:204-208`).
+pub trait OtherNetDerivsHook: Send + Sync {
+    /// Adjusts `dydt` and `eps_nuc_mev` in place.
+    ///
+    /// # Errors
+    /// Returning `Err` mirrors upstream `ierr /= 0`.
+    fn call(
+        &self,
+        args: &OtherNetDerivsArgs<'_>,
+        dydt: &mut [[Quad; NUM_RVS]],
+        eps_nuc_mev: &mut [Quad; NUM_RVS],
+    ) -> Result<(), NetError>;
+}
+
+/// [`eval_net_with_work_and_qs`] with an optional `other_net_derivs` hook
+/// (`star/private/net.f90:85-91`, `net/private/net_derivs.f90:204-208`).
+#[allow(clippy::too_many_arguments)]
+pub fn eval_net_with_work_and_qs_and_hook<'s>(
+    g: &NetGeneralInfo,
+    w: &mut NetWorkState,
+    dydt: &mut [[Quad; NUM_RVS]],
+    just_dxdt: bool,
+    x: &[f64],
     mut temp: f64,
     mut log_t: f64,
     rho: f64,
@@ -571,6 +672,7 @@ pub fn eval_net_with_work_and_qs<'s>(
     screening: impl Into<Screening<'s>>,
     use_3a_fl87: bool,
     use_suzuki: bool,
+    other_net_derivs: Option<&dyn OtherNetDerivsHook>,
 ) -> Result<(f64, Option<f64>, Option<f64>, f64), NetError> {
     let screening: Screening<'s> = screening.into();
     w.reset(g);
@@ -646,11 +748,14 @@ pub fn eval_net_with_work_and_qs<'s>(
         z2bar,
     )?;
     let mut eps_nuc_mev = [Quad::ZERO; NUM_RVS];
-    get_derivs(
+    get_derivs_with_hook(
         g,
         w,
         &mut dydt[..ni],
         &mut eps_nuc_mev,
+        eta,
+        ye,
+        log_t,
         temp,
         rho,
         abar,
@@ -659,6 +764,7 @@ pub fn eval_net_with_work_and_qs<'s>(
         use_3a_fl87,
         false,
         just_dxdt,
+        other_net_derivs,
     )?;
     let eps_nuc = (eps_nuc_mev[0] * QCONV).to_f64();
     let d_eps_nuc_dt = (eps_nuc_mev[1] * QCONV).to_f64();
@@ -692,6 +798,48 @@ pub fn get_derivs(
     use_3a_fl87: bool,
     symbolic: bool,
     just_dydt: bool,
+) -> Result<(), NetError> {
+    get_derivs_with_hook(
+        g,
+        w,
+        dydt,
+        eps_nuc_mev,
+        0.0,
+        0.0,
+        0.0,
+        temp,
+        den,
+        abar,
+        zbar,
+        rate_factors,
+        use_3a_fl87,
+        symbolic,
+        just_dydt,
+        None,
+    )
+}
+
+/// Evaluates molar RHS `dydt`, `eps_nuc_mev`, and `w.d_dydt_dy` across all
+/// reactions in `g`, then calls `other_net_derivs` when supplied
+/// (`net/private/net_derivs.f90:53-208`).
+#[allow(clippy::too_many_arguments)]
+pub fn get_derivs_with_hook(
+    g: &NetGeneralInfo,
+    w: &mut NetWorkState,
+    dydt: &mut [[Quad; NUM_RVS]],
+    eps_nuc_mev: &mut [Quad; NUM_RVS],
+    eta: f64,
+    ye: f64,
+    logtemp: f64,
+    temp: f64,
+    den: f64,
+    abar: f64,
+    zbar: f64,
+    rate_factors: &[f64],
+    use_3a_fl87: bool,
+    symbolic: bool,
+    just_dydt: bool,
+    other_net_derivs: Option<&dyn OtherNetDerivsHook>,
 ) -> Result<(), NetError> {
     let nr = g.num_reactions;
     for i in 0..nr {
@@ -791,6 +939,24 @@ pub fn get_derivs(
                 i += 2;
             }
         }
+    }
+    if let Some(hook) = other_net_derivs {
+        // `net/private/net_derivs.f90:204-208`.
+        let args = OtherNetDerivsArgs {
+            g,
+            eta,
+            ye,
+            logtemp,
+            temp,
+            den,
+            abar,
+            zbar,
+            num_reactions: nr,
+            rate_factors,
+            symbolic,
+            just_dydt,
+        };
+        hook.call(&args, dydt, eps_nuc_mev)?;
     }
     w.set_eval_branch(false);
     Ok(())

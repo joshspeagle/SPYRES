@@ -222,6 +222,15 @@ pub trait AsteroCaseHooks {
     ) -> Result<Vec<(String, f64)>, StarError> {
         Ok(Vec::new())
     }
+
+    /// Optional `other_adipls_mode_info` callback installed onto
+    /// [`crate::pulse::adipls_support::AsteroAdipls`] when `Some` is returned
+    /// (`astero/private/adipls_support.f90:176-177`).
+    fn other_adipls_mode_info(
+        &self,
+    ) -> Option<crate::pulse::adipls_support::AdiplsModeInfoFn> {
+        None
+    }
 }
 
 /// Value of the search parameter named `name` in `params`, by the slot the
