@@ -7,6 +7,8 @@
 //! - `binary/jdot_ml_check`
 //! - `binary/wind_fed_bhhmxb`
 
+use std::cell::Cell;
+
 use spyres_binary::{
     BinaryExtras, BinaryExtrasAction, BinarySystem, BinaryXtra,
 };
@@ -40,6 +42,17 @@ fn map_by_star(donor_i: usize, pair: [f64; 2]) -> [f64; 2] {
     }
 }
 
+fn surface_cell_iso_frac(star: &StarModel, iso_name: &str) -> f64 {
+    if star.nz == 0 {
+        return 0.0;
+    }
+    star.iso_names
+        .iter()
+        .position(|name| name.eq_ignore_ascii_case(iso_name))
+        .and_then(|j| star.cell_xa(0).get(j).copied())
+        .unwrap_or(0.0)
+}
+
 /// Evaluates `brott_wind` from
 /// `binary/test_suite/double_bh/src/run_star_extras.f90:55-206`, returning the
 /// signed wind rate in $M_\odot\,\mathrm{yr^{-1}}$ (negative for mass loss).
@@ -55,7 +68,8 @@ pub fn double_bh_brott_wind_msun_yr(
     if ignore_rlof_flag {
         return 0.0;
     }
-    let xs = surface_avg_x_by_name(star, "h1");
+    // `run_star_extras.f90:85` reads `s% xa(h1, 1)` (outermost cell only).
+    let xs = surface_cell_iso_frac(star, "h1");
     let z_div_z_solar = star.controls.zbase / 0.017;
     let log_z = log10(z_div_z_solar);
     let teff_jump = 1.0e3 * (61.2 + 2.59 * (-13.636 + 0.889 * log_z));
@@ -342,7 +356,7 @@ impl BinaryExtras for DoubleBhBinaryExtras {
 /// `binary/test_suite/jdot_gr_check/src/run_binary_extras.f90:99-169`.
 #[derive(Debug, Clone)]
 pub struct JdotGrCheckBinaryExtras {
-    separation_error: f64,
+    separation_error: Cell<f64>,
 }
 
 impl Default for JdotGrCheckBinaryExtras {
@@ -351,35 +365,38 @@ impl Default for JdotGrCheckBinaryExtras {
     }
 }
 
+fn eval_jdot_gr_expected_separation(bin: &BinarySystem) -> f64 {
+    let g = STANDARD_CGRAV;
+    let c = CLIGHT;
+    let m1 = bin.controls.m1_msun;
+    let m2 = bin.controls.m2_msun;
+    let beta = 64.0 / 5.0
+        * (g * g * g)
+        * m1
+        * m2
+        * (m1 + m2)
+        * (M_SUN * M_SUN * M_SUN)
+        / (c * c * c * c * c);
+    let a0 = bin.controls.initial_separation_in_rsuns * RSUN;
+    let age = bin.star_slot_ref(1).map_or(0.0, |s| s.star_age);
+    pow(a0 * a0 * a0 * a0 - 4.0 * beta * age * SECYER, 0.25) / RSUN
+}
+
 impl JdotGrCheckBinaryExtras {
     /// Constructs a new [`JdotGrCheckBinaryExtras`] handler.
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            separation_error: 0.0,
+            separation_error: Cell::new(0.0),
         }
     }
 
     /// Evaluates `expected_separation` ($R_\odot$) and updates the stored
     /// fractional separation error (`b% xtra(1)`).
     pub fn update_expected_separation(&mut self, bin: &BinarySystem) -> f64 {
-        let g = STANDARD_CGRAV;
-        let c = CLIGHT;
-        let m1 = bin.controls.m1_msun;
-        let m2 = bin.controls.m2_msun;
-        let beta = 64.0 / 5.0
-            * (g * g * g)
-            * m1
-            * m2
-            * (m1 + m2)
-            * (M_SUN * M_SUN * M_SUN)
-            / (c * c * c * c * c);
-        let a0 = bin.controls.initial_separation_in_rsuns * RSUN;
-        let age = bin.star_slot_ref(1).map_or(0.0, |s| s.star_age);
-        let expected =
-            pow(a0 * a0 * a0 * a0 - 4.0 * beta * age * SECYER, 0.25) / RSUN;
-        self.separation_error =
-            fdiv(expected - bin.separation / RSUN, expected);
+        let expected = eval_jdot_gr_expected_separation(bin);
+        self.separation_error
+            .set(fdiv(expected - bin.separation / RSUN, expected));
         expected
     }
 }
@@ -389,33 +406,22 @@ impl BinaryExtras for JdotGrCheckBinaryExtras {
         &self,
         bin: &BinarySystem,
     ) -> Vec<(String, f64)> {
-        let g = STANDARD_CGRAV;
-        let c = CLIGHT;
-        let m1 = bin.controls.m1_msun;
-        let m2 = bin.controls.m2_msun;
-        let beta = 64.0 / 5.0
-            * (g * g * g)
-            * m1
-            * m2
-            * (m1 + m2)
-            * (M_SUN * M_SUN * M_SUN)
-            / (c * c * c * c * c);
-        let a0 = bin.controls.initial_separation_in_rsuns * RSUN;
-        let age = bin.star_slot_ref(1).map_or(0.0, |s| s.star_age);
-        let expected =
-            pow(a0 * a0 * a0 * a0 - 4.0 * beta * age * SECYER, 0.25) / RSUN;
+        let expected = eval_jdot_gr_expected_separation(bin);
+        // `run_binary_extras.f90:119`: update `b% xtra(1)` on history write.
+        self.separation_error
+            .set(fdiv(expected - bin.separation / RSUN, expected));
         vec![(String::from("expected_separation"), expected)]
     }
 
     fn binary_xtra(&self) -> BinaryXtra {
         let mut xtra = BinaryXtra::default();
-        xtra.xtra[0] = self.separation_error;
+        xtra.xtra[0] = self.separation_error.get();
         xtra
     }
 
     fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {
         if let Some(&val) = xtra.xtra.first() {
-            self.separation_error = val;
+            self.separation_error.set(val);
         }
     }
 
@@ -434,8 +440,8 @@ impl BinaryExtras for JdotGrCheckBinaryExtras {
                 "extras_binary_check_model",
             ));
         }
-        let _ = self.update_expected_separation(bin);
-        if self.separation_error.abs() > 1.0e-2 {
+        // `run_binary_extras.f90:164`: test the stored `b% xtra(1)` value.
+        if self.separation_error.get().abs() > 1.0e-2 {
             // `binary/test_suite/jdot_gr_check/src/run_binary_extras.f90:164-167`.
             eprintln!(
                 "extras_binary_check_model: Terminate because of large error \
@@ -453,7 +459,7 @@ impl BinaryExtras for JdotGrCheckBinaryExtras {
 /// `binary/test_suite/jdot_ml_check/src/run_binary_extras.f90:99-178`.
 #[derive(Debug, Clone)]
 pub struct JdotMlCheckBinaryExtras {
-    separation_error: f64,
+    separation_error: Cell<f64>,
 }
 
 impl Default for JdotMlCheckBinaryExtras {
@@ -467,7 +473,7 @@ impl JdotMlCheckBinaryExtras {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            separation_error: 0.0,
+            separation_error: Cell::new(0.0),
         }
     }
 
@@ -475,8 +481,8 @@ impl JdotMlCheckBinaryExtras {
     /// fractional separation error (`b% xtra(1)`).
     pub fn update_expected_separation(&mut self, bin: &BinarySystem) -> f64 {
         let expected = eval_jdot_ml_expected_separation(bin);
-        self.separation_error =
-            fdiv(expected - bin.separation / RSUN, expected);
+        self.separation_error
+            .set(fdiv(expected - bin.separation / RSUN, expected));
         expected
     }
 }
@@ -512,21 +518,22 @@ impl BinaryExtras for JdotMlCheckBinaryExtras {
         &self,
         bin: &BinarySystem,
     ) -> Vec<(String, f64)> {
-        vec![(
-            String::from("expected_separation"),
-            eval_jdot_ml_expected_separation(bin),
-        )]
+        let expected = eval_jdot_ml_expected_separation(bin);
+        // `run_binary_extras.f90:130`: update `b% xtra(1)` on history write.
+        self.separation_error
+            .set(fdiv(expected - bin.separation / RSUN, expected));
+        vec![(String::from("expected_separation"), expected)]
     }
 
     fn binary_xtra(&self) -> BinaryXtra {
         let mut xtra = BinaryXtra::default();
-        xtra.xtra[0] = self.separation_error;
+        xtra.xtra[0] = self.separation_error.get();
         xtra
     }
 
     fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {
         if let Some(&val) = xtra.xtra.first() {
-            self.separation_error = val;
+            self.separation_error.set(val);
         }
     }
 
@@ -534,9 +541,9 @@ impl BinaryExtras for JdotMlCheckBinaryExtras {
         true
     }
 
-    fn check_model(&mut self, bin: &mut BinarySystem) -> BinaryExtrasAction {
-        let _ = self.update_expected_separation(bin);
-        if self.separation_error.abs() > 1.0e-4 {
+    fn check_model(&mut self, _bin: &mut BinarySystem) -> BinaryExtrasAction {
+        // `run_binary_extras.f90:173`: test the stored `b% xtra(1)` value.
+        if self.separation_error.get().abs() > 1.0e-4 {
             // `binary/test_suite/jdot_ml_check/src/run_binary_extras.f90:173-176`.
             eprintln!(
                 "extras_binary_check_model: Terminate because of large error \

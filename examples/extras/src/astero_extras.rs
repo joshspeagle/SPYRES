@@ -596,8 +596,11 @@ impl AsteroAdiplsExtras {
         })?;
         let ctrl = parse_astero_search_controls(case_dir)?;
         AsteroAdipls::begin_run(case_dir);
-        self.adipls =
-            Some(AsteroAdipls::init_with_redistribute(case_dir, &ctrl, true)?);
+        self.adipls = Some(AsteroAdipls::init_with_redistribute(
+            case_dir,
+            &ctrl,
+            ctrl.do_redistribute_mesh,
+        )?);
         Ok(())
     }
 
@@ -905,8 +908,11 @@ impl SurfaceEffectsExtras {
         })?;
         let ctrl = parse_astero_search_controls(case_dir)?;
         AsteroAdipls::begin_run(case_dir);
-        let adipls =
-            AsteroAdipls::init_with_redistribute(case_dir, &ctrl, true)?;
+        let adipls = AsteroAdipls::init_with_redistribute(
+            case_dir,
+            &ctrl,
+            ctrl.do_redistribute_mesh,
+        )?;
         let targets =
             parse_targets_inc(&case_dir.join("src").join("targets.inc"))?;
         self.ctrl = Some(ctrl);

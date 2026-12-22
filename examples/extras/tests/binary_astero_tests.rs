@@ -507,6 +507,73 @@ fn double_bh_xs_boundary_uses_hamann_and_overflow_updates_both_stars() {
     );
     assert!(bin.donor.controls.write_log().events().len() > before_s1);
     assert!(s2_after.controls.write_log().events().len() > before_s2);
+
+    // `double_bh` reads `s% xa(h1, 1)` (cell 0), not `surface_avg_x`.
+    let mut s1_grad = synthetic_star(4, 0.5, 0.48, 0.0);
+    let h1_idx = s1_grad
+        .iso_names
+        .iter()
+        .position(|n| n == "h1")
+        .expect("h1");
+    s1_grad.xa[h1_idx] = 0.7;
+    s1_grad.apply_extras_controls_diff("test:double_bh", |c| {
+        c.output.surface_avg_abundance_dq = 1.0;
+    });
+    let w_grad = double_bh_brott_wind_msun_yr(
+        &s1_grad,
+        false,
+        1.0e5 * L_SUN,
+        30.0 * M_SUN,
+        10.0 * RSUN,
+        4.0e4,
+    );
+    assert!(
+        (w_grad - expected_hamann).abs() < 1.0e-15 * expected_hamann.abs(),
+        "expected cell-0 xs=0.7 wind {expected_hamann}, got {w_grad}"
+    );
+}
+
+#[test]
+fn jdot_checks_update_xtra_on_history_write_not_check_model() {
+    let s1 = synthetic_star(4, 0.7, 0.28, 0.0);
+    let s2 = synthetic_star(4, 0.7, 0.28, 0.0);
+    let mut bin = synthetic_binary_two_stars(s1, s2, 10.0);
+
+    // With stored xtra == 0, check_model keeps going even if separation moved.
+    let mut gr = JdotGrCheckBinaryExtras::new();
+    bin.separation = 20.0 * RSUN;
+    assert_eq!(gr.check_model(&mut bin), BinaryExtrasAction::KeepGoing);
+    assert_eq!(gr.binary_xtra().xtra[0], 0.0);
+    // History write populates xtra(1); subsequent check_model sees it.
+    let cols_gr = gr.extra_binary_history_columns(&bin);
+    let exp_gr = cols_gr[0].1;
+    let err_gr = (exp_gr - 20.0) / exp_gr;
+    assert!((gr.binary_xtra().xtra[0] - err_gr).abs() < 1.0e-15);
+    assert_eq!(
+        gr.check_model(&mut bin),
+        BinaryExtrasAction::Terminate(String::from(
+            "extras_binary_check_model"
+        ))
+    );
+
+    let mut ml = JdotMlCheckBinaryExtras::new();
+    bin.mass_transfer_alpha = 0.1;
+    bin.mass_transfer_beta = 0.2;
+    bin.mass_transfer_delta = 0.1;
+    bin.mass_transfer_gamma = 1.0;
+    bin.separation = 20.0 * RSUN;
+    assert_eq!(ml.check_model(&mut bin), BinaryExtrasAction::KeepGoing);
+    assert_eq!(ml.binary_xtra().xtra[0], 0.0);
+    let cols_ml = ml.extra_binary_history_columns(&bin);
+    let exp_ml = cols_ml[0].1;
+    let err_ml = (exp_ml - 20.0) / exp_ml;
+    assert!((ml.binary_xtra().xtra[0] - err_ml).abs() < 1.0e-15);
+    assert_eq!(
+        ml.check_model(&mut bin),
+        BinaryExtrasAction::Terminate(String::from(
+            "extras_binary_check_model"
+        ))
+    );
 }
 
 #[test]
@@ -527,6 +594,7 @@ fn jdot_and_wind_fed_binary_handlers_match_formulas_and_xtra() {
     gr.set_binary_xtra(&xtra_gr);
     assert!((gr.binary_xtra().xtra[0] - 0.05).abs() < 1.0e-15);
     bin.separation = 10.0 * RSUN;
+    let _ = gr.extra_binary_history_columns(&bin);
     assert_eq!(gr.check_model(&mut bin), BinaryExtrasAction::KeepGoing);
     bin.donor.mstar_dot = -1.0;
     assert_eq!(
