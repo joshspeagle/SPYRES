@@ -1,0 +1,9 @@
+mesa_name	rust_target	evidence	test_binary	body_span	exec_lines	hit_lines	max_hits	status
+astero/work/src/run.f90::run	crates/spyres-astero/src/work/run.rs::run	test:spyres-astero::search_162::work_run_executes_use_first_values_case_dir	astero_core	23-33	11	11	1	HIT
+binary/private/binary_roche_deformation.f90::roche_psi	crates/spyres-binary/src/physics/roche_deformation.rs::eval_psi+roche_psi	test:spyres-runner::cov3c_binary_coverage::roche_psi_error_and_eval_psi_sentinel	runner_binary_evolve	399-404+499-502	8	7	1	HIT
+eos/private/ideal.f90::get_ideal_alfa	crates/spyres-eos/src/ideal.rs::get_ideal_alfa	test:spyres-eos::parity_1505_oracles::test_1505_ideal_and_blend_matches_mesa_0ulp	eos	33-37	5	5	3	HIT
+interp_2d/private/bicub_sg.f::bcspeval	crates/spyres-interp2d/src/exact/bicub_sg.rs::bcspeval	test:spyres-interp2d::exact::bicub_sg::tests::bcspeval_returns_undefined_upstream_error	spyres_interp2d:lib	67-69	3	3	1	HIT
+star/other/other_rsp_build_model.f90::null_other_rsp_build_model	crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_build_model	test:spyres-star::cov4a2_job_init_photo_and_relax::init_or_update_rsp_other_build_unset_calls_null_hook	init_relax	63-66	4	4	1	HIT
+star/other/other_rsp_linear_analysis.f90::null_other_rsp_linear_analysis	crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_linear_analysis	test:spyres-star::rsp_hyd_step::rsp_one_step_other_linear_unset_calls_null_hook	rsp	81-84	4	4	1	HIT
+star/private/rsp_build.f90::STAH::change_NZN	crates/spyres-star/src/rsp/stah.rs::stah_change_nzn	test:spyres-star::rsp::stah::tests::stah_change_nzn_shifts_all_envelope_arrays	spyres_star:lib	590-610	20	20	3	HIT
+star/private/rsp_build.f90::STAH::failed	crates/spyres-star/src/rsp/stah.rs::stah_failed	test:spyres-star::rsp::stah::tests::stah_failed_retries_then_errors_at_limit	spyres_star:lib	572-580	9	9	4	HIT

@@ -7,9 +7,7 @@ module = "net"
 upstream_lines = 7
 upstream_sha256 = "75e6d38046805dc7addb96ff4926c1a78638e525d12ec0ed3b9943e4070b8d2c"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
-notes = "BurnerDerivs callback trait and burner_derivs_interface forwarding helper ported in unwired_api.rs (PR-a, unwired)."
-[files.routine_map]
-"derivs" = "crates/spyres-net/src/unwired_api.rs::burner_derivs_interface"
+notes = "Fortran abstract interface header superseded by Rust closures and BurnerDerivs callback trait (#2011); triaged as superseded N/A in port_status_na/net.toml."
 
 [[files]]
 upstream_path = "net/private/burner_jakob.inc"
@@ -17,9 +15,7 @@ module = "net"
 upstream_lines = 8
 upstream_sha256 = "45f5aadff7d2bc068cd820763df8e51f257dedf0ec0dad5a142a6d796b087f69"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
-notes = "BurnerJakob callback trait and burner_jakob_interface forwarding helper ported in unwired_api.rs (PR-a, unwired)."
-[files.routine_map]
-"jakob" = "crates/spyres-net/src/unwired_api.rs::burner_jakob_interface"
+notes = "Fortran abstract interface header superseded by Rust closures and BurnerJakob callback trait (#2011); triaged as superseded N/A in port_status_na/net.toml."
 
 [[files]]
 upstream_path = "net/private/net_approx21.f90"
@@ -239,9 +235,7 @@ module = "net"
 upstream_lines = 15
 upstream_sha256 = "16031bd4e8fc559a1475eea8cdc5b305781c068ea4aa9d31ab265284415a54e4"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
-notes = "ConstDensityEosCallback trait, ConstDensityEosInfo, and forwarding helper ported in unwired_api.rs (PR-a, unwired)."
-[files.routine_map]
-"get_eos_info_for_burn_at_const_density" = "crates/spyres-net/src/unwired_api.rs::get_eos_info_for_burn_at_const_density"
+notes = "Fortran abstract interface header superseded by ConstDensityEosCallback trait (#2011); triaged as superseded N/A in port_status_na/net.toml."
 
 [[files]]
 upstream_path = "net/public/burner_finish_substep.inc"
@@ -249,9 +243,7 @@ module = "net"
 upstream_lines = 7
 upstream_sha256 = "6b48e2d79a9ded756d1e5b2ce6c7ac205d5c68d20588c63dcaafa0bdf0878bd2"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
-notes = "BurnerFinishSubstep callback trait and forwarding helper ported in unwired_api.rs (PR-a, unwired)."
-[files.routine_map]
-"burner_finish_substep" = "crates/spyres-net/src/unwired_api.rs::burner_finish_substep"
+notes = "Fortran abstract interface header superseded by BurnerFinishSubstep callback trait (#2011); triaged as superseded N/A in port_status_na/net.toml."
 
 [[files]]
 upstream_path = "net/public/net_def.f90"

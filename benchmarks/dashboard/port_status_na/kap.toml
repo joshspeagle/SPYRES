@@ -1107,3 +1107,12 @@ first = 106
 last = 116
 category = "fortran_mem"
 reason = "Public wrapper dereferencing an integer Fortran kap handle to a pointer; Rust passes typed KapConfig references."
+
+[[na]]
+upstream_path = "kap/private/op_eval_mombarg.f90"
+routine = "compute_grad"
+parent = ""
+first = 45
+last = 300
+category = "dead_code"
+reason = "Its only call site in kap/public/kap_lib.f90:728-731 is commented out; zero active callers in MESA 26.4.1."

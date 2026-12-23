@@ -756,6 +756,27 @@ fn roche_psi_returns_documented_uninitialized_index_error() {
 }
 
 #[test]
+fn roche_psi_error_and_eval_psi_sentinel() {
+    let sys = detached_pm_sys(10.0, 0.0, false);
+    let err = physics::roche_deformation::roche_psi(&sys, 1, RSUN)
+        .expect_err("roche_psi must return explicit error");
+    assert!(
+        matches!(
+            err,
+            StarError::InvalidInput(ref msg)
+                if msg.contains("assign_stars is omitted")
+        ),
+        "unexpected error: {err}"
+    );
+    let tables = physics::roche_deformation::RocheDeformationTables::global()
+        .expect("global roche tables");
+    assert_eq!(
+        tables.eval_psi(99.0, 0.5).to_bits(),
+        (-9.0e99_f64).to_bits()
+    );
+}
+
+#[test]
 fn roche_synchronicity_negative_omega_matches_positive() {
     let sys = detached_pm_sys(2.0, 0.0, false);
     let pos =
