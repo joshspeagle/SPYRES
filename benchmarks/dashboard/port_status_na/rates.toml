@@ -343,7 +343,7 @@ routine = "set_reaction_reverses"
 first = 27
 last = 168
 category = "dead_code"
-reason = "Never called upstream: rates_init does not call it (see crates/spyres-net/src/reverse_pairs.rs)."
+reason = "Uncalled routine (rates/private/rates_reverses.f90:27-168); 0 callers in MESA 26.4.1 rates/, net/, or star/."
 
 [[na]]
 upstream_path = "rates/public/rates_lib.f90"

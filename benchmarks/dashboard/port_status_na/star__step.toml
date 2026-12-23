@@ -83,14 +83,14 @@ upstream_path = "star/private/do_one_utils.f90"
 routine = "model_is_okay"
 parent = ""
 category = "dead_code"
-reason = "Private unexported function with zero callers anywhere in MESA star/ and absent from compiled do_one_utils.o."
+reason = "Private unexported function (star/private/do_one_utils.f90:43-48) with 0 callers in MESA 26.4.1 star/, binary/, or astero/."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
 routine = "save_profile"
 parent = ""
 category = "dead_code"
-reason = "Private unexported wrapper calling set_save_profiles_info with zero callers in MESA star/ and absent from do_one_utils.o (public star_lib::save_profile calls profile::write_profile_info)."
+reason = "Private unexported subroutine (star/private/do_one_utils.f90:554-562; module is private at :28) with 0 callers in do_one_utils.f90 (public star_lib::save_profile is separate)."
 
 [[na]]
 upstream_path = "star/private/element_diffusion.f90"
@@ -251,7 +251,7 @@ upstream_path = "star/private/struct_burn_mix.f90"
 routine = "restore"
 parent = "do_burn"
 category = "dead_code"
-reason = "Unreachable internal helper after return and mesa_error in the do_burn nonzero ierr branch (struct_burn_mix.f90:923-949)."
+reason = "Unreachable contained helper (star/private/struct_burn_mix.f90:942-949); its only call (:933) sits after return (:925) and mesa_error (:926) in the ierr /= 0 branch."
 
 [[na]]
 upstream_path = "star/private/struct_burn_mix.f90"

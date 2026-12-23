@@ -16,8 +16,8 @@ routine = "rkqs"
 parent = ""
 first = 64
 last = 179
-category = "dead_code"
-reason = "Cash-Karp Runge-Kutta stepper for the standalone offline TFDH ionization-table generator; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH Cash-Karp RK stepper excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/lib_rkqsstep.f90"
@@ -25,8 +25,8 @@ routine = "rkck"
 parent = "rkqs"
 first = 121
 last = 177
-category = "dead_code"
-reason = "Cash-Karp Runge-Kutta stepper for the standalone offline TFDH ionization-table generator; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH Cash-Karp RK stepper excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/lib_util.f90"
@@ -43,8 +43,8 @@ routine = "main"
 parent = ""
 first = 8
 last = 495
-category = "dead_code"
-reason = "Standalone offline TFDH ionization-table generation executable; runtime uses prebuilt tables in libionization."
+category = "offline_builder"
+reason = "Offline TFDH table-builder driver excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile (all:); builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/main.f90"
@@ -52,8 +52,8 @@ routine = "write_header"
 parent = "main"
 first = 472
 last = 493
-category = "dead_code"
-reason = "Standalone offline TFDH ionization-table generation executable; runtime uses prebuilt tables in libionization."
+category = "offline_builder"
+reason = "Offline TFDH table-builder driver excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile (all:); builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/maintest.f90"
@@ -61,8 +61,8 @@ routine = "maintest"
 parent = ""
 first = 12
 last = 122
-category = "dead_code"
-reason = "Standalone build-verification test driver for the offline TFDH ionization preprocessor; never called at runtime."
+category = "standalone_program"
+reason = "Standalone TFDH test driver excluded from ionization/make/makefile_base and built only via ionization/preprocessor/src/makefile target test: tfdh_test; 0 runtime callers in MESA 26.4.1 ionization/, star/, binary/, or astero/."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/maintest.f90"
@@ -70,8 +70,8 @@ routine = "write_header"
 parent = "maintest"
 first = 99
 last = 120
-category = "dead_code"
-reason = "Standalone build-verification test driver for the offline TFDH ionization preprocessor; never called at runtime."
+category = "standalone_program"
+reason = "Standalone TFDH test driver excluded from ionization/make/makefile_base and built only via ionization/preprocessor/src/makefile target test: tfdh_test; 0 runtime callers in MESA 26.4.1 ionization/, star/, binary/, or astero/."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_bi.f90"
@@ -79,8 +79,8 @@ routine = "bound_integral"
 parent = ""
 first = 19
 last = 69
-category = "dead_code"
-reason = "Bound-electron Fermi-Dirac integrator for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH bound-electron Fermi-Dirac integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_bi.f90"
@@ -88,8 +88,8 @@ routine = "d_fermidirac"
 parent = ""
 first = 71
 last = 86
-category = "dead_code"
-reason = "Bound-electron Fermi-Dirac integrator for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH bound-electron Fermi-Dirac integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_density.f90"
@@ -97,8 +97,8 @@ routine = "qi_total"
 parent = ""
 first = 32
 last = 38
-category = "dead_code"
-reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_density.f90"
@@ -106,8 +106,8 @@ routine = "qi_vector"
 parent = ""
 first = 41
 last = 49
-category = "dead_code"
-reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_density.f90"
@@ -115,8 +115,8 @@ routine = "ne_total"
 parent = ""
 first = 52
 last = 69
-category = "dead_code"
-reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_density.f90"
@@ -124,8 +124,8 @@ routine = "ne_plasma"
 parent = ""
 first = 72
 last = 79
-category = "dead_code"
-reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_density.f90"
@@ -133,8 +133,8 @@ routine = "ne_bound"
 parent = ""
 first = 82
 last = 102
-category = "dead_code"
-reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH plasma/bound-electron density kernel excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_fast_tfdh.f90"
@@ -142,8 +142,8 @@ routine = "fasttfdh"
 parent = ""
 first = 22
 last = 88
-category = "dead_code"
-reason = "Stripped TFDH integrator used only by the standalone offline ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline stripped TFDH integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_fast_tfdh.f90"
@@ -151,8 +151,8 @@ routine = "d_fasttfdh"
 parent = ""
 first = 90
 last = 110
-category = "dead_code"
-reason = "Stripped TFDH integrator used only by the standalone offline ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline stripped TFDH integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_gfdi.f90"
@@ -160,8 +160,8 @@ routine = "gfdi"
 parent = ""
 first = 20
 last = 95
-category = "dead_code"
-reason = "Generalized Fermi-Dirac integral evaluator for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH generalized Fermi-Dirac integral evaluator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_gfdi.f90"
@@ -169,8 +169,8 @@ routine = "f_gfdi"
 parent = "gfdi"
 first = 74
 last = 93
-category = "dead_code"
-reason = "Generalized Fermi-Dirac integral evaluator for the standalone offline TFDH preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH generalized Fermi-Dirac integral evaluator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_run_tfdh.f90"
@@ -178,8 +178,8 @@ routine = "run_tfdh"
 parent = ""
 first = 25
 last = 90
-category = "dead_code"
-reason = "TFDH driver routine used only by the standalone offline ionization-table generator; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH runner excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_tfdh.f90"
@@ -187,8 +187,8 @@ routine = "tfdh"
 parent = ""
 first = 22
 last = 163
-category = "dead_code"
-reason = "Full TFDH Poisson-equation integrator for the standalone offline ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline full TFDH Poisson integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/mod_tfdh.f90"
@@ -196,8 +196,8 @@ routine = "d_tfdh"
 parent = ""
 first = 165
 last = 194
-category = "dead_code"
-reason = "Full TFDH Poisson-equation integrator for the standalone offline ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline full TFDH Poisson integrator excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/root_chi.f90"
@@ -205,8 +205,8 @@ routine = "rootfind_chi"
 parent = ""
 first = 22
 last = 162
-category = "dead_code"
-reason = "Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH chemical-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/root_chi.f90"
@@ -214,8 +214,8 @@ routine = "delta_ne"
 parent = "rootfind_chi"
 first = 119
 last = 122
-category = "dead_code"
-reason = "Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH chemical-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/root_chi.f90"
@@ -223,8 +223,8 @@ routine = "bracket_chi"
 parent = "rootfind_chi"
 first = 124
 last = 160
-category = "dead_code"
-reason = "Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH chemical-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/preprocessor/src/root_vex.f90"
@@ -232,8 +232,8 @@ routine = "rootfind_vex"
 parent = ""
 first = 16
 last = 60
-category = "dead_code"
-reason = "Central-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+category = "offline_builder"
+reason = "Offline TFDH central-potential root finder excluded from ionization/make/makefile_base and built into tfdh via ionization/preprocessor/src/makefile SOURCES; builds data/ionization_data/ion_*.data; prebuilt in SPYRES: crates/spyres-ionization/data/ion_tables_full.bin."
 
 [[na]]
 upstream_path = "ionization/private/ion_table_plot.f90"
