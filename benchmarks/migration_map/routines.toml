@@ -3541,3 +3541,1103 @@ transform = "split:GroupRef::write_attr_real+GroupRef::write_attr_int+GroupRef::
 evidence = "test:spyres-gyre::hdf5io_files::written_files_read_back_with_the_same_content"
 issues = ["#2101"]
 notes = "Partial Safe Rust port (#165): no deflate comp_level or complex scalar attributes; both hdf5io_files and sysmtx_dump tests passed under --profile ci."
+
+# call chain: ad_dziem_gyre_vars_trapz_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdBound::build_o -> AdBound::build_dziem_o
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_bound_m.fypp::build_dziem_o_"
+mesa_source = "gyre/gyre/src/ad/ad_bound_m.fypp:542-597"
+rust_target = "crates/spyres-gyre/src/ad/bound.rs::AdBound::build_dziem_o"
+python_name = ""
+status = "ported"
+transform = "rename:AdBound::build_dziem_o"
+evidence = "test:spyres-gyre::ad_dziem_gyre_vars_trapz_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdBound::build_o -> AdBound::build_decomp_o
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_bound_m.fypp::build_decomp_o_"
+mesa_source = "gyre/gyre/src/ad/ad_bound_m.fypp:601-711"
+rust_target = "crates/spyres-gyre/src/ad/bound.rs::AdBound::build_decomp_o"
+python_name = ""
+status = "ported"
+transform = "rename:AdBound::build_decomp_o"
+evidence = "test:spyres-gyre::ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdBound::build_o -> AdBound::build_decomp_o
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_bound_m.fypp::build_decomp_o_::H_"
+mesa_source = "gyre/gyre/src/ad/ad_bound_m.fypp:693-709"
+rust_target = "crates/spyres-gyre/src/ad/bound.rs::AdBound::build_decomp_o"
+python_name = ""
+status = "ported"
+transform = "rename:AdBound::build_decomp_o"
+evidence = "test:spyres-gyre::ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdBound::build_o -> AdBound::build_gamma1_o
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_bound_m.fypp::build_gamma1_o_"
+mesa_source = "gyre/gyre/src/ad/ad_bound_m.fypp:784-835"
+rust_target = "crates/spyres-gyre/src/ad/bound.rs::AdBound::build_gamma1_o"
+python_name = ""
+status = "ported"
+transform = "rename:AdBound::build_gamma1_o"
+evidence = "test:spyres-gyre::ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_dziem_gamma2_mirk_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdBound::build_o -> AdBound::build_gamma2_o
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_bound_m.fypp::build_gamma2_o_"
+mesa_source = "gyre/gyre/src/ad/ad_bound_m.fypp:839-901"
+rust_target = "crates/spyres-gyre/src/ad/bound.rs::AdBound::build_gamma2_o"
+python_name = ""
+status = "ported"
+transform = "rename:AdBound::build_gamma2_o"
+evidence = "test:spyres-gyre::ad_dziem_gamma2_mirk_records_match_mesa_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_bvp_m.fypp::wave_t_inhom_"
+mesa_source = "gyre/gyre/src/ad/ad_bvp_m.fypp:179-216"
+rust_target = "crates/spyres-gyre/src/ad/bvp.rs::ad_wave_inhom"
+python_name = ""
+status = "ported"
+transform = "rename:ad_wave_inhom"
+evidence = "test:spyres-gyre::wave_smoke::inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/bvp/bvp_m.fypp::resd_vec_hom_${S}$_"
+mesa_source = "gyre/gyre/src/bvp/bvp_m.fypp:265-291"
+rust_target = "crates/spyres-gyre/src/ad/bvp.rs::AdBvp::resd_vec_hom"
+python_name = ""
+status = "ported"
+transform = "rename:AdBvp::resd_vec_hom"
+evidence = "test:spyres-gyre::wave_smoke::inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/bvp/bvp_m.fypp::resd_vec_inhom_${S}$_"
+mesa_source = "gyre/gyre/src/bvp/bvp_m.fypp:295-326"
+rust_target = "crates/spyres-gyre/src/ad/bvp.rs::AdBvp::resd_vec_inhom"
+python_name = ""
+status = "ported"
+transform = "rename:AdBvp::resd_vec_inhom"
+evidence = "test:spyres-gyre::wave_smoke::inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/bvp/bvp_m.fypp::soln_vec_inhom_${S}$_"
+mesa_source = "gyre/gyre/src/bvp/bvp_m.fypp:237-261"
+rust_target = "crates/spyres-gyre/src/ad/bvp.rs::AdBvp::soln_vec_inhom"
+python_name = ""
+status = "ported"
+transform = "rename:AdBvp::soln_vec_inhom"
+evidence = "test:spyres-gyre::wave_smoke::inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals"
+issues = []
+
+# call chain: ad_dziem_gamma2_mirk_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_vars -> AdTrans::g_dziem
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::G_dziem_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:372-408"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::g_dziem"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::g_dziem"
+evidence = "test:spyres-gyre::ad_dziem_gamma2_mirk_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_vars -> AdTrans::g_lagp
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::G_lagp_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:540-581"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::g_lagp"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::g_lagp"
+evidence = "test:spyres-gyre::ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_vars -> AdTrans::g_mix
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::G_mix_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:495-536"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::g_mix"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::g_mix"
+evidence = "test:spyres-gyre::ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_dziem_gamma2_mirk_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_cond -> AdTrans::h_dziem
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::H_dziem_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:616-652"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::h_dziem"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::h_dziem"
+evidence = "test:spyres-gyre::ad_dziem_gamma2_mirk_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_cond -> AdTrans::h_lagp
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::H_lagp_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:784-825"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::h_lagp"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::h_lagp"
+evidence = "test:spyres-gyre::ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_cond -> AdTrans::h_mix
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::H_mix_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:739-780"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::h_mix"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::h_mix"
+evidence = "test:spyres-gyre::ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_eqns -> AdTrans::dh_lagp
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::dH_lagp_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:995-1037"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::dh_lagp"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::dh_lagp"
+evidence = "test:spyres-gyre::ad_lagp_isothermal_zero_h_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> AdTrans::trans_eqns -> AdTrans::dh_mix
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/ad/ad_trans_m.fypp::dH_mix_"
+mesa_source = "gyre/gyre/src/ad/ad_trans_m.fypp:947-991"
+rust_target = "crates/spyres-gyre/src/ad/trans.rs::AdTrans::dh_mix"
+python_name = ""
+status = "ported"
+transform = "rename:AdTrans::dh_mix"
+evidence = "test:spyres-gyre::ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: band_sysmtx_rt_and_ct_match_libgyre_bit_for_bit -> run -> BandSysmtx::set_b_i -> BandSysmtx::set_row
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::set_row_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/band_sysmtx_m.fypp:236-275"
+rust_target = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::set_row"
+python_name = ""
+status = "ported"
+transform = "rename:BandSysmtx::set_row"
+evidence = "test:spyres-gyre::band_oracle::band_sysmtx_rt_and_ct_match_libgyre_bit_for_bit"
+issues = []
+
+# call chain: block_and_band_dumps_write_readable_files_with_the_matrix_attributes -> dump_and_check -> Sysmtx::dump -> BandSysmtx::dump
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/band_sysmtx_m.fypp::dump_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/band_sysmtx_m.fypp:618-681"
+rust_target = "crates/spyres-gyre/src/sysmtx_dump.rs::BandSysmtx::dump"
+python_name = ""
+status = "ported"
+transform = "rename:BandSysmtx::dump"
+evidence = "test:spyres-gyre::sysmtx_dump::block_and_band_dumps_write_readable_files_with_the_matrix_attributes"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/block_sysmtx_m.fypp::resd_vec_hom_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/block_sysmtx_m.fypp:629-666"
+rust_target = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::resd_vec_hom"
+python_name = ""
+status = "ported"
+transform = "rename:BlockSysmtx::resd_vec_hom"
+evidence = "test:spyres-gyre::solvers_smoke::block_sysmtx_inhom_solution_has_small_residual_for_inner_rhs"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/block_sysmtx_m.fypp::resd_vec_inhom_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/block_sysmtx_m.fypp:670-707"
+rust_target = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::resd_vec_inhom"
+python_name = ""
+status = "ported"
+transform = "rename:BlockSysmtx::resd_vec_inhom"
+evidence = "test:spyres-gyre::solvers_smoke::block_sysmtx_inhom_solution_has_small_residual_for_inner_rhs"
+issues = []
+
+# call chain: block_sysmtx_inhom_solution_has_small_residual_for_inner_rhs -> BlockSysmtx::soln_vec_inhom -> BlockSysmtx::boundary_matrix
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/block_sysmtx_m.fypp::soln_vec_inhom_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/block_sysmtx_m.fypp:500-560"
+rust_target = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::soln_vec_inhom+BlockSysmtx::boundary_matrix"
+python_name = ""
+status = "ported"
+transform = "split:BlockSysmtx::soln_vec_inhom+BlockSysmtx::boundary_matrix"
+evidence = "test:spyres-gyre::solvers_smoke::block_sysmtx_inhom_solution_has_small_residual_for_inner_rhs"
+issues = []
+
+# call chain: block_and_band_dumps_write_readable_files_with_the_matrix_attributes -> dump_and_check -> Sysmtx::dump -> BlockSysmtx::dump
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/matrix/block_sysmtx_m.fypp::dump_${S}$_"
+mesa_source = "gyre/gyre/src/matrix/block_sysmtx_m.fypp:711-739"
+rust_target = "crates/spyres-gyre/src/sysmtx_dump.rs::BlockSysmtx::dump"
+python_name = ""
+status = "ported"
+transform = "rename:BlockSysmtx::dump"
+evidence = "test:spyres-gyre::sysmtx_dump::block_and_band_dumps_write_readable_files_with_the_matrix_attributes"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> TarFit::read -> ChebFit::read
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/math/cheb_fit_m.fypp::read_"
+mesa_source = "gyre/gyre/src/math/cheb_fit_m.fypp:259-281"
+rust_target = "crates/spyres-gyre/src/cheb_fit_m.rs::ChebFit::read"
+python_name = ""
+status = "ported"
+transform = "rename:ChebFit::read"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+# call chain: tar_fit_from_tol_and_write_roundtrip_grav_and_rossby -> TarFit::write -> ChebFit::write
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/math/cheb_fit_m.fypp::write_"
+mesa_source = "gyre/gyre/src/math/cheb_fit_m.fypp:285-301"
+rust_target = "crates/spyres-gyre/src/cheb_fit_m.rs::ChebFit::write"
+python_name = ""
+status = "ported"
+transform = "rename:ChebFit::write"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::tar_fit_from_tol_and_write_roundtrip_grav_and_rossby"
+issues = []
+
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> ChebFit::from_func -> ChebFit::from_vals -> c_from_f
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/math/cheb_fit_m.fypp::c_from_f_"
+mesa_source = "gyre/gyre/src/math/cheb_fit_m.fypp:375-427"
+rust_target = "crates/spyres-gyre/src/cheb_fit_m.rs::c_from_f"
+python_name = ""
+status = "ported"
+transform = "rename:c_from_f"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> ChebFit::from_coeffs -> f_from_c
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/math/cheb_fit_m.fypp::f_from_c_"
+mesa_source = "gyre/gyre/src/math/cheb_fit_m.fypp:431-470"
+rust_target = "crates/spyres-gyre/src/cheb_fit_m.rs::f_from_c"
+python_name = ""
+status = "ported"
+transform = "rename:f_from_c"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> ChebFit::from_func -> u_ext
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/math/cheb_fit_m.fypp::u_ext_"
+mesa_source = "gyre/gyre/src/math/cheb_fit_m.fypp:474-499"
+rust_target = "crates/spyres-gyre/src/cheb_fit_m.rs::u_ext"
+python_name = ""
+status = "ported"
+transform = "rename:u_ext"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit -> check_case -> generate -> mode_rows -> Mode::freq -> Context::eval_cutoff_freqs
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/common/freq_context_m.fypp::eval_cutoff_freqs"
+mesa_source = "gyre/gyre/src/common/freq_context_m.fypp:182-246"
+rust_target = "crates/spyres-gyre/src/context.rs::Context::eval_cutoff_freqs"
+python_name = ""
+status = "ported"
+transform = "rename:Context::eval_cutoff_freqs"
+evidence = "test:spyres-gyre::rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> Context::new -> read_deps_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/context/context_m.fypp::read_deps_"
+mesa_source = "gyre/gyre/src/context/context_m.fypp:451-471"
+rust_target = "crates/spyres-gyre/src/context.rs::read_deps_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> Context::new -> read_deps_ -> read_deps_wolf_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/context/context_m.fypp::read_deps_wolf_"
+mesa_source = "gyre/gyre/src/context/context_m.fypp:475-569"
+rust_target = "crates/spyres-gyre/src/context.rs::read_deps_wolf_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_segmented_colloc_gl6_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> RadBvp::new -> Diff::build_gl_irk
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/diff/colloc_diff_m.fypp::build_GL6_${S}$_"
+mesa_source = "gyre/gyre/src/diff/colloc_diff_m.fypp:272-292"
+rust_target = "crates/spyres-gyre/src/diff.rs::Diff::build_gl_irk"
+python_name = ""
+status = "ported"
+transform = "rename:Diff::build_gl_irk"
+evidence = "test:spyres-gyre::rad_segmented_colloc_gl6_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> RadBvp::new -> Diff::build_magnus
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/diff/magnus_diff_m.fypp::dOmega_GL4_${S}$_"
+mesa_source = "gyre/gyre/src/diff/magnus_diff_m.fypp:286-315"
+rust_target = "crates/spyres-gyre/src/diff.rs::Diff::build_magnus"
+python_name = ""
+status = "ported"
+transform = "rename:Diff::build_magnus"
+evidence = "test:spyres-gyre::rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> Diff::build_magnus
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/diff/magnus_diff_m.fypp::dOmega_GL6_${S}$_"
+mesa_source = "gyre/gyre/src/diff/magnus_diff_m.fypp:319-354"
+rust_target = "crates/spyres-gyre/src/diff.rs::Diff::build_magnus"
+python_name = ""
+status = "ported"
+transform = "rename:Diff::build_magnus"
+evidence = "test:spyres-gyre::ad_segmented_mix_complex_lambda_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_mix_mirk_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> RadBvp::new -> Diff::build_mirk
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/diff/mirk_diff_m.fypp::build_${S}$_"
+mesa_source = "gyre/gyre/src/diff/mirk_diff_m.fypp:113-161"
+rust_target = "crates/spyres-gyre/src/diff.rs::Diff::build_mirk"
+python_name = ""
+status = "ported"
+transform = "rename:Diff::build_mirk"
+evidence = "test:spyres-gyre::rad_mix_mirk_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_dziem_gyre_vars_trapz_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> Diff::build_trapz
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/diff/trapz_diff_m.fypp::build_${S}$_"
+mesa_source = "gyre/gyre/src/diff/trapz_diff_m.fypp:107-137"
+rust_target = "crates/spyres-gyre/src/diff.rs::Diff::build_trapz"
+python_name = ""
+status = "ported"
+transform = "rename:Diff::build_trapz"
+evidence = "test:spyres-gyre::ad_dziem_gyre_vars_trapz_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> locate -> locate_l
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/order_m.fypp::locate_${suffix}$_::locate_l_"
+mesa_source = "gyre/gyre/src/forum/src/lib/order_m.fypp:309-402"
+rust_target = "crates/spyres-gyre/src/forum.rs::locate_l"
+python_name = ""
+status = "ported"
+transform = "rename:locate_l"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: standalone_kernels_match_mesa_bit_for_bit -> generate_kernels -> locate -> locate_r
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/order_m.fypp::locate_${suffix}$_::locate_r_"
+mesa_source = "gyre/gyre/src/forum/src/lib/order_m.fypp:406-499"
+rust_target = "crates/spyres-gyre/src/forum.rs::locate_r"
+python_name = ""
+status = "ported"
+transform = "rename:locate_r"
+evidence = "test:spyres-gyre::standalone_kernels_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: linear_interpolation_and_repair_as_commit_without_unported_errors -> EvolBuilder::commit
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/model/evol_model_m.fypp::commit::linear_interp_"
+mesa_source = "gyre/gyre/src/model/evol_model_m.fypp:311-353"
+rust_target = "crates/spyres-gyre/src/model.rs::EvolBuilder::commit"
+python_name = ""
+status = "ported"
+transform = "rename:EvolBuilder::commit"
+evidence = "test:spyres-gyre::unit_tests::model::linear_interpolation_and_repair_as_commit_without_unported_errors"
+issues = []
+
+# call chain: rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit -> check_case -> generate -> model_rows -> EvolModel::from_mesa -> EvolBuilder::commit -> repair_coeff_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/model/evol_model_m.fypp::repair_coeff_"
+mesa_source = "gyre/gyre/src/model/evol_model_m.fypp:238-276"
+rust_target = "crates/spyres-gyre/src/model.rs::repair_coeff_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: schema_v001_model_records_match_mesa_bit_for_bit -> check_case -> generate -> model_rows -> EvolModel::from_mesa -> extract_data_v0_01_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/model/mesa_file_m.fypp::init_mesa_model::extract_data_v0_01_"
+mesa_source = "gyre/gyre/src/model/mesa_file_m.fypp:300-359"
+rust_target = "crates/spyres-gyre/src/model.rs::extract_data_v0_01_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::schema_v001_model_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: schema_v019_model_records_match_mesa_bit_for_bit -> check_case -> generate -> model_rows -> EvolModel::from_mesa -> extract_data_v0_19_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/model/mesa_file_m.fypp::init_mesa_model::extract_data_v0_19_"
+mesa_source = "gyre/gyre/src/model/mesa_file_m.fypp:361-406"
+rust_target = "crates/spyres-gyre/src/model.rs::extract_data_v0_19_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::schema_v019_model_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit -> check_case -> generate -> model_rows -> EvolModel::from_mesa -> extract_data_v1_20_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/model/mesa_file_m.fypp::init_mesa_model::extract_data_v1_20_"
+mesa_source = "gyre/gyre/src/model/mesa_file_m.fypp:460-509"
+rust_target = "crates/spyres-gyre/src/model.rs::extract_data_v1_20_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::rad_unno_nad_v120_wolf_deps_records_match_mesa_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/nad_bound_m.fypp::build_dziem_o_"
+mesa_source = "gyre/gyre/src/nad/nad_bound_m.fypp:594-668"
+rust_target = "crates/spyres-gyre/src/nad/bound.rs::NadBound::build_o"
+python_name = ""
+status = "ported"
+transform = "rename:NadBound::build_o"
+evidence = "test:spyres-gyre::wave_smoke::inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/nad_bvp_m.fypp::wave_t_inhom_"
+mesa_source = "gyre/gyre/src/nad/nad_bvp_m.fypp:167-202"
+rust_target = "crates/spyres-gyre/src/nad/bvp.rs::nad_wave_inhom"
+python_name = ""
+status = "ported"
+transform = "rename:nad_wave_inhom"
+evidence = "test:spyres-gyre::wave_smoke::inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals"
+issues = []
+
+# call chain: nad_jcd_mirk_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> NadBvp::new -> NadTrans::trans_vars_st -> NadTrans::g_dziem
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/nad_trans_m.fypp::G_dziem_"
+mesa_source = "gyre/gyre/src/nad/nad_trans_m.fypp:366-424"
+rust_target = "crates/spyres-gyre/src/nad/trans.rs::NadTrans::g_dziem"
+python_name = ""
+status = "ported"
+transform = "rename:NadTrans::g_dziem"
+evidence = "test:spyres-gyre::nad_jcd_mirk_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> NadBvp::new -> NadTrans::trans_vars_st -> NadTrans::g_lagp
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/nad_trans_m.fypp::G_lagp_"
+mesa_source = "gyre/gyre/src/nad/nad_trans_m.fypp:555-618"
+rust_target = "crates/spyres-gyre/src/nad/trans.rs::NadTrans::g_lagp"
+python_name = ""
+status = "ported"
+transform = "rename:NadTrans::g_lagp"
+evidence = "test:spyres-gyre::rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: nad_jcd_mirk_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> NadBvp::new -> NadTrans::trans_cond_st -> NadTrans::h_dziem
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/nad_trans_m.fypp::H_dziem_"
+mesa_source = "gyre/gyre/src/nad/nad_trans_m.fypp:651-709"
+rust_target = "crates/spyres-gyre/src/nad/trans.rs::NadTrans::h_dziem"
+python_name = ""
+status = "ported"
+transform = "rename:NadTrans::h_dziem"
+evidence = "test:spyres-gyre::nad_jcd_mirk_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> NadBvp::new -> NadTrans::trans_cond_st -> NadTrans::h_lagp
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/nad_trans_m.fypp::H_lagp_"
+mesa_source = "gyre/gyre/src/nad/nad_trans_m.fypp:840-903"
+rust_target = "crates/spyres-gyre/src/nad/trans.rs::NadTrans::h_lagp"
+python_name = ""
+status = "ported"
+transform = "rename:NadTrans::h_lagp"
+evidence = "test:spyres-gyre::rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> NadBvp::new -> NadTrans::trans_eqns_dir_st -> NadTrans::dh_lagp
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/nad_trans_m.fypp::dH_lagp_"
+mesa_source = "gyre/gyre/src/nad/nad_trans_m.fypp:1067-1133"
+rust_target = "crates/spyres-gyre/src/nad/trans.rs::NadTrans::dh_lagp"
+python_name = ""
+status = "ported"
+transform = "rename:NadTrans::dh_lagp"
+evidence = "test:spyres-gyre::rad_lagp_isothermal_linear_findiff_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_band_matrix_with_quasiad_eigfuncs_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::new -> QadEval::new
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/qad_eval_m.fypp::qad_eval_t_"
+mesa_source = "gyre/gyre/src/nad/qad_eval_m.fypp:72-98"
+rust_target = "crates/spyres-gyre/src/qad_eval.rs::QadEval::new"
+python_name = ""
+status = "ported"
+transform = "rename:QadEval::new"
+evidence = "test:spyres-gyre::ad_band_matrix_with_quasiad_eigfuncs_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: ad_band_matrix_with_quasiad_eigfuncs_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> AdBvp::wave_hom -> QadEval::y_qad
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/nad/qad_eval_m.fypp::y_qad"
+mesa_source = "gyre/gyre/src/nad/qad_eval_m.fypp:102-169"
+rust_target = "crates/spyres-gyre/src/qad_eval.rs::QadEval::y_qad"
+python_name = ""
+status = "ported"
+transform = "rename:QadEval::y_qad"
+evidence = "test:spyres-gyre::ad_band_matrix_with_quasiad_eigfuncs_records_match_mesa_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/rad/rad_bvp_m.fypp::wave_t_inhom_"
+mesa_source = "gyre/gyre/src/rad/rad_bvp_m.fypp:188-225"
+rust_target = "crates/spyres-gyre/src/mode/classify.rs::rad_wave_inhom"
+python_name = ""
+status = "ported"
+transform = "rename:rad_wave_inhom"
+evidence = "test:spyres-gyre::wave_smoke::inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/rot/tar_rot_m.fypp::l_e_${S}$_"
+mesa_source = "gyre/gyre/src/rot/tar_rot_m.fypp:117-132"
+rust_target = "crates/spyres-gyre/src/rot.rs::TarRot::l_e_r+TarRot::l_e_c"
+python_name = ""
+status = "ported"
+transform = "split:TarRot::l_e_r+TarRot::l_e_c"
+evidence = "test:spyres-gyre::wave_smoke::tar_rot_lambda_and_l_e_match_fit_table_for_real_and_complex_omega"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/rot/tar_rot_m.fypp::lambda_${S}$_"
+mesa_source = "gyre/gyre/src/rot/tar_rot_m.fypp:136-155"
+rust_target = "crates/spyres-gyre/src/rot.rs::TarRot::lambda_r+TarRot::lambda_c"
+python_name = ""
+status = "ported"
+transform = "split:TarRot::lambda_r+TarRot::lambda_c"
+evidence = "test:spyres-gyre::wave_smoke::tar_rot_lambda_and_l_e_match_fit_table_for_real_and_complex_omega"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths -> Cell::add_segments -> Cell::add_segment
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::add_path_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:652-676"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::Cell::add_segment"
+python_name = ""
+status = "ported"
+transform = "rename:Cell::add_segment"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths -> Cell::code
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::cell_code_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:584-605"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::Cell::code"
+python_name = ""
+status = "ported"
+transform = "rename:Cell::code"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths -> check_isect
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::check_isect_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:710-782"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::check_isect"
+python_name = ""
+status = "ported"
+transform = "rename:check_isect"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::contour_map_t_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:69-105"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::ContourMap::new"
+python_name = ""
+status = "ported"
+transform = "rename:ContourMap::new"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: closed_contour_loop_merges_via_delete_paths -> ContourMap::new -> ContourMap::trace_paths -> Cell::add_segments -> Cell::add_segment -> delete_paths
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::delete_paths_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:680-706"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::delete_paths"
+python_name = ""
+status = "ported"
+transform = "rename:delete_paths"
+evidence = "test:spyres-gyre::unit_tests::contour::closed_contour_loop_merges_via_delete_paths"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths -> Cell::add_segments -> Cell::add_segment -> edge_tag
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::edge_tag_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:609-648"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::edge_tag"
+python_name = ""
+status = "ported"
+transform = "rename:edge_tag"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::trace_paths_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:109-580"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::ContourMap::trace_paths"
+python_name = ""
+status = "ported"
+transform = "rename:ContourMap::trace_paths"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: saddle_cells_keep_the_shorter_segment_configuration -> ContourMap::new -> ContourMap::trace_paths -> Cell::add_segments -> Cell::add_dbl_segment
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::trace_paths_::add_dbl_segment_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:429-490"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::Cell::add_dbl_segment"
+python_name = ""
+status = "ported"
+transform = "rename:Cell::add_dbl_segment"
+evidence = "test:spyres-gyre::unit_tests::contour::saddle_cells_keep_the_shorter_segment_configuration"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths -> Cell::add_segments -> Cell::add_segment
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::trace_paths_::add_segment_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:322-425"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::Cell::add_segment"
+python_name = ""
+status = "ported"
+transform = "rename:Cell::add_segment"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths -> Cell::add_segments
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::trace_paths_::add_segments_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:182-318"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::Cell::add_segments"
+python_name = ""
+status = "ported"
+transform = "rename:Cell::add_segments"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: crossing_contours_report_one_intersection_with_its_segments -> ContourMap::new -> ContourMap::trace_paths -> Cell::add_segments -> Cell::add_segment -> Cell::interp_point
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_map_m.fypp::trace_paths_::interp_point_"
+mesa_source = "gyre/gyre/src/search/contour_map_m.fypp:494-578"
+rust_target = "crates/spyres-gyre/src/contour_map_m.rs::Cell::interp_point"
+python_name = ""
+status = "ported"
+transform = "rename:Cell::interp_point"
+evidence = "test:spyres-gyre::unit_tests::contour::crossing_contours_report_one_intersection_with_its_segments"
+issues = []
+
+# call chain: the_dump_file_name_substitutes_both_index_forms -> ContourMap::dump -> ContourPath::write
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_path_m.fypp::write_"
+mesa_source = "gyre/gyre/src/search/contour_path_m.fypp:308-325"
+rust_target = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::write"
+python_name = ""
+status = "ported"
+transform = "rename:ContourPath::write"
+evidence = "test:spyres-gyre::unit_tests::contour::the_dump_file_name_substitutes_both_index_forms"
+issues = []
+
+# call chain: nad_contour_search_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> contour_search
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_search_m.fypp::contour_search"
+mesa_source = "gyre/gyre/src/search/contour_search_m.fypp:56-92"
+rust_target = "crates/spyres-gyre/src/contour_search_m.rs::contour_search"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::nad_contour_search_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: nad_contour_search_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> contour_search -> find_isects
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_search_m.fypp::find_isects_"
+mesa_source = "gyre/gyre/src/search/contour_search_m.fypp:96-259"
+rust_target = "crates/spyres-gyre/src/contour_search_m.rs::find_isects"
+python_name = ""
+status = "ported"
+transform = "rename:find_isects"
+evidence = "test:spyres-gyre::nad_contour_search_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: nad_contour_search_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> contour_search -> find_isects -> omega_init
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_search_m.fypp::find_isects_::omega_init_"
+mesa_source = "gyre/gyre/src/search/contour_search_m.fypp:223-257"
+rust_target = "crates/spyres-gyre/src/contour_search_m.rs::omega_init"
+python_name = ""
+status = "ported"
+transform = "rename:omega_init"
+evidence = "test:spyres-gyre::nad_contour_search_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: nad_contour_search_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> contour_search -> find_isects
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/contour_search_m.fypp::find_isects_::process_isect_"
+mesa_source = "gyre/gyre/src/search/contour_search_m.fypp:190-219"
+rust_target = "crates/spyres-gyre/src/contour_search_m.rs::find_isects"
+python_name = ""
+status = "ported"
+transform = "rename:find_isects"
+evidence = "test:spyres-gyre::nad_contour_search_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: nad_minmod_search_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> minmod_search -> find_brackets
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/minmod_search_m.fypp::find_brackets_"
+mesa_source = "gyre/gyre/src/search/minmod_search_m.fypp:218-297"
+rust_target = "crates/spyres-gyre/src/minmod_search_m.rs::find_brackets"
+python_name = ""
+status = "ported"
+transform = "rename:find_brackets"
+evidence = "test:spyres-gyre::nad_minmod_search_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: nad_minmod_search_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> minmod_search
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/minmod_search_m.fypp::minmod_search"
+mesa_source = "gyre/gyre/src/search/minmod_search_m.fypp:56-214"
+rust_target = "crates/spyres-gyre/src/minmod_search_m.rs::minmod_search"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::nad_minmod_search_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: nad_minmod_search_records_match_mesa_bit_for_bit -> check_case -> generate -> GyreMesa::get_modes -> minmod_search
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/minmod_search_m.fypp::minmod_search::eval_discrim_x_"
+mesa_source = "gyre/gyre/src/search/minmod_search_m.fypp:143-178"
+rust_target = "crates/spyres-gyre/src/minmod_search_m.rs::minmod_search"
+python_name = ""
+status = "ported"
+transform = "rename:minmod_search"
+evidence = "test:spyres-gyre::nad_minmod_search_records_match_mesa_bit_for_bit"
+issues = []
+
+# call chain: report_stat_formats_non_ok_solve_status -> report_stat_lines and report_stat
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/minmod_search_m.fypp::minmod_search::report_stat_"
+mesa_source = "gyre/gyre/src/search/minmod_search_m.fypp:182-212"
+rust_target = "crates/spyres-gyre/src/minmod_search_m.rs::report_stat"
+python_name = ""
+status = "ported"
+transform = "rename:report_stat"
+evidence = "test:spyres-gyre::minmod_search_m::tests::report_stat_formats_non_ok_solve_status"
+issues = []
+
+# call chain: scan_file_reads_one_list_directed_real_per_record -> build_scan -> build_scan_file
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/search/scan_m.fypp::build_scan_file_"
+mesa_source = "gyre/gyre/src/search/scan_m.fypp:220-281"
+rust_target = "crates/spyres-gyre/src/search.rs::build_scan_file"
+python_name = ""
+status = "ported"
+transform = "rename:build_scan_file"
+evidence = "test:spyres-gyre::wave_smoke::scan_file_reads_one_list_directed_real_per_record"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> lambda -> lambda_matrix -> lambda_a_bisect -> assemble_a -> j_lm
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::J_lm_${S}$_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:887-912"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::j_lm"
+python_name = ""
+status = "ported"
+transform = "rename:j_lm"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> lambda -> lambda_matrix -> lambda_a_bisect -> assemble_a
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::assemble_A_${S}$_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:756-883"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::assemble_a"
+python_name = ""
+status = "ported"
+transform = "rename:assemble_a"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> lambda -> lambda_matrix -> lambda_a_bisect
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_A_bisect_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:361-591"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_a_bisect"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_a_bisect"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> lambda -> lambda_matrix -> lambda_a_bisect -> bisect_lambda -> bisect_p
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_A_bisect_::bisect_P_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:553-589"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::bisect_p"
+python_name = ""
+status = "ported"
+transform = "rename:bisect_p"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> lambda -> lambda_matrix -> lambda_a_bisect -> bisect_lambda
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_A_bisect_::bisect_lambda_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:454-549"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::bisect_lambda"
+python_name = ""
+status = "ported"
+transform = "rename:bisect_lambda"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> lambda -> lambda_matrix -> lambda_a_bisect -> lambda_a_lapack
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_A_lapack_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:196-357"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_a_lapack"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_a_lapack"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_asymp_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:595-750"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_asymp"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect"
+issues = []
+
+# call chain: lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect -> lambda_asymp -> lambda_asymp_grav
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_asymp_::lambda_asymp_grav_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:648-687"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp_grav"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_asymp_grav"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect"
+issues = []
+
+# call chain: lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect -> lambda_asymp -> lambda_asymp_kelv
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_asymp_::lambda_asymp_kelv_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:689-717"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp_kelv"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_asymp_kelv"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect"
+issues = []
+
+# call chain: lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect -> lambda_asymp -> lambda_asymp_ross
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_asymp_::lambda_asymp_ross_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:719-748"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp_ross"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_asymp_ross"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect"
+issues = []
+
+# call chain: tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit -> lambda -> lambda_matrix
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda_matrix_"
+mesa_source = "gyre/gyre/src/tar/tar_eigen_m.fypp:73-163"
+rust_target = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_matrix"
+python_name = ""
+status = "ported"
+transform = "rename:lambda_matrix"
+evidence = "test:spyres-gyre::tar_oracle::tar_eigen_fit_and_complex_atan_match_libgyre_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_fit_m.fypp::tar_fit_t_tol_"
+mesa_source = "gyre/gyre/src/tar/tar_fit_m.fypp:77-213"
+rust_target = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::from_tol"
+python_name = ""
+status = "ported"
+transform = "rename:TarFit::from_tol"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::tar_fit_from_tol_and_write_roundtrip_grav_and_rossby"
+issues = []
+
+# call chain: tar_fit_from_tol_and_write_roundtrip_grav_and_rossby -> TarFit::from_tol -> f_grav_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_fit_m.fypp::tar_fit_t_tol_::f_grav_"
+mesa_source = "gyre/gyre/src/tar/tar_fit_m.fypp:129-180"
+rust_target = "crates/spyres-gyre/src/tar_fit_m.rs::f_grav_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::tar_fit_from_tol_and_write_roundtrip_grav_and_rossby"
+issues = []
+
+# call chain: tar_fit_from_tol_and_write_roundtrip_grav_and_rossby -> TarFit::from_tol -> f_ross_
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_fit_m.fypp::tar_fit_t_tol_::f_ross_"
+mesa_source = "gyre/gyre/src/tar/tar_fit_m.fypp:184-211"
+rust_target = "crates/spyres-gyre/src/tar_fit_m.rs::f_ross_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::tar_fit_from_tol_and_write_roundtrip_grav_and_rossby"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tar/tar_fit_m.fypp::write_"
+mesa_source = "gyre/gyre/src/tar/tar_fit_m.fypp:243-265"
+rust_target = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::write"
+python_name = ""
+status = "ported"
+transform = "rename:TarFit::write"
+evidence = "test:spyres-gyre::unit_tests::tar_tide_smoke::tar_fit_from_tol_and_write_roundtrip_grav_and_rossby"
+issues = []
+
+# call chain: tidal_coefficients_and_quad_intrinsics_match_libgyre_bit_for_bit -> hansen_x_rq -> orbit_quad_rq
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tide/tidal_coeff_m.fypp::orbit_quad_RQ"
+mesa_source = "gyre/gyre/src/tide/tidal_coeff_m.fypp:607-712"
+rust_target = "crates/spyres-gyre/src/tidal_coeff_m.rs::orbit_quad_rq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::tidal_oracle::tidal_coefficients_and_quad_intrinsics_match_libgyre_bit_for_bit"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/tide/tidal_resp_m.fypp::classify_tide_"
+mesa_source = "gyre/gyre/src/tide/tidal_resp_m.fypp:382-417"
+rust_target = "crates/spyres-gyre/src/tidal_resp_m.rs::classify_tide_"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-gyre::wave_smoke::classify_tide_distinguishes_dynamic_static_and_mixed"
+issues = []
