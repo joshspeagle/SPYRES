@@ -3,11 +3,14 @@
 //!
 //! Upstream `VTIME` calls `SECOND(0.0)` which wraps Fortran `cpu_time`
 //! (`vtimef90.f:1-11`). Without `unsafe`, [`second`] and [`vtime`] measure
-//! monotonic elapsed process time in `f32` seconds from first invocation using
-//! a process-local [`std::time::Instant`]. [`tremain_with_elapsed`] separates
-//! the `86400.0 - (xtime - beg_time)` arithmetic (`vtimef90.f:12-18`) for
-//! deterministic testing. Upstream stub/debug helpers are tracked under
-//! `#1759` (`#2165`).
+//! monotonic wall-clock elapsed time in `f32` seconds from first invocation
+//! using a process-local [`std::time::Instant`]. Replacing Fortran `cpu_time`
+//! with wall clock is accepted because the only consumers in `xstella6_mesa`
+//! are the masked `RUN_TIME(s)` line (`mesa.res:194759`) and the stored but
+//! untested `MTIM`/`LTIM` locals (`stradsep5tt.f:211,1219-1220`).
+//! [`tremain_with_elapsed`] separates the `86400.0 - (xtime - beg_time)`
+//! arithmetic (`vtimef90.f:12-18`) for deterministic testing. Upstream
+//! stub/debug helpers are tracked under `#1759` (`#2165`).
 
 use std::sync::OnceLock;
 use std::time::Instant;

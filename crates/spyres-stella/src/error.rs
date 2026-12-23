@@ -25,6 +25,17 @@ pub enum StellaError {
         /// Non-zero error code (`IFAIL` / `IERROR`).
         code: i32,
     },
+    /// Upstream Fortran code accesses an out-of-bounds index (see `issue`).
+    UpstreamOutOfBounds {
+        /// Originating routine name (for example `"M30Y12"`).
+        routine: &'static str,
+        /// Out-of-bounds 1-based Fortran index.
+        index: i32,
+        /// Tracking issue identifier (for example `"#2159"`).
+        issue: &'static str,
+        /// Short description of the upstream condition.
+        detail: &'static str,
+    },
 }
 
 impl fmt::Display for StellaError {
@@ -42,6 +53,18 @@ impl fmt::Display for StellaError {
             Self::Io(msg) => write!(f, "stella io error: {msg}"),
             Self::NagFailure { routine, code } => {
                 write!(f, "NAG hard failure in {routine}: IFAIL = {code}")
+            }
+            Self::UpstreamOutOfBounds {
+                routine,
+                index,
+                issue,
+                detail,
+            } => {
+                write!(
+                    f,
+                    "upstream out-of-bounds index {index} in {routine} \
+                     ({detail}; tracked in {issue})"
+                )
             }
         }
     }

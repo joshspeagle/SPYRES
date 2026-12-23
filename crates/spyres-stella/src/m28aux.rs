@@ -33,7 +33,8 @@ use crate::StellaError;
 /// # Errors
 ///
 /// Returns [`StellaError::NagFailure`] when upstream invokes `P01ABF` ->
-/// `P01ABZ` (`STOP`).
+/// `P01ABZ` (`STOP`), or [`StellaError::UpstreamOutOfBounds`] (`#2159`) if
+/// [`f01brq`] encounters an out-of-bounds `icn` subscript.
 ///
 /// # Panics
 ///
@@ -139,7 +140,7 @@ pub fn m28bys(
                         &ikeep[..n_us],
                         &ikeep[3 * n_us..4 * n_us],
                         w,
-                    );
+                    )?;
                     w[0] += wmax;
                 }
                 if *ifail == 0 {
@@ -485,6 +486,11 @@ pub fn m28dys(
 /// `M28CYS(N, A, LICN, ICN, IKEEP, RHS, W, MTYPE, IDISP, RESID)`
 /// (`stella/strad/m28aux.f:931-938`).
 ///
+/// # Errors
+///
+/// Returns [`StellaError::UpstreamOutOfBounds`] (`#2159`) if [`m30cys`] reads
+/// an out-of-bounds `icn` subscript in the forward `U` back-substitution.
+///
 /// # Panics
 ///
 /// Panics if `ikeep` has length less than `5 * n` or `n < 0`.
@@ -500,7 +506,7 @@ pub fn m28cys(
     mtype: i32,
     idisp: &[i32; 2],
     resid: &mut f64,
-) {
+) -> Result<(), StellaError> {
     let n_us = usize::try_from(n).expect("positive n");
     let (lenr, rest) = ikeep.split_at_mut(n_us);
     let (ip, rest) = rest.split_at_mut(n_us);
@@ -509,11 +515,17 @@ pub fn m28cys(
     m30cys(
         n, icn, a, licn, lenr, lenrl, lenoff, idisp, ip, iq, rhs, w, mtype,
         resid,
-    );
+    )
 }
 
 /// `M30CYS(N, ICN, A, LICN, LENR, LENRL, LENOFF, IDISP, IP, IQ, X, W, MTYPE,
 /// RESID)` (`stella/strad/m28aux.f:939-1086`).
+///
+/// # Errors
+///
+/// Returns [`StellaError::UpstreamOutOfBounds`] (`#2159`) if `icn` contains a
+/// column index outside `1..=n` during forward `U` back-substitution
+/// (`m28aux.f:1001,1003`).
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn m30cys(
     n: i32,
@@ -530,7 +542,7 @@ pub fn m30cys(
     w: &mut [f64],
     mtype: i32,
     resid: &mut f64,
-) {
+) -> Result<(), StellaError> {
     *resid = 0.0_f64;
     let nobloc = lenoff[0] < 0;
     if mtype == 1 {
@@ -595,11 +607,16 @@ pub fn m30cys(
                         let mut wii = w[idx(ii)];
                         for jj in jpivp1..=j2 {
                             let j = icn[idx(jj)];
-                            // m28aux.f:258,567 can leave negative icn after a
-                            // zero pivot with abort[1] = false (#1759, #2159).
-                            if j >= 1 && j <= n {
-                                wii -= a[idx(jj)] * w[idx(j)];
+                            if j < 1 || j > n {
+                                return Err(StellaError::UpstreamOutOfBounds {
+                                    routine: "M30CYS",
+                                    index: j,
+                                    issue: "#2159",
+                                    detail: "W(ICN(JJ)) out of bounds in \
+                                             forward U solve (m28aux.f:1001)",
+                                });
                             }
+                            wii -= a[idx(jj)] * w[idx(j)];
                         }
                         w[idx(ii)] = wii;
                     }
@@ -614,7 +631,7 @@ pub fn m30cys(
             x[idx(i)] = w[idx(ii)];
         }
         ip[idx(n)] = -ip[idx(n)];
-        return;
+        return Ok(());
     }
 
     // Transpose solve (mtype != 1).
@@ -696,12 +713,18 @@ pub fn m30cys(
         let i = ip[idx(ii)].abs();
         x[idx(i)] = w[idx(ii)];
     }
+    Ok(())
 }
 
 /// `M28CYN(N, A, LICN, ICN, IKEEP, RHS, W, IW, MTYPE, IDISP, RESID, IFAIL)`
 /// (`stella/strad/m28aux.f:1087-1094`).
 ///
 /// The unused `IW` argument in the Fortran signature is omitted.
+///
+/// # Errors
+///
+/// Returns [`StellaError::UpstreamOutOfBounds`] (`#2159`) if [`m30cyn`] reads
+/// an out-of-bounds `icn` subscript in the forward `U` back-substitution.
 ///
 /// # Panics
 ///
@@ -719,7 +742,7 @@ pub fn m28cyn(
     idisp: &[i32; 2],
     resid: &mut f64,
     ifail: &mut i32,
-) {
+) -> Result<(), StellaError> {
     let n_us = usize::try_from(n).expect("positive n");
     let (lenr, rest) = ikeep.split_at_mut(n_us);
     let (ip, rest) = rest.split_at_mut(n_us);
@@ -728,7 +751,7 @@ pub fn m28cyn(
     m30cyn(
         n, icn, a, licn, lenr, lenrl, lenoff, idisp, ip, iq, rhs, w, mtype,
         resid, ifail,
-    );
+    )
 }
 
 /// `M30CYN(N, ICN, A, LICN, LENR, LENRL, LENOFF, IDISP, IP, IQ, X, W, MTYPE,
@@ -737,6 +760,12 @@ pub fn m28cyn(
 /// Preserves the upstream overflow guards (`1e300` / `1e135`) on `mtype == 1`
 /// and the early `ifail = 13` return that leaves `ip[n-1]` negated
 /// (`m28aux.f:1109,1130-1131,1146-1147,1183-1184`).
+///
+/// # Errors
+///
+/// Returns [`StellaError::UpstreamOutOfBounds`] (`#2159`) if `icn` contains a
+/// column index outside `1..=n` during forward `U` back-substitution
+/// (`m28aux.f:1173`).
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn m30cyn(
     n: i32,
@@ -754,7 +783,7 @@ pub fn m30cyn(
     mtype: i32,
     resid: &mut f64,
     ifail: &mut i32,
-) {
+) -> Result<(), StellaError> {
     *ifail = 0;
     *resid = 0.0_f64;
     let nobloc = lenoff[0] < 0;
@@ -781,7 +810,7 @@ pub fn m30cyn(
                     } else {
                         // m28aux.f:1130-1131: returns with ip[n-1] negated.
                         *ifail = 13;
-                        return;
+                        return Ok(());
                     }
                 }
                 lt = ltend + 1;
@@ -800,7 +829,7 @@ pub fn m30cyn(
                     } else {
                         // m28aux.f:1146-1147: returns with ip[n-1] negated.
                         *ifail = 13;
-                        return;
+                        return Ok(());
                     }
                 }
             }
@@ -835,11 +864,16 @@ pub fn m30cyn(
                         let mut wii = w[idx(ii)];
                         for jj in jpivp1..=j2 {
                             let j = icn[idx(jj)];
-                            // m28aux.f:258,567 can leave negative icn after a
-                            // zero pivot with abort[1] = false (#1759, #2159).
-                            if j >= 1 && j <= n {
-                                wii -= a[idx(jj)] * w[idx(j)];
+                            if j < 1 || j > n {
+                                return Err(StellaError::UpstreamOutOfBounds {
+                                    routine: "M30CYN",
+                                    index: j,
+                                    issue: "#2159",
+                                    detail: "W(ICN(JJ)) out of bounds in \
+                                             forward U solve (m28aux.f:1173)",
+                                });
                             }
+                            wii -= a[idx(jj)] * w[idx(j)];
                         }
                         w[idx(ii)] = wii;
                     }
@@ -850,7 +884,7 @@ pub fn m30cyn(
                     } else {
                         // m28aux.f:1183-1184: returns with ip[n-1] negated.
                         *ifail = 13;
-                        return;
+                        return Ok(());
                     }
                 }
             }
@@ -862,7 +896,7 @@ pub fn m30cyn(
             x[idx(i.max(1))] = w[idx(ii)];
         }
         ip[idx(n)] = -ip[idx(n)];
-        return;
+        return Ok(());
     }
 
     // Transpose solve (mtype != 1, no overflow guards upstream).
@@ -944,4 +978,5 @@ pub fn m30cyn(
         let i = ip[idx(ii)].abs();
         x[idx(i)] = w[idx(ii)];
     }
+    Ok(())
 }

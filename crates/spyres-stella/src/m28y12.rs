@@ -20,9 +20,8 @@
 //!   no-op anyway).
 //! - `m28aux.f:257-266,554,580-582` (`#2159`): omits `IRANK = IRANK - 1` when
 //!   `a[ijpos] == 0.0` in blocks of size `> 1`, so `lastc[ii]` can remain
-//!   negative and `NEXTC(J)` writes out of bounds in Fortran; in safe Rust the
-//!   negative-subscript write is skipped while leaving `idisp`, `ifail`, and
-//!   `icn` unchanged.
+//!   negative and `NEXTC(J)` writes out of bounds in Fortran; safe Rust returns
+//!   [`StellaError::UpstreamOutOfBounds`] (`#2159`).
 
 #![allow(clippy::many_single_char_names)]
 
@@ -46,7 +45,9 @@ const UMAX: f64 = 0.9999_f64;
 /// # Errors
 ///
 /// Returns [`StellaError::NagFailure`] when upstream calls `P01ABF` ->
-/// `P01ABZ` (`STOP`), matching `ifail` hard-failure rules.
+/// `P01ABZ` (`STOP`), matching `ifail` hard-failure rules, or
+/// [`StellaError::UpstreamOutOfBounds`] (`#2159`) when [`m30y12`] or
+/// [`f01brq`] encounters an upstream out-of-bounds subscript.
 ///
 /// # Panics
 ///
@@ -260,7 +261,7 @@ pub fn m28y12(
             [abort[0], abort[1], abort[2]],
             ifail,
             thr,
-        );
+        )?;
     }
 
     idisp[5] = idisp[5].max(nz);
@@ -301,7 +302,7 @@ pub fn m28y12(
             &ikeep[..n_us],
             &ikeep[3 * n_us..4 * n_us],
             w,
-        );
+        )?;
         w[0] += themax;
     }
 
@@ -327,6 +328,17 @@ fn emit_m28_error(isave: i32, ifail: i32, nerr: i32) {
 /// `thr`.
 ///
 /// The unused trailing `IW` argument in the Fortran signature is omitted.
+///
+/// # Errors
+///
+/// Returns [`StellaError::UpstreamOutOfBounds`] (`#2159`) if `m28aux.f:258`
+/// omits `IRANK = IRANK - 1` after a zero pivot, leaving negative `lastc[ii]`
+/// at `m28aux.f:580-582`.
+///
+/// # Panics
+///
+/// Panics if workspace slices are shorter than required for `nn` or another
+/// 1-based Fortran index is out of bounds.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -357,7 +369,7 @@ pub fn m30y12(
     abort: [bool; 3],
     ifail: &mut i32,
     thr: f64,
-) {
+) -> Result<(), StellaError> {
     *ifail = 0;
     let mut nerr = 0_i32;
     x04aaf(state, 0, &mut nerr);
@@ -1015,12 +1027,16 @@ pub fn m30y12(
             let i = lastr[idx(ii)];
             let j = lastc[idx(ii)];
             nextr[idx(i)] = ip[idx(ii)].abs();
-            // m28aux.f:258 omits IRANK = IRANK - 1 when A(IJPOS) == 0, so
-            // m28aux.f:554 can leave lastc[ii] < 0 and index NEXTC(j) out of
-            // bounds (#1759, #2159). Guard against negative subscripts in safe Rust.
-            if j >= 1 {
-                nextc[idx(j)] = iq[idx(ii)].abs();
+            if j < 1 {
+                return Err(StellaError::UpstreamOutOfBounds {
+                    routine: "M30Y12",
+                    index: j,
+                    issue: "#2159",
+                    detail: "NEXTC(J) negative subscript after zero pivot \
+                             (m28aux.f:258,580-582)",
+                });
             }
+            nextc[idx(j)] = iq[idx(ii)].abs();
         }
         for i in 1..=nn {
             if ip[idx(i)] < 0 {
@@ -1041,4 +1057,5 @@ pub fn m30y12(
     idisp[4] = irank;
     idisp[5] = minirn;
     idisp[6] = minicn;
+    Ok(())
 }

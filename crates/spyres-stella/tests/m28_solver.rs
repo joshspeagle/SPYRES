@@ -5,11 +5,13 @@
 //! `p01abf`, `p01abz`, `x04aaf`, `x04abf`, `x04baf`), and utilities (`words`,
 //! `burnc`, `vtime`).
 //!
-//! Reference hex vectors were captured from standalone MESASDK `gfortran`
-//! (GCC 15.2.0) drivers compiled with `-O2 -ffixed-line-length-132 -w
-//! -fno-automatic` against MESA 26.4.1 `stella/strad/*.f` and `stella/src/*.f`.
+//! Reference values are loaded directly from
+//! `benchmarks/fortran_mesa/stella_solver_oracles/mesa_26_4_1_stella_solver.hex`
+//! via `include_str!` as the single source of truth.
 
 #![allow(clippy::similar_names, clippy::too_many_lines)]
+
+use std::collections::BTreeMap;
 
 use spyres_stella::{
     bas_tat, burnc, dat_tim, f01brq, f01brr, f01brs, f01brv, f01brx, f01bry,
@@ -18,13 +20,85 @@ use spyres_stella::{
     words, x04aaf, x04abf, x04baf, NagState, StellaError, RUN_TIME_SECONDS,
 };
 
-fn assert_bits_eq(label: &str, got: &[f64], expected: &[u64]) {
-    assert_eq!(got.len(), expected.len(), "{label}: length mismatch");
+const ORACLE_HEX: &str = include_str!(
+    "../../../benchmarks/fortran_mesa/stella_solver_oracles/mesa_26_4_1_stella_solver.hex"
+);
+
+struct Oracle(BTreeMap<&'static str, &'static str>);
+
+impl Oracle {
+    fn load() -> Self {
+        let mut map = BTreeMap::new();
+        for line in ORACLE_HEX.lines() {
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let (k, v) = trimmed
+                .split_once('=')
+                .unwrap_or_else(|| panic!("malformed oracle line: {trimmed}"));
+            let prev = map.insert(k, v);
+            assert!(prev.is_none(), "duplicate oracle key: {k}");
+        }
+        Self(map)
+    }
+
+    fn raw(&self, key: &str) -> &'static str {
+        self.0
+            .get(key)
+            .unwrap_or_else(|| panic!("missing oracle key: {key}"))
+    }
+
+    fn int(&self, key: &str) -> i32 {
+        self.raw(key)
+            .trim()
+            .parse::<i32>()
+            .unwrap_or_else(|e| panic!("bad int for {key}: {e}"))
+    }
+
+    fn ivec(&self, key: &str) -> Vec<i32> {
+        self.raw(key)
+            .split(',')
+            .map(|tok| {
+                tok.trim()
+                    .parse::<i32>()
+                    .unwrap_or_else(|e| panic!("bad ivec item for {key}: {e}"))
+            })
+            .collect()
+    }
+
+    fn f64_bits(&self, key: &str) -> Vec<u64> {
+        self.raw(key)
+            .split(',')
+            .map(|tok| {
+                let s = tok.trim().strip_prefix("0x").unwrap_or_else(|| {
+                    panic!("expected 0x hex for {key}, got {tok}")
+                });
+                u64::from_str_radix(s, 16)
+                    .unwrap_or_else(|e| panic!("bad hex for {key}: {e}"))
+            })
+            .collect()
+    }
+
+    fn f32_bits(&self, key: &str) -> u32 {
+        let s = self
+            .raw(key)
+            .trim()
+            .strip_prefix("0x")
+            .unwrap_or_else(|| panic!("expected 0x f32 hex for {key}"));
+        u32::from_str_radix(s, 16)
+            .unwrap_or_else(|e| panic!("bad f32 hex for {key}: {e}"))
+    }
+}
+
+fn assert_bits_eq(oracle: &Oracle, key: &str, got: &[f64]) {
+    let expected = oracle.f64_bits(key);
+    assert_eq!(got.len(), expected.len(), "{key}: length mismatch");
     for (i, (&g, &e)) in got.iter().zip(expected.iter()).enumerate() {
         assert_eq!(
             g.to_bits(),
             e,
-            "{label}[{i}]: got 0x{:016X} ({g:e}), expected 0x{e:016X} ({:e})",
+            "{key}[{i}]: got 0x{:016X} ({g:e}), expected 0x{e:016X} ({:e})",
             g.to_bits(),
             f64::from_bits(e)
         );
@@ -65,31 +139,18 @@ fn irr_10x10_triplets() -> (Vec<i32>, Vec<i32>, Vec<f64>) {
 
 #[test]
 fn f01br_helpers_match_mesasdk_bits() {
+    let o = Oracle::load();
+
     // F01BRZ: sort by row index.
     let mut irn = [3, 1, 5, 2, 1, 4, 3, 5, 2, 4];
     let mut icn = [2, 4, 5, 2, 1, 3, 3, 4, 1, 4];
     let mut a = [2.5, -1.25, 7.0, 3.0, 4.5, -0.5, 6.25, 1.5, 0.75, 8.0];
     let mut jptr = [0_i32; 5];
     f01brz(5, 10, &mut a, &mut icn, &mut jptr, &mut irn);
-    assert_bits_eq(
-        "f01brz.a",
-        &a,
-        &[
-            0x4012_0000_0000_0000,
-            0xBFF4_0000_0000_0000,
-            0x3FE8_0000_0000_0000,
-            0x4008_0000_0000_0000,
-            0x4004_0000_0000_0000,
-            0x4019_0000_0000_0000,
-            0xBFE0_0000_0000_0000,
-            0x4020_0000_0000_0000,
-            0x401C_0000_0000_0000,
-            0x3FF8_0000_0000_0000,
-        ],
-    );
-    assert_eq!(icn, [1, 4, 1, 2, 2, 3, 3, 4, 5, 4]);
-    assert_eq!(jptr, [1, 3, 5, 7, 9]);
-    assert_eq!(irn, [0; 10]);
+    assert_bits_eq(&o, "F01BRZ.a", &a);
+    assert_eq!(icn, o.ivec("F01BRZ.icn").as_slice());
+    assert_eq!(jptr, o.ivec("F01BRZ.jptr").as_slice());
+    assert_eq!(irn, o.ivec("F01BRZ.irn").as_slice());
 
     // F01BRX / F01BRW: transversal on matrix with zero diagonal.
     let lenr = [2, 2, 2, 2, 2];
@@ -99,8 +160,8 @@ fn f01br_helpers_match_mesasdk_bits() {
     let mut iw5 = [0_i32; 25];
     let mut numnz = 0_i32;
     f01brx(5, &icn_x, 20, &ip, &lenr, &mut iperm, &mut numnz, &mut iw5);
-    assert_eq!(numnz, 5);
-    assert_eq!(iperm, [5, 1, 4, 2, 3]);
+    assert_eq!(numnz, o.int("F01BRX.numnz"));
+    assert_eq!(iperm, o.ivec("F01BRX.iperm").as_slice());
 
     // F01BRV / F01BRU: block SCC decomposition.
     let lenr_v = [2, 2, 1, 2, 2];
@@ -113,9 +174,9 @@ fn f01br_helpers_match_mesasdk_bits() {
     f01brv(
         5, &icn_v, 20, &ip_v, &lenr_v, &mut ior, &mut ib, &mut num, &mut iw3,
     );
-    assert_eq!(num, 4);
-    assert_eq!(ior, [2, 1, 3, 4, 5]);
-    assert_eq!(ib, [1, 3, 4, 5, 5]);
+    assert_eq!(num, o.int("F01BRV.num"));
+    assert_eq!(ior, o.ivec("F01BRV.ior").as_slice());
+    assert_eq!(ib, o.ivec("F01BRV.ib").as_slice());
 
     // F01BRY: full block lower triangular reorder.
     let mut state = NagState::default();
@@ -146,42 +207,14 @@ fn f01br_helpers_match_mesasdk_bits() {
         true,
         &mut ifail,
     );
-    assert_eq!(ifail, 0);
-    assert_eq!(idisp_y, [3, 14, 0, 0, 0, 0, 0, 5, 4, 2]);
-    assert_eq!(lenr_y, [2, 2, 1, 1, 1]);
-    assert_eq!(lenoff_y, [0, 0, 0, 1, 1]);
-    assert_eq!(ip_y, [2, -1, -3, -4, 5]);
-    assert_eq!(iq_y, [2, 1, 3, 4, 5]);
-    assert_bits_eq(
-        "f01bry.a",
-        &a_y,
-        &[
-            0xBFF0_0000_0000_0000,
-            0x4000_0000_0000_0000,
-            0x4000_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0x4008_0000_0000_0000,
-            0xBFF0_0000_0000_0000,
-            0x4018_0000_0000_0000,
-            0x4000_0000_0000_0000,
-            0x401C_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x4000_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0x4010_0000_0000_0000,
-            0x3FF0_0000_0000_0000,
-            0x4008_0000_0000_0000,
-            0x4018_0000_0000_0000,
-            0x401C_0000_0000_0000,
-        ],
-    );
-    assert_eq!(
-        icn_y,
-        [1, 4, 0, 0, 0, 1, 0, 4, 0, 0, 0, 0, 0, 2, 1, 2, 1, 3, 4, 5]
-    );
+    assert_eq!(ifail, o.int("F01BRY.ifail"));
+    assert_eq!(idisp_y, o.ivec("F01BRY.idisp").as_slice());
+    assert_eq!(lenr_y, o.ivec("F01BRY.lenr").as_slice());
+    assert_eq!(lenoff_y, o.ivec("F01BRY.lenoff").as_slice());
+    assert_eq!(ip_y, o.ivec("F01BRY.ip").as_slice());
+    assert_eq!(iq_y, o.ivec("F01BRY.iq").as_slice());
+    assert_bits_eq(&o, "F01BRY.a", &a_y);
+    assert_eq!(icn_y, o.ivec("F01BRY.icn").as_slice());
 
     // F01BRY tight LICN -> ifail = 7.
     let mut a_t = [4.0, 1.0, 2.0, 5.0, 3.0, -1.0, 6.0, 2.0, 7.0];
@@ -205,8 +238,8 @@ fn f01br_helpers_match_mesasdk_bits() {
         true,
         &mut ifail,
     );
-    assert_eq!(ifail, 7);
-    assert_eq!(idisp_t, [10, 0, 0, 0, 0, 0, 0, 5, 4, 1]);
+    assert_eq!(ifail, o.int("F01BRY_TIGHT.ifail"));
+    assert_eq!(idisp_t, o.ivec("F01BRY_TIGHT.idisp").as_slice());
 
     // F01BRR: permute P*A*Q in place.
     let mut lenr_r = [2, 1, 2, 1];
@@ -227,20 +260,9 @@ fn f01br_helpers_match_mesasdk_bits() {
         &mut iw2_r,
         &mut iw1_r,
     );
-    assert_eq!(lenr_r, [2, 2, 1, 1]);
-    assert_eq!(icn_r, [3, 4, 3, 1, 1, 2]);
-    assert_bits_eq(
-        "f01brr.a",
-        &a_r,
-        &[
-            0x4010_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0x3FF0_0000_0000_0000,
-            0x4000_0000_0000_0000,
-            0x4018_0000_0000_0000,
-            0x4008_0000_0000_0000,
-        ],
-    );
+    assert_eq!(lenr_r, o.ivec("F01BRR.lenr").as_slice());
+    assert_eq!(icn_r, o.ivec("F01BRR.icn").as_slice());
+    assert_bits_eq(&o, "F01BRR.a", &a_r);
 
     // F01BRS with reals = true and reals = false.
     let mut a_s: [f64; 10] =
@@ -259,25 +281,11 @@ fn f01br_helpers_match_mesasdk_bits() {
         true,
         &mut iup,
     );
-    assert_eq!((iactiv, iup), (6, 1));
-    assert_eq!(iptr_s, [6, 9]);
-    assert_eq!(icn_s, [0, 0, 1, 2, 0, 1, 2, 3, 4, 5]);
-    assert_bits_eq(
-        "f01brs_real.a",
-        &a_s,
-        &[
-            0x3FF8_0000_0000_0000,
-            0x4008_0000_0000_0000,
-            0x4012_0000_0000_0000,
-            0x4018_0000_0000_0000,
-            0x401E_0000_0000_0000,
-            0x4012_0000_0000_0000,
-            0x4018_0000_0000_0000,
-            0x4022_0000_0000_0000,
-            0x4028_0000_0000_0000,
-            0x402B_0000_0000_0000,
-        ],
-    );
+    assert_eq!(iactiv, o.int("F01BRS_REAL.iactiv"));
+    assert_eq!(iup, o.int("F01BRS_REAL.iup"));
+    assert_eq!(iptr_s, o.ivec("F01BRS_REAL.iptr").as_slice());
+    assert_eq!(icn_s, o.ivec("F01BRS_REAL.icn").as_slice());
+    assert_bits_eq(&o, "F01BRS_REAL.a", &a_s);
 
     let mut a_si = [-99.0_f64; 10];
     let mut icn_si = [0, 1, 0, 2, 3, 0, 4, 0, 0, 5];
@@ -294,9 +302,10 @@ fn f01br_helpers_match_mesasdk_bits() {
         false,
         &mut iup,
     );
-    assert_eq!((iactiv, iup), (6, 5));
-    assert_eq!(iptr_si, [6, 9]);
-    assert_eq!(icn_si, [0, 1, 0, 2, 3, 1, 2, 3, 4, 5]);
+    assert_eq!(iactiv, o.int("F01BRS_INT.iactiv"));
+    assert_eq!(iup, o.int("F01BRS_INT.iup"));
+    assert_eq!(iptr_si, o.ivec("F01BRS_INT.iptr").as_slice());
+    assert_eq!(icn_si, o.ivec("F01BRS_INT.icn").as_slice());
     assert!(a_si.iter().all(|&v| v.to_bits() == (-99.0_f64).to_bits()));
 
     // F01BRQ direct check.
@@ -309,16 +318,9 @@ fn f01br_helpers_match_mesasdk_bits() {
         &[2, 3, 2],
         &[0, 1, 1],
         &mut w_q,
-    );
-    assert_bits_eq(
-        "f01brq.w",
-        &w_q,
-        &[
-            0x3FF2_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x3FF8_0000_0000_0000,
-        ],
-    );
+    )
+    .unwrap();
+    assert_bits_eq(&o, "F01BRQ.w", &w_q);
 
     // F01BRW structurally singular permutation fill.
     let mut iperm_s = [0_i32; 3];
@@ -333,12 +335,13 @@ fn f01br_helpers_match_mesasdk_bits() {
         &mut numnz,
         &mut iw5_s,
     );
-    assert_eq!(numnz, 1);
-    assert_eq!(iperm_s, [1, 2, 3]);
+    assert_eq!(numnz, o.int("F01BRW_SING.numnz"));
+    assert_eq!(iperm_s, o.ivec("F01BRW_SING.iperm").as_slice());
 }
 
 #[test]
 fn m28y12_and_solves_reducible_block_and_noblk_match_mesasdk() {
+    let o = Oracle::load();
     let n = 6;
     let nz = 15;
     let licn = 48;
@@ -369,129 +372,52 @@ fn m28y12_and_solves_reducible_block_and_noblk_match_mesasdk() {
         &mut iw, &mut w, true, true, [false; 4], &mut idisp, &mut ifail, 0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 0);
-    assert_eq!(idisp, [4, 15, 0, 0, 6, 15, 17, 6, 3, 2, 94]);
-    assert_eq!(
-        ikeep,
-        [
-            2, 2, 2, 2, 2, 2, 2, -1, 4, -3, 6, 5, 2, 1, 4, 3, 6, 5, 0, 1, 0, 1,
-            0, 1, 0, 0, 1, 0, 1, 1,
-        ]
-    );
-    assert_bits_eq(
-        "red_blk.w",
-        &w,
-        &[
-            0x4019_4000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x3FE0_0000_0000_0000,
-            0x3FF4_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-        ],
-    );
-    assert_bits_eq(
-        "red_blk.a_head",
-        &a[..15],
-        &[
-            0xBFE3_3333_3333_3333,
-            0x3FE9_9999_9999_999A,
-            0x3FC9_9999_9999_999A,
-            0x4010_0000_0000_0000,
-            0x3FF4_0000_0000_0000,
-            0x3FC8_0000_0000_0000,
-            0x4005_E000_0000_0000,
-            0x4012_0000_0000_0000,
-            0xBFD3_3333_3333_3333,
-            0xBFB6_C16C_16C1_6C17,
-            0x400C_369D_0369_D037,
-            0x4018_0000_0000_0000,
-            0x3FE0_0000_0000_0000,
-            0xBFD0_0000_0000_0000,
-            0x4013_8000_0000_0000,
-        ],
-    );
-    assert_eq!(&icn[..15], &[2, 4, 1, 1, 2, 1, 2, 3, 4, 3, 4, 5, 6, 5, 6]);
+    assert_eq!(ifail, o.int("M28Y12_RED_BLK.ifail"));
+    assert_eq!(idisp, o.ivec("M28Y12_RED_BLK.idisp").as_slice());
+    assert_eq!(ikeep, o.ivec("M28Y12_RED_BLK.ikeep"));
+    assert_bits_eq(&o, "M28Y12_RED_BLK.w", &w);
+    assert_bits_eq(&o, "M28Y12_RED_BLK.a_head", &a[..15]);
+    assert_eq!(&icn[..15], o.ivec("M28Y12_RED_BLK.icn_head").as_slice());
 
     let id2 = [idisp[0], idisp[1]];
     let mut resid = -1.0_f64;
     let mut rhs = rhs_orig;
     m28cys(
         6, &a, 48, &icn, &mut ikeep, &mut rhs, &mut w, 1, &id2, &mut resid,
-    );
-    assert_bits_eq(
-        "cys_fwd_x",
-        &rhs,
-        &[
-            0x3FCD_41D4_1D41_D41D,
-            0xBFE2_4924_9249_2492,
-            0x3FEF_3E80_3F1F_8781,
-            0x3FCA_7477_5EB0_794E,
-            0xBFD5_5F35_6E29_4C77,
-            0x3FD6_C855_7414_A23C,
-        ],
-    );
-    assert_eq!(resid.to_bits(), 0);
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cys_fwd_x", &rhs);
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cys_fwd_r", &[resid]);
 
     rhs = rhs_orig;
     m28cys(
         6, &a, 48, &icn, &mut ikeep, &mut rhs, &mut w, 2, &id2, &mut resid,
-    );
-    assert_bits_eq(
-        "cys_tr_x",
-        &rhs,
-        &[
-            0x3FE3_0694_95CE_EDA1,
-            0xBFD7_E4F8_BED9_D75A,
-            0x3FEC_2ECE_0E45_10D5,
-            0x3FA0_CE7F_EBB4_8758,
-            0xBFD3_6B36_B36B_36B4,
-            0x3FE1_1811_8118_1181,
-        ],
-    );
-    assert_eq!(resid.to_bits(), 0);
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cys_tr_x", &rhs);
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cys_tr_r", &[resid]);
 
     rhs = rhs_orig;
     ifail = 9;
     m28cyn(
         6, &a, 48, &icn, &mut ikeep, &mut rhs, &mut w, 1, &id2, &mut resid,
         &mut ifail,
-    );
-    assert_eq!(ifail, 0);
-    assert_bits_eq(
-        "cyn_fwd_x",
-        &rhs,
-        &[
-            0x3FCD_41D4_1D41_D41D,
-            0xBFE2_4924_9249_2492,
-            0x3FEF_3E80_3F1F_8781,
-            0x3FCA_7477_5EB0_794E,
-            0xBFD5_5F35_6E29_4C77,
-            0x3FD6_C855_7414_A23C,
-        ],
-    );
-    assert_eq!(resid.to_bits(), 0);
+    )
+    .unwrap();
+    assert_eq!(ifail, o.int("M28Y12_RED_BLK.cyn_fwd_ifail"));
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cyn_fwd_x", &rhs);
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cyn_fwd_r", &[resid]);
 
     rhs = rhs_orig;
     ifail = 9;
     m28cyn(
         6, &a, 48, &icn, &mut ikeep, &mut rhs, &mut w, 2, &id2, &mut resid,
         &mut ifail,
-    );
-    assert_eq!(ifail, 0);
-    assert_bits_eq(
-        "cyn_tr_x",
-        &rhs,
-        &[
-            0x3FE3_0694_95CE_EDA1,
-            0xBFD7_E4F8_BED9_D75A,
-            0x3FEC_2ECE_0E45_10D5,
-            0x3FA0_CE7F_EBB4_8758,
-            0xBFD3_6B36_B36B_36B4,
-            0x3FE1_1811_8118_1181,
-        ],
-    );
-    assert_eq!(resid.to_bits(), 0);
+    )
+    .unwrap();
+    assert_eq!(ifail, o.int("M28Y12_RED_BLK.cyn_tr_ifail"));
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cyn_tr_x", &rhs);
+    assert_bits_eq(&o, "M28Y12_RED_BLK.cyn_tr_r", &[resid]);
 
     // LBLOCK = false keeps idisp[7..10] intact (M28Y12:249-255).
     a.fill(0.0);
@@ -507,41 +433,21 @@ fn m28y12_and_solves_reducible_block_and_noblk_match_mesasdk() {
         &mut iw, &mut w, false, true, [false; 4], &mut idisp, &mut ifail, 0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 0);
-    assert_eq!(idisp, [1, 16, 0, 0, 6, 16, 20, 91, 92, 93, 94]);
-    assert_bits_eq(
-        "red_noblk.w",
-        &w,
-        &[
-            0x4019_510A_D33C_8FF2,
-            0x3FF4_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x3FF8_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x3FE9_9999_9999_999A,
-        ],
-    );
+    assert_eq!(ifail, o.int("M28Y12_RED_NOBLK.ifail"));
+    assert_eq!(idisp, o.ivec("M28Y12_RED_NOBLK.idisp").as_slice());
+    assert_bits_eq(&o, "M28Y12_RED_NOBLK.w", &w);
     rhs = rhs_orig;
     let id2_nb = [idisp[0], idisp[1]];
     m28cys(
         6, &a, 48, &icn, &mut ikeep, &mut rhs, &mut w, 1, &id2_nb, &mut resid,
-    );
-    assert_bits_eq(
-        "red_noblk.cys_fwd_x",
-        &rhs,
-        &[
-            0x3FCD_41D4_1D41_D41D,
-            0xBFE2_4924_9249_2492,
-            0x3FEF_3E80_3F1F_8781,
-            0x3FCA_7477_5EB0_794E,
-            0xBFD5_5F35_6E29_4C77,
-            0x3FD6_C855_7414_A23D,
-        ],
-    );
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28Y12_RED_NOBLK.cys_fwd_x", &rhs);
 }
 
 #[test]
 fn m28y12_gc_both_arrays_and_drop_threshold_match_mesasdk() {
+    let o = Oracle::load();
     let (irn0, icn0, a0) = irr_10x10_triplets();
     let mut state = NagState::default();
 
@@ -563,86 +469,12 @@ fn m28y12_gc_both_arrays_and_drop_threshold_match_mesasdk() {
         &mut ifail, 0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 0);
-    assert_eq!(idisp, [1, 48, 1, 3, 10, 36, 57, 10, 1, 10, 0]);
-    assert_bits_eq(
-        "irr_gc_ok.w",
-        &w,
-        &[
-            0x4057_68FE_A46D_896A,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x4018_8000_0000_0000,
-            0x3FE0_0000_0000_0000,
-            0x4017_7777_7777_7777,
-            0x4019_0000_0000_0000,
-            0x3FEB_3333_3333_3333,
-            0x4004_4A52_BC46_C029,
-        ],
-    );
-    assert_bits_eq(
-        "irr_gc_ok.a_head",
-        &a[..48],
-        &[
-            0x4016_8000_0000_0000,
-            0x3FEB_3333_3333_3333,
-            0xBFE8_0000_0000_0000,
-            0x4014_8000_0000_0000,
-            0xBFE1_9999_9999_999A,
-            0x3FEC_CCCC_CCCC_CCCD,
-            0xBFEE_6666_6666_6666,
-            0x4018_8000_0000_0000,
-            0x3FEE_6666_6666_6666,
-            0xBFC3_E93E_93E9_3E94,
-            0xBFE9_9999_9999_999A,
-            0x4017_7777_7777_7777,
-            0xBFC0_ECA8_641F_DB97,
-            0x401A_50D7_9435_E50E,
-            0x4044_A2B1_DA46_102C,
-            0x3FE0_0000_0000_0000,
-            0x4019_0000_0000_0000,
-            0x4015_8000_0000_0000,
-            0xBFE4_CCCC_CCCC_CCCD,
-            0x3FE9_9999_9999_999A,
-            0x3FF2_8000_0000_0000,
-            0x3F96_5496_8077_1877,
-            0xBF60_9E34_776A_7D5F,
-            0x401B_2222_2222_2222,
-            0xBFD9_B430_53F2_43FC,
-            0xBFC3_666D_C4F4_C107,
-            0x4018_8B90_ACA2_E859,
-            0x3FC1_7BA1_17BA_117B,
-            0x401D_6000_0000_0000,
-            0xC01A_0233_F85A_9977,
-            0xC044_5FE2_EF09_A65F,
-            0x4004_4A52_BC46_C029,
-            0x3F8D_A842_64CF_A4C0,
-            0x3FBF_DB97_530E_CA86,
-            0x3FE4_35E5_0D79_435E,
-            0xBFB7_FED3_207F_F9BA,
-            0xBFC2_87CB_50A5_8213,
-            0x3F8C_2DCA_68EA_7D0B,
-            0x3F63_D2B6_52C2_DF96,
-            0x4016_CA93_4096_0BF8,
-            0xBFBD_7E01_AF96_B619,
-            0xBFC3_5B29_35B2_935B,
-            0x3F93_D969_55BF_3231,
-            0x3FBC_1D79_6206_4515,
-            0x3F94_8B88_33F6_C870,
-            0x3F78_8D92_152A_725C,
-            0x3F8A_B871_3E5E_E89B,
-            0x4015_B4E9_C344_D624,
-        ],
-    );
-    assert_eq!(
-        &icn[..48],
-        &[
-            1, 9, 7, 2, 10, 7, 3, 5, 8, 1, 4, 7, 9, 3, 5, 6, 8, 6, 9, 10, 4, 5,
-            6, 7, 10, 9, 8, 2, 4, 7, 8, 10, 9, 1, 3, 5, 6, 7, 8, 9, 10, 2, 5,
-            6, 7, 8, 9, 10,
-        ]
-    );
+    assert_eq!(ifail, o.int("M28Y12_IRR_GC_OK.ifail"));
+    assert_eq!(idisp, o.ivec("M28Y12_IRR_GC_OK.idisp").as_slice());
+    assert_bits_eq(&o, "M28Y12_IRR_GC_OK.w", &w);
+    assert_bits_eq(&o, "M28Y12_IRR_GC_OK.a_head", &a[..48]);
+    assert_eq!(&icn[..48], o.ivec("M28Y12_IRR_GC_OK.icn_head").as_slice());
+
     let mut rhs: [f64; 10] = std::array::from_fn(|i| {
         f64::from(u32::try_from(i + 1).unwrap()) * 0.5 - 2.0
     });
@@ -658,24 +490,10 @@ fn m28y12_gc_both_arrays_and_drop_threshold_match_mesasdk() {
         1,
         &[idisp[0], idisp[1]],
         &mut resid,
-    );
-    assert_bits_eq(
-        "irr_gc_ok.cys_fwd_x",
-        &rhs,
-        &[
-            0xBFD5_73E6_8C7D_005E,
-            0xBFB6_2C98_FEC6_E55A,
-            0xBFB5_17CF_8B60_76BC,
-            0xBF93_2A38_4AE7_71AC,
-            0x3FBD_EFC7_D7B1_FD87,
-            0x3FC8_36CB_D5B6_68BF,
-            0x3FCE_68FA_5A04_677E,
-            0x3FD6_A37B_E738_9D30,
-            0x3FDA_CB04_900A_ADA4,
-            0x3FDA_F64F_3711_ABE3,
-        ],
-    );
-    assert_eq!(resid.to_bits(), 0);
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28Y12_IRR_GC_OK.cys_fwd_x", &rhs);
+    assert_bits_eq(&o, "M28Y12_IRR_GC_OK.cys_fwd_r", &[resid]);
 
     // Over-tight LICN=55 triggers ifail=5 with ICNCP=8.
     let mut a55 = vec![0.0_f64; 55];
@@ -692,29 +510,9 @@ fn m28y12_gc_both_arrays_and_drop_threshold_match_mesasdk() {
         &mut ifail, 0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 5);
-    assert_eq!(idisp, [1, 15, 0, 8, 10, 36, 57, 10, 1, 10, 0]);
-    assert_bits_eq(
-        "irr_gc_fail5.a_head",
-        &a55[..15],
-        &[
-            0x3FBF_DB97_530E_CA86,
-            0x3FE4_35E5_0D79_435E,
-            0xBFB7_FED3_207F_F9BA,
-            0xBFC2_87CB_50A5_8213,
-            0x3F8C_2DCA_68EA_7D0B,
-            0x3F63_D2B6_52C2_DF96,
-            0x4016_CA93_4096_0BF8,
-            0xBFBD_7E01_AF96_B619,
-            0xBFC3_5B29_35B2_935B,
-            0x3F93_D969_55BF_3231,
-            0x3FBC_1D79_6206_4515,
-            0x3F94_8B88_33F6_C870,
-            0x3F78_8D92_152A_725C,
-            0x3F8A_B871_3E5E_E89B,
-            0x4015_B4E9_C344_D624,
-        ],
-    );
+    assert_eq!(ifail, o.int("M28Y12_IRR_GC_FAIL5.ifail"));
+    assert_eq!(idisp, o.ivec("M28Y12_IRR_GC_FAIL5.idisp").as_slice());
+    assert_bits_eq(&o, "M28Y12_IRR_GC_FAIL5.a_head", &a55[..15]);
 
     // Zlatev drop threshold THR = 0.05 drops one fill-in entry (idisp[1]=47).
     let mut a_th = vec![0.0_f64; 120];
@@ -746,24 +544,10 @@ fn m28y12_gc_both_arrays_and_drop_threshold_match_mesasdk() {
         0.05,
     )
     .unwrap();
-    assert_eq!(ifail, 0);
-    assert_eq!(idisp, [1, 47, 0, 0, 10, 36, 56, 10, 1, 10, 0]);
-    assert_bits_eq(
-        "irr_thr.w",
-        &w,
-        &[
-            0x4057_68FE_A46D_896A,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x4018_8000_0000_0000,
-            0x3FE0_0000_0000_0000,
-            0x4017_7777_7777_7777,
-            0x4019_0000_0000_0000,
-            0x3FEB_3333_3333_3333,
-            0x4004_34B6_7044_7BC6,
-        ],
-    );
+    assert_eq!(ifail, o.int("M28Y12_IRR_THR.ifail"));
+    assert_eq!(idisp, o.ivec("M28Y12_IRR_THR.idisp").as_slice());
+    assert_bits_eq(&o, "M28Y12_IRR_THR.w", &w);
+
     let mut rhs_th: [f64; 10] = std::array::from_fn(|i| {
         f64::from(u32::try_from(i + 1).unwrap()) * 0.25 - 1.0
     });
@@ -778,27 +562,14 @@ fn m28y12_gc_both_arrays_and_drop_threshold_match_mesasdk() {
         1,
         &[idisp[0], idisp[1]],
         &mut resid,
-    );
-    assert_bits_eq(
-        "irr_thr.fwd_x",
-        &rhs_th,
-        &[
-            0xBFC5_73E3_1D8C_E4FD,
-            0xBFA6_2C64_64A2_C851,
-            0xBFA5_17D6_9CFD_F171,
-            0xBF83_2A1F_248E_9640,
-            0x3FAD_EFC0_C057_CB24,
-            0x3FB8_36B4_CE3D_8F24,
-            0x3FBE_6850_F38A_77E4,
-            0x3FC6_A123_74D1_4515,
-            0x3FCA_CB5F_83B4_0ECC,
-            0x3FCA_F641_2B02_9701,
-        ],
-    );
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28Y12_IRR_THR.fwd_x", &rhs_th);
 }
 
 #[test]
 fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
+    let o = Oracle::load();
     let mut state = NagState::default();
     let mut a = vec![0.0_f64; 20];
     let mut icn = vec![0_i32; 20];
@@ -818,28 +589,10 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         &mut iw, &mut w, true, true, [false; 4], &mut idisp, &mut ifail, 0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 0);
-    assert_eq!(idisp, [1, 5, 0, 0, 3, 6, 7, 3, 2, 2, 0]);
-    assert_bits_eq(
-        "dup_ok.w",
-        &w,
-        &[
-            0x4014_6666_6666_6666,
-            0x0000_0000_0000_0000,
-            0x3FE0_0000_0000_0000,
-        ],
-    );
-    assert_bits_eq(
-        "dup_ok.a_head",
-        &a[..5],
-        &[
-            0x4014_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0xBFE0_0000_0000_0000,
-            0xBFC9_9999_9999_999A,
-            0x4010_6666_6666_6666,
-        ],
-    );
+    assert_eq!(ifail, o.int("M28Y12_DUP_OK.ifail"));
+    assert_eq!(idisp, o.ivec("M28Y12_DUP_OK.idisp").as_slice());
+    assert_bits_eq(&o, "M28Y12_DUP_OK.w", &w);
+    assert_bits_eq(&o, "M28Y12_DUP_OK.a_head", &a[..5]);
 
     // Duplicate abort -> 13.
     irn[..6].copy_from_slice(&[1, 1, 2, 2, 3, 3]);
@@ -867,15 +620,15 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 13);
+    assert_eq!(ifail, o.int("M28Y12_DUP_ABORT.ifail"));
 
     // Argument validation codes 8..12.
-    for (n, nz, licn, lirn, r, c, want) in [
-        (0, 6, 20, 20, 1, 1, 8),
-        (3, 0, 20, 20, 1, 1, 9),
-        (3, 6, 2, 20, 1, 1, 10),
-        (3, 6, 20, 2, 1, 1, 11),
-        (3, 2, 20, 20, 9, 1, 12),
+    for (n, nz, licn, lirn, r, c, key) in [
+        (0, 6, 20, 20, 1, 1, "M28Y12_ERR.n"),
+        (3, 0, 20, 20, 1, 1, "M28Y12_ERR.nz"),
+        (3, 6, 2, 20, 1, 1, "M28Y12_ERR.licn"),
+        (3, 6, 20, 2, 1, 1, "M28Y12_ERR.lirn"),
+        (3, 2, 20, 20, 9, 1, "M28Y12_ERR.oob"),
     ] {
         irn[..2].copy_from_slice(&[1, r]);
         icn[..2].copy_from_slice(&[1, c]);
@@ -886,7 +639,7 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
             &mut ifail, 0.0,
         )
         .unwrap();
-        assert_eq!(ifail, want);
+        assert_eq!(ifail, o.int(key));
     }
 
     // Structurally singular (ifail = -1, abort = true -> 1).
@@ -903,8 +656,8 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         &mut iw, &mut w, true, true, [false; 4], &mut idisp, &mut ifail, 0.0,
     )
     .unwrap();
-    assert_eq!(ifail, -1);
-    assert_eq!(idisp, [2, 3, 0, 0, 2, 3, 3, 2, 3, 1, 0]);
+    assert_eq!(ifail, o.int("M28Y12_STRUCT_SING.ifail"));
+    assert_eq!(idisp, o.ivec("M28Y12_STRUCT_SING.idisp").as_slice());
     let mut resid = 0.0_f64;
     let mut rhs = [1.0, 2.0, 5.0];
     m28cys(
@@ -918,17 +671,11 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         1,
         &[idisp[0], idisp[1]],
         &mut resid,
-    );
-    assert_bits_eq(
-        "struct_sing.fwd_x",
-        &rhs,
-        &[
-            0x3FC5_5555_5555_5556,
-            0x3FE5_5555_5555_5555,
-            0x0000_0000_0000_0000,
-        ],
-    );
-    assert_eq!(resid.to_bits(), 0x4014_0000_0000_0000);
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28Y12_STRUCT_SING.fwd_x", &rhs);
+    assert_bits_eq(&o, "M28Y12_STRUCT_SING.fwd_r", &[resid]);
+
     rhs = [1.0, 2.0, 5.0];
     m28cys(
         3,
@@ -941,17 +688,10 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         2,
         &[idisp[0], idisp[1]],
         &mut resid,
-    );
-    assert_bits_eq(
-        "struct_sing.tr_x",
-        &rhs,
-        &[
-            0x3FE0_0000_0000_0000,
-            0x3FE0_0000_0000_0000,
-            0x0000_0000_0000_0000,
-        ],
-    );
-    assert_eq!(resid.to_bits(), 0x4014_0000_0000_0000);
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28Y12_STRUCT_SING.tr_x", &rhs);
+    assert_bits_eq(&o, "M28Y12_STRUCT_SING.tr_r", &[resid]);
 
     // Abort on structural singularity -> 1 (and hard failure when isave = 0).
     a[..3].copy_from_slice(&[2.0, 1.0, 3.0]);
@@ -979,7 +719,7 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 1);
+    assert_eq!(ifail, o.int("M28Y12_STRUCT_ABORT.ifail"));
 
     ifail = 0;
     let err = m28y12(
@@ -991,57 +731,20 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         err,
         StellaError::NagFailure {
             routine: "M28Y12",
-            code: 8
+            code: 8,
         }
     );
 
-    // Numerically singular 2x2 block -> ifail = -2, idisp[10] = 2.
+    // Abort on numerical singularity -> ifail = 2 (exits before m28aux.f:580).
     a.fill(0.0);
     icn.fill(0);
     irn.fill(0);
     irn[..4].copy_from_slice(&[1, 1, 2, 2]);
     icn[..4].copy_from_slice(&[1, 2, 1, 2]);
     a[..4].copy_from_slice(&[2.0, 4.0, 1.0, 2.0]);
-    idisp = [0_i32; 11];
-    ifail = 1;
     let mut ik2 = [0_i32; 10];
     let mut iw2 = [0_i32; 16];
     let mut w2 = [0.0_f64; 2];
-    m28y12(
-        &mut state, 2, 4, &mut a, 20, &mut irn, 20, &mut icn, 0.1, &mut ik2,
-        &mut iw2, &mut w2, true, true, [false; 4], &mut idisp, &mut ifail, 0.0,
-    )
-    .unwrap();
-    assert_eq!(ifail, -2);
-    assert_eq!(idisp, [1, 4, 0, 0, 2, 4, 6, 2, 1, 2, 2]);
-    // Upstream m28aux.f:258 omits IRANK = IRANK - 1, leaving icn = [1, -2, 1, -2].
-    // Subsequent M30CYS reads out-of-bounds W(-2) in Fortran (stack-dependent:
-    // -1.25 in the main driver, -0.75 in a standalone probe); check rhs2[0]=+inf
-    // and negative icn explicitly.
-    assert_eq!(&icn[..4], &[1, -2, 1, -2]);
-    let mut rhs2 = [1.0, 3.0];
-    m28cys(
-        2,
-        &a,
-        20,
-        &icn,
-        &mut ik2,
-        &mut rhs2,
-        &mut w2,
-        1,
-        &[idisp[0], idisp[1]],
-        &mut resid,
-    );
-    assert_eq!(rhs2[0].to_bits(), 0x7FF0_0000_0000_0000);
-    assert_eq!(resid.to_bits(), 0);
-
-    // Abort on numerical singularity -> ifail = 2 (exits before line 580).
-    a.fill(0.0);
-    icn.fill(0);
-    irn.fill(0);
-    irn[..4].copy_from_slice(&[1, 1, 2, 2]);
-    icn[..4].copy_from_slice(&[1, 2, 1, 2]);
-    a[..4].copy_from_slice(&[2.0, 4.0, 1.0, 2.0]);
     ifail = 1;
     m28y12(
         &mut state,
@@ -1064,11 +767,118 @@ fn m28y12_duplicates_errors_and_singular_paths_match_mesasdk() {
         0.0,
     )
     .unwrap();
-    assert_eq!(ifail, 2);
+    assert_eq!(ifail, o.int("M28Y12_NUM_SING_ABORT.ifail"));
+}
+
+#[test]
+fn upstream_out_of_bounds_2159_all_four_sites() {
+    // 1. M30Y12 (via M28Y12): 2x2 zero pivot with abort[1] = false leaves
+    //    lastc[0] = -2 and triggers NEXTC(-2) (#2159, m28aux.f:258,580-582).
+    let mut state = NagState::default();
+    let mut a = vec![0.0_f64; 20];
+    let mut icn = vec![0_i32; 20];
+    let mut irn = vec![0_i32; 20];
+    irn[..4].copy_from_slice(&[1, 1, 2, 2]);
+    icn[..4].copy_from_slice(&[1, 2, 1, 2]);
+    a[..4].copy_from_slice(&[2.0, 4.0, 1.0, 2.0]);
+    let mut ik2 = [0_i32; 10];
+    let mut iw2 = [0_i32; 16];
+    let mut w2 = [0.0_f64; 2];
+    let mut idisp = [0_i32; 11];
+    let mut ifail = 1_i32;
+    let err_m30 = m28y12(
+        &mut state, 2, 4, &mut a, 20, &mut irn, 20, &mut icn, 0.1, &mut ik2,
+        &mut iw2, &mut w2, true, true, [false; 4], &mut idisp, &mut ifail, 0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err_m30,
+        StellaError::UpstreamOutOfBounds {
+            routine: "M30Y12",
+            index: -2,
+            issue: "#2159",
+            ..
+        }
+    ));
+    assert_eq!(&icn[..4], &[1, -2, 1, -2]);
+
+    // 2. F01BRQ: negative icn from m28aux.f:567 hits W(-2) (f01brqt.f:45-46).
+    let fac_a = [4.0, 2.0, -0.5, 0.0];
+    let fac_icn = [1, -2, 1, -2];
+    let mut w_q = [0.0_f64; 2];
+    let err_q =
+        f01brq(2, &fac_icn, &fac_a, 4, &[2, 2], &[0, 1], &mut w_q).unwrap_err();
+    assert!(matches!(
+        err_q,
+        StellaError::UpstreamOutOfBounds {
+            routine: "F01BRQ",
+            index: -2,
+            issue: "#2159",
+            ..
+        }
+    ));
+
+    // 3. M30CYS (via M28CYS): forward U back-sub reads W(-2) (m28aux.f:1001).
+    let mut ikeep_bad = [2, 2, 1, 2, 2, 1, 0, 1, -1, 2];
+    let mut rhs = [1.0, 3.0];
+    let mut resid = 0.0_f64;
+    let err_cys = m28cys(
+        2,
+        &fac_a,
+        4,
+        &fac_icn,
+        &mut ikeep_bad,
+        &mut rhs,
+        &mut w_q,
+        1,
+        &[1, 4],
+        &mut resid,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err_cys,
+        StellaError::UpstreamOutOfBounds {
+            routine: "M30CYS",
+            index: -2,
+            issue: "#2159",
+            ..
+        }
+    ));
+
+    // 4. M30CYN (via M28CYN): use a nonzero row-2 pivot so execution reaches
+    //    row 1's forward U back-sub read of W(-2) (m28aux.f:1173) before the
+    //    m28aux.f:1183 overflow guard triggers on a zero pivot.
+    let fac_a_cyn = [4.0, 2.0, -0.5, 1.0];
+    let mut ikeep_bad2 = [2, 2, 1, 2, 2, 1, 0, 1, -1, 2];
+    let mut rhs2 = [1.0, 3.0];
+    let err_cyn = m28cyn(
+        2,
+        &fac_a_cyn,
+        4,
+        &fac_icn,
+        &mut ikeep_bad2,
+        &mut rhs2,
+        &mut w_q,
+        1,
+        &[1, 4],
+        &mut resid,
+        &mut ifail,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err_cyn,
+        StellaError::UpstreamOutOfBounds {
+            routine: "M30CYN",
+            index: -2,
+            issue: "#2159",
+            ..
+        }
+    ));
 }
 
 #[test]
 fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
+    let o = Oracle::load();
     let n = 6;
     let nz = 15;
     let licn = 48;
@@ -1124,58 +934,18 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut ifail,
     )
     .unwrap();
-    assert_eq!(ifail, 0);
-    assert_eq!(rmin.to_bits(), 0x3F84_7AE1_47AE_147B);
-    assert_bits_eq(
-        "bys_ok.w",
-        &w,
-        &[
-            0x4022_82B4_481C_D857,
-            0x0000_0000_0000_0000,
-            0x3FF1_0000_0000_0000,
-            0x4000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
-        ],
-    );
-    assert_bits_eq(
-        "bys_ok.a_head",
-        &a[..15],
-        &[
-            0xBFD8_0000_0000_0000,
-            0x3FF4_0000_0000_0000,
-            0x3FD0_0000_0000_0000,
-            0x4019_8000_0000_0000,
-            0x4000_0000_0000_0000,
-            0x3FB4_1414_1414_1414,
-            0x4012_A0A0_A0A0_A0A1,
-            0x401C_0000_0000_0000,
-            0xBFC8_0000_0000_0000,
-            0xBFB0_0000_0000_0000,
-            0x4017_0C00_0000_0000,
-            0x4021_C000_0000_0000,
-            0x3FF1_0000_0000_0000,
-            0xBFC8_5689_039B_0AD1,
-            0x401D_B120_7361_5A24,
-        ],
-    );
+    assert_eq!(ifail, o.int("M28BYS_OK.ifail"));
+    assert_bits_eq(&o, "M28BYS_OK.rmin", &[rmin]);
+    assert_bits_eq(&o, "M28BYS_OK.w", &w);
+    assert_bits_eq(&o, "M28BYS_OK.a_head", &a[..15]);
+
     let mut rhs = [1.0, -1.0, 2.0, -2.0, 3.0, -3.0];
     let mut resid = 0.0_f64;
     m28cys(
         6, &a, 48, &icn, &mut ikeep, &mut rhs, &mut w, 1, &id2, &mut resid,
-    );
-    assert_bits_eq(
-        "bys_ok.cys_fwd_x",
-        &rhs,
-        &[
-            0x3FC9_549D_5F64_C87D,
-            0xBFCC_0677_A574_F39A,
-            0x3FD7_8D73_CA85_F4D5,
-            0xBFD0_F9F1_D372_DAEE,
-            0x3FE0_0141_A87F_250B,
-            0xBFDC_C881_61B6_B7F9,
-        ],
-    );
+    )
+    .unwrap();
+    assert_bits_eq(&o, "M28BYS_OK.cys_fwd_x", &rhs);
 
     // Subthreshold pivot: noisy skips P01ABF (returns 7), silent calls it.
     a[..nz].copy_from_slice(&a_new);
@@ -1201,8 +971,8 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut ifail,
     )
     .unwrap();
-    assert_eq!(ifail, 7);
-    assert_eq!(rmin.to_bits(), 0x3F45_D867_C3EC_E2A5);
+    assert_eq!(ifail, o.int("M28BYS_SUB.noisy_ifail"));
+    assert_bits_eq(&o, "M28BYS_SUB.rmin", &[rmin]);
 
     a[..nz].copy_from_slice(&a_new);
     a[10] = 1.0e-3;
@@ -1227,7 +997,7 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut ifail,
     )
     .unwrap();
-    assert_eq!(ifail, 7);
+    assert_eq!(ifail, o.int("M28BYS_SUB.silent_ifail"));
 
     // Zero pivot with noisy ifail stores iw[0] = ir (m28aux.f:711).
     a[..nz].copy_from_slice(&a_new);
@@ -1256,8 +1026,8 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut ifail,
     )
     .unwrap();
-    assert_eq!(ifail, 6);
-    assert_eq!(iw[0], 2);
+    assert_eq!(ifail, o.int("M28BYS_ZERO.ifail"));
+    assert_eq!(iw[0], o.int("M28BYS_ZERO.iw11"));
 
     // Off-pattern (5), out-of-bounds (4), duplicate (8).
     a[..nz].copy_from_slice(&a_new);
@@ -1284,7 +1054,7 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut ifail,
     )
     .unwrap();
-    assert_eq!(ifail, 5);
+    assert_eq!(ifail, o.int("M28BYS_ERR.offpat"));
 
     iv[0] = 99;
     ifail = 1;
@@ -1308,7 +1078,7 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut ifail,
     )
     .unwrap();
-    assert_eq!(ifail, 4);
+    assert_eq!(ifail, o.int("M28BYS_ERR.oob"));
 
     iv[0] = 6;
     jv[0] = 5;
@@ -1335,10 +1105,14 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut ifail,
     )
     .unwrap();
-    assert_eq!(ifail, 8);
+    assert_eq!(ifail, o.int("M28BYS_ERR.dup"));
 
     // Invalid M28BYS args: 1, 2, 3.
-    for (nn, nzz, lcc, want) in [(0, 15, 48, 1), (6, 0, 48, 2), (6, 15, 2, 3)] {
+    for (nn, nzz, lcc, key) in [
+        (0, 15, 48, "M28BYS_ERR.n"),
+        (6, 0, 48, "M28BYS_ERR.nz"),
+        (6, 15, 2, "M28BYS_ERR.licn"),
+    ] {
         ifail = 1;
         m28bys(
             &mut state,
@@ -1360,7 +1134,7 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
             &mut ifail,
         )
         .unwrap();
-        assert_eq!(ifail, want);
+        assert_eq!(ifail, o.int(key));
     }
 
     // Direct M30BYS test preserving inverted clear-list quirk (m28aux.f:767).
@@ -1385,36 +1159,14 @@ fn m28bys_m28dys_and_m30bys_stale_w_match_mesasdk() {
         &mut rmin,
         &mut ifb,
     );
-    assert_eq!(ifb, 0);
-    assert_bits_eq(
-        "m30bys_direct.a",
-        &ab[..9],
-        &[
-            0x4000_0000_0000_0000,
-            0x3FF0_0000_0000_0000,
-            0x4008_0000_0000_0000,
-            0xC000_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0x3FF0_0000_0000_0000,
-            0xBFF0_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0x401C_0000_0000_0000,
-        ],
-    );
-    assert_bits_eq(
-        "m30bys_direct.w",
-        &wb,
-        &[
-            0xBFF0_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0xC000_0000_0000_0000,
-        ],
-    );
+    assert_eq!(ifb, o.int("M30BYS_DIRECT.ifail"));
+    assert_bits_eq(&o, "M30BYS_DIRECT.a", &ab[..9]);
+    assert_bits_eq(&o, "M30BYS_DIRECT.w", &wb);
 }
 
 #[test]
 fn m28cyn_overflow_guards_and_unrestored_ip_match_mesasdk() {
+    let o = Oracle::load();
     let mut resid = 0.0_f64;
     let mut w = [0.0_f64; 2];
     let mut ifail = 0_i32;
@@ -1434,8 +1186,10 @@ fn m28cyn_overflow_guards_and_unrestored_ip_match_mesasdk() {
         &[2, 3],
         &mut resid,
         &mut ifail,
-    );
-    assert_eq!((ifail, ikeep_off[3]), (13, -2));
+    )
+    .unwrap();
+    assert_eq!(ifail, o.int("M28CYN_OVF_OFF.ifail"));
+    assert_eq!(ikeep_off[3], o.int("M28CYN_OVF_OFF.ip2"));
 
     // L-factor overflow (m28aux.f:1146): leaves ip[n-1] negated.
     let mut ikeep_l = [1, 2, 1, 2, 1, 2, 0, 1, -1, 0];
@@ -1452,8 +1206,10 @@ fn m28cyn_overflow_guards_and_unrestored_ip_match_mesasdk() {
         &[1, 3],
         &mut resid,
         &mut ifail,
-    );
-    assert_eq!((ifail, ikeep_l[3]), (13, -2));
+    )
+    .unwrap();
+    assert_eq!(ifail, o.int("M28CYN_OVF_L.ifail"));
+    assert_eq!(ikeep_l[3], o.int("M28CYN_OVF_L.ip2"));
 
     // U-pivot overflow (m28aux.f:1183): leaves ip[n-1] negated.
     let mut ikeep_u = [1, 1, 1, 2, 1, 2, 0, 0, -1, 0];
@@ -1470,8 +1226,10 @@ fn m28cyn_overflow_guards_and_unrestored_ip_match_mesasdk() {
         &[1, 2],
         &mut resid,
         &mut ifail,
-    );
-    assert_eq!((ifail, ikeep_u[3]), (13, -2));
+    )
+    .unwrap();
+    assert_eq!(ifail, o.int("M28CYN_OVF_U.ifail"));
+    assert_eq!(ikeep_u[3], o.int("M28CYN_OVF_U.ip2"));
 
     // Transpose mtype = 2 omits overflow guards upstream.
     ikeep_u[3] = 2;
@@ -1489,23 +1247,21 @@ fn m28cyn_overflow_guards_and_unrestored_ip_match_mesasdk() {
         &[1, 2],
         &mut resid,
         &mut ifail,
-    );
-    assert_eq!(ifail, 0);
-    assert_bits_eq(
-        "cyn_tr_no_ovf.x",
-        &rhs,
-        &[0x5D00_CB70_D24B_7379, 0x3FF0_0000_0000_0000],
-    );
+    )
+    .unwrap();
+    assert_eq!(ifail, o.int("M28CYN_TR_NO_OVF.ifail"));
+    assert_bits_eq(&o, "M28CYN_TR_NO_OVF.x", &rhs);
 }
 
 #[test]
 fn nag_io_words_burnc_and_vtime_match_mesasdk() {
+    let o = Oracle::load();
     let mut state = NagState::default();
     let mut nerr = 0_i32;
     let mut nadv = 0_i32;
     x04aaf(&mut state, 0, &mut nerr);
     x04abf(&mut state, 0, &mut nadv);
-    assert_eq!((nerr, nadv), (6, 6));
+    assert_eq!([nerr, nadv], o.ivec("X04.defaults").as_slice());
 
     nerr = 9;
     x04aaf(&mut state, 1, &mut nerr);
@@ -1515,14 +1271,20 @@ fn nag_io_words_burnc_and_vtime_match_mesasdk() {
     x04abf(&mut state, 1, &mut nadv);
     nadv = 0;
     x04abf(&mut state, 0, &mut nadv);
-    assert_eq!((nerr, nadv), (9, 12));
+    assert_eq!([nerr, nadv], o.ivec("X04.set").as_slice());
 
     assert_eq!(x04baf(6, "hello   "), 5);
     assert_eq!(x04baf(6, "     "), 1);
     assert_eq!(x04baf(-1, "hello"), 0);
 
-    assert_eq!(p01abf(&mut state, 1, 5, "M28Y12", 0, &[]), Ok(5));
-    assert_eq!(p01abf(&mut state, 1, 0, "M28Y12", 0, &[]), Ok(0));
+    assert_eq!(
+        p01abf(&mut state, 1, 5, "M28Y12", 0, &[]),
+        Ok(o.int("P01ABF.soft"))
+    );
+    assert_eq!(
+        p01abf(&mut state, 1, 0, "M28Y12", 0, &[]),
+        Ok(o.int("P01ABF.zero"))
+    );
     assert_eq!(
         p01abf(&mut state, 0, 5, "M28Y12", 0, &[]),
         Err(StellaError::NagFailure {
@@ -1541,23 +1303,37 @@ fn nag_io_words_burnc_and_vtime_match_mesasdk() {
     assert_eq!(state.hard_failures, 2);
 
     let ws = words("   alpha  beta\tgamma   delta   ");
-    assert_eq!(ws, vec!["alpha", "beta\tgamma", "delta"]);
+    assert_eq!(ws.len(), usize::try_from(o.int("WORDS.count")).unwrap());
+    for (idx_w, key) in ["WORDS.w1", "WORDS.w2", "WORDS.w3"].iter().enumerate()
+    {
+        let (len_s, word) = o.raw(key).split_once(':').unwrap();
+        assert_eq!(ws[idx_w].len(), len_s.parse::<usize>().unwrap());
+        assert_eq!(ws[idx_w], word);
+    }
 
     let long_input = format!("{} end", "a".repeat(135));
     let wl = words(&long_input);
-    assert_eq!(wl.len(), 3);
-    assert_eq!((wl[0].len(), wl[1].len(), wl[2].len()), (132, 3, 3));
+    let long_exp = o.ivec("WORDS.long");
+    assert_eq!(wl.len(), usize::try_from(long_exp[0]).unwrap());
+    assert_eq!(
+        [
+            i32::try_from(wl[0].len()).unwrap(),
+            i32::try_from(wl[1].len()).unwrap(),
+            i32::try_from(wl[2].len()).unwrap(),
+        ],
+        long_exp[1..4]
+    );
     assert_eq!(wl[1], "aaa");
     assert_eq!(wl[2], "end");
 
     burnc();
     bas_tat("ignored");
     dat_tim("d", "t");
-    assert_eq!(ltime(42), 0);
+    assert_eq!(ltime(42), o.int("LTIME.val"));
     assert_eq!(RUN_TIME_SECONDS, 86_400.0_f32);
     assert_eq!(
         tremain_with_elapsed(0.0_f32, 12.5_f32).to_bits(),
-        0x47A8_C640
+        o.f32_bits("TREMAIN.f32")
     );
     let t0 = vtime();
     let t1 = second(0.0_f32);

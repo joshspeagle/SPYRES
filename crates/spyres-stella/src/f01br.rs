@@ -21,6 +21,7 @@
 #![allow(clippy::many_single_char_names)]
 
 use crate::nag_io::{x04aaf, x04baf, NagState};
+use crate::StellaError;
 
 #[inline]
 pub(crate) fn idx(one_based: i32) -> usize {
@@ -33,10 +34,16 @@ pub(crate) fn idx(one_based: i32) -> usize {
 /// `AMAXL * AMAXU` stored in `w[0]`, where `AMAXL` is the maximum row 1-norm
 /// of `L` and `AMAXU` is the maximum column max-norm of strictly upper `U`.
 ///
+/// # Errors
+///
+/// Returns [`StellaError::UpstreamOutOfBounds`] (`#2159`) if `icn` contains a
+/// column index outside `1..=n` (for example after upstream `m28aux.f:258`
+/// omits `IRANK = IRANK - 1` on a zero pivot with `abort[1] = false`).
+///
 /// # Panics
 ///
-/// Panics if `n < 0` overflows `usize` or any 1-based Fortran index is out of
-/// bounds.
+/// Panics if `n < 0` overflows `usize` or any other 1-based Fortran index is
+/// out of bounds.
 pub fn f01brq(
     n: i32,
     icn: &[i32],
@@ -45,7 +52,7 @@ pub fn f01brq(
     lenr: &[i32],
     lenrl: &[i32],
     w: &mut [f64],
-) {
+) -> Result<(), StellaError> {
     let mut amaxl = 0.0_f64;
     let n_us = usize::try_from(n.max(0)).expect("non-negative n");
     for slot in &mut w[..n_us] {
@@ -72,12 +79,15 @@ pub fn f01brq(
         if j0 <= j2 {
             for jj in j0..=j2 {
                 let j = icn[idx(jj)];
-                // Upstream m28aux.f:258 omits IRANK = IRANK - 1 on zero pivot,
-                // leaving negative column indices in icn when grow = true
-                // (#1759, #2159). Guard against out-of-bounds w[j] in safe Rust.
-                if j >= 1 && j <= n {
-                    w[idx(j)] = a[idx(jj)].abs().max(w[idx(j)]);
+                if j < 1 || j > n {
+                    return Err(StellaError::UpstreamOutOfBounds {
+                        routine: "F01BRQ",
+                        index: j,
+                        issue: "#2159",
+                        detail: "W(ICN(JJ)) out of bounds (f01brqt.f:45-46)",
+                    });
                 }
+                w[idx(j)] = a[idx(jj)].abs().max(w[idx(j)]);
             }
         }
         j0 = j2 + 1;
@@ -87,6 +97,7 @@ pub fn f01brq(
         amaxu = amaxu.max(val);
     }
     w[0] = amaxl * amaxu;
+    Ok(())
 }
 
 /// `F01BRR(N, ICN, A, NZ, LENROW, IP, IQ, IW, IW1)`
