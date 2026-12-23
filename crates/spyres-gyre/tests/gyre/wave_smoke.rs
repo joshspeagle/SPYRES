@@ -303,3 +303,235 @@ fn eigen_sort_on_the_two_by_two_path_orders_the_unset_keys() {
         spyres_gyre::magnus::eigen_decompose_r(2, &mut a, true).expect("eig");
     assert_eq!(sorted.lambda, unsorted.lambda);
 }
+
+#[test]
+fn inhomogeneous_waves_and_nad_dziem_boundary_solve_residuals() {
+    use spyres_gyre::ad::{ad_wave_inhom, AdBvp};
+    use spyres_gyre::context::StateC;
+    use spyres_gyre::mode::rad_wave_inhom;
+    use spyres_gyre::nad::{nad_wave_inhom, NadBound, NadBvp};
+    use spyres_gyre::rad::{NoTap, RadBvp};
+
+    let k = standard_constants();
+    let (global, rows, version) = uniform_sphere_mesa_data(11, 0.0, 0.0, 0.0);
+    let ml =
+        EvolModel::from_mesa(&ModelPar::default(), &global, &rows, version, &k)
+            .expect("from_mesa");
+    let gr = ml.gr.clone();
+    let nm_p = NumPar::default();
+    let rt_p = RotPar::default();
+
+    // Adiabatic l=1 inhomogeneous wave and unfactored residual check.
+    let md_1 = ModePar {
+        l: 1,
+        ..ModePar::default()
+    };
+    let os_ad = OscPar::default();
+    let cx_1 =
+        Context::new(&ml, &k, &gr, &md_1, &os_ad, &rt_p).expect("context ad");
+    let mut ad_bp =
+        AdBvp::new(&cx_1, &gr, &md_1, &nm_p, &os_ad).expect("AdBvp");
+    let wv_ad =
+        ad_wave_inhom(&mut ad_bp, 3.0, &[1.0, 0.0], &[0.5, 0.0], 1, &mut NoTap)
+            .expect("ad_wave_inhom");
+    assert_eq!(wv_ad.omega.re, 3.0);
+    let y_ad = ad_bp
+        .soln_vec_inhom(&[1.0, 0.0], &[0.5, 0.0])
+        .expect("ad soln");
+    let mut ad_orig =
+        AdBvp::new(&cx_1, &gr, &md_1, &nm_p, &os_ad).expect("AdBvp orig");
+    ad_orig.build(3.0, true, &mut NoTap).expect("build orig");
+    let res_ad = ad_orig.resd_vec_inhom(&y_ad, &[1.0, 0.0], &[0.0, 0.0]);
+    let idx_i = 0;
+    let idx_o_compiled = 4 * (gr.n() - 1);
+    let idx_o = idx_o_compiled + 2;
+    for (k_row, val) in res_ad.iter().enumerate() {
+        let want = if k_row == idx_o { 0.5 } else { 0.0 };
+        assert!((val - want).abs() < 1.0e-10, "ad res[{k_row}]={val}");
+    }
+    let hom_ad = ad_orig.resd_vec_hom(&y_ad);
+    assert_eq!(hom_ad.len(), res_ad.len());
+    assert!(
+        (hom_ad[idx_i] - 1.0).abs() < 1.0e-10,
+        "hom_i={}",
+        hom_ad[idx_i]
+    );
+    assert!(
+        (hom_ad[idx_o] - 0.5).abs() < 1.0e-10,
+        "hom_o={}",
+        hom_ad[idx_o]
+    );
+    // Compiled resd_vec_inhom subtracts v_o starting at n_e*(n-1) rather than
+    // n_e*(n-1)+n_i (block_sysmtx_m.fypp:700).
+    let res_ad_vo = ad_orig.resd_vec_inhom(&y_ad, &[1.0, 0.0], &[0.5, 0.0]);
+    assert!(
+        (res_ad_vo[idx_o_compiled] + 0.5).abs() < 1.0e-10,
+        "res_vo_compiled={}",
+        res_ad_vo[idx_o_compiled]
+    );
+    assert!(
+        (res_ad_vo[idx_o] - 0.5).abs() < 1.0e-10,
+        "res_vo_outer={}",
+        res_ad_vo[idx_o]
+    );
+
+    // Nonadiabatic l=1 inhomogeneous wave and DZIEM outer boundary matrix.
+    let nad_osc_par = OscPar {
+        nonadiabatic: true,
+        outer_bound: "DZIEM".into(),
+        ..OscPar::default()
+    };
+    let cx_nad = Context::new(&ml, &k, &gr, &md_1, &nad_osc_par, &rt_p)
+        .expect("context nad");
+    let st = StateC {
+        omega: Cplx::new(3.0, 0.05),
+        omega_r: 3.0,
+    };
+    let nb =
+        NadBound::new(&cx_nad, &md_1, &nad_osc_par).expect("NadBound DZIEM");
+    let (bo, sco) = nb.build_o(&cx_nad, st.omega).expect("NadBound build_o");
+    assert!(bo.iter().all(|v| v.re.is_finite() && v.im.is_finite()));
+    assert!(sco.iter().all(|v| v.re.is_finite() && v.im.is_finite()));
+    let mut nad_bp =
+        NadBvp::new(&cx_nad, &gr, &md_1, &nm_p, &nad_osc_par).expect("NadBvp");
+    let nad_wave = nad_wave_inhom(
+        &mut nad_bp,
+        &st,
+        &[
+            Cplx::from_real(1.0),
+            Cplx::from_real(0.0),
+            Cplx::from_real(0.0),
+        ],
+        &[
+            Cplx::from_real(0.5),
+            Cplx::from_real(0.0),
+            Cplx::from_real(0.0),
+        ],
+        2,
+        &mut NoTap,
+    )
+    .expect("nad_wave_inhom");
+    assert_eq!(nad_wave.omega, st.omega);
+
+    // Radial l=0 inhomogeneous wave.
+    let md_0 = ModePar {
+        l: 0,
+        ..ModePar::default()
+    };
+    let cx_0 =
+        Context::new(&ml, &k, &gr, &md_0, &os_ad, &rt_p).expect("context rad");
+    let mut rad_bp =
+        RadBvp::new(&cx_0, &gr, &md_0, &nm_p, &os_ad).expect("RadBvp");
+    let rad_wave =
+        rad_wave_inhom(&mut rad_bp, 3.0, &[1.0], &[0.5], 3, &mut NoTap)
+            .expect("rad_wave_inhom");
+    assert_eq!(rad_wave.omega.re, 3.0);
+}
+
+#[test]
+fn context_cutoff_freq_scales_match_atmos_cutoffs() {
+    use spyres_gyre::atmos::eval_atmos_coeffs_unno;
+    use spyres_gyre::atmos_cutoff::eval_atmos_cutoff_freqs;
+
+    let k = standard_constants();
+    let (global, rows, version) = uniform_sphere_mesa_data(11, 0.0, 0.0, 0.0);
+    let ml =
+        EvolModel::from_mesa(&ModelPar::default(), &global, &rows, version, &k)
+            .expect("from_mesa");
+    let gr = ml.gr.clone();
+    let md_p = ModePar {
+        l: 1,
+        ..ModePar::default()
+    };
+    let os_p = OscPar {
+        outer_bound: "UNNO".into(),
+        ..OscPar::default()
+    };
+    let cx =
+        Context::new(&ml, &k, &gr, &md_p, &os_p, &RotPar::default()).unwrap();
+    let (v, a_s, c_1, g_1) = eval_atmos_coeffs_unno(&ml, gr.pt_o()).unwrap();
+    let (lo, hi) = eval_atmos_cutoff_freqs(
+        v,
+        a_s,
+        c_1,
+        g_1,
+        f64::from(md_p.l * (md_p.l + 1)),
+    )
+    .unwrap();
+    assert_eq!(
+        cx.freq_scale("ACOUSTIC_CUTOFF").unwrap().to_bits(),
+        (1.0 / hi).to_bits()
+    );
+    assert_eq!(
+        cx.freq_scale("GRAVITY_CUTOFF").unwrap().to_bits(),
+        (1.0 / lo).to_bits()
+    );
+}
+
+#[test]
+fn classify_tide_distinguishes_dynamic_static_and_mixed() {
+    use spyres_gyre::tidal_resp_m::{
+        classify_tide_, DYNAMIC_TIDE, MIXED_TIDE, STATIC_TIDE,
+    };
+
+    let k = standard_constants();
+    let omega_dyn =
+        (k.g_gravity * fc::MSUN / (fc::RSUN * fc::RSUN * fc::RSUN)).sqrt();
+    let (global, mut rows, version) =
+        uniform_sphere_mesa_data(11, 0.0, 0.0, 0.0);
+    // Vary dimensionless Omega_rot across 0.0..=0.5 so omega_c = 2 - 2*Omega_rot
+    // spans 1.0..=2.0.
+    for (j, row) in rows.iter_mut().enumerate() {
+        row[17] = 0.05 * omega_dyn * (j as f64);
+    }
+    let ml =
+        EvolModel::from_mesa(&ModelPar::default(), &global, &rows, version, &k)
+            .expect("from_mesa");
+    let gr = ml.gr.clone();
+    let md_p = ModePar {
+        l: 2,
+        m: 2,
+        ..ModePar::default()
+    };
+    let rt_p = RotPar {
+        omega_rot_source: "MODEL".into(),
+        ..RotPar::default()
+    };
+    let cx = Context::new(&ml, &k, &gr, &md_p, &OscPar::default(), &rt_p)
+        .expect("context");
+    assert_eq!(classify_tide_(&cx, &gr, 0.5, 2.0).unwrap(), DYNAMIC_TIDE);
+    assert_eq!(classify_tide_(&cx, &gr, 2.5, 2.0).unwrap(), STATIC_TIDE);
+    assert_eq!(classify_tide_(&cx, &gr, 1.5, 2.0).unwrap(), MIXED_TIDE);
+}
+
+#[test]
+fn tar_rot_lambda_and_l_e_match_fit_table_for_real_and_complex_omega() {
+    use spyres_gyre::hdf5io::Hdf5Io;
+
+    let mut hi = Hdf5Io::open_ro(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/tar_fit.m+1.k+0.h5"
+    ))
+    .expect("tar_fit table");
+    let md_p = ModePar {
+        l: 1,
+        m: 1,
+        ..ModePar::default()
+    };
+    let rt_p = RotPar {
+        coriolis_method: "TAR".into(),
+        ..RotPar::default()
+    };
+    let tr = TarRot::new(&md_p, &rt_p, &mut hi.root_read()).expect("TarRot");
+    let lam_r = tr.lambda_r(0.2, 1.2).expect("lambda_r");
+    let le_r = tr.l_e_r(0.2, 1.2).expect("l_e_r");
+    let want_le_r = f64::midpoint(-1.0, (1.0 + 4.0 * lam_r).sqrt());
+    assert_eq!(le_r.to_bits(), want_le_r.to_bits());
+
+    let lam_c = tr.lambda_c(0.2, Cplx::new(1.2, 0.0)).expect("lambda_c");
+    assert!((lam_c.re - lam_r).abs() <= 1.0e-12 * lam_r.abs());
+    assert!(lam_c.im.abs() <= 1.0e-12);
+    let le_c = tr.l_e_c(0.2, Cplx::new(1.2, 0.0)).expect("l_e_c");
+    assert!((le_c.re - le_r).abs() <= 1.0e-12 * le_r.abs());
+    assert!(le_c.im.abs() <= 1.0e-12);
+}

@@ -5,8 +5,8 @@
 use spyres_math::Quad;
 
 use crate::orbit_par_m::OrbitPar;
-use crate::tar_eigen_m::{lambda, lambda_a, qsqrt, xi};
-use crate::tar_fit_m::{lambda_norm_grav, lambda_norm_ross};
+use crate::tar_eigen_m::{lambda, lambda_a, lambda_asymp, qsqrt, xi};
+use crate::tar_fit_m::{lambda_norm_grav, lambda_norm_ross, TarFit};
 use crate::tidal_coeff_m::{hansen_x, orbit_quad};
 use crate::GyreError;
 
@@ -67,4 +67,50 @@ fn orbit_quad_of_constant_is_two_pi_over_two_times_pi() {
     let pi = crate::math_m::MathConstants::init().pi;
     let v = orbit_quad(&|_, _, _| 1.0, 0.3, 1e-12, None, pi).unwrap();
     assert!((v - 2.0 * pi).abs() < 1e-9);
+}
+
+#[test]
+fn lambda_asymp_covers_grav_kelv_and_ross_and_high_q_bisect() {
+    // Prograde grav (m*q >= 0, k >= 1), Kelvin (k == 0), retrograde grav
+    // (m*q < 0, k >= -1), and Rossby (m*q < 0, k <= -2).
+    let g_pro = lambda_asymp(100.0, 1, 1).expect("prograde grav");
+    let kelv = lambda_asymp(100.0, 1, 0).expect("kelvin");
+    let g_ret = lambda_asymp(-100.0, 1, 0).expect("retrograde grav");
+    let ross = lambda_asymp(-100.0, 1, -2).expect("rossby");
+    for v in [g_pro, kelv, g_ret, ross] {
+        assert!(v.is_finite() && v > 0.0, "got {v}");
+    }
+    assert!(lambda_asymp(100.0, 1, -1).is_err());
+
+    // |q| >= Q_TRANS = 1e4 enters the asymptotic-estimate branch of
+    // lambda_a_bisect.
+    let high_q = lambda(2.0e4, 1, 1).expect("high-q bisect");
+    let asymp = lambda_asymp(2.0e4, 1, 1).expect("high-q asymp");
+    assert!((high_q - asymp).abs() <= 1.0e-3 * asymp.abs());
+}
+
+#[test]
+fn tar_fit_from_tol_and_write_roundtrip_grav_and_rossby() {
+    use crate::hdf5io::Hdf5Io;
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_gyre_tar_fit_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+
+    for (tag, m, k, q) in [("grav", 1, 0, 0.5), ("ross", 1, -2, -10.0)] {
+        let tf = TarFit::from_tol(m, k, 1.0e-5).expect("TarFit::from_tol");
+        let path = dir.join(format!("{tag}.h5"));
+        let fname = path.to_string_lossy().into_owned();
+        let mut hw = Hdf5Io::create(&fname);
+        tf.write(&mut hw.root_write()).expect("TarFit::write");
+        hw.final_().expect("flush hdf5");
+
+        let mut hr = Hdf5Io::open_ro(&fname).expect("open hdf5");
+        let back = TarFit::read(&mut hr.root_read()).expect("TarFit::read");
+        let want = tf.lambda_r(q).expect("orig lambda_r");
+        let got = back.lambda_r(q).expect("roundtrip lambda_r");
+        assert_eq!(got.to_bits(), want.to_bits());
+        std::fs::remove_file(&path).expect("rm file");
+    }
+    std::fs::remove_dir(&dir).expect("rm dir");
 }

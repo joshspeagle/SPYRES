@@ -248,7 +248,7 @@ def test_real_repo_routines_and_deferred_issues(
     assert len(records) == expected_routines
     assert len(scoped_rows) == expected_routines
     assert loaded.routine_table_count == expected_routines
-    assert loaded.routine_override_count == 327
+    assert loaded.routine_override_count == 420
     assert loaded.deferred_issue_count >= 21
 
     # Explicit override in routines.toml is preserved over port_manifest.

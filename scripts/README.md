@@ -65,7 +65,7 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
   `render_extras_status.py`,
   `render_extras_routines.py`, `render_unported_branches.py`,
   `report_unsupported_controls.py`, `sample_migration_map_audit.py`,
-  `triage_settings_conflicts.py`,
+  `triage_settings_conflicts.py`, `verify_routine_evidence_cov.py`,
   `generate_fast_vs_strict_report.py`,
   `gyre_adipls_measurement.py`, `run_evolution_profile_26_4_1.py`,
   `_mesa_profile_helpers.py`:
