@@ -422,6 +422,11 @@ def _install_archive(
                     if member.isfile():
                         extracted_bytes += member.size
                     tf.extract(member, path=dest_root, filter="data")
+            # tarfile stops at the end-of-archive marker; draining trailing
+            # record padding prevents SIGPIPE (-13) when closing the zstd -dc
+            # stdout pipe.
+            while zin.read(65536):
+                pass
         if (
             bundle.unpacked_size_bytes > 0
             and extracted_bytes != bundle.unpacked_size_bytes

@@ -7,6 +7,9 @@ import hashlib
 import io
 import lzma
 import pathlib
+import shutil
+import subprocess
+import sys
 import tarfile
 import urllib.request
 
@@ -153,6 +156,79 @@ def test_install_archive_tar_xz_extracts_verified_tree(
     )
     _archive._install_archive(tar_xz, tmp_path / "tar_ok", bundle)
     assert (tmp_path / "tar_ok" / "sub" / "item.txt").read_bytes() == payload
+
+
+def test_install_archive_drains_trailing_tar_padding_through_zstd_cli_pipe(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Draining trailing tar padding avoids SIGPIPE (-13) on zstd CLI pipe."""
+    payload = b"mesa"
+    tar_buf = io.BytesIO()
+    with tarfile.open(fileobj=tar_buf, mode="w") as tf:
+        info = tarfile.TarInfo("sub/item.txt")
+        info.size = len(payload)
+        tf.addfile(info, io.BytesIO(payload))
+    # Append 512 KiB of zero padding after the end-of-archive blocks so the
+    # child remains blocked writing to stdout if the reader closes early.
+    padded_tar_bytes = tar_buf.getvalue() + b"\x00" * (512 * 1024)
+    padded_tar = tmp_path / "padded.tar.zst"
+    padded_tar.write_bytes(padded_tar_bytes)
+    padded_sha = hashlib.sha256(padded_tar_bytes).hexdigest()
+
+    helper = tmp_path / "fake_zstd.py"
+    helper.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, signal, sys\n"
+        "signal.signal(signal.SIGPIPE, signal.SIG_DFL)\n"
+        "data = pathlib.Path(sys.argv[2]).read_bytes()\n"
+        "out = sys.stdout.buffer\n"
+        "for pos in range(0, len(data), 16384):\n"
+        "    out.write(data[pos : pos + 16384])\n"
+        "out.flush()\n",
+        encoding="utf-8",
+    )
+    helper.chmod(0o755)
+
+    real_zstd = shutil.which("zstd")
+    monkeypatch.setitem(sys.modules, "compression", None)
+    monkeypatch.setitem(sys.modules, "compression.zstd", None)
+    monkeypatch.setitem(sys.modules, "zstandard", None)
+    monkeypatch.setattr(shutil, "which", lambda _name: str(helper))
+
+    fake_bundle = _sample_bundle(
+        name="pack",
+        kind="tar_zst",
+        archive="padded.tar.zst",
+        target_relpath="sub",
+        archive_sha256=padded_sha,
+        unpacked_size_bytes=len(payload),
+    )
+    fake_dest = tmp_path / "tar_zst_fake"
+    _archive._install_archive(padded_tar, fake_dest, fake_bundle)
+    assert (fake_dest / "sub" / "item.txt").read_bytes() == payload
+
+    if real_zstd is not None:
+        real_zst = tmp_path / "real.tar.zst"
+        compressed = subprocess.run(
+            [real_zstd, "-q", "-c", str(padded_tar)],
+            check=True,
+            capture_output=True,
+        ).stdout
+        real_zst.write_bytes(compressed)
+        real_sha = hashlib.sha256(compressed).hexdigest()
+        monkeypatch.setattr(shutil, "which", lambda _name: real_zstd)
+        real_bundle = _sample_bundle(
+            name="pack",
+            kind="tar_zst",
+            archive="real.tar.zst",
+            target_relpath="sub",
+            archive_sha256=real_sha,
+            unpacked_size_bytes=len(payload),
+        )
+        real_dest = tmp_path / "tar_zst_real"
+        _archive._install_archive(real_zst, real_dest, real_bundle)
+        assert (real_dest / "sub" / "item.txt").read_bytes() == payload
 
 
 def test_install_archive_tar_xz_with_size_mismatch_raises_value_error(
