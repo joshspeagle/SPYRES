@@ -6,7 +6,8 @@
 //! Marchant & Sana 2022, A&A 661, A123), interpolating 2D piecewise-monotonic
 //! Steffen cubic splines over $\log_{10}(M_{\mathrm{other}}/M_{\mathrm{this}})$
 //! and fractional Roche-lobe radius $a_r = r / R_L$ from
-//! `$MESA_DIR/data/roche_data/{fp,ft,irot,psi}_data.txt`.
+//! `SPYRES_DATA_DIR/roche_data/{fp,ft,irot,psi}_data.txt` (the `roche_data`
+//! bundle, sourced unmodified from MESA `26.4.1` `data/roche_data/`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ use spyres_star::{
     StarError, TidalDeformationHandle, TidalDeformationHook,
     TidalShellDeformation,
 };
-use spyres_utils::resolve_mesa_test_inputs_dir;
+use spyres_utils::resolve_spyres_data_dir;
 
 use crate::physics::orbit::eval_rlobe;
 use crate::system::system::BinarySystem;
@@ -26,7 +27,7 @@ use crate::system::system::BinarySystem;
 /// radius derivatives (`nudge` in `binary_roche_deformation.f90:43`).
 pub const ROCHE_NUDGE: f64 = 1.0e-4;
 
-/// 2D rectilinear grid table loaded from `$MESA_DIR/data/roche_data/*_data.txt`.
+/// 2D rectilinear grid table loaded from `SPYRES_DATA_DIR/roche_data/*_data.txt`.
 #[derive(Debug, Clone)]
 pub struct RocheTable2D {
     /// Grid coordinates $x_i = \log_{10}(M_{\mathrm{other}} / M_{\mathrm{this}})$.
@@ -316,12 +317,12 @@ pub struct RocheDeformationTables {
 static GLOBAL_ROCHE_TABLES: OnceLock<Result<RocheDeformationTables, String>> =
     OnceLock::new();
 
-fn resolve_roche_data_dir_from(mesa_root: &Path) -> Result<PathBuf, StarError> {
-    let dir = mesa_root.join("data").join("roche_data");
+fn resolve_roche_data_dir_from(data_root: &Path) -> Result<PathBuf, StarError> {
+    let dir = data_root.join("roche_data");
     if !dir.is_dir() {
         return Err(StarError::IoError(format!(
-            "roche_data directory not found at '{}' (set MESA_DIR or run \
-             `spyres data fetch --include-test-inputs`)",
+            "roche_data directory not found at '{}' (set SPYRES_DATA_DIR or \
+             run `spyres data fetch`)",
             dir.display()
         )));
     }
@@ -329,7 +330,7 @@ fn resolve_roche_data_dir_from(mesa_root: &Path) -> Result<PathBuf, StarError> {
 }
 
 fn resolve_roche_data_dir() -> Result<PathBuf, StarError> {
-    resolve_roche_data_dir_from(&resolve_mesa_test_inputs_dir())
+    resolve_roche_data_dir_from(&resolve_spyres_data_dir())
 }
 
 impl RocheDeformationTables {
@@ -365,7 +366,7 @@ impl RocheDeformationTables {
     }
 
     /// Returns the lazily initialized global [`RocheDeformationTables`],
-    /// loaded from `data/roche_data` under [`resolve_mesa_test_inputs_dir`].
+    /// loaded from `roche_data` under [`resolve_spyres_data_dir`].
     pub fn global() -> Result<&'static Self, StarError> {
         let res = GLOBAL_ROCHE_TABLES.get_or_init(|| {
             let dir = resolve_roche_data_dir().map_err(|e| e.to_string())?;

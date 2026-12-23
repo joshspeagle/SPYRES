@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use spyres_math::safe_log10;
-use spyres_utils::{resolve_mesa_test_inputs_dir, resolve_spyres_data_dir};
+use spyres_utils::resolve_spyres_data_dir;
 
 use crate::h5::{GroupChild, Hdf5File};
 use crate::loader::{kap_tables, AesopusData, AesopusSlice, AesopusZSet};
@@ -57,13 +57,6 @@ fn resolve_aesopus_disk_path(trimmed: &str) -> Option<PathBuf> {
     if direct.is_absolute() {
         return None;
     }
-    let mesa_cand = resolve_mesa_test_inputs_dir()
-        .join("data")
-        .join("kap_data")
-        .join(trimmed);
-    if mesa_cand.is_file() {
-        return Some(mesa_cand);
-    }
     let data_cand = resolve_spyres_data_dir().join("kap_data").join(trimmed);
     if data_cand.is_file() {
         return Some(data_cand);
@@ -93,8 +86,7 @@ pub fn aesopus_source_exists(filename: &str) -> bool {
 ///    exists on disk.
 /// 2. Bundled `AESOPUS_AGSS09.h5` fast path when `filename` is the bare
 ///    filename `"AESOPUS_AGSS09.h5"`.
-/// 3. `$MESA_DIR/data/kap_data/<filename>` or
-///    `SPYRES_DATA_DIR/kap_data/<filename>`.
+/// 3. `SPYRES_DATA_DIR/kap_data/<filename>`.
 ///
 /// # Errors
 /// Returns [`KapError::InvalidOption`] if `filename` is empty, or

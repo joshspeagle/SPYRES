@@ -185,9 +185,8 @@ impl RateTable1D {
 
     /// Resolves and loads `filename` following upstream MESA precedence
     /// (`rates/private/raw_rates.f90:948-960`): local / `search_dir` file first,
-    /// then `$MESA_DIR/data/rates_data/rate_tables/<filename>` (or
-    /// `SPYRES_DATA_DIR/rates_data/rate_tables/<filename>`, the `rates_data`
-    /// data bundle).
+    /// then `SPYRES_DATA_DIR/rates_data/rate_tables/<filename>` (the
+    /// `rates_data` data bundle).
     ///
     /// # Errors
     /// Returns [`RatesError::InvalidTableData`] if the file cannot be found,

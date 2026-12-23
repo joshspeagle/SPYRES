@@ -2,8 +2,7 @@
 //! Standalone `gyre/test` and `adipls/test` suite drivers relocated out of
 //! Layer 3 pulsation crates (`#1841`).
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
 
 use spyres_adipls::adipls_setobs::{
     read_agsm_set_obs_icase6, FGONG_AMDL_STANDALONE_CGRAV,
@@ -14,6 +13,7 @@ use spyres_adipls::parser::prune_adipls_c_in;
 use spyres_adipls::AdiplsError;
 use spyres_gyre::mesa::{parse_mesa_model_inputs, GyreMesa};
 use spyres_gyre::GyreError;
+use spyres_testing::ScratchTempDir;
 
 /// Runs the upstream MESA `gyre/test` driver (`test_gyre.f90`) and returns all
 /// `REAL(md%freq('UHZ'))` and `md%E_norm()` values in order.
@@ -79,41 +79,6 @@ pub fn run_adipls_test_suite_from_fgong(
     read_adipls_test_dir_set_obs(tmp.path())
 }
 
-/// RAII temporary scratch directory under `std::env::temp_dir()` removed on drop.
-struct ScratchTempDir {
-    path: PathBuf,
-}
-
-impl ScratchTempDir {
-    fn new(prefix: &str) -> Result<Self, AdiplsError> {
-        static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "{prefix}_{}_{}",
-            std::process::id(),
-            id
-        ));
-        if path.exists() {
-            let _ = std::fs::remove_dir_all(&path);
-        }
-        std::fs::create_dir_all(&path).map_err(|e| AdiplsError::Io {
-            path: Some(path.display().to_string()),
-            message: e.to_string(),
-        })?;
-        Ok(Self { path })
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for ScratchTempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
-
 /// Converts FGONG input to `amdl.mesa` in a fresh [`ScratchTempDir`] and prunes
 /// `adipls.c.in` using `get-input` rules.
 fn prepare_adipls_test_dir_from_fgong(
@@ -125,7 +90,12 @@ fn prepare_adipls_test_dir_from_fgong(
     let amdl_bytes = amdl.to_unformatted_bytes()?;
     let pruned_in = prune_adipls_c_in(adipls_in_raw);
 
-    let tmp = ScratchTempDir::new("spyres_adipls_hex")?;
+    let tmp = ScratchTempDir::new("spyres_adipls_hex").map_err(|e| {
+        AdiplsError::Io {
+            path: None,
+            message: e.to_string(),
+        }
+    })?;
     let amdl_path = tmp.path().join("amdl.mesa");
     std::fs::write(&amdl_path, amdl_bytes).map_err(|e| AdiplsError::Io {
         path: Some(amdl_path.display().to_string()),

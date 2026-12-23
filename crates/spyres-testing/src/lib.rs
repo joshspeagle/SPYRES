@@ -10,6 +10,7 @@
 
 mod compare;
 mod parser;
+mod scratch;
 mod types;
 
 pub use compare::{assert_golden_records_match, assert_values_match};
@@ -17,4 +18,5 @@ pub use parser::{
     extract_golden_table, is_fortran_float_token, is_integer_token,
     parse_fortran_float, parse_golden_file, parse_golden_text,
 };
+pub use scratch::ScratchTempDir;
 pub use types::{GoldenComparisonSummary, GoldenError, GoldenRecord};

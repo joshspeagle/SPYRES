@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use spyres_utils::{resolve_mesa_test_inputs_dir, resolve_spyres_data_dir};
+use spyres_utils::resolve_spyres_data_dir;
 
 pub(crate) fn parse_fortran_f64(tok: &str) -> Option<f64> {
     if let Ok(v) = tok.parse::<f64>() {
@@ -33,14 +33,6 @@ pub(crate) fn resolve_special_rate_disk_path(
     }
     if direct.is_file() {
         return Some(direct.to_path_buf());
-    }
-    let mesa_cand = resolve_mesa_test_inputs_dir()
-        .join("data")
-        .join("rates_data")
-        .join("rate_tables")
-        .join(trimmed);
-    if mesa_cand.is_file() {
-        return Some(mesa_cand);
     }
     let data_cand = resolve_spyres_data_dir()
         .join("rates_data")

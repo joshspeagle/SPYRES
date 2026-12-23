@@ -115,6 +115,21 @@ test_only = false
 description = "89 canonical FreeEOS (Z, X) 4D EOS composition slices in compact FMDTRW01 binary format (identical in MESA 26.4.1)."
 
 [[bundles]]
+name = "roche_data"
+archive = "roche-data-v1.tar.zst"
+kind = "tar_zst"
+bundle_root = "data"
+target_relpath = "roche_data"
+manifest_file = "bundle_hashes/roche_data.sha256.tsv"
+sentinel_relpaths = ["roche_data/PROVENANCE.json", "roche_data/SHA256SUMS.tsv", "roche_data/fp_data.txt", "roche_data/ft_data.txt", "roche_data/irot_data.txt", "roche_data/psi_data.txt"]
+archive_sha256 = "028dbe9bf608fbfb387b8091ff218233e6ad8ed623805fc9f6f2eaa7b19c520a"
+archive_size_bytes = 1440682
+unpacked_sha256 = ""
+unpacked_size_bytes = 4847110
+test_only = false
+description = "Unmodified MESA 26.4.1 data/roche_data tidal distortion tables (fp_data.txt, ft_data.txt, irot_data.txt, psi_data.txt) with PROVENANCE.json and SHA256SUMS.tsv (scripts/data/build_roche_data.py)."
+
+[[bundles]]
 name = "mesa_test_inputs"
 archive = "mesa-test-inputs-v2.tar.zst"
 kind = "tar_zst"
