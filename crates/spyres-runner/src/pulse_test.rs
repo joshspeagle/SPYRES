@@ -13,7 +13,7 @@ use spyres_adipls::parser::prune_adipls_c_in;
 use spyres_adipls::AdiplsError;
 use spyres_gyre::mesa::{parse_mesa_model_inputs, GyreMesa};
 use spyres_gyre::GyreError;
-use spyres_testing::ScratchTempDir;
+use spyres_utils::ScratchTempDir;
 
 /// Runs the upstream MESA `gyre/test` driver (`test_gyre.f90`) and returns all
 /// `REAL(md%freq('UHZ'))` and `md%E_norm()` values in order.

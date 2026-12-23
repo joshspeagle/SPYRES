@@ -20,7 +20,6 @@ spyres-gyre = { path = "../spyres-gyre" }
 spyres-math = { path = "../spyres-math" }
 spyres-schema = { path = "../spyres-schema", features = ["serde"] }
 spyres-star = { path = "../spyres-star" }
-spyres-testing = { path = "../spyres-testing" }
 spyres-utils = { path = "../spyres-utils" }
 
 [dev-dependencies]
@@ -31,6 +30,7 @@ spyres-eos = { path = "../spyres-eos" }
 spyres-kap = { path = "../spyres-kap" }
 spyres-net = { path = "../spyres-net" }
 spyres-rates = { path = "../spyres-rates" }
+spyres-testing = { path = "../spyres-testing" }
 
 [lints]
 workspace = true

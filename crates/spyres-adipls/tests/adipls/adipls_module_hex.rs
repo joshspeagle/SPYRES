@@ -10,7 +10,7 @@ use spyres_adipls::model::{fgong_amdl_standalone, FgongModel};
 use spyres_adipls::parser::prune_adipls_c_in;
 use spyres_adipls::{run_adipls_program, AdiplsError};
 use spyres_math::{math_init, with_numerics_mode, NumericsMode};
-use spyres_testing::ScratchTempDir;
+use spyres_utils::ScratchTempDir;
 
 fn prepare_adipls_test_dir_from_fgong(
     fgong_raw: &str,

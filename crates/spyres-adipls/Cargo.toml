@@ -13,7 +13,6 @@ spyres-math = { path = "../spyres-math" }
 spyres-utils = { path = "../spyres-utils" }
 
 [dev-dependencies]
-spyres-testing = { path = "../spyres-testing" }
 spyres-utils = { path = "../spyres-utils" }
 
 [lints]
