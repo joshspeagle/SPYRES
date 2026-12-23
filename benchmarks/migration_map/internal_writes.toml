@@ -1512,7 +1512,7 @@ status = "ported"
 trigger = "In get_revised_mass: executes s% initial_mass = init_mass"
 evidence = "test:spyres-star::init::init_extra::tests::get_revised_mass_caps_dt_next_with_mesa_min_semantics"
 issues = ["#1815"]
-notes = "Equivalent: get_revised_mass is dead unexported private code with zero callers in MESA star/private/init_model.f90:27-62, and all live MESA mass-revision paths (get_zams_model, do_relax_mass) mutate model.controls.initial_mass identically (#1915)."
+notes = "Equivalent: get_revised_mass is dead unexported private code with zero callers in MESA star/private/init_model.f90:27-62, and all live MESA mass-revision paths (get_zams_model, do_relax_mass) mutate model.controls.initial_mass identically (#1915). Idempotent on every path: star/private/init_model.f90:45 saves init_mass = s% initial_mass, do_read_saved_model (star/private/read_model.f90:223,283,368) reads initial_mass into a local and writes only s% mstar, and do_relax_mass (star/private/relax.f90:146-151,189; crates/spyres-star/src/init/relax_mass_comp.rs:235) either returns early without changing initial_mass or sets initial_mass = new_mass (= init_mass)."
 [[internal_writes]]
 site_id = "phase_separation:skye_use_ion_offsets:l111"
 namelist = "eos"
@@ -2595,6 +2595,7 @@ status = "ported"
 trigger = "In before_evolve_relax_M_center: executes s% max_model_number = -111"
 evidence = "test:spyres-star::init::relax_mass_comp::tests::relax_m_center_enter_exit_and_before_evolve_write_controls"
 issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_M_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2399-2400; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
 # call chain: direct: do_relax_r_center asserts write_log relax:do_relax_r_center:enter max_model_number=<none>
 [[internal_writes]]
@@ -2655,6 +2656,7 @@ status = "ported"
 trigger = "In before_evolve_relax_R_center: executes s% max_model_number = -111"
 evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
 issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_R_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2548-2549; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
 # call chain: direct: do_relax_v_center asserts write_log relax:do_relax_v_center:enter max_model_number=<none>
 [[internal_writes]]
@@ -2715,6 +2717,7 @@ status = "ported"
 trigger = "In before_evolve_relax_v_center: executes s% max_model_number = -111"
 evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
 issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_v_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2698-2699; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
 # call chain: direct: do_relax_l_center asserts write_log relax:do_relax_l_center:enter max_model_number=<none>
 [[internal_writes]]
@@ -2786,6 +2789,7 @@ status = "ported"
 trigger = "In before_evolve_relax_L_center: executes s% max_model_number = -111"
 evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
 issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_L_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2811-2812; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
 [[internal_writes]]
 site_id = "relax:mass_change:l285"
