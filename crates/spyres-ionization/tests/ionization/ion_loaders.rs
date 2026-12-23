@@ -240,7 +240,11 @@ fn test_read_upstream_fortran_cache_and_fe56_when_mesa_dir_present() {
     for (log_ne, log_t) in [(30.5_f64, 7.9_f64), (26.0, 7.0), (24.5, 6.1)] {
         let v_dir = fe56.eval(log_ne, log_t).expect("eval from_data_dir");
         let v_bin = builtin_fe.eval(log_ne, log_t).expect("eval builtin");
-        assert!((v_dir - v_bin).abs() < 1.0e-12);
+        assert_eq!(
+            v_dir.to_bits(),
+            v_bin.to_bits(),
+            "fe56 ({log_ne}, {log_t}) raw={v_dir:?} builtin={v_bin:?}"
+        );
     }
 
     let bin_file = ion_data_dir.join("cache").join("ion_00z00x.bin");
