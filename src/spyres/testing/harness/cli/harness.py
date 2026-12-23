@@ -746,6 +746,7 @@ def _run_entry_photo_restart(
     ref_roots: list[pathlib.Path],
     artifacts_comparison: Any = None,
     expected_stage_final_model: int | None = None,
+    via_config: bool = False,
 ) -> photo_restart.RestartCheck:
     case_dir = runner_paths.resolve_case_dir(
         entry.suite, entry.case, mesa_dir=mesa_dir
@@ -781,6 +782,8 @@ def _run_entry_photo_restart(
         artifacts_comparison=artifacts_comparison,
         base_dir=base_dir,
         cold_nets_dir=cold_nets_dir,
+        via_config=via_config,
+        mesa_dir=mesa_dir,
     )
 
 
@@ -797,6 +800,7 @@ def _with_photo_restart(
     numerics_mode: str = "strict",
     allow_unsupported_controls: bool = False,
     extras_factory: str | None = None,
+    via_config: bool = False,
     ns: argparse.Namespace | None = None,
 ) -> list[_verdict_types.CaseHarnessRecord]:
     """Attach each executed case's photo-restart check result."""
@@ -855,6 +859,7 @@ def _with_photo_restart(
             ref_roots=ref_roots,
             artifacts_comparison=r.artifacts_comparison,
             expected_stage_final_model=expected_final,
+            via_config=via_config,
         )
         out.append(dataclasses.replace(r, photo_restart=chk))
     return out
@@ -1017,6 +1022,7 @@ def _run_photo_restart_only_entries(
             ref_roots=ref_roots,
             artifacts_comparison=base_arts,
             expected_stage_final_model=expected_final,
+            via_config=bool(getattr(ns, "via_config", False)),
         )
         return _photo_restart_only_record(
             entry,
@@ -1364,6 +1370,7 @@ def harness_main(argv: list[str] | None = None) -> int:
                         ns.allow_unsupported_controls
                     ),
                     extras_factory=ns.extras_factory,
+                    via_config=bool(getattr(ns, "via_config", False)),
                     ns=ns,
                 )
 

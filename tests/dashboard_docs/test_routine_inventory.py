@@ -663,3 +663,61 @@ def test_match_routines_resolves_duplicate_names_by_first_line() -> None:
         rows[2]
     ]
     assert routine_gate.match_routines("solve_root_r_::inner@81", rows) == []
+
+
+def test_build_routine_table_check_fails_on_stale_reach_rows(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``build_routine_table.py --check`` fails when stale reach rows exist."""
+    import importlib.util
+    import sys
+
+    from spyres.testing.inventory import routine_table
+
+    script = (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "scripts"
+        / "dashboard"
+        / "build_routine_table.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "_build_routine_table_mod", script
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+
+    stale_table = {
+        "header": {
+            "reach_modules": {
+                "star": {"ids": {"stale": 3, "missing": 0}},
+                "turb": {"ids": {"stale": 0}},
+            },
+            "reach_census": [{"module": "star", "state": "current"}],
+            "case_reached_state": "current",
+        }
+    }
+    assert routine_table.stale_reach_summary(stale_table) == [
+        "reach_modules[star]: stale=3"
+    ]
+    clean_table = {
+        "header": {
+            "reach_modules": {"star": {"ids": {"stale": 0}}},
+            "reach_census": [{"module": "star", "state": "current"}],
+            "case_reached_state": "current",
+        }
+    }
+    assert routine_table.stale_reach_summary(clean_table) == []
+
+    monkeypatch.setattr(
+        routine_table,
+        "build_outputs_and_table",
+        lambda _root: ({}, stale_table),
+    )
+    monkeypatch.setattr(mod, "check_uncommitted_outputs", lambda *_a, **_kw: 0)
+    rc = mod.main(["--check", "--repo-root", str(tmp_path)])
+    assert rc == 1
+    assert "reach_modules[star]: stale=3" in capsys.readouterr().err

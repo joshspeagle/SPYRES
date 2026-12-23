@@ -100,6 +100,10 @@ jobs:
               echo "::error::harness_only and rust_ignored_only are mutually exclusive" >&2
               exit 1
             fi
+            if [ "${{ inputs.via_config }}" = "true" ] && [ "${{ inputs.rust_extras }}" = "true" ]; then
+              echo "::error::via_config and rust_extras are mutually exclusive" >&2
+              exit 1
+            fi
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -335,7 +339,7 @@ jobs:
           # campaign-shard.yml omits --photo-restart-check under --rust-extras
           # (#1835); restart checking stays covered by the nightly Python path
           # and the CLI ./re job.
-          KNOWN_GAPS_PHOTO_ARGS=(--require-photo-restart)
+          KNOWN_GAPS_PHOTO_ARGS=(--require-photo-restart --min-photo-restarts 67)
           if [ "$RUST_EXTRAS" = "true" ]; then
             KNOWN_GAPS_PHOTO_ARGS=()
           fi

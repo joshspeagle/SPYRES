@@ -1645,3 +1645,130 @@ def test_known_gaps_gate_enforces_photo_restart_and_declared_gaps(
         ]
     )
     assert rc_req == 0
+
+
+def test_known_gaps_gate_enforces_min_photo_restarts(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Fail when passing photo restarts fall below --min-photo-restarts."""
+    repo = _write_fake_repo(tmp_path)
+
+    def _write_report(name: str, passed: int) -> pathlib.Path:
+        rows: list[dict[str, object]] = []
+        for idx in range(passed):
+            rows.append(
+                {
+                    "suite": "star",
+                    "case": f"pass_{idx}",
+                    "executed": True,
+                    "verdict": "pass",
+                    "bit_identical": True,
+                    "artifacts_comparison": {
+                        "status": "ok",
+                        "byte_identical": True,
+                        "total_ref_files": 1,
+                        "total_run_files": 1,
+                        "differing_files": 0,
+                        "missing_run_files": 0,
+                        "extra_run_files": 0,
+                    },
+                    "photo_restart": {
+                        "status": "pass",
+                        "artifact_verified": True,
+                    },
+                }
+            )
+        rows.append(
+            {
+                "suite": "star",
+                "case": "not_restarted",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "ok",
+                    "byte_identical": True,
+                    "total_ref_files": 1,
+                    "total_run_files": 1,
+                    "differing_files": 0,
+                    "missing_run_files": 0,
+                    "extra_run_files": 0,
+                },
+                "photo_restart": {"status": "not restarted upstream"},
+            }
+        )
+        p = tmp_path / name
+        p.write_text(
+            json.dumps(
+                {
+                    "summary": {
+                        "photo_restart_summary": {
+                            "total": len(rows),
+                            "checked": passed,
+                            "passed": passed,
+                        }
+                    },
+                    "run": {
+                        "compare_artifacts": True,
+                        "photo_restart_check": True,
+                    },
+                    "cases": rows,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return p
+
+    rep_67 = _write_report("pr_67.json", 67)
+    rep_66 = _write_report("pr_66.json", 66)
+
+    assert (
+        known_gaps_gate.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--require-photo-restart",
+                "--min-photo-restarts",
+                "67",
+                "--harness-json",
+                str(rep_67),
+            ]
+        )
+        == 0
+    )
+
+    out_66 = tmp_path / "gate_66.json"
+    assert (
+        known_gaps_gate.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--require-photo-restart",
+                "--min-photo-restarts",
+                "67",
+                "--harness-json",
+                str(rep_66),
+                "--json-out",
+                str(out_66),
+            ]
+        )
+        == 1
+    )
+    payload = json.loads(out_66.read_text(encoding="utf-8"))
+    assert any(
+        "insufficient_photo_restarts" in item
+        for item in payload["undeclared_non_identical_cases"]
+    )
+    assert (
+        known_gaps_gate.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--min-photo-restarts",
+                "67",
+                "--harness-json",
+                str(rep_67),
+            ]
+        )
+        == 1
+    )

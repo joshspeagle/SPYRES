@@ -775,6 +775,13 @@ kind = "invariant"
 provenance = "Pure-Python SO=0 unit tests for scripts/ci/check_spyres_run_case.py covering handler-spec resolution, broken-handler negative control, run-record extras checking, and case_table output rendering (#1828)."
 
 [[tests]]
+path = "tests/unit/test_compare_acceptance_campaigns.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Pure-Python SO=0 fixture tests for scripts/ci/compare_acceptance_campaigns.py covering matching three-mode acceptance runs and mismatch rejection for SHA, cases, verdicts, steps, artifacts, photo restarts, provenance, unrecorded writes, and extras language (#1844)."
+
+[[tests]]
 path = "tests/migrate/test_python_extras_api.py"
 language = "python"
 module = "tooling"
