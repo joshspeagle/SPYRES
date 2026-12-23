@@ -6786,6 +6786,11 @@
       "number": 2000,
       "title": "[Deferred scope] OP mono remnants: mombarg radiative accelerations and composition-free get_kap callers",
       "state": "open"
+    },
+    {
+      "number": 2136,
+      "title": "[Bug] Vacuous early returns in Rust/Python tests when SPYRES_REQUIRE_ZERO_SKIPS=1 (adipls_a3, pulse_fgong_atm, repo-wide scan)",
+      "state": "open"
     }
   ]
 }

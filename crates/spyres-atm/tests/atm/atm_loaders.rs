@@ -18,7 +18,6 @@ use spyres_atm::{
 };
 use spyres_eos::NUM_EOS_BASIC_RESULTS;
 use std::fmt::Write as _;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const L_SUN: f64 = 3.828e33;
@@ -84,15 +83,16 @@ fn test_create_e2_interpolant_and_atm_utils_init_match_builtin() {
 
 #[test]
 fn test_table_atm_from_mesa_dir_matches_builtin_bit_for_bit() {
-    let Some(mesa_dir) = std::env::var_os("MESA_DIR") else {
+    let Some(summary_path) = spyres_utils::require_mesa_test_input_path(
+        "data/atm_data/table_summary.txt",
+    ) else {
         return;
     };
-    let atm_data_dir = PathBuf::from(mesa_dir).join("data").join("atm_data");
-    if !atm_data_dir.join("table_summary.txt").is_file() {
-        return;
-    }
+    let atm_data_dir = summary_path
+        .parent()
+        .expect("table_summary.txt parent directory");
 
-    let loaded = AtmTables::from_data_dir(&atm_data_dir, true)
+    let loaded = AtmTables::from_data_dir(atm_data_dir, true)
         .expect("AtmTables::from_data_dir");
     let builtin = AtmTables::builtin();
     assert_eq!(loaded.sets.len(), builtin.sets.len());

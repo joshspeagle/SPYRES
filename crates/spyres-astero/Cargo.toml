@@ -17,5 +17,8 @@ spyres-adipls = { path = "../spyres-adipls" }
 spyres-gyre = { path = "../spyres-gyre" }
 spyres-star = { path = "../spyres-star" }
 
+[dev-dependencies]
+spyres-utils = { path = "../spyres-utils" }
+
 [lints]
 workspace = true
