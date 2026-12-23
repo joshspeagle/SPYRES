@@ -1039,3 +1039,40 @@ fn test_astero_2d_freq_target_multi_value_fills_sequential_columns() {
     assert_eq!(ctrl.freq_target[0], vec![2100.0, 2235.0]);
     assert_eq!(ctrl.freq_sigma[0], vec![0.5, 0.5]);
 }
+
+#[test]
+fn test_em_to_save_parses_roundtrips_and_rejects_overflow() {
+    assert_eq!(AsteroSearchControls::default().em_to_save, -1);
+
+    let tmp = TempDirGuard::new("astero_em_to_save");
+    tmp.write(
+        "inlist_astero_search_controls",
+        "&astero_search_controls\n\
+           save_controls = .true.\n\
+           save_controls_filename = 'dumped_em.txt'\n\
+           em_to_save = 2\n\
+         /\n",
+    );
+    let ctrl = parse_astero_search_controls(&tmp.path)
+        .expect("em_to_save = 2 must parse");
+    assert_eq!(ctrl.em_to_save, 2);
+
+    ctrl.write_controls_if_requested(&tmp.path)
+        .expect("write dumped_em.txt");
+    let dumped = fs::read_to_string(tmp.path.join("dumped_em.txt"))
+        .expect("read dumped_em.txt");
+    assert!(dumped.contains("em_to_save = 2"), "{dumped}");
+
+    let round_dir = TempDirGuard::new("astero_em_to_save_reparse");
+    round_dir.write("inlist_astero_search_controls", &dumped);
+    let reparsed = parse_astero_search_controls(&round_dir.path)
+        .expect("reparse em_to_save dump");
+    assert_eq!(reparsed.em_to_save, 2);
+
+    let overflow_dir = TempDirGuard::new("astero_em_to_save_overflow");
+    overflow_dir.write(
+        "inlist_astero_search_controls",
+        "&astero_search_controls\n  em_to_save = 9999999999999999\n/\n",
+    );
+    assert!(parse_astero_search_controls(&overflow_dir.path).is_err());
+}

@@ -3343,3 +3343,142 @@ fn terminal_after_evolve_output_unopenable_path_returns_ok() {
     let sources = HistoryValueSources::single(&extras);
     assert!(after_evolve_terminal_output(&mut m, &sources).is_ok());
 }
+
+#[test]
+fn history_eval_photosphere_column_density_matches_phot_state() {
+    let mut m = rich_star_model();
+    m.override_controls_with(
+        "test:cov4a1_history_profile_terminal",
+        "test setup",
+        |c| {
+            c.tau_factor = 0.5;
+        },
+    )
+    .unwrap();
+    let ctx =
+        spyres_star::io::report::StepReportContext::compute_checked(&m)
+            .expect("ctx");
+    let yphot = ctx.phot.column_density.expect("tau_factor < 1");
+    let r = history_map(
+        &m,
+        "photosphere_column_density\nphotosphere_log_column_density\n",
+    );
+    assert_eq!(r["photosphere_column_density"].to_bits(), yphot.to_bits());
+    assert_eq!(
+        r["photosphere_log_column_density"].to_bits(),
+        safe_log10(yphot).to_bits()
+    );
+}
+
+#[test]
+fn profile_eval_eps_grav_composition_term_gates_and_errors_when_unset() {
+    let mut m = rich_star_model();
+    let extras = ProfileEvalExtras::default();
+    let expected = 1.25e4_f64;
+    m.aux.eps_grav_composition_term = vec![expected; m.nz];
+
+    // Disabled gate returns 0.0.
+    m.override_controls_with(
+        "test:cov4a1_history_profile_terminal",
+        "test setup",
+        |c| {
+            c.include_composition_in_eps_grav = false;
+        },
+    )
+    .unwrap();
+    let off = profile_map(&m, "eps_grav_composition_term\n", &[], &extras);
+    assert_eq!(off["eps_grav_composition_term"][0].to_bits(), 0.0_f64.to_bits());
+
+    // Enabled gate returns stored eps_grav_composition_term values.
+    m.override_controls_with(
+        "test:cov4a1_history_profile_terminal",
+        "test setup",
+        |c| {
+            c.include_composition_in_eps_grav = true;
+        },
+    )
+    .unwrap();
+    let on = profile_map(&m, "eps_grav_composition_term\n", &[], &extras);
+    assert_eq!(
+        on["eps_grav_composition_term"][0].to_bits(),
+        expected.to_bits()
+    );
+
+    // Enabled gate with unpopulated storage fails explicitly (#169).
+    m.aux.eps_grav_composition_term.clear();
+    let specs = parse_star_profile_columns_with_net(
+        "eps_grav_composition_term\n",
+        None,
+        None,
+    )
+    .expect("parse eps_grav_composition_term");
+    let err = format_star_profile_text_with_eval_extras(
+        &m,
+        &specs,
+        &[],
+        &[],
+        &extras,
+    )
+    .expect_err("unset eps_grav_composition_term must error");
+    assert!(err.to_string().contains("eps_grav_composition_term"), "{err}");
+}
+
+#[test]
+fn profile_header_emits_m_center_and_v_center_only_when_nonzero() {
+    let parse_header = |txt: &str| -> BTreeMap<String, String> {
+        let mut lines = txt.lines();
+        let _idx = lines.next().expect("header index line");
+        let names = lines.next().expect("header names line");
+        let vals = lines.next().expect("header values line");
+        names
+            .split_whitespace()
+            .map(str::to_owned)
+            .zip(vals.split_whitespace().map(str::to_owned))
+            .collect()
+    };
+
+    let mut m = rich_star_model();
+    let specs =
+        parse_star_profile_columns_with_net("zone\n", None, None).expect("spec");
+    let extras = ProfileEvalExtras::default();
+
+    m.m_center = 0.0;
+    m.v_center = 0.0;
+    let txt_zero = format_star_profile_text_with_eval_extras(
+        &m,
+        &specs,
+        &[],
+        &[],
+        &extras,
+    )
+    .expect("format zero center");
+    let hdr_zero = parse_header(&txt_zero);
+    assert!(!hdr_zero.contains_key("M_center"));
+    assert!(!hdr_zero.contains_key("v_center"));
+
+    m.m_center = 1.25e32;
+    m.v_center = -2.5e6;
+    let txt_set = format_star_profile_text_with_eval_extras(
+        &m,
+        &specs,
+        &[],
+        &[],
+        &extras,
+    )
+    .expect("format nonzero center");
+    let hdr_set = parse_header(&txt_set);
+    let m_val: f64 = hdr_set
+        .get("M_center")
+        .expect("M_center header")
+        .replace('D', "E")
+        .parse()
+        .expect("parse M_center");
+    let v_val: f64 = hdr_set
+        .get("v_center")
+        .expect("v_center header")
+        .replace('D', "E")
+        .parse()
+        .expect("parse v_center");
+    assert_close(m_val, 1.25e32, 1.0e-12, "M_center");
+    assert_close(v_val, -2.5e6, 1.0e-12, "v_center");
+}

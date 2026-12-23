@@ -6443,8 +6443,8 @@ rust_target = "crates/spyres-star/src/state/hydro_state.rs::HydroAuxState::mesh_
 python_name = "mesh_adjust_Eturb_conservation"
 status = "ported"
 transform = "field:aux.mesh_adjust_eturb_conservation"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::mesh_mass::cov4a2_mesh_remap_grad::remap_onto_dq_u_rsp2_with_trace_conservation_preserves_ke"
+issues = []
 notes = "Stored on HydroAuxState::mesh_adjust_eturb_conservation (rust_only)."
 
 [[rows]]
@@ -9419,8 +9419,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::delta_mag"
 python_name = "RSP2_DeltaMag"
 status = "ported"
 transform = "shared:aux.rsp.delta_mag"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_rsp_columns_match_rsp_state test:spyres-star::rsp::rsp_hyd_step::test_rsp_hyd_multicycle_period_save_load_and_photo_restart_parity"
+issues = []
 notes = "Tracked in RspState::delta_mag (rust_only)."
 
 [[rows]]
@@ -9431,8 +9431,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::delta_r"
 python_name = "RSP2_DeltaR"
 status = "ported"
 transform = "shared:aux.rsp.delta_r"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_rsp_columns_match_rsp_state test:spyres-star::rsp::rsp_hyd_step::test_rsp_hyd_multicycle_period_save_load_and_photo_restart_parity"
+issues = []
 notes = "Tracked in RspState::delta_r (rust_only)."
 
 [[rows]]
@@ -9455,8 +9455,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::grekm"
 python_name = "RSP2_GREKM"
 status = "ported"
 transform = "shared:aux.rsp.grekm"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_rsp_columns_match_rsp_state test:spyres-star::rsp::rsp_hyd_step::test_gather_pulse_statistics_updates_grekm_and_grekm_avg_abs"
+issues = []
 notes = "Tracked in RspState::grekm (rust_only)."
 
 [[rows]]
@@ -9467,8 +9467,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::grekm_avg_abs"
 python_name = "RSP2_GREKM_avg_abs"
 status = "ported"
 transform = "shared:aux.rsp.grekm_avg_abs"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::evolve_timestep::cov4a1_termination_and_dt_limits::termination_rsp_grekm_avg_abs_below_limit_terminates_with_empty_code test:spyres-star::rsp::rsp_hyd_step::test_gather_pulse_statistics_updates_grekm_and_grekm_avg_abs"
+issues = []
 notes = "Tracked in RspState::grekm_avg_abs (rust_only)."
 
 [[rows]]
@@ -9479,8 +9479,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::grpdv"
 python_name = "RSP2_GRPDV"
 status = "ported"
 transform = "shared:aux.rsp.grpdv"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::rsp::stats::tests::work_integrals_group_left_to_right_in_calculate_and_get_grpdv"
+issues = []
 notes = "Tracked in RspState::grpdv (rust_only)."
 
 [[rows]]
@@ -9491,8 +9491,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::num_periods"
 python_name = "RSP2_num_periods"
 status = "ported"
 transform = "shared:aux.rsp.num_periods"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_rsp_columns_match_rsp_state test:spyres-star::evolve_timestep::cov4a1_termination_and_dt_limits::termination_rsp_max_num_periods_reached_terminates_with_periods_code test:spyres-star::rsp::rsp_hyd_step::test_rsp_hyd_multicycle_period_save_load_and_photo_restart_parity"
+issues = []
 notes = "Tracked in RspState::num_periods for RSP/RSP2 diagnostics (rust_only)."
 
 [[rows]]
@@ -9503,8 +9503,8 @@ rust_target = "crates/spyres-star/src/rsp/def.rs::RspState::period"
 python_name = "RSP2_period"
 status = "ported"
 transform = "shared:aux.rsp.period"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_rsp_columns_match_rsp_state test:spyres-star::rsp::rsp_hyd_step::test_rsp_hyd_multicycle_period_save_load_and_photo_restart_parity"
+issues = []
 notes = "Tracked in RspState::period for RSP/RSP2 diagnostics (rust_only)."
 
 [[rows]]
@@ -11147,8 +11147,8 @@ rust_target = "crates/spyres-star/src/state/aux_hooks.rs::TlimDiagnostics::tlim_
 python_name = "Tlim_dXnuc_cell"
 status = "ported"
 transform = "rename:tlim_dxnuc_drop_cell"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::evolve_timestep::newton_retry_semantics_152::test_pick_next_timestep_records_tlim_dxnuc_drop_cell_and_species"
+issues = []
 notes = "Stored on TlimDiagnostics (rust_only)."
 
 [[rows]]
@@ -11183,8 +11183,8 @@ rust_target = "crates/spyres-star/src/state/aux_hooks.rs::TlimDiagnostics::tlim_
 python_name = "Tlim_dXnuc_species"
 status = "ported"
 transform = "rename:tlim_dxnuc_drop_species"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::evolve_timestep::newton_retry_semantics_152::test_pick_next_timestep_records_tlim_dxnuc_drop_cell_and_species"
+issues = []
 notes = "Stored on TlimDiagnostics (rust_only)."
 
 [[rows]]
@@ -12527,8 +12527,8 @@ rust_target = "crates/spyres-star/src/evolve/evolve.rs::PreAttemptScalars::was_i
 python_name = ""
 status = "ported"
 transform = "snapshot:PreAttemptScalars::was_in_limit"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::evolve_timestep::newton_retry_semantics_152::test_retry_restores_was_in_implicit_wind_limit_from_pre_attempt_scalar"
+issues = []
 notes = "Previous-attempt was_in_implicit_wind_limit saved in PreAttemptScalars::was_in_limit (rust_only)."
 
 [[rows]]

@@ -6,6 +6,7 @@
 mod crlibm_diff;
 mod glibc_cpow_vectors;
 mod glibc_exp_pow_vectors;
+mod glibc_flt32_vectors;
 mod glibc_hypot_vectors;
 mod glibc_log_vectors;
 mod glibc_trig_vectors;
