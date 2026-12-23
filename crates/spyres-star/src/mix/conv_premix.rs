@@ -971,3 +971,40 @@ fn dump_snapshot(
         ))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    #[test]
+    fn dump_snapshot_writes_header_and_zone_rows() {
+        let mut m = crate::init::zams::load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS");
+        m.aux.mixing.gradl_composition_term.resize(m.nz, 0.0);
+        m.aux.mixing.grada_face.resize(m.nz, 0.4);
+        m.aux.mixing.mlt_mixing_type.resize(m.nz, MixingType::NoMixing);
+        let saved = m.aux.mixing.gradl_composition_term.clone();
+        let path = std::env::temp_dir().join(format!(
+            "spyres_conv_premix_snap_{}.data",
+            std::process::id()
+        ));
+        let path_str = path.to_string_lossy().into_owned();
+        dump_snapshot(&mut m, &path_str).expect("dump_snapshot");
+        let text = fs::read_to_string(&path).expect("read snapshot");
+        let _ = fs::remove_file(&path);
+        assert_eq!(m.aux.mixing.gradl_composition_term, saved);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "1 2");
+        assert_eq!(lines[1], "star_age model_number");
+        assert_eq!(lines[5], "k mass gradr grada gradL_composition_term mixing_type x y");
+        assert_eq!(lines.len(), 6 + m.nz);
+    }
+}

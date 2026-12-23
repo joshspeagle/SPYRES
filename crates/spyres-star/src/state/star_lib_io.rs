@@ -363,3 +363,58 @@ pub fn star_save_for_restart(
         model, case_dir, filename, ctx,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+    use crate::io::history::HistoryColumnSpec;
+
+    #[test]
+    fn history_and_profile_output_wrappers_return_values() {
+        let mut m = StarModel::new(
+            2,
+            vec![1, 2, 3, 4, 5, 6, 7, 8],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        m.model_number = 7;
+        m.star_age = 123.5;
+        m.r = vec![2.0e10, 1.0e10];
+        let extras = [(String::from("my_extra"), 42.0)];
+
+        m.override_controls_with("test", "define history names", |c| {
+            c.output.need_to_set_history_names_etc = true;
+        })
+        .unwrap();
+        crate::io::history::names::define_history_names(
+            &mut m,
+            ["star_age", "my_extra"],
+        );
+        m.aux.step_hist.pgstar_hist_vals = vec![123.5];
+
+        let v1 = star_get1_history_value(&m, "star_age", &extras, &[]);
+        assert_eq!(v1, Some(123.5));
+        let v_ext = star_get_history_output_by_id(&m, "my_extra", &extras, &[])
+            .expect("extra history col");
+        assert_eq!(v_ext, 42.0);
+
+        let specs = [HistoryColumnSpec::Scalar("model_number")];
+        let row = get_data_for_history_columns(&m, &specs).expect("hist row");
+        assert_eq!(row.len(), 1);
+        assert_eq!(row[0].0, "model_number");
+        assert!(matches!(row[0].1, MesaCellValue::Int(7)));
+
+        let p_extras = ProfileEvalExtras::default();
+        let pv = star_get_profile_output_by_id(
+            &m,
+            "extra_test",
+            1,
+            &p_extras,
+            &["extra_test"],
+            &[&[9.5, 4.5]],
+        )
+        .expect("extra profile col");
+        assert_eq!(pv, 9.5);
+    }
+}

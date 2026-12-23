@@ -816,6 +816,33 @@ fn do_relax_to_limit_restore_true_restores_clock_state() {
 }
 
 #[test]
+fn star_evolve_to_limit_restore_true_restores_clock_state() {
+    let mut model = coarse_zams();
+    let start = model.model_number;
+    let initial_dt_next = model.dt_next;
+    let initial_lnd0 = model.lnd[0];
+    model
+        .override_controls_with(
+            "test:cov4a2_job_init_photo_and_relax",
+            "test setup",
+            |cfg| {
+                cfg.max_model_number = Some(start + 1);
+            },
+        )
+        .unwrap();
+    let mut extras = DefaultStarExtras;
+    spyres_star::state::star_lib_ext::star_evolve_to_limit(
+        &mut model,
+        true,
+        &mut extras,
+    )
+    .expect("star_evolve_to_limit restore_at_end=true");
+    assert_eq!(model.model_number, start);
+    assert_eq!(model.dt_next.to_bits(), initial_dt_next.to_bits());
+    assert!((model.lnd[0] - initial_lnd0).abs() > 0.0);
+}
+
+#[test]
 fn do_relax_to_limit_when_to_stop_rtol_hits_max_age_with_redo() {
     let mut model = coarse_zams();
     let start = model.model_number;

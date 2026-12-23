@@ -344,3 +344,63 @@ fn rates_init_on_fixture_matches_mesa_state_and_writes_mesa_caches() {
     let st2 = init(&work, &cache);
     check_against_oracle(&st2);
 }
+
+#[test]
+fn rate_from_file_add_reaction_for_handle_and_extract_reaclib_rates() {
+    let work = scratch("work_extra");
+    let cache = scratch("cache_extra");
+    let nuc = NuclideCatalog::builtin_ref();
+    let mut st = init_steps(&work, &cache);
+    let handle = "r_c12_c12_to_ne20_he4";
+    assert_eq!(st.lookup_rate_name(handle).unwrap(), -1);
+    let prev_max = st.rates_reaction_id_max;
+
+    // `read_rate_from_file` -> `rate_from_file` ->
+    // `do_add_reaction_for_handle` -> `setup_io` (repeated c12 inputs,
+    // distinct ne20 and he4 outputs).
+    st.rate_from_file(handle, "custom_c12_c12.dat", nuc)
+        .expect("rate_from_file registers handle");
+    assert_eq!(st.rates_reaction_id_max, prev_max + 1);
+    let ir = usize::try_from(st.lookup_rate_name(handle).unwrap()).unwrap();
+    let c12 = i32::try_from(nuc.get_nuclide_index("c12").unwrap()).unwrap();
+    let ne20 = i32::try_from(nuc.get_nuclide_index("ne20").unwrap()).unwrap();
+    let he4 = i32::try_from(nuc.get_nuclide_index("he4").unwrap()).unwrap();
+    assert_eq!(st.reaction_inputs[ir - 1], [2, c12, 0, 0, 0, 0]);
+    assert_eq!(st.reaction_outputs[ir - 1], [1, ne20, 1, he4, 0, 0, 0, 0]);
+    let ri = &st.raw_rates_records[ir - 1];
+    assert!(ri.use_rate_table);
+    assert!(ri.need_to_read);
+    assert_eq!(ri.rate_fname, "custom_c12_c12.dat");
+
+    // Calling `do_add_reaction_for_handle` on an existing handle is a no-op.
+    st.do_add_reaction_for_handle(handle, nuc)
+        .expect("idempotent do_add_reaction_for_handle");
+    assert_eq!(st.rates_reaction_id_max, prev_max + 1);
+
+    // `extract_reaclib_rates` matches the state built by `rates_init`.
+    let names: Vec<&str> =
+        nuc.entries().iter().map(|e| e.name.as_str()).collect();
+    let set = spyres_chem::generate_nuclide_set(&names);
+    let extracted = st
+        .extract_reaclib_rates(&set, nuc, true)
+        .expect("extract_reaclib_rates");
+    let baseline = st.reaclib_rates.as_ref().expect("reaclib_rates");
+    assert_eq!(extracted.data.len(), baseline.data.len());
+    assert_eq!(
+        extracted.data.reaction_handle,
+        baseline.data.reaction_handle
+    );
+    for (a, b) in extracted.data.q.iter().zip(&baseline.data.q) {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+    for (ca, cb) in extracted
+        .data
+        .coefficients
+        .iter()
+        .zip(&baseline.data.coefficients)
+    {
+        for (a, b) in ca.iter().zip(cb) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+}
