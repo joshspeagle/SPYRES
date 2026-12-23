@@ -236,9 +236,16 @@ fn test_read_upstream_fortran_cache_and_fe56_when_mesa_dir_present() {
     let fe56 = Fe56He4Table::from_data_dir(&ion_data_dir)
         .expect("Fe56He4Table::from_data_dir");
     let builtin_fe = Fe56He4Table::builtin();
-    let v_dir = fe56.eval(27.5, 7.2).expect("eval from_data_dir");
-    let v_bin = builtin_fe.eval(27.5, 7.2).expect("eval builtin");
-    assert!((v_dir - v_bin).abs() < 1.0e-12);
+    // Off-knot test points from ionization/test/src/test_ionization_support.f90:75-77.
+    for (log_ne, log_t) in [(30.5_f64, 7.9_f64), (26.0, 7.0), (24.5, 6.1)] {
+        let v_dir = fe56.eval(log_ne, log_t).expect("eval from_data_dir");
+        let v_bin = builtin_fe.eval(log_ne, log_t).expect("eval builtin");
+        assert_eq!(
+            v_dir.to_bits(),
+            v_bin.to_bits(),
+            "fe56 ({log_ne}, {log_t}) raw={v_dir:?} builtin={v_bin:?}"
+        );
+    }
 
     let bin_file = ion_data_dir.join("cache").join("ion_00z00x.bin");
     if bin_file.is_file() {
