@@ -1201,11 +1201,11 @@ fn test_pick_next_timestep_records_tlim_dxnuc_drop_cell_and_species() {
         .expect("pick_next_timestep");
     assert_eq!(
         m.aux.step_hist.tlim_diag.tlim_dxnuc_drop_cell,
-        target_k as i32 + 1
+        i32::try_from(target_k).expect("zone index fits i32") + 1
     );
     assert_eq!(
         m.aux.step_hist.tlim_diag.tlim_dxnuc_drop_species,
-        target_j as i32 + 1
+        i32::try_from(target_j).expect("species index fits i32") + 1
     );
 }
 
