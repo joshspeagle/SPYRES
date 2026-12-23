@@ -499,3 +499,53 @@ fn test_rsp_step1_keeps_doing_first_model_of_run_for_extras_check_model() {
     assert_eq!(extras.check_model_saw_first, vec![true, false]);
     assert!(!model.doing_first_model_of_run);
 }
+
+#[test]
+fn test_gather_pulse_statistics_updates_grekm_and_grekm_avg_abs() {
+    let mut ctrl = StarControls {
+        rsp_flag: true,
+        ..StarControls::default()
+    };
+    ctrl.rsp.grekm_avg_abs_frac_new = 0.1;
+    ctrl.rsp.min_max_r_for_periods = 0.0;
+    ctrl.rsp.min_deltar_for_periods = 0.0;
+    ctrl.rsp.min_period_div_periodlin = 0.0;
+    let mut model = StarModel::new(
+        1,
+        vec![1],
+        StarJobControls::default(),
+        ctrl,
+    );
+    let dc = spyres_star::rsp::def::RspDerivedConsts::from_config(
+        &model.controls.rsp,
+        model.nz,
+    );
+    model.model_number = 5;
+    model.r[0] = 2.0 * dc.sunr;
+    model.v[0] = -1.0e5;
+    model.csound[0] = 1.0e6;
+    model.lum[0] = 100.0 * dc.sunl;
+    model.aux.rsp.have_set_velocities = true;
+    model.aux.rsp.first = 1;
+    model.aux.rsp.ull = 1.0e5;
+    model.aux.rsp.te_start = 100.0;
+    model.aux.rsp.time_sec = 200.0;
+    model.aux.rsp.tt1 = 0.0;
+    model.aux.rsp.rmin = 1.0;
+    model.aux.rsp.rmax = 2.0;
+    model.aux.rsp.lmin = 50.0;
+    model.aux.rsp.lmax = 100.0;
+    model.aux.rsp.num_periods = 1;
+    model.aux.rsp.ekmax = 3.0;
+    model.aux.rsp.ekmaxl = 1.0;
+    model.aux.rsp.ekmin = 0.5;
+    model.aux.rsp.grekm_avg_abs = 0.2;
+
+    spyres_star::rsp::stats::gather_pulse_statistics(&mut model, &dc)
+        .expect("gather_pulse_statistics");
+    let expected_grekm: f64 = (3.0 - 1.0) / (3.0 + 1.0) * 2.0;
+    let expected_avg: f64 = 0.1 * expected_grekm.abs() + 0.9 * 0.2;
+    assert_eq!(model.aux.rsp.num_periods, 2);
+    assert_eq!(model.aux.rsp.grekm.to_bits(), expected_grekm.to_bits());
+    assert_eq!(model.aux.rsp.grekm_avg_abs.to_bits(), expected_avg.to_bits());
+}

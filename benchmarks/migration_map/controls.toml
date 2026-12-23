@@ -1265,8 +1265,8 @@ rust_target = "crates/spyres-star/src/controls/misc.rs::MiscControls::controls_n
 python_name = "controls.controls_namelist_name"
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::read_controls::save_controls_namelist_writes_named_and_default_files_only_when_enabled"
+issues = []
 
 [[rows]]
 kind = "control"
@@ -4976,8 +4976,8 @@ python_name = "controls.extra_controls_inlist_name"
 status = "inert_unless_enabled"
 transform = "include_directive:controls"
 read_when = "read_extra_controls_inlist (star/private/ctrls_io.f90:698)"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::inlist_include_slots_705::child_setting_a_slot_overrides_the_parents_slot_and_resets_it"
+issues = []
 
 [[rows]]
 kind = "control"
@@ -11504,8 +11504,8 @@ rust_target = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file"
 python_name = "controls.read_extra_controls_inlist"
 status = "ported"
 transform = "include_directive:controls"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::inlist_include_slots_705::child_setting_a_slot_overrides_the_parents_slot_and_resets_it"
+issues = []
 
 [[rows]]
 kind = "control"
@@ -14280,8 +14280,8 @@ rust_target = "crates/spyres-star/src/controls/misc.rs::MiscControls::save_contr
 python_name = "controls.save_controls_namelist"
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::read_controls::save_controls_namelist_writes_named_and_default_files_only_when_enabled"
+issues = []
 
 [[rows]]
 kind = "control"

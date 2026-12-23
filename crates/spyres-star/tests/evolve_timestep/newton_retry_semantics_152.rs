@@ -1155,3 +1155,114 @@ fn test_zero_max_tries_runs_one_iteration_before_failing() {
         }
     }
 }
+
+#[test]
+fn test_pick_next_timestep_records_tlim_dxnuc_drop_cell_and_species() {
+    let mut m = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    m.dt = 1.0e5 * SECYER;
+    set_hydro_vars(&mut m, false, false).expect("hydro");
+    m.save_old_values();
+
+    let catalog = NuclideCatalog::builtin_ref();
+    let sp = m.species;
+    let target_j = m
+        .chem_id
+        .iter()
+        .position(|&cid| {
+            catalog
+                .get_by_id(cid)
+                .is_some_and(|nuc| nuc.z > 2 && nuc.w <= 20.0)
+        })
+        .expect("species with Z > 2 and A <= 20");
+    let target_k = m.nz / 2;
+
+    m.override_controls_with("test:newton_retry_semantics_152", "test setup", |c| {
+        c.dxdt_nuc_factor = 1.0;
+        c.mix_factor = 0.0;
+        c.ts_stop.dx_nuc_drop_min_x_limit = 1.0e-4;
+        c.ts_stop.dx_nuc_drop_max_a_limit = 20.0;
+    })
+    .unwrap();
+    m.sig.fill(0.0);
+    m.dxdt_nuc.fill(0.0);
+    m.xa[target_k * sp + target_j] = 0.1;
+    m.xa_old[target_k * sp + target_j] = 0.25;
+    m.dxdt_nuc[target_k * sp + target_j] = -0.15 / m.dt;
+
+    spyres_star::pick_next_timestep(&mut m, 2.0, 0.5)
+        .expect("pick_next_timestep");
+    assert_eq!(
+        m.aux.step_hist.tlim_diag.tlim_dxnuc_drop_cell,
+        target_k as i32 + 1
+    );
+    assert_eq!(
+        m.aux.step_hist.tlim_diag.tlim_dxnuc_drop_species,
+        target_j as i32 + 1
+    );
+}
+
+#[test]
+fn test_retry_restores_was_in_implicit_wind_limit_from_pre_attempt_scalar() {
+    struct FlipWindLimitOnceExtras {
+        calls: usize,
+        saw_second_try_flag: bool,
+    }
+    impl StarExtras for FlipWindLimitOnceExtras {
+        fn extras_check_model(
+            &mut self,
+            model: &mut StarModel,
+        ) -> ExtrasDirective {
+            self.calls += 1;
+            if self.calls == 1 {
+                assert!(model.aux.step_hist.was_in_implicit_wind_limit);
+                model.aux.step_hist.was_in_implicit_wind_limit = false;
+                ExtrasDirective::Retry
+            } else {
+                self.saw_second_try_flag =
+                    model.aux.step_hist.was_in_implicit_wind_limit;
+                ExtrasDirective::KeepGoing
+            }
+        }
+    }
+
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS should load");
+    model.override_controls_with("test:newton_retry_semantics_152", "test setup", |c| {
+        c.max_number_retries = 10;
+    })
+    .unwrap();
+    model.aux.step_hist.was_in_implicit_wind_limit = true;
+    model.dt_next = 10.0 * SECYER;
+
+    let mut extras = FlipWindLimitOnceExtras {
+        calls: 0,
+        saw_second_try_flag: false,
+    };
+    let rep = star_evolve_step_with_extras(
+        &mut model,
+        false,
+        false,
+        true,
+        &mut extras,
+    )
+    .expect("retry step should succeed");
+    assert!(rep.converged);
+    assert_eq!(extras.calls, 2);
+    assert!(extras.saw_second_try_flag);
+    assert!(model.aux.step_hist.was_in_implicit_wind_limit);
+}
