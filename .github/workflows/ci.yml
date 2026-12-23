@@ -662,6 +662,7 @@ jobs:
             cargo test -p spyres-mtx --test mtx --release
             cargo test -p spyres-adipls --test adipls --release
             cargo test -p spyres-stella --test eve2 --release
+            cargo test -p spyres-stella --test xronfict --release
             cargo test -p spyres-atm --test atm --release
             cargo test -p spyres-eos --test eos --release
             cargo test -p spyres-kap --test kap --release

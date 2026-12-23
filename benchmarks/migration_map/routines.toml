@@ -3548,6 +3548,481 @@ notes = "Call chain: run_eve2 (EVE) -> sahaz::ursosz; all 5 mesa-stella-v2 eve2 
 
 [[rows]]
 kind = "routine"
+mesa_name = "stella/vladsf/bessi0.f::BESSI0"
+mesa_source = "stella/vladsf/bessi0.f:1-22"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::bessi0"
+python_name = ""
+status = "ported"
+transform = "rename:bessi0"
+evidence = "test:spyres-stella::xronfict::xronfict_scalar_math_and_indexing_helpers"
+issues = []
+notes = "Direct unit test of BESSI0 in xronfict_scalar_math_and_indexing_helpers."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/bessk0ex.f::bessk0ex"
+mesa_source = "stella/vladsf/bessk0ex.f:4-27"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::bessk0ex"
+python_name = ""
+status = "ported"
+transform = "rename:bessk0ex"
+evidence = "test:spyres-stella::xronfict::xronfict_scalar_math_and_indexing_helpers"
+issues = []
+notes = "Direct unit test of bessk0ex in xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> dasum
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/blas.f::DASUM"
+mesa_source = "stella/vladsf/blas.f:177-212"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::dasum"
+python_name = ""
+status = "ported"
+transform = "rename:dasum"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity abundance check; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> dcopy
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/blas.f::DCOPY"
+mesa_source = "stella/vladsf/blas.f:267-323"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::dcopy"
+python_name = ""
+status = "ported"
+transform = "rename:dcopy"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity setup; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> scopy
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/blas.f::SCOPY"
+mesa_source = "stella/vladsf/blas.f:1368-1424"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::scopy"
+python_name = ""
+status = "ported"
+transform = "rename:scopy"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity sorting; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> sahaeqn -> dmach
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/dmach.f::DMACH"
+mesa_source = "stella/vladsf/dmach.f:1-17"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::dmach"
+python_name = ""
+status = "ported"
+transform = "rename:dmach"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called inside sahaeqn; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> EdensolState::edensol
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/edensol.f::edensol"
+mesa_source = "stella/vladsf/edensol.f:1-235"
+rust_target = "crates/spyres-stella/src/edensol.rs::EdensolState::edensol"
+python_name = ""
+status = "ported"
+transform = "rename:EdensolState::edensol"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> gffcalc
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/gffcalc.f::gffcalc"
+mesa_source = "stella/vladsf/gffcalc.f:8-47"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::gffcalc"
+python_name = ""
+status = "ported"
+transform = "rename:gffcalc"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during opacity assembly; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> GshfdState::gshfdxsec -> fo_search
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/gshfdxsec.f::fo_search"
+mesa_source = "stella/vladsf/gshfdxsec.f:487-513"
+rust_target = "crates/spyres-stella/src/gshfdxsec.rs::fo_search"
+python_name = ""
+status = "ported"
+transform = "rename:fo_search"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> GshfdState::gshfdxsec -> gshfd_sigma_calc
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/gshfdxsec.f::gshfd_sigma_calc"
+mesa_source = "stella/vladsf/gshfdxsec.f:519-580"
+rust_target = "crates/spyres-stella/src/gshfdxsec.rs::gshfd_sigma_calc"
+python_name = ""
+status = "ported"
+transform = "rename:gshfd_sigma_calc"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> GshfdState::gshfdxsec
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/gshfdxsec.f::gshfdxsec"
+mesa_source = "stella/vladsf/gshfdxsec.f:9-338"
+rust_target = "crates/spyres-stella/src/gshfdxsec.rs::GshfdState::gshfdxsec"
+python_name = ""
+status = "ported"
+transform = "rename:GshfdState::gshfdxsec"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> GshfdState::gshfdxsec -> GshfdState::ensure_loaded -> load_tables -> parse_fo_fits
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/gshfdxsec.f::read_vybt_fo_fits"
+mesa_source = "stella/vladsf/gshfdxsec.f:342-400"
+rust_target = "crates/spyres-stella/src/gshfdxsec.rs::parse_fo_fits"
+python_name = ""
+status = "ported"
+transform = "rename:parse_fo_fits"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Reads vladsf/yakovlev/*fits tables on first gshfdxsec call."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> GshfdState::gshfdxsec -> GshfdState::ensure_loaded -> load_tables -> parse_so_fits
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/gshfdxsec.f::read_vybt_so_fits"
+mesa_source = "stella/vladsf/gshfdxsec.f:404-479"
+rust_target = "crates/spyres-stella/src/gshfdxsec.rs::parse_so_fits"
+python_name = ""
+status = "ported"
+transform = "rename:parse_so_fits"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Reads vladsf/yakovlev/second.fit on first gshfdxsec call."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> hminus_absorp -> calc_k_bf_wl
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/hMinusAbsorp.f::calc_K_bf_wl"
+mesa_source = "stella/vladsf/hMinusAbsorp.f:59-82"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::calc_k_bf_wl"
+python_name = ""
+status = "ported"
+transform = "rename:calc_k_bf_wl"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte (#2139)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/hMinusAbsorp.f::calc_K_ff_wl"
+mesa_source = "stella/vladsf/hMinusAbsorp.f:18-58"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::calc_k_ff_wl"
+python_name = ""
+status = "ported"
+transform = "rename:calc_k_ff_wl"
+evidence = "test:spyres-stella::xronfict::hminus_absorp_matches_gfortran_ff_and_modes"
+issues = []
+notes = "Direct unit test against gfortran -fno-automatic on hMinusAbsorp.f:18-58 across s/g branches and early returns (#2140)."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> hminus_absorp
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/hMinusAbsorp.f::hMinusAbsorp"
+mesa_source = "stella/vladsf/hMinusAbsorp.f:1-17"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::hminus_absorp"
+python_name = ""
+status = "ported"
+transform = "rename:hminus_absorp"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Bound-free modes 2 and 4 match byte-for-byte (#2139); free-free modes 1 and 3 match gfortran -fno-automatic via calc_k_ff_wl (#2140)."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/lineexpab_cor.f::lineexpop"
+mesa_source = "stella/vladsf/lineexpab_cor.f:1-389"
+rust_target = "crates/spyres-stella/src/lineexpab.rs::LineExpState::lineexpop_single"
+python_name = ""
+status = "ported"
+transform = "rename:LineExpState::lineexpop_single"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte using spyres_math::glibc::{expf, logf}."
+
+# call chain: lineexp_dump_roundtrip_and_plan_cache_match -> read_linedata_dump -> take_i32_vec
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/lineexpab_cor.f::readbini"
+mesa_source = "stella/vladsf/lineexpab_cor.f:390-394"
+rust_target = "crates/spyres-stella/src/lineexpab.rs::take_i32_vec"
+python_name = ""
+status = "ported"
+transform = "rename:take_i32_vec"
+evidence = "test:spyres-stella::xronfict::lineexp_dump_roundtrip_and_plan_cache_match"
+issues = []
+notes = "Unformatted sequential integer record reader for linedata.dump."
+
+# call chain: lineexp_dump_roundtrip_and_plan_cache_match -> read_linedata_dump -> take_f32_vec
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/lineexpab_cor.f::readbinr"
+mesa_source = "stella/vladsf/lineexpab_cor.f:395-399"
+rust_target = "crates/spyres-stella/src/lineexpab.rs::take_f32_vec"
+python_name = ""
+status = "ported"
+transform = "rename:take_f32_vec"
+evidence = "test:spyres-stella::xronfict::lineexp_dump_roundtrip_and_plan_cache_match"
+issues = []
+notes = "Unformatted sequential float32 record reader for linedata.dump."
+
+# call chain: lineexp_dump_roundtrip_and_plan_cache_match -> write_linedata_dump -> push_i32_rec
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/lineexpab_cor.f::writbini"
+mesa_source = "stella/vladsf/lineexpab_cor.f:400-404"
+rust_target = "crates/spyres-stella/src/lineexpab.rs::push_i32_rec"
+python_name = ""
+status = "ported"
+transform = "rename:push_i32_rec"
+evidence = "test:spyres-stella::xronfict::lineexp_dump_roundtrip_and_plan_cache_match"
+issues = []
+notes = "Unformatted sequential integer record writer; linedata.dump also matches byte-for-byte in xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte."
+
+# call chain: lineexp_dump_roundtrip_and_plan_cache_match -> write_linedata_dump -> push_f32_rec
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/lineexpab_cor.f::writbinr"
+mesa_source = "stella/vladsf/lineexpab_cor.f:405-409"
+rust_target = "crates/spyres-stella/src/lineexpab.rs::push_f32_rec"
+python_name = ""
+status = "ported"
+transform = "rename:push_f32_rec"
+evidence = "test:spyres-stella::xronfict::lineexp_dump_roundtrip_and_plan_cache_match"
+issues = []
+notes = "Unformatted sequential float32 record writer; linedata.dump also matches byte-for-byte in xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/lnblnk.f::lnblnk"
+mesa_source = "stella/vladsf/lnblnk.f:1-27"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::lnblnk"
+python_name = ""
+status = "ported"
+transform = "rename:lnblnk"
+evidence = "test:spyres-stella::xronfict::xronfict_scalar_math_and_indexing_helpers"
+issues = []
+notes = "Direct unit test of lnblnk in xronfict_scalar_math_and_indexing_helpers."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/ndex.f::ndex"
+mesa_source = "stella/vladsf/ndex.f:1-6"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::ndex"
+python_name = ""
+status = "ported"
+transform = "rename:ndex"
+evidence = "test:spyres-stella::xronfict::xronfict_scalar_math_and_indexing_helpers"
+issues = []
+notes = "Direct unit test of ndex in xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> ndexd
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/ndex.f::ndexd"
+mesa_source = "stella/vladsf/ndex.f:8-107"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::ndexd"
+python_name = ""
+status = "ported"
+transform = "rename:ndexd"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity energy/wavelength indexing; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/ndex.f::ndexi"
+mesa_source = "stella/vladsf/ndex.f:210-308"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::ndexi"
+python_name = ""
+status = "ported"
+transform = "rename:ndexi"
+evidence = "test:spyres-stella::xronfict::xronfict_scalar_math_and_indexing_helpers"
+issues = []
+notes = "Direct unit test of ndexi in xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> ndexs
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/ndex.f::ndexs"
+mesa_source = "stella/vladsf/ndex.f:109-208"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::ndexs"
+python_name = ""
+status = "ported"
+transform = "rename:ndexs"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity wavelength lookup; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/opacityt.f::opacity"
+mesa_source = "stella/vladsf/opacityt.f:1-169"
+rust_target = "crates/spyres-stella/src/opacityt.rs::OpacityState::opacity"
+python_name = ""
+status = "ported"
+transform = "rename:OpacityState::opacity"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> sahaeqn -> pfsaha
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/pfsaha.f::PFSAHA"
+mesa_source = "stella/vladsf/pfsaha.f:4-866"
+rust_target = "crates/spyres-stella/src/pfsaha.rs::pfsaha"
+python_name = ""
+status = "ported"
+transform = "rename:pfsaha"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte; also smoke-tested by pfsaha_and_sahaeqn_smoke."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> sahaeqn
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/sahaeqn.f::sahaeqn"
+mesa_source = "stella/vladsf/sahaeqn.f:9-524"
+rust_target = "crates/spyres-stella/src/sahaeqn.rs::sahaeqn"
+python_name = ""
+status = "ported"
+transform = "rename:sahaeqn"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte; also smoke-tested by pfsaha_and_sahaeqn_smoke."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> EdensolState::edensol -> setnucms
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/setnucms.f::setnucms"
+mesa_source = "stella/vladsf/setnucms.f:5-52"
+rust_target = "crates/spyres-stella/src/setnucms.rs::setnucms"
+python_name = ""
+status = "ported"
+transform = "rename:setnucms"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> icopy
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/sparseblas.f::ICOPY"
+mesa_source = "stella/vladsf/sparseblas.f:1416-1469"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::icopy"
+python_name = ""
+status = "ported"
+transform = "rename:icopy"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity sorting; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> igather
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/sparseblas.f::IGATHER"
+mesa_source = "stella/vladsf/sparseblas.f:1393-1403"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::igather"
+python_name = ""
+status = "ported"
+transform = "rename:igather"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity sorting; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> sgthr
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/sparseblas.f::SGTHR"
+mesa_source = "stella/vladsf/sparseblas.f:624-693"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::sgthr"
+python_name = ""
+status = "ported"
+transform = "rename:sgthr"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity sorting; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> itablsrt
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/tablsort.f::ITABLSRT"
+mesa_source = "stella/vladsf/tablsort.f:333-494"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::itablsrt"
+python_name = ""
+status = "ported"
+transform = "rename:itablsrt"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity sort; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single -> stblsort
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/tablsort.f::STBLSORT"
+mesa_source = "stella/vladsf/tablsort.f:169-329"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::stblsort"
+python_name = ""
+status = "ported"
+transform = "rename:stblsort"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during line-opacity sort; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> EdensolState::edensol -> tablsort
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/tablsort.f::TABLSORT"
+mesa_source = "stella/vladsf/tablsort.f:4-165"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::tablsort"
+python_name = ""
+status = "ported"
+transform = "rename:tablsort"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during edensol abundance sort; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+# call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> valence_nl
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/valence_nl.f::valence_nl"
+mesa_source = "stella/vladsf/valence_nl.f:4-49"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::valence_nl"
+python_name = ""
+status = "ported"
+transform = "rename:valence_nl"
+evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
+issues = []
+notes = "Called during opacity assembly; also tested directly by xronfict_scalar_math_and_indexing_helpers."
+
+[[rows]]
+kind = "routine"
 mesa_name = "utils/public/utils_lib.f90::append_data"
 mesa_source = "utils/public/utils_lib.f90:1011-1034"
 rust_target = "crates/spyres-utils/src/utils_extra.rs::append_data"
