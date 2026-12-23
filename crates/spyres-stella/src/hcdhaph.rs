@@ -3,7 +3,7 @@
 //! Radial derivative of the interface harmonic opacity `DHaphR` from
 //! `stella/strad/hcdhaph.f:1-204` (`#172`).
 
-use spyres_math::crlibm::exp_rn;
+use spyres_math::glibc::exp as exp_rn;
 
 use crate::constants::{MZON, NATOM, NFREQ};
 use crate::error::StellaError;

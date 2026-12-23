@@ -97,7 +97,10 @@ upstream_path = "stella/src/burnc.f"
 module = "stella"
 upstream_lines = 3
 upstream_sha256 = "9deb1f3865e64b7df4c6081dc74ab84aa4fff0bb533a30b169c0b926d076546c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/burnc.rs"]
+notes = "STELLA S1c-1 (#172): upstream no-op stub; tested by m28_solver.rs."
+[files.routine_map]
+"burnc" = "crates/spyres-stella/src/burnc.rs::burnc"
 
 [[files]]
 upstream_path = "stella/src/burnc.trf"
@@ -153,7 +156,10 @@ upstream_path = "stella/src/hapsepnc.f"
 module = "stella"
 upstream_lines = 208
 upstream_sha256 = "9326dda3414851c1406163fdaf6c7b8e90455cf46c6a0d5611cfa0ce468a340c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hapsepnc.rs"]
+notes = "STELLA S1c-2 (#172): multigroup opacity table interpolation; KNadap outside {4,5,6} raises UpstreamStop 64; tested by s1c2_physics.rs."
+[files.routine_map]
+"Happa" = "crates/spyres-stella/src/hapsepnc.rs::happa"
 
 [[files]]
 upstream_path = "stella/src/hapsepnc.trf"
@@ -240,7 +246,10 @@ upstream_path = "stella/src/oparon.f"
 module = "stella"
 upstream_lines = 146
 upstream_sha256 = "fcbe6f1974db2caee1c41b73acdcee3b1a90e4d7e44226da95b5e0def4ec31b9"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/oparon.rs"]
+notes = "STELLA S1c-2 (#172): Rosseland opacity wrapper; tested by s1c2_physics.rs."
+[files.routine_map]
+"Opacit" = "crates/spyres-stella/src/oparon.rs::opacit"
 
 [[files]]
 upstream_path = "stella/src/oparon.trf"
@@ -271,7 +280,10 @@ upstream_path = "stella/src/sahaandd.f"
 module = "stella"
 upstream_lines = 574
 upstream_sha256 = "08fa2dd5c9cd3ce0459dc5a21d2722e705e4e2dd1e5a8bf6c9e7d712eb0af3c5"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/sahaandd.rs"]
+notes = "STELLA S1c-2 (#172): multi-stage Saha EOS (glibc libm on x86_64 Linux); tested by eve2.rs."
+[files.routine_map]
+"URSOS" = "crates/spyres-stella/src/sahaandd.rs::ursos"
 
 [[files]]
 upstream_path = "stella/src/sahaandd.inc"
@@ -375,7 +387,11 @@ upstream_path = "stella/src/ubv.f"
 module = "stella"
 upstream_lines = 137
 upstream_sha256 = "180fc130d4d2de4bd74e352ae7c2bcf488e00c6491d41f67c3cacec09fc42c55"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/ubv.rs"]
+notes = "STELLA S1c-2 (#172): blackbody UBV photometry; tested by s1c2_physics.rs."
+[files.routine_map]
+"UBV" = "crates/spyres-stella/src/ubv.rs::ubv"
+"FP" = "crates/spyres-stella/src/ubv.rs::fp"
 
 [[files]]
 upstream_path = "stella/src/ubv.trf"
@@ -410,7 +426,10 @@ upstream_path = "stella/src/volenpumnoint.f"
 module = "stella"
 upstream_lines = 133
 upstream_sha256 = "e24c61db75bd0584986ab8135ab7d225ab320225973bc45745cf42c27400d605"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/volenpumnoint.rs"]
+notes = "STELLA S1c-2 (#172): radioactive heating and burst deposition (glibc libm); tested by s1c2_physics.rs."
+[files.routine_map]
+"VOLEN" = "crates/spyres-stella/src/volenpumnoint.rs::volen"
 
 [[files]]
 upstream_path = "stella/src/volenpumnoint.trf"
@@ -424,7 +443,16 @@ upstream_path = "stella/src/vtimef90.f"
 module = "stella"
 upstream_lines = 53
 upstream_sha256 = "aea92f3fc6eacc37147922404fabcb7529fb4b6ce6041c3a6d3d4f092ac47492"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/vtime.rs"]
+notes = "STELLA S1c-1 (#172): wall/CPU timer, date formatting, and no-op stubs; tested by m28_solver.rs."
+[files.routine_map]
+"VTIME" = "crates/spyres-stella/src/vtime.rs::vtime"
+"second" = "crates/spyres-stella/src/vtime.rs::second"
+"Tremain" = "crates/spyres-stella/src/vtime.rs::tremain+tremain_with_elapsed"
+"DateTime" = "crates/spyres-stella/src/vtime.rs::date_time+format_unix_datetime"
+"BasTat" = "crates/spyres-stella/src/vtime.rs::bas_tat"
+"DatTim" = "crates/spyres-stella/src/vtime.rs::dat_tim"
+"Ltime" = "crates/spyres-stella/src/vtime.rs::ltime"
 
 [[files]]
 upstream_path = "stella/src/vtimef90.trf"
@@ -438,7 +466,10 @@ upstream_path = "stella/src/words.f"
 module = "stella"
 upstream_lines = 33
 upstream_sha256 = "284ef4a3ca3c620a1c6ba94c03e5d93aad7d8833694178d333491d54f593ffdc"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/words.rs"]
+notes = "STELLA S1c-1 (#172): ASCII-space word splitter; tested by m28_solver.rs."
+[files.routine_map]
+"words" = "crates/spyres-stella/src/words.rs::words"
 
 [[files]]
 upstream_path = "stella/src/words.trf"
@@ -466,7 +497,12 @@ upstream_path = "stella/strad/begradsep.f"
 module = "stella"
 upstream_lines = 786
 upstream_sha256 = "5ba956a6ae2f5caf491fe1bc1280289ea90859c14521ca185fba4eb8200b1283"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/begradsep.rs"]
+notes = "STELLA S1c-3 (#172): run initialization, StradIO('wm'/'wc') snapshot builders (#2182), and STDATA defaults; continuation 'cm' and non-(3,3) KNadap raise StellaError::Unsupported."
+[files.routine_map]
+"BEGIN" = "crates/spyres-stella/src/begradsep.rs::begin+parse_strad_dat"
+"SAVEM" = "crates/spyres-stella/src/begradsep.rs::savem_prf_record+savem_wc_records"
+"STDATA" = "crates/spyres-stella/src/begradsep.rs::init_stdata"
 
 [[files]]
 upstream_path = "stella/strad/begradsep.trf"
@@ -480,7 +516,10 @@ upstream_path = "stella/strad/begtt.f"
 module = "stella"
 upstream_lines = 493
 upstream_sha256 = "ac6423918b22e4663cc5b118ea22ebbad5b1a829117079dc6bf52c341a677eeb"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/begtt.rs"]
+notes = "STELLA S1c-3 (#172): post-run tt4strad header initialization; tested by xstella6.rs."
+[files.routine_map]
+"BEGINTT" = "crates/spyres-stella/src/begtt.rs::begintt"
 
 [[files]]
 upstream_path = "stella/strad/begtt.trf"
@@ -494,7 +533,11 @@ upstream_path = "stella/strad/cosetbgh.f"
 module = "stella"
 upstream_lines = 210
 upstream_sha256 = "63f865dc8dacd8f2bfc3780d835754b80a18a085484ef4dc8027e249fe648632"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/cosetbgh.rs"]
+notes = "STELLA S1c-2 (#172): BDF multistep coefficients and history rescale; tested by s1c2_physics.rs."
+[files.routine_map]
+"COSET" = "crates/spyres-stella/src/cosetbgh.rs::coset"
+"RESCAL" = "crates/spyres-stella/src/cosetbgh.rs::rescal"
 
 [[files]]
 upstream_path = "stella/strad/cosetbgh.trf"
@@ -508,7 +551,10 @@ upstream_path = "stella/strad/eddi.f"
 module = "stella"
 upstream_lines = 535
 upstream_sha256 = "f70fa8113186ae6ab2320bbe29f2a75facc46d1eeb69a73996bd244c193877df"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/eddi.rs"]
+notes = "STELLA S1c-2 (#172): Feautrier Eddington factor solver (glibc libm, signed i64 knth check); KNadap in {2,3} raises UpstreamStop 52; tested by s1c2_physics.rs."
+[files.routine_map]
+"Feau" = "crates/spyres-stella/src/eddi.rs::feau"
 
 [[files]]
 upstream_path = "stella/strad/eddi.trf"
@@ -522,21 +568,30 @@ upstream_path = "stella/strad/f01brqt.f"
 module = "stella"
 upstream_lines = 58
 upstream_sha256 = "3d723b2afd46b80f01554ba42202eb64f06430cacb7696e6c2c396c2edfd5e44"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRQ sparse helper; tested by m28_solver.rs."
+[files.routine_map]
+"F01BRQ" = "crates/spyres-stella/src/f01br.rs::f01brq"
 
 [[files]]
 upstream_path = "stella/strad/f01brrt.f"
 module = "stella"
 upstream_lines = 95
 upstream_sha256 = "9629f55fc3600b069c6f36348869fa4567c12c524d9a010e7e5a63495237eea6"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRR sparse helper; tested by m28_solver.rs."
+[files.routine_map]
+"F01BRR" = "crates/spyres-stella/src/f01br.rs::f01brr"
 
 [[files]]
 upstream_path = "stella/strad/f01brst.f"
 module = "stella"
 upstream_lines = 56
 upstream_sha256 = "8dabdfb1588001a01110ec7970d56b43d152fe2e24ceb03c61aefbebe65b721d"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRS sparse helper; tested by m28_solver.rs."
+[files.routine_map]
+"F01BRS" = "crates/spyres-stella/src/f01br.rs::f01brs"
 
 [[files]]
 upstream_path = "stella/strad/f01brtt.f"
@@ -550,49 +605,70 @@ upstream_path = "stella/strad/f01brut.f"
 module = "stella"
 upstream_lines = 134
 upstream_sha256 = "4db80e619bea3fa5000f830338afb779a1a5e29f35e2d53c09bb03c379a47e52"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRU Tarjan block-triangular ordering; tested via f01brv in m28_solver.rs."
+[files.routine_map]
+"F01BRU" = "crates/spyres-stella/src/f01br.rs::f01bru"
 
 [[files]]
 upstream_path = "stella/strad/f01brvt.f"
 module = "stella"
 upstream_lines = 18
 upstream_sha256 = "202daca1f055b8132f7d3d69ef2881bb806a62e0e82ec70d76e1fd4040e74fcb"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRV driver calling F01BRU; tested by m28_solver.rs."
+[files.routine_map]
+"F01BRV" = "crates/spyres-stella/src/f01br.rs::f01brv"
 
 [[files]]
 upstream_path = "stella/strad/f01brwt.f"
 module = "stella"
 upstream_lines = 147
 upstream_sha256 = "02055b30559e25ea6ad7ed8e25e482369bc424116a18af7ebae52e6774ef86df"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRW maximum-transversal helper; tested via f01brx in m28_solver.rs."
+[files.routine_map]
+"F01BRW" = "crates/spyres-stella/src/f01br.rs::f01brw"
 
 [[files]]
 upstream_path = "stella/strad/f01brxt.f"
 module = "stella"
 upstream_lines = 21
 upstream_sha256 = "c0d76690e7035127549445160cdc262ff4733007a7be96016f014fec6f10ab1c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRX driver calling F01BRW; tested by m28_solver.rs."
+[files.routine_map]
+"F01BRX" = "crates/spyres-stella/src/f01br.rs::f01brx"
 
 [[files]]
 upstream_path = "stella/strad/f01bryt.f"
 module = "stella"
 upstream_lines = 241
 upstream_sha256 = "9c0b191eb07254a5f2d7ad6ee5ba7321fe08e0b58fc808aa9ab598599640db14"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRY sparse ordering helper; tested by m28_solver.rs."
+[files.routine_map]
+"F01BRY" = "crates/spyres-stella/src/f01br.rs::f01bry"
 
 [[files]]
 upstream_path = "stella/strad/f01brzt.f"
 module = "stella"
 upstream_lines = 79
 upstream_sha256 = "c4366d682b25ba18bf3b6bce6bbd11a094d2697a0fd96c445b8d6c338c7e59fe"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/f01br.rs"]
+notes = "STELLA S1c-1 (#172): Harwell F01BRZ sparse row sort helper; tested by m28_solver.rs."
+[files.routine_map]
+"F01BRZ" = "crates/spyres-stella/src/f01br.rs::f01brz"
 
 [[files]]
 upstream_path = "stella/strad/gdepos6.f"
 module = "stella"
 upstream_lines = 380
 upstream_sha256 = "e68013228598b83658e9fe419e716ca81cf55e9178195d3ae7b8686958dd95d5"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/gdepos6.rs"]
+notes = "STELLA S1c-2 (#172): gamma-ray deposition (glibc libm, 8-per-line diagnostic formatting); KNadap in {2,3} raises UpstreamStop 52; tested by s1c2_physics.rs."
+[files.routine_map]
+"Gdepos" = "crates/spyres-stella/src/gdepos6.rs::gdepos"
 
 [[files]]
 upstream_path = "stella/strad/gdepos6.trf"
@@ -606,7 +682,10 @@ upstream_path = "stella/strad/hcdfjrad.f"
 module = "stella"
 upstream_lines = 914
 upstream_sha256 = "52b9dfe1f1594008c9233a33911e671c2cbe35eb98310ff9846510fba56bb7ae"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hcdfjrad.rs"]
+notes = "STELLA S1c-2 (#172): radiation-hydro Jacobian assembly (glibc libm, Fortran mul-before-div and left-to-right grouping); tested via difmat in s1c2_physics.rs."
+[files.routine_map]
+"DIFJAC" = "crates/spyres-stella/src/hcdfjrad.rs::difjac"
 
 [[files]]
 upstream_path = "stella/strad/hcdfjrad.trf"
@@ -620,7 +699,10 @@ upstream_path = "stella/strad/hcdfnrad.f"
 module = "stella"
 upstream_lines = 671
 upstream_sha256 = "ad323aceb17991185320e967be99ac8ef78e10ef42ef50f0cdbfec2dee4daf61"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hcdfnrad.rs"]
+notes = "STELLA S1c-2 (#172): radiation-hydro RHS and matrix driver (glibc libm); tested by s1c2_physics.rs."
+[files.routine_map]
+"DIFMAT" = "crates/spyres-stella/src/hcdfnrad.rs::difmat"
 
 [[files]]
 upstream_path = "stella/strad/hcdfnrad.trf"
@@ -634,7 +716,10 @@ upstream_path = "stella/strad/hcdhaph.f"
 module = "stella"
 upstream_lines = 204
 upstream_sha256 = "99d71e6947e566d7316d993b196dc8c0ede54c5989809482e86304cbc89ef781"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hcdhaph.rs"]
+notes = "STELLA S1c-2 (#172): radial derivative of harmonic interface opacity (glibc libm); tested by s1c2_physics.rs."
+[files.routine_map]
+"DHAPH" = "crates/spyres-stella/src/hcdhaph.rs::dhaph"
 
 [[files]]
 upstream_path = "stella/strad/hcdhaph.trf"
@@ -648,7 +733,12 @@ upstream_path = "stella/strad/lbalsw.f"
 module = "stella"
 upstream_lines = 1777
 upstream_sha256 = "8a11d1f196a975cfd7ccf0f7b5b8e2f10ef31caebb8f2e71103a2921c3186e80"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/lbalsw.rs"]
+notes = "STELLA S1c-3 (#172): energy balance, PRIBAL (#2178 A1, #2183 XPH), and PRIMAG; IPOUT==0 fullgp raises StellaError::Unsupported."
+[files.routine_map]
+"LOSSEN" = "crates/spyres-stella/src/lbalsw.rs::lossen"
+"PRIBAL" = "crates/spyres-stella/src/lbalsw.rs::pribal"
+"PRIMAG" = "crates/spyres-stella/src/lbalsw.rs::primag"
 
 [[files]]
 upstream_path = "stella/strad/lbalsw.trf"
@@ -662,7 +752,10 @@ upstream_path = "stella/strad/lbol.f"
 module = "stella"
 upstream_lines = 160
 upstream_sha256 = "8f033ec131ca6ac6465e0956b6d1bd9c76f2a6b6501196b402716149c4187272"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/lbol.rs"]
+notes = "STELLA S1c-3 (#172): bolometric and band-integrated luminosities; tested by xstella6.rs."
+[files.routine_map]
+"Lbol" = "crates/spyres-stella/src/lbol.rs::compute_lbol"
 
 [[files]]
 upstream_path = "stella/strad/lbol.trf"
@@ -676,21 +769,38 @@ upstream_path = "stella/strad/m28aux.f"
 module = "stella"
 upstream_lines = 1266
 upstream_sha256 = "b4236aa2afcdda6cafd275e12757f322c378c4ee3801a3544be92e324fa83214"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/m28y12.rs", "crates/spyres-stella/src/m28aux.rs"]
+notes = "STELLA S1c-1 (#172): Harwell M30Y12 and M28/M30 B/C/D sparse LU helpers; tested by m28_solver.rs."
+[files.routine_map]
+"M30Y12" = "crates/spyres-stella/src/m28y12.rs::m30y12"
+"M28BYS" = "crates/spyres-stella/src/m28aux.rs::m28bys"
+"M30BYS" = "crates/spyres-stella/src/m28aux.rs::m30bys"
+"M28DYS" = "crates/spyres-stella/src/m28aux.rs::m28dys"
+"M28CYS" = "crates/spyres-stella/src/m28aux.rs::m28cys"
+"M30CYS" = "crates/spyres-stella/src/m28aux.rs::m30cys"
+"M28CYN" = "crates/spyres-stella/src/m28aux.rs::m28cyn"
+"M30CYN" = "crates/spyres-stella/src/m28aux.rs::m30cyn"
 
 [[files]]
 upstream_path = "stella/strad/m28y12.f"
 module = "stella"
 upstream_lines = 316
 upstream_sha256 = "c26866e66413990ec8c4eafc16deafab972f0b1dd39cbecd0230cdab60d5dad5"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/m28y12.rs"]
+notes = "STELLA S1c-1 (#172): Harwell M28Y12 sparse LU factorization entry; tested by m28_solver.rs."
+[files.routine_map]
+"M28Y12" = "crates/spyres-stella/src/m28y12.rs::m28y12"
 
 [[files]]
 upstream_path = "stella/strad/nthnew.f"
 module = "stella"
 upstream_lines = 308
 upstream_sha256 = "1768bec652e3fc44ab2578ab58f87cd9c5041f99e2d1e1379046f87a1f20fa63"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/nthnew.rs"]
+notes = "STELLA S1c-2 (#172): thermalization depth and smoothing; tested by s1c2_physics.rs."
+[files.routine_map]
+"NTH" = "crates/spyres-stella/src/nthnew.rs::nth"
+"SMOOTH" = "crates/spyres-stella/src/nthnew.rs::smooth"
 
 [[files]]
 upstream_path = "stella/strad/nthnew.trf"
@@ -704,7 +814,10 @@ upstream_path = "stella/strad/obsubvri.f"
 module = "stella"
 upstream_lines = 325
 upstream_sha256 = "7f60c33267bc6ffd4283873f3260b999abe99c31b049afceab3395013f2a05a4"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/obsubvri.rs"]
+notes = "STELLA S1c-2 (#172): observed UBVRI filter photometry; tested by s1c2_physics.rs."
+[files.routine_map]
+"ubvnew" = "crates/spyres-stella/src/obsubvri.rs::ubvnew"
 
 [[files]]
 upstream_path = "stella/strad/obsubvri.trf"
@@ -718,21 +831,30 @@ upstream_path = "stella/strad/p01abf.f"
 module = "stella"
 upstream_lines = 82
 upstream_sha256 = "1479c0674c4ef80f416cf4408c26683dcb60e815461714105610695bf5b4e8bf"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/nag_io.rs"]
+notes = "STELLA S1c-1 (#172): NAG P01ABF error handler; tested by m28_solver.rs."
+[files.routine_map]
+"P01ABF" = "crates/spyres-stella/src/nag_io.rs::p01abf"
 
 [[files]]
 upstream_path = "stella/strad/p01abz.f"
 module = "stella"
 upstream_lines = 13
 upstream_sha256 = "29cf1a84771633dd1ddc50a7059a50c537f64398af943b4927102c9d11856e89"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/nag_io.rs"]
+notes = "STELLA S1c-1 (#172): NAG P01ABZ hard-fail helper; tested by m28_solver.rs."
+[files.routine_map]
+"P01ABZ" = "crates/spyres-stella/src/nag_io.rs::p01abz"
 
 [[files]]
 upstream_path = "stella/strad/stiffbgh.f"
 module = "stella"
 upstream_lines = 1379
 upstream_sha256 = "0713d45a5a1d1fe54ee3151b642974cabae78cdb404148b686742861598846fd"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/stiffbgh.rs"]
+notes = "STELLA S1c-3 (#172): sparse BDF/Gear integrator VTSTIF; NSTEP >= NDebug Jacobian debugger raises StellaError::Unsupported."
+[files.routine_map]
+"VTSTIF" = "crates/spyres-stella/src/stiffbgh.rs::vtstif"
 
 [[files]]
 upstream_path = "stella/strad/stiffbgh.trf"
@@ -746,7 +868,10 @@ upstream_path = "stella/strad/stradsep5tt.f"
 module = "stella"
 upstream_lines = 1302
 upstream_sha256 = "030759e9a1fd901db72fc91ae5df50e90779361f34a2bbe7f0bbce9d76ea87bf"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/stradsep5tt.rs"]
+notes = "STELLA S1c-3 (#172): xstella6_mesa main driver returning 15 in-memory outputs (#2181); unreachable TREZON > 3e18 s typo branch raises StellaError::Unsupported (#1759)."
+[files.routine_map]
+"STELLA" = "crates/spyres-stella/src/stradsep5tt.rs::run_xstella6_mesa+run_xstella6_mesa_with_options"
 
 [[files]]
 upstream_path = "stella/strad/stradsep5tt.trf"
@@ -760,7 +885,10 @@ upstream_path = "stella/strad/traneq.f"
 module = "stella"
 upstream_lines = 224
 upstream_sha256 = "d1af10f96820e9494d36e4a2a262468392766fedba33b66ec44318439bf23b2c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/traneq.rs"]
+notes = "STELLA S1c-2 (#172): multigroup radiation transport RHS; tested by s1c2_physics.rs."
+[files.routine_map]
+"TranEq" = "crates/spyres-stella/src/traneq.rs::traneq"
 
 [[files]]
 upstream_path = "stella/strad/traneq.trf"
@@ -774,7 +902,10 @@ upstream_path = "stella/strad/tt4strad.f"
 module = "stella"
 upstream_lines = 1694
 upstream_sha256 = "8542f65088d5d79cd2a18374a283d291b40e69bed6ce6b2686e2ee675755fc99"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/tt4strad.rs"]
+notes = "STELLA S1c-3 (#172): post-run light curves and spectra (RESID is dead_code in port_status_na/stella.toml); tested by xstella6.rs."
+[files.routine_map]
+"tt4strad" = "crates/spyres-stella/src/tt4strad.rs::tt4strad"
 
 [[files]]
 upstream_path = "stella/strad/tt4strad.trf"
@@ -788,21 +919,30 @@ upstream_path = "stella/strad/x04aaf.f"
 module = "stella"
 upstream_lines = 22
 upstream_sha256 = "3fa12be0077e36ab8d8c25aad8e5a95df4082d996e2c63e62ec2f821171cd1bf"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/nag_io.rs"]
+notes = "STELLA S1c-1 (#172): NAG X04AAF error-unit getter/setter; tested by m28_solver.rs."
+[files.routine_map]
+"X04AAF" = "crates/spyres-stella/src/nag_io.rs::x04aaf"
 
 [[files]]
 upstream_path = "stella/strad/x04abf.f"
 module = "stella"
 upstream_lines = 22
 upstream_sha256 = "4209f7104acdb5368b1b5898624d43491385aa8a3588514ed77b6440d2104b70"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/nag_io.rs"]
+notes = "STELLA S1c-1 (#172): NAG X04ABF advisory-unit getter/setter; tested by m28_solver.rs."
+[files.routine_map]
+"X04ABF" = "crates/spyres-stella/src/nag_io.rs::x04abf"
 
 [[files]]
 upstream_path = "stella/strad/x04baf.f"
 module = "stella"
 upstream_lines = 31
 upstream_sha256 = "12da029047b0aa268d08cfecc01043cc4721a213723cc3fd105c53bad1b08217"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/nag_io.rs"]
+notes = "STELLA S1c-1 (#172): NAG X04BAF record-length writer helper; tested by m28_solver.rs."
+[files.routine_map]
+"X04BAF" = "crates/spyres-stella/src/nag_io.rs::x04baf"
 
 [[files]]
 upstream_path = "stella/vladsf/bessi0.f"

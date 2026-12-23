@@ -3,21 +3,21 @@
 
 [summary]
 schema_version = 1
-scanned_rust_files = 1282
+scanned_rust_files = 1290
 test_files_excluded = 186
 test_hits_excluded = 11
 suppressed_tier2_hits = 101
-tracked_branch_hits = 56
+tracked_branch_hits = 61
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 0
 unported_branch = 6
 declared_unsupported = 0
-deferred_scope = 7
+deferred_scope = 12
 api_subset = 12
 upstream_faithful = 11
 stale_scaffolding = 20
-comment_hits = 104
+comment_hits = 109
 stale_comments = 46
 
 [[branches]]
@@ -871,6 +871,40 @@ status_reason = "ok"
 snippet = "null_other_surface_PT: unimplemented (star/other/other_surface_pt.f90:46-56)"
 
 [[branches]]
+id = "stella::begradsep::begin_continuation_cm"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/begradsep.rs"
+symbol = "begin"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/strad/begradsep.f (deferred_scope)"]
+manifest_routines = ["stella/strad/begradsep.f::BEGIN"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported("
+
+[[branches]]
+id = "stella::begradsep::begin_knadap_mode"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/begradsep.rs"
+symbol = "begin"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/strad/begradsep.f (deferred_scope)"]
+manifest_routines = ["stella/strad/begradsep.f::BEGIN"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported(format!("
+
+[[branches]]
 id = "stella::error::stella_error_unsupported_variant"
 crate = "spyres-stella"
 path = "crates/spyres-stella/src/error.rs"
@@ -956,6 +990,40 @@ status_reason = "ok"
 snippet = "return Err(StellaError::Unsupported("
 
 [[branches]]
+id = "stella::lbalsw::pribal_fullgp"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/lbalsw.rs"
+symbol = "pribal"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/strad/lbalsw.f (deferred_scope)"]
+manifest_routines = ["stella/strad/lbalsw.f::PRIBAL"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported("
+
+[[branches]]
+id = "stella::stiffbgh::vtstif_jacobian_debugger"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/stiffbgh.rs"
+symbol = "vtstif"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/strad/stiffbgh.f (deferred_scope)"]
+manifest_routines = ["stella/strad/stiffbgh.f::VTSTIF"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported("
+
+[[branches]]
 id = "stella::stradio::validate_stradio_mode"
 crate = "spyres-stella"
 path = "crates/spyres-stella/src/stradio.rs"
@@ -971,6 +1039,23 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "other => Err(StellaError::Unsupported(format!("
+
+[[branches]]
+id = "stella::stradsep5tt::zone_drop_hcallgdepos"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/stradsep5tt.rs"
+symbol = "run_xstella6_mesa_with_options"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/strad/stradsep5tt.f (deferred_scope)"]
+manifest_routines = ["stella/strad/stradsep5tt.f::STELLA"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported("
 
 [[stale_comments]]
 path = "crates/spyres-adipls/src/adipls_kernels.rs"

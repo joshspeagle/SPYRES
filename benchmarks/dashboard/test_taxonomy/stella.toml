@@ -319,11 +319,180 @@ path = "crates/spyres-stella/tests/m28_solver.rs"
 language = "rust"
 module = "stella"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/stella_solver_oracles/mesa_26_4_1_stella_solver.hex (MESA 26.4.1 STELLA S1c-1 sparse LU solver, NAG/Harwell helpers, BURNC, Words, and VTIME, #172; routine_map linkage lands with S1c-3)"
+provenance = "benchmarks/fortran_mesa/stella_solver_oracles/mesa_26_4_1_stella_solver.hex (MESA 26.4.1 STELLA S1c-1 sparse LU solver, NAG/Harwell helpers, BURNC, Words, and VTIME; #172)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/stella_solver_oracles/mesa_26_4_1_stella_solver.hex"
+recipe = "benchmarks/fortran_mesa/recipes/stella_solver_oracles.toml"
+precision = "exact"
+routines = [
+  "stella/src/burnc.f::burnc",
+  "stella/src/vtimef90.f::VTIME",
+  "stella/src/vtimef90.f::second",
+  "stella/src/vtimef90.f::Tremain",
+  "stella/src/vtimef90.f::DateTime",
+  "stella/src/vtimef90.f::BasTat",
+  "stella/src/vtimef90.f::DatTim",
+  "stella/src/vtimef90.f::Ltime",
+  "stella/src/words.f::words",
+  "stella/strad/f01brqt.f::F01BRQ",
+  "stella/strad/f01brrt.f::F01BRR",
+  "stella/strad/f01brst.f::F01BRS",
+  "stella/strad/f01brvt.f::F01BRV",
+  "stella/strad/f01brxt.f::F01BRX",
+  "stella/strad/f01bryt.f::F01BRY",
+  "stella/strad/f01brzt.f::F01BRZ",
+  "stella/strad/m28aux.f::M28BYS",
+  "stella/strad/m28aux.f::M30BYS",
+  "stella/strad/m28aux.f::M28CYS",
+  "stella/strad/m28aux.f::M28CYN",
+  "stella/strad/m28y12.f::M28Y12",
+  "stella/strad/p01abf.f::P01ABF",
+  "stella/strad/p01abz.f::P01ABZ",
+  "stella/strad/x04aaf.f::X04AAF",
+  "stella/strad/x04abf.f::X04ABF",
+  "stella/strad/x04baf.f::X04BAF",
+]
 [[tests]]
 path = "crates/spyres-stella/tests/s1c2_physics.rs"
 language = "rust"
 module = "stella"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/stella_s1c2_oracles/mesa_26_4_1_stella_s1c2.hex (MESA 26.4.1 STELLA S1c-2 physics and Jacobian modules, #172; routine_map linkage lands with S1c-3)"
+provenance = "benchmarks/fortran_mesa/stella_s1c2_oracles/mesa_26_4_1_stella_s1c2.hex (MESA 26.4.1 STELLA S1c-2 physics and Jacobian modules; #172)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/stella_s1c2_oracles/mesa_26_4_1_stella_s1c2.hex"
+recipe = "benchmarks/fortran_mesa/recipes/stella_s1c2_oracles.toml"
+precision = "exact"
+routines = [
+  "stella/src/hapsepnc.f::Happa",
+  "stella/src/oparon.f::Opacit",
+  "stella/src/ubv.f::UBV",
+  "stella/src/ubv.f::FP",
+  "stella/src/volenpumnoint.f::VOLEN",
+  "stella/strad/cosetbgh.f::COSET",
+  "stella/strad/cosetbgh.f::RESCAL",
+  "stella/strad/eddi.f::Feau",
+  "stella/strad/gdepos6.f::Gdepos",
+  "stella/strad/hcdfjrad.f::DIFJAC",
+  "stella/strad/hcdfnrad.f::DIFMAT",
+  "stella/strad/hcdhaph.f::DHAPH",
+  "stella/strad/nthnew.f::NTH",
+  "stella/strad/nthnew.f::SMOOTH",
+  "stella/strad/obsubvri.f::ubvnew",
+  "stella/strad/traneq.f::TranEq",
+]
+[[tests]]
+path = "crates/spyres-stella/tests/xstella6.rs"
+language = "rust"
+module = "stella"
+kind = "oracle"
+provenance = "MESA 26.4.1 STELLA xstella6_mesa reference outputs (SPYRES_STELLA_BUNDLE, mesa-stella-v4.tar.zst, bundle mesa_stella; all 15 files under xstella6_mesa/ compared byte-for-byte with only the RUN_TIME(s) line (#1759) and the 214 %B: zone-400 cols 41..75 tails (#2178) masked; fast smoke and postprocess tests run unconditionally while the full 5,896-step test is campaign/macOS-only under #2181; #172)"
+
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/Tbb1o.res"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/tt4strad.f::tt4strad",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/Tbba1o.res"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/tt4strad.f::tt4strad",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/log.res"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/tt4strad.f::tt4strad",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/hapint.tst"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/stradsep5tt.f::STELLA",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.balance"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/stradsep5tt.f::STELLA",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.swd"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/stradsep5tt.f::STELLA",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.prf"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/stradsep5tt.f::STELLA",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.crv"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/stradsep5tt.f::STELLA",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.dep"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/stradsep5tt.f::STELLA",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.flx"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/stradsep5tt.f::STELLA",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.ph"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/tt4strad.f::tt4strad",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.av"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/tt4strad.f::tt4strad",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.tt"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/tt4strad.f::tt4strad",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.lbol"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/lbol.f::Lbol",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/xstella6_mesa/mesa.res"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/strad/begradsep.f::BEGIN",
+  "stella/strad/begradsep.f::STDATA",
+  "stella/strad/stradsep5tt.f::STELLA",
+]

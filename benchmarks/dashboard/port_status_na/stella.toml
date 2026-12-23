@@ -1162,3 +1162,12 @@ first = 1405
 last = 1415
 category = "dead_code"
 reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/strad/tt4strad.f"
+routine = "RESID"
+parent = ""
+first = 1419
+last = 1694
+category = "dead_code"
+reason = "Declared EXTERNAL RESID at stella/strad/tt4strad.f:469 for NAG C05NCF/C05NAF, which is never called (only commented lines and unused FORMAT statements at lines 1385 and 1388 remain); zero callers exist in MESA 26.4.1 stella/."

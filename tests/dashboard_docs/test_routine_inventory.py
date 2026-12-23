@@ -619,10 +619,10 @@ def test_routine_table_separates_deferred_scope_from_na_and_unmapped() -> None:
 
     stella = table["modules"]["stella"]
     assert stella["routines"] == 239
-    assert stella["routines_deferred_scope"] == 65
-    assert stella["lines_deferred_scope"] == 15895
-    assert stella["routines_na"] == 129
-    assert stella["lines_na"] == 17865
+    assert stella["routines_deferred_scope"] == 4
+    assert stella["lines_deferred_scope"] == 670
+    assert stella["routines_na"] == 130
+    assert stella["lines_na"] == 18141
     assert stella["routines_unmapped"] == 0
     assert stella["lines_unmapped"] == 0
 

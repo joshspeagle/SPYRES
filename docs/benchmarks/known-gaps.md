@@ -38,7 +38,7 @@ Cases lacking a committed MESA `26.4.1` baseline report `no reference yet` and c
 | Suite | Case | Issue | Expected Term | Baseline Outcome | Mechanism |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 
-## Declared Test-Suite Gaps (`[[test_gaps]]`, 40 Markers)
+## Declared Test-Suite Gaps (`[[test_gaps]]`, 41 Markers)
 
 Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tracked bijectively in `benchmarks/history_harness/known_gaps.toml` (`#144`):
 
@@ -84,6 +84,7 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 | `rust_ignore` | `crates/spyres-star/tests/micro/op_mono_get_kap_286.rs` | `get_kap_mombarg_matches_mesa_26_4_1_bit_for_bit` | `campaign` | [#1999](https://github.com/joshspeagle/SPYRES/issues/1999) | Needs the on-demand op_mono_master_grid bundle (about 4.5 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_MASTER_GRID set. It checks frac_op_mono with its partials and the 'mombarg' branch and blend of get_kap bit for bit against MESA 26.4.1 kap_support output committed in benchmarks/fortran_mesa/op_mono_mombarg_kap/. |
 | `rust_ignore` | `crates/spyres-star/tests/micro/op_mono_hu_get_kap_286.rs` | `get_kap_hu_matches_mesa_26_4_1_bit_for_bit` | `campaign` | [#1999](https://github.com/joshspeagle/SPYRES/issues/1999) | Needs the on-demand op_mono_op4stars bundle (about 1.3 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_DATA_PATH set. It checks the 'hu' branch of get_kap, its ierr fallback and the blend bit for bit against MESA 26.4.1 kap_support output committed in benchmarks/fortran_mesa/op_mono_hu_kap/. |
 | `rust_ignore` | `crates/spyres-star/tests/micro/op_mono_hu_radacc_286.rs` | `calc_g_rad_hu_matches_mesa_26_4_1_bit_for_bit` | `campaign` | [#1999](https://github.com/joshspeagle/SPYRES/issues/1999) | Needs the on-demand op_mono_op4stars bundle (about 1.3 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_DATA_PATH set. It checks setup_struct_info's 'hu' radiative accelerations (calc_g_rad_hu, set1_g_rad_hu) and update_rad_accel_face bit for bit against MESA 26.4.1 diffusion_procs output committed in benchmarks/fortran_mesa/op_mono_hu_radacc/. |
+| `rust_ignore` | `crates/spyres-stella/tests/xstella6.rs` | `xstella6_reproduces_all_15_mesa_stella_outputs_byte_exact` | `campaign` | [#2181](https://github.com/joshspeagle/SPYRES/issues/2181) | Full 5,896-step xstella6_mesa simulation takes about 21 min in release profile (1242s measured locally) and needs the mesa_stella bundle (xstella6_mesa/, SPYRES_STELLA_BUNDLE); run with --ignored in the campaign job (#2181). Checks all 15 MESA 26.4.1 STELLA outputs byte-for-byte with only the RUN_TIME(s) line (#1759) and the 214 %B: zone-400 cols 41..75 tails (#2178) masked. |
 
 ## Level-2 Module Hex Reference Gaps (`benchmarks/module_hex/`)
 

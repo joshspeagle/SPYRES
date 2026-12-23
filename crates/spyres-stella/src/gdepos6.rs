@@ -8,7 +8,7 @@
 //! `stella/strad/gdepos6.f:1-380` (`#172`). Hardcoded `Ngamma = 2` and `tauz`
 //! update ordering are tracked in `#2177`.
 
-use spyres_math::crlibm::{exp_rn, log_rn};
+use spyres_math::glibc::{exp as exp_rn, log as log_rn};
 
 use crate::constants::{MZON, NATOM, URHO};
 use crate::error::StellaError;
@@ -334,15 +334,25 @@ pub fn gdepos(state: &mut StradState) -> Result<(), StellaError> {
             if state.capture_diag && state.nstep % 900 == 0 {
                 state.log_unit4("  K/   FJgam:".to_string());
                 let mut line = String::new();
+                let mut col = 0usize;
                 for k in (incnd + 1)..=nzon {
-                    use std::fmt::Write;
-                    let _ = write!(
-                        line,
-                        " {k:3}->{:9.2e}",
-                        state.fjgam[StradState::fjgam_idx(k, 2)]
-                    );
+                    let val = state.fjgam[StradState::fjgam_idx(k, 2)];
+                    line.push(' ');
+                    line.push_str(&crate::fortran_fmt::fmt_i(
+                        i32::try_from(k).expect("fits i32"),
+                        3,
+                    ));
+                    line.push_str("->");
+                    line.push_str(&crate::fortran_fmt::fmt_e(val, 9, 2, 1));
+                    col += 1;
+                    if col == 8 {
+                        state.log_unit4(std::mem::take(&mut line));
+                        col = 0;
+                    }
                 }
-                state.log_unit4(line);
+                if !line.is_empty() {
+                    state.log_unit4(line);
+                }
             }
         }
         igamma -= 1;

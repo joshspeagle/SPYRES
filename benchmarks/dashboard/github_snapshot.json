@@ -6796,6 +6796,11 @@
       "number": 2190,
       "title": "[Test gap] Campaign --ignored tests requiring unpackaged full MESA tree or local fgong.bin capture",
       "state": "open"
+    },
+    {
+      "number": 2181,
+      "title": "[Test gap] xstella6 full run is CI-job/campaign only",
+      "state": "open"
     }
   ]
 }

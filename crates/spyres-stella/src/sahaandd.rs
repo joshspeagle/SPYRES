@@ -2,10 +2,10 @@
 //! Multi-stage Saha equation of state from `stella/src/sahaandd.f:1-574`
 //! (`#172`).
 //!
-//! Uses `spyres_math::crlibm::{exp_rn, log_rn, pow_rn}` for cross-platform
-//! reproducible evaluation.
+//! Uses `spyres_math::glibc::{exp, log, pow}` matching MESA 26.4.1 `libm.so.6`
+//! linking on `x86_64` Linux.
 
-use spyres_math::crlibm::{exp_rn, log_rn, pow_rn};
+use spyres_math::glibc::{exp as exp_rn, log as log_rn, pow as pow_rn};
 use spyres_math::powi_f90;
 
 use crate::azdat::ZN;
@@ -509,8 +509,9 @@ pub fn ursos(state: &mut EosState) -> Result<(), StellaError> {
     }
 
     if state.rad_p {
-        let tp3 = tp * tp * tp;
-        let tp4 = tp3 * tp;
+        let tp2 = tp * tp;
+        let tp3 = tp2 * tp;
+        let tp4 = tp2 * tp2;
         state.p += (RADC * tp4) * TRET;
         state.egas += (RADC * tp4) * rpl;
         if state.lst != 0 {

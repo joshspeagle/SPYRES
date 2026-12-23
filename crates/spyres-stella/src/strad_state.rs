@@ -118,6 +118,8 @@ pub struct StradState {
     pub difjac_state: DifjacState,
     /// Static locals for `hcdfnrad.f`.
     pub hcdfnrad_state: HcdfnradState,
+    /// Persisted `-fno-automatic` `XPH` from `PRIBAL` (`lbalsw.f:603,608-621`; `#2183`, `#1759`).
+    pub pribal_xph: f64,
 
     // Optional diagnostic capture (unit 4 and unit 40 writes; no disk I/O)
     /// When `true`, formatted diagnostic messages are pushed to `diag_unit4`
@@ -1236,6 +1238,7 @@ impl Default for StradState {
             gdepos_state: GdeposState::default(),
             difjac_state: DifjacState::default(),
             hcdfnrad_state: HcdfnradState::default(),
+            pribal_xph: 0.0,
             capture_diag: false,
             diag_unit4: Vec::new(),
             diag_unit40: Vec::new(),

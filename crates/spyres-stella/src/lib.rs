@@ -48,6 +48,24 @@
 //!   - Photometry and multistep coefficients: `ubv.f` ([`mod@ubv`]),
 //!     `obsubvri.f` ([`obsubvri`]), and `cosetbgh.f` ([`cosetbgh`]).
 //!
+//! - Stage S1c-3 (`xstella6_mesa` integration driver and post-processing; the
+//!   final 7 `FILES_TNR6_MESA` files, `7,591` source lines):
+//!   - `begradsep.f` ([`begradsep`]), `begtt.f` ([`begtt`]), `lbol.f`
+//!     ([`lbol`]), `stiffbgh.f` ([`stiffbgh`]), `lbalsw.f` ([`lbalsw`]),
+//!     `tt4strad.f` ([`mod@tt4strad`]), and `stradsep5tt.f` ([`stradsep5tt`]).
+//!   - All 15 output files are returned in memory; `SYSTEM(...)` shell calls
+//!     at `stradsep5tt.f:1286-1300` are omitted.
+//!
+//! # User-Visible Run Controls
+//!
+//! - **`stop` file control (`stradsep5tt.f:1208-1215`):** when
+//!   [`StellaRunOptions::run_dir`] is set, the driver checks every 10 steps for
+//!   a regular file named `stop` inside that directory. If present, it sets
+//!   `NSTMAX = NSTEP`, appends
+//!   `"found file named stop, so terminating run now"` to
+//!   [`StellaRunOutputs::stdout_lines`], saves the final model snapshot, and
+//!   exits cleanly.
+//!
 //! # Upstream Build Semantics (`-fno-automatic`)
 //!
 //! MESA 26.4.1 builds fixed-form `.f` STELLA sources with
@@ -64,6 +82,8 @@
 #![allow(clippy::similar_names)]
 
 pub mod azdat;
+pub mod begradsep;
+pub mod begtt;
 pub mod burnc;
 pub mod constants;
 pub mod cosetbgh;
@@ -72,12 +92,15 @@ pub mod edensol;
 pub mod error;
 pub mod evesn2;
 pub mod f01br;
+pub(crate) mod fortran_fmt;
 pub mod gdepos6;
 pub mod gshfdxsec;
 pub mod hapsepnc;
 pub mod hcdfjrad;
 pub mod hcdfnrad;
 pub mod hcdhaph;
+pub mod lbalsw;
+pub mod lbol;
 pub mod length;
 pub mod lineexpab;
 pub mod m28aux;
@@ -98,9 +121,12 @@ pub(crate) mod sahaeqn_tables;
 pub mod sahaz;
 pub mod setnucms;
 pub mod state;
+pub mod stiffbgh;
 pub mod strad_state;
 pub mod stradio;
+pub mod stradsep5tt;
 pub mod traneq;
+pub mod tt4strad;
 pub mod ubv;
 pub mod volenpumnoint;
 pub mod vtime;
@@ -108,6 +134,11 @@ pub mod words;
 pub mod xronf_math;
 
 pub use azdat::{AzdatCommon, AZ, CHAMES_EVE, SAMPLE_Z, ZN, ZN_CO};
+pub use begradsep::{
+    begin, init_stdata, parse_strad_dat, savem_prf_record, savem_wc_records,
+    StradDatParams,
+};
+pub use begtt::begintt;
 pub use burnc::burnc;
 pub use constants::{
     StellaUnits, KOMAX, MAXDER, MFREQ, MZON, NATOM, NFREQ, NSTAGE, NSTAGEZ,
@@ -131,6 +162,10 @@ pub use hapsepnc::happa;
 pub use hcdfjrad::difjac;
 pub use hcdfnrad::difmat;
 pub use hcdhaph::dhaph;
+pub use lbalsw::{
+    lossen, lthick_for_print_checked, pribal, primag, BalOutputs,
+};
+pub use lbol::compute_lbol;
 pub use length::length;
 pub use lineexpab::{
     parse_lineatom_dat, read_linedata_dump, write_linedata_dump, LineDumpData,
@@ -154,6 +189,7 @@ pub use sahaeqn::sahaeqn;
 pub use sahaz::ursosz;
 pub use setnucms::{setnucms, NUCMASS};
 pub use state::EosState;
+pub use stiffbgh::{vtstif, StiffLocals};
 pub use strad_state::{
     DifjacState, GdeposState, HcdfnradState, StradState, VolenState, ALFCON,
     DELTA, LCURDM, LICN, LIRN, MSTA_DIM, NFRGAM, NFRMIN, NFUNC, NP, NPTSB,
@@ -163,7 +199,12 @@ pub use stradio::{
     decode_fortran_record, encode_fortran_record, read_eve_model_bytes,
     validate_stradio_mode, write_eve_model_bytes, EveModelRecord, StradIoMode,
 };
+pub use stradsep5tt::{
+    run_xstella6_mesa, run_xstella6_mesa_with_options, StellaRunInputs,
+    StellaRunOptions, StellaRunOutputs,
+};
 pub use traneq::traneq;
+pub use tt4strad::{tt4strad, Tt4StradOutputs};
 pub use ubv::{fp, ubv};
 pub use volenpumnoint::volen;
 pub use vtime::{
