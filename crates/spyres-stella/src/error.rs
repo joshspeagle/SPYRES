@@ -25,16 +25,27 @@ pub enum StellaError {
         /// Non-zero error code (`IFAIL` / `IERROR`).
         code: i32,
     },
-    /// Upstream Fortran code accesses an out-of-bounds index (see `issue`).
-    UpstreamOutOfBounds {
-        /// Originating routine name (for example `"M30Y12"`).
+    /// Hard abort executed by upstream Fortran `STOP` (`eddi.f:286-289`,
+    /// `gdepos6.f:249-252`, `hapsepnc.f:190-191`).
+    UpstreamStop {
+        /// Originating Fortran/Rust routine name (for example `"feau"`).
         routine: &'static str,
-        /// Out-of-bounds 1-based Fortran index.
-        index: i32,
+        /// Numeric Fortran `STOP` code (`52`, `64`, etc.).
+        code: i32,
+        /// Diagnostic message matching upstream output.
+        message: String,
+    },
+    /// Upstream Fortran array index out of bounds or invalid control index
+    /// (never silently skipped or clamped; see `issue`).
+    UpstreamOutOfBounds {
+        /// Originating Fortran/Rust routine name (for example `"M30Y12"`).
+        routine: &'static str,
+        /// Offending 1-based (or raw) index value.
+        index: i64,
         /// Tracking issue identifier (for example `"#2159"`).
         issue: &'static str,
-        /// Short description of the upstream condition.
-        detail: &'static str,
+        /// Human-readable diagnostic citing the upstream line.
+        detail: String,
     },
 }
 
@@ -53,6 +64,13 @@ impl fmt::Display for StellaError {
             Self::Io(msg) => write!(f, "stella io error: {msg}"),
             Self::NagFailure { routine, code } => {
                 write!(f, "NAG hard failure in {routine}: IFAIL = {code}")
+            }
+            Self::UpstreamStop {
+                routine,
+                code,
+                message,
+            } => {
+                write!(f, "upstream STOP {code} in {routine}: {message}")
             }
             Self::UpstreamOutOfBounds {
                 routine,

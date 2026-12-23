@@ -2617,6 +2617,22 @@ OMP_NUM_THREADS = "1"
 OPENBLAS_NUM_THREADS = "1"
 
 [[suites]]
+id = "stella_s1c2_oracles"
+kind = "driver"
+description = "MESA 26.4.1 STELLA S1c-2 Reference Oracles"
+workdir = "benchmarks/fortran_mesa/stella_s1c2_oracles"
+covered_subdirs = ["stella_s1c2_oracles"]
+modules = ["stella"]
+recipe = "benchmarks/fortran_mesa/recipes/stella_s1c2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" run clean",
+]
+
+[[suites]]
 id = "stepdumps"
 kind = "tap"
 description = "Solver iteration step-dump overlay across star_solver and rsp_step for mesa_stepdumps and window bundles."

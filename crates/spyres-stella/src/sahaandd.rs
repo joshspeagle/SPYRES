@@ -372,9 +372,9 @@ fn eval_saha(
                 alp_t *= rtp;
                 xsaha_t *= rtp;
                 ysaha_t *= rtp;
-                dgt += yal[i] * xsaha_t - yalx[i] * (alp_t * al[i]);
-                zmt += yal[i] * ysaha_t - yal[i] * yasaha[i] * alp_t;
-                dzm_xe += (state.yat[i] * yasaha[i]) * (sarj * al[i])
+                dgt = (dgt + yal[i] * xsaha_t) - yalx[i] * (alp_t * al[i]);
+                zmt = (zmt + yal[i] * ysaha_t) - yal[i] * yasaha[i] * alp_t;
+                dzm_xe = (dzm_xe + (state.yat[i] * yasaha[i]) * (sarj * al[i]))
                     - yal[i] * sarjj2;
                 ald_t[i] = alp_t;
             }
@@ -409,9 +409,9 @@ fn eval_saha(
                             - (jf - j0) * xetl);
                     signe += (jf - j0) * ar[i][j - 1] * ps;
                 }
-                det += yal[i] * sigm_t
+                det = (det + yal[i] * sigm_t)
                     - sig_yal[i] * (ald_t[i] * al[i] - xetl * (xasaha[i] - j0));
-                depl += yal[i] * signe - sig_yal[i] * (xasaha[i] - j0);
+                depl = (depl + yal[i] * signe) - sig_yal[i] * (xasaha[i] - j0);
             }
             et += CRGAS * (1.5 * (xyza + xe + tp * xet) + det);
             epl += CRGAS * (1.5 * tp * xepl - depl * (xepl * rxe + 1.0));
