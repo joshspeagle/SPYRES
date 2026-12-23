@@ -1,0 +1,5 @@
+mesa_name	rust_target	evidence	test_binary	body_span	exec_lines	hit_lines	max_hits	status
+stella/res/stella_extras.f90::main	crates/spyres-stella/src/stella_extras.rs::run_stella_extras	test:spyres-stella::stella_extras::stella_extras_reproduces_all_34_mesa_stella_outputs_byte_exact	stella_extras	961-1281	261	242	30723	HIT
+stella/res/stella_extras.f90::main::get1_data	crates/spyres-stella/src/stella_extras.rs::get1_data	test:spyres-stella::stella_extras::get1_data_and_save_day_post_lbol_max_cover_edge_and_zero_isotopes	stella_extras	349-398	48	48	6	HIT
+stella/res/stella_extras.f90::main::interp_logLbol	crates/spyres-stella/src/stella_extras.rs::interp_log_lbol	test:spyres-stella::stella_extras::obs_time_prefix_brackets_and_interp_log_lbol_fallthrough_2186	stella_extras	326-338	10	10	7	HIT
+stella/res/stella_extras.f90::main::save_day_post_Lbol_max	crates/spyres-stella/src/stella_extras.rs::save_day_post_lbol_max	test:spyres-stella::stella_extras::get1_data_and_save_day_post_lbol_max_cover_edge_and_zero_isotopes	stella_extras	417-496	63	53	72	HIT

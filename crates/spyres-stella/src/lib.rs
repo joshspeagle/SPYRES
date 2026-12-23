@@ -56,6 +56,12 @@
 //!   - All 15 output files are returned in memory; `SYSTEM(...)` shell calls
 //!     at `stradsep5tt.f:1286-1300` are omitted.
 //!
+//! - Stage S1d (`stella_extras`): the standalone post-processor
+//!   `stella/res/stella_extras.f90` (`670` source lines; [`stella_extras`]),
+//!   returning all 34 outputs (`<filestr>.lbol_lnuc.txt`,
+//!   `<filestr>.inner_boundary.txt`, `<filestr>.swd.ph`, `<filestr>.vel_feII`,
+//!   and the 30 `<filestr>.day*_post_Lbol_max.data` snapshots) in memory.
+//!
 //! # User-Visible Run Controls
 //!
 //! - **`stop` file control (`stradsep5tt.f:1208-1215`):** when
@@ -121,6 +127,7 @@ pub(crate) mod sahaeqn_tables;
 pub mod sahaz;
 pub mod setnucms;
 pub mod state;
+pub mod stella_extras;
 pub mod stiffbgh;
 pub mod strad_state;
 pub mod stradio;
@@ -189,6 +196,11 @@ pub use sahaeqn::sahaeqn;
 pub use sahaz::ursosz;
 pub use setnucms::{setnucms, NUCMASS};
 pub use state::EosState;
+pub use stella_extras::{
+    format_obs_time_prefix, get1_data, interp_log_lbol, run_stella_extras,
+    save_day_post_lbol_max, smooth_density_in_place, StellaExtrasInputs,
+    StellaExtrasModel, StellaExtrasOutputs, DAY_POST_LBOL_MAX_SPECS,
+};
 pub use stiffbgh::{vtstif, StiffLocals};
 pub use strad_state::{
     DifjacState, GdeposState, HcdfnradState, StradState, VolenState, ALFCON,

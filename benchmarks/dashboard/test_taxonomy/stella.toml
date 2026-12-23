@@ -496,3 +496,311 @@ routines = [
   "stella/strad/begradsep.f::STDATA",
   "stella/strad/stradsep5tt.f::STELLA",
 ]
+
+[[tests]]
+path = "crates/spyres-stella/tests/stella_extras.rs"
+language = "rust"
+module = "stella"
+kind = "oracle"
+provenance = "MESA 26.4.1 STELLA stella_extras reference outputs (SPYRES_STELLA_BUNDLE, mesa-stella-v4.tar.zst, bundle mesa_stella; all 34 files under stella_extras/ compared byte-for-byte from both v4 inputs and chained Rust tt4strad/compute_lbol outputs; fails closed when missing under SPYRES_REQUIRE_ZERO_SKIPS; #172)"
+
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.1_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.2_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.3_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.4_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.5_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.6_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.7_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.8_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day000.9_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day001_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day002_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day003_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day004_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day005_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day010_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day020_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day030_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day040_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day050_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day060_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day070_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day080_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day090_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day100_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day110_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day120_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day130_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day140_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day150_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.day160_post_Lbol_max.data"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::save_day_post_Lbol_max",
+  "stella/res/stella_extras.f90::main::get1_data",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.inner_boundary.txt"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.lbol_lnuc.txt"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::interp_logLbol",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.swd.ph"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+  "stella/res/stella_extras.f90::main::interp_logLbol",
+]
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/stella_extras/mesa.vel_feII"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/res/stella_extras.f90::main",
+]
