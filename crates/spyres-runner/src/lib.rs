@@ -14,23 +14,24 @@ pub mod staging;
 pub mod star;
 
 pub use crate::astero::{
-    copy_generated_staged_artifacts, is_astero_search_passed,
-    run_astero_config_with_run_record, run_astero_test_suite_case,
-    run_astero_test_suite_case_with_case_hooks,
+    copy_generated_staged_artifacts, is_astero_search_passed, run_astero_case,
+    run_astero_config, run_astero_config_with_run_record,
+    run_astero_test_suite_case, run_astero_test_suite_case_with_case_hooks,
     run_astero_test_suite_case_with_hooks,
     run_astero_test_suite_case_with_logs,
     run_astero_test_suite_case_with_options,
     run_astero_test_suite_case_with_run_record, snapshot_staged_files,
+    AsteroRunOptions,
 };
 pub use crate::binary::{
-    run_binary_config_with_restart_and_run_record,
-    run_binary_config_with_run_record, run_binary_test_suite_case,
-    run_binary_test_suite_case_with_extras,
+    run_binary_config, run_binary_config_with_restart_and_run_record,
+    run_binary_config_with_run_record, run_binary_suite_case,
+    run_binary_test_suite_case, run_binary_test_suite_case_with_extras,
     run_binary_test_suite_case_with_logs,
     run_binary_test_suite_case_with_options,
     run_binary_test_suite_case_with_run_record,
     run_binary_test_suite_photo_restart_with_extras,
-    run_binary_test_suite_restart_with_extras,
+    run_binary_test_suite_restart_with_extras, BinaryRunOptions,
 };
 pub use crate::inlist_env::{
     apply_runner_inlist_env, resolve_inlist_fname, resolve_mesa_dir_env,
@@ -45,11 +46,12 @@ pub use crate::pulse_test::{
 };
 pub use crate::staging::TempCaseStaging;
 pub use crate::star::{
+    run_star_case, run_star_config,
     run_star_config_with_restart_and_run_record,
     run_star_config_with_run_record, run_test_suite_case,
     run_test_suite_case_with_extras, run_test_suite_case_with_logs,
     run_test_suite_case_with_options, run_test_suite_case_with_run_record,
     run_test_suite_photo_restart_with_extras,
     run_test_suite_restart_with_extras, stage_cold_run_nets,
-    ColdNetsOutputGuard,
+    ColdNetsOutputGuard, StarRunOptions,
 };

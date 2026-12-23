@@ -34,9 +34,40 @@ use crate::provenance::{
 };
 use crate::staging::TempCaseStaging;
 
+/// Options controlling a single or multi-stage `star` suite run (`#1841`).
+#[derive(Debug, Clone, Copy)]
+pub struct StarRunOptions<'a> {
+    /// Whether `MESA_SKIP_OPTIONAL` branches in `./rn` (or optional config
+    /// stages) are skipped.
+    pub skip_optional: bool,
+    /// Optional per-stage step cap for smoke or windowed runs.
+    pub max_steps_per_stage: Option<usize>,
+    /// Whether to run a photo restart round-trip check after evolution.
+    pub verify_restart: bool,
+    /// Streaming log and artifact output options.
+    pub logs_opts: StarLogsOptions<'a>,
+    /// Inlist parsing and resolution-factor options (ignored by
+    /// [`run_star_config`], which reads those fields from `cfg_opts`).
+    pub load_opts: InlistLoadOptions,
+}
+
+impl Default for StarRunOptions<'_> {
+    fn default() -> Self {
+        Self {
+            skip_optional: true,
+            max_steps_per_stage: None,
+            verify_restart: false,
+            logs_opts: StarLogsOptions::default(),
+            load_opts: InlistLoadOptions::default(),
+        }
+    }
+}
+
 /// Executes all stages of an upstream MESA `test_suite` case directory
 /// according to its `./rn` script (`skip_optional` controls whether
 /// `MESA_SKIP_OPTIONAL` branches are skipped).
+///
+/// Thin wrapper over [`run_star_case`].
 ///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing or stage execution fails.
@@ -46,17 +77,25 @@ pub fn run_test_suite_case(
     max_steps_per_stage: Option<usize>,
     verify_restart: bool,
 ) -> Result<CaseRunReport, StarError> {
-    run_test_suite_case_with_logs(
+    let mut extras = DefaultStarExtras;
+    let (report, _record) = run_star_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        StarLogsOptions::default(),
-    )
+        StarRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts: StarLogsOptions::default(),
+            load_opts: InlistLoadOptions::default(),
+        },
+        &mut extras,
+    )?;
+    Ok(report)
 }
 
 /// Executes all stages of an upstream MESA `test_suite` case directory while
 /// optionally streaming incremental MESA-format logs according to `logs_opts`.
+///
+/// Thin wrapper over [`run_star_case`].
 ///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
@@ -67,18 +106,25 @@ pub fn run_test_suite_case_with_logs(
     verify_restart: bool,
     logs_opts: StarLogsOptions<'_>,
 ) -> Result<CaseRunReport, StarError> {
-    run_test_suite_case_with_options(
+    let mut extras = DefaultStarExtras;
+    let (report, _record) = run_star_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        logs_opts,
-        InlistLoadOptions::default(),
-    )
+        StarRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            load_opts: InlistLoadOptions::default(),
+        },
+        &mut extras,
+    )?;
+    Ok(report)
 }
 
 /// Executes all stages of an upstream MESA `test_suite` case directory with
 /// explicit `logs_opts` and `load_opts` (`#147`).
+///
+/// Thin wrapper over [`run_star_case`].
 ///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
@@ -91,15 +137,18 @@ pub fn run_test_suite_case_with_options(
     load_opts: InlistLoadOptions,
 ) -> Result<CaseRunReport, StarError> {
     let mut extras = DefaultStarExtras;
-    run_test_suite_case_with_extras(
+    let (report, _record) = run_star_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        logs_opts,
-        load_opts,
+        StarRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            load_opts,
+        },
         &mut extras,
-    )
+    )?;
+    Ok(report)
 }
 
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
@@ -437,6 +486,9 @@ impl Drop for ColdNetsOutputGuard {
 /// Restarts only the final `do_one` stage of an upstream MESA `test_suite` case
 /// from `photo_path` (upstream `./re <photo>` semantics).
 ///
+/// Kept separate from [`run_star_case`] because it takes photo-restart inputs
+/// and returns [`StarPhotoRestartReport`].
+///
 /// # Errors
 /// Returns [`StarError`] if `photo_path` is missing, `cold_nets_dir` is `Some`
 /// and invalid, `inlist` parsing or photo restart fails, the target
@@ -592,6 +644,8 @@ pub fn run_test_suite_photo_restart_with_extras(
 /// explicit `logs_opts`, `load_opts`, and caller-supplied [`StarExtras`] hooks,
 /// writing `<output_root>/run_record.json` when `logs_opts.output_root` is set.
 ///
+/// Thin wrapper over [`run_star_case`].
+///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
 pub fn run_test_suite_case_with_extras(
@@ -603,24 +657,27 @@ pub fn run_test_suite_case_with_extras(
     load_opts: InlistLoadOptions,
     extras: &mut dyn StarExtras,
 ) -> Result<CaseRunReport, StarError> {
-    let (report, _record) = run_test_suite_case_with_run_record(
+    let (report, _record) = run_star_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        logs_opts,
-        load_opts,
+        StarRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            load_opts,
+        },
         extras,
     )?;
     Ok(report)
 }
 
-/// Executes [`run_test_suite_case_with_extras`] and returns the assembled
-/// `spyres-run-record/1` provenance record alongside the [`CaseRunReport`].
+/// Executes [`run_star_case`] and returns the assembled `spyres-run-record/1`
+/// provenance record alongside the [`CaseRunReport`].
+///
+/// Thin wrapper over [`run_star_case`].
 ///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
-#[allow(clippy::too_many_lines)]
 pub fn run_test_suite_case_with_run_record(
     orig_case_dir: &Path,
     skip_optional: bool,
@@ -630,6 +687,42 @@ pub fn run_test_suite_case_with_run_record(
     load_opts: InlistLoadOptions,
     extras: &mut dyn StarExtras,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
+    run_star_case(
+        orig_case_dir,
+        StarRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            load_opts,
+        },
+        extras,
+    )
+}
+
+/// Canonical entry point for executing all stages of a `star` `./rn` case
+/// directory with explicit [`StarRunOptions`] and caller-supplied
+/// [`StarExtras`] hooks (`#1841`).
+///
+/// Writes `<output_root>/run_record.json` when `opts.logs_opts.output_root` is
+/// set and returns the assembled `spyres-run-record/1` provenance record
+/// alongside the [`CaseRunReport`].
+///
+/// # Errors
+/// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
+#[allow(clippy::too_many_lines)]
+pub fn run_star_case(
+    orig_case_dir: &Path,
+    opts: StarRunOptions<'_>,
+    extras: &mut dyn StarExtras,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    let StarRunOptions {
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts,
+        load_opts,
+    } = opts;
     let load_opts = apply_runner_inlist_env(load_opts)?;
     let t0 = Instant::now();
     let staging = TempCaseStaging::new(orig_case_dir)?;
@@ -1088,7 +1181,9 @@ fn stage_prior_config_handoffs(
 /// `star/work/re:1-31`, `star/job/run_star_support.f90:433-488`).
 ///
 /// Unlike [`run_test_suite_photo_restart_with_extras`], this entry point does
-/// not delete or demand a harness `final_model`.
+/// not delete or demand a harness `final_model`. Kept separate from
+/// [`run_star_case`] because it takes photo-restart inputs and returns
+/// [`StarPhotoRestartReport`].
 ///
 /// # Errors
 /// Returns [`StarError`] if `photo_path` is missing, `restart_stage` is
@@ -1306,6 +1401,8 @@ pub fn run_test_suite_restart_with_extras(
 /// `spyres-config/1` TOML file and returns the [`CaseRunReport`] alongside the
 /// assembled `spyres-run-record/1` provenance record (`#1827`).
 ///
+/// Thin wrapper over [`run_star_config`].
+///
 /// Fails closed before staging or stepping when `extras.status` marks
 /// unmigrated Fortran extras or when any input SHA-256 or schema check fails.
 ///
@@ -1322,15 +1419,18 @@ pub fn run_star_config_with_run_record(
     logs_opts: StarLogsOptions<'_>,
     extras: &mut dyn StarExtras,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
-    run_star_config_with_restart_and_run_record(
+    run_star_config(
         config_path,
         cfg_opts,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
+        StarRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            load_opts: InlistLoadOptions::default(),
+        },
         None,
         None,
-        logs_opts,
         extras,
     )
 }
@@ -1339,14 +1439,13 @@ pub fn run_star_config_with_run_record(
 /// restart (`restart_photo`) and optional explicit multi-stage selection
 /// (`restart_stage`) (`star/work/re:1-31`, `star/job/run_star_support.f90:433-488`).
 ///
-/// When `restart_photo` is `None`, any stale `restart_photo` in the staged
-/// directory is removed so fresh runs never restart unexpectedly.
+/// Thin wrapper over [`run_star_config`].
 ///
 /// # Errors
 /// Returns [`StarError`] on config validation, invalid `restart_photo` or
 /// `restart_stage`, `multi_stars` restart refusal, staging, stage execution,
 /// or run-record output failure.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn run_star_config_with_restart_and_run_record(
     config_path: &Path,
     cfg_opts: &ConfigLoadOptions,
@@ -1358,6 +1457,51 @@ pub fn run_star_config_with_restart_and_run_record(
     logs_opts: StarLogsOptions<'_>,
     extras: &mut dyn StarExtras,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
+    run_star_config(
+        config_path,
+        cfg_opts,
+        StarRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            load_opts: InlistLoadOptions::default(),
+        },
+        restart_photo,
+        restart_stage,
+        extras,
+    )
+}
+
+/// Canonical entry point for executing a single-star, multi-stage, or
+/// `multi_stars` run from a `spyres-config/1` TOML file with explicit
+/// [`StarRunOptions`] (`#1827`, `#1841`).
+///
+/// `opts.load_opts` is ignored because pre-resolved `spyres-config/1` inputs
+/// carry `allow_unsupported_controls` and `resolution_factor` on `cfg_opts`.
+/// When `restart_photo` is `None`, any stale `restart_photo` in the staged
+/// directory is removed so fresh runs never restart unexpectedly.
+///
+/// # Errors
+/// Returns [`StarError`] on config validation, invalid `restart_photo` or
+/// `restart_stage`, `multi_stars` restart refusal, staging, stage execution,
+/// or run-record output failure.
+#[allow(clippy::too_many_lines)]
+pub fn run_star_config(
+    config_path: &Path,
+    cfg_opts: &ConfigLoadOptions,
+    opts: StarRunOptions<'_>,
+    restart_photo: Option<&Path>,
+    restart_stage: Option<&str>,
+    extras: &mut dyn StarExtras,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    let StarRunOptions {
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts,
+        load_opts: _,
+    } = opts;
     let eff_opts = effective_config_opts(cfg_opts)?;
     // Fail closed on unmigrated extras, schema violations, or bad input digests
     // before touching staging or taking any evolution step.
@@ -1993,5 +2137,15 @@ mod tests {
             0
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn star_run_options_default_matches_legacy_entry_defaults() {
+        let opts = StarRunOptions::default();
+        assert!(opts.skip_optional);
+        assert!(opts.max_steps_per_stage.is_none());
+        assert!(!opts.verify_restart);
+        assert_eq!(opts.load_opts, InlistLoadOptions::default());
+        assert!(opts.logs_opts.output_root.is_none());
     }
 }

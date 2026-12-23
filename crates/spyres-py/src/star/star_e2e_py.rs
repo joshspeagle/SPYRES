@@ -10,9 +10,8 @@ use pyo3::types::{PyDict, PyList};
 use spyres_astero::AsteroCaseHooks;
 use spyres_binary::{BinaryCaseRunReport, BinaryLogsOptions};
 use spyres_runner::{
-    run_astero_test_suite_case_with_case_hooks,
-    run_astero_test_suite_case_with_hooks, run_binary_test_suite_case_with_extras,
-    run_test_suite_case_with_extras,
+    run_astero_case, run_binary_suite_case, run_star_case, AsteroRunOptions,
+    BinaryRunOptions, StarRunOptions,
 };
 use spyres_star::inlist::runner::StarLogsOptions;
 use spyres_star::{
@@ -276,6 +275,9 @@ pub(crate) fn case_report_to_pydict<'py>(
 
 /// Runs a multi-stage upstream MESA `test_suite` case directory and returns a
 /// structured telemetry dictionary.
+///
+/// Kept in the default wheel to back `spyres.star.e2e.run_test_suite_case`
+/// until `spyres run` (`#1828`) replaces it (`#1841`).
 #[pyfunction]
 #[pyo3(signature = (
     case_dir,
@@ -298,21 +300,25 @@ pub fn star_run_test_suite_case<'py>(
         allow_unsupported_controls,
         resolution_factor: None,
     };
+    let opts = StarRunOptions {
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts: StarLogsOptions::default(),
+        load_opts,
+    };
     let rep = run_with_star_extras(py, extras, |ex| {
-        run_test_suite_case_with_extras(
-            Path::new(case_dir),
-            skip_optional,
-            max_steps_per_stage,
-            verify_restart,
-            StarLogsOptions::default(),
-            load_opts,
-            ex,
-        )
+        run_star_case(Path::new(case_dir), opts, ex)
+            .map(|(report, _record)| report)
     })?;
     case_report_to_pydict(py, &rep)
 }
 
 /// Runs a single `astero/test_suite/<case>` directory and returns a report dict.
+///
+/// Kept in the default wheel to back
+/// `spyres.astero.drivers.run_astero_test_suite_case` until `spyres run`
+/// (`#1828`) replaces it (`#1841`).
 #[pyfunction]
 #[pyo3(signature = (
     case_dir,
@@ -336,22 +342,21 @@ pub fn star_run_astero_test_suite_case<'py>(
         allow_unsupported_controls,
         resolution_factor: None,
     };
+    let opts = AsteroRunOptions {
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts: StarLogsOptions::default(),
+        inlist_opts: load_opts,
+    };
     let is_case_hooks = match &extras {
         Some(obj) => hook_is_active(obj.bind(py), "set_param")?,
         None => true,
     };
     if !is_case_hooks {
         let rep = run_with_star_extras(py, extras, |ex| {
-            run_astero_test_suite_case_with_hooks(
-                &dir,
-                skip_optional,
-                max_steps_per_stage,
-                verify_restart,
-                StarLogsOptions::default(),
-                load_opts,
-                None,
-                Some(ex),
-            )
+            run_astero_case(&dir, opts, None, Some(ex))
+                .map(|(report, _record)| report)
         })?;
         return case_report_to_pydict(py, &rep);
     }
@@ -361,21 +366,23 @@ pub fn star_run_astero_test_suite_case<'py>(
         )?;
     let rep = py
         .detach(|| {
-            run_astero_test_suite_case_with_case_hooks(
+            run_astero_case(
                 &dir,
-                skip_optional,
-                max_steps_per_stage,
-                verify_restart,
-                StarLogsOptions::default(),
-                load_opts,
+                opts,
                 set_param.as_mut().map(|a| a as &mut dyn AsteroCaseHooks),
+                None,
             )
+            .map(|(report, _record)| report)
         })
         .map_err(to_py_err)?;
     case_report_to_pydict(py, &rep)
 }
 
 /// Runs a single coupled `binary/test_suite/<case>` directory and returns a report dict.
+///
+/// Kept in the default wheel to back
+/// `spyres.binary.system.run_binary_test_suite_case` until `spyres run`
+/// (`#1828`) replaces it (`#1841`).
 #[pyfunction]
 #[pyo3(signature = (
     case_dir,
@@ -401,14 +408,13 @@ pub fn binary_run_test_suite_case<'py>(
         history_interval_override: None,
         write_star_logs: false,
     };
+    let opts = BinaryRunOptions {
+        max_steps_cap,
+        logs_opts,
+        inlist_opts: load_opts,
+    };
     let rep = run_with_binary_extras(py, extras, |ex| {
-        run_binary_test_suite_case_with_extras(
-            &dir,
-            max_steps_cap,
-            logs_opts,
-            load_opts,
-            ex,
-        )
+        run_binary_suite_case(&dir, opts, ex).map(|(report, _record)| report)
     })?;
     binary_report_to_pydict(py, &rep)
 }

@@ -605,3 +605,16 @@ fn record_harness_tracks_instrument_records_only_when_enabled() {
         )
     );
 }
+
+#[test]
+fn astero_run_options_default_matches_legacy_entry_defaults() {
+    let opts = super::AsteroRunOptions::default();
+    assert!(opts.skip_optional);
+    assert!(opts.max_steps_per_stage.is_none());
+    assert!(opts.verify_restart);
+    assert_eq!(
+        opts.inlist_opts,
+        spyres_star::inlist::parser::InlistLoadOptions::default()
+    );
+    assert!(opts.logs_opts.output_root.is_none());
+}
