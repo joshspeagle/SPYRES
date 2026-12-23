@@ -7,7 +7,7 @@
 //! Feautrier-style ray-tracing Eddington factor calculation from
 //! `stella/strad/eddi.f:1-535` (`#172`).
 
-use spyres_math::crlibm::{exp_rn, log_rn};
+use spyres_math::glibc::{exp as exp_rn, log as log_rn};
 
 use crate::constants::{MFREQ, MZON, NATOM, NFREQ, NVARS};
 use crate::error::StellaError;
@@ -201,7 +201,9 @@ pub fn feau(
         if knth == 0 {
             fdleft[lfr - 1] = 0.0;
         } else {
-            if knth > nzon.saturating_sub(3) {
+            if i64::try_from(knth).expect("fits i64")
+                > i64::try_from(nzon).expect("fits i64") - 3
+            {
                 tret_l = true;
                 for k in (incnd_u + 1)..=nzon {
                     let blk = black_fn(state, lfr, state.ty[k - 1]);

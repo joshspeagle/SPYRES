@@ -9,7 +9,7 @@
 //! `stella/strad/hcdfjrad.f:1-914` (`#172`). `-fno-automatic` carryover for
 //! `DFLDTP`/`DFLDRR` is tracked in `#2174`.
 
-use spyres_math::crlibm::{exp_rn, pow_rn};
+use spyres_math::glibc::{exp as exp_rn, pow as pow_rn};
 
 use crate::constants::{NFREQ, NVARS, NYDIM, PI, UTP};
 use crate::error::StellaError;
@@ -50,6 +50,23 @@ fn fsave_at(
 }
 
 #[inline]
+fn harmonic_h_parts(
+    tp1_4: f64,
+    tp2_4: f64,
+    h1: f64,
+    h2: f64,
+    t1: f64,
+    t2: f64,
+) -> (f64, f64) {
+    let e1 = exp_rn(-t1);
+    let e2 = exp_rn(-t2);
+    let num = tp1_4 + tp2_4;
+    let den = (tp2_4 / h2) * (1.0 + 1.5 * (e2 + t2 - 1.0) * e1)
+        + (tp1_4 / h1) * (1.0 + 1.5 * (e1 + t1 - 1.0) * e2);
+    (num, den)
+}
+
+#[inline]
 fn harmonic_h(
     tp1_4: f64,
     tp2_4: f64,
@@ -58,11 +75,8 @@ fn harmonic_h(
     t1: f64,
     t2: f64,
 ) -> f64 {
-    let e1 = exp_rn(-t1);
-    let e2 = exp_rn(-t2);
-    (tp1_4 + tp2_4)
-        / ((tp2_4 / h2) * (1.0 + 1.5 * (e2 + t2 - 1.0) * e1)
-            + (tp1_4 / h1) * (1.0 + 1.5 * (e1 + t1 - 1.0) * e2))
+    let (num, den) = harmonic_h_parts(tp1_4, tp2_4, h1, h2, t1, t2);
+    num / den
 }
 
 #[inline]
@@ -247,7 +261,7 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
             tau2d[l - 1] = state.hapl2d[l - 1] * dmsum / state.rs1;
             tau1t[l - 1] = state.hapl1t[l - 1] * dmsum / state.rs1;
             tau2t[l - 1] = state.hapl2t[l - 1] * dmsum / state.rs1;
-            let h1d = harmonic_h(
+            let (h1d_num, h1d_den) = harmonic_h_parts(
                 state.tp1up4,
                 state.tp2up4,
                 state.hapl1d[l - 1],
@@ -255,6 +269,7 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
                 tau1d[l - 1],
                 state.tau2[l - 1],
             );
+            let h1d = h1d_num / h1d_den;
             let h2d = harmonic_h(
                 state.tp1up4,
                 state.tp2up4,
@@ -265,9 +280,10 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
             );
             haph1d[l - 1] = h1d;
             haph2d[l - 1] = h2d;
-            flumd1 += fh * state.weight[l - 1] * h1d;
+            // Matches inline left-to-right `fh * weight * num / den` (`hcdfjrad.f:162-174`).
+            flumd1 += fh * state.weight[l - 1] * h1d_num / h1d_den;
             flumd2 += fh * state.weight[l - 1] * h2d;
-            let h1t = harmonic_h(
+            let (h1t_num, h1t_den) = harmonic_h_parts(
                 tp1_p4,
                 state.tp2up4,
                 state.hapl1t[l - 1],
@@ -275,7 +291,7 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
                 tau1t[l - 1],
                 state.tau2[l - 1],
             );
-            let h2t = harmonic_h(
+            let (h2t_num, h2t_den) = harmonic_h_parts(
                 state.tp1up4,
                 tp2_p4,
                 state.hapl1[l - 1],
@@ -283,8 +299,8 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
                 state.tau1[l - 1],
                 tau2t[l - 1],
             );
-            flumt1 += fh * state.weight[l - 1] * h1t;
-            flumt2 += fh * state.weight[l - 1] * h2t;
+            flumt1 += fh * state.weight[l - 1] * h1t_num / h1t_den;
+            flumt2 += fh * state.weight[l - 1] * h2t_num / h2t_den;
         }
         flumd1 *= state.cimp;
         flumd2 *= state.cimp;
@@ -493,10 +509,12 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
             let tprm1 = -state.fllf0 * state.cappl0 / state.cap0
                 * state.rcinv0
                 * state.cdmeti;
-            tpr0 += 4.0
-                * (state.tp0 * pow3(state.r0 * state.tp0)
-                    - state.tp1 * pow3(state.r0 * state.tp1))
-                * rcmet0
+            // Left-to-right `(tpr0 + term) - tprm1 * rs0` matches Fortran (`hcdfjrad.f:335`).
+            tpr0 = (tpr0
+                + 4.0
+                    * (state.tp0 * pow3(state.r0 * state.tp0)
+                        - state.tp1 * pow3(state.r0 * state.tp1))
+                    * rcmet0)
                 - tprm1 * state.rs0;
             a20 = -tpr0 * hl;
             a22 = -hl * tpt0;
@@ -633,13 +651,14 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
 
     let mut tpt1 = (dtpnew - state.dtpold) / dtp + state.ck2et1 * state.engt1;
     if km < ncnd {
-        tpt1 += (state.flrt0 * (4.0 / state.tp1 - state.capt1 / state.cap1)
-            - 4.0 * state.fl0 * pow3(state.tp1)
-                / (state.tp0up4 + state.tp1up4)
-            - state.fllf1 * (4.0 / state.tp1 - state.capt1 / state.cap1)
-            + 4.0 * state.fl1 * pow3(state.tp1)
-                / (state.tp1up4 + state.tp2up4))
-            * state.cdmeti
+        tpt1 = (tpt1
+            + (state.flrt0 * (4.0 / state.tp1 - state.capt1 / state.cap1)
+                - 4.0 * state.fl0 * pow3(state.tp1)
+                    / (state.tp0up4 + state.tp1up4)
+                - state.fllf1 * (4.0 / state.tp1 - state.capt1 / state.cap1)
+                + 4.0 * state.fl1 * pow3(state.tp1)
+                    / (state.tp1up4 + state.tp2up4))
+                * state.cdmeti)
             - 4.0
                 * (state.r1 * pow3(state.r1 * state.tp1) * rcmet1
                     + state.r0 * pow3(state.r0 * state.tp1) * rcmet0);
@@ -651,11 +670,12 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
                 - state.flcor1 / state.cap1 * state.capt1);
         // Persisted `-fno-automatic` local read on the subsequent `Km == Ncnd + 1` call (`hcdfjrad.f:416,556`).
         state.difjac_state.dfldtp = dfldtp;
-        tpt1 += (state.flrt0 * (4.0 / state.tp1 - state.capt1 / state.cap1)
-            - 4.0 * state.fl0 * pow3(state.tp1)
-                / (state.tp0up4 + state.tp1up4)
-            - dfldtp)
-            * state.cdmeti
+        tpt1 = (tpt1
+            + (state.flrt0 * (4.0 / state.tp1 - state.capt1 / state.cap1)
+                - 4.0 * state.fl0 * pow3(state.tp1)
+                    / (state.tp0up4 + state.tp1up4)
+                - dfldtp)
+                * state.cdmeti)
             - 4.0 * state.r0 * pow3(state.r0 * state.tp1) * rcmet0;
     }
 
@@ -854,18 +874,23 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
                         / (state.tp0 * DELTA);
                     if state.lthick[StradState::lthick_idx(l, km_u)] {
                         let t_mid = 0.5 * (state.tp1 + state.tp0);
-                        let pref = hl
+                        let pref_base = hl
                             * state.ckrad
                             * state.dmetin
                             * state.weight[l - 1]
                             * blackd_fn(state, l, t_mid)
                             * state.cap1
-                            / (6.0 * pow4(t_mid) * state.hapl1[l - 1])
+                            / (6.0 * pow4(t_mid) * state.hapl1[l - 1]);
+                        z20 += pref_base
                             * (state.flcor1 / state.cap0
                                 * state.cappl0
-                                * state.rcinv0);
-                        z20 += pref * state.rsm1;
-                        a20 -= pref * state.rs0;
+                                * state.rcinv0
+                                * state.rsm1);
+                        a20 -= pref_base
+                            * (state.flcor1 / state.cap0
+                                * state.cappl0
+                                * state.rcinv0
+                                * state.rs0);
                         a22 -= hl
                             * state.rs0
                             * state.ckrad
@@ -900,7 +925,8 @@ pub fn difjac(state: &mut StradState) -> Result<(), StellaError> {
                         b44[l - 1] += (hl * state.clight)
                             * state.rs0
                             * state.rcinv1
-                            * (15.0 / pow4(PI))
+                            // gfortran constant-folds `15.D0/PI**4` to `3FC3B5EF8356C19D`.
+                            * (15.0 / (((PI * PI) * PI) * PI))
                             * state.fhcore[l - 1]
                             / state.fl0
                             * state.rs0

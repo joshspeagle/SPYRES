@@ -9,7 +9,7 @@
 //! `stella/strad/hcdfnrad.f:1-671` (`#172`). `-fno-automatic` carryover for
 //! `FLX`/`FLX0` is tracked in `#2174`.
 
-use spyres_math::crlibm::exp_rn;
+use spyres_math::glibc::exp as exp_rn;
 
 use crate::constants::{MZON, NATOM, NFREQ, NVARS, NYDIM, PI, RADC, UTP};
 use crate::error::StellaError;
@@ -60,7 +60,8 @@ fn add_thick_rad_terms(
         }
     }
     if tprad4 != 0.0 {
-        let scale = 15.0 / pow4(PI);
+        // gfortran constant-folds `15.D0/PI**4` to `3FC3B5EF8356C19D` (`hcdfnrad.f:119`).
+        let scale = 15.0 / (((PI * PI) * PI) * PI);
         tprad4 *= scale;
         trd4 *= scale;
         state.eos.epl -= RADC * (tprad4 / state.eos.pl);
@@ -603,10 +604,8 @@ pub fn difmat(state: &mut StradState) -> Result<(), StellaError> {
             state.hcdfnrad_state.flx = state.fl1;
             state.fimp = 0.0;
         } else {
-            let p1 =
-                spyres_math::crlibm::pow_rn(state.r1 - state.r0, state.nrt);
-            let p2 =
-                spyres_math::crlibm::pow_rn(state.r2 - state.r1, state.nrt);
+            let p1 = spyres_math::glibc::pow(state.r1 - state.r0, state.nrt);
+            let p2 = spyres_math::glibc::pow(state.r2 - state.r1, state.nrt);
             state.fsave[NYDIM + nzon + km_u - 1] += state.rodm
                 * (state.rtphi[km_u] * state.u0 * (-state.uq1.min(0.0)) / p1
                     - state.rtphi[km_u + 1] * state.u2 * (-state.uq2.min(0.0))

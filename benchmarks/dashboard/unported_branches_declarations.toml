@@ -253,6 +253,86 @@ manifest_policy = "must_mark_partial"
 manifest_routines = ["stella/src/stradio.f::StradIO"]
 notes = "c1: STELLA S1a covers StradIO modes 'we'/'rm'/'rc'; remaining modes are deferred to later STELLA stages (#172)."
 
+[[entries]]
+id = "stella::begradsep::begin_continuation_cm"
+crate = "spyres-stella"
+symbol = "begin"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "BEGIN continuation mode (StradIO 'cm')"
+file_hint = "crates/spyres-stella/src/begradsep.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/strad/begradsep.f"
+manifest_files = ["stella/strad/begradsep.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/strad/begradsep.f::BEGIN"]
+evidence = "MESA 26.4.1 stella/strad/begradsep.f:173 gates initial runs on BEGRUN .AND. IABS(NSTB).EQ.1; shipped stella/strad/run/mesa.dat:6 sets NSTA=-4500, NSTB=-1 (begrun=true, abs(NSTB)==1), so StradIO 'cm' continuation runs are outside S1c-3 xstella6_mesa scope."
+notes = "c1: begradsep.rs:837 rejects continuation mode (StradIO 'cm'); initial xstella6_mesa runs never enter this branch (#172)."
+
+[[entries]]
+id = "stella::begradsep::begin_knadap_mode"
+crate = "spyres-stella"
+symbol = "begin"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "BEGIN KNadap="
+file_hint = "crates/spyres-stella/src/begradsep.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/strad/begradsep.f"
+manifest_files = ["stella/strad/begradsep.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/strad/begradsep.f::BEGIN"]
+evidence = "MESA 26.4.1 stella/strad/begradsep.f:345 dispatches on indop(abs(KNadap)) and indfr(abs(KNadap)); shipped stella/strad/run/mesa.dat:4 sets KNadap=-4 (indop(4)=3, indfr(4)=3)."
+notes = "c1: begradsep.rs:985 rejects KNadap modes with indop != 3 || indfr != 3 outside S1c-3 scope (#172)."
+
+[[entries]]
+id = "stella::lbalsw::pribal_fullgp"
+crate = "spyres-stella"
+symbol = "pribal"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "PRIBAL fullgp (IPOUT==0)"
+file_hint = "crates/spyres-stella/src/lbalsw.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/strad/lbalsw.f"
+manifest_files = ["stella/strad/lbalsw.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/strad/lbalsw.f::PRIBAL"]
+evidence = "MESA 26.4.1 stella/strad/lbalsw.f:510,1061 computes Fullgp = Ipout.EQ.0; shipped stella/strad/run/mesa.dat:8 sets IOUT=-1 (Fullgp=false)."
+notes = "c1: lbalsw.rs:890 rejects IPOUT==0 fullgp print branch outside S1c-3 xstella6_mesa scope (#172)."
+
+[[entries]]
+id = "stella::stiffbgh::vtstif_jacobian_debugger"
+crate = "spyres-stella"
+symbol = "vtstif"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "VTSTIF Jacobian debugger (NSTEP >= NDebug)"
+file_hint = "crates/spyres-stella/src/stiffbgh.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/strad/stiffbgh.f"
+manifest_files = ["stella/strad/stiffbgh.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/strad/stiffbgh.f::VTSTIF"]
+evidence = "MESA 26.4.1 stella/strad/stiffbgh.f:482 gates the Jacobian debugger on Nstep.GE.NDebug.AND.EVALJA; shipped stella/strad/run/mesa.dat:8 sets NDebug=999999990 while xstella6_mesa terminates at NSTEP=5896."
+notes = "c1: stiffbgh.rs:282 rejects the NSTEP >= NDebug Jacobian debugger branch outside S1c-3 scope (#172)."
+
+[[entries]]
+id = "stella::stradsep5tt::zone_drop_hcallgdepos"
+crate = "spyres-stella"
+symbol = "run_xstella6_mesa_with_options"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "stradsep5tt.f:1019 zone-dropping branch"
+file_hint = "crates/spyres-stella/src/stradsep5tt.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/strad/stradsep5tt.f"
+manifest_files = ["stella/strad/stradsep5tt.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/strad/stradsep5tt.f::STELLA"]
+evidence = "MESA 26.4.1 stella/strad/stradsep5tt.f:136,983,1019 sets TREZON=3.D18 s (~95 Gyr), unreachable on xstella6_mesa, and line 1019 contains the defective upstream typo trlx=25.d0*hCALLGDEPOS (#1759)."
+notes = "c1: stradsep5tt.rs:1064 rejects the unreachable TREZON > 3e18 s zone-dropping branch with the upstream line 1019 typo (#172, #1759)."
+
 # ---------------------------------------------------------------------------
 # Defensive / API subset wrappers: Category (c2)
 # ---------------------------------------------------------------------------

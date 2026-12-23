@@ -248,7 +248,7 @@ def test_real_repo_routines_and_deferred_issues(
     assert len(records) == expected_routines
     assert len(scoped_rows) == expected_routines
     assert loaded.routine_table_count == expected_routines
-    assert loaded.routine_override_count == 631
+    assert loaded.routine_override_count == 691
     assert loaded.deferred_issue_count >= 21
 
     # Explicit override in routines.toml is preserved over port_manifest.
@@ -294,7 +294,7 @@ def test_real_repo_routines_and_deferred_issues(
         if r.status == schema.MigrationStatus.PARTIAL
         and not r.notes.startswith("Unwired in SPYRES")
     ]
-    assert len(unported_partials) == 14
+    assert len(unported_partials) == 18
     for row in unported_partials:
         assert row.status == schema.MigrationStatus.PARTIAL
         assert row.notes
@@ -354,10 +354,10 @@ def test_real_repo_routines_and_deferred_issues(
         for r in stella_rows
         if r.status == schema.MigrationStatus.NOT_APPLICABLE
     ]
-    assert len(stella_deferred) == 65
-    assert len(stella_ported) == 43
-    assert len(stella_partial) == 2
-    assert len(stella_na) == 129
+    assert len(stella_deferred) == 4
+    assert len(stella_ported) == 99
+    assert len(stella_partial) == 6
+    assert len(stella_na) == 130
     assert (
         len(stella_deferred)
         + len(stella_ported)

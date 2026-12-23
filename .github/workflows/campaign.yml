@@ -442,8 +442,8 @@ jobs:
     needs: decide
     if: ${{ needs.decide.outputs.run == 'true' && !inputs.harness_only }}
     runs-on: ubuntu-latest
-    # ~130 min baseline + ~10 min #286 OP mono fetch and serial kap/star runs.
-    timeout-minutes: 210
+    # ~130 min baseline + ~10 min #286 OP mono + ~25 min STELLA xstella6_mesa (#2181).
+    timeout-minutes: 240
     outputs:
       improvement: ${{ steps.ignored.outputs.improvement }}
     steps:
@@ -513,6 +513,20 @@ jobs:
           )
           echo "$ENV_LINES" | tee -a "$GITHUB_ENV"
 
+      - name: Cache STELLA reference bundle (#2181)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres-stella
+          key: spyres-mesa-stella-${{ hashFiles('src/spyres/data/bundle_hashes/mesa_stella.sha256.tsv') }}
+
+      - name: Fetch STELLA reference bundle (#2181)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          python3 src/spyres/data/fetch.py fetch --bundle mesa_stella --dest "$HOME/.cache/spyres-stella"
+          echo "SPYRES_STELLA_BUNDLE=$HOME/.cache/spyres-stella/mesa_stella" >> "$GITHUB_ENV"
+
       - name: Run Rust --ignored tests and gate outcomes
         id: ignored
         env:
@@ -551,6 +565,9 @@ jobs:
           cargo test -p spyres-star --release --no-fail-fast \
             -- --ignored --test-threads=1 \
             2>&1 | tee "$LOG_DIR/star_ignored.log"
+          cargo test -p spyres-stella --release --no-fail-fast \
+            -- --ignored --test-threads=1 \
+            2>&1 | tee "$LOG_DIR/stella_ignored.log"
           set -e
           python -m spyres.testing.harness.known_gaps_gate \
             --live-github \
@@ -562,6 +579,7 @@ jobs:
             --cargo-ignored-log "$LOG_DIR/campaign_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/kap_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/star_ignored.log" \
+            --cargo-ignored-log "$LOG_DIR/stella_ignored.log" \
             --markdown-out "$LOG_DIR/ignored_gate.md" \
             --json-out "$LOG_DIR/ignored_gate.json" \
             --stale-gap-status 3 || rc=$?

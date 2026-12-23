@@ -17,7 +17,7 @@ use crate::strad_state::{
 };
 
 // `obsubvri.f:132-153` REAL*4 literals widened to f64.
-const WLU: [f64; NPTSU] = [
+pub(crate) const WLU: [f64; NPTSU] = [
     3000.0_f32 as f64,
     3050.0_f32 as f64,
     3100.0_f32 as f64,
@@ -44,7 +44,7 @@ const WLU: [f64; NPTSU] = [
     4150.0_f32 as f64,
     4200.0_f32 as f64,
 ];
-const TU: [f64; NPTSU] = [
+pub(crate) const TU: [f64; NPTSU] = [
     0.000_f32 as f64,
     0.016_f32 as f64,
     0.068_f32 as f64,
@@ -71,7 +71,7 @@ const TU: [f64; NPTSU] = [
     0.019_f32 as f64,
     0.000_f32 as f64,
 ];
-const WLB: [f64; NPTSB] = [
+pub(crate) const WLB: [f64; NPTSB] = [
     3600.0_f32 as f64,
     3700.0_f32 as f64,
     3800.0_f32 as f64,
@@ -94,7 +94,7 @@ const WLB: [f64; NPTSB] = [
     5500.0_f32 as f64,
     5600.0_f32 as f64,
 ];
-const TB: [f64; NPTSB] = [
+pub(crate) const TB: [f64; NPTSB] = [
     0.000_f32 as f64,
     0.030_f32 as f64,
     0.134_f32 as f64,
@@ -117,7 +117,7 @@ const TB: [f64; NPTSB] = [
     0.009_f32 as f64,
     0.000_f32 as f64,
 ];
-const WLV: [f64; NPTSV] = [
+pub(crate) const WLV: [f64; NPTSV] = [
     4700.0_f32 as f64,
     4800.0_f32 as f64,
     4900.0_f32 as f64,
@@ -143,7 +143,7 @@ const WLV: [f64; NPTSV] = [
     6900.0_f32 as f64,
     7000.0_f32 as f64,
 ];
-const TV: [f64; NPTSV] = [
+pub(crate) const TV: [f64; NPTSV] = [
     0.000_f32 as f64,
     0.030_f32 as f64,
     0.163_f32 as f64,
@@ -169,7 +169,7 @@ const TV: [f64; NPTSV] = [
     0.009_f32 as f64,
     0.000_f32 as f64,
 ];
-const WLR: [f64; NPTSR] = [
+pub(crate) const WLR: [f64; NPTSR] = [
     5500.0_f32 as f64,
     5600.0_f32 as f64,
     5700.0_f32 as f64,
@@ -195,7 +195,7 @@ const WLR: [f64; NPTSR] = [
     8500.0_f32 as f64,
     9000.0_f32 as f64,
 ];
-const TR: [f64; NPTSR] = [
+pub(crate) const TR: [f64; NPTSR] = [
     0.00_f32 as f64,
     0.23_f32 as f64,
     0.74_f32 as f64,
@@ -221,7 +221,7 @@ const TR: [f64; NPTSR] = [
     0.03_f32 as f64,
     0.00_f32 as f64,
 ];
-const WLI: [f64; NPTSI] = [
+pub(crate) const WLI: [f64; NPTSI] = [
     7000.0_f32 as f64,
     7100.0_f32 as f64,
     7200.0_f32 as f64,
@@ -246,7 +246,7 @@ const WLI: [f64; NPTSI] = [
     9100.0_f32 as f64,
     9200.0_f32 as f64,
 ];
-const TI: [f64; NPTSI] = [
+pub(crate) const TI: [f64; NPTSI] = [
     0.000_f32 as f64,
     0.024_f32 as f64,
     0.232_f32 as f64,

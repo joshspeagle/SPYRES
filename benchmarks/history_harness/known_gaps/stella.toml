@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Known-gaps fragment for 'stella' (merged by merge_registries).
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-stella"
+file = "crates/spyres-stella/tests/xstella6.rs"
+test_name = "xstella6_reproduces_all_15_mesa_stella_outputs_byte_exact"
+issue = "#2181"
+role = "campaign"
+expect_fail_when_run = false
+reason = "Full 5,896-step xstella6_mesa simulation takes about 21 min in release profile (1242s measured locally) and needs the mesa_stella bundle (xstella6_mesa/, SPYRES_STELLA_BUNDLE); run with --ignored in the campaign job (#2181). Checks all 15 MESA 26.4.1 STELLA outputs byte-for-byte with only the RUN_TIME(s) line (#1759) and the 214 %B: zone-400 cols 41..75 tails (#2178) masked."

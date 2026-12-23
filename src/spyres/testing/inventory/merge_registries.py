@@ -52,7 +52,7 @@ _KNOWN_GAPS_HEADER: tuple[str, ...] = (
 )
 
 _KNOWN_GAPS_STEMS: frozenset[str] = _toml_fragments.VALID_FRAGMENT_STEMS - (
-    frozenset({"star_data", "stella", "plotting"})
+    frozenset({"star_data", "plotting"})
 )
 
 

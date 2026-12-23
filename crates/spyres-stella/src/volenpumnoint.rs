@@ -3,7 +3,7 @@
 //! Radioactive heating and burst energy deposition from
 //! `stella/src/volenpumnoint.f:1-133` (`#172`).
 
-use spyres_math::crlibm::exp_rn;
+use spyres_math::glibc::exp as exp_rn;
 
 use crate::constants::{CMS, MZON};
 use crate::error::StellaError;
@@ -65,8 +65,9 @@ pub fn volen(state: &mut StradState, kmarg: i32) -> Result<(), StellaError> {
         state.volen_state.xnianm = xnianm;
         if state.capture_diag {
             state.log_unit4(format!(
-                " XNianm in Volen={xnianm}    Kmcor={}",
-                state.kmcor
+                "  XNianm in Volen={}     Kmcor={}",
+                crate::fortran_fmt::fmt_list_f64(xnianm),
+                crate::fortran_fmt::fmt_list_i32(state.kmcor),
             ));
         }
     }

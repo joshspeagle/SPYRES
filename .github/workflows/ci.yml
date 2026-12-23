@@ -49,6 +49,7 @@ jobs:
       rust: ${{ steps.select.outputs.rust }}
       python: ${{ steps.select.outputs.python }}
       engine_runs: ${{ steps.select.outputs.engine_runs }}
+      stella_xstella6: ${{ steps.select.outputs.stella_xstella6 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -65,6 +66,14 @@ jobs:
           fi
           cat changed.txt
           python3 scripts/ci/select_jobs.py --event "${{ github.event_name }}" --head-ref "${{ github.head_ref }}" --paths-file changed.txt | tee -a "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" != "pull_request" ] \
+            || [[ "${{ github.head_ref }}" == train-* ]] \
+            || [ ! -s changed.txt ] \
+            || grep -qE '^(crates/spyres-stella/|crates/spyres-math/|src/spyres/data/bundle_hashes/mesa_stella\.sha256\.tsv$|\.github/workflows/ci\.yml$)' changed.txt; then
+            echo "stella_xstella6=true" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "stella_xstella6=false" | tee -a "$GITHUB_OUTPUT"
+          fi
 
   rust-lint:
     name: Rust Clippy & rustdoc
@@ -663,6 +672,7 @@ jobs:
             cargo test -p spyres-adipls --test adipls --release
             cargo test -p spyres-stella --test eve2 --release
             cargo test -p spyres-stella --test xronfict --release
+            cargo test -p spyres-stella --test xstella6 --release
             cargo test -p spyres-atm --test atm --release
             cargo test -p spyres-eos --test eos --release
             cargo test -p spyres-kap --test kap --release
@@ -749,6 +759,50 @@ jobs:
         run: |
           mkdir -p "$SPYRES_RATES_CACHE"
           cargo test -p spyres-star --lib --tests --release
+
+  strict-determinism-stella-macos:
+    name: Strict Cross-Machine STELLA xstella6_mesa (macos-latest)
+    needs: changes
+    if: >-
+      needs.changes.outputs.stella_xstella6 == 'true' ||
+      startsWith(github.head_ref, 'train-') ||
+      inputs.tier == 't1'
+    runs-on: macos-latest
+    # Full 5,896-step xstella6_mesa release run (~21 min Linux, extra margin on macOS).
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python for bundle fetch
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust toolchain and reference data bundles
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          rust-cache-key: strict-stella-macos
+
+      - name: Cache STELLA reference bundle (macOS)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres-stella
+          key: spyres-mesa-stella-${{ hashFiles('src/spyres/data/bundle_hashes/mesa_stella.sha256.tsv') }}
+
+      - name: Fetch STELLA reference bundle (macOS)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          python3 src/spyres/data/fetch.py fetch --bundle mesa_stella --dest "$HOME/.cache/spyres-stella"
+          echo "SPYRES_STELLA_BUNDLE=$HOME/.cache/spyres-stella/mesa_stella" >> "$GITHUB_ENV"
+
+      - name: Run full 5,896-step xstella6_mesa release test on macOS
+        run: |
+          cargo test -p spyres-stella --test xstella6 --release -- --ignored
 
   # #682 (T1): a train PR re-runs the passing cases projected to
   # finish within 600 s, uncapped, with step counts enforced and the

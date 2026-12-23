@@ -7301,3 +7301,682 @@ status = "ported"
 transform = "identity"
 evidence = "test:spyres-star::rsp::stah::tests::stah_change_nzn_shifts_all_envelope_arrays"
 issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/burnc.f::burnc"
+mesa_source = "stella/src/burnc.f:1-3"
+rust_target = "crates/spyres-stella/src/burnc.rs::burnc"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/vtimef90.f::VTIME"
+mesa_source = "stella/src/vtimef90.f:1-6"
+rust_target = "crates/spyres-stella/src/vtime.rs::vtime"
+python_name = ""
+status = "ported"
+transform = "rename:vtime"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/vtimef90.f::second"
+mesa_source = "stella/src/vtimef90.f:7-11"
+rust_target = "crates/spyres-stella/src/vtime.rs::second"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/vtimef90.f::Tremain"
+mesa_source = "stella/src/vtimef90.f:12-18"
+rust_target = "crates/spyres-stella/src/vtime.rs::tremain+tremain_with_elapsed"
+python_name = ""
+status = "ported"
+transform = "rename:tremain"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/vtimef90.f::DateTime"
+mesa_source = "stella/src/vtimef90.f:19-41"
+rust_target = "crates/spyres-stella/src/vtime.rs::format_unix_datetime"
+python_name = ""
+status = "ported"
+transform = "rename:format_unix_datetime"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/vtimef90.f::BasTat"
+mesa_source = "stella/src/vtimef90.f:42-45"
+rust_target = "crates/spyres-stella/src/vtime.rs::bas_tat"
+python_name = ""
+status = "ported"
+transform = "rename:bas_tat"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/vtimef90.f::DatTim"
+mesa_source = "stella/src/vtimef90.f:46-49"
+rust_target = "crates/spyres-stella/src/vtime.rs::dat_tim"
+python_name = ""
+status = "ported"
+transform = "rename:dat_tim"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/vtimef90.f::Ltime"
+mesa_source = "stella/src/vtimef90.f:50-53"
+rust_target = "crates/spyres-stella/src/vtime.rs::ltime"
+python_name = ""
+status = "ported"
+transform = "rename:ltime"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/words.f::words"
+mesa_source = "stella/src/words.f:1-33"
+rust_target = "crates/spyres-stella/src/words.rs::words"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brqt.f::F01BRQ"
+mesa_source = "stella/strad/f01brqt.f:1-58"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01brq"
+python_name = ""
+status = "ported"
+transform = "rename:f01brq"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brrt.f::F01BRR"
+mesa_source = "stella/strad/f01brrt.f:1-95"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01brr"
+python_name = ""
+status = "ported"
+transform = "rename:f01brr"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brst.f::F01BRS"
+mesa_source = "stella/strad/f01brst.f:1-56"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01brs"
+python_name = ""
+status = "ported"
+transform = "rename:f01brs"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+# call chain: f01br_helpers_match_mesasdk_bits -> f01brv -> f01bru
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brut.f::F01BRU"
+mesa_source = "stella/strad/f01brut.f:1-134"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01bru"
+python_name = ""
+status = "ported"
+transform = "rename:f01bru"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brvt.f::F01BRV"
+mesa_source = "stella/strad/f01brvt.f:1-18"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01brv"
+python_name = ""
+status = "ported"
+transform = "rename:f01brv"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+# call chain: f01br_helpers_match_mesasdk_bits -> f01brx -> f01brw
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brwt.f::F01BRW"
+mesa_source = "stella/strad/f01brwt.f:1-147"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01brw"
+python_name = ""
+status = "ported"
+transform = "rename:f01brw"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brxt.f::F01BRX"
+mesa_source = "stella/strad/f01brxt.f:1-21"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01brx"
+python_name = ""
+status = "ported"
+transform = "rename:f01brx"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01bryt.f::F01BRY"
+mesa_source = "stella/strad/f01bryt.f:1-241"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01bry"
+python_name = ""
+status = "ported"
+transform = "rename:f01bry"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/f01brzt.f::F01BRZ"
+mesa_source = "stella/strad/f01brzt.f:1-79"
+rust_target = "crates/spyres-stella/src/f01br.rs::f01brz"
+python_name = ""
+status = "ported"
+transform = "rename:f01brz"
+evidence = "test:spyres-stella::m28_solver::f01br_helpers_match_mesasdk_bits"
+issues = []
+
+# call chain: m28y12_and_solves_reducible_block_and_noblk_match_mesasdk -> m28y12 -> m30y12
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M30Y12"
+mesa_source = "stella/strad/m28aux.f:1-647"
+rust_target = "crates/spyres-stella/src/m28y12.rs::m30y12"
+python_name = ""
+status = "ported"
+transform = "rename:m30y12"
+evidence = "test:spyres-stella::m28_solver::m28y12_and_solves_reducible_block_and_noblk_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M28BYS"
+mesa_source = "stella/strad/m28aux.f:648-731"
+rust_target = "crates/spyres-stella/src/m28aux.rs::m28bys"
+python_name = ""
+status = "ported"
+transform = "rename:m28bys"
+evidence = "test:spyres-stella::m28_solver::m28bys_m28dys_and_m30bys_stale_w_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M30BYS"
+mesa_source = "stella/strad/m28aux.f:732-826"
+rust_target = "crates/spyres-stella/src/m28aux.rs::m30bys"
+python_name = ""
+status = "ported"
+transform = "rename:m30bys"
+evidence = "test:spyres-stella::m28_solver::m28bys_m28dys_and_m30bys_stale_w_match_mesasdk"
+issues = []
+
+# call chain: m28bys_m28dys_and_m30bys_stale_w_match_mesasdk -> m28bys -> m28dys
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M28DYS"
+mesa_source = "stella/strad/m28aux.f:827-930"
+rust_target = "crates/spyres-stella/src/m28aux.rs::m28dys"
+python_name = ""
+status = "ported"
+transform = "rename:m28dys"
+evidence = "test:spyres-stella::m28_solver::m28bys_m28dys_and_m30bys_stale_w_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M28CYS"
+mesa_source = "stella/strad/m28aux.f:931-938"
+rust_target = "crates/spyres-stella/src/m28aux.rs::m28cys"
+python_name = ""
+status = "ported"
+transform = "rename:m28cys"
+evidence = "test:spyres-stella::m28_solver::m28y12_and_solves_reducible_block_and_noblk_match_mesasdk"
+issues = []
+
+# call chain: m28y12_and_solves_reducible_block_and_noblk_match_mesasdk -> m28cys -> m30cys
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M30CYS"
+mesa_source = "stella/strad/m28aux.f:939-1086"
+rust_target = "crates/spyres-stella/src/m28aux.rs::m30cys"
+python_name = ""
+status = "ported"
+transform = "rename:m30cys"
+evidence = "test:spyres-stella::m28_solver::m28y12_and_solves_reducible_block_and_noblk_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M28CYN"
+mesa_source = "stella/strad/m28aux.f:1087-1094"
+rust_target = "crates/spyres-stella/src/m28aux.rs::m28cyn"
+python_name = ""
+status = "ported"
+transform = "rename:m28cyn"
+evidence = "test:spyres-stella::m28_solver::m28y12_and_solves_reducible_block_and_noblk_match_mesasdk"
+issues = []
+
+# call chain: m28y12_and_solves_reducible_block_and_noblk_match_mesasdk -> m28cyn -> m30cyn
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28aux.f::M30CYN"
+mesa_source = "stella/strad/m28aux.f:1095-1266"
+rust_target = "crates/spyres-stella/src/m28aux.rs::m30cyn"
+python_name = ""
+status = "ported"
+transform = "rename:m30cyn"
+evidence = "test:spyres-stella::m28_solver::m28y12_and_solves_reducible_block_and_noblk_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/m28y12.f::M28Y12"
+mesa_source = "stella/strad/m28y12.f:1-316"
+rust_target = "crates/spyres-stella/src/m28y12.rs::m28y12"
+python_name = ""
+status = "ported"
+transform = "rename:m28y12"
+evidence = "test:spyres-stella::m28_solver::m28y12_and_solves_reducible_block_and_noblk_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/p01abf.f::P01ABF"
+mesa_source = "stella/strad/p01abf.f:1-82"
+rust_target = "crates/spyres-stella/src/nag_io.rs::p01abf"
+python_name = ""
+status = "ported"
+transform = "rename:p01abf"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/p01abz.f::P01ABZ"
+mesa_source = "stella/strad/p01abz.f:1-13"
+rust_target = "crates/spyres-stella/src/nag_io.rs::p01abz"
+python_name = ""
+status = "ported"
+transform = "rename:p01abz"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/x04aaf.f::X04AAF"
+mesa_source = "stella/strad/x04aaf.f:1-22"
+rust_target = "crates/spyres-stella/src/nag_io.rs::x04aaf"
+python_name = ""
+status = "ported"
+transform = "rename:x04aaf"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/x04abf.f::X04ABF"
+mesa_source = "stella/strad/x04abf.f:1-22"
+rust_target = "crates/spyres-stella/src/nag_io.rs::x04abf"
+python_name = ""
+status = "ported"
+transform = "rename:x04abf"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/x04baf.f::X04BAF"
+mesa_source = "stella/strad/x04baf.f:1-31"
+rust_target = "crates/spyres-stella/src/nag_io.rs::x04baf"
+python_name = ""
+status = "ported"
+transform = "rename:x04baf"
+evidence = "test:spyres-stella::m28_solver::nag_io_words_burnc_and_vtime_match_mesasdk"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/hapsepnc.f::Happa"
+mesa_source = "stella/src/hapsepnc.f:1-208"
+rust_target = "crates/spyres-stella/src/hapsepnc.rs::happa"
+python_name = ""
+status = "ported"
+transform = "rename:happa"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/oparon.f::Opacit"
+mesa_source = "stella/src/oparon.f:1-146"
+rust_target = "crates/spyres-stella/src/oparon.rs::opacit"
+python_name = ""
+status = "ported"
+transform = "rename:opacit"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/sahaandd.f::URSOS"
+mesa_source = "stella/src/sahaandd.f:1-574"
+rust_target = "crates/spyres-stella/src/sahaandd.rs::ursos"
+python_name = ""
+status = "ported"
+transform = "rename:ursos"
+evidence = "test:spyres-stella::eve2::sahaandd_ursos_covers_low_iterative_blend_and_deg_branches"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/ubv.f::UBV"
+mesa_source = "stella/src/ubv.f:1-120"
+rust_target = "crates/spyres-stella/src/ubv.rs::ubv"
+python_name = ""
+status = "ported"
+transform = "rename:ubv"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/ubv.f::FP"
+mesa_source = "stella/src/ubv.f:121-137"
+rust_target = "crates/spyres-stella/src/ubv.rs::fp"
+python_name = ""
+status = "ported"
+transform = "rename:fp"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/volenpumnoint.f::VOLEN"
+mesa_source = "stella/src/volenpumnoint.f:1-133"
+rust_target = "crates/spyres-stella/src/volenpumnoint.rs::volen"
+python_name = ""
+status = "ported"
+transform = "rename:volen"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/cosetbgh.f::COSET"
+mesa_source = "stella/strad/cosetbgh.f:1-193"
+rust_target = "crates/spyres-stella/src/cosetbgh.rs::coset"
+python_name = ""
+status = "ported"
+transform = "rename:coset"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/cosetbgh.f::RESCAL"
+mesa_source = "stella/strad/cosetbgh.f:194-210"
+rust_target = "crates/spyres-stella/src/cosetbgh.rs::rescal"
+python_name = ""
+status = "ported"
+transform = "rename:rescal"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/eddi.f::Feau"
+mesa_source = "stella/strad/eddi.f:1-535"
+rust_target = "crates/spyres-stella/src/eddi.rs::feau"
+python_name = ""
+status = "ported"
+transform = "rename:feau"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/gdepos6.f::Gdepos"
+mesa_source = "stella/strad/gdepos6.f:1-380"
+rust_target = "crates/spyres-stella/src/gdepos6.rs::gdepos"
+python_name = ""
+status = "ported"
+transform = "rename:gdepos"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+# call chain: s1c2_all_13_modules_match_gfortran_oracle_zero_ulp -> difmat (evalja=true) -> difjac
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/hcdfjrad.f::DIFJAC"
+mesa_source = "stella/strad/hcdfjrad.f:1-914"
+rust_target = "crates/spyres-stella/src/hcdfjrad.rs::difjac"
+python_name = ""
+status = "ported"
+transform = "rename:difjac"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/hcdfnrad.f::DIFMAT"
+mesa_source = "stella/strad/hcdfnrad.f:1-671"
+rust_target = "crates/spyres-stella/src/hcdfnrad.rs::difmat"
+python_name = ""
+status = "ported"
+transform = "rename:difmat"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/hcdhaph.f::DHAPH"
+mesa_source = "stella/strad/hcdhaph.f:1-204"
+rust_target = "crates/spyres-stella/src/hcdhaph.rs::dhaph"
+python_name = ""
+status = "ported"
+transform = "rename:dhaph"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/nthnew.f::NTH"
+mesa_source = "stella/strad/nthnew.f:1-193"
+rust_target = "crates/spyres-stella/src/nthnew.rs::nth"
+python_name = ""
+status = "ported"
+transform = "rename:nth"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/nthnew.f::SMOOTH"
+mesa_source = "stella/strad/nthnew.f:194-308"
+rust_target = "crates/spyres-stella/src/nthnew.rs::smooth"
+python_name = ""
+status = "ported"
+transform = "rename:smooth"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/obsubvri.f::ubvnew"
+mesa_source = "stella/strad/obsubvri.f:1-325"
+rust_target = "crates/spyres-stella/src/obsubvri.rs::ubvnew"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/traneq.f::TranEq"
+mesa_source = "stella/strad/traneq.f:1-224"
+rust_target = "crates/spyres-stella/src/traneq.rs::traneq"
+python_name = ""
+status = "ported"
+transform = "rename:traneq"
+evidence = "test:spyres-stella::s1c2_physics::s1c2_all_13_modules_match_gfortran_oracle_zero_ulp"
+issues = []
+
+# call chain: xstella6_smoke_5_steps_matches_step0_res_and_balance -> run_xstella6_mesa_with_options -> begin+parse_strad_dat
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/begradsep.f::BEGIN"
+mesa_source = "stella/strad/begradsep.f:1-630"
+rust_target = "crates/spyres-stella/src/begradsep.rs::begin+parse_strad_dat"
+python_name = ""
+status = "partial"
+transform = "rename:begin"
+evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
+issues = ["#172"]
+notes = "Continuation mode (StradIO 'cm') and KNadap modes with indop != 3 || indfr != 3 return StellaError::Unsupported (#172)."
+
+# call chain: xstella6_smoke_5_steps_matches_step0_res_and_balance -> run_xstella6_mesa_with_options -> savem_prf_record+savem_wc_records
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/begradsep.f::SAVEM"
+mesa_source = "stella/strad/begradsep.f:631-766"
+rust_target = "crates/spyres-stella/src/begradsep.rs::savem_prf_record+savem_wc_records"
+python_name = ""
+status = "ported"
+transform = "split:savem_prf_record+savem_wc_records"
+evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
+issues = []
+
+# call chain: xstella6_smoke_5_steps_matches_step0_res_and_balance -> run_xstella6_mesa_with_options -> init_stdata
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/begradsep.f::STDATA"
+mesa_source = "stella/strad/begradsep.f:767-786"
+rust_target = "crates/spyres-stella/src/begradsep.rs::init_stdata"
+python_name = ""
+status = "ported"
+transform = "rename:init_stdata"
+evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
+issues = []
+
+# call chain: xstella6_postprocess_matches_mesa_stella_outputs_byte_exact -> tt4strad -> begintt
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/begtt.f::BEGINTT"
+mesa_source = "stella/strad/begtt.f:1-493"
+rust_target = "crates/spyres-stella/src/begtt.rs::begintt"
+python_name = ""
+status = "ported"
+transform = "rename:begintt"
+evidence = "test:spyres-stella::xstella6::xstella6_postprocess_matches_mesa_stella_outputs_byte_exact"
+issues = []
+
+# call chain: xstella6_smoke_5_steps_matches_step0_res_and_balance -> run_xstella6_mesa_with_options -> lossen
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/lbalsw.f::LOSSEN"
+mesa_source = "stella/strad/lbalsw.f:8-256"
+rust_target = "crates/spyres-stella/src/lbalsw.rs::lossen"
+python_name = ""
+status = "ported"
+transform = "rename:lossen"
+evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
+issues = []
+
+# call chain: xstella6_smoke_5_steps_matches_step0_res_and_balance -> run_xstella6_mesa_with_options -> pribal
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/lbalsw.f::PRIBAL"
+mesa_source = "stella/strad/lbalsw.f:259-1287"
+rust_target = "crates/spyres-stella/src/lbalsw.rs::pribal"
+python_name = ""
+status = "partial"
+transform = "rename:pribal"
+evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
+issues = ["#172"]
+notes = "IPOUT == 0 fullgp branch returns StellaError::Unsupported (#172); zone-400 cols 41..75 follow #2178 ruling A1."
+
+# call chain: xstella6_stop_file_terminates_at_step_10 -> run_xstella6_mesa_with_options -> primag
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/lbalsw.f::PRIMAG"
+mesa_source = "stella/strad/lbalsw.f:1289-1777"
+rust_target = "crates/spyres-stella/src/lbalsw.rs::primag"
+python_name = ""
+status = "ported"
+transform = "rename:primag"
+evidence = "test:spyres-stella::xstella6::xstella6_stop_file_terminates_at_step_10"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/lbol.f::Lbol"
+mesa_source = "stella/strad/lbol.f:1-160"
+rust_target = "crates/spyres-stella/src/lbol.rs::compute_lbol"
+python_name = ""
+status = "ported"
+transform = "rename:compute_lbol"
+evidence = "test:spyres-stella::xstella6::xstella6_postprocess_matches_mesa_stella_outputs_byte_exact"
+issues = []
+
+# call chain: xstella6_smoke_5_steps_matches_step0_res_and_balance -> run_xstella6_mesa_with_options -> vtstif
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/stiffbgh.f::VTSTIF"
+mesa_source = "stella/strad/stiffbgh.f:3-1379"
+rust_target = "crates/spyres-stella/src/stiffbgh.rs::vtstif"
+python_name = ""
+status = "partial"
+transform = "rename:vtstif"
+evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
+issues = ["#172"]
+notes = "NSTEP >= NDebug Jacobian debugger branch returns StellaError::Unsupported (#172)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/stradsep5tt.f::STELLA"
+mesa_source = "stella/strad/stradsep5tt.f:1-1302"
+rust_target = "crates/spyres-stella/src/stradsep5tt.rs::run_xstella6_mesa_with_options"
+python_name = ""
+status = "partial"
+transform = "rename:run_xstella6_mesa_with_options"
+evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
+issues = ["#172"]
+notes = "Unreachable TREZON > 3e18 s zone-dropping branch (upstream hCALLGDEPOS typo at line 1019) returns StellaError::Unsupported (#172, #1759)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/strad/tt4strad.f::tt4strad"
+mesa_source = "stella/strad/tt4strad.f:10-1415"
+rust_target = "crates/spyres-stella/src/tt4strad.rs::tt4strad"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-stella::xstella6::xstella6_postprocess_matches_mesa_stella_outputs_byte_exact"
+issues = []
