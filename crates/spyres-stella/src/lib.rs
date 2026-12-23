@@ -20,7 +20,17 @@
 //!   [`mod@sahaeqn`], [`mod@pfsaha`], [`gshfdxsec`], [`mod@setnucms`], and
 //!   [`xronf_math`].
 //!   Linked but uncalled units (`hypho.f`, `hydxsecl.f`, `hydxsecn.f`,
-//!   `vtimef90.f`, `rad_photo_cross_section.f90`) are deferred to S1c (`#172`).
+//!   `rad_photo_cross_section.f90`) are classified `not_applicable`
+//!   (`dead_code`) in S1c-0 (`#172`).
+//! - Stage S1c-1 (zero-`COMMON` sparse LU solver and utilities): the 19 called
+//!   zero-`COMMON` Fortran files (`2,690` lines; uncalled `f01brtt.f` excluded)
+//!   under `stella/strad/` and `stella/src/`:
+//!   - Sparse LU solver and Harwell/NAG helpers: `m28y12.f` ([`mod@m28y12`]),
+//!     `m28aux.f` ([`m30y12`], [`m28aux`]), `f01brqt.f`..`f01brzt.f`
+//!     ([`f01br`]), and `p01abf.f`, `p01abz.f`, `x04aaf.f`, `x04abf.f`,
+//!     `x04baf.f` ([`nag_io`]).
+//!   - Utilities: `words.f` ([`mod@words`]), `burnc.f` ([`mod@burnc`]), and
+//!     `vtimef90.f` ([`mod@vtime`]).
 //!
 //! # Upstream Build Semantics (`-fno-automatic`)
 //!
@@ -38,13 +48,18 @@
 #![allow(clippy::similar_names)]
 
 pub mod azdat;
+pub mod burnc;
 pub mod constants;
 pub mod edensol;
 pub mod error;
 pub mod evesn2;
+pub mod f01br;
 pub mod gshfdxsec;
 pub mod length;
 pub mod lineexpab;
+pub mod m28aux;
+pub mod m28y12;
+pub mod nag_io;
 pub mod opacityt;
 pub mod opazr;
 pub mod pfsaha;
@@ -58,9 +73,12 @@ pub mod sahaz;
 pub mod setnucms;
 pub mod state;
 pub mod stradio;
+pub mod vtime;
+pub mod words;
 pub mod xronf_math;
 
 pub use azdat::{AzdatCommon, AZ, CHAMES_EVE, SAMPLE_Z, ZN, ZN_CO};
+pub use burnc::burnc;
 pub use constants::{
     StellaUnits, KOMAX, MAXDER, MFREQ, MZON, NATOM, NFREQ, NSTAGE, NSTAGEZ,
     NVARS, NYDIM,
@@ -72,12 +90,18 @@ pub use evesn2::{
     run_eve2, Eve2Outputs, EveDefaults, EveFileList, MesaAbn, MesaHyd,
     Sn2EveParams,
 };
+pub use f01br::{
+    f01brq, f01brr, f01brs, f01bru, f01brv, f01brw, f01brx, f01bry, f01brz,
+};
 pub use gshfdxsec::GshfdState;
 pub use length::length;
 pub use lineexpab::{
     parse_lineatom_dat, read_linedata_dump, write_linedata_dump, LineDumpData,
     LineExpState,
 };
+pub use m28aux::{m28bys, m28cyn, m28cys, m28dys, m30bys, m30cyn, m30cys};
+pub use m28y12::{m28y12, m30y12};
+pub use nag_io::{p01abf, p01abz, x04aaf, x04abf, x04baf, NagState};
 pub use opacityt::OpacityState;
 pub use opazr::opacit;
 pub use pfsaha::pfsaha;
@@ -94,3 +118,8 @@ pub use stradio::{
     decode_fortran_record, encode_fortran_record, read_eve_model_bytes,
     validate_stradio_mode, write_eve_model_bytes, EveModelRecord, StradIoMode,
 };
+pub use vtime::{
+    bas_tat, dat_tim, date_time, format_unix_datetime, ltime, second, tremain,
+    tremain_with_elapsed, vtime, RUN_TIME_SECONDS,
+};
+pub use words::words;

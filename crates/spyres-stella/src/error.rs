@@ -18,6 +18,13 @@ pub enum StellaError {
     UnknownStradIoMode(String),
     /// Unformatted record buffer ended early or failed length checks.
     Io(String),
+    /// Hard failure raised by NAG `P01ABF` / `P01ABZ` (`p01abf.f`, `p01abz.f`).
+    NagFailure {
+        /// Originating NAG/Harwell routine name (for example `"M28Y12"`).
+        routine: &'static str,
+        /// Non-zero error code (`IFAIL` / `IERROR`).
+        code: i32,
+    },
 }
 
 impl fmt::Display for StellaError {
@@ -33,6 +40,9 @@ impl fmt::Display for StellaError {
                 write!(f, "Unknown mode: {mode}")
             }
             Self::Io(msg) => write!(f, "stella io error: {msg}"),
+            Self::NagFailure { routine, code } => {
+                write!(f, "NAG hard failure in {routine}: IFAIL = {code}")
+            }
         }
     }
 }
