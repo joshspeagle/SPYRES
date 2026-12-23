@@ -58,7 +58,7 @@ pub const RADC3: f64 = RADC / 3.0;
 /// Number of `REAL*4` entries per frequency-temperature-density-zone slice.
 pub const OP_SLICE_LEN: usize = NFREQ * 14 * 14 * MSTA_DIM;
 
-/// Persistent `-fno-automatic` local state for `src/volenpumnoint.f:92-102`.
+/// Persistent `-fno-automatic` local state for `stella/src/volenpumnoint.f:92-102`.
 #[derive(Debug, Clone, Default)]
 pub struct VolenState {
     /// First-call flag (`Data Ivol/0/`).
@@ -67,14 +67,14 @@ pub struct VolenState {
     pub xnianm: f64,
 }
 
-/// Persistent `-fno-automatic` local state for `strad/gdepos6.f:145`.
+/// Persistent `-fno-automatic` local state for `stella/strad/gdepos6.f:145`.
 #[derive(Debug, Clone, Default)]
 pub struct GdeposState {
     /// Scattering flag (`Data ScatG/.False./`).
     pub scat_g: bool,
 }
 
-/// Persistent `-fno-automatic` local state for `strad/hcdfjrad.f:366,369,416,556,567`.
+/// Persistent `-fno-automatic` local state for `stella/strad/hcdfjrad.f:366,369,416,556,567`.
 #[derive(Debug, Clone, Default)]
 pub struct DifjacState {
     /// `DFLDTP` written when `Km == Ncnd` (`:416`) and read when
@@ -85,7 +85,7 @@ pub struct DifjacState {
     pub dfldrr: f64,
 }
 
-/// Persistent `-fno-automatic` local state for `strad/hcdfnrad.f:599,637-638`.
+/// Persistent `-fno-automatic` local state for `stella/strad/hcdfnrad.f:599,637-638`.
 #[derive(Debug, Clone, Default)]
 pub struct HcdfnradState {
     /// `FLX` carried across consecutive `Km` loop iterations (`:599,637-638`).
