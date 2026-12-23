@@ -1234,8 +1234,8 @@ rust_target = "crates/spyres-binary/src/system/photos.rs::BinarySavedPhotoPaths"
 python_name = ""
 status = "ported"
 transform = "local:photos"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-binary::binary_evolve::binary_driver_619::test_do_saves_for_binary_writes_periodic_photos"
+issues = []
 notes = "Managed per checkpoint write in system/photos.rs (rust_only)."
 
 [[rows]]

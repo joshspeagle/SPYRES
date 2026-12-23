@@ -11,8 +11,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:abs_mag"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::rotation_winds_extras::tzo_winds_colors_cols::test_colors_history_directives_match_mesa_26_4_1_semantics_and_tzo_list"
+issues = []
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -361,8 +361,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:bc"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::rotation_winds_extras::tzo_winds_colors_cols::test_colors_history_directives_match_mesa_26_4_1_semantics_and_tzo_list"
+issues = []
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -1693,8 +1693,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_runtime_timers_match_run_counters"
+issues = []
 
 [[rows]]
 kind = "column"
@@ -3054,8 +3054,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:log_lum_band"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::rotation_winds_extras::tzo_winds_colors_cols::test_colors_history_directives_match_mesa_26_4_1_semantics_and_tzo_list"
+issues = []
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -3198,8 +3198,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#467", "#2058"]
+evidence = "test:spyres-star::unit_tests::io_history_eval::test_newly_added_scalar_history_columns_match_oracles"
+issues = ["#467"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -3685,8 +3685,8 @@ rust_target = "crates/spyres-star/src/io/history/parser.rs::do1_target"
 python_name = ""
 status = "ported"
 transform = "prefix:lum_band"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::rotation_winds_extras::tzo_winds_colors_cols::test_colors_history_directives_match_mesa_26_4_1_semantics_and_tzo_list"
+issues = []
 notes = "Parameterized color prefix; matches upstream MESA 26.4.1 bad filter name error because get_bc_id_by_name returns -1."
 
 [[rows]]
@@ -4653,8 +4653,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#467", "#2058"]
+evidence = "test:spyres-star::unit_tests::io_history_eval::test_newly_added_scalar_history_columns_match_oracles"
+issues = ["#467"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -4810,8 +4810,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#467", "#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_photosphere_column_density_fails_when_tau_factor_ge_one test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_photosphere_column_density_matches_phot_state"
+issues = ["#467"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -4844,8 +4844,8 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#467", "#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_photosphere_column_density_matches_phot_state test:spyres-star::controls_io::cov4a1_history_profile_terminal::history_eval_photosphere_quantities_match_phot_state"
+issues = ["#467"]
 notes = "Returns explicit error when tau_factor >= 1 where upstream ysum is unset (#467)."
 
 [[rows]]
@@ -9272,8 +9272,8 @@ rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#169", "#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::profile_eval_eps_grav_composition_term_gates_and_errors_when_unset"
+issues = ["#169"]
 notes = "Returns explicit StarError when include_composition_in_eps_grav is enabled and eps_grav_composition_term is unpopulated (#169)."
 
 [[rows]]
@@ -9506,8 +9506,8 @@ rust_target = "crates/spyres-star/src/io/profile/columns.rs::do1_profile_spec_to
 python_name = ""
 status = "ported"
 transform = "prefix:extra"
-evidence = ""
-issues = ["#169", "#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::profile_do_get_data_missing_profile_extra_slot_returns_error test:spyres-star::controls_io::cov4a1_history_profile_terminal::profile_do_get_data_unnamed_profile_extra_uses_default_name test:spyres-star::controls_io::r2_star_io::r2_star_io_defs_specs test:spyres-star::unit_tests::io_logs_writer::test_2009_profile_extra_model_storage_names_errors_and_resize"
+issues = ["#169"]
 notes = "Parameterized profile directive/prefix extra resolved in do1_profile_spec_tokens and evaluated in profile_getval_extra.rs; returns explicit StarError when profile_extra(k, i) is unset (#169)."
 
 [[rows]]
@@ -12353,8 +12353,8 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::profile_header_emits_m_center_and_v_center_only_when_nonzero"
+issues = []
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
 [[rows]]
@@ -13172,8 +13172,8 @@ rust_target = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar"
 python_name = ""
 status = "partial"
 transform = "identity"
-evidence = ""
-issues = ["#1583", "#2058"]
+evidence = "test:spyres-star::unit_tests::io_profile_eval::test_psi_roche_with_tidal_deformation_errors_citing_1583 test:spyres-star::unit_tests::io_profile_eval::test_psi_roche_without_tidal_deformation_returns_minus_99"
+issues = ["#1583"]
 notes = "Returns -99.0 when tidal_deformation is disabled; errors when tidal_deformation is enabled because upstream roche_psi reads uninitialized locals (#1583)."
 
 [[rows]]
@@ -14319,8 +14319,8 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = ""
-issues = ["#2058"]
+evidence = "test:spyres-star::controls_io::cov4a1_history_profile_terminal::profile_header_emits_m_center_and_v_center_only_when_nonzero"
+issues = []
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
 [[rows]]
