@@ -183,3 +183,25 @@ fn the_dump_file_name_substitutes_both_index_forms() {
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 }
+
+#[test]
+fn closed_contour_loop_merges_via_delete_paths() {
+    // 3 x 3 grid with negative centre (1, 1) and positive border: four
+    // segments form one closed contour whose last cell enters the
+    // i_cp_a != 0 && i_cp_b != 0 branch and calls delete_paths.
+    let z = vec![0.0, 1.0, 2.0];
+    let mut f = Vec::new();
+    for &y in &z {
+        for &x in &z {
+            let r2 = (x - 1.0) * (x - 1.0) + (y - 1.0) * (y - 1.0);
+            f.push(ExtC::from_cplx(c(r2 - 0.5, 1.0)));
+        }
+    }
+    let cm = ContourMap::new(&z, &z, &f, &mut |_, _, _, _| Ok(())).unwrap();
+    assert_eq!(cm.cp_re.len(), 1);
+    // Upstream merges cp(i_cp_a) and cp(i_cp_b) even when both index the same
+    // 4-point path (contour_map_m.fypp:376-387), producing 8 points before
+    // calling delete_paths on [1, 1].
+    assert_eq!(cm.cp_re[0].n(), 8);
+    assert_eq!(cm.cp_im.len(), 0);
+}

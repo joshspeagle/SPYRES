@@ -187,6 +187,27 @@ pub fn minmod_search<'a>(
     )
 }
 
+fn report_stat_lines(
+    stat: Stat,
+    n_iter: i32,
+    omega_a: f64,
+    omega_b: f64,
+    omega_c: f64,
+) -> (FLine, [FLine; 4]) {
+    let warn = FLine::new()
+        .a("Failed during ")
+        .a("solve")
+        .a(" : ")
+        .a(stat.str());
+    let info = [
+        FLine::new().x(3).a("n_iter  :").x(1).i0(n_iter),
+        FLine::new().x(3).a("omega_a :").x(1).e(omega_a, 24, 16),
+        FLine::new().x(3).a("omega_b :").x(1).e(omega_b, 24, 16),
+        FLine::new().x(3).a("omega_c :").x(1).e(omega_c, 24, 16),
+    ];
+    (warn, info)
+}
+
 /// `report_stat_(stat, stage_str)` of `minmod_search` with `stage_str =
 /// 'solve'` (`gyre/gyre/src/search/minmod_search_m.fypp:182-212`).
 fn report_stat(
@@ -196,22 +217,41 @@ fn report_stat(
     omega_b: f64,
     omega_c: f64,
 ) {
+    let (warn, info) =
+        report_stat_lines(stat, n_iter, omega_a, omega_b, omega_c);
     if log_on("WARN") {
-        FLine::new()
-            .a("Failed during ")
-            .a("solve")
-            .a(" : ")
-            .a(stat.str())
-            .write();
+        warn.write();
     }
     if log_on("INFO") {
-        FLine::new().x(3).a("n_iter  :").x(1).i0(n_iter).write();
-        for (t, w) in [
-            ("omega_a :", omega_a),
-            ("omega_b :", omega_b),
-            ("omega_c :", omega_c),
-        ] {
-            FLine::new().x(3).a(t).x(1).e(w, 24, 16).write();
+        for line in info {
+            line.write();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{report_stat, report_stat_lines};
+    use crate::search::Stat;
+
+    #[test]
+    fn report_stat_formats_non_ok_solve_status() {
+        let (warn, info) = report_stat_lines(Stat::IterMax, 7, 1.0, 2.0, 3.0);
+        assert_eq!(
+            warn.text(),
+            "Failed during solve : maximum iterations exceeded"
+        );
+        assert_eq!(info[0].text(), "   n_iter  : 7");
+        assert_eq!(info[1].text(), "   omega_a :   0.1000000000000000E+01");
+        assert_eq!(info[2].text(), "   omega_b :   0.2000000000000000E+01");
+        assert_eq!(info[3].text(), "   omega_c :   0.3000000000000000E+01");
+        report_stat(Stat::IterMax, 7, 1.0, 2.0, 3.0);
+        let (warn_dom, _) =
+            report_stat_lines(Stat::OmegaDomain, 0, 0.5, 1.5, 2.5);
+        assert_eq!(
+            warn_dom.text(),
+            "Failed during solve : out-of-domain frequency"
+        );
+        report_stat(Stat::OmegaDomain, 0, 0.5, 1.5, 2.5);
     }
 }

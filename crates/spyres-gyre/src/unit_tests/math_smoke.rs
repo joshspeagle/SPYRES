@@ -280,3 +280,17 @@ fn ordered_helpers_cover_integer_real_and_character_instantiations() {
     locate(&[1_i32, 3, 5], 4, &mut i, false);
     assert_eq!(i, 2);
 }
+
+#[test]
+fn locate_right_flag_brackets_duplicate_and_interior_values() {
+    let x = [1_i32, 3, 3, 5];
+    let mut i_left = 1;
+    locate(&x, 3, &mut i_left, false);
+    assert_eq!(i_left, 3);
+    let mut i_right = 1;
+    locate(&x, 3, &mut i_right, true);
+    assert_eq!(i_right, 2);
+    let mut i_mid = 1;
+    locate(&x, 4, &mut i_mid, true);
+    assert_eq!(i_mid, 4);
+}
