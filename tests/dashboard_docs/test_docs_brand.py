@@ -7,7 +7,6 @@ import contextlib
 import hashlib
 import importlib.util
 import io
-import os
 import pathlib
 import re
 import sys
@@ -19,6 +18,9 @@ import matplotlib.colors as mcolors
 import matplotlib.style as mstyle
 import numpy as np
 import pytest
+
+from spyres.data import fetch
+from spyres.testing.harness import gap_markers
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _BRAND_SCRIPT = _REPO_ROOT / "scripts" / "docs" / "brand.py"
@@ -187,13 +189,18 @@ def test_embedded_mesa_track_provenance_and_optional_history_match() -> None:
     turnoff = [s for s in zams if s.mass == brand.TURNOFF_MASS]
     assert [s.case for s in turnoff] == [brand.MESA_TRACK_PROVENANCE["case"]]
 
-    # Verify against raw MESA 26.4.1 histories when available locally.
-    hist_env = os.environ.get("SPYRES_HISTORIES_DIR")
-    if not hist_env:
-        return
-    runs_dir = pathlib.Path(hist_env) / "runs"
+    # Check against raw MESA 26.4.1 histories from SPYRES_HISTORIES_DIR or
+    # fetched mesa_histories bundle (fails when SPYRES_REQUIRE_ZERO_SKIPS=1).
+    try:
+        hist_dir = fetch.resolve_mesa_histories_dir()
+    except FileNotFoundError:
+        hist_dir = pathlib.Path("missing_mesa_histories")
+    runs_dir = hist_dir / "runs"
     case_dir = runs_dir / "star" / "1M_pre_ms_to_wd"
-    if not case_dir.is_dir():
+    sentinel = case_dir / "LOGS_to_wd" / "history.data"
+    if not gap_markers.require_upstream_file(
+        sentinel, label="mesa-histories star/1M_pre_ms_to_wd"
+    ):
         return
 
     def _read(fpath: pathlib.Path, sha_prefix: str) -> Any:

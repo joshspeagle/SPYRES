@@ -12,6 +12,7 @@ import pytest
 from spyres.migrate import check as migrate_check
 from spyres.migrate import schema as migrate_schema
 from spyres.migrate import store as migrate_store
+from spyres.testing.harness import gap_markers
 
 pytestmark = pytest.mark.invariant
 
@@ -32,11 +33,15 @@ _FIELD_MAP_RE = re.compile(
 
 
 def _resolve_mesa_dir() -> pathlib.Path | None:
-    """Return full MESA source root from ``MESA_DIR`` when headers exist."""
+    """Return MESA root from ``MESA_DIR`` or fetched ``mesa_test_inputs``."""
     raw = os.environ.get("MESA_DIR", "").strip()
-    if not raw:
-        return None
-    candidate = pathlib.Path(raw)
+    if raw:
+        candidate = pathlib.Path(raw)
+    else:
+        resolved = gap_markers.require_mesa_test_inputs_dir()
+        if resolved is None:
+            return None
+        candidate = resolved
     required = (
         candidate / "star_data" / "public" / "star_data_step_input.inc",
         candidate / "star_data" / "public" / "star_data_step_work.inc",
@@ -44,9 +49,12 @@ def _resolve_mesa_dir() -> pathlib.Path | None:
         candidate / "binary" / "public" / "binary_data.inc",
         candidate / "binary" / "public" / "binary_def.f90",
     )
-    if all(path.is_file() for path in required):
-        return candidate
-    return None
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise AssertionError(
+            f"Missing required upstream MESA struct headers: {missing}"
+        )
+    return candidate
 
 
 def _strip_fortran_comment(line: str) -> str:

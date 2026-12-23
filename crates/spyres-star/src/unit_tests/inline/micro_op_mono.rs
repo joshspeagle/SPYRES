@@ -553,7 +553,10 @@ fn test_other_kap_get_op_mono_hook_dispatches() {
 
     struct FixedOpMono;
     impl OtherKapGetOpMonoHook for FixedOpMono {
-        fn call(&self, _args: &OtherKapGetOpMonoArgs<'_>) -> OtherKapGetOpMonoOut {
+        fn call(
+            &self,
+            _args: &OtherKapGetOpMonoArgs<'_>,
+        ) -> OtherKapGetOpMonoOut {
             OtherKapGetOpMonoOut {
                 kap: 3.5,
                 dlnkap_dlnrho: 0.25,
@@ -562,6 +565,53 @@ fn test_other_kap_get_op_mono_hook_dispatches() {
             }
         }
     }
+
+    let hook = OtherKapGetOpMonoHandle::new(FixedOpMono);
+    let out = hook.0.call(&OtherKapGetOpMonoArgs {
+        zbar: 1.0,
+        log10_rho: -5.0,
+        log10_t: 5.5,
+        use_op_mono_alt_get_kap: false,
+        nel: 2,
+        izzp: &[1, 2],
+        fap: &[0.7, 0.3],
+        fac: &[1.0, 1.0],
+        screening: true,
+    });
+    assert_eq!(out.ierr, 0);
+    assert_eq!(out.kap, 3.5);
+    assert_eq!(out.dlnkap_dlnrho, 0.25);
+    assert_eq!(out.dlnkap_dlnt, -1.5);
+}
+
+#[test]
+#[ignore = "#1999: needs the on-demand op_mono_op4stars bundle (MESA_OP_MONO_DATA_PATH) and about 1.3 GB"]
+fn test_other_kap_get_op_mono_hook_dispatches_with_op4stars() {
+    use crate::micro::other_hooks::{
+        OtherKapGetOpMonoArgs, OtherKapGetOpMonoHandle, OtherKapGetOpMonoHook,
+        OtherKapGetOpMonoOut,
+    };
+
+    struct FixedOpMono;
+    impl OtherKapGetOpMonoHook for FixedOpMono {
+        fn call(
+            &self,
+            _args: &OtherKapGetOpMonoArgs<'_>,
+        ) -> OtherKapGetOpMonoOut {
+            OtherKapGetOpMonoOut {
+                kap: 3.5,
+                dlnkap_dlnrho: 0.25,
+                dlnkap_dlnt: -1.5,
+                ierr: 0,
+            }
+        }
+    }
+
+    let dir = std::env::var("MESA_OP_MONO_DATA_PATH").expect(
+        "set MESA_OP_MONO_DATA_PATH to the OP4STARS_1.3/mono directory",
+    );
+    spyres_kap::op_mono::load_op_mono_data(std::path::Path::new(&dir))
+        .expect("op_dload");
 
     let c = OpMonoControls {
         op_mono_method: String::from("hu"),
@@ -587,32 +637,14 @@ fn test_other_kap_get_op_mono_hook_dispatches() {
         use_other_kap: true,
     };
 
-    if spyres_kap::op_mono::loaded_op4stars().is_none() {
-        // Without OP4STARS data loaded, get_kap_op_mono_hu returns at
-        // load_op_mono_data (:364-370) before reaching :392-397; exercise the
-        // hook trait object directly here.
-        let hook = OtherKapGetOpMonoHandle::new(FixedOpMono);
-        let out = hook.0.call(&OtherKapGetOpMonoArgs {
-            zbar: 1.0,
-            log10_rho: -5.0,
-            log10_t: 5.5,
-            use_op_mono_alt_get_kap: false,
-            nel: 2,
-            izzp: &[1, 2],
-            fap: &[0.7, 0.3],
-            fac: &[1.0, 1.0],
-            screening: true,
-        });
-        assert_eq!(out.ierr, 0);
-        assert_eq!(out.kap, 3.5);
-        assert_eq!(out.dlnkap_dlnrho, 0.25);
-        assert_eq!(out.dlnkap_dlnt, -1.5);
-        return;
-    }
-
     let hook = OtherKapGetOpMonoHandle::new(FixedOpMono);
-    let res = get_kap_op_mono_with_hook(&c, &KapConfig::default(), &cell, Some(&hook))
-        .expect("custom other_kap_get_op_mono succeeds");
+    let res = get_kap_op_mono_with_hook(
+        &c,
+        &KapConfig::default(),
+        &cell,
+        Some(&hook),
+    )
+    .expect("custom other_kap_get_op_mono succeeds");
     match res {
         OpMonoKap::OpMono {
             kap,

@@ -37,3 +37,13 @@ issue = "#1410"
 role = "physics_gap"
 expect_fail_when_run = true
 reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (interp_2d_lib_db.f90:165, bicub_db.f:2140,2160; #1410). Holds the FE56 interior-knot oracle rows while the companion test consumes every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-ionization"
+file = "crates/spyres-ionization/tests/ionization/ion_loaders.rs"
+test_name = "test_read_upstream_fortran_cache_and_fe56_when_mesa_dir_present"
+issue = "#2136"
+role = "campaign"
+expect_fail_when_run = true
+reason = "Needs full MESA data/ionization_data/ion_00z00x.data (set MESA_DIR to a full upstream MESA tree). The CI mesa_test_inputs bundle omits raw ionization tables, so this test fails loudly under --ignored without a full MESA tree."

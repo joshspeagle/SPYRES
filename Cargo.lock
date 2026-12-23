@@ -578,6 +578,7 @@ dependencies = [
  "spyres-num",
  "spyres-schema",
  "spyres-star",
+ "spyres-utils",
 ]
 
 [[package]]
