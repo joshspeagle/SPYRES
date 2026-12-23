@@ -369,8 +369,8 @@ def test_real_repository_migration_map_passes_check(
     assert ratchet is not None
     assert ratchet.tracking_issue == check.DEFAULT_UNEVIDENCED_ISSUE
     assert wc_parsed == {"max_unevidenced": dict(ratchet.max_unevidenced)}
-    assert sum(wc_counts.values()) == 392
-    assert "392 unevidenced row(s) tracked under #2058" in cap_wc.err
+    assert sum(wc_counts.values()) == 348
+    assert "348 unevidenced row(s) tracked under #2058" in cap_wc.err
 
 
 def test_real_repository_migration_map_json_output(
@@ -1399,7 +1399,8 @@ def test_real_unevidenced_ratchet_does_not_increase_vs_origin_main() -> None:
     current, errs = check.load_unevidenced_ratchet(current_path)
     assert not errs, errs
     assert current is not None
-    assert check.check_unevidenced_ratchet(base, current) == []
+    ratchet_errs = check.check_unevidenced_ratchet(base, current)
+    assert ratchet_errs == []
 
 
 def test_duplicate_row_reports_its_own_origin_for_target_and_evidence_errors(

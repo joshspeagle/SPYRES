@@ -995,3 +995,55 @@ fn test_do_saves_for_binary_writes_periodic_photos() {
         .as_ref()
         .is_some_and(|p| p.exists() && p.ends_with("2_x0005")));
 }
+
+#[test]
+fn test_binary_extra_inlist_includes_honor_read_extra_flags() {
+    let tmp = TempDir619::new("extra_includes");
+    std::fs::write(
+        tmp.root.join("extra_bj"),
+        "&binary_job\n  evolve_both_stars = .true.\n/\n",
+    )
+    .expect("write extra_bj");
+    std::fs::write(
+        tmp.root.join("extra_bc"),
+        "&binary_controls\n  fr = 0.25d0\n/\n",
+    )
+    .expect("write extra_bc");
+
+    // Disabled flags leave extra_binary_*_inlist_name unread.
+    std::fs::write(
+        tmp.root.join("inlist_off"),
+        "&binary_job\n\
+           read_extra_binary_job_inlist(1) = .false.\n\
+           extra_binary_job_inlist_name(1) = 'extra_bj'\n\
+         /\n\
+         &binary_controls\n\
+           read_extra_binary_controls_inlist(1) = .false.\n\
+           extra_binary_controls_inlist_name(1) = 'extra_bc'\n\
+         /\n",
+    )
+    .expect("write inlist_off");
+    let defaults = BinaryInlistControls::default();
+    let off = BinaryInlistControls::from_inlist_file(&tmp.root, "inlist_off")
+        .expect("parse inlist_off");
+    assert_eq!(off.evolve_both_stars, defaults.evolve_both_stars);
+    assert_eq!(off.fr.to_bits(), defaults.fr.to_bits());
+
+    // Enabled flags load both extra binary job and controls inlists.
+    std::fs::write(
+        tmp.root.join("inlist_on"),
+        "&binary_job\n\
+           read_extra_binary_job_inlist(1) = .true.\n\
+           extra_binary_job_inlist_name(1) = 'extra_bj'\n\
+         /\n\
+         &binary_controls\n\
+           read_extra_binary_controls_inlist(1) = .true.\n\
+           extra_binary_controls_inlist_name(1) = 'extra_bc'\n\
+         /\n",
+    )
+    .expect("write inlist_on");
+    let on = BinaryInlistControls::from_inlist_file(&tmp.root, "inlist_on")
+        .expect("parse inlist_on");
+    assert!(on.evolve_both_stars);
+    assert_eq!(on.fr.to_bits(), 0.25_f64.to_bits());
+}

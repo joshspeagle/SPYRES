@@ -392,3 +392,80 @@ fn test_read_controls_in_extras_controls_succeeds_and_persists_to_startup() {
     assert_eq!(model.controls.x_integer_ctrl[0], 4);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn save_controls_namelist_writes_named_and_default_files_only_when_enabled() {
+    let dir = case_dir("save_controls_namelist");
+
+    // Disabled: writes neither the named file nor the default dump file.
+    std::fs::write(
+        dir.join("inlist_off"),
+        "&controls\n\
+           initial_mass = 1.3d0\n\
+           save_controls_namelist = .false.\n\
+           controls_namelist_name = 'should_not_exist.nml'\n\
+         /\n",
+    )
+    .expect("write inlist_off");
+    let _ = InlistBundle::from_file_in_case_dir(&dir, "inlist_off")
+        .expect("parse inlist_off");
+    assert!(!dir.join("should_not_exist.nml").exists());
+    assert!(!dir.join("dump_controls.txt").exists());
+
+    // Enabled with explicit name: writes that file with the `&controls` values.
+    // Checking the emitted namelist text directly avoids the separate
+    // `tdc_num_innermost_cells_forced_nonturbulent` real-vs-integer re-parse
+    // mismatch (`ctrls_io.rs:8370` writes `0.0`, `populate_phase5b.rs:548`
+    // expects an integer).
+    std::fs::write(
+        dir.join("inlist_named"),
+        "&controls\n\
+           initial_mass = 1.3d0\n\
+           save_controls_namelist = .true.\n\
+           controls_namelist_name = 'saved_ctrls.nml'\n\
+         /\n",
+    )
+    .expect("write inlist_named");
+    let _ = InlistBundle::from_file_in_case_dir(&dir, "inlist_named")
+        .expect("parse inlist_named");
+    let named_text = std::fs::read_to_string(dir.join("saved_ctrls.nml"))
+        .expect("read saved_ctrls.nml");
+    assert!(named_text.contains(" INITIAL_MASS=1.3,\n"), "{named_text}");
+    assert!(
+        named_text.contains(" SAVE_CONTROLS_NAMELIST=T,\n"),
+        "{named_text}"
+    );
+    assert!(
+        named_text.contains(" CONTROLS_NAMELIST_NAME=\"saved_ctrls.nml\",\n"),
+        "{named_text}"
+    );
+
+    // Enabled with blank name: writes default `dump_controls.txt`.
+    std::fs::write(
+        dir.join("inlist_default"),
+        "&controls\n\
+           initial_mass = 1.3d0\n\
+           save_controls_namelist = .true.\n\
+           controls_namelist_name = ''\n\
+         /\n",
+    )
+    .expect("write inlist_default");
+    let _ = InlistBundle::from_file_in_case_dir(&dir, "inlist_default")
+        .expect("parse inlist_default");
+    let default_text = std::fs::read_to_string(dir.join("dump_controls.txt"))
+        .expect("read dump_controls.txt");
+    assert!(
+        default_text.contains(" INITIAL_MASS=1.3,\n"),
+        "{default_text}"
+    );
+    assert!(
+        default_text.contains(" SAVE_CONTROLS_NAMELIST=T,\n"),
+        "{default_text}"
+    );
+    assert!(
+        default_text.contains(" CONTROLS_NAMELIST_NAME=\"\",\n"),
+        "{default_text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

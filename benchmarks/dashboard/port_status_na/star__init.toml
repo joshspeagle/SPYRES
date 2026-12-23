@@ -17,13 +17,6 @@ reason = "Empty 5-line default callback only setting ierr = 0 (distinct from Rel
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
-routine = "check_if_want_to_stop_warnings"
-parent = ""
-category = "fortran_io"
-reason = "Opens sentinel file in mesa_dir to suppress Fortran stdout energy-error warnings."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
 routine = "do_read_star_job"
 parent = ""
 category = "fortran_global"
@@ -42,13 +35,6 @@ routine = "do_report_cell_for_xm"
 parent = ""
 category = "debug"
 reason = "Diagnostic stdout dump of cell thermodynamics at exterior mass report_cell_for_xm."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "do_report_mass_not_fe56"
-parent = ""
-category = "fortran_io"
-reason = "Diagnostic stdout dump of non-Fe56 shell mass when report_mass_not_fe56 is set."
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
@@ -315,13 +301,6 @@ routine = "set_kap_and_eos_handles"
 parent = ""
 category = "fortran_global"
 reason = "Allocates global Fortran eos_handle/kap_handle integers on star_info; Rust StarModel holds owned EosConfig/KapConfig values directly."
-
-[[na]]
-upstream_path = "star/private/init.f90"
-routine = "check_initials"
-parent = "model_builder"
-category = "fortran_io"
-reason = "Diagnostic helper only printing WARNING -- inlist initial_mass/initial_z ignored to Fortran stdout without mutating state or ierr."
 
 [[na]]
 upstream_path = "star/private/init_model.f90"

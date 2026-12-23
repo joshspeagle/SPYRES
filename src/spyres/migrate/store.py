@@ -414,6 +414,7 @@ def collect_map_state(
             routine_res = routines.load_routine_entries(
                 effective_root,
                 github_snapshot=github_snapshot,
+                override_keys=frozenset(seen_rows),
             )
             errors.extend(routine_res.errors)
             snapshot_used = routine_res.snapshot_path
