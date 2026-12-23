@@ -549,3 +549,125 @@ fn test_gather_pulse_statistics_updates_grekm_and_grekm_avg_abs() {
     assert_eq!(model.aux.rsp.grekm.to_bits(), expected_grekm.to_bits());
     assert_eq!(model.aux.rsp.grekm_avg_abs.to_bits(), expected_avg.to_bits());
 }
+
+#[test]
+fn test_rsp_do1_step_computes_min_rad_diff_time() {
+    use spyres_const::CLIGHT;
+
+    let mut ctrl = StarControls {
+        rsp_mass: 2.0,
+        rsp_teff: 6900.0,
+        rsp_l: 30.0,
+        rsp_x: 0.70,
+        rsp_z: 0.02,
+        zbase: 0.02,
+        ..Default::default()
+    };
+    ctrl.rsp.alfam = 0.25;
+    ctrl.rsp.alfa = 1.2;
+    ctrl.rsp.kick_vsurf_km_per_sec = 3.0;
+    ctrl.rsp.fraction_1st_overtone = 0.5;
+    ctrl.rsp.max_dt_times_min_rad_diff_time = 1.0;
+
+    let (mut model, _) = do_rsp_build_model(
+        ctrl,
+        base_rsp_job(),
+        EosConfig::default(),
+        a09_kap_config(0.02),
+        None,
+    )
+    .expect("build delta scuti");
+    let rep = star_evolve_step(&mut model, false, true, true)
+        .expect("step 1 with rad diff time");
+    assert!(rep.converged);
+
+    let nz = model.nz;
+    let mut expected_min_dt = 1.0e99_f64;
+    let mut expected_k_min_dt = -1_i64;
+    for k0 in 0..nz {
+        let mfp = model.v[k0] / model.opacity[k0];
+        let diff = CLIGHT * mfp / 3.0;
+        let dr = if k0 + 1 < nz {
+            model.r[k0] - model.r[k0 + 1]
+        } else {
+            model.r[k0] - model.r_center
+        };
+        let dt_cell = dr * dr / diff * (1.0 + model.pgas[k0] / model.prad[k0]);
+        if dt_cell < expected_min_dt {
+            expected_min_dt = dt_cell;
+            expected_k_min_dt = i64::try_from(k0 + 1).expect("k fits i64");
+        }
+    }
+    let nz_i64 = i64::try_from(nz).expect("nz fits i64");
+    let expected_i =
+        i32::try_from(nz_i64 - expected_k_min_dt + 1).expect("i fits i32");
+    // `copy_results` (`rsp/grid.rs:525-526`) round-trips `model.r[k]` through
+    // `exp(log(r[k]))` after `do1_step` computes `min_rad_diff_time`, shifting
+    // thin-shell `dr` by ~1 ULP in `r` (~1.3e-10 relative in `dr^2`).
+    let rel_diff = (model.aux.rsp.min_rad_diff_time - expected_min_dt).abs()
+        / expected_min_dt.abs();
+    assert!(
+        rel_diff <= 1.0e-9,
+        "min_rad_diff_time got={} expected={expected_min_dt} rel_diff={rel_diff:.3e}",
+        model.aux.rsp.min_rad_diff_time
+    );
+    assert_eq!(model.aux.rsp.i_min_rad_diff_time, expected_i);
+    assert!((1..=i32::try_from(nz).expect("nz fits i32")).contains(&expected_i));
+}
+
+#[test]
+fn test_rsp_hyd_retry_restores_start_vars_and_halves_dt() {
+    use spyres_star::rsp::def::RspDerivedConsts;
+    use spyres_star::rsp::eqns::RspHydBand;
+    use spyres_star::rsp::hyd::hyd;
+    use spyres_star::rsp::hyd_work::RspHydWork;
+
+    let mut ctrl = StarControls {
+        rsp_mass: 4.165,
+        rsp_teff: 6050.0,
+        rsp_l: 1438.8,
+        rsp_x: 0.73,
+        rsp_z: 0.007,
+        zbase: 0.007,
+        max_number_retries: 0,
+        ..Default::default()
+    };
+    ctrl.rsp.max_iters_per_try = 2;
+    ctrl.rsp.max_retries_per_step = 2;
+    ctrl.rsp.tol_max_corr = 1.0e-30;
+
+    let (mut model, _) = do_rsp_build_model(
+        ctrl,
+        base_rsp_job(),
+        EosConfig::default(),
+        a09_kap_config(0.007),
+        None,
+    )
+    .expect("build cepheid");
+    let dt0 = model.dt;
+    let r_center0 = model.r_center;
+    let t0 = model.t.clone();
+    let r0 = model.r.clone();
+    let v0 = model.v.clone();
+    let pgas0 = model.pgas.clone();
+    let chem = model.aux.rsp.chem.clone().expect("chem");
+    let dc = RspDerivedConsts::from_config(&model.controls.rsp, model.nz);
+    let mut wk = RspHydWork::from_model(&model);
+    let mut band = RspHydBand::new(model.nz);
+
+    let err = hyd(&mut model, &chem, &dc, &mut wk, &mut band)
+        .expect_err("tight tol forces retry");
+    assert!(
+        matches!(err, StarError::InvalidInput(ref m) if m.contains("num_retries > max_number_retries")),
+        "{err:?}"
+    );
+    assert_eq!(model.dt.to_bits(), (dt0 / 2.0).to_bits());
+    assert_eq!(model.r_center.to_bits(), r_center0.to_bits());
+    for k in 0..model.nz {
+        assert_eq!(model.t[k].to_bits(), t0[k].to_bits());
+        assert_eq!(model.r[k].to_bits(), r0[k].to_bits());
+        assert_eq!(model.v[k].to_bits(), v0[k].to_bits());
+        assert_eq!(model.pgas[k].to_bits(), pgas0[k].to_bits());
+        assert_eq!(model.lum[k].to_bits(), model.lum_start[k].to_bits());
+    }
+}

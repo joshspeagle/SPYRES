@@ -526,3 +526,33 @@ pub trait BinaryExtras {
 pub struct DefaultBinaryExtras;
 
 impl BinaryExtras for DefaultBinaryExtras {}
+
+#[cfg(test)]
+mod tests {
+    use spyres_star::io::report::set_phot_info;
+    use spyres_star::{load_zams_model, StarControls, StarJobControls};
+
+    use super::{BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras};
+    use crate::system::system::BinarySystem;
+
+    #[test]
+    fn default_binary_extras_match_null_hooks() {
+        let mut donor = load_zams_model(
+            StarControls {
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("zams donor");
+        set_phot_info(&mut donor);
+        let mut sys =
+            BinarySystem::new_point_mass(donor, 1.0, 5.0, 0.0, false, 0.0);
+        let mut ex = DefaultBinaryExtras;
+        assert_eq!(ex.startup(&mut sys, false), BinaryExtrasAction::KeepGoing);
+        assert_eq!(ex.check_model(&mut sys), BinaryExtrasAction::KeepGoing);
+        assert_eq!(ex.finish_step(&mut sys), BinaryExtrasAction::KeepGoing);
+        ex.after_evolve(&mut sys).expect("after_evolve ok");
+        assert_eq!(ex.extra_binary_history_columns(&sys), Vec::new());
+    }
+}

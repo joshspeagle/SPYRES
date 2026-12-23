@@ -109,3 +109,39 @@ pub fn export_gr1d_strict(
     )))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    #[test]
+    fn store_point_data_env_interior_and_center_zones() {
+        let mut m = StarModel::new(
+            2,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        m.m = vec![2.0e33, 1.0e33];
+        m.dm = vec![1.0e33, 1.0e33];
+        m.r = vec![4.0e10, 2.0e10];
+        m.t = vec![1.0e6, 5.0e6];
+        m.rho = vec![1.0, 10.0];
+        m.ye = vec![0.8, 0.5];
+        m.v = vec![10.0, 20.0];
+        m.omega = vec![1.0e-5, 3.0e-5];
+
+        let row0 = store_point_data_env(&m, 0);
+        assert_eq!(row0, [1.5e33, 3.0e10, 1.0e6, 1.0, 15.0, 0.8, 0.0]);
+
+        m.override_controls_with("test", "rotation on", |c| {
+            c.rotation_flag = true;
+        })
+        .unwrap();
+        let row0_rot = store_point_data_env(&m, 0);
+        assert_eq!(row0_rot[6], 2.0e-5);
+        let row1_rot = store_point_data_env(&m, 1);
+        assert_eq!(row1_rot, [0.5e33, 1.0e10, 5.0e6, 10.0, 10.0, 0.5, 3.0e-5]);
+    }
+}
+

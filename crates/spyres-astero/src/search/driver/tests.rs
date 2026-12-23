@@ -1239,3 +1239,102 @@ fn photo_and_restart_preserve_revised_max_yr_dt_and_only_track1_restarts() {
         (photo_end.controls.max_years_for_timestep - 150.0).abs() <= 1.0e-12
     );
 }
+
+#[test]
+fn bobyqa_search_evaluates_tracks_and_writes_results_table() {
+    use std::fs;
+
+    use super::{run_star_astero_with_case_hooks, AsteroCaseHooks};
+    use crate::inlist::controls::AsteroSearchControls;
+    use crate::inlist::parser::parse_astero_search_controls;
+    use spyres_star::controls::StarError;
+    use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
+    use spyres_star::inlist::runner::StarLogsOptions;
+
+    struct BobyqaAlphaHooks;
+    impl AsteroCaseHooks for BobyqaAlphaHooks {
+        fn set_param(
+            &mut self,
+            bundle: &mut InlistBundle,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+            val: f64,
+        ) -> Result<(), StarError> {
+            bundle.controls.mixing_length_alpha = val;
+            Ok(())
+        }
+
+        fn set_constraint_value(
+            &mut self,
+            model: &StarModel,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+        ) -> Result<f64, StarError> {
+            Ok(model.controls.mixing_length_alpha)
+        }
+    }
+
+    let tmp = ScopedTempTestDir::new("bobyqa_search");
+    let dir = tmp.path();
+    write_zams_start_model(dir, 99);
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'start.mod'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           max_model_number = 101\n\
+           max_years_for_timestep = 1.0d3\n\
+           atm_option = 'T_tau'\n\
+           atm_T_tau_relation = 'Eddington'\n\
+           atm_T_tau_opacity = 'fixed'\n\
+           write_profiles_flag = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    fs::write(
+        dir.join("inlist_astero_search_controls"),
+        "&astero_search_controls\n\
+           search_type = 'bobyqa'\n\
+           param_name(1) = 'alpha'\n\
+           vary_param(1) = .true.\n\
+           first_param(1) = 1.92d0\n\
+           min_param(1) = 1.80d0\n\
+           max_param(1) = 2.10d0\n\
+           constraint_name(1) = 'alpha_obs'\n\
+           constraint_target(1) = 1.95d0\n\
+           constraint_sigma(1) = 0.1d0\n\
+           include_constraint_in_chi2_spectro(1) = .true.\n\
+           chi2_seismo_fraction = 0.0d0\n\
+           min_age_limit = -1.0d0\n\
+           Lnuc_div_L_limit = -1.0d0\n\
+         /\n",
+    )
+    .expect("write astero controls");
+
+    let mut ctrl = parse_astero_search_controls(dir).expect("parse bobyqa");
+    ctrl.bobyqa_max_fcn_calls = 3;
+    let mut hooks = BobyqaAlphaHooks;
+    let rep = run_star_astero_with_case_hooks(
+        dir,
+        "inlist",
+        None,
+        &ctrl,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        Some(&mut hooks),
+    )
+    .expect("bobyqa search succeeds");
+    assert_eq!(rep.search_type, "bobyqa");
+    assert!(rep.samples.len() >= 3);
+    assert!(rep.best_chi2.is_finite());
+    assert!(dir
+        .join(&ctrl.astero_results_directory)
+        .join(&ctrl.bobyqa_output_filename)
+        .is_file());
+}

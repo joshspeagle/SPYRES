@@ -606,6 +606,17 @@ mod tests {
             .unwrap();
         assert_eq!(custom_extras.read_back, custom_extras.payload);
 
+        let plain_framed_path = dir.join("plain_framed.photo");
+        let plain_framed_bytes =
+            binary_photo_write(&sys, None, |_buf| Ok(())).unwrap();
+        std::fs::write(&plain_framed_path, plain_framed_bytes).unwrap();
+        let mut plain_dst = sys.clone();
+        super::binary_load_photo(&plain_framed_path, &mut plain_dst, None)
+            .expect("binary_load_photo on framed plain photo");
+        assert_eq!(plain_dst.donor_i, sys.donor_i);
+        assert_eq!(plain_dst.model_number, sys.model_number);
+        assert_eq!(plain_dst.separation.to_bits(), sys.separation.to_bits());
+
         let framed_path = dir.join("framed.photo");
         let framed_bytes = binary_photo_write(&sys, None, |buf| {
             buf.extend_from_slice(b"framed-hook");
@@ -636,6 +647,7 @@ mod tests {
         std::fs::remove_file(&b_path).unwrap();
         std::fs::remove_file(&custom_path).unwrap();
         std::fs::remove_file(&hooked_path).unwrap();
+        std::fs::remove_file(&plain_framed_path).unwrap();
         std::fs::remove_file(&framed_path).unwrap();
         std::fs::remove_dir(&dir).unwrap();
     }

@@ -102,3 +102,30 @@ fn test_give_up_lines_use_format_2() {
     );
     assert_eq!(lines[0].len(), 55 + 12 + 2 * 26);
 }
+
+#[test]
+fn test_mix_type_str_formats_window_and_rejects_negative() {
+    use spyres_const::MixingType;
+
+    use crate::controls::{StarControls, StarJobControls};
+
+    let mut model = StarModel::new(
+        3,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.mixing_type = vec![
+        MixingType::NoMixing,
+        MixingType::ConvectiveMixing,
+        MixingType::PhaseSeparationMixing,
+    ];
+    assert_eq!(mix_type_str(&model, 1).expect("k=1 window"), "xx01?");
+    assert_eq!(mix_type_str(&model, 3).expect("k=3 window"), "01?xx");
+
+    model.mixing_type[1] = MixingType::Crystallized;
+    let err = mix_type_str(&model, 2).expect_err("negative mixing type");
+    assert!(
+        matches!(err, StarError::InvalidInput(ref msg) if msg.contains("#169"))
+    );
+}

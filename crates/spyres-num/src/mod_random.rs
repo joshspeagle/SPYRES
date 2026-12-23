@@ -76,3 +76,16 @@ pub fn get_seed(values: &[i32; 8]) -> i32 {
 pub fn get_seed_for_random(values: &[i32; 8]) -> i32 {
     get_seed(values)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{get_seed, get_seed_for_random};
+
+    #[test]
+    fn get_seed_for_random_matches_get_seed() {
+        let vals = [2026, 12, 23, 0, 2, 40, 15, 321];
+        let s = get_seed_for_random(&vals);
+        assert_eq!(s, get_seed(&vals));
+        assert!(s > 0 && s < i32::MAX);
+    }
+}

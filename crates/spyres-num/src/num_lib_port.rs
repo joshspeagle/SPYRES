@@ -506,3 +506,28 @@ pub fn get_perm_uniform(
 ) -> Result<(), NumError> {
     perm_uniform(n, base, seed, p)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{get_i4_uniform, get_perm_uniform, i4_uniform, perm_uniform};
+
+    #[test]
+    fn uniform_int_and_perm_wrappers_delegate_cleanly() {
+        let mut s1 = 12345;
+        let mut s2 = 12345;
+        let a = get_i4_uniform(3, 17, &mut s1).expect("get_i4_uniform");
+        let b = i4_uniform(3, 17, &mut s2).expect("i4_uniform");
+        assert_eq!(a, b);
+        assert_eq!(s1, s2);
+        assert!((3..=17).contains(&a));
+
+        let mut p1 = [0_i32; 6];
+        let mut p2 = [0_i32; 6];
+        get_perm_uniform(6, 1, &mut s1, &mut p1).expect("get_perm_uniform");
+        perm_uniform(6, 1, &mut s2, &mut p2).expect("perm_uniform");
+        assert_eq!(p1, p2);
+        assert_eq!(s1, s2);
+        p1.sort_unstable();
+        assert_eq!(p1, [1, 2, 3, 4, 5, 6]);
+    }
+}

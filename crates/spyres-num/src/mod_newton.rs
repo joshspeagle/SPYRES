@@ -590,12 +590,9 @@ impl<P: NewtonProcs, D: Decsol, DB: DecsolBlk> Ctx<'_, P, D, DB> {
         &self.work[self.lay.dx..self.lay.dx + self.neq]
     }
 
-    fn write_msg(&self, msg: &str) {
-        if !self.dbg_msg {
-            return;
-        }
+    fn write_msg_line(&self, msg: &str) -> String {
         let secyer = 3.155_814_998_4e7_f64;
-        println!(
+        format!(
             "{:6}  {:3}  coeff{:8.4}  slope {:10.3e}  f {:10.3e}  avg resid \
              {:10.3e}  max resid {:10.3e}  avg corr {:10.3e}  max corr \
              {:10.3e}  lg dt/yr{:6.2}  {}",
@@ -613,7 +610,14 @@ impl<P: NewtonProcs, D: Decsol, DB: DecsolBlk> Ctx<'_, P, D, DB> {
                 self.work[R_DT - 1] / secyer
             )),
             msg
-        );
+        )
+    }
+
+    fn write_msg(&self, msg: &str) {
+        if !self.dbg_msg {
+            return;
+        }
+        println!("{}", self.write_msg_line(msg));
     }
 
     /// `oops` (`:775-781`).
@@ -2165,28 +2169,46 @@ pub fn do_newton<P: NewtonProcs, D: Decsol, DB: DecsolBlk>(
 impl<P: NewtonProcs, D: Decsol, DB: DecsolBlk> Ctx<'_, P, D, DB> {
     /// `newton_core_dump` (`:1322-1378`). Upstream writes `dx` and `xold`
     /// with `x(j, k)`; reproduced as written.
-    fn newton_core_dump(&self) {
-        println!(" newton core dump");
-        println!("{:>20}{:16}", "nz", self.nz);
-        println!("{:>20}{:16}", "nvar", self.nvar);
-        println!("{:>20}{:16}", "mljac", self.mljac);
-        println!("{:>20}{:16}", "mujac", self.mujac);
-        println!("{:>20}{:16}", "liwork", self.iwork.len());
-        println!("{:>20}{:16}", "lwork", self.work.len());
-        println!("{:>20}{:16}", "nsec", self.nsec);
-        println!("{:>20}{:16}", "ldAF", self.ld_af);
-        println!("{:>20}{:16}", "ndiag", self.ndiag);
-        println!(
-            "{:>20}{:26.16e}",
-            "tol_correction_norm", self.tol_correction_norm
-        );
+    fn newton_core_dump_lines(&self) -> Vec<String> {
+        let mut lines = vec![
+            String::from(" newton core dump"),
+            format!("{:>20}{:16}", "nz", self.nz),
+            format!("{:>20}{:16}", "nvar", self.nvar),
+            format!("{:>20}{:16}", "mljac", self.mljac),
+            format!("{:>20}{:16}", "mujac", self.mujac),
+            format!("{:>20}{:16}", "liwork", self.iwork.len()),
+            format!("{:>20}{:16}", "lwork", self.work.len()),
+            format!("{:>20}{:16}", "nsec", self.nsec),
+            format!("{:>20}{:16}", "ldAF", self.ld_af),
+            format!("{:>20}{:16}", "ndiag", self.ndiag),
+            format!(
+                "{:>20}{:26.16e}",
+                "tol_correction_norm", self.tol_correction_norm
+            ),
+        ];
         for k in 1..=self.nz {
             for j in 1..=self.nvar {
                 let p = self.fx(j, k);
-                println!("{:>20}{:6} {:6} {:26.16e}", "x", j, k, self.x[p]);
-                println!("{:>20}{:6} {:6} {:26.16e}", "dx", j, k, self.x[p]);
-                println!("{:>20}{:6} {:6} {:26.16e}", "xold", j, k, self.x[p]);
+                lines.push(format!(
+                    "{:>20}{:6} {:6} {:26.16e}",
+                    "x", j, k, self.x[p]
+                ));
+                lines.push(format!(
+                    "{:>20}{:6} {:6} {:26.16e}",
+                    "dx", j, k, self.x[p]
+                ));
+                lines.push(format!(
+                    "{:>20}{:6} {:6} {:26.16e}",
+                    "xold", j, k, self.x[p]
+                ));
             }
+        }
+        lines
+    }
+
+    fn newton_core_dump(&self) {
+        for line in self.newton_core_dump_lines() {
+            println!("{line}");
         }
     }
 }
@@ -2307,4 +2329,204 @@ pub fn do_newton_wrapper<P: NewtonProcs, D: Decsol, DB: DecsolBlk>(
         work[R_TEST_TIME - 1] += t0.elapsed().as_secs_f64();
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        default_enter_setmatrix, default_exit_setmatrix,
+        default_failed_in_setmatrix, default_set_xscale, Ctx, Decsol,
+        DecsolBlk, Layout, NewtonProcs, Tols,
+    };
+    use crate::num_def::{
+        I_MODEL_NUMBER, NUM_IWORK_PARAMS, NUM_WORK_PARAMS, R_DT,
+        SQUARE_MATRIX_TYPE,
+    };
+
+    struct NoopProcs;
+    impl NewtonProcs for NoopProcs {
+        fn eval_equations(
+            &mut self,
+            _iter: i32,
+            _nvar: usize,
+            _nz: usize,
+            _x: &[f64],
+            _xscale: &[f64],
+            _equ: &mut [f64],
+        ) -> i32 {
+            0
+        }
+    }
+    struct NoopDecsol;
+    impl Decsol for NoopDecsol {
+        fn decsol(
+            &mut self,
+            _iop: i32,
+            _n: usize,
+            _ndim: usize,
+            _a: &mut [f64],
+            _ml: usize,
+            _mu: usize,
+            _b: &mut [f64],
+            _ip: &mut [i32],
+        ) -> i32 {
+            0
+        }
+    }
+    impl DecsolBlk for NoopDecsol {
+        fn decsolblk(
+            &mut self,
+            _iop: i32,
+            _caller_id: i32,
+            _nvar: usize,
+            _nz: usize,
+            _lblk: &mut [f64],
+            _dblk: &mut [f64],
+            _ublk: &mut [f64],
+            _brhs: &mut [f64],
+            _ipiv: &mut [i32],
+        ) -> i32 {
+            0
+        }
+    }
+
+    #[test]
+    fn default_newton_callbacks_match_documented_formulas() {
+        let xold = [0.5_f64, -3.25];
+        let mut xscale = [0.0_f64; 2];
+        assert_eq!(default_set_xscale(2, 1, &xold, &mut xscale), 0);
+        assert_eq!(xscale, [1.0, 3.25]);
+
+        let mut xder = [0.0_f64; 2];
+        let mut idiag = 0;
+        assert_eq!(
+            default_enter_setmatrix(
+                1,
+                2,
+                1,
+                2,
+                &xold,
+                &xold,
+                &xscale,
+                &mut xder,
+                2,
+                &mut [],
+                &mut idiag
+            ),
+            Ok(true)
+        );
+        assert_eq!(xder[0], 1.0e-7 * (1.0 + 0.5));
+        assert_eq!(xder[1], 1.0e-7 * (3.25 + 3.25));
+        assert_eq!(
+            default_exit_setmatrix(
+                1,
+                2,
+                1,
+                2,
+                &mut [],
+                2,
+                &mut [],
+                &mut idiag,
+                &xscale
+            ),
+            0
+        );
+        assert_eq!(default_failed_in_setmatrix(1), 0);
+    }
+
+    #[test]
+    fn ctx_helpers_format_messages_dump_and_oops_state() {
+        let mut x = [1.5_f64, -2.0];
+        let mut xold = [1.0_f64, -1.0];
+        let mut xscale = [1.0_f64, 2.0];
+        let mut equ = [0.1_f64, -0.2];
+        let mut af = [0.0_f64; 4];
+        let mut work = vec![0.0_f64; NUM_WORK_PARAMS + 4];
+        let mut iwork = vec![0_i32; NUM_IWORK_PARAMS];
+        iwork[I_MODEL_NUMBER - 1] = 4;
+        work[R_DT - 1] = 3.155_814_998_4e7;
+        // grad_f = [2.0, -3.0], b = [4.0, 5.0] -> slope = 8 - 15 = -7.
+        let grad_ofs = NUM_WORK_PARAMS;
+        let b_ofs = NUM_WORK_PARAMS + 2;
+        work[grad_ofs] = 2.0;
+        work[grad_ofs + 1] = -3.0;
+        work[b_ofs] = 4.0;
+        work[b_ofs + 1] = 5.0;
+        let mut procs = NoopProcs;
+        let mut d1 = NoopDecsol;
+        let mut d2 = NoopDecsol;
+        let mut ctx = Ctx {
+            nz: 1,
+            nvar: 2,
+            neq: 2,
+            ld_af: 2,
+            matrix_type: SQUARE_MATRIX_TYPE,
+            mljac: 0,
+            mujac: 0,
+            nsec: 0,
+            ndiag: 2,
+            tol_correction_norm: 1.0e-3,
+            x: &mut x,
+            xold: &mut xold,
+            xscale: &mut xscale,
+            equ: &mut equ,
+            af: &mut af,
+            work: &mut work,
+            iwork: &mut iwork,
+            procs: &mut procs,
+            decsol: &mut d1,
+            decsolblk: &mut d2,
+            lay: Layout {
+                a: 0,
+                xsave: 0,
+                dxsave: 0,
+                b: b_ofs,
+                b_init: 0,
+                grad_f: grad_ofs,
+                rhs: 0,
+                xder: 0,
+                dx: 0,
+                end: NUM_WORK_PARAMS + 4,
+            },
+            ipiv_ofs: 0,
+            iiter: 2,
+            dbg_msg: true,
+            caller_id: 0,
+            coeff: 1.0,
+            slope: -7.0,
+            f: 0.025,
+            residual_norm: 1.0e-4,
+            max_residual: 2.0e-4,
+            correction_norm: 1.0e-4,
+            max_correction: 2.0e-4,
+            min_corr_coeff: 0.1,
+            do_mtx_timing: false,
+            convergence_failure: false,
+            a_in_af: false,
+            ld_a: 2,
+            idiag: 0,
+            overlay_af: false,
+            info: 0,
+        };
+        assert_eq!(ctx.eval_slope(), -7.0);
+        let tols = Tols {
+            residual_norm: 1.0e-3,
+            max_residual: 1.0e-3,
+            max_correction: 1.0e-3,
+        };
+        assert_eq!(ctx.get_message(&tols), "out of tries");
+        ctx.correction_norm = 2.0e-3;
+        assert_eq!(ctx.get_message(&tols), "avg corr");
+        let msg_line = ctx.write_msg_line("status check");
+        assert!(msg_line.contains("status check"));
+        assert!(msg_line.contains("lg dt/yr  0.00"));
+        ctx.write_msg("status check");
+        ctx.oops("failed step  ");
+        assert!(ctx.convergence_failure);
+        let dump = ctx.newton_core_dump_lines();
+        assert_eq!(dump[0], " newton core dump");
+        assert_eq!(dump.len(), 11 + 6);
+        assert!(dump[11].contains('x'));
+        ctx.newton_core_dump();
+    }
 }

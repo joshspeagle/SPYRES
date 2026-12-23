@@ -134,3 +134,28 @@ fn test_add_predictive_mixing_runs_check_loop_when_no_boundaries_or_disabled() {
         "non-finite d_mix with all predictive_mix flags false must trigger check_loop error"
     );
 }
+
+#[test]
+fn test_eval_ingest_limit_k0_and_interior_face() {
+    let mut m = StarModel::new(
+        3,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m.t = vec![1.0e6, 2.0e6, 4.0e6];
+    m.dq = vec![0.25, 0.25, 0.5];
+    m.lum = vec![1.0e33, 2.0e33, 3.0e33];
+    m.dt = 100.0;
+    let grada = [0.4, 0.4, 0.4];
+    let gradr = [0.8, 1.0, 1.0];
+
+    let lim0 = eval_ingest_limit(&m, &grada, &gradr, 0.5, 0);
+    let want0 = 0.5 * (AMU * 1.0e33 / (BOLTZM * 1.0e6)) * (1.0 - 0.5) * 100.0;
+    assert_eq!(lim0.to_bits(), want0.to_bits());
+
+    let lim1 = eval_ingest_limit(&m, &grada, &gradr, 0.5, 1);
+    let t_face1 = 0.5 * 2.0e6 + 0.5 * 1.0e6;
+    let want1 = 0.5 * (AMU * 2.0e33 / (BOLTZM * t_face1)) * (1.0 - 0.4) * 100.0;
+    assert_eq!(lim1.to_bits(), want1.to_bits());
+}

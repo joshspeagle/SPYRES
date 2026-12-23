@@ -309,3 +309,14 @@ pub fn get1_lpp(
     };
     (v00, c1, 0.0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_name_for_restart_file_formats_zero_padded_x_prefix() {
+        assert_eq!(get_name_for_restart_file(42, 4).expect("x0042"), "x0042");
+        assert_eq!(get_name_for_restart_file(7, 3).expect("x007"), "x007");
+    }
+}
