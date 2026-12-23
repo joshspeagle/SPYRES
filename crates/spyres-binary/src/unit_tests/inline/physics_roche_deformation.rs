@@ -49,21 +49,25 @@ fn write_minimal_roche_tables(roche_dir: &Path, fp_val: f64) {
 #[test]
 fn test_resolve_roche_data_dir_from_rejects_missing_or_file() {
     let tmp = TempDirGuard::new("root");
-    let missing_root = tmp.root.join("missing_mesa");
-    fs::create_dir_all(&missing_root).expect("mkdir missing_mesa");
-    let expected_missing = missing_root.join("data").join("roche_data");
+    let missing_root = tmp.root.join("missing_data");
+    fs::create_dir_all(&missing_root).expect("mkdir missing_data");
+    let expected_missing = missing_root.join("roche_data");
     let err = resolve_roche_data_dir_from(&missing_root)
-        .expect_err("missing data/roche_data must fail");
+        .expect_err("missing roche_data must fail");
     assert!(matches!(err, StarError::IoError(_)));
     let msg = err.to_string();
     assert!(
         msg.contains(&expected_missing.display().to_string()),
         "expected missing path in error: {msg}"
     );
+    assert!(
+        msg.contains("SPYRES_DATA_DIR") && msg.contains("spyres data fetch"),
+        "expected actionable fetch hint in error: {msg}"
+    );
 
-    let file_root = tmp.root.join("file_mesa");
-    fs::create_dir_all(file_root.join("data")).expect("mkdir data");
-    let file_roche = file_root.join("data").join("roche_data");
+    let file_root = tmp.root.join("file_data");
+    fs::create_dir_all(&file_root).expect("mkdir file_data");
+    let file_roche = file_root.join("roche_data");
     fs::write(&file_roche, b"not a dir").expect("write marker file");
     let err_file = resolve_roche_data_dir_from(&file_root)
         .expect_err("non-directory roche_data must fail");
@@ -74,8 +78,8 @@ fn test_resolve_roche_data_dir_from_rejects_missing_or_file() {
         "expected non-dir path in error: {err_file}"
     );
 
-    let valid_root = tmp.root.join("valid_mesa");
-    let valid_roche = valid_root.join("data").join("roche_data");
+    let valid_root = tmp.root.join("valid_data");
+    let valid_roche = valid_root.join("roche_data");
     fs::create_dir_all(&valid_roche).expect("mkdir valid roche_data");
     let resolved = resolve_roche_data_dir_from(&valid_root)
         .expect("valid roche_data directory should resolve");
@@ -124,7 +128,7 @@ fn test_roche_tables_from_dir_requires_dir_and_all_four_files() {
 
 fn spawn_env_probe(
     mode: &str,
-    mesa_dir: Option<&Path>,
+    data_dir: Option<&Path>,
     xdg_cache_home: Option<&Path>,
     home: Option<&Path>,
     expected_substr: &str,
@@ -138,12 +142,12 @@ fn spawn_env_probe(
     ])
     .env("SPYRES_ROCHE_ENV_PROBE", mode)
     .env("SPYRES_ROCHE_EXPECTED", expected_substr);
-    match mesa_dir {
+    match data_dir {
         Some(p) => {
-            cmd.env("MESA_DIR", p);
+            cmd.env("SPYRES_DATA_DIR", p);
         }
         None => {
-            cmd.env_remove("MESA_DIR");
+            cmd.env_remove("SPYRES_DATA_DIR");
         }
     }
     match xdg_cache_home {
@@ -221,66 +225,47 @@ fn roche_env_probe_worker() {
 #[test]
 fn test_resolve_roche_data_dir_uses_single_root_without_fallback() {
     let tmp = TempDirGuard::new("env_probe");
-    let mesa_empty = tmp.root.join("mesa_empty");
-    let mesa_partial = tmp.root.join("mesa_partial");
-    let mesa_valid = tmp.root.join("mesa_valid");
+    let data_empty = tmp.root.join("data_empty");
+    let data_partial = tmp.root.join("data_partial");
+    let data_valid = tmp.root.join("data_valid");
     let xdg_empty = tmp.root.join("xdg_empty");
     let xdg_valid = tmp.root.join("xdg_valid");
     let home_valid = tmp.root.join("home_valid");
 
-    fs::create_dir_all(&mesa_empty).expect("mkdir mesa_empty");
+    fs::create_dir_all(&data_empty).expect("mkdir data_empty");
     fs::create_dir_all(&xdg_empty).expect("mkdir xdg_empty");
 
-    write_minimal_roche_tables(
-        &mesa_partial.join("data").join("roche_data"),
-        0.31,
-    );
-    fs::remove_file(
-        mesa_partial
-            .join("data")
-            .join("roche_data")
-            .join("psi_data.txt"),
-    )
-    .expect("remove psi_data.txt");
+    write_minimal_roche_tables(&data_partial.join("roche_data"), 0.31);
+    fs::remove_file(data_partial.join("roche_data").join("psi_data.txt"))
+        .expect("remove psi_data.txt");
 
+    write_minimal_roche_tables(&data_valid.join("roche_data"), 0.42);
     write_minimal_roche_tables(
-        &mesa_valid.join("data").join("roche_data"),
-        0.42,
-    );
-    write_minimal_roche_tables(
-        &xdg_valid
-            .join("spyres")
-            .join("mesa_test_inputs")
-            .join("data")
-            .join("roche_data"),
+        &xdg_valid.join("spyres").join("data").join("roche_data"),
         0.61,
     );
     write_minimal_roche_tables(
         &home_valid
             .join(".cache")
             .join("spyres")
-            .join("mesa_test_inputs")
             .join("data")
             .join("roche_data"),
         0.77,
     );
 
-    // 1. MESA_DIR set without data/roche_data must NOT fall back to XDG or HOME.
-    let missing_mesa_roche = mesa_empty.join("data").join("roche_data");
+    // 1. SPYRES_DATA_DIR set without roche_data must NOT fall back to XDG or HOME.
+    let missing_data_roche = data_empty.join("roche_data");
     spawn_env_probe(
         "expect_dir_error",
-        Some(&mesa_empty),
+        Some(&data_empty),
         Some(&xdg_valid),
         Some(&home_valid),
-        &missing_mesa_roche.display().to_string(),
+        &missing_data_roche.display().to_string(),
     );
 
-    // 2. XDG_CACHE_HOME set without mesa_test_inputs/data/roche_data must NOT fall back to HOME.
-    let missing_xdg_roche = xdg_empty
-        .join("spyres")
-        .join("mesa_test_inputs")
-        .join("data")
-        .join("roche_data");
+    // 2. XDG_CACHE_HOME set without data/roche_data must NOT fall back to HOME.
+    let missing_xdg_roche =
+        xdg_empty.join("spyres").join("data").join("roche_data");
     spawn_env_probe(
         "expect_dir_error",
         None,
@@ -289,29 +274,26 @@ fn test_resolve_roche_data_dir_uses_single_root_without_fallback() {
         &missing_xdg_roche.display().to_string(),
     );
 
-    // 3. Partial MESA_DIR/data/roche_data must fail naming the missing file without fallback.
-    let missing_psi = mesa_partial
-        .join("data")
-        .join("roche_data")
-        .join("psi_data.txt");
+    // 3. Partial SPYRES_DATA_DIR/roche_data must fail naming the missing file without fallback.
+    let missing_psi = data_partial.join("roche_data").join("psi_data.txt");
     spawn_env_probe(
         "expect_global_error",
-        Some(&mesa_partial),
+        Some(&data_partial),
         Some(&xdg_valid),
         Some(&home_valid),
         &missing_psi.display().to_string(),
     );
 
-    // 4. Valid MESA_DIR takes precedence over XDG_CACHE_HOME and HOME.
+    // 4. Valid SPYRES_DATA_DIR takes precedence over XDG_CACHE_HOME and HOME.
     spawn_env_probe(
         "expect_fp_val",
-        Some(&mesa_valid),
+        Some(&data_valid),
         Some(&xdg_valid),
         Some(&home_valid),
         "0.42",
     );
 
-    // 5. Valid XDG_CACHE_HOME takes precedence over HOME when MESA_DIR is unset.
+    // 5. Valid XDG_CACHE_HOME takes precedence over HOME when SPYRES_DATA_DIR is unset.
     spawn_env_probe(
         "expect_fp_val",
         None,
@@ -320,7 +302,7 @@ fn test_resolve_roche_data_dir_uses_single_root_without_fallback() {
         "0.61",
     );
 
-    // 6. Valid HOME fallback resolves when MESA_DIR and XDG_CACHE_HOME are unset.
+    // 6. Valid HOME fallback resolves when SPYRES_DATA_DIR and XDG_CACHE_HOME are unset.
     spawn_env_probe("expect_fp_val", None, None, Some(&home_valid), "0.77");
 }
 

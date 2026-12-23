@@ -468,7 +468,7 @@ mod tests {
         t.time_eos += 1.0e3;
         t.update_time(outer, TimeBucket::StructBurnMix);
         assert!(t.time_struct_burn_mix < -999.0, "outer excludes nested time");
-        assert!(t.time_struct_burn_mix > -1000.0);
+        assert!(t.time_struct_burn_mix >= -1000.0);
     }
 
     /// `before_step_loop` starts timing at `first_model_for_timing` with

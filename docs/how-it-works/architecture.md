@@ -118,3 +118,20 @@ On rectangular tables of size $(N_x, N_y)$, `interp_mkbicub_db` solves row and c
         println!("f = {:.6}, df/dx = {:.6}, df/dy = {:.6}", f.val, f.d1[0], f.d1[1]);
     }
     ```
+
+## 5. Diagnostic Instrument Switches
+
+The following environment variables toggle optional diagnostic capture inside the engine crates without changing evolution physics:
+
+| Family | Environment Variable(s) | Read Site(s) | Purpose |
+| :--- | :--- | :--- | :--- |
+| `stepdump` | `SPYRES_STEPDUMP`, `SPYRES_STEPDUMP_STEPS`, `SPYRES_STEPDUMP_FIRST`, `SPYRES_STEPDUMP_OCCURRENCE`, `SPYRES_STEPDUMP_STAGE`, `SPYRES_STEPDUMP_NSTARS`, `SPYRES_STEPDUMP_EVERY_CALL` | `crates/spyres-star/src/io/stepdump.rs` | Captures per-zone solver step dumps (residuals, Jacobian and AUX inputs, line-search records) |
+| `stepdump` (Jacobian extra) | `SPYRES_STEPDUMP_XTRA_JAC_ZONES` | `crates/spyres-star/src/solver/henyey.rs` | Selects extra zones for Jacobian dumping inside `henyey` |
+| `step_trace` | `SPYRES_STEP_TRACE`, `SPYRES_STEP_TRACE_FILE` | `crates/spyres-star/src/io/step_trace.rs` | Emits per-step execution trace records to a file |
+| `phase_tap` | `SPYRES_PHASE_TAP`, `SPYRES_PHASE_TAP_PHASES`, `SPYRES_PHASE_TAP_STAGE`, `SPYRES_PHASE_TAP_FIRST`, `SPYRES_PHASE_TAP_LAST`, `SPYRES_PHASE_TAP_ZONES` | `crates/spyres-star/src/io/phase_tap/tap.rs`, `filter.rs` | Records filtered intra-step phase snapshots |
+| `pulse_tap` | `SPYRES_PULSE_TAP` | `crates/spyres-astero/src/pulse/tap.rs` | Writes pulsation call inputs and outputs to a target directory |
+| `replay_tap` | `SPYRES_REPLAY_TAP`, `SPYRES_REPLAY_TAP_MODELS`, `SPYRES_REPLAY_TAP_FIRST` | `crates/spyres-star/src/io/replay_tap.rs` | Records cell-level routine replay inputs and outputs |
+| `rates_cache_report` | `SPYRES_RATES_CACHE_REPORT` | `crates/spyres-star/src/micro/rates_run.rs` | Writes a diagnostic report of rate-table cache activity |
+| `run_record` export | `SPYRES_RUN_RECORD_PATH` | `crates/spyres-py/src/infra/trace_py.rs` | Writes pretty-printed `RunRecord` JSON to a caller-supplied path |
+
+These diagnostic instrument switches are retained for `v0.2.0` (to be revisited in `v0.3.0`). Runtime configuration switches (`SPYRES_DATA_DIR`, `SPYRES_EOS_DATA_DIR`, `SPYRES_CACHE_DIR`, `SPYRES_DISABLE_RUNTIME_CACHE`, `SPYRES_RATES_CACHE`, `SPYRES_NUMERICS_MODE`, and `SPYRES_REQUIRE_ZERO_SKIPS`) are separate from diagnostic taps.
