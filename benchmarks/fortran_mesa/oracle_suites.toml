@@ -2590,9 +2590,28 @@ commands = [
   "cd \"${SCRATCH_DIR}/stella/eve/run\" && ./eve2.exe",
   "cd \"${SCRATCH_DIR}/stella/vladsf\" && for i in 1 2 3 4 5 6; do ./xronfict.exe \"$i\" > \"mesa_log.$i\"; done",
   "cd \"${SCRATCH_DIR}/stella/strad/run\" && rm -f mesa.prf mesa.crv mesa.res mesa.bm mesa.swd && ./xstella6_mesa.exe && cd ../../res && ./stella_extras",
-  "python3 scripts/data/build_mesa_stella.py --stella-run \"${SCRATCH_DIR}/stella\" --ccsn-run \"${SCRATCH_DIR}/ccsn\" --mesa-dir \"${MESA_DIR}\" --stage \"${SCRATCH_DIR}/stage/mesa_stella\" --out \"${SCRATCH_DIR}/mesa-stella-v3.tar.zst\" --version v3",
+  "python3 scripts/data/build_mesa_stella.py --stella-run \"${SCRATCH_DIR}/stella\" --ccsn-run \"${SCRATCH_DIR}/ccsn\" --mesa-dir \"${MESA_DIR}\" --stage \"${SCRATCH_DIR}/stage/mesa_stella\" --out \"${SCRATCH_DIR}/mesa-stella-v4.tar.zst\" --version v4",
 ]
-notes = "Long single-core reference pipeline (~26 min after ccsn_IIp part5 ~11 min); packaged on demand via scripts/data/build_mesa_stella.py into mesa-stella-v3.tar.zst."
+notes = "Long single-core reference pipeline (~26 min after ccsn_IIp part5 ~11 min); packaged on demand via scripts/data/build_mesa_stella.py into mesa-stella-v4.tar.zst."
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "stella_solver_oracles"
+kind = "driver"
+description = "MESA 26.4.1 STELLA S1c-1 Solver-Path Reference Oracles"
+workdir = "benchmarks/fortran_mesa/stella_solver_oracles"
+covered_subdirs = ["stella_solver_oracles"]
+modules = ["stella"]
+recipe = "benchmarks/fortran_mesa/recipes/stella_solver_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
 [suites.env]
 OMP_NUM_THREADS = "1"
 OPENBLAS_NUM_THREADS = "1"

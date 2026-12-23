@@ -285,18 +285,18 @@ description = "Provenance of the regenerated star/make_pre_ccsn_13bvn part-6 mod
 
 [[bundles]]
 name = "mesa_stella"
-archive = "mesa-stella-v3.tar.zst"
+archive = "mesa-stella-v4.tar.zst"
 kind = "tar_zst"
 bundle_root = "data"
 target_relpath = "mesa_stella"
 manifest_file = "bundle_hashes/mesa_stella.sha256.tsv"
-sentinel_relpaths = ["mesa_stella/PROVENANCE.json", "mesa_stella/SHA256SUMS.tsv", "mesa_stella/inputs/mesa.hyd", "mesa_stella/eve2/mesa.mod", "mesa_stella/eve2/mesa.rho", "mesa_stella/vladsf/lineatom.dat", "mesa_stella/vladsf/yakovlev/second.fit", "mesa_stella/xronfict/mesa.ab", "mesa_stella/xstella6_mesa/mesa.lbol", "mesa_stella/stella_extras/mesa.vel_feII"]
-archive_sha256 = "497e5cdf06689b5255b27ae299a4386ddc80e3940745af8238005068ab4865af"
-archive_size_bytes = 10507459
-unpacked_size_bytes = 78059844
+sentinel_relpaths = ["mesa_stella/PROVENANCE.json", "mesa_stella/SHA256SUMS.tsv", "mesa_stella/inputs/mesa.hyd", "mesa_stella/strad_run/strad.1", "mesa_stella/strad_run/mesa.dat", "mesa_stella/res_inputs/FeII_5169_eta.dat", "mesa_stella/eve2/mesa.mod", "mesa_stella/eve2/mesa.rho", "mesa_stella/vladsf/lineatom.dat", "mesa_stella/vladsf/yakovlev/second.fit", "mesa_stella/xronfict/mesa.ab", "mesa_stella/xstella6_mesa/mesa.lbol", "mesa_stella/stella_extras/mesa.vel_feII"]
+archive_sha256 = "90aaed44700717329dec9c9263715a55abf9e893334c55710e454919154b117d"
+archive_size_bytes = 10536550
+unpacked_size_bytes = 78208769
 test_only = true
 on_demand = true
-description = "Per-program MESA 26.4.1 STELLA reference outputs for star/test_suite/ccsn_IIp (#172, S0/S1a/S1b): 99 members across inputs/ (mesa.hyd, mesa.abn), eve2/ (including mesa.mod), vladsf/ (unmodified lineatom.dat and yakovlev/ tables), xronfict/, xstella6_mesa/, and stella_extras/ (NFREQ=40, Mzon=400, SDK 26.6.1, gfortran 15.2.0, CRMATH, sequential 1-thread run). Opt-in; fetch with spyres data fetch --bundle mesa_stella."
+description = "Per-program MESA 26.4.1 STELLA reference outputs for star/test_suite/ccsn_IIp (#172, S0/S1a/S1b/S1c-0): 102 members across inputs/ (mesa.hyd, mesa.abn), strad_run/ (unmodified strad.1, mesa.dat), res_inputs/ (unmodified FeII_5169_eta.dat), eve2/ (including mesa.mod), vladsf/ (unmodified lineatom.dat and yakovlev/ tables), xronfict/, xstella6_mesa/, and stella_extras/ (NFREQ=40, Mzon=400, SDK 26.6.1, gfortran 15.2.0, CRMATH, sequential 1-thread run). Opt-in; fetch with spyres data fetch --bundle mesa_stella."
 
 [[bundles]]
 name = "op_mono_op4stars"

@@ -7,6 +7,10 @@ Stages the MESA 26.4.1 STELLA reference run produced from ``star/test_suite/``
 program directory so each stage serves as a standalone oracle:
 
 - ``mesa_stella/inputs/``: ``mesa.hyd``, ``mesa.abn``
+- ``mesa_stella/strad_run/``: unmodified MESA ``26.4.1`` ``xstella6_mesa`` run
+  configs (``strad.1``, ``mesa.dat``)
+- ``mesa_stella/res_inputs/``: unmodified MESA ``26.4.1`` ``stella_extras``
+  data table (``FeII_5169_eta.dat``)
 - ``mesa_stella/eve2/``: ``eve2.exe`` outputs
 - ``mesa_stella/vladsf/``: unmodified MESA ``26.4.1`` ``xronfict`` data tables
   (``lineatom.dat`` and ``yakovlev/{1sfits,2sfits,2pfits,3sfits,3pfits,3dfits,
@@ -26,7 +30,12 @@ Usage::
     python scripts/data/build_mesa_stella.py \\
         --stella-run <staged>/stella --ccsn-run <staged>/ccsn \\
         --mesa-dir <MESA_DIR> --stage <dir>/mesa_stella \\
-        --out <dir>/mesa-stella-v3.tar.zst [--version v3]
+        --out <dir>/mesa-stella-v4.tar.zst [--version v4]
+
+    python scripts/data/build_mesa_stella.py \\
+        --from-stage <prev>/mesa_stella --mesa-dir <MESA_DIR> \\
+        --stage <dir>/mesa_stella --out <dir>/mesa-stella-v4.tar.zst \\
+        [--version v4]
 """
 
 from __future__ import annotations
@@ -42,6 +51,7 @@ from typing import BinaryIO, cast
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROOT = "mesa_stella"
+MESA_SOURCE_TAG = "26.4.1"
 CANONICAL_MTIME = 0
 FORBIDDEN = (b"/home/", b"/tmp/", b"/mnt/", b"/Users/", b"file://")
 MANIFEST = REPO / "src/spyres/data/bundle_hashes/mesa_stella.sha256.tsv"
@@ -78,6 +88,123 @@ VLADSF_DATA_FILES = (
     "yakovlev/4sfits",
     "yakovlev/second.fit",
 )
+
+
+# Unmodified MESA 26.4.1 (tag 26.4.1) static inputs read by xstella6_mesa
+# (S1c) and stella_extras (S1d): (bundle_relpath, mesa_relpath, sha256, size).
+STATIC_MESA_INPUT_FILES: tuple[tuple[str, str, str, int], ...] = (
+    (
+        "strad_run/strad.1",
+        "stella/strad/run/strad.1",
+        "fa795f5cc9f24e51a6f8afe52737f4aac660ae117d1ae138abb7b68c650d8096",
+        159,
+    ),
+    (
+        "strad_run/mesa.dat",
+        "stella/strad/run/mesa.dat",
+        "dd8fa46b1640c6d19cb1a2f58bd260c4808f5f0d19d7146665087d013dbdc9f1",
+        2169,
+    ),
+    (
+        "res_inputs/FeII_5169_eta.dat",
+        "stella/res/FeII_5169_eta.dat",
+        "a705aed1d0b960b764af1b23ac06d42c63b32b54b8330e6cf010d484d2944378",
+        145291,
+    ),
+)
+EXISTING_STAGE_GROUPS = (
+    "inputs",
+    "eve2",
+    "vladsf",
+    "xronfict",
+    "xstella6_mesa",
+    "stella_extras",
+)
+
+
+def _copy_static_mesa_inputs(
+    mesa_dir: pathlib.Path,
+    stage: pathlib.Path,
+) -> dict[str, list[str]]:
+    """Copy pinned MESA 26.4.1 static inputs after SHA-256 and size checks."""
+    grouped: dict[str, list[str]] = {}
+    for bundle_rel, mesa_rel, want_sha, want_size in STATIC_MESA_INPUT_FILES:
+        src = mesa_dir / mesa_rel
+        if not src.is_file():
+            raise SystemExit(f"missing static MESA input file: {src}")
+        data = src.read_bytes()
+        got_sha = _sha256_bytes(data)
+        if got_sha != want_sha or len(data) != want_size:
+            raise SystemExit(
+                f"{mesa_rel}: mismatch (got {got_sha} / {len(data)} B, "
+                f"expected {want_sha} / {want_size} B)"
+            )
+        dst = stage / bundle_rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        group_name, rel_name = bundle_rel.split("/", 1)
+        grouped.setdefault(group_name, []).append(rel_name)
+    for items in grouped.values():
+        items.sort()
+    return grouped
+
+
+def _load_manifest_hashes(
+    manifest_path: pathlib.Path,
+) -> dict[str, tuple[str, int]]:
+    """Parse ``sha256\\tsize_bytes\\trelpath`` rows from a manifest file."""
+    entries: dict[str, tuple[str, int]] = {}
+    for raw in manifest_path.read_text(encoding="utf-8").splitlines():
+        if not raw or raw.startswith("#"):
+            continue
+        sha, size_s, rel = raw.split("\t")
+        entries[rel] = (sha, int(size_s))
+    return entries
+
+
+def _stage_from_existing(
+    from_stage: pathlib.Path,
+    mesa_dir: pathlib.Path,
+    stage: pathlib.Path,
+    manifest_path: pathlib.Path,
+) -> dict[str, list[str]]:
+    """Reuse an existing stage (checked against manifest) and add statics."""
+    if stage.exists():
+        raise SystemExit(f"stage directory already exists: {stage}")
+    expected = _load_manifest_hashes(manifest_path)
+    stage.mkdir(parents=True)
+    groups: dict[str, list[str]] = {}
+    for grp in EXISTING_STAGE_GROUPS:
+        src_grp = from_stage / grp
+        if not src_grp.is_dir():
+            raise SystemExit(
+                f"missing group directory in from-stage: {src_grp}"
+            )
+        rels: list[str] = []
+        for p in sorted(src_grp.rglob("*")):
+            if not p.is_file():
+                continue
+            sub_rel = p.relative_to(from_stage).as_posix()
+            manifest_key = f"{ROOT}/{sub_rel}"
+            if manifest_key not in expected:
+                raise SystemExit(
+                    f"unexpected file absent from manifest: {manifest_key}"
+                )
+            want_sha, want_size = expected[manifest_key]
+            data = p.read_bytes()
+            got_sha = _sha256_bytes(data)
+            if got_sha != want_sha or len(data) != want_size:
+                raise SystemExit(
+                    f"{manifest_key}: mismatch (got {got_sha} / {len(data)} B, "
+                    f"expected {want_sha} / {want_size} B)"
+                )
+            dst = stage / sub_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(data)
+            rels.append(p.relative_to(src_grp).as_posix())
+        groups[grp] = rels
+    groups.update(_copy_static_mesa_inputs(mesa_dir, stage))
+    return groups
 
 
 def _zstd_writer(path: pathlib.Path) -> BinaryIO:
@@ -185,7 +312,7 @@ def _stage(
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
         vladsf_files.append(rel)
-    return {
+    result: dict[str, list[str]] = {
         "inputs": input_files,
         "eve2": eve2_files,
         "vladsf": vladsf_files,
@@ -193,6 +320,8 @@ def _stage(
         "xstella6_mesa": sorted(xstella_strad + xstella_res),
         "stella_extras": extras_files,
     }
+    result.update(_copy_static_mesa_inputs(mesa_dir, stage))
+    return result
 
 
 def _provenance(
@@ -230,6 +359,16 @@ def _provenance(
             name: {"sha256": sha, "size_bytes": sz}
             for name, (sha, sz) in sorted(EXPECTED_INPUT_SHA256.items())
         },
+        "static_mesa_inputs": [
+            {
+                "bundle_relpath": bundle_rel,
+                "mesa_relpath": mesa_rel,
+                "mesa_git_tag": MESA_SOURCE_TAG,
+                "sha256": sha,
+                "size_bytes": sz,
+            }
+            for bundle_rel, mesa_rel, sha, sz in STATIC_MESA_INPUT_FILES
+        ],
         "wall_time_seconds": {
             "ccsn_part5_build": 3,
             "ccsn_part5_run": 642,
@@ -249,9 +388,12 @@ def _provenance(
         "contents": (
             "Per-program MESA 26.4.1 STELLA reference outputs for ccsn_IIp "
             "(inputs/, eve2/, vladsf/, xronfict/, xstella6_mesa/, "
-            "stella_extras/), PROVENANCE.json, and SHA256SUMS.tsv. "
-            "vladsf/ holds unmodified MESA 26.4.1 stella/vladsf/ data tables "
-            "read by xronfict."
+            "stella_extras/, strad_run/, res_inputs/), PROVENANCE.json, and "
+            "SHA256SUMS.tsv. vladsf/ holds unmodified MESA 26.4.1 "
+            "stella/vladsf/ data tables read by xronfict; strad_run/ holds "
+            "unmodified stella/strad/run/{strad.1,mesa.dat} read by "
+            "xstella6_mesa; res_inputs/ holds unmodified "
+            "stella/res/FeII_5169_eta.dat read by stella_extras."
         ),
         "per_file_sha256": "bundle_hashes/mesa_stella.sha256.tsv",
         "file_counts": {k: len(v) for k, v in groups.items()},
@@ -279,16 +421,32 @@ def _add(tf: tarfile.TarFile, rel: str, payload: bytes) -> tuple[str, int]:
 def main() -> None:
     """CLI entry point."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stella-run", type=pathlib.Path, required=True)
-    parser.add_argument("--ccsn-run", type=pathlib.Path, required=True)
+    parser.add_argument("--stella-run", type=pathlib.Path)
+    parser.add_argument("--ccsn-run", type=pathlib.Path)
+    parser.add_argument("--from-stage", type=pathlib.Path)
     parser.add_argument("--mesa-dir", type=pathlib.Path, required=True)
     parser.add_argument("--stage", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--version", default="v3")
+    parser.add_argument("--version", default="v4")
     parser.add_argument("--manifest", type=pathlib.Path, default=MANIFEST)
     args = parser.parse_args()
 
-    groups = _stage(args.stella_run, args.ccsn_run, args.mesa_dir, args.stage)
+    if args.from_stage is not None:
+        if args.stella_run is not None or args.ccsn_run is not None:
+            parser.error(
+                "--from-stage cannot be combined with --stella-run/--ccsn-run"
+            )
+        groups = _stage_from_existing(
+            args.from_stage, args.mesa_dir, args.stage, args.manifest
+        )
+    else:
+        if args.stella_run is None or args.ccsn_run is None:
+            parser.error(
+                "provide --from-stage or both --stella-run and --ccsn-run"
+            )
+        groups = _stage(
+            args.stella_run, args.ccsn_run, args.mesa_dir, args.stage
+        )
     prov = _provenance(groups, args.version)
     (args.stage / "PROVENANCE.json").write_bytes(prov)
 

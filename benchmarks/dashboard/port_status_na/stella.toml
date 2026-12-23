@@ -505,3 +505,660 @@ first = 5581
 last = 5643
 category = "dead_code"
 reason = "Unlinked sparse solver source (only unused PROGSTNR6Y12M references it in stella/obj/f90StellaGF.mak:302,636); not linked by any reference target (xstella6_mesa, eve2, xronfict, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/cp2k/kinds.F90"
+routine = "print_kind_info"
+parent = ""
+first = 62
+last = 94
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "deq"
+parent = ""
+first = 53
+last = 57
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base); called only by unused sibling routines (dEqZero, dge, dne) in math_constants.f90 and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dgt"
+parent = ""
+first = 59
+last = 63
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); note DGT in sahaandd.f and sahaz.f is an unrelated local variable."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dne"
+parent = ""
+first = 65
+last = 69
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base); called only by unused sibling routines (dNeqZero, dlt) in math_constants.f90 and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dle"
+parent = ""
+first = 71
+last = 75
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base); called only by unused sibling routine dlt in math_constants.f90 and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dlt"
+parent = ""
+first = 77
+last = 81
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base); called only by unused sibling routine dLtZero in math_constants.f90 and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dge"
+parent = ""
+first = 83
+last = 87
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dGtZero"
+parent = ""
+first = 90
+last = 93
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dLtZero"
+parent = ""
+first = 95
+last = 98
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dEqZero"
+parent = ""
+first = 100
+last = 104
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/math_constants.f90"
+routine = "dNeqZero"
+parent = ""
+first = 106
+last = 109
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/phys_constants.f90"
+routine = "write_phys_constants"
+parent = ""
+first = 74
+last = 107
+category = "dead_code"
+reason = "Linked by xronfict via FILES_base (OBJS_base) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/src/stl/rad_photo_cross_section.f90"
+routine = "ics_full"
+parent = ""
+first = 3749
+last = 3870
+category = "dead_code"
+reason = "Linked by xronfict via FILES_cross (OBJScross) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); opacityt.f:4 imports photoCross without calling it."
+
+[[na]]
+upstream_path = "stella/src/stl/rad_photo_cross_section.f90"
+routine = "photoCrossVerner"
+parent = ""
+first = 3899
+last = 3940
+category = "dead_code"
+reason = "Linked by xronfict via FILES_cross (OBJScross) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); opacityt.f:4 imports photoCross without calling it."
+
+[[na]]
+upstream_path = "stella/src/stl/rad_photo_cross_section.f90"
+routine = "phfit2"
+parent = ""
+first = 3986
+last = 4032
+category = "dead_code"
+reason = "Linked by xronfict via FILES_cross (OBJScross); called only by unused photoCrossVerner in rad_photo_cross_section.f90 and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/strad/f01brtt.f"
+routine = "F01BRT"
+parent = ""
+first = 1
+last = 865
+category = "dead_code"
+reason = "Linked by xstella6_mesa (FILES_TNR6_MESA) but never called; m28y12.f and m28aux.f call M30Y12/M30BYS/M30CYS/M30CYN instead of F01BRT (zero callers across eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "CAXPY"
+parent = ""
+first = 1
+last = 29
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "CCOPY"
+parent = ""
+first = 30
+last = 57
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "CDOTC"
+parent = ""
+first = 58
+last = 86
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "CDOTU"
+parent = ""
+first = 87
+last = 115
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "CSCAL"
+parent = ""
+first = 116
+last = 129
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "CSSCAL"
+parent = ""
+first = 130
+last = 144
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "CSWAP"
+parent = ""
+first = 145
+last = 176
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DAXPY"
+parent = ""
+first = 213
+last = 266
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DDIFF"
+parent = ""
+first = 324
+last = 331
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DDOT"
+parent = ""
+first = 332
+last = 385
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DNRM2"
+parent = ""
+first = 386
+last = 508
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DROT"
+parent = ""
+first = 509
+last = 550
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DROTG"
+parent = ""
+first = 551
+last = 623
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DROTM"
+parent = ""
+first = 624
+last = 731
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DROTMG"
+parent = ""
+first = 732
+last = 900
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DSCAL"
+parent = ""
+first = 901
+last = 938
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DSDOT"
+parent = ""
+first = 939
+last = 967
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF); called only by unused blas.f::SDSDOT and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "DSWAP"
+parent = ""
+first = 968
+last = 1032
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "ICAMAX"
+parent = ""
+first = 1033
+last = 1057
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "IDAMAX"
+parent = ""
+first = 1058
+last = 1094
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "ISAMAX"
+parent = ""
+first = 1095
+last = 1131
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SASUM"
+parent = ""
+first = 1132
+last = 1167
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SAXPY"
+parent = ""
+first = 1168
+last = 1221
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SCASUM"
+parent = ""
+first = 1222
+last = 1237
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SCNRM2"
+parent = ""
+first = 1238
+last = 1367
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SDIFF"
+parent = ""
+first = 1425
+last = 1431
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SDOT"
+parent = ""
+first = 1432
+last = 1485
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SDSDOT"
+parent = ""
+first = 1486
+last = 1517
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SNRM2"
+parent = ""
+first = 1518
+last = 1639
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SROT"
+parent = ""
+first = 1640
+last = 1681
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SROTG"
+parent = ""
+first = 1682
+last = 1753
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SROTM"
+parent = ""
+first = 1754
+last = 1859
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SROTMG"
+parent = ""
+first = 1860
+last = 2025
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SSCAL"
+parent = ""
+first = 2026
+last = 2063
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/blas.f"
+routine = "SSWAP"
+parent = ""
+first = 2064
+last = 2128
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only DASUM, DCOPY, and SCOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/hydxsecl.f"
+routine = "hydxsecl"
+parent = ""
+first = 5
+last = 23
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF); called only by unused hydxsecn.f::hydxsecn and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/hydxsecn.f"
+routine = "hydxsecn"
+parent = ""
+first = 6
+last = 30
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/hypho.f"
+routine = "HYPHO"
+parent = ""
+first = 1
+last = 230
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF); called only by unused hydxsecl.f::hydxsecl and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/hypho.f"
+routine = "EXP1"
+parent = ""
+first = 231
+last = 245
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF); called only by unused hypho.f::HYPHO and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "DAXPYI"
+parent = ""
+first = 1
+last = 81
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "DDOTI"
+parent = ""
+first = 82
+last = 154
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "DGTHR"
+parent = ""
+first = 155
+last = 224
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "DGTHRZ"
+parent = ""
+first = 225
+last = 299
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "DROTI"
+parent = ""
+first = 300
+last = 390
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "DSCTR"
+parent = ""
+first = 391
+last = 470
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "SAXPYI"
+parent = ""
+first = 471
+last = 550
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "SDOTI"
+parent = ""
+first = 551
+last = 623
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "SGTHRZ"
+parent = ""
+first = 694
+last = 768
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "SROTI"
+parent = ""
+first = 769
+last = 858
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "SSCTR"
+parent = ""
+first = 859
+last = 938
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "ZAXPYI"
+parent = ""
+first = 939
+last = 1018
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "ZDOTCI"
+parent = ""
+first = 1019
+last = 1091
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "ZDOTUI"
+parent = ""
+first = 1092
+last = 1164
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "ZGTHR"
+parent = ""
+first = 1165
+last = 1234
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "ZGTHRZ"
+parent = ""
+first = 1235
+last = 1309
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "ZSCTR"
+parent = ""
+first = 1310
+last = 1389
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
+
+[[na]]
+upstream_path = "stella/vladsf/sparseblas.f"
+routine = "ISCATTER"
+parent = ""
+first = 1405
+last = 1415
+category = "dead_code"
+reason = "Linked by xronfict (FILES_RONF) but never called across any reference target (eve2, xronfict, xstella6_mesa, stella_extras); xronfict calls only SGTHR, IGATHER, and ICOPY."
