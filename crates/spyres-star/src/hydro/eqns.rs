@@ -24,7 +24,7 @@ pub use crate::hydro::temperature::{
     do1_temperature_eqn, try_do1_temperature_eqn,
 };
 use crate::hydro::vars::set_hydro_vars;
-use crate::solver::auto_diff_unwired::UnwrappedStarAd;
+use crate::solver::auto_diff::UnwrappedStarAd;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
     StarAdExt, StarAdOrder1, I_HP_00, I_HP_M1, I_HP_P1, I_JROT_00, I_JROT_M1,
@@ -1165,7 +1165,7 @@ pub fn assemble_henyey_system(
         {
             if ij < sys.nvar {
                 let ctx =
-                    crate::hydro::solver_support_unwired::DjRotDtContext {
+                    crate::hydro::solver_support::DjRotDtContext {
                         i_dj_rot_dt: ieq,
                         i_j_rot: ij,
                         j_flux: &model.aux.j_flux,
@@ -1174,7 +1174,7 @@ pub fn assemble_henyey_system(
                             .aux
                             .total_abs_angular_momentum,
                     };
-                crate::hydro::solver_support_unwired::do1_dj_rot_dt_eqn(
+                crate::hydro::solver_support::do1_dj_rot_dt_eqn(
                     model, k, sys, &ctx,
                 );
             }

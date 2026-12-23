@@ -1102,7 +1102,7 @@ mod batch4 {
         do_check_limits, LimitCheckOutcome,
     };
     use spyres_star::inlist::runner::DefaultStarExtras;
-    use spyres_star::rotation::unwired::compute_j_fluxes_and_extra_jdot;
+    use spyres_star::rotation::am_flux::compute_j_fluxes_and_extra_jdot;
     use spyres_star::winds::winds::{
         eval_dutch_wind, eval_vink_wind, DutchLowTScheme,
     };
@@ -1332,7 +1332,7 @@ mod batch4 {
     }
 
     pub(crate) fn run_jflux(o: &Oracle) {
-        use spyres_star::rotation::unwired::{I_JROT_00, I_JROT_P1};
+        use spyres_star::rotation::am_flux::{I_JROT_00, I_JROT_P1};
         for case in o.cases_with_prefix("jf_flux_") {
             let mut ctrl = StarControls::default();
             ctrl.mix_wind.am_d_mix_factor = o.input(&case, "am_D_mix_factor");

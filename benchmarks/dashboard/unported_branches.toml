@@ -10,7 +10,7 @@ suppressed_tier2_hits = 101
 tracked_branch_hits = 50
 undeclared_hits = 0
 full_mismatches = 0
-unmapped_or_unwired = 3
+unmapped_or_unwired = 0
 unported_branch = 6
 declared_unsupported = 0
 deferred_scope = 1
@@ -329,7 +329,7 @@ snippet = "{routine}: branch at lines {lines} of the Reference LAPACK 3.12.0 sou
 [[branches]]
 id = "mtx::decsol_unwired::lapack_decsol"
 crate = "spyres-mtx"
-path = "crates/spyres-mtx/src/mtx_decsol_unwired.rs"
+path = "crates/spyres-mtx/src/mtx_decsol.rs"
 symbol = "lapack_decsol"
 pattern_tag = "ident:UnportedPath"
 classification = "stale_scaffolding"
@@ -338,7 +338,7 @@ issue_state = "none"
 manifest_policy = "allow_full"
 manifest_refs = ["mtx/public/mtx_bcyclic_dble_decsol.dek (full)", "mtx/public/mtx_dble_decsol.dek (full)", "mtx/public/mtx_jac.dek (full)", "mtx/public/mtx_tridiag_decsol.dek (full)"]
 manifest_routines = ["mtx/public/mtx_dble_decsol.dek::lapack_decsol"]
-is_unwired = true
+is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "crate::lapack::LapackError::UnportedPath { .. } => {"
@@ -346,7 +346,7 @@ snippet = "crate::lapack::LapackError::UnportedPath { .. } => {"
 [[branches]]
 id = "mtx::decsol_unwired::lapack_decsol"
 crate = "spyres-mtx"
-path = "crates/spyres-mtx/src/mtx_decsol_unwired.rs"
+path = "crates/spyres-mtx/src/mtx_decsol.rs"
 symbol = "lapack_decsol"
 pattern_tag = "str:unported"
 classification = "stale_scaffolding"
@@ -355,7 +355,7 @@ issue_state = "none"
 manifest_policy = "allow_full"
 manifest_refs = ["mtx/public/mtx_bcyclic_dble_decsol.dek (full)", "mtx/public/mtx_dble_decsol.dek (full)", "mtx/public/mtx_jac.dek (full)", "mtx/public/mtx_tridiag_decsol.dek (full)"]
 manifest_routines = ["mtx/public/mtx_dble_decsol.dek::lapack_decsol"]
-is_unwired = true
+is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "lapack_decsol dgetrf reported an unported LAPACK path"
@@ -482,7 +482,7 @@ snippet = "Riemann dudt does not support use_other_momentum_implicit (star/priva
 [[branches]]
 id = "star::hydro::solver_support_unwired_other_kap"
 crate = "spyres-star"
-path = "crates/spyres-star/src/hydro/solver_support_unwired.rs"
+path = "crates/spyres-star/src/hydro/solver_support.rs"
 symbol = "get_atm_pt_legacy_grey_and_kap"
 pattern_tag = "str:not_ported"
 classification = "unported_branch"
@@ -491,7 +491,7 @@ issue_state = "open"
 manifest_policy = "must_mark_partial"
 manifest_refs = ["star/private/atm_support.f90 (partial)"]
 manifest_routines = ["star/private/atm_support.f90::get_atm_PT_legacy_grey_and_kap"]
-is_unwired = true
+is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "use_other_kap = .true.: other_kap_get is not ported (star/private/atm_support.f90:1263)"
@@ -499,7 +499,7 @@ snippet = "use_other_kap = .true.: other_kap_get is not ported (star/private/atm
 [[branches]]
 id = "star::hydro::solver_support_unwired_other_kap"
 crate = "spyres-star"
-path = "crates/spyres-star/src/hydro/solver_support_unwired.rs"
+path = "crates/spyres-star/src/hydro/solver_support.rs"
 symbol = "get_atm_pt_legacy_grey_and_kap"
 pattern_tag = "str:not_ported"
 classification = "unported_branch"
@@ -508,7 +508,7 @@ issue_state = "open"
 manifest_policy = "must_mark_partial"
 manifest_refs = ["star/private/atm_support.f90 (partial)"]
 manifest_routines = ["star/private/atm_support.f90::get_atm_PT_legacy_grey_and_kap"]
-is_unwired = true
+is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "use_other_kap = .true.: other_kap_get is not ported (star/private/atm_support.f90:138, 1263)"
@@ -516,7 +516,7 @@ snippet = "use_other_kap = .true.: other_kap_get is not ported (star/private/atm
 [[branches]]
 id = "star::hydro::tdc_hydro_unwired_eval_cell0_kap"
 crate = "spyres-star"
-path = "crates/spyres-star/src/hydro/tdc_hydro_unwired.rs"
+path = "crates/spyres-star/src/hydro/tdc_hydro_extra.rs"
 symbol = "eval_cell0_kap"
 pattern_tag = "str:not_ported"
 classification = "unported_branch"
@@ -525,7 +525,7 @@ issue_state = "open"
 manifest_policy = "must_mark_partial"
 manifest_refs = ["star/private/tdc_hydro_support.f90 (partial)"]
 manifest_routines = ["star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations", "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::get_PT_surf2"]
-is_unwired = true
+is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "use_other_kap = .true.: other_kap_get is not ported (star/private/tdc_hydro_support.f90:449)"

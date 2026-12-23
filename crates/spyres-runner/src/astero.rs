@@ -38,7 +38,26 @@ use crate::provenance::{
 };
 use crate::staging::TempCaseStaging;
 use crate::star::{run_test_suite_case_with_run_record, ColdNetsOutputGuard};
-use spyres_schema::run_record::RunRecord;
+use spyres_schema::run_record::{RunRecord, RunRecordInput};
+use spyres_utils::sha256::compute_sha256_bytes;
+
+fn record_harness_tracks_instrument(
+    record: &mut RunRecord,
+    save_search_tracks: bool,
+) {
+    if !save_search_tracks {
+        return;
+    }
+    record.inputs.push(RunRecordInput {
+        stage: String::from("harness"),
+        kind: String::from("instrument"),
+        path: String::from("save_search_tracks=true"),
+        sha256: None,
+        includes: Vec::new(),
+    });
+    let canonical = record.canonical_provenance_json();
+    record.config_digest_sha256 = compute_sha256_bytes(canonical.as_bytes());
+}
 
 fn ensure_entry_inlist_copied(staged_dir: &Path) -> Result<(), StarError> {
     let inlist_dst = staged_dir.join("inlist");
@@ -447,7 +466,11 @@ pub(crate) fn run_astero_search_case_with_run_record(
             .unwrap_or_else(|| frozen_ctrl.write_log().clone()),
     )];
     logs.extend(collect_star_model_logs("stage_1", last_mod));
-    let run_record = build_suite_run_record("astero", case_name, &logs);
+    let mut run_record = build_suite_run_record("astero", case_name, &logs);
+    record_harness_tracks_instrument(
+        &mut run_record,
+        logs_opts.save_search_tracks,
+    );
     maybe_write_run_record(logs_opts.output_root, &run_record)?;
     let runtime_sec = t0.elapsed().as_secs_f64();
     let report = finalize_astero_case_report(
@@ -708,11 +731,15 @@ pub fn run_astero_config_with_run_record(
             .unwrap_or_else(|| frozen_ctrl.write_log().clone()),
     )];
     logs.extend(star_logs);
-    let run_record = build_config_run_record(
+    let mut run_record = build_config_run_record(
         "astero",
         config_path,
         &bundle.config.config_sha256,
         &logs,
+    );
+    record_harness_tracks_instrument(
+        &mut run_record,
+        logs_opts.save_search_tracks,
     );
     maybe_write_run_record(logs_opts.output_root, &run_record)?;
     let report = finalize_astero_case_report(

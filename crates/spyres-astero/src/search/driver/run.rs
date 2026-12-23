@@ -364,10 +364,14 @@ pub fn run_star_astero_from_frozen_bundle_with_case_hooks(
         let okay_to_restart = tracks_evaluated == 1;
         let next_sample_num =
             samples.iter().map(|s| s.sample_number).max().unwrap_or(0) + 1;
-        let pending_hist_path = tracks_dir.join(format!(
-            "sample_{:04}_history.data",
-            written_track_histories + 1
-        ));
+        let pending_hist_path = if logs_opts.save_search_tracks {
+            tracks_dir.join(format!(
+                "sample_{:04}_history.data",
+                written_track_histories + 1
+            ))
+        } else {
+            out_dir.join(".pending_track_history.data")
+        };
         let trial_logs = if let Some(out_root) = logs_opts.output_root {
             // Stream `LOGS/history.data`, `LOGS/profile*.data`, and
             // `LOGS/profiles.index` directly under `out_root` across tracks,
@@ -377,19 +381,23 @@ pub fn run_star_astero_from_frozen_bundle_with_case_hooks(
                 explicit_history_file: None,
                 history_interval_override: logs_opts.history_interval_override,
                 write_profiles_override: logs_opts.write_profiles_override,
+                save_search_tracks: false,
             }
         } else if logs_opts.explicit_history_file.is_some() {
-            fs::create_dir_all(&tracks_dir).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to create astero tracks directory '{}': {e}",
-                    tracks_dir.display()
-                ))
-            })?;
+            if logs_opts.save_search_tracks {
+                fs::create_dir_all(&tracks_dir).map_err(|e| {
+                    StarError::IoError(format!(
+                        "failed to create astero tracks directory '{}': {e}",
+                        tracks_dir.display()
+                    ))
+                })?;
+            }
             StarLogsOptions {
                 output_root: None,
                 explicit_history_file: Some(pending_hist_path.as_path()),
                 history_interval_override: logs_opts.history_interval_override,
                 write_profiles_override: Some(false),
+                save_search_tracks: false,
             }
         } else {
             StarLogsOptions::default()
@@ -449,15 +457,17 @@ pub fn run_star_astero_from_frozen_bundle_with_case_hooks(
                     .join(m.controls.output.log_directory.trim())
                     .join(m.controls.output.star_history_name.trim());
                 if track_hist.is_file() {
-                    written_track_histories += 1;
-                    let sample_hist_path = tracks_dir.join(format!(
-                        "sample_{written_track_histories:04}_history.data"
-                    ));
-                    copy_file_creating_parent(
-                        &track_hist,
-                        &sample_hist_path,
-                        "track history",
-                    )?;
+                    if logs_opts.save_search_tracks {
+                        written_track_histories += 1;
+                        let sample_hist_path = tracks_dir.join(format!(
+                            "sample_{written_track_histories:04}_history.data"
+                        ));
+                        copy_file_creating_parent(
+                            &track_hist,
+                            &sample_hist_path,
+                            "track history",
+                        )?;
+                    }
                     if let Some(exp_dst) = logs_opts.explicit_history_file {
                         copy_file_creating_parent(
                             &track_hist,
@@ -468,7 +478,9 @@ pub fn run_star_astero_from_frozen_bundle_with_case_hooks(
                 }
             } else if let Some(exp_dst) = logs_opts.explicit_history_file {
                 if pending_hist_path.is_file() {
-                    written_track_histories += 1;
+                    if logs_opts.save_search_tracks {
+                        written_track_histories += 1;
+                    }
                     copy_file_creating_parent(
                         &pending_hist_path,
                         exp_dst,

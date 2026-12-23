@@ -480,6 +480,10 @@ pub struct StarLogsOptions<'a> {
     pub history_interval_override: Option<usize>,
     /// Optional override for `&controls` `write_profiles_flag`.
     pub write_profiles_override: Option<bool>,
+    /// Harness-only instrument flag (`#2107`): when `true`, the multi-track
+    /// `astero` search driver copies each track's `LOGS/history.data` into
+    /// `tracks/sample_NNNN_history.data`. Off by default; not an inlist control.
+    pub save_search_tracks: bool,
 }
 
 impl<'a> StarLogsOptions<'a> {
@@ -502,6 +506,7 @@ impl<'a> StarLogsOptions<'a> {
                 // `write_profiles_flag` says (`star/private/profile.f90:958`);
                 // `false` turns them off for runs that compare histories only.
                 write_profiles_override: (!write_profiles).then_some(false),
+                save_search_tracks: false,
             }
         } else {
             Self {
@@ -509,8 +514,17 @@ impl<'a> StarLogsOptions<'a> {
                 explicit_history_file: Some(out_target),
                 history_interval_override,
                 write_profiles_override: Some(false),
+                save_search_tracks: false,
             }
         }
+    }
+
+    /// Enables or disables harness-only per-track `astero` history archiving
+    /// (`tracks/sample_NNNN_history.data`, `#2107`).
+    #[must_use]
+    pub const fn with_save_search_tracks(mut self, enabled: bool) -> Self {
+        self.save_search_tracks = enabled;
+        self
     }
 
     /// Builds the per-stage [`StarLogsWriter`] configured by `self` (if any).

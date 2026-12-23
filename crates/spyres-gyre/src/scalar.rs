@@ -456,7 +456,7 @@ impl Scalar for f64 {
         ldab: usize,
         ipiv: &mut [usize],
     ) -> Result<usize, GyreError> {
-        spyres_mtx::mtx_decsol_unwired::dgbtrf_col(m, n, kl, ku, ab, ldab, ipiv)
+        spyres_mtx::mtx_decsol::dgbtrf_col(m, n, kl, ku, ab, ldab, ipiv)
             .map_err(|_| GyreError::Assert("illegal DGBTRF argument (XERBLA)"))
     }
     fn gbtrs_n(
@@ -470,7 +470,7 @@ impl Scalar for f64 {
         b: &mut [Self],
         ldb: usize,
     ) -> Result<(), GyreError> {
-        spyres_mtx::mtx_decsol_unwired::dgbtrs_col_notrans(
+        spyres_mtx::mtx_decsol::dgbtrs_col_notrans(
             n, kl, ku, nrhs, ab, ldab, ipiv, b, ldb,
         )
         .map_err(|_| GyreError::Assert("illegal DGBTRS argument (XERBLA)"))

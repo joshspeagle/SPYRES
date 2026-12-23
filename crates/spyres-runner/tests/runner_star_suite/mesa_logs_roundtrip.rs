@@ -682,6 +682,7 @@ fn test_multistage_rn_logs_dir_routing() {
                     explicit_history_file: None,
                     history_interval_override: Some(1),
                     write_profiles_override: Some(false),
+                    save_search_tracks: false,
                 },
             )
         },

@@ -4006,11 +4006,11 @@ fn rec_mix_wind_controls(
         &format!("{prefix}.gradt_excess_max_log_tau_full_off"),
         *gradt_excess_max_log_tau_full_off,
     );
-    rec.usize(
+    rec.f64(
         &format!("{prefix}.tdc_num_innermost_cells_forced_nonturbulent"),
         *tdc_num_innermost_cells_forced_nonturbulent,
     );
-    rec.usize(
+    rec.f64(
         &format!("{prefix}.tdc_num_outermost_cells_forced_nonturbulent"),
         *tdc_num_outermost_cells_forced_nonturbulent,
     );

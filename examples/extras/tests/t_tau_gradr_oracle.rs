@@ -109,6 +109,7 @@ fn t_tau_gradr_rust_extras_matches_mesa_26_4_1_bytes() {
         explicit_history_file: None,
         history_interval_override: None,
         write_profiles_override: Some(false),
+        save_search_tracks: false,
     };
     let res = run_test_suite_case_with_run_record(
         case_dir.as_path(),

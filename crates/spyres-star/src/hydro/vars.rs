@@ -1561,9 +1561,9 @@ pub fn get_results(
             .mix_wind
             .tdc_num_outermost_cells_forced_nonturbulent;
         // Upstream's 1-based `k` (`k = 0` from `get_gradT` and
-        // `star_mlt_results`).
-        let k1i = k1 as i64;
-        if k1i > nz as i64 - n_in as i64 || k1i < n_out as i64 {
+        // `star_mlt_results`), promoted to `real(dp)` (`turb_support.f90:434-435`).
+        let k1f = k1 as f64;
+        if k1f > (nz as f64) - n_in || k1f < n_out {
             mix_type = MixingType::NoMixing;
             grad_t_f = gradr_spot;
             y_face_f = grad_t_f - gradl_f;
@@ -2809,14 +2809,14 @@ fn compute_j_fluxes(model: &mut StarModel) -> Result<(), StarError> {
         )));
     }
     let mut extras = crate::inlist::runner::DefaultStarExtras;
-    match crate::rotation::unwired::compute_j_fluxes_and_extra_jdot(
+    match crate::rotation::am_flux::compute_j_fluxes_and_extra_jdot(
         model,
         &mut extras,
     ) {
         Ok(j_flux) => {
             model.aux.j_flux = j_flux
                 .iter()
-                .map(crate::rotation::unwired::jflux_to_star33)
+                .map(crate::rotation::am_flux::jflux_to_star33)
                 .collect();
             Ok(())
         }

@@ -194,6 +194,7 @@ def run_trace_inprocess(
                 numerics_mode=eff_mode,
                 allow_unsupported_controls=allow_unsupported_controls,
                 extras=resolved_extras,
+                save_search_tracks=is_logs_dir,
             )
         )
     raise ValueError(f"unsupported suite {suite!r}")
@@ -308,6 +309,7 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "        allow_unsupported_controls=bool(",
         "            ns.allow_unsupported_controls",
         "        ),",
+        "        save_search_tracks=bool(ns.is_logs_dir),",
         "    ))",
         "else:",
         "    raise ValueError(f'unsupported suite {ns.suite!r}')",

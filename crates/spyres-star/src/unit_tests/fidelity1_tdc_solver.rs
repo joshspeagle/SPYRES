@@ -202,7 +202,19 @@ fn test_tdc_eq_div_w_face_value_partials_and_forced_inner_cells() {
     model
         .override_controls_with("test", "test setup", |ctl_mut| {
             ctl_mut.mix_wind.tdc_num_innermost_cells_forced_nonturbulent =
-                nz - k;
+                (nz - k) as f64;
+        })
+        .unwrap();
+    assert_eq!(
+        compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val,
+        0.0
+    );
+    // Fractional real(dp) threshold (`tdc_hydro.f90:256`):
+    // `k + 1 = nz - (nz - k - 1)`, so `nz - k - 0.5` forces cell `k` non-turbulent.
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.mix_wind.tdc_num_innermost_cells_forced_nonturbulent =
+                (nz - k) as f64 - 0.5;
         })
         .unwrap();
     assert_eq!(
@@ -212,7 +224,7 @@ fn test_tdc_eq_div_w_face_value_partials_and_forced_inner_cells() {
     model
         .override_controls_with("test", "test setup", |ctl_mut| {
             ctl_mut.mix_wind.tdc_num_innermost_cells_forced_nonturbulent =
-                nz - k - 1;
+                (nz - k - 1) as f64;
         })
         .unwrap();
     assert_eq!(
@@ -309,12 +321,12 @@ fn test_tdc_uq_face_value_and_momentum_term() {
         .expect("tdc");
     assert_eq!(with_uq.val, (without + uq).val);
 
-    // Forced-nonturbulent outer cells give zero.
+    // Forced-nonturbulent outer cells give zero (`tdc_hydro.f90:403`).
     model
         .override_controls_with("test", "test setup", |ctl_mut| {
             ctl_mut.tdc_alpha_m = 0.25;
             ctl_mut.mix_wind.tdc_num_outermost_cells_forced_nonturbulent =
-                k + 1;
+                (k + 1) as f64;
         })
         .unwrap();
     assert_eq!(compute_tdc_uq_face(&model, k).expect("tdc").val, 0.0);

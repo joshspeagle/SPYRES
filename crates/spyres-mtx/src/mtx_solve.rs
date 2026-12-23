@@ -18,7 +18,7 @@
 // Updates are written `a = a - b*c` as in the Fortran.
 #![allow(clippy::assign_op_pattern)]
 
-use crate::my_lapack95_unwired::maxloc_abs_col;
+use crate::my_lapack95::maxloc_abs_col;
 use crate::MtxError;
 use spyres_autodiff::f_max_mesa;
 use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};

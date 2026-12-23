@@ -4820,7 +4820,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -5955,7 +5955,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:star/radiative_levitation"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -5970,7 +5970,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:star/radiative_levitation"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -7169,7 +7169,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -7184,7 +7184,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -10360,7 +10360,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -10375,7 +10375,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = ["#286", "#1200"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286. Inactive validation awaits #1200."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286. Inactive validation awaits #1200."
 
 [[rows]]
 kind = "control"
@@ -10390,7 +10390,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:star/radiative_levitation"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -17112,7 +17112,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "case:star/radiative_levitation"
 issues = ["#286"]
-notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_extra.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"

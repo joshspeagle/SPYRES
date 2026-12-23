@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use spyres_math::{
     cos, cosh, exp, pow2, sin, sinpi, tanh, with_numerics_mode, NumericsMode,
 };
-use spyres_mtx::mtx_decsol_unwired::lapack_decsol;
+use spyres_mtx::mtx_decsol::lapack_decsol;
 use spyres_num::mod_brent::{eval_global_min, eval_local_min};
 use spyres_num::mod_dc_decsol::{BlockArgs, Decsols};
 use spyres_num::mod_dop853::{do_dop853, InterpY};

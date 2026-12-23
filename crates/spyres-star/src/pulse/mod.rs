@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pulsation exporters (GYRE, FGONG, OSC, GSM, SAIO, CAFEIN, GR1D) and STELLA scaffolding.
 
-pub mod atm_unwired;
+pub mod atm;
 pub mod cafein;
 pub mod exporters;
 pub mod fgong;

@@ -12,7 +12,7 @@ use spyres_ionization::get_typical_charge;
 
 use crate::controls::error_layout::StarError;
 use crate::diffusion::support::TINY_MASS;
-use crate::diffusion::unwired::{
+use crate::diffusion::extra::{
     calc_g_rad_mombarg, MombargGradCache, MombargMasterView, RadAccelMombarg,
 };
 

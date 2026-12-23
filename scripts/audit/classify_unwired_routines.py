@@ -59,10 +59,7 @@ _DECL_RE: re.Pattern[str] = re.compile(
 )
 
 DEFAULT_UNWIRED_ISSUE = "#2011"
-_FILE_ISSUE_OVERRIDES: Mapping[str, str] = {
-    "crates/spyres-star/src/diffusion/unwired.rs": "#2000",
-    "crates/spyres-star/src/hydro/tdc_hydro_unwired.rs": "#2000",
-}
+_FILE_ISSUE_OVERRIDES: Mapping[str, str] = {}
 _ROUTINE_ISSUE_OVERRIDES: Mapping[str, str] = {
     "star/other/other_rsp_build_model.f90::null_other_rsp_build_model": "#2010",
     "star/other/other_rsp_linear_analysis.f90::"

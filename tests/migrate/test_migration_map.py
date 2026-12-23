@@ -369,8 +369,8 @@ def test_real_repository_migration_map_passes_check(
     assert ratchet is not None
     assert ratchet.tracking_issue == check.DEFAULT_UNEVIDENCED_ISSUE
     assert wc_parsed == {"max_unevidenced": dict(ratchet.max_unevidenced)}
-    assert sum(wc_counts.values()) == 356
-    assert "356 unevidenced row(s) tracked under #2058" in cap_wc.err
+    assert sum(wc_counts.values()) == 348
+    assert "348 unevidenced row(s) tracked under #2058" in cap_wc.err
 
 
 def test_real_repository_migration_map_json_output(
@@ -1400,49 +1400,6 @@ def test_real_unevidenced_ratchet_does_not_increase_vs_origin_main() -> None:
     assert not errs, errs
     assert current is not None
     ratchet_errs = check.check_unevidenced_ratchet(base, current)
-    if (
-        base is not None
-        and base.max_unevidenced.get("routine:partial") == 13
-        and current.max_unevidenced.get("routine:partial") == 14
-    ):
-        # Single approved #2101 hidden-work exception for
-        # star/job/run_star_support.f90::do_report_mass_not_fe56 (#2103 adds
-        # its normal-path test so the ceiling returns to 13).
-        ratchet_lines = current_path.read_text(encoding="utf-8").splitlines()
-        rp_idx = next(
-            (
-                i
-                for i, line in enumerate(ratchet_lines)
-                if line.strip() == '"routine:partial" = 14'
-            ),
-            -1,
-        )
-        assert rp_idx > 0
-        comment_line = ratchet_lines[rp_idx - 1]
-        assert "#2101" in comment_line
-        assert "do_report_mass_not_fe56" in comment_line
-        routines_data = tomllib.loads(
-            (REAL_MAP_DIR / "routines.toml").read_text(encoding="utf-8")
-        )
-        row = next(
-            (
-                r
-                for r in routines_data.get("rows", [])
-                if r.get("mesa_name")
-                == "star/job/run_star_support.f90::do_report_mass_not_fe56"
-            ),
-            None,
-        )
-        assert row is not None
-        assert row.get("status") == "partial"
-        assert row.get("evidence") == ""
-        issues = set(row.get("issues", []))
-        assert {"#2101", "#2058"} <= issues
-        allowed = (
-            "unevidenced ceiling for 'routine:partial' increased from "
-            "13 to 14; ceiling may only go down"
-        )
-        ratchet_errs = [e for e in ratchet_errs if e != allowed]
     assert ratchet_errs == []
 
 

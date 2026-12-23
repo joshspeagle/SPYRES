@@ -19,7 +19,7 @@ use spyres_rates::loader::RatesCatalog;
 use spyres_rates::ratelib::{
     eval_analytic_rate, rate_c12c12_fxt_multi, rate_o16o16g_fxt,
 };
-use spyres_rates::ratelib_unwired::{
+use spyres_rates::ratelib_extra::{
     heavy_fxt, jina, light_and_cno, weak_and_utils,
 };
 use spyres_rates::rates_api::{

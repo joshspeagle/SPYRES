@@ -13,7 +13,7 @@ pub mod excor_table_writer;
 pub mod ferinv;
 pub mod fscrliq8_table;
 pub mod melange;
-pub mod support_unwired;
+pub mod support;
 
 pub use melange::{melange9, melange9_inout, Melange9Output};
 
