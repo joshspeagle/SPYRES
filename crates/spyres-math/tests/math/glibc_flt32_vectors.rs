@@ -156,7 +156,8 @@ fn eval(name: &str, x: u32) -> u32 {
 #[test]
 fn test_glibc_flt32_explicit_vectors_match_bit_for_bit() {
     let v = load();
-    assert!(v.header["glibc"].contains("GLIBC 2.39"));
+    assert!(v.header["host"].contains("GLIBC 2.39"));
+    assert!(v.header["glibc_version"].starts_with("2.39"));
     for name in ["expf", "logf", "atanf"] {
         let rows = &v.explicit[name];
         assert_eq!(rows.len(), 47 + 4_096, "{name} explicit row count");

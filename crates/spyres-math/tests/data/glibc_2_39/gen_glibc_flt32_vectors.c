@@ -142,11 +142,18 @@ int main(int argc, char **argv) {
     fprintf(stderr, "unset GLIBC_TUNABLES before generating vectors\n");
     return 1;
   }
-  printf("# glibc: %s\n", argc > 1 ? argv[1] : gnu_get_libc_version());
+  printf("# Host glibc expf/logf/atanf vectors for spyres_math::glibc (#172)\n");
+  printf("# generator: gen_glibc_flt32_vectors.c (gcc -O0 -fno-builtin -ffp-contract=off)\n");
+  printf("# host: x86_64 Linux, %s\n", argc > 1 ? argv[1] : gnu_get_libc_version());
+  printf("# glibc_version: %s (stable)\n", gnu_get_libc_version());
+  printf("# cpu_path: FMA+AVX2 (ifunc selects __expf_fma, __logf_fma; baseline SSE atanf)\n");
+  printf("# symbols: expf@GLIBC_2.27, logf@GLIBC_2.27, atanf@GLIBC_2.2.5\n");
   printf("# seed: 0x%016" PRIx64 "\n", SEED);
   printf("# count: %" PRIu64 "\n", (uint64_t)COUNT);
   printf("# chunk: %" PRIu64 "\n", (uint64_t)CHUNK);
-  printf("# explicit: %" PRIu64 "\n", (uint64_t)EXPLICIT);
+  printf("# explicit_stream: %" PRIu64 "\n", (uint64_t)EXPLICIT);
+  printf("# format_explicit: <input_hex8> <output_hex8>\n");
+  printf("# format_digest: <chunk> <count> <fnv1a64_le_bytes_hex16>\n");
   emit("expf", expf, expf_input);
   emit("logf", logf, logf_input);
   emit("atanf", atanf, atanf_input);

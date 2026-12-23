@@ -1,8 +1,15 @@
-# glibc: ldd (Ubuntu GLIBC 2.39-0ubuntu8.8) 2.39
+# Host glibc expf/logf/atanf vectors for spyres_math::glibc (#172)
+# generator: gen_glibc_flt32_vectors.c (gcc -O0 -fno-builtin -ffp-contract=off)
+# host: x86_64 Linux, ldd (Ubuntu GLIBC 2.39-0ubuntu8.8) 2.39
+# glibc_version: 2.39 (stable)
+# cpu_path: FMA+AVX2 (ifunc selects __expf_fma, __logf_fma; baseline SSE atanf)
+# symbols: expf@GLIBC_2.27, logf@GLIBC_2.27, atanf@GLIBC_2.2.5
 # seed: 0x2604010000000172
 # count: 10000000
 # chunk: 1000000
-# explicit: 4096
+# explicit_stream: 4096
+# format_explicit: <input_hex8> <output_hex8>
+# format_digest: <chunk> <count> <fnv1a64_le_bytes_hex16>
 [expf:explicit]
 00000000 3f800000
 80000000 3f800000
