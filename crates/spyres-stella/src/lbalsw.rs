@@ -888,7 +888,7 @@ pub fn pribal(
     );
     if fullgp {
         return Err(StellaError::Unsupported(
-            "PRIBAL fullgp (IPOUT==0) branch is outside S1c-3 xstella6_mesa scope (#172)"
+            "PRIBAL fullgp (IPOUT==0) branch is outside S1c-3 xstella6_mesa scope (#2197)"
                 .to_string(),
         ));
     }

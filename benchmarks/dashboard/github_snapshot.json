@@ -6801,6 +6801,11 @@
       "number": 2181,
       "title": "[Test gap] xstella6 full run is CI-job/campaign only",
       "state": "open"
+    },
+    {
+      "number": 2197,
+      "title": "[Deferred scope] STELLA unreachable non-shipped input branches (9 StellaError::Unsupported sites)",
+      "state": "open"
     }
   ]
 }

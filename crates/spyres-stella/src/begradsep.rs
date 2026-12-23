@@ -835,7 +835,7 @@ pub fn begin(
         state.tauold = 0.0;
     } else {
         return Err(StellaError::Unsupported(
-            "BEGIN continuation mode (StradIO 'cm') is outside S1c-3 xstella6_mesa scope (#172)"
+            "BEGIN continuation mode (StradIO 'cm') is outside S1c-3 xstella6_mesa scope (#2197)"
                 .to_string(),
         ));
     }
@@ -983,7 +983,7 @@ pub fn begin(
     let indfr = INDFR[(kn_abs - 1) as usize];
     if indop != 3 || indfr != 3 {
         return Err(StellaError::Unsupported(format!(
-            "BEGIN KNadap={} (indop={indop}, indfr={indfr}) is outside S1c-3 scope (#172)",
+            "BEGIN KNadap={} (indop={indop}, indfr={indfr}) is outside S1c-3 scope (#2197)",
             state.knadap
         )));
     }

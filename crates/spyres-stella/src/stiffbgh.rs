@@ -280,7 +280,7 @@ pub fn vtstif(
                 state.hl = state.h * state.el[0];
                 if state.nstep >= state.ndebug && state.evalja {
                     return Err(StellaError::Unsupported(
-                        "VTSTIF Jacobian debugger (NSTEP >= NDebug) is outside S1c-3 scope (#172)"
+                        "VTSTIF Jacobian debugger (NSTEP >= NDebug) is outside S1c-3 scope (#2197)"
                             .to_string(),
                     ));
                 }

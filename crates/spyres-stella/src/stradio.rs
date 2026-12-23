@@ -485,7 +485,7 @@ pub fn validate_stradio_mode(mode: &str) -> Result<StradIoMode, StellaError> {
         | StradIoMode::ReadModel
         | StradIoMode::ReadContinueNoop => Ok(parsed),
         other => Err(StellaError::Unsupported(format!(
-            "StradIO mode {other:?} is outside STELLA S1a (eve2) scope (#172)"
+            "StradIO mode {other:?} is outside STELLA S1a (eve2) scope (#2197)"
         ))),
     }
 }

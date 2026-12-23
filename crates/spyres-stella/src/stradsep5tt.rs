@@ -1062,7 +1062,7 @@ pub fn run_xstella6_mesa_with_options(
                 && state.t * state.utime > TREZON
             {
                 return Err(StellaError::Unsupported(
-                    "stradsep5tt.f:1019 zone-dropping branch (contains hCALLGDEPOS typo) is unreachable on xstella6_mesa (#1759)"
+                    "stradsep5tt.f:1019 zone-dropping branch (contains hCALLGDEPOS typo) is unreachable on xstella6_mesa (#2197, #1759)"
                         .to_string(),
                 ));
             }

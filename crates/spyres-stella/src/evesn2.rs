@@ -741,19 +741,19 @@ pub fn run_eve2(
     let kadapt_abs = params.kadapt.abs();
     if kadapt_abs != 5 {
         return Err(StellaError::Unsupported(format!(
-            "eve2 Kadapt={} is outside S1a scope (ccsn_IIp uses Kadapt=5, evesn2.f:510-554; #172)",
+            "eve2 Kadapt={} is outside S1a scope (ccsn_IIp uses Kadapt=5, evesn2.f:510-554; #2197)",
             params.kadapt
         )));
     }
     if params.rwind > 0.0 {
         return Err(StellaError::Unsupported(
-            "eve2 RWIND > 0 wind branch prompts on stdin and is outside S1a scope (evesn2.f:675-770; #172)"
+            "eve2 RWIND > 0 wind branch prompts on stdin and is outside S1a scope (evesn2.f:675-770; #2197)"
                 .to_string(),
         ));
     }
     if params.step > 0.0 {
         return Err(StellaError::Unsupported(
-            "eve2 STEP > 0 sequence mode is outside S1a scope (evesn2.f:663-664; #172)"
+            "eve2 STEP > 0 sequence mode is outside S1a scope (evesn2.f:663-664; #2197)"
                 .to_string(),
         ));
     }
