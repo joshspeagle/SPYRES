@@ -50,15 +50,16 @@ pub(crate) fn fmt_a(s: &str, width: usize) -> String {
 }
 
 /// Format a string with fixed Fortran output edit descriptor `A<width>`,
-/// right-justified with leading spaces (truncating trailing bytes when longer
-/// than `width`).
+/// right-justified with leading spaces when shorter than `width` and
+/// truncating to the leftmost `width` characters when longer (F2018 13.7.4).
 #[must_use]
 pub(crate) fn fmt_a_right(s: &str, width: usize) -> String {
-    if s.len() >= width {
-        s[s.len() - width..].to_string()
+    let char_len = s.chars().count();
+    if char_len >= width {
+        s.chars().take(width).collect()
     } else {
-        let mut out = String::with_capacity(width);
-        for _ in s.len()..width {
+        let mut out = String::with_capacity(s.len() + (width - char_len));
+        for _ in char_len..width {
             out.push(' ');
         }
         out.push_str(s);
@@ -368,5 +369,15 @@ mod tests {
         assert_eq!(fmt_g(0.1, 10, 3, 0), " 0.100    ");
         assert_eq!(fmt_l(true, 15), "              T");
         assert_eq!(fmt_f(-0.000_389_933_61, 15, 5, 1), "       -0.00390");
+    }
+
+    #[test]
+    fn fmt_a_right_truncates_leftmost_chars_and_pads_left() {
+        assert_eq!(fmt_a_right("t-t0", 13), "         t-t0");
+        assert_eq!(fmt_a_right("abcdef", 6), "abcdef");
+        assert_eq!(fmt_a_right("abcdefgh", 5), "abcde");
+        assert_eq!(fmt_a_right("abc", 0), "");
+        assert_eq!(fmt_a_right("αβγδε", 3), "αβγ");
+        assert_eq!(fmt_a_right("αβ", 4), "  αβ");
     }
 }
