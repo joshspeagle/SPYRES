@@ -301,7 +301,7 @@ fn load_and_hydrate_captured_mod(
 }
 
 #[test]
-#[ignore = "#2136: needs a0tap/store_000001.fgong.bin absent from CI mesa_adipls_captures bundle (set SPYRES_ADIPLS_CAPTURES)"]
+#[ignore = "#2190: needs a0tap/store_000001.fgong.bin absent from CI mesa_adipls_captures bundle (set SPYRES_ADIPLS_CAPTURES)"]
 fn test_fgong_atm_parity_against_astero_adipls_capture() {
     let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").expect(
         "set SPYRES_ADIPLS_CAPTURES to a local capture root containing \

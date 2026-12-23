@@ -613,12 +613,16 @@ fn test_other_kap_get_op_mono_hook_dispatches_with_op4stars() {
     spyres_kap::op_mono::load_op_mono_data(std::path::Path::new(&dir))
         .expect("op_dload");
 
+    // Valid OP-mono temperature bounds from MESA 26.4.1
+    // `star/test_suite/1.4M_ms_op_mono/inlist_1.4M_ms_op_mono:58-59` and
+    // `star/defaults/controls.defaults:7795-7796`
+    // (`star/private/kap_support.f90:157-165` ordering).
     let c = OpMonoControls {
         op_mono_method: String::from("hu"),
-        high_logt_op_mono_full_off: 4.0,
-        high_logt_op_mono_full_on: 4.5,
-        low_logt_op_mono_full_on: 7.0,
-        low_logt_op_mono_full_off: 7.5,
+        high_logt_op_mono_full_off: 6.3,
+        high_logt_op_mono_full_on: 5.8,
+        low_logt_op_mono_full_on: -99.0,
+        low_logt_op_mono_full_off: -99.0,
         ..OpMonoControls::default()
     };
     let xa = [0.7, 0.3];

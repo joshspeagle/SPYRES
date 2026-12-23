@@ -219,7 +219,7 @@ fn test_ion_loader_helpers_and_validation_checks() {
 }
 
 #[test]
-#[ignore = "#2136: needs full MESA data/ionization_data/ion_00z00x.data absent from CI mesa_test_inputs bundle"]
+#[ignore = "#2190: needs full MESA data/ionization_data/ion_00z00x.data absent from CI mesa_test_inputs bundle"]
 fn test_read_upstream_fortran_cache_and_fe56_when_mesa_dir_present() {
     let mesa_dir = std::env::var_os("MESA_DIR").expect(
         "set MESA_DIR to a full MESA tree containing \
