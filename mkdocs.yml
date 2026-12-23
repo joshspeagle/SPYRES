@@ -109,6 +109,7 @@ nav:
       - Migrating from MESA: guides/migrating-from-mesa.md
       - Inlists, Models & Data Caches: guides/inlists-and-models.md
       - Custom Physics Hooks: guides/custom-physics-hooks.md
+      - STELLA Supernova Light Curves: guides/stella.md
       - Diagnostic Plotting: guides/plotting.md
       - Numerics Modes & Threading: guides/performance-and-numerics.md
       - Troubleshooting & Oracle Checks: guides/troubleshooting.md
