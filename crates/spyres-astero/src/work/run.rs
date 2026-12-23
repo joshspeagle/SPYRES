@@ -20,9 +20,7 @@ use crate::work::WorkRunStarExtras;
 /// Propagates any [`StarError`] from [`parse_astero_search_controls`] or
 /// [`run_star_astero_with_case_hooks`].
 pub fn run(case_dir: &Path) -> Result<AsteroSearchReport, StarError> {
-    let ctrl = parse_astero_search_controls(
-        &case_dir.join("inlist_astero_search_controls"),
-    )?;
+    let ctrl = parse_astero_search_controls(case_dir)?;
     let mut extras = WorkRunStarExtras::default();
     run_star_astero_with_case_hooks(
         case_dir,

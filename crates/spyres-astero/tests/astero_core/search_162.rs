@@ -516,3 +516,34 @@ fn test_scan_bounds_from_targets_empty_targets_falls_back_to_dnu() {
     assert_eq!(lo, 0.5 * 135.0);
     assert_eq!(hi, 35.0 * 135.0);
 }
+
+#[test]
+fn work_run_executes_use_first_values_case_dir() {
+    let dir = TempDirGuard::new("work_run_ok");
+    let model = write_zams_star_case(
+        &dir,
+        1.0e4,
+        "  set_initial_age = .true.\n  initial_age = 2.0d7\n  set_initial_dt = .true.\n  years_for_initial_dt = 1.0d3",
+        &format!("  max_model_number = {}\n", 1),
+    );
+    let _ = model;
+    dir.write(
+        "inlist_astero_search_controls",
+        "&astero_search_controls\n\
+  search_type = 'use_first_values'\n\
+  chi2_seismo_fraction = 0.0d0\n\
+  min_age_limit = 1.0d6\n\
+  lnuc_div_l_limit = 0.0d0\n\
+  max_yrs_dt_when_cold = 1.0d4\n\
+  constraint_name(1) = 'Teff'\n\
+  include_constraint_in_chi2_spectro(1) = .true.\n\
+  constraint_target(1) = 5777.0d0\n\
+  constraint_sigma(1) = 65.0d0\n\
+/\n",
+    );
+    let report =
+        spyres_astero::work::run::run(&dir.path).expect("work::run::run");
+    assert_eq!(report.search_type, "use_first_values");
+    assert!(report.total_steps >= 1);
+    assert!(report.last_model.is_some());
+}

@@ -1357,6 +1357,22 @@ fn init_or_update_rsp_other_build_terminate_returns_error() {
 }
 
 #[test]
+fn init_or_update_rsp_other_build_unset_calls_null_hook() {
+    let dir = TempDirGuard::new("rsp_null_build");
+    let mut bundle = make_bundle(dir.path());
+    bundle.job.create_rsp_model = true;
+    bundle.controls.rsp.use_other_rsp_build_model = true;
+    let mut extras = DefaultStarExtras;
+    let err = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+        .expect_err("unset other_rsp_build_model calls null hook");
+    assert!(
+        err.to_string()
+            .contains("no implementation for other_rsp_build_model"),
+        "{err}"
+    );
+}
+
+#[test]
 fn init_model_from_zams_seed_rsp_other_build_terminate_returns_error() {
     let dir = TempDirGuard::new("seed_rsp_term");
     let mut bundle = make_bundle(dir.path());

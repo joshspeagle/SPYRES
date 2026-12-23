@@ -7,7 +7,7 @@ module = "star"
 upstream_lines = 51
 upstream_sha256 = "67d0371455b49342c5a56e01a1fc407a1cac9038231f5641fd0c477f3da5a5de"
 spyres_files = ["crates/spyres-star/src/rsp/unwired.rs"]
-notes = "Unwired PR-a port of null_other_rsp_build_model returning ierr = -1 error."
+notes = "Wired through rsp/driver.rs::init_rsp_model_with_extras when other_rsp_build_model returns None (#2010)."
 [files.routine_map]
 "null_other_rsp_build_model" = "crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_build_model"
 
@@ -17,7 +17,7 @@ module = "star"
 upstream_lines = 44
 upstream_sha256 = "9ab57224d084dd842329369d072e6793e1ecb3a29810a9189ea515623ea167ec"
 spyres_files = ["crates/spyres-star/src/rsp/unwired.rs"]
-notes = "Unwired PR-a port of null_other_rsp_linear_analysis returning ierr = -1 error."
+notes = "Wired through rsp/driver.rs::rsp_one_step_with_extras when other_rsp_linear_analysis returns false (#2010)."
 [files.routine_map]
 "null_other_rsp_linear_analysis" = "crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_linear_analysis"
 
@@ -246,9 +246,9 @@ notes = "M5 PR-b5: removed invented .max(0.0) clamps in CFLUX w_0 and STAH R_1, 
 [files.routine_map]
 "CFLUX" = "crates/spyres-star/src/rsp/stah.rs::StahStepVars::cflux"
 "STAH" = "crates/spyres-star/src/rsp/stah.rs::stah"
-"STAH::change_NZN" = "crates/spyres-star/src/rsp/stah.rs::stah"
+"STAH::change_NZN" = "crates/spyres-star/src/rsp/stah.rs::stah_change_nzn"
 "STAH::eval_T_residual" = "crates/spyres-star/src/rsp/stah.rs::StahStepVars::eval_t_residual"
-"STAH::failed" = "crates/spyres-star/src/rsp/stah.rs::stah"
+"STAH::failed" = "crates/spyres-star/src/rsp/stah.rs::stah_failed"
 "STAH::get_T" = "crates/spyres-star/src/rsp/stah.rs::solve_stah_zone_t"
 "STAH::get_T_estimate" = "crates/spyres-star/src/rsp/stah.rs::solve_stah_zone_t"
 "STAH::get_T_residual" = "crates/spyres-star/src/rsp/stah.rs::solve_stah_zone_t"

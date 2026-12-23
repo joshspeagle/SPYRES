@@ -2616,3 +2616,17 @@ pub fn do_mkbicub(
     // deallocate(fwk)  // L2172
     (ilinx, iliny, ier) // L2177
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{bcspeval, UndefinedUpstream};
+
+    #[test]
+    fn bcspeval_returns_undefined_upstream_error() {
+        let err = bcspeval().expect_err("bcspeval must fail explicitly");
+        assert!(
+            matches!(err, UndefinedUpstream(msg) if msg.contains("literal 0, 0")),
+            "unexpected error: {err:?}"
+        );
+    }
+}

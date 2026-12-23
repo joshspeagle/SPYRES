@@ -671,3 +671,38 @@ fn test_rsp_hyd_retry_restores_start_vars_and_halves_dt() {
         assert_eq!(model.lum[k].to_bits(), model.lum_start[k].to_bits());
     }
 }
+
+#[test]
+fn rsp_one_step_other_linear_unset_calls_null_hook() {
+    let mut ctrl = StarControls {
+        rsp_mass: 4.165,
+        rsp_teff: 6050.0,
+        rsp_l: 1438.8,
+        rsp_x: 0.73,
+        rsp_z: 0.007,
+        zbase: 0.007,
+        ..StarControls::default()
+    };
+    ctrl.rsp.use_other_rsp_linear_analysis = true;
+    let kap = a09_kap_config(ctrl.rsp_z);
+    let (mut model, _) = do_rsp_build_model(
+        ctrl,
+        base_rsp_job(),
+        EosConfig::default(),
+        kap,
+        None,
+    )
+    .expect("build rsp model");
+    let mut extras = spyres_star::inlist::runner::DefaultStarExtras;
+    let err = spyres_star::rsp::driver::rsp_one_step_with_extras(
+        &mut model,
+        None,
+        &mut extras,
+    )
+    .expect_err("unset other_rsp_linear_analysis calls null hook");
+    assert!(
+        err.to_string()
+            .contains("no implementation for other_rsp_linear_analysis"),
+        "{err}"
+    );
+}
