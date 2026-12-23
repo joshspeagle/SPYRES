@@ -524,7 +524,10 @@ def test_workflows_wire_rust_extras_boolean_default_false() -> None:
         merge_step["env"]["RUST_EXTRAS"] == "${{ inputs.rust_extras || false }}"
     )
     merge_run = merge_step["run"]
-    assert "KNOWN_GAPS_PHOTO_ARGS=(--require-photo-restart)" in merge_run
+    assert (
+        "KNOWN_GAPS_PHOTO_ARGS=("
+        "--require-photo-restart --min-photo-restarts 67)" in merge_run
+    )
     assert 'if [ "$RUST_EXTRAS" = "true" ]; then' in merge_run
     assert "KNOWN_GAPS_PHOTO_ARGS=()" in merge_run
     assert '"${KNOWN_GAPS_PHOTO_ARGS[@]}"' in merge_run
