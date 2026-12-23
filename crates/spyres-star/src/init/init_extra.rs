@@ -162,6 +162,7 @@ mod tests {
         let mut extras = DefaultStarExtras;
         get_revised_mass(&mut model, &dir, "test_dt_cap.mod", &mut extras)
             .expect("matching initial_z and mass succeeds");
+        assert_eq!(model.controls.initial_mass.to_bits(), 1.0_f64.to_bits());
         assert_eq!(model.dt_next, 1.0e2 * SECYER);
         assert_eq!(
             f_min_mesa(1.0e2 * SECYER, f64::from_bits(0x7FF8_0000_0000_0000))
