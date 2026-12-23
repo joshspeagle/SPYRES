@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,7 @@ from spyres.testing.compare import declared_artifacts
 from spyres.testing.harness import (
     _stage_logs_runner,
     _trace_types,
+    config_stage,
     photo_restart,
     runner_paths,
 )
@@ -1392,6 +1394,99 @@ def run_case_with_diagnostic(
     )
 
 
+def _stage_cold_nets_into_dir(
+    cold_nets_dir: pathlib.Path,
+    case_dir: pathlib.Path,
+) -> None:
+    """Copy cold-run net files into ``case_dir/nets``, keeping existing ones."""
+    if not cold_nets_dir.is_dir():
+        raise FileNotFoundError(
+            f"cold_nets_dir {cold_nets_dir} does not exist or is not a "
+            "directory"
+        )
+    dst_nets = case_dir / "nets"
+    for entry in sorted(cold_nets_dir.iterdir()):
+        if not entry.is_file():
+            continue
+        dst = dst_nets / entry.name
+        if dst.exists():
+            continue
+        dst_nets.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(entry, dst)
+        dst.chmod(dst.stat().st_mode | 0o200)
+
+
+def _last_active_config_stage_name(
+    config_path: pathlib.Path,
+    *,
+    skip_optional: bool,
+) -> str | None:
+    """Return the final active stage name for multi-stage star configs."""
+    parsed = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    raw_stages = parsed.get("stages")
+    if not isinstance(raw_stages, list):
+        return None
+    active = [
+        st
+        for st in raw_stages
+        if isinstance(st, dict)
+        and not (bool(st.get("optional", False)) and skip_optional)
+    ]
+    if len(active) <= 1:
+        return None
+    raw_name = active[-1].get("name")
+    if isinstance(raw_name, str) and raw_name.strip():
+        return raw_name.strip()
+    return None
+
+
+def _attach_config_restart_fields(
+    rep: dict[str, Any],
+    *,
+    suite: str,
+    photo_path: pathlib.Path,
+    out_dir: pathlib.Path,
+    target_mod: str,
+) -> dict[str, Any]:
+    """Attach photo-restart report keys absent from ``run_*_config`` dicts."""
+    hdr = photo_restart._read_photo_model_and_time(
+        photo_path, binary=(suite == "binary")
+    )
+    photo_mnum = hdr[0] if hdr is not None else None
+    rep["photo_model_number"] = photo_mnum
+    saved_mod = (
+        out_dir / target_mod
+        if target_mod != "skip" and (out_dir / target_mod).is_file()
+        else None
+    )
+    rep["saved_model_path"] = str(saved_mod) if saved_mod is not None else None
+    hist_path = runner_paths.locate_written_history(suite, out_dir, True)
+    rep["history_path"] = str(hist_path) if hist_path is not None else None
+    if suite == "binary":
+        stem = (
+            photo_path.name[2:]
+            if photo_path.name.startswith("b_")
+            else photo_path.name
+        )
+        for idx in (1, 2):
+            comp_photo = photo_path.parent / f"{idx}_{stem}"
+            comp_hdr = (
+                photo_restart._read_photo_model_and_time(
+                    comp_photo, binary=False
+                )
+                if comp_photo.is_file()
+                else None
+            )
+            rep[f"star{idx}_photo_model_number"] = (
+                comp_hdr[0] if comp_hdr is not None else photo_mnum
+            )
+            comp_hist = out_dir / f"LOGS{idx}" / "history.data"
+            rep[f"star{idx}_history_path"] = (
+                str(comp_hist) if comp_hist.is_file() else None
+            )
+    return rep
+
+
 def run_photo_restart_inprocess(
     suite: str,
     case_dir: pathlib.Path,
@@ -1408,8 +1503,10 @@ def run_photo_restart_inprocess(
     extras: Any = None,
     final_model: str | None = None,
     cold_nets_dir: pathlib.Path | None = None,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
 ) -> dict[str, Any]:
-    """Invoke ``trace_{star,binary}_photo_restart`` directly in-process."""
+    """Invoke photo restart directly or via ``run_{star,binary}_config``."""
     if max_steps is not None and max_steps < 0:
         raise ValueError(f"max_steps must be non-negative, got {max_steps}")
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
@@ -1429,6 +1526,84 @@ def run_photo_restart_inprocess(
         if factory is not None:
             resolved_extras = factory(suite, case_dir)
     cold_nets_arg = str(cold_nets_dir) if cold_nets_dir is not None else None
+
+    if via_config:
+        if suite not in ("star", "binary"):
+            raise ValueError(
+                f"photo restart is not supported for suite {suite!r}"
+            )
+        extras_handler = (
+            extras_factory
+            or (
+                f"{type(resolved_extras).__module__}:"
+                f"{type(resolved_extras).__qualname__}"
+            )
+            if resolved_extras is not None
+            else None
+        )
+        with tempfile.TemporaryDirectory(prefix="spyres_pre_cfg_") as tmp_dir:
+            tmp_root = pathlib.Path(tmp_dir)
+            cfg_dir = tmp_root / "cfg"
+            if cold_nets_dir is not None:
+                run_case_dir = _stage_logs_runner._stage_case_tree(
+                    case_dir, tmp_root / "case_stage"
+                )
+                _stage_cold_nets_into_dir(cold_nets_dir, run_case_dir)
+            else:
+                run_case_dir = case_dir
+            staged = config_stage.stage_case_config(
+                run_case_dir,
+                cfg_dir,
+                suite=suite,
+                mesa_dir=mesa_dir,
+                inputs_base_dir=run_case_dir,
+                skip_optional=skip_optional,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras_active=resolved_extras is not None,
+                extras_handler=extras_handler,
+            )
+            rust_mod: Any = _rust
+            if suite == "star":
+                restart_stage = _last_active_config_stage_name(
+                    staged.config_path, skip_optional=skip_optional
+                )
+                rep = dict(
+                    rust_mod.run_star_config(
+                        str(staged.config_path),
+                        str(out_dir),
+                        max_steps_per_stage=max_steps,
+                        skip_optional=skip_optional,
+                        respect_intervals=respect_intervals,
+                        write_profiles=write_profiles,
+                        numerics_mode=eff_mode,
+                        allow_unsupported_controls=allow_unsupported_controls,
+                        inputs_base_dir=str(staged.inputs_base_dir),
+                        restart_photo=str(photo_path),
+                        restart_stage=restart_stage,
+                        extras=resolved_extras,
+                    )
+                )
+            else:
+                rep = dict(
+                    rust_mod.run_binary_config(
+                        str(staged.config_path),
+                        str(out_dir),
+                        max_steps=max_steps,
+                        respect_intervals=respect_intervals,
+                        numerics_mode=eff_mode,
+                        allow_unsupported_controls=allow_unsupported_controls,
+                        inputs_base_dir=str(staged.inputs_base_dir),
+                        restart_photo=str(photo_path),
+                        extras=resolved_extras,
+                    )
+                )
+        return _attach_config_restart_fields(
+            rep,
+            suite=suite,
+            photo_path=photo_path,
+            out_dir=out_dir,
+            target_mod=target_mod,
+        )
 
     if suite == "star":
         return dict(
@@ -1490,6 +1665,8 @@ def _invoke_photo_restart_worker(
     cold_nets_dir: pathlib.Path | None = None,
     skip_optional: bool = True,
     write_profiles: bool = False,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
 ) -> tuple[dict[str, Any], float, str, str]:
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="spyres_pre_worker_") as meta_dir:
@@ -1529,6 +1706,10 @@ def _invoke_photo_restart_worker(
             cmd.extend(["--final-model", final_model])
         if cold_nets_dir is not None:
             cmd.extend(["--cold-nets-dir", str(cold_nets_dir)])
+        if via_config:
+            cmd.append("--via-config")
+        if mesa_dir:
+            cmd.extend(["--mesa-dir", mesa_dir])
 
         cap_kb = int(max_rss_gb * 1.0e6) if max_rss_gb is not None else None
         kill_status = ""
@@ -1604,6 +1785,8 @@ def run_photo_restart_case(
     ),
     base_dir: pathlib.Path | None = None,
     cold_nets_dir: pathlib.Path | None = None,
+    via_config: bool = False,
+    mesa_dir: str | None = None,
 ) -> photo_restart.RestartCheck:
     """Resolve the MESA photo, run a guarded restart, and compare outputs."""
 
@@ -1787,6 +1970,8 @@ def run_photo_restart_case(
         max_rss_gb=max_rss_gb,
         final_model=target_final_model,
         cold_nets_dir=cold_nets_dir,
+        via_config=via_config,
+        mesa_dir=mesa_dir,
     )
     strict_err = str(payload.get("error") or worker_err or "")
     if (
@@ -1813,6 +1998,8 @@ def run_photo_restart_case(
                 max_rss_gb=max_rss_gb,
                 final_model=target_final_model,
                 cold_nets_dir=cold_nets_dir,
+                via_config=via_config,
+                mesa_dir=mesa_dir,
             )
         )
         total_wall += diag_wall
@@ -2545,6 +2732,8 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
     p.add_argument("--extras-factory", default=None)
     p.add_argument("--final-model", default=None)
     p.add_argument("--cold-nets-dir", default=None)
+    p.add_argument("--via-config", action="store_true")
+    p.add_argument("--mesa-dir", default=None)
     ns = p.parse_args(argv)
     try:
         rep = run_photo_restart_inprocess(
@@ -2563,6 +2752,8 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
             cold_nets_dir=(
                 pathlib.Path(ns.cold_nets_dir) if ns.cold_nets_dir else None
             ),
+            via_config=bool(ns.via_config),
+            mesa_dir=ns.mesa_dir,
         )
         payload: dict[str, Any] = {
             "passed": bool(rep.get("passed", False)),

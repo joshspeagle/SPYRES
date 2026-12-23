@@ -94,8 +94,8 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 ### `scripts/ci/`, `scripts/autodiff/`, & `scripts/windows/`
 
 - `scripts/ci/`: `check_map_impact.py`, `select_jobs.py`, `cargo_test_shard.py`, `case_run_inputs.py`,
-  `pytest_shard.py`, `merge_baseline_candidate.py`, `mesa_overlay_inputs.py`,
-  `mesa_overlay_runner.sh`, `overlay_runs.py`, and duration JSONs
+  `compare_acceptance_campaigns.py`, `pytest_shard.py`, `merge_baseline_candidate.py`,
+  `mesa_overlay_inputs.py`, `mesa_overlay_runner.sh`, `overlay_runs.py`, and duration JSONs
   (`cargo_test_durations.json`, `pytest_durations.json`).
 - `scripts/autodiff/`: `translate_mesa_dual.py` and `minmax_operand_order.py`.
 - `scripts/windows/`: `#684` window planner (`plan_windows.py`), window inlist

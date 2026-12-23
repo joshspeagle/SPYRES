@@ -348,6 +348,7 @@ def _evaluate_harness_reports(
     require_bit_identical_evidence: bool = False,
     require_non_empty_harness: bool = False,
     require_photo_restart: bool = False,
+    min_photo_restarts: int | None = None,
 ) -> _HarnessReportBuckets:
     """Enforce zero undeclared non-identical cases on harness JSON reports.
 
@@ -370,6 +371,7 @@ def _evaluate_harness_reports(
         else {}
     )
     executed_count = 0
+    passing_photo_restarts = 0
 
     for report_path in harness_report_paths:
         payload = json.loads(report_path.read_text(encoding="utf-8"))
@@ -422,6 +424,8 @@ def _evaluate_harness_reports(
             pr_status = (
                 str(pr.get("status", "")).strip() if pr is not None else ""
             )
+            if pr_status == "pass":
+                passing_photo_restarts += 1
             is_undec_flag = bool(row.get("is_undeclared_failure"))
             if _is_non_acceptance_verdict(verdict) and not is_undec_flag:
                 if require_photo_restart:
@@ -697,6 +701,15 @@ def _evaluate_harness_reports(
         buckets.undeclared[("", "__empty__")] = (
             "harness executed zero cases [empty_harness_selection]"
         )
+    if (
+        require_photo_restart
+        and min_photo_restarts is not None
+        and passing_photo_restarts < min_photo_restarts
+    ):
+        buckets.undeclared[("", "__min_photo_restarts__")] = (
+            f"photo restarts passed ({passing_photo_restarts}) < required "
+            f"minimum ({min_photo_restarts}) [insufficient_photo_restarts]"
+        )
     return buckets
 
 
@@ -713,6 +726,7 @@ def verify_known_gaps_gate(
     require_bit_identical_evidence: bool = False,
     require_non_empty_harness: bool = False,
     require_photo_restart: bool = False,
+    min_photo_restarts: int | None = None,
 ) -> gap_markers.KnownGapsAuditResult:
     """Run bijective, issue-status, ignored-run, and harness verification gates.
 
@@ -739,6 +753,9 @@ def verify_known_gaps_gate(
         require_photo_restart: Require ``summary.photo_restart_summary`` and
             non-inconclusive ``photo_restart`` results on every executed row in
             ``harness_report_paths`` (used by Stage 2 nightly campaign).
+        min_photo_restarts: Optional minimum count of executed rows with
+            ``photo_restart.status == "pass"`` enforced when
+            ``require_photo_restart`` is enabled.
 
     Returns:
         Structured :class:`KnownGapsAuditResult`.
@@ -764,6 +781,7 @@ def verify_known_gaps_gate(
         require_bit_identical_evidence=require_bit_identical_evidence,
         require_non_empty_harness=require_non_empty_harness,
         require_photo_restart=require_photo_restart,
+        min_photo_restarts=min_photo_restarts,
     )
     return gap_markers.KnownGapsAuditResult(
         declared_count=len(declared),
@@ -803,6 +821,7 @@ def verify_known_gaps_gate(
         require_bit_identical_evidence=require_bit_identical_evidence,
         require_non_empty_harness=require_non_empty_harness,
         require_photo_restart=require_photo_restart,
+        min_photo_restarts=min_photo_restarts,
     )
 
 
@@ -853,6 +872,11 @@ def render_markdown_summary(result: gap_markers.KnownGapsAuditResult) -> str:
         lines.append(
             "- **Require photo-restart evidence**: "
             f"`{result.require_photo_restart}`"
+        )
+    if result.min_photo_restarts is not None:
+        lines.append(
+            "- **Minimum passing photo restarts**: "
+            f"`{result.min_photo_restarts}`"
         )
     if result.imperative_python_skips:
         lines.append(
@@ -950,6 +974,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--min-photo-restarts",
+        type=int,
+        default=None,
+        help=(
+            "Minimum number of executed rows with photo_restart.status == "
+            "'pass' required when --require-photo-restart is set."
+        ),
+    )
+    parser.add_argument(
         "--require-all-rust-ignores-executed",
         action="store_true",
         help="Require every declared rust_ignore test to execute in logs.",
@@ -981,6 +1014,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint returning ``0`` on clean gate pass, ``1`` on failure."""
     ns = _build_arg_parser().parse_args(argv)
+    if ns.min_photo_restarts is not None and ns.min_photo_restarts < 0:
+        print("--min-photo-restarts must be non-negative", file=sys.stderr)
+        return 1
+    if ns.min_photo_restarts is not None and not ns.require_photo_restart:
+        print(
+            "--min-photo-restarts requires --require-photo-restart",
+            file=sys.stderr,
+        )
+        return 1
     root = (
         pathlib.Path(ns.repo_root).resolve()
         if ns.repo_root
@@ -1008,6 +1050,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         require_bit_identical_evidence=bool(ns.require_bit_identical_evidence),
         require_non_empty_harness=bool(ns.require_non_empty_harness),
         require_photo_restart=bool(ns.require_photo_restart),
+        min_photo_restarts=ns.min_photo_restarts,
     )
     md = render_markdown_summary(result)
     print(md, end="")

@@ -38,13 +38,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     ns = ap.parse_args(argv)
     root: pathlib.Path = ns.repo_root
-    expected = routine_table.render_outputs(root)
-    return check_uncommitted_outputs(
+    expected, table = routine_table.build_outputs_and_table(root)
+    rc = check_uncommitted_outputs(
         expected,
         repo_root=root,
         check=ns.check,
         output_dir=ns.output_dir,
     )
+    if ns.check:
+        stale_items = routine_table.stale_reach_summary(table)
+        if stale_items:
+            print(
+                "ERROR: stale reach rows detected in routine table:",
+                file=sys.stderr,
+            )
+            for item in stale_items:
+                print(f"  - {item}", file=sys.stderr)
+            return 1
+    return rc
 
 
 if __name__ == "__main__":

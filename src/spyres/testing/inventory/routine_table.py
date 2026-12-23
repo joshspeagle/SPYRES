@@ -72,7 +72,7 @@ import dataclasses
 import json
 import pathlib
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from spyres.testing.inventory import (
@@ -1329,8 +1329,39 @@ def render_markdown(table: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render_outputs(repo_root: pathlib.Path) -> dict[pathlib.Path, str]:
-    """Return the expected content of the table files for ``repo_root``."""
+def stale_reach_summary(table: Mapping[str, Any]) -> list[str]:
+    """Return descriptions of any stale reach counts or states in ``table``."""
+    head = table.get("header")
+    if not isinstance(head, Mapping):
+        return []
+    problems: list[str] = []
+    reach_modules = head.get("reach_modules")
+    if isinstance(reach_modules, Mapping):
+        for mod, entry in sorted(reach_modules.items()):
+            if not isinstance(entry, Mapping):
+                continue
+            ids = entry.get("ids")
+            if isinstance(ids, Mapping):
+                stale_cnt = int(ids.get("stale", 0) or 0)
+                if stale_cnt > 0:
+                    problems.append(f"reach_modules[{mod}]: stale={stale_cnt}")
+    reach_census = head.get("reach_census")
+    if isinstance(reach_census, Sequence) and not isinstance(
+        reach_census, (str, bytes)
+    ):
+        for item in reach_census:
+            if isinstance(item, Mapping) and item.get("state") == "stale":
+                mod_name = item.get("module", "?")
+                problems.append(f"reach_census[{mod_name}]: state=stale")
+    if head.get("case_reached_state") == "stale":
+        problems.append("case_reached_state: stale")
+    return problems
+
+
+def build_outputs_and_table(
+    repo_root: pathlib.Path,
+) -> tuple[dict[pathlib.Path, str], dict[str, Any]]:
+    """Build expected table outputs alongside the structured table mapping."""
     manifest = port_manifest.load_port_manifest_from_repo(repo_root)
     inventory = routine_inventory.load_inventory(
         repo_root / routine_inventory.INVENTORY_RELPATH
@@ -1342,7 +1373,7 @@ def render_outputs(repo_root: pathlib.Path) -> dict[pathlib.Path, str]:
         repo_root,
         oracle_ids=_oracle_provenance.verified_ids(claims),
     )
-    return {
+    outputs = {
         repo_root / MD_RELPATH: render_markdown(table),
         repo_root / JSON_RELPATH: render_json(table),
         repo_root / _oracle_provenance.REPORT_MD_RELPATH: (
@@ -1352,3 +1383,10 @@ def render_outputs(repo_root: pathlib.Path) -> dict[pathlib.Path, str]:
             _oracle_provenance.render_report_json(claims)
         ),
     }
+    return outputs, table
+
+
+def render_outputs(repo_root: pathlib.Path) -> dict[pathlib.Path, str]:
+    """Return the expected content of the table files for ``repo_root``."""
+    outputs, _table = build_outputs_and_table(repo_root)
+    return outputs

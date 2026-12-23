@@ -483,3 +483,192 @@ def test_via_config_workflow_wiring() -> None:
     )
     assert "VIA_CONFIG" in exec_step["env"]
     assert "--via-config" in exec_step["run"]
+
+    decide_run = campaign["jobs"]["decide"]["steps"][0]["run"]
+    assert "inputs.via_config" in decide_run
+    assert "inputs.rust_extras" in decide_run
+    assert "via_config and rust_extras are mutually exclusive" in decide_run
+
+    merge_run = next(
+        s["run"]
+        for s in campaign["jobs"]["full-history-harness"]["steps"]
+        if "known_gaps_gate" in s.get("run", "")
+    )
+    assert "--require-photo-restart --min-photo-restarts 67" in merge_run
+
+
+def test_via_config_photo_restart_routes_through_config_runner(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``via_config=True`` forwards through worker and ``run_*_config``."""
+    cfg_calls: list[dict[str, object]] = []
+    direct_calls: list[str] = []
+
+    def _fake_run_star_config(
+        cfg_path: str, od: str, **kw: object
+    ) -> dict[str, object]:
+        cfg_calls.append({"cfg_path": cfg_path, "out_dir": od, **kw})
+        pathlib.Path(od, "final.mod").write_text("mod\n", encoding="utf-8")
+        return {"passed": True, "termination_code": "max_age", "total_steps": 5}
+
+    def _fake_trace_direct(*_a: object, **_kw: object) -> dict[str, object]:
+        direct_calls.append("star")
+        return {}
+
+    fake_rust = types.SimpleNamespace(
+        run_star_config=_fake_run_star_config,
+        run_binary_config=lambda *_a, **_kw: {},
+        trace_star_photo_restart=_fake_trace_direct,
+        trace_binary_photo_restart=_fake_trace_direct,
+        trace_star_case=lambda *_a, **_kw: {},
+        trace_star_config=lambda *_a, **_kw: {},
+        trace_binary_case=lambda *_a, **_kw: {},
+        trace_binary_config=lambda *_a, **_kw: {},
+        trace_astero_case=lambda *_a, **_kw: {},
+        trace_astero_config=lambda *_a, **_kw: {},
+        mesa_read_log_file=lambda _p: {},
+        get_numerics_mode=lambda: "strict",
+    )
+    monkeypatch.setitem(sys.modules, "spyres._rust", fake_rust)
+    import spyres
+
+    monkeypatch.setattr(spyres, "_rust", fake_rust, raising=False)
+    for mod_name in (
+        "spyres.testing.harness.harness_runner",
+        "spyres.testing.harness.cli.harness",
+    ):
+        if mod_name in sys.modules:
+            monkeypatch.delitem(sys.modules, mod_name, raising=False)
+    from spyres.testing.harness import (
+        _verdict_types,
+        case_manifest,
+        config_stage,
+        harness_runner,
+        photo_restart,
+        runner_paths,
+    )
+    from spyres.testing.harness.cli import harness as cli_harness
+
+    case_dir = tmp_path / "star" / "demo"
+    case_dir.mkdir(parents=True)
+    (tmp_path / "star" / "test_suite" / "ppisn").mkdir(parents=True)
+    (tmp_path / "star" / "test_suite" / "do1_test_source").write_text(
+        'do_one ppisn "ok" "final.mod" x150\n', encoding="utf-8"
+    )
+    photo_path = tmp_path / "photos" / "x010"
+    photo_path.parent.mkdir(parents=True)
+    photo_path.write_bytes(b"photo")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    hist_dir = out_dir / "LOGS"
+    hist_dir.mkdir()
+    hist_file = hist_dir / "history.data"
+    hist_file.write_text("history\n", encoding="utf-8")
+    mod_file = out_dir / "final.mod"
+
+    # 1. _with_photo_restart forwards via_config into run_photo_restart_case.
+    seen_case_kwargs: list[dict[str, object]] = []
+
+    def _fake_run_pr(
+        suite: str,
+        cdir: pathlib.Path,
+        odir: pathlib.Path,
+        **kwargs: object,
+    ) -> photo_restart.RestartCheck:
+        seen_case_kwargs.append({"suite": suite, **kwargs})
+        return photo_restart.RestartCheck("pass", photo="x150")
+
+    monkeypatch.setattr(harness_runner, "run_photo_restart_case", _fake_run_pr)
+    manifest = case_manifest.load_case_manifest()
+    entry = next(e for e in manifest.cases if e.key == ("star", "ppisn"))
+    rec = _verdict_types.CaseHarnessRecord(
+        suite="star",
+        case="ppisn",
+        reference_status="mesa_26_4_1",
+        reference_path="star/ppisn/LOGS/history.data",
+        required_termination="max_age",
+        verdict="pass",
+        executed=True,
+        run_status="ok",
+        observed_termination="max_age",
+        termination_matches=True,
+        steps=10,
+        retries=0,
+        wall_time_sec=0.0,
+        peak_rss_gb=0.0,
+        known_gap_issue="",
+        known_gap_reason="",
+        comparison=None,
+    )
+    cli_harness._with_photo_restart(
+        [rec],
+        str(tmp_path),
+        work_root=tmp_path / "work",
+        manifest_by_key={entry.key: entry},
+        via_config=True,
+    )
+    assert len(seen_case_kwargs) == 1
+    assert seen_case_kwargs[0]["via_config"] is True
+
+    # 2. run_photo_restart_inprocess(via_config=True) calls run_star_config
+    #    with restart_photo and the final active stage for multi-stage configs.
+    def _fake_stage(
+        cdir: pathlib.Path,
+        cfg_dir: pathlib.Path,
+        **kwargs: object,
+    ) -> config_stage.StagedConfig:
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        cfg_path = cfg_dir / "spyres.toml"
+        cfg_path.write_text(
+            'schema = "spyres-config/1"\n'
+            '[[stages]]\nname = "stage_1"\n'
+            '[[stages]]\nname = "stage_2"\n'
+            '[[stages]]\nname = "stage_opt"\noptional = true\n',
+            encoding="utf-8",
+        )
+        prov_path = cfg_dir / "spyres.provenance.toml"
+        prov_path.write_text("", encoding="utf-8")
+        return config_stage.StagedConfig(
+            config_path=cfg_path,
+            provenance_path=prov_path,
+            inputs_base_dir=cdir,
+            config_sha256="0" * 64,
+            extras_activated=False,
+            extras_status=None,
+        )
+
+    monkeypatch.setattr(config_stage, "stage_case_config", _fake_stage)
+    monkeypatch.setattr(
+        runner_paths, "_clear_stale_history_outputs", lambda *_a, **_kw: None
+    )
+    monkeypatch.setattr(
+        photo_restart,
+        "_read_photo_model_and_time",
+        lambda *_a, **_kw: (10, 1.0),
+    )
+
+    rep = harness_runner.run_photo_restart_inprocess(
+        "star",
+        case_dir,
+        photo_path,
+        out_dir,
+        via_config=True,
+    )
+    assert direct_calls == []
+    assert len(cfg_calls) == 1
+    assert cfg_calls[0]["restart_photo"] == str(photo_path)
+    assert cfg_calls[0]["restart_stage"] == "stage_2"
+    assert rep["photo_model_number"] == 10
+    assert rep["saved_model_path"] == str(mod_file)
+    assert rep["history_path"] == str(hist_file)
+
+    # 3. Worker CLI emits --via-config when requested.
+    assert "--via-config" in (
+        REPO_ROOT
+        / "src"
+        / "spyres"
+        / "testing"
+        / "harness"
+        / "harness_runner.py"
+    ).read_text(encoding="utf-8")

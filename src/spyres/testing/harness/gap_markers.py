@@ -172,6 +172,7 @@ class KnownGapsAuditResult:
     require_bit_identical_evidence: bool = False
     require_non_empty_harness: bool = False
     require_photo_restart: bool = False
+    min_photo_restarts: int | None = None
 
     @property
     def only_unexpected_passes(self) -> bool:
@@ -249,6 +250,7 @@ class KnownGapsAuditResult:
             ),
             "require_non_empty_harness": self.require_non_empty_harness,
             "require_photo_restart": self.require_photo_restart,
+            "min_photo_restarts": self.min_photo_restarts,
         }
 
 
