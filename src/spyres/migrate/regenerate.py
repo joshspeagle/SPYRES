@@ -29,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from spyres.extras.registry import HOOK_REGISTRY
-from spyres.migrate import check, routines, schema
+from spyres.migrate import check, routines, schema, store
 
 DEFAULT_INTERNAL_WRITES_SCRIPT_REL: pathlib.Path = (
     pathlib.Path("scripts") / "audit" / "extract_internal_writes.py"
@@ -2685,9 +2685,20 @@ def regenerate_migration_map(
 
     routine_checked = 0
     if include_routines:
+        loaded_overrides, _ = store.load_migration_map_with_errors(
+            resolved_map,
+            repo_root=resolved_root,
+            include_routines=False,
+        )
+        override_keys = (
+            frozenset(loaded_overrides.entry_origins)
+            if loaded_overrides is not None
+            else frozenset()
+        )
         routine_res = routines.load_routine_entries(
             resolved_root,
             github_snapshot=github_snapshot,
+            override_keys=override_keys,
         )
         errors.extend(routine_res.errors)
         routine_checked = len(routine_res.entries)

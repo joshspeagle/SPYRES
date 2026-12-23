@@ -104,7 +104,7 @@ upstream_path = "star/private/profile_getval.f90"
 routine = "pt"
 parent = "getval_for_profile"
 category = "dead_code"
-reason = "Contained face-interpolation helper inside getval_for_profile with zero callers in profile_getval.f90 or profile_getval.o; profile_getval calls star_utils::interp_val_to_pt instead."
+reason = "Contained face-interpolation helper (star/private/profile_getval.f90:2422) with 0 call sites in profile_getval.f90."
 
 [[na]]
 upstream_path = "star/private/report.f90"

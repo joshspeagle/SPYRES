@@ -50,7 +50,7 @@ parent = "burn_1_zone_const_P"
 first = 535
 last = 576
 category = "dead_code"
-reason = "uncalled sparse Jacobian routine (net_burn_const_p.f90:535-576); burn_1_zone_const_P accepts only which_decsol==lapack (:134-141) and do_isolve passes null_sjac (:270) with zero callers in MESA net/."
+reason = "Uncalled sparse Jacobian routine (net/private/net_burn_const_p.f90:535-576); burn_1_zone_const_P accepts only which_decsol == lapack (:134-141) and passes null_sjac (:270); 0 callers in net/."
 
 [[na]]
 upstream_path = "net/private/net_derivs.f90"
@@ -59,7 +59,7 @@ parent = "get_derivs"
 first = 1055
 last = 1067
 category = "dead_code"
-reason = "uncalled contained debug printer inside get_derivs checking deriv_flgs gated by checking_deriv_flags=.false. (net_derivs.f90:1055-1067)."
+reason = "Uncalled contained helper inside get_derivs (net/private/net_derivs.f90:1055-1067); 0 call sites in net_derivs.f90."
 
 [[na]]
 upstream_path = "net/private/net_derivs_support.f90"
@@ -75,7 +75,7 @@ routine = "get_T_limit_factor"
 first = 733
 last = 754
 category = "dead_code"
-reason = "uncalled internal helper in net/private/net_eval.f90:733-754 with zero callers across the entire MESA source tree."
+reason = "Uncalled internal helper (net/private/net_eval.f90:733-754); 0 callers in MESA 26.4.1 net/."
 
 [[na]]
 upstream_path = "net/private/net_initialize.f90"

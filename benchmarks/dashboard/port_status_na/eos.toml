@@ -728,7 +728,7 @@ parent = ""
 first = 236
 last = 310
 category = "dead_code"
-reason = "Unused 10-point Gauss-Legendre quadrature variant; calls in dfermi (lines 120-123) are commented out in MESA 26.4.1."
+reason = "Unused 10-point Gauss-Legendre quadrature variant; calls in dfermi (eos/private/gauss_fermi.f90:120-122) are commented out in MESA 26.4.1 (active calls use dqleg020 at :127-129)."
 
 [[na]]
 upstream_path = "eos/private/gauss_fermi.f90"
@@ -737,7 +737,7 @@ parent = ""
 first = 401
 last = 507
 category = "dead_code"
-reason = "Unused 40-point Gauss-Legendre quadrature variant; calls in dfermi (lines 134-137) are commented out in MESA 26.4.1."
+reason = "Unused 40-point Gauss-Legendre quadrature variant; calls in dfermi (eos/private/gauss_fermi.f90:134-136) are commented out in MESA 26.4.1 (active calls use dqleg020 at :127-129)."
 
 [[na]]
 upstream_path = "eos/private/gauss_fermi.f90"
@@ -746,7 +746,7 @@ parent = ""
 first = 509
 last = 656
 category = "dead_code"
-reason = "Unused 80-point Gauss-Legendre quadrature variant; calls in dfermi (lines 140-143) are commented out in MESA 26.4.1."
+reason = "Unused 80-point Gauss-Legendre quadrature variant; calls in dfermi (eos/private/gauss_fermi.f90:140-142) are commented out in MESA 26.4.1 (active calls use dqleg020 at :127-129)."
 
 [[na]]
 upstream_path = "eos/private/gauss_fermi.f90"
@@ -755,7 +755,7 @@ parent = ""
 first = 658
 last = 736
 category = "dead_code"
-reason = "Unused 10-point Gauss-Laguerre quadrature variant; call in dfermi (line 123) is commented out in MESA 26.4.1."
+reason = "Unused 10-point Gauss-Laguerre quadrature variant; call in dfermi (eos/private/gauss_fermi.f90:123) is commented out in MESA 26.4.1 (active call uses dqlag020 at :130)."
 
 [[na]]
 upstream_path = "eos/private/gauss_fermi.f90"
@@ -764,7 +764,7 @@ parent = ""
 first = 838
 last = 977
 category = "dead_code"
-reason = "Unused 40-point Gauss-Laguerre quadrature variant; call in dfermi (line 137) is commented out in MESA 26.4.1."
+reason = "Unused 40-point Gauss-Laguerre quadrature variant; call in dfermi (eos/private/gauss_fermi.f90:137) is commented out in MESA 26.4.1 (active call uses dqlag020 at :130)."
 
 [[na]]
 upstream_path = "eos/private/gauss_fermi.f90"
@@ -773,7 +773,7 @@ parent = ""
 first = 979
 last = 1197
 category = "dead_code"
-reason = "Unused 80-point Gauss-Laguerre quadrature variant; call in dfermi (line 143) is commented out in MESA 26.4.1."
+reason = "Unused 80-point Gauss-Laguerre quadrature variant; call in dfermi (eos/private/gauss_fermi.f90:143) is commented out in MESA 26.4.1 (active call uses dqlag020 at :130)."
 
 [[na]]
 upstream_path = "eos/private/helm.f90"
