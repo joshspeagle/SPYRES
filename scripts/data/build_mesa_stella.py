@@ -8,6 +8,9 @@ program directory so each stage serves as a standalone oracle:
 
 - ``mesa_stella/inputs/``: ``mesa.hyd``, ``mesa.abn``
 - ``mesa_stella/eve2/``: ``eve2.exe`` outputs
+- ``mesa_stella/vladsf/``: unmodified MESA ``26.4.1`` ``xronfict`` data tables
+  (``lineatom.dat`` and ``yakovlev/{1sfits,2sfits,2pfits,3sfits,3pfits,3dfits,
+  4sfits,second.fit}``, excluding ``ghindex.html``)
 - ``mesa_stella/xronfict/``: ``xronfict.exe 1..6`` outputs and logs
 - ``mesa_stella/xstella6_mesa/``: ``xstella6_mesa.exe`` outputs (including
   files written into ``res/`` before ``stella_extras`` runs)
@@ -23,7 +26,7 @@ Usage::
     python scripts/data/build_mesa_stella.py \\
         --stella-run <staged>/stella --ccsn-run <staged>/ccsn \\
         --mesa-dir <MESA_DIR> --stage <dir>/mesa_stella \\
-        --out <dir>/mesa-stella-v2.tar.zst [--version v2]
+        --out <dir>/mesa-stella-v3.tar.zst [--version v3]
 """
 
 from __future__ import annotations
@@ -61,6 +64,19 @@ SKIP_NAMES = frozenset(
 )
 XSTELLA_RES_FILES = frozenset(
     {"mesa.res", "mesa.swd", "mesa.ph", "mesa.tt", "mesa.lbol"}
+)
+# Unmodified MESA 26.4.1 (tag 26.4.1) data tables read by xronfict (#172, S1b)
+# from stella/vladsf/ (excludes ghindex.html).
+VLADSF_DATA_FILES = (
+    "lineatom.dat",
+    "yakovlev/1sfits",
+    "yakovlev/2sfits",
+    "yakovlev/2pfits",
+    "yakovlev/3sfits",
+    "yakovlev/3pfits",
+    "yakovlev/3dfits",
+    "yakovlev/4sfits",
+    "yakovlev/second.fit",
 )
 
 
@@ -159,9 +175,20 @@ def _stage(
         exclude_names=XSTELLA_RES_FILES,
         skip_suffixes=COMPILER_SUFFIXES,
     )
+    vladsf_data_dir = stage / "vladsf"
+    vladsf_files: list[str] = []
+    for rel in VLADSF_DATA_FILES:
+        src = orig_stella / "vladsf" / rel
+        if not src.is_file():
+            raise SystemExit(f"missing MESA vladsf data file: {src}")
+        dst = vladsf_data_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        vladsf_files.append(rel)
     return {
         "inputs": input_files,
         "eve2": eve2_files,
+        "vladsf": vladsf_files,
         "xronfict": xronfict_files,
         "xstella6_mesa": sorted(xstella_strad + xstella_res),
         "stella_extras": extras_files,
@@ -221,8 +248,10 @@ def _provenance(
         },
         "contents": (
             "Per-program MESA 26.4.1 STELLA reference outputs for ccsn_IIp "
-            "(inputs/, eve2/, xronfict/, xstella6_mesa/, stella_extras/), "
-            "PROVENANCE.json, and SHA256SUMS.tsv."
+            "(inputs/, eve2/, vladsf/, xronfict/, xstella6_mesa/, "
+            "stella_extras/), PROVENANCE.json, and SHA256SUMS.tsv. "
+            "vladsf/ holds unmodified MESA 26.4.1 stella/vladsf/ data tables "
+            "read by xronfict."
         ),
         "per_file_sha256": "bundle_hashes/mesa_stella.sha256.tsv",
         "file_counts": {k: len(v) for k, v in groups.items()},
@@ -255,7 +284,7 @@ def main() -> None:
     parser.add_argument("--mesa-dir", type=pathlib.Path, required=True)
     parser.add_argument("--stage", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--version", default="v2")
+    parser.add_argument("--version", default="v3")
     parser.add_argument("--manifest", type=pathlib.Path, default=MANIFEST)
     args = parser.parse_args()
 

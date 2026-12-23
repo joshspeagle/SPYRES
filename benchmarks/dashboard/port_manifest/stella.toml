@@ -809,21 +809,32 @@ upstream_path = "stella/vladsf/bessi0.f"
 module = "stella"
 upstream_lines = 22
 upstream_sha256 = "249b0746c2ffc1831d6c77a78e32e3aedffb3841ac513222618ac12b95479ff7"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): modified Bessel function I0 helper."
+[files.routine_map]
+"BESSI0" = "crates/spyres-stella/src/xronf_math.rs::bessi0"
 
 [[files]]
 upstream_path = "stella/vladsf/bessk0ex.f"
 module = "stella"
 upstream_lines = 27
 upstream_sha256 = "e251b286ea604d95f501f3df1effc2ea2f4e1fe7f03e3b9da6bbddd173e86eeb"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): exponentially scaled modified Bessel function K0 helper."
+[files.routine_map]
+"bessk0ex" = "crates/spyres-stella/src/xronf_math.rs::bessk0ex"
 
 [[files]]
 upstream_path = "stella/vladsf/blas.f"
 module = "stella"
 upstream_lines = 2128
 upstream_sha256 = "929c537d8960a97f5c56e50332624b2e13e1338fac8b203ab71310d6fd14f57b"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): ports the 3 BLAS routines called by xronfict (DASUM, DCOPY, SCOPY); remaining 35 routines are uncalled on the ccsn_IIp xronfict path and deferred (#172)."
+[files.routine_map]
+"DASUM" = "crates/spyres-stella/src/xronf_math.rs::dasum"
+"DCOPY" = "crates/spyres-stella/src/xronf_math.rs::dcopy"
+"SCOPY" = "crates/spyres-stella/src/xronf_math.rs::scopy"
 
 [[files]]
 upstream_path = "stella/vladsf/collect.f"
@@ -837,7 +848,10 @@ upstream_path = "stella/vladsf/dmach.f"
 module = "stella"
 upstream_lines = 17
 upstream_sha256 = "0ec0af4c72493474048f69a223a1152e773e785ae28c476b44dd1b15f2c0c38c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): machine constants helper returning f64 epsilon, min positive, and reciprocal min positive."
+[files.routine_map]
+"DMACH" = "crates/spyres-stella/src/xronf_math.rs::dmach"
 
 [[files]]
 upstream_path = "stella/vladsf/dmach.trf"
@@ -851,7 +865,10 @@ upstream_path = "stella/vladsf/edensol.f"
 module = "stella"
 upstream_lines = 235
 upstream_sha256 = "024a33a1f63fdae6641571c297a114742a2747974d2f23943b0125df7b79b59c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/edensol.rs"]
+notes = "STELLA S1b (#172): electron-density Newton/fallback solver preserving -fno-automatic warm-start eden and REAL*4 Ast scaling."
+[files.routine_map]
+"edensol" = "crates/spyres-stella/src/edensol.rs::EdensolState::edensol"
 
 [[files]]
 upstream_path = "stella/vladsf/edensol.trf"
@@ -865,7 +882,10 @@ upstream_path = "stella/vladsf/gffcalc.f"
 module = "stella"
 upstream_lines = 47
 upstream_sha256 = "cb4e0bfd96e0311189f151614e39fced8a73d1cfcfc14fc20295166d042c5c07"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): free-free Gaunt factor helper preserving upstream REAL*4-rounded pi, 1.2, and 0.37 constants."
+[files.routine_map]
+"gffcalc" = "crates/spyres-stella/src/xronf_math.rs::gffcalc"
 
 [[files]]
 upstream_path = "stella/vladsf/gshfdxse.f"
@@ -879,14 +899,25 @@ upstream_path = "stella/vladsf/gshfdxsec.f"
 module = "stella"
 upstream_lines = 580
 upstream_sha256 = "aebeb0d8cc45aeb4bd552e87c682ac51ee8a418c037db1fa1f88afbcf12d6b42"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/gshfdxsec.rs"]
+notes = "STELLA S1b (#172): Verner-Yakovlev-Band-Trzhaskovskaya (1993) photoionization cross sections and fit readers."
+[files.routine_map]
+"gshfdxsec" = "crates/spyres-stella/src/gshfdxsec.rs::GshfdState::gshfdxsec"
+"read_vybt_fo_fits" = "crates/spyres-stella/src/gshfdxsec.rs::parse_fo_fits"
+"read_vybt_so_fits" = "crates/spyres-stella/src/gshfdxsec.rs::parse_so_fits"
+"fo_search" = "crates/spyres-stella/src/gshfdxsec.rs::fo_search"
+"gshfd_sigma_calc" = "crates/spyres-stella/src/gshfdxsec.rs::gshfd_sigma_calc"
 
 [[files]]
 upstream_path = "stella/vladsf/hMinusAbsorp.f"
 module = "stella"
 upstream_lines = 82
 upstream_sha256 = "1f058c5a2556d0447ae0c082ed5538357071c8b03aa7477159adbad97474ab76"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): bound-free H- opacity (modes 2 and 4) preserving implicit REAL*4 bf_lambda0 and 1/bf_lambda0; free-free modes 1 and 3 reference undeclared upstream variable n and return StellaError::Unsupported (calc_K_ff_wl deferred #172)."
+[files.routine_map]
+"hMinusAbsorp" = "crates/spyres-stella/src/xronf_math.rs::hminus_absorp"
+"calc_K_bf_wl" = "crates/spyres-stella/src/xronf_math.rs::calc_k_bf_wl"
 
 [[files]]
 upstream_path = "stella/vladsf/hMinusAbsorp.trf"
@@ -921,7 +952,14 @@ upstream_path = "stella/vladsf/lineexpab_cor.f"
 module = "stella"
 upstream_lines = 409
 upstream_sha256 = "883d6efdd069b6869a76ab8167fc66b2403a2d30ece49b7646a80e9f24a6400f"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/lineexpab.rs"]
+notes = "STELLA S1b (#172): Sobolev line-expansion opacity and linedata.dump binary I/O using spyres_math::glibc::{expf, logf} and preserving REAL*4 conversions and -fno-automatic enrwt(1)=0.0."
+[files.routine_map]
+"lineexpop" = "crates/spyres-stella/src/lineexpab.rs::LineExpState::lineexpop_single"
+"readbini" = "crates/spyres-stella/src/lineexpab.rs::take_i32_vec"
+"readbinr" = "crates/spyres-stella/src/lineexpab.rs::take_f32_vec"
+"writbini" = "crates/spyres-stella/src/lineexpab.rs::push_i32_rec"
+"writbinr" = "crates/spyres-stella/src/lineexpab.rs::push_f32_rec"
 
 [[files]]
 upstream_path = "stella/vladsf/lineexpab_cor.trf"
@@ -935,14 +973,23 @@ upstream_path = "stella/vladsf/lnblnk.f"
 module = "stella"
 upstream_lines = 27
 upstream_sha256 = "ec5609fbcf5826574dc257aed789a050da81acc00d46ad1c58370c9ea5f6213b"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): string length trimming trailing ASCII spaces and NUL."
+[files.routine_map]
+"lnblnk" = "crates/spyres-stella/src/xronf_math.rs::lnblnk"
 
 [[files]]
 upstream_path = "stella/vladsf/ndex.f"
 module = "stella"
 upstream_lines = 308
 upstream_sha256 = "339d400bc3eef74dd4b69a2dd9cbcebdd3598a3456ec43bdd1807ab557423105"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): binary-search table indexing helpers (ndex, ndexd, ndexs, ndexi)."
+[files.routine_map]
+"ndex" = "crates/spyres-stella/src/xronf_math.rs::ndex"
+"ndexd" = "crates/spyres-stella/src/xronf_math.rs::ndexd"
+"ndexs" = "crates/spyres-stella/src/xronf_math.rs::ndexs"
+"ndexi" = "crates/spyres-stella/src/xronf_math.rs::ndexi"
 
 [[files]]
 upstream_path = "stella/vladsf/opacex.f"
@@ -956,7 +1003,10 @@ upstream_path = "stella/vladsf/opacityt.f"
 module = "stella"
 upstream_lines = 169
 upstream_sha256 = "bf2a8abbf4145d9d9078020ce73a974459f2e8c611bddb2a8fb075619be02953"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/opacityt.rs"]
+notes = "STELLA S1b (#172): multigroup opacity assembly routing f64 atan through spyres_math::glibc::atan."
+[files.routine_map]
+"opacity" = "crates/spyres-stella/src/opacityt.rs::OpacityState::opacity"
 
 [[files]]
 upstream_path = "stella/vladsf/opacityt.trf"
@@ -970,7 +1020,10 @@ upstream_path = "stella/vladsf/pfsaha.f"
 module = "stella"
 upstream_lines = 866
 upstream_sha256 = "7df9e2a0e09fa9f3d2181262c7481ca3cf446b385d3cebfe8784949849493135"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/pfsaha.rs", "crates/spyres-stella/src/pfsaha_tables.rs"]
+notes = "STELLA S1b (#172): Kurucz partition functions and ionization fractions preserving REAL*4-to-f64 DATA literals and left-associative T2000 expression."
+[files.routine_map]
+"PFSAHA" = "crates/spyres-stella/src/pfsaha.rs::pfsaha"
 
 [[files]]
 upstream_path = "stella/vladsf/phfit2.f"
@@ -991,7 +1044,10 @@ upstream_path = "stella/vladsf/ronfndec.f"
 module = "stella"
 upstream_lines = 265
 upstream_sha256 = "6a30be802599262ae2edc41db0416834077fcfaf8a20fdb993ce155b3c42880b"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/ronfndec.rs"]
+notes = "STELLA S1b (#172): xronfict opacity table driver routing f32 log through spyres_math::glibc::logf. All 32 outputs under mesa_stella/xronfict/ match byte-for-byte."
+[files.routine_map]
+"ronfict" = "crates/spyres-stella/src/ronfndec.rs::run_xronfict_table+run_xronfict_all"
 
 [[files]]
 upstream_path = "stella/vladsf/ronfndec.trf"
@@ -1005,35 +1061,54 @@ upstream_path = "stella/vladsf/sahaeqn.f"
 module = "stella"
 upstream_lines = 524
 upstream_sha256 = "f5641ed06823f915dfd5d6778564bb1c49fa7c6f93e4175666408731cb4105f4"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/sahaeqn.rs", "crates/spyres-stella/src/sahaeqn_tables.rs"]
+notes = "STELLA S1b (#172): Saha-Boltzmann ionization balance preserving REAL*4-rounded ionpotHminus and sahacoef override."
+[files.routine_map]
+"sahaeqn" = "crates/spyres-stella/src/sahaeqn.rs::sahaeqn"
 
 [[files]]
 upstream_path = "stella/vladsf/setnucms.f"
 module = "stella"
 upstream_lines = 52
 upstream_sha256 = "12eff92f47052fbc6762dacda2016ad7786516f89307f9b95c4d2bbea836d118"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/setnucms.rs"]
+notes = "STELLA S1b (#172): nuclear masses preserving upstream duplicates at Z=84/85 and Z=94/95."
+[files.routine_map]
+"setnucms" = "crates/spyres-stella/src/setnucms.rs::setnucms"
 
 [[files]]
 upstream_path = "stella/vladsf/sparseblas.f"
 module = "stella"
 upstream_lines = 1469
 upstream_sha256 = "94d7f90770d95a3ce15dead9b664e85ea815e68bfbabfc21cb5dfa684d17713e"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): ports the 3 sparse BLAS routines called by xronfict (SGTHR, IGATHER, ICOPY); remaining 18 routines are uncalled on the ccsn_IIp xronfict path and deferred (#172)."
+[files.routine_map]
+"SGTHR" = "crates/spyres-stella/src/xronf_math.rs::sgthr"
+"IGATHER" = "crates/spyres-stella/src/xronf_math.rs::igather"
+"ICOPY" = "crates/spyres-stella/src/xronf_math.rs::icopy"
 
 [[files]]
 upstream_path = "stella/vladsf/tablsort.f"
 module = "stella"
 upstream_lines = 494
 upstream_sha256 = "1c308f76122eee8e455c4f6beb7ba7eabdb7e2f735dabf2bc79d02c4706dcc66"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): indexed table sorting helpers (TABLSORT, STBLSORT, ITABLSRT)."
+[files.routine_map]
+"TABLSORT" = "crates/spyres-stella/src/xronf_math.rs::tablsort"
+"STBLSORT" = "crates/spyres-stella/src/xronf_math.rs::stblsort"
+"ITABLSRT" = "crates/spyres-stella/src/xronf_math.rs::itablsrt"
 
 [[files]]
 upstream_path = "stella/vladsf/valence_nl.f"
 module = "stella"
 upstream_lines = 49
 upstream_sha256 = "18acff52a9847719ef0b3c0783aa7f1f034d3ecf0232acd10b44bed3e56ab973"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "STELLA S1b (#172): valence shell (n, l) lookup helper."
+[files.routine_map]
+"valence_nl" = "crates/spyres-stella/src/xronf_math.rs::valence_nl"
 
 [[files]]
 upstream_path = "stella/vladsf/y12m.f"

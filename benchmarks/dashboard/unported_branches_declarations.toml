@@ -253,6 +253,21 @@ manifest_policy = "must_mark_partial"
 manifest_routines = ["stella/src/stradio.f::StradIO"]
 notes = "c1: STELLA S1a covers StradIO modes 'we'/'rm'/'rc'; remaining modes are deferred to later STELLA stages (#172)."
 
+[[entries]]
+id = "stella::xronf_math::hminus_absorp_ff"
+crate = "spyres-stella"
+symbol = "hminus_absorp"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "hMinusAbsorp free-free branch"
+file_hint = "crates/spyres-stella/src/xronf_math.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/vladsf/hMinusAbsorp.f:47,52"
+manifest_files = ["stella/vladsf/hMinusAbsorp.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/vladsf/hMinusAbsorp.f::hMinusAbsorp"]
+notes = "c1: STELLA S1b covers bound-free H- opacity (modes 2 and 4); free-free modes 1 and 3 reference undeclared variable `n` upstream at stella/vladsf/hMinusAbsorp.f:47,52 and return StellaError::Unsupported (#172)."
+
 # ---------------------------------------------------------------------------
 # Defensive / API subset wrappers: Category (c2)
 # ---------------------------------------------------------------------------

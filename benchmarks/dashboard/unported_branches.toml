@@ -3,21 +3,21 @@
 
 [summary]
 schema_version = 1
-scanned_rust_files = 1249
+scanned_rust_files = 1260
 test_files_excluded = 186
 test_hits_excluded = 11
 suppressed_tier2_hits = 101
-tracked_branch_hits = 56
+tracked_branch_hits = 57
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 0
 unported_branch = 6
 declared_unsupported = 0
-deferred_scope = 7
+deferred_scope = 8
 api_subset = 12
 upstream_faithful = 11
 stale_scaffolding = 20
-comment_hits = 104
+comment_hits = 106
 stale_comments = 46
 
 [[branches]]
@@ -971,6 +971,23 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "other => Err(StellaError::Unsupported(format!("
+
+[[branches]]
+id = "stella::xronf_math::hminus_absorp_ff"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/xronf_math.rs"
+symbol = "hminus_absorp"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/vladsf/hMinusAbsorp.f (deferred_scope)"]
+manifest_routines = ["stella/vladsf/hMinusAbsorp.f::hMinusAbsorp"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "1 | 3 => Err(StellaError::Unsupported("
 
 [[stale_comments]]
 path = "crates/spyres-adipls/src/adipls_kernels.rs"
