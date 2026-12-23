@@ -2590,9 +2590,9 @@ commands = [
   "cd \"${SCRATCH_DIR}/stella/eve/run\" && ./eve2.exe",
   "cd \"${SCRATCH_DIR}/stella/vladsf\" && for i in 1 2 3 4 5 6; do ./xronfict.exe \"$i\" > \"mesa_log.$i\"; done",
   "cd \"${SCRATCH_DIR}/stella/strad/run\" && rm -f mesa.prf mesa.crv mesa.res mesa.bm mesa.swd && ./xstella6_mesa.exe && cd ../../res && ./stella_extras",
-  "python3 scripts/data/build_mesa_stella.py --stella-run \"${SCRATCH_DIR}/stella\" --ccsn-run \"${SCRATCH_DIR}/ccsn\" --mesa-dir \"${MESA_DIR}\" --stage \"${SCRATCH_DIR}/stage/mesa_stella\" --out \"${SCRATCH_DIR}/mesa-stella-v1.tar.zst\" --version v1",
+  "python3 scripts/data/build_mesa_stella.py --stella-run \"${SCRATCH_DIR}/stella\" --ccsn-run \"${SCRATCH_DIR}/ccsn\" --mesa-dir \"${MESA_DIR}\" --stage \"${SCRATCH_DIR}/stage/mesa_stella\" --out \"${SCRATCH_DIR}/mesa-stella-v2.tar.zst\" --version v2",
 ]
-notes = "Long single-core reference pipeline (~26 min after ccsn_IIp part5 ~11 min); packaged on demand via scripts/data/build_mesa_stella.py into mesa-stella-v1.tar.zst."
+notes = "Long single-core reference pipeline (~26 min after ccsn_IIp part5 ~11 min); packaged on demand via scripts/data/build_mesa_stella.py into mesa-stella-v2.tar.zst."
 [suites.env]
 OMP_NUM_THREADS = "1"
 OPENBLAS_NUM_THREADS = "1"

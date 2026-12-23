@@ -1,4 +1,52 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Test taxonomy fragment for 'stella' (merged by merge_registries).
 
-# No test files classified under 'stella' yet.
+[[tests]]
+path = "crates/spyres-stella/tests/eve2.rs"
+language = "rust"
+module = "stella"
+kind = "oracle"
+provenance = "MESA 26.4.1 STELLA eve2 reference outputs (SPYRES_STELLA_BUNDLE, mesa-stella-v2.tar.zst, bundle mesa_stella; mesa.rho, mesa.xni, mesa.mod, res.tst, test.sn2 compared byte-for-byte against ccsn_IIp inputs, plus 0-ULP to_bits checks on decoded mesa.mod fields; fails closed when missing under SPYRES_REQUIRE_ZERO_SKIPS; #172)"
+
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/eve2/mesa.rho"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/eve/evesn2.f::EVE",
+  "stella/src/stradio.f::StradIO",
+]
+
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/eve2/mesa.xni"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/eve/evesn2.f::EVE",
+  "stella/src/stradio.f::StradIO",
+]
+
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/eve2/mesa.mod"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/eve/evesn2.f::EVE",
+  "stella/src/stradio.f::StradIO",
+]
+
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/eve2/res.tst"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/eve/evesn2.f::EVE",
+]
+
+[[tests.oracles]]
+reference = "mesa_stella:mesa_stella/eve2/test.sn2"
+recipe = "benchmarks/fortran_mesa/recipes/stella_ccsn_iip.toml"
+precision = "exact"
+routines = [
+  "stella/eve/evesn2.f::EVE",
+]

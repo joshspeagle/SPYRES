@@ -270,18 +270,18 @@ description = "Provenance of the regenerated star/make_pre_ccsn_13bvn part-6 mod
 
 [[bundles]]
 name = "mesa_stella"
-archive = "mesa-stella-v1.tar.zst"
+archive = "mesa-stella-v2.tar.zst"
 kind = "tar_zst"
 bundle_root = "data"
 target_relpath = "mesa_stella"
 manifest_file = "bundle_hashes/mesa_stella.sha256.tsv"
-sentinel_relpaths = ["mesa_stella/PROVENANCE.json", "mesa_stella/SHA256SUMS.tsv", "mesa_stella/inputs/mesa.hyd", "mesa_stella/eve2/mesa.rho", "mesa_stella/xronfict/mesa.ab", "mesa_stella/xstella6_mesa/mesa.lbol", "mesa_stella/stella_extras/mesa.vel_feII"]
-archive_sha256 = "6721a104afcf918bafa314458054b3bc0c54e7132e78ec37b4157c18ce277156"
-archive_size_bytes = 8635071
-unpacked_size_bytes = 65459723
+sentinel_relpaths = ["mesa_stella/PROVENANCE.json", "mesa_stella/SHA256SUMS.tsv", "mesa_stella/inputs/mesa.hyd", "mesa_stella/eve2/mesa.mod", "mesa_stella/eve2/mesa.rho", "mesa_stella/xronfict/mesa.ab", "mesa_stella/xstella6_mesa/mesa.lbol", "mesa_stella/stella_extras/mesa.vel_feII"]
+archive_sha256 = "56f1f853c64baafedfc92845839469069ccb624ac1af7351d73c99512e4cfd90"
+archive_size_bytes = 8680231
+unpacked_size_bytes = 65525684
 test_only = true
 on_demand = true
-description = "Per-program MESA 26.4.1 STELLA reference outputs for star/test_suite/ccsn_IIp (#172, S0): 89 members across inputs/ (mesa.hyd, mesa.abn), eve2/, xronfict/, xstella6_mesa/, and stella_extras/ (NFREQ=40, Mzon=400, SDK 26.6.1, gfortran 15.2.0, CRMATH, sequential 1-thread run). Opt-in; fetch with spyres data fetch --bundle mesa_stella."
+description = "Per-program MESA 26.4.1 STELLA reference outputs for star/test_suite/ccsn_IIp (#172, S0/S1a): 90 members across inputs/ (mesa.hyd, mesa.abn), eve2/ (including mesa.mod), xronfict/, xstella6_mesa/, and stella_extras/ (NFREQ=40, Mzon=400, SDK 26.6.1, gfortran 15.2.0, CRMATH, sequential 1-thread run). Opt-in; fetch with spyres data fetch --bundle mesa_stella."
 
 [[bundles]]
 name = "op_mono_op4stars"
