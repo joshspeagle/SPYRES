@@ -59,7 +59,7 @@ assert (
     )
     == []
 )
-if fetch.resolve_mesa_test_inputs_dir().is_dir():
+if gap_markers.require_mesa_test_inputs_dir() is not None:
     assert (
         dashboard.dashboard_main(
             ["check", "--repo-root", root]

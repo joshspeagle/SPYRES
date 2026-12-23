@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Known-gaps fragment for 'colors' (merged by merge_registries).
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-colors"
+file = "crates/spyres-colors/tests/colors/mesa_data_pins.rs"
+test_name = "packaged_mesa_colors_files_equal_a_local_mesa_tree_when_present"
+issue = "#2136"
+role = "campaign"
+expect_fail_when_run = true
+reason = "Needs full MESA data/colors_data/* files (set MESA_DIR to a full upstream MESA tree). The CI mesa_test_inputs bundle omits colors_data files, while the sibling SHA-256 pin test checks all 18 embedded files unconditionally in CI."

@@ -452,10 +452,119 @@ fn load_captured_modes_by_call(path: &Path) -> BTreeMap<usize, Vec<ModeRow>> {
     by_call
 }
 
-fn load_and_hydrate_mod(case_dir: &Path, mod_path: &Path) -> StarModel {
+struct CaptureCasePaths {
+    case_dir: PathBuf,
+    inlist_name: &'static str,
+    mod_path: PathBuf,
+    modes_tsv: PathBuf,
+}
+
+fn resolve_capture_case(
+    case_name: &str,
+    mod_filename: &str,
+    fallback_inlist: &'static str,
+) -> Option<CaptureCasePaths> {
+    if let Some(raw) = std::env::var_os("SPYRES_ADIPLS_CAPTURES") {
+        let trimmed = raw.to_string_lossy();
+        let trimmed = trimmed.trim();
+        if !trimmed.is_empty() {
+            let root = PathBuf::from(trimmed);
+            assert!(
+                root.is_dir(),
+                "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
+                root.display()
+            );
+            let case_dir = root.join(case_name);
+            let inlist_name = if case_dir.join("inlist").is_file() {
+                "inlist"
+            } else {
+                fallback_inlist
+            };
+            let mod_path = case_dir.join("pulse_tap/models").join(mod_filename);
+            let modes_tsv = case_dir.join("a0tap/modes.tsv");
+            for path in [
+                case_dir.join(inlist_name),
+                mod_path.clone(),
+                modes_tsv.clone(),
+            ] {
+                assert!(
+                    path.is_file(),
+                    "missing required capture input `{}` under SPYRES_ADIPLS_CAPTURES",
+                    path.display()
+                );
+            }
+            return Some(CaptureCasePaths {
+                case_dir,
+                inlist_name,
+                mod_path,
+                modes_tsv,
+            });
+        }
+    }
+
+    let data_dir = spyres_utils::resolve_spyres_data_dir();
+    let captures_root = data_dir.join("mesa_adipls_captures");
+    let histories_root = std::env::var_os("SPYRES_HISTORIES_DIR")
+        .filter(|v| !v.is_empty())
+        .map_or_else(
+            || {
+                data_dir.parent().map_or_else(
+                    || PathBuf::from("mesa_histories"),
+                    |p| p.join("mesa_histories"),
+                )
+            },
+            PathBuf::from,
+        );
+    let inputs_root = spyres_utils::resolve_mesa_test_inputs_dir();
+    let case_dir = inputs_root.join("astero/test_suite").join(case_name);
+    let inlist_name = if case_dir.join("inlist").is_file() {
+        "inlist"
+    } else {
+        fallback_inlist
+    };
+    let inlist_path = case_dir.join(inlist_name);
+    let mod_path = histories_root
+        .join("runs/astero")
+        .join(case_name)
+        .join("pulse_tap/models")
+        .join(mod_filename);
+    let modes_tsv = captures_root.join(case_name).join("a0tap/modes.tsv");
+    if inlist_path.is_file() && mod_path.is_file() && modes_tsv.is_file() {
+        return Some(CaptureCasePaths {
+            case_dir,
+            inlist_name,
+            mod_path,
+            modes_tsv,
+        });
+    }
+    assert!(
+        !spyres_utils::require_zero_skips_enabled(),
+        "missing mesa_adipls_captures / mesa_histories / mesa_test_inputs \
+         inputs for {case_name} (run `spyres data fetch \
+         --include-test-inputs`, set SPYRES_ADIPLS_CAPTURES, or set \
+         SPYRES_REQUIRE_ZERO_SKIPS=0 locally): inlist={}, mod={}, modes={}",
+        inlist_path.display(),
+        mod_path.display(),
+        modes_tsv.display()
+    );
+    eprintln!(
+        "NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out): missing inputs for \
+         {case_name} (inlist={}, mod={}, modes={})",
+        inlist_path.display(),
+        mod_path.display(),
+        modes_tsv.display()
+    );
+    None
+}
+
+fn load_and_hydrate_mod(
+    case_dir: &Path,
+    inlist_name: &str,
+    mod_path: &Path,
+) -> StarModel {
     let bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir,
-        "inlist",
+        inlist_name,
         InlistLoadOptions {
             allow_unsupported_controls: true,
             resolution_factor: None,
@@ -471,21 +580,34 @@ fn load_and_hydrate_mod(case_dir: &Path, mod_path: &Path) -> StarModel {
     let mut model =
         read_mod_str_with_dir(&text, controls, bundle.job, Some(case_dir))
             .expect("read_mod_str_with_dir");
-    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(bundle.eos_config), None);
-    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(bundle.kap_config));
+    model.restore_controls_snapshot(
+        "stage_1",
+        "test_setup",
+        None,
+        None,
+        Some(bundle.eos_config),
+        None,
+    );
+    model.restore_controls_snapshot(
+        "stage_1",
+        "test_setup",
+        None,
+        None,
+        None,
+        Some(bundle.kap_config),
+    );
     set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
+    spyres_star::io::report::set_phot_info(&mut model);
     model
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-fn verify_surface_effects_captures(root: &Path) {
-    let case_dir = root.join("surface_effects");
-    let model = load_and_hydrate_mod(
-        &case_dir,
-        &case_dir.join("pulse_tap/models/adipls_eval_000001_step_0000954.mod"),
-    );
+fn verify_surface_effects_captures(paths: &CaptureCasePaths) {
+    let case_dir = &paths.case_dir;
+    let model =
+        load_and_hydrate_mod(case_dir, paths.inlist_name, &paths.mod_path);
     let mut ctrl = parse_astero_search_controls_with_options(
-        &case_dir,
+        case_dir,
         InlistLoadOptions {
             allow_unsupported_controls: true,
             resolution_factor: None,
@@ -494,11 +616,10 @@ fn verify_surface_effects_captures(root: &Path) {
     .expect("parse astero");
     ctrl.weights.chi2_seismo_fraction = 1.0;
 
-    let cap_modes =
-        load_captured_modes_by_call(&case_dir.join("a0tap/modes.tsv"));
+    let cap_modes = load_captured_modes_by_call(&paths.modes_tsv);
     // The capture tree is an input: ADIPLS and the sample write elsewhere.
     let out = TempCaseDir::new("captures_surface_effects_out");
-    let mut driver = AsteroAdipls::init(&case_dir, &ctrl).expect("init");
+    let mut driver = AsteroAdipls::init(case_dir, &ctrl).expect("init");
     driver.set_output_root(&out.path, &ctrl.astero_results_directory);
     for (l, call_id) in [(0usize, 1usize), (1, 2), (2, 3), (3, 4)] {
         let f_min =
@@ -558,7 +679,7 @@ fn verify_surface_effects_captures(root: &Path) {
             my_param3: 0.0,
         },
         1,
-        &case_dir,
+        case_dir,
         &out.path,
     )
     .expect("surface_effects eval_model_astero_sample");
@@ -568,19 +689,17 @@ fn verify_surface_effects_captures(root: &Path) {
     }
 }
 
-fn verify_astero_adipls_captures(root: &Path) {
-    let case_dir = root.join("astero_adipls");
-    let model = load_and_hydrate_mod(
-        &case_dir,
-        &case_dir.join("pulse_tap/models/adipls_eval_000001_step_0000050.mod"),
-    );
+fn verify_astero_adipls_captures(paths: &CaptureCasePaths) {
+    let case_dir = &paths.case_dir;
+    let model =
+        load_and_hydrate_mod(case_dir, paths.inlist_name, &paths.mod_path);
     let mut ctrl = AsteroSearchControls::default();
     ctrl.oscillation_code = String::from("adipls");
     ctrl.add_center_point = true;
     ctrl.keep_surface_point = false;
     ctrl.add_atmosphere = true;
     let mut driver =
-        AsteroAdipls::init_with_redistribute(&case_dir, &ctrl, true)
+        AsteroAdipls::init_with_redistribute(case_dir, &ctrl, true)
             .expect("astero_adipls init_with_redistribute");
     let out = TempCaseDir::new("captures_astero_adipls_out");
     driver.set_output_root(&out.path, &ctrl.astero_results_directory);
@@ -595,8 +714,7 @@ fn verify_astero_adipls_captures(root: &Path) {
             true, 0, 1.0,
         )
         .expect("astero_adipls do_adipls_get_one_el_info");
-    let cap_modes =
-        load_captured_modes_by_call(&case_dir.join("a0tap/modes.tsv"));
+    let cap_modes = load_captured_modes_by_call(&paths.modes_tsv);
     let cap = &cap_modes[&1];
     assert_ne!(got.len(), 0);
     assert_eq!(got.len(), cap.len(), "astero_adipls call 1 mode count");
@@ -616,23 +734,23 @@ fn verify_astero_adipls_captures(root: &Path) {
 
 #[test]
 fn test_adipls_a3_captures_parity_pipeline() {
-    let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").ok();
-    let path_str = raw.as_deref().map_or("", str::trim);
-    if path_str.is_empty() {
-        eprintln!(
-            "INFO: SPYRES_ADIPLS_CAPTURES unset; external A3 capture parity not run"
-        );
+    let Some(surface_paths) = resolve_capture_case(
+        "surface_effects",
+        "adipls_eval_000001_step_0000954.mod",
+        "inlist_surface_effects_header",
+    ) else {
         return;
-    }
-    let root = PathBuf::from(path_str);
-    assert!(
-        root.is_dir(),
-        "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
-        root.display()
-    );
+    };
+    let Some(astero_paths) = resolve_capture_case(
+        "astero_adipls",
+        "adipls_eval_000001_step_0000050.mod",
+        "inlist",
+    ) else {
+        return;
+    };
 
-    verify_surface_effects_captures(&root);
-    verify_astero_adipls_captures(&root);
+    verify_surface_effects_captures(&surface_paths);
+    verify_astero_adipls_captures(&astero_paths);
 }
 
 #[test]
@@ -670,9 +788,11 @@ fn test_adipls_get_one_el_info_requires_cache_and_reads_cached_r_rsun() {
         .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
         .expect("cached get_one_el_info");
 
-    model.override_controls_with("test", "test setup", |ctl_mut| {
-        ctl_mut.tau_factor = 0.5;
-    }).unwrap();
+    model
+        .override_controls_with("test", "test setup", |ctl_mut| {
+            ctl_mut.tau_factor = 0.5;
+        })
+        .unwrap();
     model.tau_base = 1.0e99;
     model.l_center = 16.0 * spyres_const::L_SUN;
     let live = eval_photosphere_info(&model);

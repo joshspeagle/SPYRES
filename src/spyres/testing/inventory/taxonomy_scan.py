@@ -62,7 +62,8 @@ _MESA_TEST_INPUTS_ANCHOR_RE = re.compile(
 
 _BUNDLE_ORACLE_ID_RE = re.compile(
     r"\b(?:mesa-module-hex-v1(?:\.tar\.zst)?|mesa-replay-v1(?:\.tar\.zst)?|"
-    r"SPYRES_ADIPLS_CAPTURES|SPYRES_PULSE_TAP_DIR)\b"
+    r"mesa-stella-v\d+(?:\.tar\.zst)?|"
+    r"SPYRES_ADIPLS_CAPTURES|SPYRES_PULSE_TAP_DIR|SPYRES_STELLA_BUNDLE)\b"
 )
 
 
@@ -94,8 +95,10 @@ _ORACLE_CODE_SIGNALS_RE = re.compile(
     r"module_hex|"
     r"reference_histories|"
     r"\bmesa_histories\b|"
+    r"\bmesa_stella\b|"
     r"SPYRES_ADIPLS_CAPTURES|"
     r"SPYRES_PULSE_TAP_DIR|"
+    r"SPYRES_STELLA_BUNDLE|"
     r"resolve_mesa_test_inputs_dir|"
     r"require_mesa_test_inputs_dir|"
     r"evaluate_defaults_parity|"
@@ -762,7 +765,11 @@ def validate_oracle_provenance(
                 f"{rec.path}: cites {bid!r} in provenance without referencing "
                 "`module_hex` or 64-bit IEEE-754 hex captures in test code"
             )
-        elif bid in ("SPYRES_ADIPLS_CAPTURES", "SPYRES_PULSE_TAP_DIR"):
+        elif bid in (
+            "SPYRES_ADIPLS_CAPTURES",
+            "SPYRES_PULSE_TAP_DIR",
+            "SPYRES_STELLA_BUNDLE",
+        ):
             if bid not in code:
                 errors.append(
                     f"{rec.path}: cites {bid!r} in provenance without "

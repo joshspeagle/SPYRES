@@ -356,6 +356,12 @@ fn count_fixed_slices(prefix: &str) -> usize {
 fn test_kap_full_tables_all_slices_loaded_and_distinct() {
     let tables = kap_tables().expect("kap_tables failed");
     if tables.fixed_sets.len() < 8 {
+        assert!(
+            !spyres_utils::require_zero_skips_enabled(),
+            "kap_full bundle missing (got {} fixed sets < 8; run \
+             `spyres data fetch` or set SPYRES_REQUIRE_ZERO_SKIPS=0 locally)",
+            tables.fixed_sets.len()
+        );
         for (expected, min_slices) in
             [("gs98", 48), ("lowT_fa05_gs98", 28), ("a09", 16)]
         {
@@ -724,14 +730,17 @@ fn test_aesopus_hdf5_loader_reads_rcrb_table_and_evaluates_opacities() {
 }
 
 #[test]
+#[ignore = "#2136: needs full MESA data/kap_data/AESOPUS_AGSS09.h5 absent from CI mesa_test_inputs bundle"]
 fn test_aesopus_hdf5_loader_matches_bundled_agss09_bit_for_bit() {
     let mesa_h5 = spyres_utils::resolve_mesa_test_inputs_dir()
         .join("data")
         .join("kap_data")
         .join("AESOPUS_AGSS09.h5");
-    if !mesa_h5.is_file() {
-        return;
-    }
+    assert!(
+        mesa_h5.is_file(),
+        "missing full MESA file `{}` (set MESA_DIR to a full MESA tree)",
+        mesa_h5.display()
+    );
     let parsed = spyres_kap::load_aesopus_hdf5_file(&mesa_h5)
         .expect("parse AESOPUS_AGSS09.h5");
     let bundled = &kap_tables().expect("kap tables").aesopus;

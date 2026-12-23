@@ -186,15 +186,16 @@ fn packaged_mesa_colors_files_match_their_pinned_sha256() {
 }
 
 #[test]
+#[ignore = "#2136: needs full MESA data/colors_data/* absent from CI mesa_test_inputs bundle"]
 fn packaged_mesa_colors_files_equal_a_local_mesa_tree_when_present() {
-    let Ok(mesa_dir) = std::env::var("MESA_DIR") else {
-        return;
-    };
+    let mesa_dir = std::env::var("MESA_DIR").expect(
+        "set MESA_DIR to a full MESA tree containing data/colors_data/*",
+    );
     for file in MESA_COLORS_DATA {
         let path = Path::new(&mesa_dir).join(file.rel_path);
-        let Ok(on_disk) = std::fs::read(&path) else {
-            continue;
-        };
+        let on_disk = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!("missing full MESA colors file {}: {e}", path.display())
+        });
         assert!(
             on_disk == *file.bytes(),
             "{} differs from {}",

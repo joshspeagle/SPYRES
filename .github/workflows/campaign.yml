@@ -521,7 +521,7 @@ jobs:
           cargo test -p spyres-eos --release --no-fail-fast \
             -- --ignored \
             2>&1 | tee "$LOG_DIR/eos_ignored.log"
-          cargo test -p spyres-atm -p spyres-ionization --release --no-fail-fast \
+          cargo test -p spyres-atm -p spyres-ionization -p spyres-colors --release --no-fail-fast \
             -- --ignored \
             2>&1 | tee "$LOG_DIR/micro_ignored.log"
           cargo test -p spyres-mtx --release --no-fail-fast \

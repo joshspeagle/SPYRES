@@ -219,15 +219,19 @@ fn test_ion_loader_helpers_and_validation_checks() {
 }
 
 #[test]
+#[ignore = "#2136: needs full MESA data/ionization_data/ion_00z00x.data absent from CI mesa_test_inputs bundle"]
 fn test_read_upstream_fortran_cache_and_fe56_when_mesa_dir_present() {
-    let Some(mesa_dir) = std::env::var_os("MESA_DIR") else {
-        return;
-    };
+    let mesa_dir = std::env::var_os("MESA_DIR").expect(
+        "set MESA_DIR to a full MESA tree containing \
+         data/ionization_data/ion_00z00x.data",
+    );
     let ion_data_dir =
         PathBuf::from(mesa_dir).join("data").join("ionization_data");
-    if !ion_data_dir.join("ion_00z00x.data").is_file() {
-        return;
-    }
+    assert!(
+        ion_data_dir.join("ion_00z00x.data").is_file(),
+        "missing full MESA file `{}`",
+        ion_data_dir.join("ion_00z00x.data").display()
+    );
 
     let fe56 = Fe56He4Table::from_data_dir(&ion_data_dir)
         .expect("Fe56He4Table::from_data_dir");

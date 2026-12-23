@@ -301,16 +301,13 @@ fn load_and_hydrate_captured_mod(
 }
 
 #[test]
+#[ignore = "#2136: needs a0tap/store_000001.fgong.bin absent from CI mesa_adipls_captures bundle (set SPYRES_ADIPLS_CAPTURES)"]
 fn test_fgong_atm_parity_against_astero_adipls_capture() {
-    let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").ok();
-    let path_str = raw.as_deref().map_or("", str::trim);
-    if path_str.is_empty() {
-        eprintln!(
-            "INFO: SPYRES_ADIPLS_CAPTURES unset; external capture parity not run"
-        );
-        return;
-    }
-    let root = PathBuf::from(path_str);
+    let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").expect(
+        "set SPYRES_ADIPLS_CAPTURES to a local capture root containing \
+         astero_adipls/a0tap/store_000001.fgong.bin",
+    );
+    let root = PathBuf::from(raw.trim());
     assert!(
         root.is_dir(),
         "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",

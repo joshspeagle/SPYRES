@@ -35,6 +35,7 @@ flowchart TD
 
 - **Safe Rust infrastructure**: Configuration schemas (`schema`), table loading (`data`), reference checks (`testing`), worker pools (`utils`), and dual numbers (`auto_diff`) enforce `#![forbid(unsafe_code)]`. Only `spyres-crlibm-sys` wraps vendored C99 math via FFI.
 - **Parallel shell execution**: Multi-zone microphysics (`eos`, `kap`, `rates`, `net`, `neu`, `turb`, `atm`, `chem`, `ionization`, `colors`) and 1D evolution engines parallelize across shells with `rayon`. See [Performance & Numerics](../guides/performance-and-numerics.md) to tune thread counts.
+- **Bundled standalone codes**: Safe Rust ports of MESA's bundled pulsation codes (`spyres-gyre`, `spyres-adipls`) and supernova light-curve code (`spyres-stella`, `#172`, not yet exposed through a Python package) live in their own workspace crates under `crates/`.
 
 ## 2. Forward-Mode Dual and Hyperdual Automatic Differentiation
 

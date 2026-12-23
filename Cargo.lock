@@ -578,6 +578,7 @@ dependencies = [
  "spyres-num",
  "spyres-schema",
  "spyres-star",
+ "spyres-utils",
 ]
 
 [[package]]
@@ -974,6 +975,15 @@ dependencies = [
  "spyres-turb",
  "spyres-utils",
  "toml_edit",
+]
+
+[[package]]
+name = "spyres-stella"
+version = "0.1.0"
+dependencies = [
+ "spyres-const",
+ "spyres-math",
+ "spyres-utils",
 ]
 
 [[package]]
