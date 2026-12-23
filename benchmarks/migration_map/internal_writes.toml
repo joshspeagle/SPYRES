@@ -334,6 +334,7 @@ trigger = "In save_gyre_mode_info: when (len_trim(save_mode_filename) <= 0), set
 evidence = "case:astero/astero_gyre case:astero/fast_from_file"
 issues = ["#1815"]
 notes = "no-mutation-equivalent; Equivalent: startup write_astero_search_controls (astero_run_support.f90:134) precedes evolution and every later reader (gyre_support.f90:289,296; adipls_support.f90:183-190) applies the same blank fallback; no later reader observes unmutated save_mode_filename (#1915)."
+# call chain: direct: ce_binary_finish_step asserts donor.controls.mix_factor == 1.0
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l355"
 namelist = "controls"
@@ -342,9 +343,10 @@ mesa_source = "binary/private/binary_ce.f90:355"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_donor% mix_factor = 1d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
+# call chain: direct: ce_binary_finish_step asserts donor.controls.dxdt_nuc_factor == 1.0
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l356"
 namelist = "controls"
@@ -353,8 +355,8 @@ mesa_source = "binary/private/binary_ce.f90:356"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_donor% dxdt_nuc_factor = 1d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l359"
@@ -367,6 +369,7 @@ trigger = "In CE_binary_finish_step: executes b% s_accretor% mix_factor = 1d0"
 evidence = "test:spyres-runner::cov3c_binary_coverage::ce_finish_step_detachment_restores_companion_mix_factor"
 issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
+# call chain: direct: ce_binary_finish_step asserts acc.controls.dxdt_nuc_factor == 1.0
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l360"
 namelist = "controls"
@@ -375,9 +378,10 @@ mesa_source = "binary/private/binary_ce.f90:360"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_accretor% dxdt_nuc_factor = 1d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
+# call chain: direct: ce_binary_finish_step asserts sys.controls.keep_donor_fixed == false and ce.keep_donor_fixed == false
 [[internal_writes]]
 site_id = "binary_ce:keep_donor_fixed:l364"
 namelist = "binary_controls"
@@ -386,9 +390,10 @@ mesa_source = "binary/private/binary_ce.f90:364"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
 status = "ported"
 trigger = "In CE_binary_finish_step: executes b% keep_donor_fixed = .false."
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
+# call chain: direct: ce_init asserts donor.controls.mix_factor == 0.0
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l66"
 namelist = "controls"
@@ -397,9 +402,10 @@ mesa_source = "binary/private/binary_ce.f90:66"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% s_donor% mix_factor = 0d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
+# call chain: direct: ce_init asserts donor.controls.dxdt_nuc_factor == 0.0
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l67"
 namelist = "controls"
@@ -408,8 +414,8 @@ mesa_source = "binary/private/binary_ce.f90:67"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% s_donor% dxdt_nuc_factor = 0d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l69"
@@ -422,6 +428,7 @@ trigger = "In CE_init: executes b% s_accretor% mix_factor = 0d0"
 evidence = "test:spyres-runner::cov3c_binary_coverage::ce_init_two_stars_zeroes_companion_mix_factor"
 issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
+# call chain: direct: ce_init asserts acc.controls.dxdt_nuc_factor == 0.0
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l70"
 namelist = "controls"
@@ -430,9 +437,10 @@ mesa_source = "binary/private/binary_ce.f90:70"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% s_accretor% dxdt_nuc_factor = 0d0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
+# call chain: direct: ce_init asserts sys.controls.keep_donor_fixed == true and ce.keep_donor_fixed == true
 [[internal_writes]]
 site_id = "binary_ce:keep_donor_fixed:l79"
 namelist = "binary_controls"
@@ -441,8 +449,8 @@ mesa_source = "binary/private/binary_ce.f90:79"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
 status = "ported"
 trigger = "In CE_init: executes b% keep_donor_fixed = .true."
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-binary::physics::ce::tests::ce_init_and_finish_step_assert_all_control_writes"
+issues = ["#1815"]
 notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_evolve:initial_bh_spin:l145"
@@ -1493,6 +1501,7 @@ trigger = "In get1_zams_model: executes s% initial_mass = m2"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:binary/double_bh"
 issues = ["#1815"]
 
+# call chain: direct: get_revised_mass asserts model.controls.initial_mass == 1.0 (idempotent write when entry/do_relax_mass already holds init_mass)
 [[internal_writes]]
 site_id = "init_model:initial_mass:l59"
 namelist = "controls"
@@ -1501,9 +1510,9 @@ mesa_source = "star/private/init_model.f90:59"
 rust_target = "crates/spyres-star/src/init/init_extra.rs::get_revised_mass"
 status = "ported"
 trigger = "In get_revised_mass: executes s% initial_mass = init_mass"
-evidence = ""
-issues = ["#1815", "#2058"]
-notes = "Equivalent: get_revised_mass is dead unexported private code with zero callers in MESA star/private/init_model.f90:27-62, and all live MESA mass-revision paths (get_zams_model, do_relax_mass) mutate model.controls.initial_mass identically (#1915)."
+evidence = "test:spyres-star::init::init_extra::tests::get_revised_mass_caps_dt_next_with_mesa_min_semantics"
+issues = ["#1815"]
+notes = "Equivalent: get_revised_mass is dead unexported private code with zero callers in MESA star/private/init_model.f90:27-62, and all live MESA mass-revision paths (get_zams_model, do_relax_mass) mutate model.controls.initial_mass identically (#1915). Idempotent on every path: star/private/init_model.f90:45 saves init_mass = s% initial_mass, do_read_saved_model (star/private/read_model.f90:223,283,368) reads initial_mass into a local and writes only s% mstar, and do_relax_mass (star/private/relax.f90:146-151,189; crates/spyres-star/src/init/relax_mass_comp.rs:235) either returns early without changing initial_mass or sets initial_mass = new_mass (= init_mass)."
 [[internal_writes]]
 site_id = "phase_separation:skye_use_ion_offsets:l111"
 namelist = "eos"
@@ -1526,6 +1535,7 @@ trigger = "In do_2component_phase_separation: executes s% eos_rq% Skye_use_ion_o
 evidence = "case:star/wd_cool_0.6M"
 issues = ["#1815"]
 
+# call chain: direct: read_star_photo asserts tsurf_factor == 1.35 and write_log site photo_in:force_tsurf_factor:l101
 [[internal_writes]]
 site_id = "photo_in:tsurf_factor:l103"
 namelist = "controls"
@@ -1534,9 +1544,10 @@ mesa_source = "star/private/photo_in.f90:103"
 rust_target = "crates/spyres-star/src/io/photo_mesa_in.rs::read_star_photo_with_extras"
 status = "ported"
 trigger = "In read_star_photo: executes s% Tsurf_factor = s% force_Tsurf_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::photo_restart_read_1024::read_star_photo_applies_force_factors_and_revised_max_yr_dt"
+issues = ["#1815"]
 
+# call chain: direct: read_star_photo asserts opacity_factor == 1.45 and write_log site photo_in:force_opacity_factor:l107
 [[internal_writes]]
 site_id = "photo_in:opacity_factor:l109"
 namelist = "controls"
@@ -1545,9 +1556,10 @@ mesa_source = "star/private/photo_in.f90:109"
 rust_target = "crates/spyres-star/src/io/photo_mesa_in.rs::read_star_photo_with_extras"
 status = "ported"
 trigger = "In read_star_photo: executes s% opacity_factor = s% force_opacity_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::photo_restart_read_1024::read_star_photo_applies_force_factors_and_revised_max_yr_dt"
+issues = ["#1815"]
 
+# call chain: direct: read_star_photo asserts max_years_for_timestep == 123.0 and write_log site photo_in:revised_max_yr_dt
 [[internal_writes]]
 site_id = "photo_in:max_years_for_timestep:l116"
 namelist = "controls"
@@ -1556,9 +1568,10 @@ mesa_source = "star/private/photo_in.f90:116-117"
 rust_target = "crates/spyres-star/src/io/photo_mesa_in.rs::read_star_photo_with_extras"
 status = "ported"
 trigger = "In read_star_photo: when (s% using_revised_max_yr_dt), sets s% max_years_for_timestep = s% revised_max_yr_dt"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::photo_restart_read_1024::read_star_photo_applies_force_factors_and_revised_max_yr_dt"
+issues = ["#1815"]
 
+# call chain: direct: read_star_photo asserts max_years_for_timestep == 456.0 and write_log site photo_in:astero_revised_max_yr_dt
 [[internal_writes]]
 site_id = "photo_in:max_years_for_timestep:l119"
 namelist = "controls"
@@ -1567,8 +1580,8 @@ mesa_source = "star/private/photo_in.f90:119-120"
 rust_target = "crates/spyres-star/src/io/photo_mesa_in.rs::read_star_photo_with_extras"
 status = "ported"
 trigger = "In read_star_photo: when (s% astero_using_revised_max_yr_dt), sets s% max_years_for_timestep = s% astero_revised_max_yr_dt"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::photo_restart_read_1024::read_star_photo_applies_force_factors_and_revised_max_yr_dt"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "read_model:tsurf_factor:l323"
@@ -1911,6 +1924,7 @@ trigger = "In do_relax_opacity_factor: executes s% opacity_factor = new_opacity_
 evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_opacity_factor asserts write_log relax:do_relax_opacity_factor:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l1542"
 namelist = "controls"
@@ -1919,9 +1933,10 @@ mesa_source = "star/private/relax.f90:1542"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_factor"
 status = "ported"
 trigger = "In do_relax_opacity_factor: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_opacity_factor asserts write_log relax:do_relax_opacity_factor:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l1547"
 namelist = "controls"
@@ -1930,9 +1945,10 @@ mesa_source = "star/private/relax.f90:1547"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_factor"
 status = "ported"
 trigger = "In do_relax_opacity_factor: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: RelaxOpacityFactor::before_evolve asserts max_model_number==None and write_log relax:turn_off_winds_and_clear_max_model
 [[internal_writes]]
 site_id = "relax:max_model_number:l1561"
 namelist = "controls"
@@ -1941,8 +1957,8 @@ mesa_source = "star/private/relax.f90:1561"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_factor"
 status = "ported"
 trigger = "In before_evolve_relax_opacity_factor: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:opacity_factor:l1596"
@@ -1967,6 +1983,7 @@ trigger = "In relax_opacity_factor_check_model: executes s% opacity_factor = nex
 evidence = "test:spyres-star::init::relax_extra::tests::relax_opacity_factor_and_tsurf_factor_step_and_validate"
 issues = ["#1815"]
 
+# call chain: direct: RelaxOpacityFactor::check_model asserts ts_stop.max_timestep == SECYER*(dt/SECYER)
 [[internal_writes]]
 site_id = "relax:max_timestep:l1614"
 namelist = "controls"
@@ -1975,9 +1992,10 @@ mesa_source = "star/private/relax.f90:1614"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityFactor::check_model"
 status = "ported"
 trigger = "In relax_opacity_factor_check_model: executes s% max_timestep = secyer*s% time_step"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_tsurf_factor noop asserts tsurf_factor == 1.0+5e-7 and write_log relax:do_relax_tsurf_factor:noop
 [[internal_writes]]
 site_id = "relax:tsurf_factor:l1644"
 namelist = "controls"
@@ -1986,9 +2004,10 @@ mesa_source = "star/private/relax.f90:1644"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In do_relax_Tsurf_factor: executes s% Tsurf_factor = new_Tsurf_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_tsurf_factor asserts write_log relax:do_relax_tsurf_factor:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l1656"
 namelist = "controls"
@@ -1997,9 +2016,10 @@ mesa_source = "star/private/relax.f90:1656"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In do_relax_Tsurf_factor: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_tsurf_factor asserts write_log relax:do_relax_tsurf_factor:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l1661"
 namelist = "controls"
@@ -2008,9 +2028,10 @@ mesa_source = "star/private/relax.f90:1661"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In do_relax_Tsurf_factor: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: RelaxTsurfFactor::before_evolve asserts max_model_number==None (via turn_off_winds_and_clear_max_model)
 [[internal_writes]]
 site_id = "relax:max_model_number:l1688"
 namelist = "controls"
@@ -2019,8 +2040,8 @@ mesa_source = "star/private/relax.f90:1688"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_tsurf_factor"
 status = "ported"
 trigger = "In before_evolve_relax_Tsurf_factor: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:cool_wind_agb_scheme:l170"
@@ -2245,6 +2266,7 @@ trigger = "In do_relax_mass: executes s% cool_wind_AGB_scheme = cool_wind_AGB_sc
 evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_mass_change asserts write_log relax:do_relax_mass_change:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l1913"
 namelist = "controls"
@@ -2253,9 +2275,10 @@ mesa_source = "star/private/relax.f90:1913"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_mass_change asserts write_log relax:do_relax_mass_change:enter max_years_for_timestep=10000.0
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l1915"
 namelist = "controls"
@@ -2264,8 +2287,8 @@ mesa_source = "star/private/relax.f90:1915"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_years_for_timestep = relax_mass_change_max_yrs_dt"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:cool_wind_rgb_scheme:l192"
@@ -2278,6 +2301,7 @@ trigger = "In do_relax_mass: executes s% cool_wind_RGB_scheme = cool_wind_RGB_sc
 evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_mass_change asserts write_log relax:do_relax_mass_change:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l1922"
 namelist = "controls"
@@ -2286,9 +2310,10 @@ mesa_source = "star/private/relax.f90:1922"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_mass_change asserts write_log relax:do_relax_mass_change:exit max_years_for_timestep=50.0 and final value
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l1923"
 namelist = "controls"
@@ -2297,8 +2322,8 @@ mesa_source = "star/private/relax.f90:1923"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In do_relax_mass_change: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l1925"
@@ -2333,6 +2358,7 @@ trigger = "In do_relax_mass: executes s% eps_mdot_factor = eps_mdot_factor"
 evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
+# call chain: direct: RelaxMassChange::before_evolve asserts max_model_number==None (via turn_off_winds_and_clear_max_model)
 [[internal_writes]]
 site_id = "relax:max_model_number:l1940"
 namelist = "controls"
@@ -2341,9 +2367,10 @@ mesa_source = "star/private/relax.f90:1940"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_mass_change"
 status = "ported"
 trigger = "In before_evolve_relax_mass_change: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: RelaxMassChange::check_model asserts mass_change == 4.0e-5 (done) and 2.0e-5 (step)
 [[internal_writes]]
 site_id = "relax:mass_change:l1983"
 namelist = "controls"
@@ -2352,8 +2379,8 @@ mesa_source = "star/private/relax.f90:1983"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMassChange::check_model"
 status = "ported"
 trigger = "In relax_mass_change_check_model: executes s% mass_change = final_mass_change"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number test:spyres-star::init::relax_extra::tests::relax_mass_change_and_center_families_smoke"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l1990"
@@ -2509,6 +2536,7 @@ trigger = "In before_evolve_relax_mass_scale: executes s% max_model_number = -11
 evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_m_center asserts write_log relax:do_relax_m_center:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l2379"
 namelist = "controls"
@@ -2517,9 +2545,10 @@ mesa_source = "star/private/relax.f90:2379"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_mass_comp::tests::relax_m_center_enter_exit_and_before_evolve_write_controls"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_m_center asserts write_log relax:do_relax_m_center:enter max_years_for_timestep=100.0
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2380"
 namelist = "controls"
@@ -2528,9 +2557,10 @@ mesa_source = "star/private/relax.f90:2380"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_years_for_timestep = relax_M_center_dt/secyer"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_mass_comp::tests::relax_m_center_enter_exit_and_before_evolve_write_controls"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_m_center asserts write_log relax:do_relax_m_center:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l2386"
 namelist = "controls"
@@ -2539,9 +2569,10 @@ mesa_source = "star/private/relax.f90:2386"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_mass_comp::tests::relax_m_center_enter_exit_and_before_evolve_write_controls"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_m_center asserts write_log relax:do_relax_m_center:exit max_years_for_timestep=50.0 and final value
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2387"
 namelist = "controls"
@@ -2550,9 +2581,10 @@ mesa_source = "star/private/relax.f90:2387"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In do_relax_M_center: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_mass_comp::tests::relax_m_center_enter_exit_and_before_evolve_write_controls"
+issues = ["#1815"]
 
+# call chain: direct: RelaxMCenter::before_evolve asserts max_model_number==None (setup_before_relax clears max_model_number immediately prior, so write_log attributes the transition to relax:setup_before_relax:l3878)
 [[internal_writes]]
 site_id = "relax:max_model_number:l2400"
 namelist = "controls"
@@ -2561,9 +2593,11 @@ mesa_source = "star/private/relax.f90:2400"
 rust_target = "crates/spyres-star/src/init/relax_mass_comp.rs::do_relax_m_center"
 status = "ported"
 trigger = "In before_evolve_relax_M_center: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_mass_comp::tests::relax_m_center_enter_exit_and_before_evolve_write_controls"
+issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_M_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2399-2400; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
+# call chain: direct: do_relax_r_center asserts write_log relax:do_relax_r_center:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l2528"
 namelist = "controls"
@@ -2572,9 +2606,10 @@ mesa_source = "star/private/relax.f90:2528"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_r_center asserts write_log relax:do_relax_r_center:enter max_years_for_timestep=1e2/SECYER
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2529"
 namelist = "controls"
@@ -2583,9 +2618,10 @@ mesa_source = "star/private/relax.f90:2529"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_years_for_timestep = relax_R_center_dt/secyer"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_r_center asserts write_log relax:do_relax_r_center:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l2535"
 namelist = "controls"
@@ -2594,9 +2630,10 @@ mesa_source = "star/private/relax.f90:2535"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_r_center asserts write_log relax:do_relax_r_center:exit max_years_for_timestep=50.0 and final value
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2536"
 namelist = "controls"
@@ -2605,9 +2642,10 @@ mesa_source = "star/private/relax.f90:2536"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In do_relax_R_center: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: RelaxRCenter::before_evolve asserts max_model_number==None (setup_before_relax clears max_model_number immediately prior, so write_log attributes the transition to relax:setup_before_relax:l3878)
 [[internal_writes]]
 site_id = "relax:max_model_number:l2549"
 namelist = "controls"
@@ -2616,9 +2654,11 @@ mesa_source = "star/private/relax.f90:2549"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_r_center"
 status = "ported"
 trigger = "In before_evolve_relax_R_center: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_R_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2548-2549; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
+# call chain: direct: do_relax_v_center asserts write_log relax:do_relax_v_center:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l2678"
 namelist = "controls"
@@ -2627,9 +2667,10 @@ mesa_source = "star/private/relax.f90:2678"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_v_center asserts write_log relax:do_relax_v_center:enter max_years_for_timestep=1e2/SECYER
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2679"
 namelist = "controls"
@@ -2638,9 +2679,10 @@ mesa_source = "star/private/relax.f90:2679"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_years_for_timestep = relax_v_center_dt/secyer"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_v_center asserts write_log relax:do_relax_v_center:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l2685"
 namelist = "controls"
@@ -2649,9 +2691,10 @@ mesa_source = "star/private/relax.f90:2685"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_v_center asserts write_log relax:do_relax_v_center:exit max_years_for_timestep=50.0 and final value
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2686"
 namelist = "controls"
@@ -2660,9 +2703,10 @@ mesa_source = "star/private/relax.f90:2686"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In do_relax_v_center: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: RelaxVCenter::before_evolve asserts max_model_number==None (setup_before_relax clears max_model_number immediately prior, so write_log attributes the transition to relax:setup_before_relax:l3878)
 [[internal_writes]]
 site_id = "relax:max_model_number:l2699"
 namelist = "controls"
@@ -2671,9 +2715,11 @@ mesa_source = "star/private/relax.f90:2699"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_v_center"
 status = "ported"
 trigger = "In before_evolve_relax_v_center: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_v_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2698-2699; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
+# call chain: direct: do_relax_l_center asserts write_log relax:do_relax_l_center:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l2791"
 namelist = "controls"
@@ -2682,9 +2728,10 @@ mesa_source = "star/private/relax.f90:2791"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_l_center asserts write_log relax:do_relax_l_center:enter max_years_for_timestep=1e2/SECYER
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2792"
 namelist = "controls"
@@ -2693,9 +2740,10 @@ mesa_source = "star/private/relax.f90:2792"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_years_for_timestep = relax_L_center_dt/secyer"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_l_center asserts write_log relax:do_relax_l_center:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l2798"
 namelist = "controls"
@@ -2704,9 +2752,10 @@ mesa_source = "star/private/relax.f90:2798"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_l_center asserts write_log relax:do_relax_l_center:exit max_years_for_timestep=50.0 and final value
 [[internal_writes]]
 site_id = "relax:max_years_for_timestep:l2799"
 namelist = "controls"
@@ -2715,8 +2764,8 @@ mesa_source = "star/private/relax.f90:2799"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In do_relax_L_center: executes s% max_years_for_timestep = max_years_for_timestep"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l281"
@@ -2729,6 +2778,7 @@ trigger = "In relax_mass_check_model: executes s% mass_change = 0"
 evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
+# call chain: direct: RelaxLCenter::before_evolve asserts max_model_number==None (setup_before_relax clears max_model_number immediately prior, so write_log attributes the transition to relax:setup_before_relax:l3878)
 [[internal_writes]]
 site_id = "relax:max_model_number:l2812"
 namelist = "controls"
@@ -2737,8 +2787,9 @@ mesa_source = "star/private/relax.f90:2812"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_l_center"
 status = "ported"
 trigger = "In before_evolve_relax_L_center: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
+notes = "Idempotent on every path: before_evolve_relax_L_center calls setup_before_relax(s) (star/private/relax.f90:3878-3887, setting s% max_model_number = -1111 at :3885) immediately before setting s% max_model_number = -111 at star/private/relax.f90:2811-2812; in SPYRES (Option<i32>, where negative sentinels map to None), setup_before_relax (crates/spyres-star/src/init/relax_driver.rs:369) clears max_model_number to None immediately before this write."
 
 [[internal_writes]]
 site_id = "relax:mass_change:l285"
@@ -2751,6 +2802,7 @@ trigger = "In relax_mass_check_model: executes s% mass_change = 0"
 evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_dxdt_nuc_factor noop asserts dxdt_nuc_factor == 1.0+5e-7 and write_log relax:do_relax_dxdt_nuc_factor:noop
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l2919"
 namelist = "controls"
@@ -2759,9 +2811,10 @@ mesa_source = "star/private/relax.f90:2919"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In do_relax_dxdt_nuc_factor: executes s% dxdt_nuc_factor = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_dxdt_nuc_factor asserts write_log relax:do_relax_dxdt_nuc_factor:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l2931"
 namelist = "controls"
@@ -2770,9 +2823,10 @@ mesa_source = "star/private/relax.f90:2931"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In do_relax_dxdt_nuc_factor: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_dxdt_nuc_factor asserts write_log relax:do_relax_dxdt_nuc_factor:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l2936"
 namelist = "controls"
@@ -2781,8 +2835,8 @@ mesa_source = "star/private/relax.f90:2936"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In do_relax_dxdt_nuc_factor: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l2937"
@@ -2806,6 +2860,7 @@ trigger = "In relax_mass_check_model: executes s% max_timestep = abs(new_mass - 
 evidence = "case:star/make_he_wd case:star/make_sdb"
 issues = ["#1815"]
 
+# call chain: direct: RelaxDxdtNucFactor::before_evolve asserts max_model_number==None and write_log relax:before_evolve_relax_dxdt_nuc_factor
 [[internal_writes]]
 site_id = "relax:max_model_number:l2950"
 namelist = "controls"
@@ -2814,9 +2869,10 @@ mesa_source = "star/private/relax.f90:2950"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_dxdt_nuc_factor"
 status = "ported"
 trigger = "In before_evolve_relax_dxdt_nuc_factor: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: RelaxDxdtNucFactor::check_model asserts dxdt_nuc_factor == 2.0 (step) and 3.0 (done)
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l2982"
 namelist = "controls"
@@ -2825,8 +2881,8 @@ mesa_source = "star/private/relax.f90:2982"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxDxdtNucFactor::check_model"
 status = "ported"
 trigger = "In relax_dxdt_nuc_factor_check_model: executes s% dxdt_nuc_factor = s% dxdt_nuc_factor * per_step_multiplier"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l2986"
@@ -2839,6 +2895,7 @@ trigger = "In relax_dxdt_nuc_factor_check_model: executes s% dxdt_nuc_factor = n
 evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_eps_nuc_factor noop asserts eps_nuc_factor == 1.0+5e-7 and write_log relax:do_relax_eps_nuc_factor:noop
 [[internal_writes]]
 site_id = "relax:eps_nuc_factor:l3023"
 namelist = "controls"
@@ -2847,9 +2904,10 @@ mesa_source = "star/private/relax.f90:3023"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In do_relax_eps_nuc_factor: executes s% eps_nuc_factor = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_eps_nuc_factor asserts write_log relax:do_relax_eps_nuc_factor:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l3035"
 namelist = "controls"
@@ -2858,9 +2916,10 @@ mesa_source = "star/private/relax.f90:3035"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In do_relax_eps_nuc_factor: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_eps_nuc_factor asserts write_log relax:do_relax_eps_nuc_factor:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l3040"
 namelist = "controls"
@@ -2869,8 +2928,8 @@ mesa_source = "star/private/relax.f90:3040"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In do_relax_eps_nuc_factor: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:eps_nuc_factor:l3041"
@@ -2883,6 +2942,7 @@ trigger = "In do_relax_eps_nuc_factor: executes s% eps_nuc_factor = new_value"
 evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_eps_nuc_factor_multiplier_reaches_target"
 issues = ["#1815"]
 
+# call chain: direct: RelaxEpsNucFactor::before_evolve asserts max_model_number==None and write_log relax:before_evolve_relax_eps_nuc_factor
 [[internal_writes]]
 site_id = "relax:max_model_number:l3054"
 namelist = "controls"
@@ -2891,9 +2951,10 @@ mesa_source = "star/private/relax.f90:3054"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_eps_nuc_factor"
 status = "ported"
 trigger = "In before_evolve_relax_eps_nuc_factor: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: RelaxEpsNucFactor::check_model asserts eps_nuc_factor == 0.5 (step) and 0.2 (done)
 [[internal_writes]]
 site_id = "relax:eps_nuc_factor:l3086"
 namelist = "controls"
@@ -2902,8 +2963,8 @@ mesa_source = "star/private/relax.f90:3086"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxEpsNucFactor::check_model"
 status = "ported"
 trigger = "In relax_eps_nuc_factor_check_model: executes s% eps_nuc_factor = s% eps_nuc_factor * per_step_multiplier"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:mass_change:l309"
@@ -2927,6 +2988,7 @@ trigger = "In relax_eps_nuc_factor_check_model: executes s% eps_nuc_factor = new
 evidence = "test:spyres-star::init::relax_extra::tests::relax_multiplier_families_smoke"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_opacity_max noop asserts opacity_max == 10.0+5e-7 and write_log relax:do_relax_opacity_max:noop
 [[internal_writes]]
 site_id = "relax:opacity_max:l3132"
 namelist = "controls"
@@ -2935,9 +2997,10 @@ mesa_source = "star/private/relax.f90:3132"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In do_relax_opacity_max: executes s% opacity_max = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_opacity_max asserts write_log relax:do_relax_opacity_max:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l3144"
 namelist = "controls"
@@ -2946,9 +3009,10 @@ mesa_source = "star/private/relax.f90:3144"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In do_relax_opacity_max: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_opacity_max asserts write_log relax:do_relax_opacity_max:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l3150"
 namelist = "controls"
@@ -2957,8 +3021,8 @@ mesa_source = "star/private/relax.f90:3150"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In do_relax_opacity_max: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:opacity_max:l3151"
@@ -2971,6 +3035,7 @@ trigger = "In do_relax_opacity_max: executes s% opacity_max = new_value"
 evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_opacity_max_multiplier_reaches_target"
 issues = ["#1815"]
 
+# call chain: direct: RelaxOpacityMax::before_evolve asserts max_model_number==None and write_log relax:prepare_multiplier_before_evolve
 [[internal_writes]]
 site_id = "relax:max_model_number:l3164"
 namelist = "controls"
@@ -2979,9 +3044,10 @@ mesa_source = "star/private/relax.f90:3164"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_opacity_max"
 status = "ported"
 trigger = "In before_evolve_relax_opacity_max: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: RelaxOpacityMax::check_model step 1 asserts opacity_max == 30.0
 [[internal_writes]]
 site_id = "relax:opacity_max:l3194"
 namelist = "controls"
@@ -2990,9 +3056,10 @@ mesa_source = "star/private/relax.f90:3194"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityMax::check_model"
 status = "ported"
 trigger = "In relax_opacity_max_check_model: executes s% opacity_max = s% opacity_max * per_step_multiplier"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: RelaxOpacityMax::check_model step 2 asserts opacity_max == 50.0
 [[internal_writes]]
 site_id = "relax:opacity_max:l3201"
 namelist = "controls"
@@ -3001,9 +3068,10 @@ mesa_source = "star/private/relax.f90:3201"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxOpacityMax::check_model"
 status = "ported"
 trigger = "In relax_opacity_max_check_model: executes s% opacity_max = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_max_surf_dq noop asserts max_surface_cell_dq == cur*(1+5e-7) and write_log relax:do_relax_max_surf_dq:noop
 [[internal_writes]]
 site_id = "relax:max_surface_cell_dq:l3245"
 namelist = "controls"
@@ -3012,9 +3080,10 @@ mesa_source = "star/private/relax.f90:3245"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_surface_cell_dq = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_max_surf_dq asserts write_log relax:do_relax_max_surf_dq:enter max_model_number=<none>
 [[internal_writes]]
 site_id = "relax:max_model_number:l3257"
 namelist = "controls"
@@ -3023,9 +3092,10 @@ mesa_source = "star/private/relax.f90:3257"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_model_number = -1111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_max_surf_dq asserts write_log relax:do_relax_max_surf_dq:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l3262"
 namelist = "controls"
@@ -3034,8 +3104,8 @@ mesa_source = "star/private/relax.f90:3262"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In do_relax_max_surf_dq: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_surface_cell_dq:l3263"
@@ -3049,6 +3119,7 @@ evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::do_relax_max_surf
 issues = ["#1815"]
 notes = "Asserts model.controls.mix_wind.max_surface_cell_dq at crates/spyres-star/tests/init_relax/cov4a2_job_init_photo_and_relax.rs:1177-1179."
 
+# call chain: direct: RelaxMaxSurfDq::before_evolve asserts max_model_number==None (via prepare_multiplier_before_evolve)
 [[internal_writes]]
 site_id = "relax:max_model_number:l3276"
 namelist = "controls"
@@ -3057,9 +3128,10 @@ mesa_source = "star/private/relax.f90:3276"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_max_surf_dq"
 status = "ported"
 trigger = "In before_evolve_relax_max_surf_dq: executes s% max_model_number = -111"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: RelaxMaxSurfDq::check_model step 1 asserts max_surface_cell_dq == 1e-4*0.4
 [[internal_writes]]
 site_id = "relax:max_surface_cell_dq:l3306"
 namelist = "controls"
@@ -3068,9 +3140,10 @@ mesa_source = "star/private/relax.f90:3306"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMaxSurfDq::check_model"
 status = "ported"
 trigger = "In relax_max_surf_dq_check_model: executes s% max_surface_cell_dq = s% max_surface_cell_dq * per_step_multiplier"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
+# call chain: direct: RelaxMaxSurfDq::check_model step 2 asserts max_surface_cell_dq == 2e-5
 [[internal_writes]]
 site_id = "relax:max_surface_cell_dq:l3313"
 namelist = "controls"
@@ -3079,8 +3152,8 @@ mesa_source = "star/private/relax.f90:3313"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::RelaxMaxSurfDq::check_model"
 status = "ported"
 trigger = "In relax_max_surf_dq_check_model: executes s% max_surface_cell_dq = new_value"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::init::relax_extra::tests::relax_extra_hook_writes_and_before_evolve_clear_max_model_number"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn:l3361"
@@ -4360,6 +4433,7 @@ trigger = "In restore_stuff: executes s% maxT_for_gold_tolerances = maxT_for_gol
 evidence = "case:astero/example_astero case:astero/fast_from_file case:astero/fast_newuoa"
 issues = ["#1815"]
 
+# call chain: direct: do_relax_to_xaccrete asserts write_log relax:do_relax_to_xaccrete:enter max_model_number=2
 [[internal_writes]]
 site_id = "relax:max_model_number:l599"
 namelist = "controls"
@@ -4368,9 +4442,10 @@ mesa_source = "star/private/relax.f90:599"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% max_model_number = num_steps_to_use + 1"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_to_xaccrete asserts write_log relax:do_relax_to_xaccrete:enter dxdt_nuc_factor=0.0
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l603"
 namelist = "controls"
@@ -4379,9 +4454,10 @@ mesa_source = "star/private/relax.f90:603"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% dxdt_nuc_factor = 0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_to_xaccrete asserts write_log relax:do_relax_to_xaccrete:enter mix_factor=0.0
 [[internal_writes]]
 site_id = "relax:mix_factor:l605"
 namelist = "controls"
@@ -4390,9 +4466,10 @@ mesa_source = "star/private/relax.f90:605"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% mix_factor = 0"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_to_xaccrete asserts write_log relax:do_relax_to_xaccrete:exit max_model_number=999 and final value
 [[internal_writes]]
 site_id = "relax:max_model_number:l615"
 namelist = "controls"
@@ -4401,9 +4478,10 @@ mesa_source = "star/private/relax.f90:615"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% max_model_number = max_model_number"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_to_xaccrete asserts write_log relax:do_relax_to_xaccrete:exit dxdt_nuc_factor=0.7 and final value
 [[internal_writes]]
 site_id = "relax:dxdt_nuc_factor:l617"
 namelist = "controls"
@@ -4412,9 +4490,10 @@ mesa_source = "star/private/relax.f90:617"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% dxdt_nuc_factor = dxdt_nuc_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_to_xaccrete asserts write_log relax:do_relax_to_xaccrete:exit mix_factor=0.8 and final value
 [[internal_writes]]
 site_id = "relax:mix_factor:l618"
 namelist = "controls"
@@ -4423,9 +4502,10 @@ mesa_source = "star/private/relax.f90:618"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% mix_factor = mix_factor"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
+# call chain: direct: do_relax_to_xaccrete asserts write_log relax:do_relax_to_xaccrete:exit do_element_diffusion=false and final value
 [[internal_writes]]
 site_id = "relax:do_element_diffusion:l619"
 namelist = "controls"
@@ -4434,8 +4514,8 @@ mesa_source = "star/private/relax.f90:619"
 rust_target = "crates/spyres-star/src/init/relax_extra.rs::do_relax_to_xaccrete"
 status = "ported"
 trigger = "In do_relax_to_xaccrete: executes s% do_element_diffusion = do_element_diffusion"
-evidence = ""
-issues = ["#1815", "#2058"]
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::relax_extra_drivers_record_enter_exit_and_noop_control_writes"
+issues = ["#1815"]
 
 [[internal_writes]]
 site_id = "relax:max_model_number:l727"

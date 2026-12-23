@@ -1955,4 +1955,250 @@ mod tests {
             RelaxHookResult::KeepGoing
         );
     }
+
+    fn has_write(
+        model: &StarModel,
+        site_id: &str,
+        key: &str,
+        want: &str,
+    ) -> bool {
+        model.controls.write_log().events().iter().any(|ev| {
+            ev.site_id.as_deref() == Some(site_id)
+                && ev.key == key
+                && match &ev.value {
+                    spyres_schema::ProvenanceValue::String(s) => s == want,
+                    spyres_schema::ProvenanceValue::Int(i) => {
+                        i.to_string() == want
+                    }
+                    spyres_schema::ProvenanceValue::Bool(b) => {
+                        b.to_string() == want
+                    }
+                    spyres_schema::ProvenanceValue::Float { value, .. } => want
+                        .parse::<f64>()
+                        .is_ok_and(|w| value.to_bits() == w.to_bits()),
+                }
+        })
+    }
+
+    #[test]
+    fn relax_extra_hook_writes_and_before_evolve_clear_max_model_number() {
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed max_model_number", |c| {
+                c.max_model_number = Some(999);
+            })
+            .unwrap();
+        let mut op = RelaxOpacityFactor {
+            new_opacity_factor: 1.5,
+            dopacity_factor: 0.3,
+        };
+        op.before_evolve(&mut model).unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+        assert!(has_write(
+            &model,
+            "relax:turn_off_winds_and_clear_max_model",
+            "max_model_number",
+            "<none>",
+        ));
+
+        let mut model = zams_fixture();
+        model.dt = 25.0 * SECYER;
+        model
+            .override_controls_with("test", "seed op check", |c| {
+                c.opacity_factor = 1.0;
+                c.ts_stop.max_timestep = 0.0;
+            })
+            .unwrap();
+        op.check_model(&mut model).unwrap();
+        let want_max_ts = SECYER * (model.dt / SECYER);
+        assert_eq!(
+            model.controls.ts_stop.max_timestep.to_bits(),
+            want_max_ts.to_bits()
+        );
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed ts", |c| {
+                c.max_model_number = Some(999);
+            })
+            .unwrap();
+        let mut ts = RelaxTsurfFactor {
+            new_tsurf_factor: 2.0,
+            dlogtsurf_factor: 0.1,
+        };
+        ts.before_evolve(&mut model).unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed mc", |c| {
+                c.max_model_number = Some(999);
+                c.max_years_for_timestep = 1.0;
+                c.mass_change = 0.0;
+            })
+            .unwrap();
+        let mut mc = RelaxMassChange {
+            adjust_model: 0,
+            max_num_steps: 4,
+            init_mass_change: 0.0,
+            final_mass_change: 4.0e-5,
+        };
+        mc.before_evolve(&mut model).unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+        model.dt = 2.0 * SECYER;
+        model.model_number = 4;
+        assert_eq!(mc.check_model(&mut model).unwrap(), finished());
+        assert_eq!(model.controls.mass_change.to_bits(), 4.0e-5_f64.to_bits());
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed r", |c| {
+                c.max_model_number = Some(999);
+            })
+            .unwrap();
+        RelaxRCenter {
+            new_r_center: 100.0,
+            dlgr_per_step: 1.0,
+            relax_r_center_dt: 10.0,
+        }
+        .before_evolve(&mut model)
+        .unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed v", |c| {
+                c.max_model_number = Some(999);
+            })
+            .unwrap();
+        RelaxVCenter {
+            new_v_center: 10.0,
+            dv_per_step: 4.0,
+            relax_v_center_dt: 10.0,
+        }
+        .before_evolve(&mut model)
+        .unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed l", |c| {
+                c.max_model_number = Some(999);
+            })
+            .unwrap();
+        RelaxLCenter {
+            new_l_center: 1.0e32,
+            dl: 2.5e31,
+            relax_l_center_dt: 10.0,
+        }
+        .before_evolve(&mut model)
+        .unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed dxdt", |c| {
+                c.max_model_number = Some(999);
+                c.dxdt_nuc_factor = 1.0;
+            })
+            .unwrap();
+        let mut dxdt = RelaxDxdtNucFactor {
+            new_value: 3.0,
+            per_step_multiplier: 2.0,
+        };
+        dxdt.before_evolve(&mut model).unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+        assert!(has_write(
+            &model,
+            "relax:before_evolve_relax_dxdt_nuc_factor",
+            "max_model_number",
+            "<none>",
+        ));
+        assert_eq!(
+            dxdt.check_model(&mut model).unwrap(),
+            RelaxHookResult::KeepGoing
+        );
+        assert_eq!(model.controls.dxdt_nuc_factor.to_bits(), 2.0_f64.to_bits());
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed eps", |c| {
+                c.max_model_number = Some(999);
+                c.eps_nuc_factor = 1.0;
+            })
+            .unwrap();
+        let mut eps = RelaxEpsNucFactor {
+            new_value: 0.2,
+            per_step_multiplier: 0.5,
+        };
+        eps.before_evolve(&mut model).unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+        assert!(has_write(
+            &model,
+            "relax:before_evolve_relax_eps_nuc_factor",
+            "max_model_number",
+            "<none>",
+        ));
+        assert_eq!(
+            eps.check_model(&mut model).unwrap(),
+            RelaxHookResult::KeepGoing
+        );
+        assert_eq!(model.controls.eps_nuc_factor.to_bits(), 0.5_f64.to_bits());
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed omax", |c| {
+                c.max_model_number = Some(999);
+                c.opacity_max = 10.0;
+            })
+            .unwrap();
+        let mut omax = RelaxOpacityMax {
+            new_value: 50.0,
+            rpar_1: 50.0,
+            per_step_multiplier: 3.0,
+        };
+        omax.before_evolve(&mut model).unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+        assert!(has_write(
+            &model,
+            "relax:prepare_multiplier_before_evolve",
+            "max_model_number",
+            "<none>",
+        ));
+        assert_eq!(
+            omax.check_model(&mut model).unwrap(),
+            RelaxHookResult::KeepGoing
+        );
+        assert_eq!(model.controls.opacity_max.to_bits(), 30.0_f64.to_bits());
+        assert_eq!(omax.check_model(&mut model).unwrap(), finished());
+        assert_eq!(model.controls.opacity_max.to_bits(), 50.0_f64.to_bits());
+
+        let mut model = zams_fixture();
+        model
+            .override_controls_with("test", "seed sdq", |c| {
+                c.max_model_number = Some(999);
+                c.mix_wind.max_surface_cell_dq = 1.0e-4;
+            })
+            .unwrap();
+        let mut sdq = RelaxMaxSurfDq {
+            new_value: 2.0e-5,
+            rpar_1: 2.0e-5,
+            per_step_multiplier: 0.4,
+        };
+        sdq.before_evolve(&mut model).unwrap();
+        assert_eq!(model.controls.max_model_number, None);
+        assert_eq!(
+            sdq.check_model(&mut model).unwrap(),
+            RelaxHookResult::KeepGoing
+        );
+        assert_eq!(
+            model.controls.mix_wind.max_surface_cell_dq.to_bits(),
+            (1.0e-4_f64 * 0.4).to_bits()
+        );
+        assert_eq!(sdq.check_model(&mut model).unwrap(), finished());
+        assert_eq!(
+            model.controls.mix_wind.max_surface_cell_dq.to_bits(),
+            2.0e-5_f64.to_bits()
+        );
+    }
 }

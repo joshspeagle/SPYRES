@@ -3086,3 +3086,266 @@ fn job_remove_surface_by_v_surf_div_v_escape_reduces_nz() {
             .expect("remove_surface_by_v_surf_div_v_escape");
     assert!(model.nz < nz0);
 }
+
+fn has_site_write(
+    model: &spyres_star::StarModel,
+    site_id: &str,
+    key: &str,
+    want: &str,
+) -> bool {
+    model.controls.write_log().events().iter().any(|ev| {
+        ev.site_id.as_deref() == Some(site_id)
+            && ev.key == key
+            && match &ev.value {
+                spyres_schema::ProvenanceValue::String(s) => s == want,
+                spyres_schema::ProvenanceValue::Int(i) => i.to_string() == want,
+                spyres_schema::ProvenanceValue::Bool(b) => {
+                    b.to_string() == want
+                }
+                spyres_schema::ProvenanceValue::Float { value, .. } => want
+                    .parse::<f64>()
+                    .is_ok_and(|w| value.to_bits() == w.to_bits()),
+            }
+    })
+}
+
+fn assert_xaccrete_driver_writes(extras: &mut DefaultStarExtras) {
+    let mut m = coarse_zams();
+    m.override_controls_with("test", "seed xaccrete", |c| {
+        c.max_model_number = Some(999);
+        c.dxdt_nuc_factor = 0.7;
+        c.mix_factor = 0.8;
+        c.do_element_diffusion = true;
+        c.accrete_same_as_surface = false;
+        c.accrete_given_mass_fractions = false;
+        c.accretion_h1 = 0.72;
+        c.mix_wind.accretion_h2 = 0.0;
+        c.mix_wind.accretion_he3 = 0.0;
+        c.accretion_he4 = 0.26;
+        c.mix_wind.accretion_zfracs = 3;
+    })
+    .unwrap();
+    do_relax_to_xaccrete(&mut m, 1, extras).unwrap();
+    for (site, key, want) in [
+        ("relax:do_relax_to_xaccrete:enter", "max_model_number", "2"),
+        ("relax:do_relax_to_xaccrete:enter", "dxdt_nuc_factor", "0.0"),
+        ("relax:do_relax_to_xaccrete:enter", "mix_factor", "0.0"),
+        ("relax:do_relax_to_xaccrete:exit", "max_model_number", "999"),
+        ("relax:do_relax_to_xaccrete:exit", "dxdt_nuc_factor", "0.7"),
+        ("relax:do_relax_to_xaccrete:exit", "mix_factor", "0.8"),
+        (
+            "relax:do_relax_to_xaccrete:exit",
+            "do_element_diffusion",
+            "false",
+        ),
+    ] {
+        assert!(has_site_write(&m, site, key, want), "{site} {key}={want}");
+    }
+    assert_eq!(m.controls.max_model_number, Some(999));
+    assert_eq!(m.controls.dxdt_nuc_factor.to_bits(), 0.7_f64.to_bits());
+    assert_eq!(m.controls.mix_factor.to_bits(), 0.8_f64.to_bits());
+    assert!(!m.controls.do_element_diffusion);
+}
+
+fn assert_enter_exit_max_mn_and_dt(
+    m: &spyres_star::StarModel,
+    prefix: &str,
+    want_dt_yr: Option<&str>,
+) {
+    let enter = format!("{prefix}:enter");
+    let exit = format!("{prefix}:exit");
+    assert!(has_site_write(m, &enter, "max_model_number", "<none>"));
+    assert!(has_site_write(m, &exit, "max_model_number", "999"));
+    assert_eq!(m.controls.max_model_number, Some(999));
+    if let Some(dt_yr) = want_dt_yr {
+        assert!(has_site_write(m, &enter, "max_years_for_timestep", dt_yr));
+        assert!(has_site_write(m, &exit, "max_years_for_timestep", "50.0"));
+        assert_eq!(
+            m.controls.max_years_for_timestep.to_bits(),
+            50.0_f64.to_bits()
+        );
+    }
+}
+
+fn assert_factor_and_mass_change_driver_writes(extras: &mut DefaultStarExtras) {
+    let mut m = coarse_zams();
+    m.override_controls_with("test", "seed opacity_factor", |c| {
+        c.max_model_number = Some(999);
+        c.opacity_factor = 1.0;
+    })
+    .unwrap();
+    do_relax_opacity_factor(&mut m, 1.02, 0.05, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(&m, "relax:do_relax_opacity_factor", None);
+
+    let mut m = coarse_zams();
+    let ts_target = 1.0 + 5.0e-7;
+    let ts_str = ts_target.to_string();
+    m.override_controls_with("test", "seed tsurf noop", |c| {
+        c.misc.tsurf_factor = 1.0;
+    })
+    .unwrap();
+    do_relax_tsurf_factor(&mut m, ts_target, 0.1, extras).unwrap();
+    assert_eq!(m.controls.misc.tsurf_factor.to_bits(), ts_target.to_bits());
+    assert!(has_site_write(
+        &m,
+        "relax:do_relax_tsurf_factor:noop",
+        "tsurf_factor",
+        &ts_str,
+    ));
+    m.override_controls_with("test", "seed tsurf", |c| {
+        c.max_model_number = Some(999);
+        c.misc.tsurf_factor = 1.0;
+    })
+    .unwrap();
+    do_relax_tsurf_factor(&mut m, 1.05, 0.1, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(&m, "relax:do_relax_tsurf_factor", None);
+
+    let mut m = coarse_zams();
+    m.dt_next = 1.0e2 * SECYER;
+    m.override_controls_with("test", "seed mass_change", |c| {
+        c.max_model_number = Some(999);
+        c.max_years_for_timestep = 50.0;
+    })
+    .unwrap();
+    do_relax_mass_change(&mut m, 1, 0.0, -1.0e-10, 1.0e4, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(
+        &m,
+        "relax:do_relax_mass_change",
+        Some("10000.0"),
+    );
+}
+
+fn assert_center_driver_writes(extras: &mut DefaultStarExtras) {
+    let want_dt_yr = (1.0e2_f64 / SECYER).to_string();
+
+    let mut m = coarse_zams();
+    m.override_controls_with("test", "seed r_center", |c| {
+        c.max_model_number = Some(999);
+        c.max_years_for_timestep = 50.0;
+    })
+    .unwrap();
+    do_relax_r_center(&mut m, 2.0, 0.5, 1.0e2, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(
+        &m,
+        "relax:do_relax_r_center",
+        Some(&want_dt_yr),
+    );
+
+    let mut m = coarse_zams();
+    enable_v_flag_on_coarse(&mut m);
+    m.override_controls_with("test", "seed v_center", |c| {
+        c.max_model_number = Some(999);
+        c.max_years_for_timestep = 50.0;
+    })
+    .unwrap();
+    do_relax_v_center(&mut m, 10.0, 20.0, 1.0e2, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(
+        &m,
+        "relax:do_relax_v_center",
+        Some(&want_dt_yr),
+    );
+
+    let mut m = coarse_zams();
+    m.override_controls_with("test", "seed l_center", |c| {
+        c.max_model_number = Some(999);
+        c.max_years_for_timestep = 50.0;
+    })
+    .unwrap();
+    do_relax_l_center(&mut m, 1.0e24, 0.6, 1.0e2, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(
+        &m,
+        "relax:do_relax_l_center",
+        Some(&want_dt_yr),
+    );
+}
+
+fn assert_multiplier_driver_writes(extras: &mut DefaultStarExtras) {
+    let mut m = coarse_zams();
+    let dxdt_noop = 1.0 + 5.0e-7;
+    do_relax_dxdt_nuc_factor(&mut m, dxdt_noop, 0.5, extras).unwrap();
+    assert_eq!(m.controls.dxdt_nuc_factor.to_bits(), dxdt_noop.to_bits());
+    assert!(has_site_write(
+        &m,
+        "relax:do_relax_dxdt_nuc_factor:noop",
+        "dxdt_nuc_factor",
+        &dxdt_noop.to_string(),
+    ));
+    m.override_controls_with("test", "seed dxdt", |c| {
+        c.max_model_number = Some(999);
+        c.dxdt_nuc_factor = 1.0;
+    })
+    .unwrap();
+    do_relax_dxdt_nuc_factor(&mut m, 0.8, 0.5, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(&m, "relax:do_relax_dxdt_nuc_factor", None);
+
+    let mut m = coarse_zams();
+    let eps_noop = 1.0 + 5.0e-7;
+    do_relax_eps_nuc_factor(&mut m, eps_noop, 0.5, extras).unwrap();
+    assert_eq!(m.controls.eps_nuc_factor.to_bits(), eps_noop.to_bits());
+    assert!(has_site_write(
+        &m,
+        "relax:do_relax_eps_nuc_factor:noop",
+        "eps_nuc_factor",
+        &eps_noop.to_string(),
+    ));
+    m.override_controls_with("test", "seed eps", |c| {
+        c.max_model_number = Some(999);
+        c.eps_nuc_factor = 1.0;
+    })
+    .unwrap();
+    do_relax_eps_nuc_factor(&mut m, 0.8, 0.5, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(&m, "relax:do_relax_eps_nuc_factor", None);
+
+    let mut m = coarse_zams();
+    let omax_noop = 10.0 + 5.0e-7;
+    m.override_controls_with("test", "seed omax noop", |c| {
+        c.opacity_max = 10.0;
+    })
+    .unwrap();
+    do_relax_opacity_max(&mut m, omax_noop, 2.0, extras).unwrap();
+    assert_eq!(m.controls.opacity_max.to_bits(), omax_noop.to_bits());
+    assert!(has_site_write(
+        &m,
+        "relax:do_relax_opacity_max:noop",
+        "opacity_max",
+        &omax_noop.to_string(),
+    ));
+    m.override_controls_with("test", "seed omax", |c| {
+        c.max_model_number = Some(999);
+        c.opacity_max = 10.0;
+    })
+    .unwrap();
+    do_relax_opacity_max(&mut m, 100.0, 20.0, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(&m, "relax:do_relax_opacity_max", None);
+
+    let mut m = coarse_zams();
+    let cur_dq = m.controls.mix_wind.max_surface_cell_dq;
+    let sdq_noop = cur_dq * (1.0 + 5.0e-7);
+    do_relax_max_surf_dq(&mut m, sdq_noop, 0.5, extras).unwrap();
+    assert_eq!(
+        m.controls.mix_wind.max_surface_cell_dq.to_bits(),
+        sdq_noop.to_bits()
+    );
+    assert!(has_site_write(
+        &m,
+        "relax:do_relax_max_surf_dq:noop",
+        "max_surface_cell_dq",
+        &sdq_noop.to_string(),
+    ));
+    m.override_controls_with("test", "seed sdq", |c| {
+        c.max_model_number = Some(999);
+        c.mix_wind.max_surface_cell_dq = cur_dq;
+    })
+    .unwrap();
+    do_relax_max_surf_dq(&mut m, 1.0e-3, 0.5, extras).unwrap();
+    assert_enter_exit_max_mn_and_dt(&m, "relax:do_relax_max_surf_dq", None);
+}
+
+#[test]
+fn relax_extra_drivers_record_enter_exit_and_noop_control_writes() {
+    let mut extras = DefaultStarExtras;
+    assert_xaccrete_driver_writes(&mut extras);
+    assert_factor_and_mass_change_driver_writes(&mut extras);
+    assert_center_driver_writes(&mut extras);
+    assert_multiplier_driver_writes(&mut extras);
+}

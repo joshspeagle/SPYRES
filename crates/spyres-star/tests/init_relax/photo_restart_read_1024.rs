@@ -1091,3 +1091,81 @@ fn rsp_photo_load_oracle_tsv_consumes_every_row() {
         "every oracle row must be consumed"
     );
 }
+
+#[test]
+fn read_star_photo_applies_force_factors_and_revised_max_yr_dt() {
+    let (model, ctx) = read(&fixture("irradiated_planet_x084"));
+    let mut base = MesaStarPhoto::from_model(&model, &ctx).unwrap();
+    base.force_factors = [0.0, 1.35, 1.45];
+    base.using_revised_max_yr_dt = true;
+    base.revised_max_yr_dt = 123.0;
+    base.astero_using_revised_max_yr_dt = false;
+    base.astero_revised_max_yr_dt = 0.0;
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_photo_ctrl_writes_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path1 = dir.join("photo_revised");
+    std::fs::write(&path1, base.encode().unwrap()).unwrap();
+    let (m1, _) = read_star_photo(
+        StarControls {
+            zbase: model.controls.initial_z,
+            max_years_for_timestep: 10.0,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+        "photo_revised",
+        &path1,
+        None,
+    )
+    .unwrap();
+    assert_eq!(m1.controls.misc.tsurf_factor.to_bits(), 1.35_f64.to_bits());
+    assert_eq!(m1.controls.opacity_factor.to_bits(), 1.45_f64.to_bits());
+    assert_eq!(
+        m1.controls.max_years_for_timestep.to_bits(),
+        123.0_f64.to_bits()
+    );
+    let sites1: Vec<&str> = m1
+        .controls
+        .write_log()
+        .events()
+        .iter()
+        .filter_map(|ev| ev.site_id.as_deref())
+        .collect();
+    assert!(sites1.contains(&"photo_in:force_tsurf_factor:l101"));
+    assert!(sites1.contains(&"photo_in:force_opacity_factor:l107"));
+    assert!(sites1.contains(&"photo_in:revised_max_yr_dt"));
+
+    base.using_revised_max_yr_dt = false;
+    base.astero_using_revised_max_yr_dt = true;
+    base.astero_revised_max_yr_dt = 456.0;
+    let path2 = dir.join("photo_astero_revised");
+    std::fs::write(&path2, base.encode().unwrap()).unwrap();
+    let (m2, _) = read_star_photo(
+        StarControls {
+            zbase: model.controls.initial_z,
+            max_years_for_timestep: 10.0,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+        "photo_astero_revised",
+        &path2,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        m2.controls.max_years_for_timestep.to_bits(),
+        456.0_f64.to_bits()
+    );
+    assert!(m2
+        .controls
+        .write_log()
+        .events()
+        .iter()
+        .any(|ev| ev.site_id.as_deref()
+            == Some("photo_in:astero_revised_max_yr_dt")));
+
+    std::fs::remove_file(&path1).unwrap();
+    std::fs::remove_file(&path2).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+}

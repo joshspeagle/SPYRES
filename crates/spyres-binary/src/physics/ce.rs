@@ -792,4 +792,73 @@ mod tests {
             BinaryExtrasAction::KeepGoing | BinaryExtrasAction::Terminate(_)
         ));
     }
+
+    #[test]
+    fn ce_init_and_finish_step_assert_all_control_writes() {
+        let mut donor = load_zams_model(
+            StarControls {
+                initial_mass: 8.0,
+                zbase: 0.02,
+                mix_factor: 0.5,
+                dxdt_nuc_factor: 0.5,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .unwrap();
+        set_phot_info(&mut donor);
+        donor.dt = 1.0e7;
+        let accretor = donor.clone();
+
+        let bctrl = crate::inlist::controls::BinaryInlistControls {
+            evolve_both_stars: true,
+            m1_msun: donor.mstar / MSUN,
+            m2_msun: accretor.mstar / MSUN,
+            initial_period_in_days: 10.0,
+            initial_eccentricity: 0.0,
+            mdot_scheme: String::from("roche_lobe"),
+            terminate_if_initial_overflow: false,
+            keep_donor_fixed: false,
+            ..crate::inlist::controls::BinaryInlistControls::default()
+        };
+        let mut sys =
+            BinarySystem::from_controls_two_stars(donor, accretor, bctrl)
+                .unwrap();
+        sys.separation = 180.0 * RSUN;
+        sys.rl = [0.5 * sys.donor.r[0], 40.0 * RSUN];
+        assert!(!sys.controls.get().keep_donor_fixed);
+
+        let ce_ctrl = BinaryCeControls::default();
+        let mut ce = BinaryCeState::default();
+        ce_init(&mut sys, &ce_ctrl, &mut ce, false, None).unwrap();
+        assert_eq!(sys.donor.controls.mix_factor.to_bits(), 0.0_f64.to_bits());
+        assert_eq!(
+            sys.donor.controls.dxdt_nuc_factor.to_bits(),
+            0.0_f64.to_bits()
+        );
+        let acc_after_init = sys.star_ref(2).unwrap();
+        assert_eq!(
+            acc_after_init.controls.dxdt_nuc_factor.to_bits(),
+            0.0_f64.to_bits()
+        );
+        assert!(sys.controls.get().keep_donor_fixed);
+        assert!(ce.keep_donor_fixed);
+
+        sys.ce_flag = true;
+        ce.ce_years_detached = ce_ctrl.ce_years_detached_to_terminate + 1.0;
+        let _ =
+            ce_binary_finish_step(&mut sys, &ce_ctrl, &mut ce, None).unwrap();
+        assert_eq!(sys.donor.controls.mix_factor.to_bits(), 1.0_f64.to_bits());
+        assert_eq!(
+            sys.donor.controls.dxdt_nuc_factor.to_bits(),
+            1.0_f64.to_bits()
+        );
+        let acc_after_fin = sys.star_ref(2).unwrap();
+        assert_eq!(
+            acc_after_fin.controls.dxdt_nuc_factor.to_bits(),
+            1.0_f64.to_bits()
+        );
+        assert!(!sys.controls.get().keep_donor_fixed);
+        assert!(!ce.keep_donor_fixed);
+    }
 }
