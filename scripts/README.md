@@ -35,6 +35,7 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 | `build_namelist_keys.py` | `crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt` | Upstream MESA `26.4.1` bare control key inventory |
 | `build_physics_bundles.py` | `crates/spyres-net/data/nets.bin`, `helm_full`, `kap_full`, `eos_opal_scvh`, `eos_free_eos`, `eos_cms` | `Makefile` `data-nets`, `data-physics` |
 | `build_rates_data_bundle.py` | `rates_data_raw_v1.tar.zst` (`rates_data`) | Writes `bundle_hashes/rates_data.sha256.tsv` |
+| `build_roche_data.py` | `roche-data-v1.tar.zst` (`roche_data`) | Writes `bundle_hashes/roche_data.sha256.tsv` (`#1841`) |
 | `make_hdf5_digest_fixtures.py` | `crates/spyres-rates/tests/data/hdf5_min/*.digest.txt` | Digest fixtures for `GMP_r_n14_wk_c14.h5`, `GMP_r_c14_wk-minus_n14.h5`, and `S13_r_be7_wk_li7.h5` |
 | `make_hdf5_fixtures.py` | `crates/spyres-hdf5/tests/data/` | HDF5 format feature fixtures for `spyres-hdf5` |
 | `make_rates_state_fixture.py` | `crates/spyres-rates/tests/data/rates_state/rates_data/` | Compact `weakreactions.tables` and rates test fixture |

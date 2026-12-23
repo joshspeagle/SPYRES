@@ -1095,7 +1095,7 @@ fn test_roche_deformation_tables_and_synchronicity_switch() {
         return;
     };
     let tables = RocheDeformationTables::global()
-        .expect("roche_data tables should load from MESA_DIR");
+        .expect("roche_data tables should load from SPYRES_DATA_DIR");
     let fp = tables.eval_fp(-0.5, 1.35);
     let ft = tables.eval_ft(-0.5, 1.35);
     let irot = tables.eval_irot(-0.5, 1.35);

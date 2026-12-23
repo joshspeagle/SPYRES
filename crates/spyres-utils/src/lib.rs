@@ -28,6 +28,7 @@ mod array_utils;
 mod dict;
 mod env_flags;
 mod paths;
+mod scratch;
 mod tokenize;
 
 pub use array_utils::{
@@ -47,4 +48,5 @@ pub use paths::{
     resolve_spyres_cache_dir, resolve_spyres_data_dir,
     RUNTIME_CACHE_SCHEMA_VERSION,
 };
+pub use scratch::ScratchTempDir;
 pub use tokenize::{tokenize, Records, Token, Tokenizer, TOKEN_BUFFER_LEN};

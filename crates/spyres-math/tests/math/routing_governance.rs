@@ -248,6 +248,15 @@ fn test_spyres_crlibm_sys_is_sole_unsafe_crate_in_workspace() {
             );
             seen_dev_dep_user = true;
         }
+        for section in manifest_sections_with_dep(&manifest, "spyres-testing") {
+            assert_eq!(
+                section,
+                "dev-dependencies",
+                "{} lists `spyres-testing` in non-dev section `[{section}]` \
+                 (must be strictly test-only `[dev-dependencies]`, #1841)",
+                manifest_path.display()
+            );
+        }
 
         if crate_name == "spyres-crlibm-sys" {
             seen_crlibm = true;
