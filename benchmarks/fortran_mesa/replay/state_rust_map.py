@@ -83,6 +83,9 @@ def leaves(structs: dict[str, list[tuple[str, str]]]) -> list[tuple[str, str]]:
         for fname, ftype in structs[sname]:
             path = f"{prefix}{fname}"
             t = ftype.split("::")[-1]
+            m = re.fullmatch(r"FrozenControls<(\w+)>", t)
+            if m:
+                t = m.group(1)
             if t in structs and depth < MAX_DEPTH:
                 walk(path + ".", t, depth + 1)
             else:
