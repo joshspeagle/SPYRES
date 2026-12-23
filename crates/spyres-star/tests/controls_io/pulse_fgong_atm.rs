@@ -2,8 +2,10 @@
 //! Integration tests for [`spyres_star::pulse::fgong`] atmospheric attachment
 //! (`add_atmosphere = true` via `build_atm` and `store_point_data_atm`), loud
 //! unsupported/invalid error checks, `#746` `eos_proc` `log10(pgas) * LN10`
-//! consistency, and optional `SPYRES_ADIPLS_CAPTURES` parity on
-//! `astero_adipls` (`a0tap/store_000001.fgong.bin`).
+//! consistency, and `astero_adipls` FGONG comparison reading
+//! `a0tap/store_000001.fgong.bin` from `mesa_adipls_captures`
+//! (`SPYRES_ADIPLS_CAPTURES` or the fetched data directory), the inlist from
+//! `mesa_test_inputs`, and the `.mod` from `mesa_histories`.
 
 #![forbid(unsafe_code)]
 #![allow(clippy::float_cmp)]
@@ -297,33 +299,111 @@ fn load_and_hydrate_captured_mod(
     set_hydro_vars(&mut model, false, true).unwrap_or_else(|e| {
         panic!("set_hydro_vars failed {}: {e}", mod_path.display())
     });
+    spyres_star::io::report::set_phot_info(&mut model);
     model
 }
 
-#[test]
-#[ignore = "#2190: needs a0tap/store_000001.fgong.bin absent from CI mesa_adipls_captures bundle (set SPYRES_ADIPLS_CAPTURES)"]
-fn test_fgong_atm_parity_against_astero_adipls_capture() {
-    let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").expect(
-        "set SPYRES_ADIPLS_CAPTURES to a local capture root containing \
-         astero_adipls/a0tap/store_000001.fgong.bin",
+fn resolve_astero_adipls_mod_path() -> Option<PathBuf> {
+    let rel = "runs/astero/astero_adipls/pulse_tap/models/adipls_eval_000001_step_0000050.mod";
+    if let Some(v) =
+        std::env::var_os("SPYRES_HISTORIES_DIR").filter(|v| !v.is_empty())
+    {
+        let root = PathBuf::from(v);
+        assert!(
+            root.join("runs").is_dir(),
+            "SPYRES_HISTORIES_DIR `{}` has no runs/",
+            root.display()
+        );
+        let mod_path = root.join(rel);
+        assert!(
+            mod_path.is_file(),
+            "missing astero_adipls model `{}` under SPYRES_HISTORIES_DIR",
+            mod_path.display()
+        );
+        return Some(mod_path);
+    }
+    let data = spyres_utils::resolve_spyres_data_dir();
+    let root = data.parent().map_or_else(
+        || PathBuf::from("mesa_histories"),
+        |p| p.join("mesa_histories"),
     );
-    let root = PathBuf::from(raw.trim());
+    let mod_path = root.join(rel);
+    if root.join("runs").is_dir() && mod_path.is_file() {
+        return Some(mod_path);
+    }
     assert!(
-        root.is_dir(),
-        "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
-        root.display()
+        !spyres_utils::require_zero_skips_enabled(),
+        "the mesa_histories astero_adipls model is missing (`{}`; set \
+         SPYRES_HISTORIES_DIR, run `spyres data fetch --include-test-inputs`, \
+         or set SPYRES_REQUIRE_ZERO_SKIPS=0 locally); #2190",
+        mod_path.display()
     );
+    eprintln!(
+        "NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out): missing {}",
+        mod_path.display()
+    );
+    None
+}
 
-    let case_dir = root.join("astero_adipls");
-    let model = load_and_hydrate_captured_mod(
-        &case_dir,
-        &case_dir.join("pulse_tap/models/adipls_eval_000001_step_0000050.mod"),
+fn resolve_astero_adipls_fgong_path() -> Option<PathBuf> {
+    let rel = "astero_adipls/a0tap/store_000001.fgong.bin";
+    if let Some(v) =
+        std::env::var_os("SPYRES_ADIPLS_CAPTURES").filter(|v| !v.is_empty())
+    {
+        let root = PathBuf::from(v);
+        assert!(
+            root.is_dir(),
+            "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
+            root.display()
+        );
+        let fgong_path = root.join(rel);
+        assert!(
+            fgong_path.is_file(),
+            "missing `{}` under SPYRES_ADIPLS_CAPTURES",
+            fgong_path.display()
+        );
+        return Some(fgong_path);
+    }
+    let root =
+        spyres_utils::resolve_spyres_data_dir().join("mesa_adipls_captures");
+    let fgong_path = root.join(rel);
+    if fgong_path.is_file() {
+        return Some(fgong_path);
+    }
+    assert!(
+        !spyres_utils::require_zero_skips_enabled(),
+        "the mesa_adipls_captures FGONG store is missing (`{}`; set \
+         SPYRES_ADIPLS_CAPTURES, run `spyres data fetch \
+         --include-test-inputs`, or set SPYRES_REQUIRE_ZERO_SKIPS=0 locally); \
+         #2190",
+        fgong_path.display()
     );
+    eprintln!(
+        "NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out): missing {}",
+        fgong_path.display()
+    );
+    None
+}
+
+#[test]
+fn test_fgong_atm_parity_against_astero_adipls_capture() {
+    let Some(case_dir) = spyres_utils::require_mesa_test_input_path(
+        "astero/test_suite/astero_adipls",
+    ) else {
+        return;
+    };
+    let Some(mod_path) = resolve_astero_adipls_mod_path() else {
+        return;
+    };
+    let Some(fgong_path) = resolve_astero_adipls_fgong_path() else {
+        return;
+    };
+
+    let model = load_and_hydrate_captured_mod(&case_dir, &mod_path);
     let input = PulseDataInput::from_model(&model).expect("pulse input");
     let (g, pd) =
         get_fgong_data(&input, true, false, true).expect("astero_adipls fgong");
-    let cap =
-        read_captured_fgong_bin(&case_dir.join("a0tap/store_000001.fgong.bin"));
+    let cap = read_captured_fgong_bin(&fgong_path);
 
     assert_eq!(cap.iconst, FGONG_ICONST);
     assert_eq!(cap.ivar, FGONG_IVAR);

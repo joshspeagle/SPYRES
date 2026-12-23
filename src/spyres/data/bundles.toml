@@ -207,18 +207,18 @@ description = "MESA 26.4.1 solver step dumps of 95 test-suite cases (#372): per-
 
 [[bundles]]
 name = "mesa_adipls_captures"
-archive = "mesa-adipls-captures-v1.tar.zst"
+archive = "mesa-adipls-captures-v2.tar.zst"
 kind = "tar_zst"
 bundle_root = "data"
 target_relpath = "mesa_adipls_captures"
 manifest_file = "bundle_hashes/mesa_adipls_captures.sha256.tsv"
-sentinel_relpaths = ["mesa_adipls_captures/PROVENANCE.json", "mesa_adipls_captures/astero_adipls/a0tap/calls.tsv", "mesa_adipls_captures/surface_effects/a0tap/calls.tsv", "mesa_adipls_captures/example_astero/a0tap/calls.tsv", "mesa_adipls_captures/fast_scan_grid/a0tap/calls.tsv", "mesa_adipls_captures/fast_simplex/a0tap/calls.tsv"]
-archive_sha256 = "02687723ca96b55360526edac0a9e7c19c48a51de441a91423613f547f0b51ac"
-archive_size_bytes = 46614974
+sentinel_relpaths = ["mesa_adipls_captures/PROVENANCE.json", "mesa_adipls_captures/astero_adipls/a0tap/calls.tsv", "mesa_adipls_captures/astero_adipls/a0tap/store_000001.fgong.bin", "mesa_adipls_captures/surface_effects/a0tap/calls.tsv", "mesa_adipls_captures/example_astero/a0tap/calls.tsv", "mesa_adipls_captures/fast_scan_grid/a0tap/calls.tsv", "mesa_adipls_captures/fast_simplex/a0tap/calls.tsv"]
+archive_sha256 = "fb818d851a0dde3a59a0ec905984fdf1eef0f362b51c02cc91dd6d046307fd0a"
+archive_size_bytes = 46848131
 unpacked_sha256 = ""
-unpacked_size_bytes = 122985378
+unpacked_size_bytes = 123542653
 test_only = true
-description = "MESA 26.4.1 ADIPLS A0 glue-tap captures of 5 astero cases (astero_adipls, surface_effects, example_astero, fast_scan_grid, fast_simplex): per get_modes call the ADIPLS control inputs (calls.tsv), the stored model (call_*.amdl.bin, 1,962 distinct files) and the modes MESA obtained (modes.tsv), 2,165 calls and 27,361 modes in all (write-statement overlay, SDK 26.6.1, gfortran 15.2.0; the taps changed nothing: pulse_tap/modes.tsv are byte-identical to mesa-histories; replayed by the G1 measurement; the control and mode checks and the 2,165-call replay read them from SPYRES_ADIPLS_CAPTURES or the fetched copy in the data directory)."
+description = "MESA 26.4.1 ADIPLS A0 glue-tap captures of 5 astero cases (astero_adipls, surface_effects, example_astero, fast_scan_grid, fast_simplex): per get_modes call the ADIPLS control inputs (calls.tsv), the stored model (call_*.amdl.bin, 1,962 distinct files), the modes MESA obtained (modes.tsv), 2,165 calls and 27,361 modes in all, plus astero_adipls/a0tap/store_000001.fgong.bin (write-statement overlay, SDK 26.6.1, gfortran 15.2.0; the taps changed nothing: pulse_tap/modes.tsv are byte-identical to mesa-histories; replayed by the G1 measurement; the control, mode, and FGONG checks and the 2,165-call replay read them from SPYRES_ADIPLS_CAPTURES or the fetched copy in the data directory)."
 
 [[bundles]]
 name = "mesa_pulse_export"
