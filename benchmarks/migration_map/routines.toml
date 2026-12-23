@@ -3437,3 +3437,107 @@ transform = "identity"
 evidence = "test:spyres-utils::utils_append::append_writers_match_mesa_bytes_after_every_call"
 issues = []
 notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+# Explicit overrides from #2101 PR2 (fortran_io audit).
+
+# call chain: run_adipls_program -> ... -> AdiplsSolver::label_90 -> AdiplsSolver::dump_obs_output (writes obsrot.out, checked byte-for-byte).
+[[rows]]
+kind = "routine"
+mesa_name = "adipls/adipack.c/adipls/dump_obs.c.d.f::dump_obs"
+mesa_source = "adipls/adipack.c/adipls/dump_obs.c.d.f:1-93"
+rust_target = "crates/spyres-adipls/src/driver/io.rs::AdiplsSolver::dump_obs_output"
+python_name = ""
+status = "ported"
+transform = "rename:AdiplsSolver::dump_obs_output"
+evidence = "test:spyres-adipls::program::adipls_program_irotkr_11_matches_mesa_outputs_and_rotker_byte_for_byte"
+issues = []
+notes = "Remapped from not_applicable (fortran_io) in #2101 PR2; checks obsrot.out byte-for-byte against MESA 26.4.1."
+
+[[rows]]
+kind = "routine"
+mesa_name = "star/job/run_star_support.f90::do_report_mass_not_fe56"
+mesa_source = "star/job/run_star_support.f90:1420-1444"
+rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::do_report_mass_not_fe56"
+python_name = ""
+status = "partial"
+transform = "identity"
+evidence = ""
+issues = ["#2101", "#2058"]
+notes = "Remapped from not_applicable (fortran_io) in #2101 PR2; full code port at run_star_support_extra.rs:508-551 with 0 case_reached.toml hits and no direct Rust test yet."
+
+# call chain: libhdf5_tar_fit_file_reads_as_h5dump_reports calls Hdf5Io::open_ro and Hdf5Io::create, checking TAR fit reads and round-trip copy.
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::hdf5io_t_file_"
+mesa_source = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:130-182"
+rust_target = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::open_ro+Hdf5Io::create"
+python_name = ""
+status = "partial"
+transform = "split:Hdf5Io::open_ro+Hdf5Io::create"
+evidence = "test:spyres-gyre::hdf5io_files::libhdf5_tar_fit_file_reads_as_h5dump_reports"
+issues = ["#2101"]
+notes = "Partial Safe Rust port (#165): OPEN_FILE_RW (hdf5io_m.fypp:155-156) is not implemented; test passed under --profile ci."
+
+# call chain: written_files_read_back_with_the_same_content calls Hdf5Io::root_write, Hdf5Io::root_read, H5Write::group, and H5Read::group (GroupRef::subgroup at hdf5io.rs:352 is the writable non-trait twin).
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::hdf5io_t_group_"
+mesa_source = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:186-224"
+rust_target = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::root_read+Hdf5Io::root_write+GroupRef::group+GroupRef::subgroup"
+python_name = ""
+status = "partial"
+transform = "split:Hdf5Io::root_read+Hdf5Io::root_write+GroupRef::group+GroupRef::subgroup"
+evidence = "test:spyres-gyre::hdf5io_files::written_files_read_back_with_the_same_content"
+issues = ["#2101"]
+notes = "Partial Safe Rust port (#165): omits file_name and group_name metadata via obj_name_; test passed under --profile ci."
+
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::final_"
+mesa_source = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:228-258"
+rust_target = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::final_"
+python_name = ""
+status = "ported"
+transform = "rename:Hdf5Io::final_"
+evidence = "test:spyres-gyre::hdf5io_files::written_files_read_back_with_the_same_content"
+issues = []
+notes = "Writes created HDF5 file in Safe Rust (no libhdf5 refcount/close_library counterpart); test passed under --profile ci."
+
+# call chain: libhdf5_tar_fit_file_reads_as_h5dump_reports calls GroupRef::read_attr_int and GroupRef::read_attr_real via H5Read and checks h5dump bit values.
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::read_${obj_type}$_${suffix}$_${rank}$_@583"
+mesa_source = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:583-624"
+rust_target = "crates/spyres-gyre/src/hdf5io.rs::GroupRef::read_attr_real+GroupRef::read_attr_int"
+python_name = ""
+status = "partial"
+transform = "split:GroupRef::read_attr_real+GroupRef::read_attr_int"
+evidence = "test:spyres-gyre::hdf5io_files::libhdf5_tar_fit_file_reads_as_h5dump_reports"
+issues = ["#2101"]
+notes = "Partial Safe Rust port (#165): scalar I32/F64 attributes only; no complex, no rank > 0, no non-allocating dataset read; test passed under --profile ci."
+
+# call chain: libhdf5_tar_fit_file_reads_as_h5dump_reports calls GroupRef::alloc_read_dset (Hdf5Io::alloc_read_dset_r1 at hdf5io.rs:122-131 delegates directly to it) and checks 181 reals bit-for-bit.
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::alloc_read_${obj_type}$_${suffix}$_${rank}$_"
+mesa_source = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:714-747"
+rust_target = "crates/spyres-gyre/src/hdf5io.rs::Hdf5Io::alloc_read_dset_r1+GroupRef::alloc_read_dset"
+python_name = ""
+status = "partial"
+transform = "split:Hdf5Io::alloc_read_dset_r1+GroupRef::alloc_read_dset"
+evidence = "test:spyres-gyre::hdf5io_files::libhdf5_tar_fit_file_reads_as_h5dump_reports"
+issues = ["#2101"]
+notes = "Partial Safe Rust port (#165): rank-1 real/int-as-f64 datasets only; no attributes, character, logical, complex, or rank != 1; test passed under --profile ci."
+
+# call chain: written_files_read_back_with_the_same_content calls GroupRef::write_attr_int, GroupRef::write_attr_real, and GroupRef::write_dset; write_dset_r/write_dset_c/write_dset_int are exercised by sysmtx_dump::block_and_band_dumps_write_readable_files_with_the_matrix_attributes.
+[[rows]]
+kind = "routine"
+mesa_name = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp::write_${obj_type}$_${suffix}$_${rank}$_@761"
+mesa_source = "gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:761-826"
+rust_target = "crates/spyres-gyre/src/hdf5io.rs::GroupRef::write_attr_real+GroupRef::write_attr_int+GroupRef::write_dset+GroupRef::write_dset_r+GroupRef::write_dset_int+GroupRef::write_dset_c"
+python_name = ""
+status = "partial"
+transform = "split:GroupRef::write_attr_real+GroupRef::write_attr_int+GroupRef::write_dset+GroupRef::write_dset_r+GroupRef::write_dset_int+GroupRef::write_dset_c"
+evidence = "test:spyres-gyre::hdf5io_files::written_files_read_back_with_the_same_content"
+issues = ["#2101"]
+notes = "Partial Safe Rust port (#165): no deflate comp_level or complex scalar attributes; both hdf5io_files and sysmtx_dump tests passed under --profile ci."

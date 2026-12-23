@@ -817,6 +817,7 @@ def load_routine_entries(
     repo_root: pathlib.Path,
     *,
     github_snapshot: pathlib.Path | None = None,
+    override_keys: frozenset[tuple[str, ...]] = frozenset(),
 ) -> RoutineLoadResult:
     """Build validated ``MigrationEntry`` rows from ``routine_table`` inputs.
 
@@ -831,6 +832,10 @@ def load_routine_entries(
         repo_root: Repository root containing ``benchmarks/dashboard/``.
         github_snapshot: Optional explicit path to an offline GitHub snapshot
             JSON file. When provided, missing or invalid files produce an error.
+        override_keys: Identity keys supplied by explicit ``routines.toml``
+            overrides. Superseded synthesized entries are still returned so
+            override counts stay exact, but their schema validation is skipped
+            because the override entry itself is validated directly.
 
     Returns:
         :class:`RoutineLoadResult` holding synthesized routine rows, origin
@@ -1025,7 +1030,9 @@ def load_routine_entries(
         origins[ident] = origin
         if deferred_tags:
             deferred_tags_by_key[ident] = deferred_tags
-        if _validate_synthesized_entry(entry, origin=origin, errors=errors):
+        if ident in override_keys or _validate_synthesized_entry(
+            entry, origin=origin, errors=errors
+        ):
             entries.append(entry)
 
     return RoutineLoadResult(
