@@ -825,7 +825,7 @@ fn do_solve_diffusion_core(
     let rad_mombarg =
         inp.op_mono_rad
             .filter(|_| inp.op_mono.is_mombarg())
-            .map(|r| crate::diffusion::unwired::RadAccelMombarg {
+            .map(|r| crate::diffusion::extra::RadAccelMombarg {
                 species,
                 chem_id: r.chem_id,
                 xa: out.xa,

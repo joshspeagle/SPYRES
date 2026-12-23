@@ -2,7 +2,7 @@
 
 use crate::block_tridiag::add_block_mm;
 use crate::lapack::dlamch;
-use crate::my_lapack95_unwired::{my_getf2, my_getrs};
+use crate::my_lapack95::{my_getf2, my_getrs};
 use crate::MtxError;
 
 /// Block product $C \leftarrow A B$ in upstream `my_gemm0_p1` order

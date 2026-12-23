@@ -18,7 +18,7 @@
 #![allow(clippy::assign_op_pattern)]
 
 use crate::lapack::dlamch;
-use crate::my_lapack95_unwired::{
+use crate::my_lapack95::{
     my_gemm0_p1, my_gemm_p1, my_gemm_plus_mm, my_gemv, my_gemv_mv, my_gemv_p1,
     my_gemv_p_mv, my_getf2, my_getrs,
 };

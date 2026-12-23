@@ -60,7 +60,7 @@ pub(crate) fn rnacre(
 #[inline]
 pub(crate) fn rnacre_rev(tf: &TFactors, a0: f64, a1: f64) -> f64 {
     spyres_math::f_mul_mesa(
-        spyres_math::exp(crate::ratelib_unwired::f_neg_mesa(
+        spyres_math::exp(crate::ratelib_extra::f_neg_mesa(
             spyres_math::f_mul_mesa(a1, tf.t9i),
         )),
         a0 * tf.t932,
@@ -167,7 +167,7 @@ fn rate_c12ag_nacre(tf: &TFactors) -> (f64, f64) {
 #[must_use]
 pub fn rate_c12c12_fxt_multi(tf: &TFactors) -> (f64, f64) {
     let ((fr1, rr1), (fr2, rr2), (fr3, rr3)) =
-        crate::ratelib_unwired::light_and_cno::rate_c12c12npa(tf);
+        crate::ratelib_extra::light_and_cno::rate_c12c12npa(tf);
     (
         spyres_math::f_add_mesa(spyres_math::f_add_mesa(fr3, fr1), fr2),
         spyres_math::f_add_mesa(spyres_math::f_add_mesa(rr3, rr1), rr2),
@@ -492,7 +492,7 @@ pub fn rate_o16o16g_fxt(tf: &TFactors) -> (f64, f64) {
         return (0.0, 0.0);
     }
     // `rates/private/ratelib.f90:1761-1775`: `term = ...; fr = term * 0.10d0`
-    let term = crate::ratelib_unwired::light_and_cno::eval_o16o16_fxt_base(tf);
+    let term = crate::ratelib_extra::light_and_cno::eval_o16o16_fxt_base(tf);
     (spyres_math::f_mul_mesa(term, 0.10), 0.0)
 }
 

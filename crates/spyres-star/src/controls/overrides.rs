@@ -3356,8 +3356,8 @@ fn diff_mix_wind_controls(
     diff_f64(*old_gradt_excess_max_logt, *new_gradt_excess_max_logt, namelist, "gradt_excess_max_logt", sub, out);
     diff_f64(*old_gradt_excess_min_log_tau_full_on, *new_gradt_excess_min_log_tau_full_on, namelist, "gradt_excess_min_log_tau_full_on", sub, out);
     diff_f64(*old_gradt_excess_max_log_tau_full_off, *new_gradt_excess_max_log_tau_full_off, namelist, "gradt_excess_max_log_tau_full_off", sub, out);
-    diff_usize(*old_tdc_num_innermost_cells_forced_nonturbulent, *new_tdc_num_innermost_cells_forced_nonturbulent, namelist, "tdc_num_innermost_cells_forced_nonturbulent", sub, out);
-    diff_usize(*old_tdc_num_outermost_cells_forced_nonturbulent, *new_tdc_num_outermost_cells_forced_nonturbulent, namelist, "tdc_num_outermost_cells_forced_nonturbulent", sub, out);
+    diff_f64(*old_tdc_num_innermost_cells_forced_nonturbulent, *new_tdc_num_innermost_cells_forced_nonturbulent, namelist, "tdc_num_innermost_cells_forced_nonturbulent", sub, out);
+    diff_f64(*old_tdc_num_outermost_cells_forced_nonturbulent, *new_tdc_num_outermost_cells_forced_nonturbulent, namelist, "tdc_num_outermost_cells_forced_nonturbulent", sub, out);
     diff_bool(*old_conv_premix_dump_snapshots, *new_conv_premix_dump_snapshots, namelist, "conv_premix_dump_snapshots", sub, out);
     diff_f64(*old_mass_change_full_on_dt, *new_mass_change_full_on_dt, namelist, "mass_change_full_on_dt", sub, out);
     diff_f64(*old_mass_change_full_off_dt, *new_mass_change_full_off_dt, namelist, "mass_change_full_off_dt", sub, out);

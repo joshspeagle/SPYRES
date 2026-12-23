@@ -18,7 +18,7 @@
 use spyres_const::{FOUR_THIRDS, PI, RSUN};
 use spyres_eos::EosConfig;
 
-use crate::pulse::atm_unwired::store_point_data_atm_gyre;
+use crate::pulse::atm::store_point_data_atm_gyre;
 use crate::pulse::fgong::{build_atm_structure_parts, PulseAtmInput};
 pub(crate) use crate::pulse::utils::{
     eval_center_rho_strict as eval_center_rho,

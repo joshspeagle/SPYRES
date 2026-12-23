@@ -65,7 +65,7 @@ use spyres_astero::search::extras_support_unwired::{
 use spyres_astero::search::powell_grid::{
     scan_cartesian_grid, try_bobyqa_minimize, try_newuoa_minimize,
 };
-use spyres_astero::search::run_support_unwired::{
+use spyres_astero::search::run_support::{
     simplex_inverse, simplex_inverse_scaled, simplex_param,
     simplex_param_scaled,
 };
@@ -1666,7 +1666,7 @@ fn eval_surf_coefs_unknown_scheme_returns_zero_pair() {
 }
 
 // ---------------------------------------------------------------------------
-// search::powell_grid and search::run_support_unwired
+// search::powell_grid and search::run_support
 // ---------------------------------------------------------------------------
 
 #[test]

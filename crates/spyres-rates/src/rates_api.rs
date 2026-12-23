@@ -11,8 +11,8 @@
 use spyres_utils::{tokenize, Token};
 
 use crate::loader::RatesCatalog;
-use crate::ratelib_unwired::jina::get1_reaction_handle;
-use crate::ratelib_unwired::weak_and_utils::{
+use crate::ratelib_extra::jina::get1_reaction_handle;
+use crate::ratelib_extra::weak_and_utils::{
     mazurek, mazurek_init, n14_electron_capture_rate,
 };
 use crate::raw_rates::get_reaclib_rate_and_dlnt;
@@ -584,7 +584,7 @@ pub fn assign_weights(
 /// builder here takes the isotope names.
 ///
 /// # Errors
-/// As [`crate::ratelib_unwired::jina`]'s handle builder.
+/// As [`crate::ratelib_extra::jina`]'s handle builder.
 pub fn reaction_handle(
     ins: &[&str],
     outs: &[&str],

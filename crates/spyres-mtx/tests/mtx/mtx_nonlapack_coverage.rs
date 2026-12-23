@@ -49,7 +49,7 @@ use spyres_mtx::{
     fortran_io::{fortran_open, fortran_write_record},
     is_block_tridiagonal_decsol, lu_factored_block_dble_mv,
     lu_factored_square_mm, lu_factored_square_mv,
-    mtx_decsol_unwired::{
+    mtx_decsol::{
         bcyclic_dble_work_sizes, copy_all_to_3point_jacobian,
         copy_one_to_3point_jacobian, dgbtrf_col, dgbtrs_col_notrans,
         lapack_decbc, lapack_decc, lapack_decsol, lapack_decsolc, lapack_solbc,
@@ -57,20 +57,20 @@ use spyres_mtx::{
         tridiag_work_sizes, tridiag_zwork_sizes,
     },
     mtx_rcond::{mtx_rcond, mtx_rcond_banded},
-    mtx_solve_unwired::{
+    mtx_solve::{
         my_getf2 as solve_my_getf2, my_getf2_n4, my_getf2_n5,
         my_getf2_no_pivot, my_getrs as solve_my_getrs,
         my_getrs1 as solve_my_getrs1, my_getrs1_n4, my_getrs1_n5,
         my_getrs1_no_pivot, my_getrs_no_pivot, my_laswp as solve_my_laswp,
         qrdcmp, qrsolv,
     },
-    mtx_support_unwired::{
+    mtx_support::{
         dense_to_col_with_diag_0_based_qp, do_chunk_band_to_row_sparse,
         do_dense_to_col_sparse_0_based_qp, mtx_write_hbcode1, read_hbcode1,
         write_hbcode1,
     },
     multiply_xa, multiply_xa_plus_c,
-    my_lapack95_unwired::{
+    my_lapack95::{
         my_gemm, my_gemm0, my_gemm0_p1, my_gemm_p1, my_gemm_plus_mm, my_gemv,
         my_gemv_mv, my_gemv_p1, my_gemv_p_mv, my_getf2, my_getf2_4_by_4,
         my_getf2_5_by_5, my_getf2_95, my_getrs, my_getrs_4_by_1,
@@ -279,7 +279,7 @@ fn matrix_type_block_tridiag_dble_discriminant_is_three() {
 }
 
 // ---------------------------------------------------------------------------
-// mtx_decsol_unwired: work sizes, lapack_decsol, lapack_decsolc, 3pt jacobian
+// mtx_decsol: work sizes, lapack_decsol, lapack_decsolc, 3pt jacobian
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -663,7 +663,7 @@ fn copy_one_to_3point_jacobian_with_invalid_idiag_returns_error() {
 }
 
 // ---------------------------------------------------------------------------
-// mtx_solve_unwired & my_lapack95_unwired
+// mtx_solve & my_lapack95
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -969,7 +969,7 @@ fn my_gemm_plus_mm_with_short_a_returns_error() {
 }
 
 // ---------------------------------------------------------------------------
-// mtx_support_unwired
+// mtx_support
 // ---------------------------------------------------------------------------
 
 #[test]

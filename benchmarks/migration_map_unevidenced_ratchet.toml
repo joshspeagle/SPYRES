@@ -10,6 +10,5 @@ tracking_issue = "#2058"
 
 [max_unevidenced]
 "internal_write:ported" = 76
-# +1: row moved out of not_applicable by the #2101 audit; hidden work, not a regression (do_report_mass_not_fe56)
-"routine:partial" = 14
+"routine:partial" = 6
 "routine:ported" = 173

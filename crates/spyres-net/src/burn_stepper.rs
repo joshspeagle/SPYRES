@@ -4,7 +4,7 @@
 //! `net/private/net_burn.f90` and `net/private/net_burn_support.f90`.
 
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
-use spyres_mtx::mtx_solve_unwired::{my_getf2, my_getrs1};
+use spyres_mtx::mtx_solve::{my_getf2, my_getrs1};
 
 pub(crate) use crate::rosenbrock_tableau::tableau_for;
 use crate::types::NetError;

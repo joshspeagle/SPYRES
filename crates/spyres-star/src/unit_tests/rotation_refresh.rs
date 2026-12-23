@@ -600,7 +600,7 @@ fn test_j_rot_flag_wires_j_flux_start_values_and_dj_rot_dt_equation() {
     let mut sys =
         crate::hydro::eqns::HenyeySystem::new(m.nz, nvar, x_scale.clone());
     let ieq = m.layout.i_dj_rot_dt.expect("i_dj_rot_dt");
-    let ctx = crate::hydro::solver_support_unwired::DjRotDtContext {
+    let ctx = crate::hydro::solver_support::DjRotDtContext {
         i_dj_rot_dt: ieq,
         i_j_rot: ij,
         j_flux: &m.aux.j_flux,
@@ -608,7 +608,7 @@ fn test_j_rot_flag_wires_j_flux_start_values_and_dj_rot_dt_equation() {
         total_abs_angular_momentum: m.aux.total_abs_angular_momentum,
     };
     for k in 0..m.nz {
-        crate::hydro::solver_support_unwired::do1_dj_rot_dt_eqn(
+        crate::hydro::solver_support::do1_dj_rot_dt_eqn(
             &m, k, &mut sys, &ctx,
         );
         assert!(sys.equ[k * nvar + ieq].is_finite(), "cell {k}");

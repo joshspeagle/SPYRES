@@ -44,7 +44,7 @@ pub mod other_screening;
 pub mod pycno;
 pub mod rate_table_cache;
 pub mod ratelib;
-pub mod ratelib_unwired;
+pub mod ratelib_extra;
 pub mod rates_api;
 pub mod rates_state;
 pub mod raw_rate_case;

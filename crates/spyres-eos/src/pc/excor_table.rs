@@ -16,7 +16,7 @@ use spyres_math::{
 #[cfg(test)]
 use spyres_utils::is_bad;
 
-use crate::pc::support_unwired::{
+use crate::pc::support::{
     check_interpolation_data, fit_pc_bicubic_slice,
 };
 
@@ -651,14 +651,14 @@ pub fn load_eos_pc_support_info(
     data_dir: Option<&std::path::Path>,
     temp_cache_dir: Option<&std::path::Path>,
     use_cache: bool,
-) -> Result<crate::pc::support_unwired::PcSupportTable, crate::types::EosError>
+) -> Result<crate::pc::support::PcSupportTable, crate::types::EosError>
 {
     use std::io::BufRead as _;
 
     use crate::helm::table_io::resolve_mesa_data_dir;
     use crate::pc::excor_table_writer::do_create_excor7_table;
     use crate::pc::fscrliq8_table::do_create_fscrliq8_table;
-    use crate::pc::support_unwired::{
+    use crate::pc::support::{
         build_pc_axis_grid, check_interpolation_data, make_interpolation_data,
         parse_line_doubles, read_pc_cache, write_pc_cache, PcSupportTable,
         NVALS_FSCRLIQ8,
