@@ -21,7 +21,7 @@ use crate::xronf_math::dmach;
 /// starting from the returned 1-based `firstion`).
 ///
 /// Preserves upstream override `sahacoef = 4.828724981518439e15`
-/// (`sahaeqn.f:383`) verbatim.
+/// (`sahaeqn.f:383`; `#2145`) verbatim.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn sahaeqn(
     tempflag: i32,
@@ -35,7 +35,7 @@ pub fn sahaeqn(
     partition: &mut [f64],
 ) -> i32 {
     const BCEV: f64 = 8.617_064e-05;
-    // Upstream override at `sahaeqn.f:381-383`.
+    // Upstream override at `sahaeqn.f:381-383` (#2145).
     const SAHACOEF: f64 = 4.828_724_981_518_439e+15;
 
     let saha = SAHACOEF * pow_rn(temp, 1.5) / eden;

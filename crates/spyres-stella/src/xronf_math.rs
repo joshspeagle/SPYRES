@@ -529,7 +529,7 @@ pub fn gffcalc(
 ) {
     const BC: f64 = 1.380_54e-16;
     const H: f64 = 6.626_2e-27;
-    // Upstream omits `d` on `pi`, `1.2`, and `0.37` (`gffcalc.f:21,33-34`).
+    // Upstream omits `d` on `pi`, `1.2`, and `0.37` (`gffcalc.f:21,33-34`; #2146).
     const PI_F32: f64 = r4(3.141_592_7);
     const COEF_A: f64 = r4(1.2);
     const COEF_B: f64 = r4(0.37);
@@ -555,16 +555,152 @@ pub fn gffcalc(
     }
 }
 
-/// Negative hydrogen ion bound-free cross section (`hMinusAbsorp.f:59-82`).
+/// Negative hydrogen ion free-free opacity (`hMinusAbsorp.f:18-58`; `#2140`).
+///
+/// Wavelength `wlength_um` is in micrometers, temperature `temp_k` in kelvin.
+/// Preserves implicit `REAL*4` `DATA` tables and the upstream undeclared
+/// static integer `n = 0` (`-fno-automatic`), which makes `n/2 + 0.5d0` evaluate
+/// to `0.5_f64` every iteration (`#2140`).
+#[must_use]
+#[allow(clippy::too_many_lines, clippy::excessive_precision)]
+pub fn calc_k_ff_wl(temp_k: f64, wlength_um: f64) -> f64 {
+    const FF_AN_S: [f64; 6] = [
+        r4(518.1021),
+        r4(473.2636),
+        r4(-482.2089),
+        r4(115.5291),
+        r4(0.0),
+        r4(0.0),
+    ];
+    const FF_BN_S: [f64; 6] = [
+        r4(-734.8666),
+        r4(1443.4137),
+        r4(-737.1616),
+        r4(169.6374),
+        r4(0.0),
+        r4(0.0),
+    ];
+    const FF_CN_S: [f64; 6] = [
+        r4(1021.1775),
+        r4(-1977.3395),
+        r4(1096.8827),
+        r4(-245.649),
+        r4(0.0),
+        r4(0.0),
+    ];
+    const FF_DN_S: [f64; 6] = [
+        r4(-479.0721),
+        r4(922.3575),
+        r4(-521.1341),
+        r4(114.2430),
+        r4(0.0),
+        r4(0.0),
+    ];
+    const FF_EN_S: [f64; 6] = [
+        r4(93.1373),
+        r4(-178.9275),
+        r4(101.7963),
+        r4(-21.9972),
+        r4(0.0),
+        r4(0.0),
+    ];
+    const FF_FN_S: [f64; 6] = [
+        r4(-6.4285),
+        r4(12.36),
+        r4(-7.0571),
+        r4(1.5097),
+        r4(0.0),
+        r4(0.0),
+    ];
+    const FF_AN_G: [f64; 6] = [
+        r4(0.0),
+        r4(2483.3460),
+        r4(-3449.8890),
+        r4(2200.04),
+        r4(-696.271),
+        r4(88.283),
+    ];
+    const FF_BN_G: [f64; 6] = [
+        r4(0.0),
+        r4(285.827),
+        r4(-1158.382),
+        r4(2427.719),
+        r4(-1841.4),
+        r4(444.517),
+    ];
+    const FF_CN_G: [f64; 6] = [
+        r4(0.0),
+        r4(-2054.291),
+        r4(8746.523),
+        r4(-13651.105),
+        r4(8624.97),
+        r4(-1863.864),
+    ];
+    const FF_DN_G: [f64; 6] = [
+        r4(0.0),
+        r4(2827.776),
+        r4(-11485.632),
+        r4(16755.524),
+        r4(-10051.53),
+        r4(2095.288),
+    ];
+    const FF_EN_G: [f64; 6] = [
+        r4(0.0),
+        r4(-1341.537),
+        r4(5303.6090),
+        r4(-7510.494),
+        r4(4400.067),
+        r4(-901.788),
+    ];
+    const FF_FN_G: [f64; 6] = [
+        r4(0.0),
+        r4(208.952),
+        r4(-812.939),
+        r4(1132.738),
+        r4(-655.02),
+        r4(132.985),
+    ];
+
+    if wlength_um <= 0.182 || temp_k <= 0.0 {
+        return 0.0;
+    }
+    let t5040 = 5040.0 / temp_k;
+    if t5040 < r4(0.5) || t5040 > r4(3.6) {
+        return 0.0;
+    }
+    let (an, bn, cn, dn, en, fn_tab) = if wlength_um < 0.3645 {
+        (&FF_AN_S, &FF_BN_S, &FF_CN_S, &FF_DN_S, &FF_EN_S, &FF_FN_S)
+    } else {
+        (&FF_AN_G, &FF_BN_G, &FF_CN_G, &FF_DN_G, &FF_EN_G, &FF_FN_G)
+    };
+    let wl2 = powi_f90(wlength_um, 2);
+    let wl3 = powi_f90(wlength_um, 3);
+    let wl4 = powi_f90(wlength_um, 4);
+    let t_pow = pow_rn(t5040, 0.5);
+    let mut ff_func_sum = 0.0;
+    for i in 0..6 {
+        ff_func_sum += t_pow
+            * (wl2 * an[i]
+                + bn[i]
+                + cn[i] / wlength_um
+                + dn[i] / wl2
+                + en[i] / wl3
+                + fn_tab[i] / wl4);
+    }
+    1.0e-29 * ff_func_sum
+}
+
+/// Negative hydrogen ion bound-free cross section (`hMinusAbsorp.f:59-82`;
+/// `#2139`).
 ///
 /// Wavelength `wlength_um` is in micrometers, temperature `temp_k` in kelvin.
 #[must_use]
 pub fn calc_k_bf_wl(temp_k: f64, wlength_um: f64, type_return: i32) -> f64 {
-    // `calc_K_bf_wl` lacks `implicit real*8` (`hMinusAbsorp.f:59-64`), so
-    // `bf_alpha` and `bf_lambda0` are implicit `REAL*4`.
+    // `calc_K_bf_wl` lacks `implicit real*8` (`hMinusAbsorp.f:59-64`; #2139),
+    // so `bf_alpha` and `bf_lambda0` are implicit `REAL*4`.
     const BF_ALPHA: f64 = r4(1.439e4);
     const BF_LAMBDA0: f64 = r4(1.6419);
-    // Upstream `DATA bf_Cn` uses real*4 literals widened to f64.
+    // Upstream `DATA bf_Cn` uses real*4 literals widened to f64 (#2139).
     const BF_CN: [f64; 6] = [
         r4(152.519),
         r4(49.534),
@@ -578,7 +714,7 @@ pub fn calc_k_bf_wl(temp_k: f64, wlength_um: f64, type_return: i32) -> f64 {
     }
     let mut bf_func_sum = 0.0;
     // `1 / bf_lambda0` evaluates in `REAL*4` because neither operand is `REAL*8`
-    // (`hMinusAbsorp.f:64,73,75`).
+    // (`hMinusAbsorp.f:64,73,75`; #2139).
     let diff = 1.0 / wlength_um - r4(1.0_f32 / 1.6419_f32);
     for (idx, &cn) in BF_CN.iter().enumerate() {
         let i = f64::from(i32::try_from(idx + 1).expect("idx fits i32"));
@@ -598,25 +734,22 @@ pub fn calc_k_bf_wl(temp_k: f64, wlength_um: f64, type_return: i32) -> f64 {
 
 /// Negative hydrogen ion absorption dispatcher (`hMinusAbsorp.f:1-17`).
 ///
-/// Mode `4` (called by `opacityt.f:145`) returns the bound-free cross section
-/// in cm^2. Modes `1` and `3` invoke `calc_K_ff_wl`, whose upstream Fortran
-/// source references undeclared variable `n` (`hMinusAbsorp.f:47,52`), so they
-/// return [`StellaError::Unsupported`].
+/// Mode `1` returns bound-free plus free-free (`#2139`, `#2140`); modes `2`
+/// and `4` return bound-free (`#2139`, mode `4` called by `opacityt.f:145`);
+/// mode `3` returns free-free (`#2140`); other values return `r4(333.33)`.
 ///
 /// # Errors
-/// Returns [`StellaError::Unsupported`] for free-free modes `1` and `3`.
+/// Currently infallible; retains `Result<f64, StellaError>` for API stability.
 pub fn hminus_absorp(
     temp_k: f64,
     wlength_um: f64,
     p_type_absrb: i32,
 ) -> Result<f64, StellaError> {
     match p_type_absrb {
+        1 => Ok(calc_k_bf_wl(temp_k, wlength_um, p_type_absrb)
+            + calc_k_ff_wl(temp_k, wlength_um)),
         2 | 4 => Ok(calc_k_bf_wl(temp_k, wlength_um, p_type_absrb)),
-        1 | 3 => Err(StellaError::Unsupported(
-            "hMinusAbsorp free-free branch references undeclared `n` at \
-             stella/vladsf/hMinusAbsorp.f:47,52 (#172)"
-                .to_string(),
-        )),
+        3 => Ok(calc_k_ff_wl(temp_k, wlength_um)),
         _ => Ok(r4(333.33)),
     }
 }

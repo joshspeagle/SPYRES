@@ -449,6 +449,8 @@ pub fn run_xronfict_table(
         for ir in 1..=NRHO {
             let mut rho = pow_rn(10.0, f64::from(-18 + ir as i32));
             rhotab[ir - 1] = log_rn(rho);
+            // Clamp endpoint densities after storing raw `rhotab`
+            // (`ronfndec.f:204-210`; #2150).
             if ir == 1 {
                 rho *= 10.0;
             } else if ir == 14 {
@@ -472,6 +474,8 @@ pub fn run_xronfict_table(
             loop {
                 let mut temp = pow_rn(10.0, 3.4 + 0.2 * f64::from(itp - 1));
                 tptab[itp as usize - 1] = log_rn(temp);
+                // Clamp endpoint temperatures after storing raw `tptab`
+                // (`ronfndec.f:225-231`; #2150).
                 if itp == 1 {
                     temp = pow_rn(10.0, 3.4 + 0.2 * f64::from(itp));
                 } else if itp == 14 {
@@ -503,6 +507,9 @@ pub fn run_xronfict_table(
                     ((im * NRHO + (ir - 1)) * NTP + (itp as usize - 1)) * NFREQ;
                 for lf in 0..NFREQ {
                     let denom = rho / URHO;
+                    // Upstream writes `hpbanab1` only for `nw == 6` (#2151)
+                    // and takes single-precision `alog(sngl(...))` via glibc
+                    // 2.39 `logf` (`ronfndec.f:235-236`; #2152).
                     if itable == 6 {
                         hpbanab1[base + lf] =
                             logf((opac[lf] * scale_opac / denom) as f32);

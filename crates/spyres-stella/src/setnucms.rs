@@ -2,7 +2,7 @@
 //! Nuclear masses from `stella/vladsf/setnucms.f` (`#172`).
 //!
 //! Note upstream duplicates at Z=84/85 (`0.348713e-21`) and Z=94/95
-//! (`0.401851e-21`), preserved verbatim.
+//! (`0.401851e-21`), preserved verbatim (`#2142`).
 
 /// Nuclear masses in grams for atomic numbers `Z = 1..=99` (0-indexed).
 pub const NUCMASS: [f64; 99] = [

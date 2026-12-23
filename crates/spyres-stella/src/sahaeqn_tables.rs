@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Ionization potentials and ground statistical weights from
 //! `stella/vladsf/sahaeqn.f` (`#172`). Single-precision `DATA` literals
-//! are rounded to `f32` then widened to `f64` to match gfortran semantics.
+//! are rounded to `f32` then widened to `f64` to match gfortran semantics
+//! (`#2145`).
 
 #![allow(
     clippy::unreadable_literal,
@@ -9,7 +10,7 @@
     clippy::approx_constant
 )]
 
-/// Negative hydrogen ionization potential (eV, `sahaeqn.f:172`).
+/// Negative hydrogen ionization potential (eV, `sahaeqn.f:172`; `#2145`).
 pub(crate) const IONPOT_H_MINUS: f64 = 0.7545469999313354;
 
 /// Ground-term spin/angular factor `jg(1..=465)` (`sahaeqn.f:169-353`).

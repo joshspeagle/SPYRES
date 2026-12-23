@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Multigroup opacity assembly from `stella/vladsf/opacityt.f` (`#172`).
+//!
+//! Omits upstream's unused `fourpi` constant (`opacityt.f:49`) and unused
+//! `rad_photo_cross_section::photoCross` import (`opacityt.f:4`; `#2153`).
+//! Note: physical constants differ across `vladsf` files (`ronfndec.f`,
+//! `opacityt.f`, `lineexpab_cor.f`, `sahaeqn.f`, `gffcalc.f`) and are
+//! preserved per file (`#2154`).
 
 #![allow(
     clippy::cast_sign_loss,

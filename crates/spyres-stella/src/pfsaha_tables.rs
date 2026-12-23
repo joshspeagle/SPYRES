@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Partition-function and ionization tables from `stella/vladsf/pfsaha.f`
 //! (`#172`). Generated verbatim; single-precision `DATA` literals are
-//! rounded to `f32` then widened to `f64` to match gfortran semantics.
+//! rounded to `f32` then widened to `f64` to match gfortran semantics (`#2144`).
 
 #![allow(
     clippy::unreadable_literal,

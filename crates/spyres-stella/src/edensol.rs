@@ -3,8 +3,8 @@
 //! (`#172`).
 //!
 //! Because fixed-form STELLA `.f` files compile with `-fno-automatic`, `eden`
-//! persists across calls as a warm start (`edensol.f:20-24,32`) and `nucmass`
-//! is initialized once on the first call.
+//! persists across calls as a warm start (`edensol.f:20-24,32`; `#2141`) and
+//! `nucmass` is initialized once on the first call.
 
 #![allow(
     clippy::cast_sign_loss,
@@ -145,6 +145,8 @@ impl EdensolState {
 
         if dlned < 0.0 {
             while dlned < 0.0 && itq < nitmax {
+                // `10.**(min(-12+ian,-1))` evaluates in `REAL*4`
+                // (`edensol.f:93,127`; #2147).
                 let p = (-12 + ian).min(-1);
                 ast = f64::from(powi_f90(10.0_f64, p) as f32) * self.eden;
                 self.eden -= ast;
@@ -159,6 +161,8 @@ impl EdensolState {
             }
         } else if dlned > 0.0 {
             while dlned > 0.0 && itq < nitmax {
+                // `10.**(min(-12+ian,-1))` evaluates in `REAL*4`
+                // (`edensol.f:93,127`; #2147).
                 let p = (-12 + ian).min(-1);
                 ast = f64::from(powi_f90(10.0_f64, p) as f32) * self.eden;
                 self.eden += ast;

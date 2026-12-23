@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Kurucz partition functions and ionization fractions from
-//! `stella/vladsf/pfsaha.f` (`#172`).
+//! `stella/vladsf/pfsaha.f` (`#172`). Single-precision constants and
+//! left-associative `T2000` evaluation are preserved verbatim (`#2144`).
 
 #![allow(
     clippy::many_single_char_names,

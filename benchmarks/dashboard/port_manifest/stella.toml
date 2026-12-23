@@ -914,10 +914,11 @@ module = "stella"
 upstream_lines = 82
 upstream_sha256 = "1f058c5a2556d0447ae0c082ed5538357071c8b03aa7477159adbad97474ab76"
 spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
-notes = "STELLA S1b (#172): bound-free H- opacity (modes 2 and 4) preserving implicit REAL*4 bf_lambda0 and 1/bf_lambda0; free-free modes 1 and 3 reference undeclared upstream variable n and return StellaError::Unsupported (calc_K_ff_wl deferred #172)."
+notes = "STELLA S1b (#172): bound-free H- opacity preserving implicit REAL*4 bf_alpha/bf_lambda0/bf_Cn and 1/bf_lambda0 (#2139) and free-free H- opacity preserving implicit REAL*4 DATA tables and undeclared static integer n = 0 (#2140)."
 [files.routine_map]
 "hMinusAbsorp" = "crates/spyres-stella/src/xronf_math.rs::hminus_absorp"
 "calc_K_bf_wl" = "crates/spyres-stella/src/xronf_math.rs::calc_k_bf_wl"
+"calc_K_ff_wl" = "crates/spyres-stella/src/xronf_math.rs::calc_k_ff_wl"
 
 [[files]]
 upstream_path = "stella/vladsf/hMinusAbsorp.trf"

@@ -9,16 +9,16 @@
 | Excluded test files | 186 |
 | Excluded test pattern hits | 11 |
 | Suppressed Tier-2 hits | 101 |
-| Tracked code branch hits | 57 |
+| Tracked code branch hits | 56 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
 | `unported_branch` hits | 6 |
 | `declared_unsupported` hits | 0 |
-| `deferred_scope` hits | 8 |
+| `deferred_scope` hits | 7 |
 | `api_subset` hits | 12 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 20 |
-| Comment hits (stale comments) | 106 (46) |
+| Comment hits (stale comments) | 104 (46) |
 
 ## Tracked Production Code Branches
 
@@ -80,7 +80,6 @@
 | `stella::evesn2::run_eve2_rwind` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
 | `stella::evesn2::run_eve2_step` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
 | `stella::stradio::validate_stradio_mode` | `crates/spyres-stella/src/stradio.rs` | `validate_stradio_mode` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/src/stradio.f:deferred_scope |
-| `stella::xronf_math::hminus_absorp_ff` | `crates/spyres-stella/src/xronf_math.rs` | `hminus_absorp` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/vladsf/hMinusAbsorp.f:deferred_scope |
 
 ## Full-Manifest Contradictions
 

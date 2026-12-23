@@ -5,6 +5,9 @@
 //! emits unformatted sequential `linedata.dump` matching `writbinr`/`writbini`
 //! byte-for-byte (before the `exp(tenlog * gf0)` and `10.0 * wavelen0`
 //! conversions), and reads `linedata.dump` on subsequent runs.
+//!
+//! Omits upstream's unused `fourpi = 12.5637061d+00` (`lineexpab_cor.f:7`;
+//! `#2153`).
 
 #![allow(
     clippy::cast_sign_loss,
@@ -377,8 +380,9 @@ impl LineExpState {
                 enrmax = ed + 1.0;
             }
         }
-        // `lineexpab_cor.f:237-241`: single-precision `tenlog`, `exp`, and `* 10.0`.
-        // Routes through glibc 2.39 `__logf_fma` / `__expf_fma` (`spyres_math::glibc`).
+        // `lineexpab_cor.f:237-241` (#2148): single-precision `tenlog`, `exp`,
+        // and `* 10.0`. Routes through glibc 2.39 `__logf_fma` / `__expf_fma`
+        // (`spyres_math::glibc`).
         let tenlog = logf(10.0_f32);
         for gf in &mut dump.gf0 {
             *gf = expf(tenlog * *gf);
@@ -600,7 +604,7 @@ impl LineExpState {
                 let mut enrindex = vec![0usize; nlines];
                 let mut enrwt = vec![0.0_f32; nlines];
                 enrindex[0] = ndexd(f64::from(elower[0]), &enrvec)?.max(1);
-                // `lineexpab_cor.f:347-354`: `enrwt[0]` stays 0.0.
+                // `lineexpab_cor.f:347-354` (#2149): `enrwt[0]` stays 0.0.
                 for nl in 1..nlines {
                     if elower[nl] == elower[nl - 1] {
                         enrindex[nl] = enrindex[nl - 1];
@@ -617,7 +621,8 @@ impl LineExpState {
                 for nl in 0..nlines {
                     wlindex[nl] =
                         ndexd(f64::from(wavelen[nl]), &wlgrd[..=nwave])?;
-                    // `gf(nl) * wavelen(nl)` evaluated in f32 (`lineexpab_cor.f:368`).
+                    // `gf(nl) * wavelen(nl)` evaluated in f32
+                    // (`lineexpab_cor.f:368`; #2148).
                     scatx[nl] = cross0 * f64::from(gf[nl] * wavelen[nl]);
                 }
                 znucline.truncate(nlines);

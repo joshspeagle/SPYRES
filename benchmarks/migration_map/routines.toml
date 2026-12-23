@@ -3724,7 +3724,19 @@ status = "ported"
 transform = "rename:calc_k_bf_wl"
 evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
 issues = []
-notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte."
+notes = "All 32 mesa_stella/xronfict/ outputs match byte-for-byte (#2139)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/vladsf/hMinusAbsorp.f::calc_K_ff_wl"
+mesa_source = "stella/vladsf/hMinusAbsorp.f:18-58"
+rust_target = "crates/spyres-stella/src/xronf_math.rs::calc_k_ff_wl"
+python_name = ""
+status = "ported"
+transform = "rename:calc_k_ff_wl"
+evidence = "test:spyres-stella::xronfict::hminus_absorp_matches_gfortran_ff_and_modes"
+issues = []
+notes = "Direct unit test against gfortran -fno-automatic on hMinusAbsorp.f:18-58 across s/g branches and early returns (#2140)."
 
 # call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> hminus_absorp
 [[rows]]
@@ -3733,11 +3745,11 @@ mesa_name = "stella/vladsf/hMinusAbsorp.f::hMinusAbsorp"
 mesa_source = "stella/vladsf/hMinusAbsorp.f:1-17"
 rust_target = "crates/spyres-stella/src/xronf_math.rs::hminus_absorp"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "rename:hminus_absorp"
 evidence = "test:spyres-stella::xronfict::xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte"
-issues = ["#172"]
-notes = "Bound-free modes 2 and 4 match byte-for-byte; free-free modes 1 and 3 return StellaError::Unsupported (undeclared upstream `n` at hMinusAbsorp.f:47,52; #172)."
+issues = []
+notes = "Bound-free modes 2 and 4 match byte-for-byte (#2139); free-free modes 1 and 3 match gfortran -fno-automatic via calc_k_ff_wl (#2140)."
 
 # call chain: xronfict_reproduces_all_32_mesa_stella_reference_outputs_byte_for_byte -> run_xronfict_all -> run_xronfict_table -> OpacityState::opacity -> LineExpState::lineexpop_single
 [[rows]]
