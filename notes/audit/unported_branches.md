@@ -74,17 +74,17 @@
 | `star::pulse::pulse_write_error_fmt` | `crates/spyres-star/src/pulse/write.rs` | `PulseWriteError::fmt` | `api_subset` | none | `allow_full` | star/private/pulse_gyre.f90:full |
 | `star::state::null_other_overshooting_scheme` | `crates/spyres-star/src/state/star_other_b.rs` | `null_other_overshooting_scheme` | `upstream_faithful` | none | `allow_full` | star/other/other_overshooting_scheme.f90:full |
 | `star::state::null_other_surface_pt` | `crates/spyres-star/src/state/star_other_b.rs` | `null_other_surface_pt` | `upstream_faithful` | none | `allow_full` | star/other/other_surface_pt.f90:full |
-| `stella::begradsep::begin_continuation_cm` | `crates/spyres-stella/src/begradsep.rs` | `begin` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/strad/begradsep.f:deferred_scope |
-| `stella::begradsep::begin_knadap_mode` | `crates/spyres-stella/src/begradsep.rs` | `begin` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/strad/begradsep.f:deferred_scope |
-| `stella::error::stella_error_unsupported_variant` | `crates/spyres-stella/src/error.rs` | `StellaError` | `deferred_scope` | #172 (open) | `not_applicable` | unmapped |
-| `stella::error::stella_error_fmt_unsupported` | `crates/spyres-stella/src/error.rs` | `StellaError::fmt` | `deferred_scope` | #172 (open) | `not_applicable` | unmapped |
-| `stella::evesn2::run_eve2_kadapt` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
-| `stella::evesn2::run_eve2_rwind` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
-| `stella::evesn2::run_eve2_step` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
-| `stella::lbalsw::pribal_fullgp` | `crates/spyres-stella/src/lbalsw.rs` | `pribal` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/strad/lbalsw.f:deferred_scope |
-| `stella::stiffbgh::vtstif_jacobian_debugger` | `crates/spyres-stella/src/stiffbgh.rs` | `vtstif` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/strad/stiffbgh.f:deferred_scope |
-| `stella::stradio::validate_stradio_mode` | `crates/spyres-stella/src/stradio.rs` | `validate_stradio_mode` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/src/stradio.f:deferred_scope |
-| `stella::stradsep5tt::zone_drop_hcallgdepos` | `crates/spyres-stella/src/stradsep5tt.rs` | `run_xstella6_mesa_with_options` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/strad/stradsep5tt.f:deferred_scope |
+| `stella::begradsep::begin_continuation_cm` | `crates/spyres-stella/src/begradsep.rs` | `begin` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/strad/begradsep.f:deferred_scope |
+| `stella::begradsep::begin_knadap_mode` | `crates/spyres-stella/src/begradsep.rs` | `begin` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/strad/begradsep.f:deferred_scope |
+| `stella::error::stella_error_unsupported_variant` | `crates/spyres-stella/src/error.rs` | `StellaError` | `deferred_scope` | #2197 (open) | `not_applicable` | unmapped |
+| `stella::error::stella_error_fmt_unsupported` | `crates/spyres-stella/src/error.rs` | `StellaError::fmt` | `deferred_scope` | #2197 (open) | `not_applicable` | unmapped |
+| `stella::evesn2::run_eve2_kadapt` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
+| `stella::evesn2::run_eve2_rwind` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
+| `stella::evesn2::run_eve2_step` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
+| `stella::lbalsw::pribal_fullgp` | `crates/spyres-stella/src/lbalsw.rs` | `pribal` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/strad/lbalsw.f:deferred_scope |
+| `stella::stiffbgh::vtstif_jacobian_debugger` | `crates/spyres-stella/src/stiffbgh.rs` | `vtstif` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/strad/stiffbgh.f:deferred_scope |
+| `stella::stradio::validate_stradio_mode` | `crates/spyres-stella/src/stradio.rs` | `validate_stradio_mode` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/src/stradio.f:deferred_scope |
+| `stella::stradsep5tt::zone_drop_hcallgdepos` | `crates/spyres-stella/src/stradsep5tt.rs` | `run_xstella6_mesa_with_options` | `deferred_scope` | #2197 (open) | `must_mark_partial` | stella/strad/stradsep5tt.f:deferred_scope |
 
 ## Full-Manifest Contradictions
 

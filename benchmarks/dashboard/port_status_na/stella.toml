@@ -801,7 +801,7 @@ parent = ""
 first = 939
 last = 967
 category = "dead_code"
-reason = "Linked by xronfict (FILES_RONF); called only by unused blas.f::SDSDOT and unreachable from any reference target entry point (eve2, xronfict, xstella6_mesa, stella_extras)."
+reason = "Linked by xronfict (FILES_RONF); zero callers across all STELLA targets (blas.f::SDSDOT:1494 declares a local DOUBLE PRECISION DSDOT variable and does not call this function)."
 
 [[na]]
 upstream_path = "stella/vladsf/blas.f"

@@ -7,7 +7,7 @@ module = "stella"
 upstream_lines = 906
 upstream_sha256 = "2e25155a4f34b033290a1b267c5994104d4b0f2bd85a4cfdcea535ed797c535b"
 spyres_files = ["crates/spyres-stella/src/evesn2.rs"]
-notes = "STELLA S1a (#172): eve2 entry point (Kadapt = 5, RWIND <= 0, STEP < 0) and block-data defaults; other modes return StellaError::Unsupported. All 5 outputs (mesa.rho, mesa.xni, mesa.mod, res.tst, test.sn2) match mesa_stella/eve2/ byte-for-byte."
+notes = "STELLA S1a (#172): eve2 entry point (Kadapt = 5, RWIND <= 0, STEP < 0) and block-data defaults; other modes return StellaError::Unsupported (#2197). All 5 outputs (mesa.rho, mesa.xni, mesa.mod, res.tst, test.sn2) match mesa_stella/eve2/ byte-for-byte."
 [files.routine_map]
 "EVE" = "crates/spyres-stella/src/evesn2.rs::run_eve2"
 "EVEDAT" = "crates/spyres-stella/src/evesn2.rs::EveDefaults::default"
@@ -17,28 +17,32 @@ upstream_path = "stella/eve/evesn2.trf"
 module = "stella"
 upstream_lines = 865
 upstream_sha256 = "eb695da9aa34707d209942f6db2b590c44c9cff6b4f770e62364d0c1110e6f49"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/evesn2.rs"]
+notes = "Trefor source for stella/eve/evesn2.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/obj/nfreq_and_mzone.inc"
 module = "stella"
 upstream_lines = 2
 upstream_sha256 = "deda928639d24098492a71ddb499f645b39de8069d40432af9737f2b73e9fd4c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/constants.rs"]
+notes = "Active include (27 .f files, 34 lines): mapped to constants.rs (NFREQ=40, MZON=400)."
 
 [[files]]
 upstream_path = "stella/obj/opacity.inc"
 module = "stella"
 upstream_lines = 36
 upstream_sha256 = "320728246ea7b5c77071447b988c9681734f5823b991cf88b27345fe0a040b63"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/strad_state.rs"]
+notes = "Standard @skip (Mzon/50) variant: mapped to strad_state.rs (MSTA_DIM, StradState fields for /Opsave/, /OpBand/, /tintrp/, /dumfreq/)."
 
 [[files]]
 upstream_path = "stella/obj/zone.inc"
 module = "stella"
 upstream_lines = 45
 upstream_sha256 = "48ce2570786d1bd4b8c4715075dd240649b0fa9354abdc43d553a89b66626c60"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/constants.rs", "crates/spyres-stella/src/strad_state.rs"]
+notes = "Zone/dimension override (Mzon=400; references missing ../obj/nfreq.inc): mapped to constants.rs (NVARS..KOMAX) and strad_state.rs (NZ)."
 
 [[files]]
 upstream_path = "stella/res/stella_extras.f90"
@@ -58,7 +62,8 @@ upstream_path = "stella/src/abo.inc"
 module = "stella"
 upstream_lines = 43
 upstream_sha256 = "dec2a79c7089cba127d084c70c9cce926c31d0d70813a0a355752b2947de9a7c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/constants.rs", "crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _Include abo; header (10 .trf files, 9 linked): mapped to constants.rs (MFREQ) and strad_state.rs (LCURDM, NFUNC, StradState fields for /CONUR/../XYZ/)."
 
 [[files]]
 upstream_path = "stella/src/azdat.f"
@@ -75,28 +80,32 @@ upstream_path = "stella/src/azdat.trf"
 module = "stella"
 upstream_lines = 49
 upstream_sha256 = "9ca6df9a7da98d604cc61efed18b8a43f7a6434322104fffaee988ca8717f5fe"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/azdat.rs"]
+notes = "Trefor source for stella/src/azdat.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/azzn.inc"
 module = "stella"
 upstream_lines = 3
 upstream_sha256 = "3db27678608a6178452643fb4c68332b04d7b84c16e16942f98b91366d0cef94"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/azdat.rs", "crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _include azzn; header (azdat.trf, fundrad.inc): mapped to azdat.rs (ZN_CO, AzdatCommon) and strad_state.rs (StradState.azdat)."
 
 [[files]]
 upstream_path = "stella/src/bb.inc"
 module = "stella"
 upstream_lines = 9
 upstream_sha256 = "d903cae99a1718fcfed528cd7c5373f699be5e8a6c580ff2ccef2807cf503e3f"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/constants.rs", "crates/spyres-stella/src/strad_state.rs", "crates/spyres-stella/src/tt4strad.rs"]
+notes = "Active _include bb; header (tt4strad.trf): mapped to strad_state.rs (StradState /frq/ fields), tt4strad.rs (TBBA), and constants.rs (MFREQ)."
 
 [[files]]
 upstream_path = "stella/src/black.inc"
 module = "stella"
 upstream_lines = 4
 upstream_sha256 = "6540c8e484764df1476f44a3c8714551fc9b2ed9e0e2c6535df08512a42cfb82"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _Include black; statement functions (8 .trf files): mapped to strad_state.rs (black_fn, fblack_fn, blackd_fn)."
 
 [[files]]
 upstream_path = "stella/src/burnc.f"
@@ -113,49 +122,53 @@ upstream_path = "stella/src/burnc.trf"
 module = "stella"
 upstream_lines = 4
 upstream_sha256 = "fcccd4558cd57dce08bff96d402abeec11b3227940b025de51035674d1971d41"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/burnc.rs"]
+notes = "Trefor source for stella/src/burnc.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/commonEve.inc"
 module = "stella"
 upstream_lines = 5
 upstream_sha256 = "c117998059c6420a32aa183097a89f4fb80464592526b395d106e07072d2804e"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/evesn2.rs", "crates/spyres-stella/src/strad_state.rs"]
+notes = "Active COMMON /NiAdap/ header (via snrad.inc and 3 .f files): mapped to strad_state.rs (StradState /NiAdap/ fields) and evesn2.rs (xnifor)."
 
 [[files]]
 upstream_path = "stella/src/cp2k/kinds.F90"
 module = "stella"
 upstream_lines = 96
 upstream_sha256 = "d5914c83e9fd6311d72a33bec0ca1a4eb03fb40eaa2dfbc71c1ef37baaf28249"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/src/difjac.inc"
 module = "stella"
 upstream_lines = 66
 upstream_sha256 = "091a749586419c44c2211b80e8c773257e2d85c91f951c6ffe813b3d4e6118c6"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _Include difjac; header (4 .trf files): mapped to strad_state.rs (ALFCON, DifjacState, StradState /Hydro/../Burno/ fields)."
 
 [[files]]
 upstream_path = "stella/src/formod.inc"
 module = "stella"
 upstream_lines = 12
 upstream_sha256 = "607f1ddcccbaa149bc888d4aaa35e54412c81e5b15602fa90c694e350d21cb3f"
-notes = "not ported (#172)"
+notes = "Deferred (#2197): included by evesn2.trf for foreign-model /nin/ and /ProfMod/ COMMON blocks used only on evesn2.f Kadapt != 5 (Woomix) branches; eve2 uses Kadapt = 5."
 
 [[files]]
 upstream_path = "stella/src/fundrad.inc"
 module = "stella"
 upstream_lines = 28
 upstream_sha256 = "62f11736e6fc7ebd7fb1c517af1767be4ce724a3665118170e700f4adf474307"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/constants.rs"]
+notes = "Active _include fundrad; physical/unit parameters (4 .trf files): mapped to constants.rs (PI..CCAPZ)."
 
 [[files]]
 upstream_path = "stella/src/hapsepWithComp.trf"
 module = "stella"
 upstream_lines = 136
 upstream_sha256 = "ec1d79fde25c07875613ea8e40c04235ab0721dabafc68700304be5373012a18"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml; no .f sibling)."
 
 [[files]]
 upstream_path = "stella/src/hapsepnc.f"
@@ -172,14 +185,15 @@ upstream_path = "stella/src/hapsepnc.trf"
 module = "stella"
 upstream_lines = 136
 upstream_sha256 = "f41394228e006d8d9d19d3685d8a261e60b4b7861f0739e7d7143bea54264120"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hapsepnc.rs"]
+notes = "Trefor source for stella/src/hapsepnc.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/keys.inc"
 module = "stella"
 upstream_lines = 27
 upstream_sha256 = "512d42b541e1bafeff409a0d90a8ea830f4acc17a10805d8ad8717f9367e090a"
-notes = "not ported (#172)"
+notes = "No ported counterpart (0 references in STELLA sources or makefiles; terminal keycode parameters). Listed for classification before adding to port_status_na/stella.toml."
 
 [[files]]
 upstream_path = "stella/src/length.f"
@@ -196,56 +210,60 @@ upstream_path = "stella/src/length.trf"
 module = "stella"
 upstream_lines = 7
 upstream_sha256 = "9903a9d3a30b162e4aae805c672ece507b407447f32c71e63f34b0fa32505ebf"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/length.rs"]
+notes = "Trefor source for stella/src/length.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/nico.inc"
 module = "stella"
 upstream_lines = 6
 upstream_sha256 = "ccfc5b5917f0360c9ad4d7c8c9bfef4f728375909257bfa101e0b4040046aed0"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/volenpumnoint.rs"]
+notes = "Active _include nico; decay parameters (volenpumnoint.trf, ronfndec.trf): mapped to volenpumnoint.rs (EPS_NI, EPS_CO, EPS_PST, T_NI, T_CO)."
 
 [[files]]
 upstream_path = "stella/src/nlte_param1.inc"
 module = "stella"
 upstream_lines = 166
 upstream_sha256 = "4d93add8b57d9f735eddb4cd873a4da2ea8ff734f79d23f87435f2a433658624"
-notes = "not ported (#172)"
+notes = "No ported counterpart (0 source references; only unlinked opatestbftot.o in f90StellaGF.mak:1147 and Stellaf90.mak:449). Listed for classification before adding to port_status_na/stella.toml."
 
 [[files]]
 upstream_path = "stella/src/nstep.inc"
 module = "stella"
 upstream_lines = 4
 upstream_sha256 = "1352978480d86155b7262d0836f3981055ce10596da92372c20cbb7972e9ea5e"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _include nstep; header (5 .trf files): mapped to strad_state.rs (StradState /NSTEP/, /CREAD/, /debug/ fields)."
 
 [[files]]
 upstream_path = "stella/src/opacity.inc"
 module = "stella"
 upstream_lines = 36
 upstream_sha256 = "555095ab2287640ff53346fd6f4a270904506ecacf328258ac4c0fa63420856e"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _Include opacity; header (7 .trf files, 6 linked; test/uniform @skip (Mzon/2) variant): mapped to strad_state.rs (StradState /Opsave/, /OpBand/, /tintrp/, /dumfreq/ fields; runtime MSTA_DIM matches obj/opacity.inc)."
 
 [[files]]
 upstream_path = "stella/src/opacity45.inc"
 module = "stella"
 upstream_lines = 36
 upstream_sha256 = "9931b44871f7eea7d34661279180e649bf326434d40c71f6cc9a22105197cff4"
-notes = "not ported (#172)"
+notes = "No ported counterpart (0 references in STELLA sources or makefiles; unused Mzon=45 variant of opacity.inc). Listed for classification before adding to port_status_na/stella.toml."
 
 [[files]]
 upstream_path = "stella/src/opacityHomo.inc"
 module = "stella"
 upstream_lines = 36
 upstream_sha256 = "555095ab2287640ff53346fd6f4a270904506ecacf328258ac4c0fa63420856e"
-notes = "not ported (#172)"
+notes = "No ported counterpart (0 references in STELLA sources or makefiles; unused copy of src/opacity.inc). Listed for classification before adding to port_status_na/stella.toml."
 
 [[files]]
 upstream_path = "stella/src/opacitySample.inc"
 module = "stella"
 upstream_lines = 36
 upstream_sha256 = "62274c54aed4f116e0e5e7fd2a3851fb27d9760ee0ee2f67f75ce989102edc81"
-notes = "not ported (#172)"
+notes = "No ported counterpart (0 references in STELLA sources or makefiles; unused @skip 4 sample variant of opacity.inc). Listed for classification before adding to port_status_na/stella.toml."
 
 [[files]]
 upstream_path = "stella/src/oparon.f"
@@ -262,7 +280,8 @@ upstream_path = "stella/src/oparon.trf"
 module = "stella"
 upstream_lines = 56
 upstream_sha256 = "3aa7a2b4ce1f248090d58f133f631f210245e613c04795f059fcb7bb676a5f5a"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/oparon.rs"]
+notes = "Trefor source for stella/src/oparon.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/opazr.f"
@@ -279,7 +298,8 @@ upstream_path = "stella/src/opazr.trf"
 module = "stella"
 upstream_lines = 49
 upstream_sha256 = "c14be1b622f2b0330226769716a7bc7bc4e4883b300c4cf19735a6673e12b9cf"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/opazr.rs"]
+notes = "Trefor source for stella/src/opazr.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/sahaandd.f"
@@ -296,14 +316,16 @@ upstream_path = "stella/src/sahaandd.inc"
 module = "stella"
 upstream_lines = 391
 upstream_sha256 = "43119e11a6ffda5a3347654e4e94766e9178560d1aaf23418bbf6a83116073e7"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/saha_tables.rs", "crates/spyres-stella/src/sahaandd.rs"]
+notes = "Active _Include sahaandd; EOS constants and tables (sahaandd.trf): mapped to sahaandd.rs (CPSI..TPZF, CHAMES) and saha_tables.rs."
 
 [[files]]
 upstream_path = "stella/src/sahaandd.trf"
 module = "stella"
 upstream_lines = 473
 upstream_sha256 = "fa3a23292aa97300af23deab2b49492aaac4a930e926588e741a7de367701a90"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/sahaandd.rs"]
+notes = "Trefor source for stella/src/sahaandd.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/sahaz.f"
@@ -320,49 +342,53 @@ upstream_path = "stella/src/sahaz.inc"
 module = "stella"
 upstream_lines = 97
 upstream_sha256 = "27ccbaeeb2acd132f28615879d7297d15e41a1a56279a3d08a456d12fd3c3fed"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/saha_tables.rs", "crates/spyres-stella/src/sahaz.rs"]
+notes = "Active _Include sahaz; 2-stage EOS constants and tables (sahaz.trf): mapped to sahaz.rs (CPSI..TPZF, CHAMES) and saha_tables.rs."
 
 [[files]]
 upstream_path = "stella/src/sahaz.trf"
 module = "stella"
 upstream_lines = 447
 upstream_sha256 = "3eb58325ded1e9ad3d3831d07bff68f705d2151c64c46958ff9920d36597aee0"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/sahaz.rs", "crates/spyres-stella/src/saha_tables.rs", "crates/spyres-stella/src/state.rs"]
+notes = "Trefor source for stella/src/sahaz.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/snrad.inc"
 module = "stella"
 upstream_lines = 100
 upstream_sha256 = "3ad12f06e6736403340bfbebb6bc3b369534de812f74c94101b93539830ac1bd"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _INCLUDE snrad; header (18 .trf files, 17 linked): mapped to strad_state.rs (NP, NZ, LICN, LIRN, NFRMIN, DELTA, StradState /Kmzon/../UNBSTL/ fields)."
 
 [[files]]
 upstream_path = "stella/src/stateq.inc"
 module = "stella"
 upstream_lines = 10
 upstream_sha256 = "5ac697a1d6eba4cfcab7e25bcea4141545de25e9a109c4957b7cb02814d62777"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/state.rs"]
+notes = "Active _include stateq; EOS COMMON blocks (3 .trf files): mapped to state.rs (EosState /RadP/../URScap/ fields)."
 
 [[files]]
 upstream_path = "stella/src/stl/math_constants.f90"
 module = "stella"
 upstream_lines = 113
 upstream_sha256 = "8f33763708f8936474eb6e4804f7c1cfc086683c16708c007a38281f1ecdd5ea"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/src/stl/phys_constants.f90"
 module = "stella"
 upstream_lines = 109
 upstream_sha256 = "2153c32d46f19b6654383b92bc06158bd0486d7565337b831d835522db5f18bb"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/src/stl/rad_photo_cross_section.f90"
 module = "stella"
 upstream_lines = 4034
 upstream_sha256 = "699028825f6d89e32c3fe3c4efa08b55827ef4ba2c4e0a638b34aa66cb389830"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/src/stradio.f"
@@ -370,7 +396,7 @@ module = "stella"
 upstream_lines = 281
 upstream_sha256 = "c8b5b70ec093b3bfe2fd9b3b1ea04cadd796e657ef41d1e9ad676f62a52ec030"
 spyres_files = ["crates/spyres-stella/src/stradio.rs"]
-notes = "STELLA S1a (#172): unformatted sequential Fortran record I/O for eve2 model files (mesa.mod)."
+notes = "STELLA S1a (#172): unformatted sequential Fortran record I/O for eve2 model files (mesa.mod); non-'we'/'rm'/'rc' StradIO modes return StellaError::Unsupported (#2197)."
 [files.routine_map]
 "StradIO" = "crates/spyres-stella/src/stradio.rs::write_eve_model_bytes+read_eve_model_bytes+validate_stradio_mode"
 
@@ -379,14 +405,16 @@ upstream_path = "stella/src/stradio.trf"
 module = "stella"
 upstream_lines = 200
 upstream_sha256 = "921128425894d9fc9287d8023a1d110966e8228bfb026b15e0dc9ea6b00ba20d"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/stradio.rs"]
+notes = "Trefor source for stella/src/stradio.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/stsave.inc"
 module = "stella"
 upstream_lines = 2
 upstream_sha256 = "13a08179afd99d955aac64d25c5823fba8ffa9243da1cf3853e2152d62c817e6"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/strad_state.rs"]
+notes = "Active _include stsave; header (stradio.trf, stiffbgh.trf): mapped to strad_state.rs (StradState /STSAVE/ fields rmax..idoub)."
 
 [[files]]
 upstream_path = "stella/src/ubv.f"
@@ -404,28 +432,29 @@ upstream_path = "stella/src/ubv.trf"
 module = "stella"
 upstream_lines = 70
 upstream_sha256 = "02e11c66cbe93ebee418f6f12b1a05f339ccec9ceac87fb4a80164a45d2a2a53"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/ubv.rs"]
+notes = "Trefor source for stella/src/ubv.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/util/epsilon.f90"
 module = "stella"
 upstream_lines = 8
 upstream_sha256 = "71d4086d7bf15abd26fea4c10ef383ef1ccf3864572bf33a4190d431c850cd63"
-notes = "not ported (#172)"
+notes = "not_applicable (standalone_program in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/src/util/gnufor2.f90"
 module = "stella"
 upstream_lines = 1745
 upstream_sha256 = "f3922679860a907ac763ef5fccb820f06610e2c5f6f1708a9e296655d1aec7e8"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/src/util/nag_sub.f90"
 module = "stella"
 upstream_lines = 71
 upstream_sha256 = "4d581b9eae8cbd438265669d892fbcb7508a8fb91211ceabf218cd5e0910e641"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/src/volenpumnoint.f"
@@ -442,7 +471,8 @@ upstream_path = "stella/src/volenpumnoint.trf"
 module = "stella"
 upstream_lines = 110
 upstream_sha256 = "fce7c6cd8699df15bdcbfe79ea67f107476a2a410115937348846e3764df9daf"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/volenpumnoint.rs"]
+notes = "Trefor source for stella/src/volenpumnoint.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/vtimef90.f"
@@ -465,7 +495,8 @@ upstream_path = "stella/src/vtimef90.trf"
 module = "stella"
 upstream_lines = 88
 upstream_sha256 = "91ed5241be3890911d526a198fe0f355737327ab022a68fa162ce1805a701958"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/vtime.rs"]
+notes = "Trefor source for stella/src/vtimef90.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/words.f"
@@ -482,21 +513,23 @@ upstream_path = "stella/src/words.trf"
 module = "stella"
 upstream_lines = 56
 upstream_sha256 = "ddfb3edf62473f036284f91b308ee7722bb192777fd4536f072f60a78d159127"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/words.rs"]
+notes = "Trefor source for stella/src/words.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/src/zone.inc"
 module = "stella"
 upstream_lines = 44
 upstream_sha256 = "f58869e97aa4f71f06a0d60b03e93ab76dd0f51b0eb445d031f2c5dcefe82d11"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/constants.rs"]
+notes = "Active _include zone; header (8 .trf files): mapped to constants.rs (NVARS..KOMAX; runtime NFREQ=40, MZON=400 follow obj/nfreq_and_mzone.inc and obj/zone.inc)."
 
 [[files]]
 upstream_path = "stella/src/zoneSample.inc"
 module = "stella"
 upstream_lines = 44
 upstream_sha256 = "f58869e97aa4f71f06a0d60b03e93ab76dd0f51b0eb445d031f2c5dcefe82d11"
-notes = "not ported (#172)"
+notes = "No ported counterpart (0 references in STELLA sources or makefiles; unused copy of src/zone.inc). Listed for classification before adding to port_status_na/stella.toml."
 
 [[files]]
 upstream_path = "stella/strad/begradsep.f"
@@ -504,7 +537,7 @@ module = "stella"
 upstream_lines = 786
 upstream_sha256 = "5ba956a6ae2f5caf491fe1bc1280289ea90859c14521ca185fba4eb8200b1283"
 spyres_files = ["crates/spyres-stella/src/begradsep.rs"]
-notes = "STELLA S1c-3 (#172): run initialization, StradIO('wm'/'wc') snapshot builders (#2182), and STDATA defaults; continuation 'cm' and non-(3,3) KNadap raise StellaError::Unsupported."
+notes = "STELLA S1c-3 (#172): run initialization, StradIO('wm'/'wc') snapshot builders (#2182), and STDATA defaults; continuation 'cm' and non-(3,3) KNadap raise StellaError::Unsupported (#2197)."
 [files.routine_map]
 "BEGIN" = "crates/spyres-stella/src/begradsep.rs::begin+parse_strad_dat"
 "SAVEM" = "crates/spyres-stella/src/begradsep.rs::savem_prf_record+savem_wc_records"
@@ -515,7 +548,8 @@ upstream_path = "stella/strad/begradsep.trf"
 module = "stella"
 upstream_lines = 824
 upstream_sha256 = "a099e7921ef653b7a615d6be3014e323dfab0e918396298e866adb1b423965ff"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/begradsep.rs"]
+notes = "Trefor source for stella/strad/begradsep.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/begtt.f"
@@ -532,7 +566,8 @@ upstream_path = "stella/strad/begtt.trf"
 module = "stella"
 upstream_lines = 546
 upstream_sha256 = "f0c905517dedd3ebd4e16edca8016f196dda2c823064fc9ef4bc9ef2f48067fb"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/begtt.rs"]
+notes = "Trefor source for stella/strad/begtt.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/cosetbgh.f"
@@ -550,7 +585,8 @@ upstream_path = "stella/strad/cosetbgh.trf"
 module = "stella"
 upstream_lines = 222
 upstream_sha256 = "dd14f4600accad6403b69e17a8d389b44c92c22fbb2738ff581774dba4f1cf97"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/cosetbgh.rs"]
+notes = "Trefor source for stella/strad/cosetbgh.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/eddi.f"
@@ -567,7 +603,8 @@ upstream_path = "stella/strad/eddi.trf"
 module = "stella"
 upstream_lines = 939
 upstream_sha256 = "e649e3b748b8f856655b8faed347b146cf1fe8a361e93846b64d5efb6b56ca1a"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/eddi.rs"]
+notes = "Trefor source for stella/strad/eddi.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/f01brqt.f"
@@ -604,7 +641,7 @@ upstream_path = "stella/strad/f01brtt.f"
 module = "stella"
 upstream_lines = 865
 upstream_sha256 = "d05bf1d2dcccffad9244d2795098190b0825fac86c849c3152a25e6bffee5c2f"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/strad/f01brut.f"
@@ -681,7 +718,8 @@ upstream_path = "stella/strad/gdepos6.trf"
 module = "stella"
 upstream_lines = 540
 upstream_sha256 = "46fc6ed101e855343103155956cebbc4ae7fd8ea848b3ca5242d66ddb3ae0ff8"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/gdepos6.rs"]
+notes = "Trefor source for stella/strad/gdepos6.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/hcdfjrad.f"
@@ -698,7 +736,8 @@ upstream_path = "stella/strad/hcdfjrad.trf"
 module = "stella"
 upstream_lines = 1174
 upstream_sha256 = "2b11a77d032121de12d003156249c619d6b4621e1cf29878a718443ad5020e59"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hcdfjrad.rs"]
+notes = "Trefor source for stella/strad/hcdfjrad.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/hcdfnrad.f"
@@ -715,7 +754,8 @@ upstream_path = "stella/strad/hcdfnrad.trf"
 module = "stella"
 upstream_lines = 739
 upstream_sha256 = "a414dd74ddc65d9b6fabfa8c8b7f39780f5fb7df08899ec4671d4cf9da7738eb"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hcdfnrad.rs"]
+notes = "Trefor source for stella/strad/hcdfnrad.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/hcdhaph.f"
@@ -732,7 +772,8 @@ upstream_path = "stella/strad/hcdhaph.trf"
 module = "stella"
 upstream_lines = 138
 upstream_sha256 = "cfe0546525fbacaac9243414d63dec34fd978cfacb5e7cd30565c033181bce85"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/hcdhaph.rs"]
+notes = "Trefor source for stella/strad/hcdhaph.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/lbalsw.f"
@@ -740,7 +781,7 @@ module = "stella"
 upstream_lines = 1777
 upstream_sha256 = "8a11d1f196a975cfd7ccf0f7b5b8e2f10ef31caebb8f2e71103a2921c3186e80"
 spyres_files = ["crates/spyres-stella/src/lbalsw.rs"]
-notes = "STELLA S1c-3 (#172): energy balance, PRIBAL (#2178 A1, #2183 XPH), and PRIMAG; IPOUT==0 fullgp raises StellaError::Unsupported."
+notes = "STELLA S1c-3 (#172): energy balance, PRIBAL (#2178 A1, #2183 XPH), and PRIMAG; IPOUT==0 fullgp raises StellaError::Unsupported (#2197)."
 [files.routine_map]
 "LOSSEN" = "crates/spyres-stella/src/lbalsw.rs::lossen"
 "PRIBAL" = "crates/spyres-stella/src/lbalsw.rs::pribal"
@@ -751,7 +792,8 @@ upstream_path = "stella/strad/lbalsw.trf"
 module = "stella"
 upstream_lines = 1344
 upstream_sha256 = "643423bbbd3611528a958f8bbfb176a000e359f37bcb0cf445242d2ebd9e8403"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/lbalsw.rs"]
+notes = "Trefor source for stella/strad/lbalsw.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/lbol.f"
@@ -768,7 +810,8 @@ upstream_path = "stella/strad/lbol.trf"
 module = "stella"
 upstream_lines = 139
 upstream_sha256 = "58a6789cc52514470b3d54cd8297a1873b34ea8a9b6aeef663b67c72f5ba9e55"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/lbol.rs"]
+notes = "Trefor source for stella/strad/lbol.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/m28aux.f"
@@ -813,7 +856,8 @@ upstream_path = "stella/strad/nthnew.trf"
 module = "stella"
 upstream_lines = 182
 upstream_sha256 = "6a24bdc3663ff7d37b16005a5a2014a9ada2e7e561fe8e856d75a7414cd2f0b3"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/nthnew.rs"]
+notes = "Trefor source for stella/strad/nthnew.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/obsubvri.f"
@@ -830,7 +874,8 @@ upstream_path = "stella/strad/obsubvri.trf"
 module = "stella"
 upstream_lines = 168
 upstream_sha256 = "ba0b3857066aba796858e73e4f0dc27b3c289ca2cf6ba98ec19baa2182b92d6b"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/obsubvri.rs"]
+notes = "Trefor source for stella/strad/obsubvri.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/p01abf.f"
@@ -858,7 +903,7 @@ module = "stella"
 upstream_lines = 1379
 upstream_sha256 = "0713d45a5a1d1fe54ee3151b642974cabae78cdb404148b686742861598846fd"
 spyres_files = ["crates/spyres-stella/src/stiffbgh.rs"]
-notes = "STELLA S1c-3 (#172): sparse BDF/Gear integrator VTSTIF; NSTEP >= NDebug Jacobian debugger raises StellaError::Unsupported."
+notes = "STELLA S1c-3 (#172): sparse BDF/Gear integrator VTSTIF; NSTEP >= NDebug Jacobian debugger raises StellaError::Unsupported (#2197)."
 [files.routine_map]
 "VTSTIF" = "crates/spyres-stella/src/stiffbgh.rs::vtstif"
 
@@ -867,7 +912,8 @@ upstream_path = "stella/strad/stiffbgh.trf"
 module = "stella"
 upstream_lines = 1131
 upstream_sha256 = "a6aca5153865392f8257296b47b7e882a1d144c7f59ab4dc9a5f33161c0e085c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/stiffbgh.rs"]
+notes = "Trefor source for stella/strad/stiffbgh.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/stradsep5tt.f"
@@ -875,7 +921,7 @@ module = "stella"
 upstream_lines = 1302
 upstream_sha256 = "030759e9a1fd901db72fc91ae5df50e90779361f34a2bbe7f0bbce9d76ea87bf"
 spyres_files = ["crates/spyres-stella/src/stradsep5tt.rs"]
-notes = "STELLA S1c-3 (#172): xstella6_mesa main driver returning 15 in-memory outputs (#2181); unreachable TREZON > 3e18 s typo branch raises StellaError::Unsupported (#1759)."
+notes = "STELLA S1c-3 (#172): xstella6_mesa main driver returning 15 in-memory outputs (#2181); unreachable TREZON > 3e18 s typo branch raises StellaError::Unsupported (#2197, #1759)."
 [files.routine_map]
 "STELLA" = "crates/spyres-stella/src/stradsep5tt.rs::run_xstella6_mesa+run_xstella6_mesa_with_options"
 
@@ -884,7 +930,8 @@ upstream_path = "stella/strad/stradsep5tt.trf"
 module = "stella"
 upstream_lines = 2106
 upstream_sha256 = "b585fa047d2fa5836210c93e139f098a573698ea4e9fbd3c8a6034e672befa9a"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/stradsep5tt.rs"]
+notes = "Trefor source for stella/strad/stradsep5tt.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/traneq.f"
@@ -901,7 +948,8 @@ upstream_path = "stella/strad/traneq.trf"
 module = "stella"
 upstream_lines = 154
 upstream_sha256 = "1be867a10886a80914063a5db638d21cde82e87234f576e47898f5869afd651e"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/traneq.rs"]
+notes = "Trefor source for stella/strad/traneq.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/tt4strad.f"
@@ -918,7 +966,8 @@ upstream_path = "stella/strad/tt4strad.trf"
 module = "stella"
 upstream_lines = 1592
 upstream_sha256 = "c42dae7da4bebcfa42205ae0f034dc7ef16f3572571af37ff7f0da13a190d74c"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/tt4strad.rs"]
+notes = "Trefor source for stella/strad/tt4strad.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/strad/x04aaf.f"
@@ -976,7 +1025,7 @@ module = "stella"
 upstream_lines = 2128
 upstream_sha256 = "929c537d8960a97f5c56e50332624b2e13e1338fac8b203ab71310d6fd14f57b"
 spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
-notes = "STELLA S1b (#172): ports the 3 BLAS routines called by xronfict (DASUM, DCOPY, SCOPY); remaining 35 routines are uncalled on the ccsn_IIp xronfict path and deferred (#172)."
+notes = "STELLA S1b (#172): ports the 3 BLAS routines called by xronfict (DASUM, DCOPY, SCOPY); remaining 35 uncalled routines are not_applicable (dead_code in port_status_na/stella.toml)."
 [files.routine_map]
 "DASUM" = "crates/spyres-stella/src/xronf_math.rs::dasum"
 "DCOPY" = "crates/spyres-stella/src/xronf_math.rs::dcopy"
@@ -987,7 +1036,7 @@ upstream_path = "stella/vladsf/collect.f"
 module = "stella"
 upstream_lines = 22
 upstream_sha256 = "3a0172440b7e0a16eda1ac6365041c2823caa5e38d96b33beb46d28e367a52ea"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/dmach.f"
@@ -1004,7 +1053,8 @@ upstream_path = "stella/vladsf/dmach.trf"
 module = "stella"
 upstream_lines = 65
 upstream_sha256 = "236eb8a73f4d7368719afa867a1dfd7d9d1fe7eb8df07c3cc6df3f7257d95458"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "Trefor source for stella/vladsf/dmach.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/vladsf/edensol.f"
@@ -1021,7 +1071,8 @@ upstream_path = "stella/vladsf/edensol.trf"
 module = "stella"
 upstream_lines = 172
 upstream_sha256 = "1182ef0f71bbe110fe0cfd1c62adef26fe0c9790ed36c4c4f9f9659747ab4801"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/edensol.rs"]
+notes = "Trefor source for stella/vladsf/edensol.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/vladsf/gffcalc.f"
@@ -1038,7 +1089,7 @@ upstream_path = "stella/vladsf/gshfdxse.f"
 module = "stella"
 upstream_lines = 580
 upstream_sha256 = "fc5d830a7fe6b5844afff771385b110e16fb36d854d17e60a695a084a8e49cfb"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/gshfdxsec.f"
@@ -1071,28 +1122,29 @@ upstream_path = "stella/vladsf/hMinusAbsorp.trf"
 module = "stella"
 upstream_lines = 178
 upstream_sha256 = "c13ad46bab7bbe1ff7dc15f5fc5618e958a6c88b6d2d5477bcfdca9669e1c468"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
+notes = "Trefor source for stella/vladsf/hMinusAbsorp.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/vladsf/hydxsecl.f"
 module = "stella"
 upstream_lines = 23
 upstream_sha256 = "3d8c7018efecffba04e727ce8c6757f3e884a6a76264b88f25a5bf7d5a715227"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/hydxsecn.f"
 module = "stella"
 upstream_lines = 30
 upstream_sha256 = "c8a368d6a7fb4012a0bbd177c0096c56087fec752a75e25c719debe435f6fe5d"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/hypho.f"
 module = "stella"
 upstream_lines = 245
 upstream_sha256 = "ddf3afd21b38cd596e7bb42ab64c4c5613f6967d31fe65e1f95118acaba50790"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/lineexpab_cor.f"
@@ -1113,7 +1165,8 @@ upstream_path = "stella/vladsf/lineexpab_cor.trf"
 module = "stella"
 upstream_lines = 1003
 upstream_sha256 = "8aab4123520b0d777570983302831365eeaecd9b72f576e31957b8bf0c1bf50b"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/lineexpab.rs"]
+notes = "Trefor source for stella/vladsf/lineexpab_cor.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/vladsf/lnblnk.f"
@@ -1143,7 +1196,7 @@ upstream_path = "stella/vladsf/opacex.f"
 module = "stella"
 upstream_lines = 299
 upstream_sha256 = "b9b5ca773208cb4bb82dca86506856682b81b2a2f87dd994dce09fcc11e7bbde"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/opacityt.f"
@@ -1160,7 +1213,8 @@ upstream_path = "stella/vladsf/opacityt.trf"
 module = "stella"
 upstream_lines = 366
 upstream_sha256 = "91e315e984169e7d3e723fb74af266eba62c1fc9344ffe4085f29c10ddefcc13"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/opacityt.rs"]
+notes = "Trefor source for stella/vladsf/opacityt.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/vladsf/pfsaha.f"
@@ -1177,14 +1231,14 @@ upstream_path = "stella/vladsf/phfit2.f"
 module = "stella"
 upstream_lines = 3856
 upstream_sha256 = "9d009edb4bf80de6fde15a7f62b1b0172ae1b0ed46fc323a32f2b40bdba389a1"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/rlnexp.f"
 module = "stella"
 upstream_lines = 940
 upstream_sha256 = "a3035e87c86c40d4ab5995a8ab471732b629b11d803d62ea929c10e063ee4fd3"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."
 
 [[files]]
 upstream_path = "stella/vladsf/ronfndec.f"
@@ -1201,7 +1255,8 @@ upstream_path = "stella/vladsf/ronfndec.trf"
 module = "stella"
 upstream_lines = 298
 upstream_sha256 = "9da6c28f07d183473b73feca151f889f87a04912b4f2b73de02ed30a4ee0deaa"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/ronfndec.rs"]
+notes = "Trefor source for stella/vladsf/ronfndec.f (bypassed at build time per stella/obj/f90StellaGF.mak:817-819)."
 
 [[files]]
 upstream_path = "stella/vladsf/sahaeqn.f"
@@ -1229,7 +1284,7 @@ module = "stella"
 upstream_lines = 1469
 upstream_sha256 = "94d7f90770d95a3ce15dead9b664e85ea815e68bfbabfc21cb5dfa684d17713e"
 spyres_files = ["crates/spyres-stella/src/xronf_math.rs"]
-notes = "STELLA S1b (#172): ports the 3 sparse BLAS routines called by xronfict (SGTHR, IGATHER, ICOPY); remaining 18 routines are uncalled on the ccsn_IIp xronfict path and deferred (#172)."
+notes = "STELLA S1b (#172): ports the 3 sparse BLAS routines called by xronfict (SGTHR, IGATHER, ICOPY); remaining 18 uncalled routines are not_applicable (dead_code in port_status_na/stella.toml)."
 [files.routine_map]
 "SGTHR" = "crates/spyres-stella/src/xronf_math.rs::sgthr"
 "IGATHER" = "crates/spyres-stella/src/xronf_math.rs::igather"
@@ -1262,4 +1317,4 @@ upstream_path = "stella/vladsf/y12m.f"
 module = "stella"
 upstream_lines = 5643
 upstream_sha256 = "ec0b144c7c7d59307d7ec4d95357fa82e7f6fd1ad47a1cf6e5818109977e3956"
-notes = "not ported (#172)"
+notes = "not_applicable (dead_code in benchmarks/dashboard/port_status_na/stella.toml)."

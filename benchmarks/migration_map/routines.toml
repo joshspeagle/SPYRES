@@ -3486,6 +3486,18 @@ issues = []
 
 [[rows]]
 kind = "routine"
+mesa_name = "stella/eve/evesn2.f::EVE"
+mesa_source = "stella/eve/evesn2.f:1-874"
+rust_target = "crates/spyres-stella/src/evesn2.rs::run_eve2"
+python_name = ""
+status = "partial"
+transform = "rename:run_eve2"
+evidence = "test:spyres-stella::eve2::eve2_reproduces_mesa_stella_reference_outputs_byte_for_byte"
+issues = ["#2197"]
+notes = "STELLA S1a covers Kadapt=5, RWIND <= 0, and STEP < 0 used by ccsn_IIp; other Kadapt, RWIND > 0, and STEP > 0 modes return StellaError::Unsupported (#2197)."
+
+[[rows]]
+kind = "routine"
 mesa_name = "stella/eve/evesn2.f::EVEDAT"
 mesa_source = "stella/eve/evesn2.f:875-906"
 rust_target = "crates/spyres-stella/src/evesn2.rs::EveDefaults::default"
@@ -3545,6 +3557,18 @@ transform = "rename:ursosz"
 evidence = "test:spyres-stella::eve2::eve2_reproduces_mesa_stella_reference_outputs_byte_for_byte"
 issues = []
 notes = "Call chain: run_eve2 (EVE) -> sahaz::ursosz; all 5 mesa-stella-v2 eve2 outputs (mesa.rho, mesa.xni, mesa.mod, res.tst, test.sn2) match byte-for-byte and decoded mesa.mod fields match via to_bits()."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/src/stradio.f::StradIO"
+mesa_source = "stella/src/stradio.f:1-281"
+rust_target = "crates/spyres-stella/src/stradio.rs::write_eve_model_bytes+read_eve_model_bytes+validate_stradio_mode"
+python_name = ""
+status = "partial"
+transform = "rename:write_eve_model_bytes"
+evidence = "test:spyres-stella::eve2::stradio_modes_and_eve_record_roundtrip"
+issues = ["#2197"]
+notes = "STELLA S1a covers StradIO modes 'we'/'rm'/'rc'; remaining modes return StellaError::Unsupported (#2197)."
 
 [[rows]]
 kind = "routine"
@@ -7858,8 +7882,8 @@ python_name = ""
 status = "partial"
 transform = "rename:begin"
 evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
-issues = ["#172"]
-notes = "Continuation mode (StradIO 'cm') and KNadap modes with indop != 3 || indfr != 3 return StellaError::Unsupported (#172)."
+issues = ["#2197"]
+notes = "Continuation mode (StradIO 'cm') and KNadap modes with indop != 3 || indfr != 3 return StellaError::Unsupported (#2197)."
 
 # call chain: xstella6_smoke_5_steps_matches_step0_res_and_balance -> run_xstella6_mesa_with_options -> savem_prf_record+savem_wc_records
 [[rows]]
@@ -7919,8 +7943,8 @@ python_name = ""
 status = "partial"
 transform = "rename:pribal"
 evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
-issues = ["#172"]
-notes = "IPOUT == 0 fullgp branch returns StellaError::Unsupported (#172); zone-400 cols 41..75 follow #2178 ruling A1."
+issues = ["#2197"]
+notes = "IPOUT == 0 fullgp branch returns StellaError::Unsupported (#2197); zone-400 cols 41..75 follow #2178 ruling A1."
 
 # call chain: xstella6_stop_file_terminates_at_step_10 -> run_xstella6_mesa_with_options -> primag
 [[rows]]
@@ -7955,8 +7979,8 @@ python_name = ""
 status = "partial"
 transform = "rename:vtstif"
 evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
-issues = ["#172"]
-notes = "NSTEP >= NDebug Jacobian debugger branch returns StellaError::Unsupported (#172)."
+issues = ["#2197"]
+notes = "NSTEP >= NDebug Jacobian debugger branch returns StellaError::Unsupported (#2197)."
 
 [[rows]]
 kind = "routine"
@@ -7967,8 +7991,8 @@ python_name = ""
 status = "partial"
 transform = "rename:run_xstella6_mesa_with_options"
 evidence = "test:spyres-stella::xstella6::xstella6_smoke_5_steps_matches_step0_res_and_balance"
-issues = ["#172"]
-notes = "Unreachable TREZON > 3e18 s zone-dropping branch (upstream hCALLGDEPOS typo at line 1019) returns StellaError::Unsupported (#172, #1759)."
+issues = ["#2197"]
+notes = "Unreachable TREZON > 3e18 s zone-dropping branch (upstream hCALLGDEPOS typo at line 1019) returns StellaError::Unsupported (#2197, #1759)."
 
 [[rows]]
 kind = "routine"
