@@ -41,6 +41,7 @@
 
 mod complex;
 mod exp_pow;
+mod flt32;
 mod gamma;
 mod hypot;
 mod trig;
@@ -48,6 +49,7 @@ mod x87;
 
 pub use complex::{cexp, clog, cpow, log1p, sincos};
 pub use exp_pow::{exp, pow};
+pub use flt32::{atanf, expf, logf};
 pub use gamma::tgamma;
 pub use hypot::hypot;
 pub use trig::{atan, atan2, cos, sin, tan};
