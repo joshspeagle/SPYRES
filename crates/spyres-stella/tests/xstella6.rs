@@ -672,6 +672,7 @@ fn xstella6_postprocess_matches_mesa_stella_outputs_byte_exact() {
 
 #[test]
 #[ignore = "full 5,896-step xstella6_mesa run; CI-job/campaign only (#2181)"]
+#[allow(clippy::too_many_lines)]
 fn xstella6_reproduces_all_15_mesa_stella_outputs_byte_exact() {
     let Some(root) = stella_bundle_root() else {
         return;
@@ -736,5 +737,65 @@ fn xstella6_reproduces_all_15_mesa_stella_outputs_byte_exact() {
         "{} output mismatches:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+
+    // Chain Rust-generated xstella6_mesa outputs into S1d `run_stella_extras`.
+    let fe2_eta = fs::read_to_string(root.join("res_inputs/FeII_5169_eta.dat"))
+        .expect("read res_inputs/FeII_5169_eta.dat");
+    let hyd = fs::read_to_string(root.join("inputs/mesa.hyd"))
+        .expect("read inputs/mesa.hyd");
+    let abn = fs::read_to_string(root.join("inputs/mesa.abn"))
+        .expect("read inputs/mesa.abn");
+    let extras =
+        spyres_stella::run_stella_extras(&spyres_stella::StellaExtrasInputs {
+            filestr: "mesa",
+            fe2_eta: &fe2_eta,
+            hyd: &hyd,
+            abn: &abn,
+            lbol: std::str::from_utf8(&out.lbol).expect("utf8 mesa.lbol"),
+            swd: std::str::from_utf8(&out.swd).expect("utf8 mesa.swd"),
+            tt: std::str::from_utf8(&out.tt).expect("utf8 mesa.tt"),
+            res: &out.res,
+        })
+        .expect("run_stella_extras chained from full xstella6_mesa run");
+    let extras_ref = root.join("stella_extras");
+    let mut extras_failures = Vec::new();
+    for (name, got) in [
+        ("mesa.lbol_lnuc.txt", extras.lbol_lnuc_txt.as_bytes()),
+        (
+            "mesa.inner_boundary.txt",
+            extras.inner_boundary_txt.as_bytes(),
+        ),
+        ("mesa.swd.ph", extras.swd_ph.as_bytes()),
+        ("mesa.vel_feII", extras.vel_fe_ii.as_bytes()),
+    ] {
+        let expected = fs::read(extras_ref.join(name))
+            .unwrap_or_else(|e| panic!("read ref {name}: {e}"));
+        if got != expected.as_slice() {
+            extras_failures.push(format!(
+                "{name} mismatch: {}",
+                first_diff_info(got, &expected)
+            ));
+        }
+    }
+    assert_eq!(
+        extras.day_profiles.len(),
+        spyres_stella::DAY_POST_LBOL_MAX_SPECS.len()
+    );
+    for (name, got) in &extras.day_profiles {
+        let expected = fs::read(extras_ref.join(name))
+            .unwrap_or_else(|e| panic!("read ref {name}: {e}"));
+        if got.as_bytes() != expected.as_slice() {
+            extras_failures.push(format!(
+                "{name} mismatch: {}",
+                first_diff_info(got.as_bytes(), &expected)
+            ));
+        }
+    }
+    assert!(
+        extras_failures.is_empty(),
+        "{} stella_extras output mismatches:\n{}",
+        extras_failures.len(),
+        extras_failures.join("\n")
     );
 }

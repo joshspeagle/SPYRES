@@ -7980,3 +7980,49 @@ status = "ported"
 transform = "identity"
 evidence = "test:spyres-stella::xstella6::xstella6_postprocess_matches_mesa_stella_outputs_byte_exact"
 issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/res/stella_extras.f90::main"
+mesa_source = "stella/res/stella_extras.f90:1-670"
+rust_target = "crates/spyres-stella/src/stella_extras.rs::run_stella_extras"
+python_name = ""
+status = "ported"
+transform = "rename:run_stella_extras"
+evidence = "test:spyres-stella::stella_extras::stella_extras_reproduces_all_34_mesa_stella_outputs_byte_exact"
+issues = []
+notes = "Pure in-memory port (N_COLORS_COLS = 0 matching use_colors = .false. default); reproduces #2186, #2187, #2188, and #2189 verbatim (#172)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/res/stella_extras.f90::main::interp_logLbol"
+mesa_source = "stella/res/stella_extras.f90:520-533"
+rust_target = "crates/spyres-stella/src/stella_extras.rs::interp_log_lbol"
+python_name = ""
+status = "ported"
+transform = "rename:interp_log_lbol"
+evidence = "test:spyres-stella::stella_extras::obs_time_prefix_brackets_and_interp_log_lbol_fallthrough_2186"
+issues = []
+notes = "Reproduces lower/upper-bound fallthrough to log_lbol[num_lbol - 1] verbatim (#172, #2186)."
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/res/stella_extras.f90::main::save_day_post_Lbol_max"
+mesa_source = "stella/res/stella_extras.f90:535-645"
+rust_target = "crates/spyres-stella/src/stella_extras.rs::save_day_post_lbol_max"
+python_name = ""
+status = "ported"
+transform = "rename:save_day_post_lbol_max"
+evidence = "test:spyres-stella::stella_extras::get1_data_and_save_day_post_lbol_max_cover_edge_and_zero_isotopes"
+issues = []
+
+[[rows]]
+kind = "routine"
+mesa_name = "stella/res/stella_extras.f90::main::get1_data"
+mesa_source = "stella/res/stella_extras.f90:647-668"
+rust_target = "crates/spyres-stella/src/stella_extras.rs::get1_data"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-stella::stella_extras::get1_data_and_save_day_post_lbol_max_cover_edge_and_zero_isotopes"
+issues = []

@@ -982,6 +982,7 @@ name = "spyres-stella"
 version = "0.1.0"
 dependencies = [
  "spyres-const",
+ "spyres-interp2d",
  "spyres-math",
  "spyres-utils",
 ]

@@ -33,7 +33,8 @@ pub(crate) fn fmt_l(val: bool, width: usize) -> String {
     format!("{ch:>width$}")
 }
 
-/// Format a string with fixed Fortran edit descriptor `A<width>`.
+/// Format a string with fixed Fortran edit descriptor `A<width>`, padded on
+/// the right (leading-text convention used in `stella/strad/` headers).
 #[must_use]
 pub(crate) fn fmt_a(s: &str, width: usize) -> String {
     if s.len() >= width {
@@ -44,6 +45,23 @@ pub(crate) fn fmt_a(s: &str, width: usize) -> String {
         for _ in s.len()..width {
             out.push(' ');
         }
+        out
+    }
+}
+
+/// Format a string with fixed Fortran output edit descriptor `A<width>`,
+/// right-justified with leading spaces (truncating trailing bytes when longer
+/// than `width`).
+#[must_use]
+pub(crate) fn fmt_a_right(s: &str, width: usize) -> String {
+    if s.len() >= width {
+        s[s.len() - width..].to_string()
+    } else {
+        let mut out = String::with_capacity(width);
+        for _ in s.len()..width {
+            out.push(' ');
+        }
+        out.push_str(s);
         out
     }
 }
@@ -102,6 +120,13 @@ pub(crate) fn fmt_e(val: f64, width: usize, d: usize, scale_p: i32) -> String {
 }
 
 /// Format a floating-point number with Fortran edit descriptor
+/// `<scale_p>P,D<width>.<d>` (default exponent width `e = 2`, `'D'` marker).
+#[must_use]
+pub(crate) fn fmt_d(val: f64, width: usize, d: usize, scale_p: i32) -> String {
+    fmt_e_with_char(val, width, d, scale_p, 'D')
+}
+
+/// Format a floating-point number with Fortran edit descriptor
 /// `<scale_p>P,e<width>.<d>` or `E<width>.<d>` (default `e = 2`).
 #[must_use]
 pub(crate) fn fmt_e_case(
@@ -110,6 +135,16 @@ pub(crate) fn fmt_e_case(
     d: usize,
     scale_p: i32,
     uppercase: bool,
+) -> String {
+    fmt_e_with_char(val, width, d, scale_p, if uppercase { 'E' } else { 'e' })
+}
+
+fn fmt_e_with_char(
+    val: f64,
+    width: usize,
+    d: usize,
+    scale_p: i32,
+    e_char: char,
 ) -> String {
     if !val.is_finite() {
         let s = if val.is_nan() {
@@ -127,7 +162,6 @@ pub(crate) fn fmt_e_case(
     }
     let neg = val.is_sign_negative();
     let abs_val = val.abs();
-    let e_char = if uppercase { 'E' } else { 'e' };
 
     let (mant_str, exp) = if abs_val == 0.0 {
         if scale_p > 0 {
@@ -326,6 +360,8 @@ mod tests {
         assert_eq!(fmt_e(17.5306, 15, 5, 1), "    1.75306E+01");
         assert_eq!(fmt_e(1.0e-8, 10, 2, 1), "  1.00E-08");
         assert_eq!(fmt_e(1.0, 12, 5, 0), " 0.10000E+01");
+        assert_eq!(fmt_d(-1.4806e-2, 13, 4, 1), "  -1.4806D-02");
+        assert_eq!(fmt_a_right("t-t0", 13), "         t-t0");
         assert_eq!(fmt_g(163.21, 12, 5, 1), "  163.21    ");
         assert_eq!(fmt_g(446.0, 12, 3, 1), "    446.    ");
         assert_eq!(fmt_g(1.0, 10, 3, 1), "  1.00    ");

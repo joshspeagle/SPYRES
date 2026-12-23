@@ -673,6 +673,7 @@ jobs:
             cargo test -p spyres-stella --test eve2 --release
             cargo test -p spyres-stella --test xronfict --release
             cargo test -p spyres-stella --test xstella6 --release
+            cargo test -p spyres-stella --test stella_extras --release
             cargo test -p spyres-atm --test atm --release
             cargo test -p spyres-eos --test eos --release
             cargo test -p spyres-kap --test kap --release

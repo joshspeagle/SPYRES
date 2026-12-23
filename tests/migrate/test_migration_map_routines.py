@@ -248,7 +248,7 @@ def test_real_repo_routines_and_deferred_issues(
     assert len(records) == expected_routines
     assert len(scoped_rows) == expected_routines
     assert loaded.routine_table_count == expected_routines
-    assert loaded.routine_override_count == 691
+    assert loaded.routine_override_count == 695
     assert loaded.deferred_issue_count >= 21
 
     # Explicit override in routines.toml is preserved over port_manifest.
@@ -354,8 +354,8 @@ def test_real_repo_routines_and_deferred_issues(
         for r in stella_rows
         if r.status == schema.MigrationStatus.NOT_APPLICABLE
     ]
-    assert len(stella_deferred) == 4
-    assert len(stella_ported) == 99
+    assert len(stella_deferred) == 0
+    assert len(stella_ported) == 103
     assert len(stella_partial) == 6
     assert len(stella_na) == 130
     assert (

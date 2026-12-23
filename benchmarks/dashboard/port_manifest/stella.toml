@@ -45,7 +45,13 @@ upstream_path = "stella/res/stella_extras.f90"
 module = "stella"
 upstream_lines = 670
 upstream_sha256 = "ad0ddc066ed71519435a4d9e232a8d2e5edc4b50361ae986f45c675199df2839"
-notes = "not ported (#172)"
+spyres_files = ["crates/spyres-stella/src/stella_extras.rs"]
+notes = "STELLA S1d (#172): pure in-memory post-processor (N_COLORS_COLS = 0 matching use_colors = .false. default); all 34 outputs (mesa.lbol_lnuc.txt, mesa.inner_boundary.txt, mesa.swd.ph, mesa.vel_feII, 30 day*_post_Lbol_max.data) match mesa_stella/stella_extras/ byte-for-byte. Reproduces #2186, #2187, #2188, and #2189 verbatim."
+[files.routine_map]
+"main" = "crates/spyres-stella/src/stella_extras.rs::run_stella_extras"
+"main::interp_logLbol" = "crates/spyres-stella/src/stella_extras.rs::interp_log_lbol"
+"main::save_day_post_Lbol_max" = "crates/spyres-stella/src/stella_extras.rs::save_day_post_lbol_max"
+"main::get1_data" = "crates/spyres-stella/src/stella_extras.rs::get1_data"
 
 [[files]]
 upstream_path = "stella/src/abo.inc"
