@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import ast
+import json
 import os
 import pathlib
 import shutil
@@ -16,6 +18,33 @@ import pytest
 pytestmark = pytest.mark.invariant
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def _load_dev_probe_symbols() -> tuple[str, ...]:
+    """Read ``DEV_PROBE_SYMBOLS`` from source without importing ``spyres``."""
+    probes_init = (
+        REPO_ROOT / "src" / "spyres" / "testing" / "probes" / "__init__.py"
+    )
+    tree = ast.parse(probes_init.read_text(encoding="utf-8"))
+    for node in tree.body:
+        target_name: str | None = None
+        value_node: ast.expr | None = None
+        if isinstance(node, ast.AnnAssign) and isinstance(
+            node.target, ast.Name
+        ):
+            target_name = node.target.id
+            value_node = node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            if isinstance(node.targets[0], ast.Name):
+                target_name = node.targets[0].id
+                value_node = node.value
+        if target_name == "DEV_PROBE_SYMBOLS" and value_node is not None:
+            raw = ast.literal_eval(value_node)
+            assert isinstance(raw, tuple) and raw, raw
+            assert all(isinstance(s, str) for s in raw), raw
+            return raw
+    raise AssertionError(f"DEV_PROBE_SYMBOLS not found in {probes_init}")
+
 
 _USER_INLIST = """&star_job
     show_log_description_at_start = .false.
@@ -245,6 +274,21 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
     assert imp.returncode == 0, imp.stderr
     for line in imp.stdout.strip().splitlines():
         assert str(venv_dir) in str(pathlib.Path(line.strip()).resolve()), line
+
+    dev_probe_syms = _load_dev_probe_symbols()
+    probe_chk = run_cmd(
+        [
+            str(v_py),
+            "-c",
+            "import json, sys, spyres._rust\n"
+            "leaked = [s for s in json.loads(sys.argv[1]) "
+            "if hasattr(spyres._rust, s)]\n"
+            "assert not leaked, "
+            "f'dev-probes symbols in default wheel: {leaked}'\n",
+            json.dumps(list(dev_probe_syms)),
+        ]
+    )
+    assert probe_chk.returncode == 0, probe_chk.stderr
 
     # Confirm [test] and [dev] extras are absent from the installed wheel venv.
     for absent_mod in (
