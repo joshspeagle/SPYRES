@@ -806,9 +806,9 @@ impl RatesState {
 
     /// `do_rates_init` (`rates/private/rates_initialize.f90:1413-1420`):
     /// `mazurek_init`, whose coefficients are a pure function of its knots
-    /// ([`crate::ratelib_unwired::weak_and_utils::mazurek_init`]).
+    /// ([`crate::ratelib_extra::weak_and_utils::mazurek_init`]).
     pub fn do_rates_init(&mut self) {
-        let _ = crate::ratelib_unwired::weak_and_utils::mazurek_init();
+        let _ = crate::ratelib_extra::weak_and_utils::mazurek_init();
     }
 
     /// `load_ecapture_data` (`rates/private/load_ecapture.f90:31-40`): the

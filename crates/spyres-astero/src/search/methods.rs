@@ -13,7 +13,7 @@ use crate::search::best_report::param_slot_value;
 use crate::search::powell_grid::{
     try_bobyqa_mesa_unit_bounds, try_newuoa_minimize,
 };
-use crate::search::run_support_unwired::simplex_inverse;
+use crate::search::run_support::simplex_inverse;
 use crate::search::sample_io::AsteroSampleFileRow;
 use crate::search::simplex::try_simplex_minimize_with_config_and_op;
 

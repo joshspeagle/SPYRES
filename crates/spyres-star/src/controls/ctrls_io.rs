@@ -6846,12 +6846,10 @@ fn set_controls_for_writing_part4(
         controls.tdc_use_density_form_for_eddy_viscosity; // ctrls_io.f90:3805
     nml.tdc_num_innermost_cells_forced_nonturbulent = controls
         .mix_wind
-        .tdc_num_innermost_cells_forced_nonturbulent
-        as f64; // ctrls_io.f90:3806
+        .tdc_num_innermost_cells_forced_nonturbulent; // ctrls_io.f90:3806
     nml.tdc_num_outermost_cells_forced_nonturbulent = controls
         .mix_wind
-        .tdc_num_outermost_cells_forced_nonturbulent
-        as f64; // ctrls_io.f90:3807
+        .tdc_num_outermost_cells_forced_nonturbulent; // ctrls_io.f90:3807
     nml.include_mlt_pturb_in_thermodynamic_gradients =
         controls.include_mlt_pturb_in_thermodynamic_gradients; // ctrls_io.f90:3808
     nml.include_mlt_corr_to_tdc = controls.include_mlt_corr_to_tdc; // ctrls_io.f90:3809
@@ -22719,31 +22717,29 @@ fn apply_control_bucket_s_z(
         "tdc_num_innermost_cells_forced_nonturbulent" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
-            if val < 0.0 || val > (usize::MAX as f64) {
+            if val < 0.0 {
                 return Err(StarError::InvalidInput(format!(
                     "expected non-negative value for '&controls::tdc_num_innermost_cells_forced_nonturbulent', got {val}"
                 )));
             }
-            let typed = val as usize;
-            nml.tdc_num_innermost_cells_forced_nonturbulent = typed as f64;
+            nml.tdc_num_innermost_cells_forced_nonturbulent = val;
             controls
                 .mix_wind
-                .tdc_num_innermost_cells_forced_nonturbulent = typed;
+                .tdc_num_innermost_cells_forced_nonturbulent = val;
             Ok(true)
         }
         "tdc_num_outermost_cells_forced_nonturbulent" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
-            if val < 0.0 || val > (usize::MAX as f64) {
+            if val < 0.0 {
                 return Err(StarError::InvalidInput(format!(
                     "expected non-negative value for '&controls::tdc_num_outermost_cells_forced_nonturbulent', got {val}"
                 )));
             }
-            let typed = val as usize;
-            nml.tdc_num_outermost_cells_forced_nonturbulent = typed as f64;
+            nml.tdc_num_outermost_cells_forced_nonturbulent = val;
             controls
                 .mix_wind
-                .tdc_num_outermost_cells_forced_nonturbulent = typed;
+                .tdc_num_outermost_cells_forced_nonturbulent = val;
             Ok(true)
         }
         "use_tdc_enthalpy_flux_limiter" => {

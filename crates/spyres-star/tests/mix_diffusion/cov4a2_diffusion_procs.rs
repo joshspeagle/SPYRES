@@ -22,7 +22,7 @@ use spyres_star::diffusion::procs::{
     setup_struct_info_with_radaccel, smooth_x, update_rad_accel_face,
     RadAccelHu, LOG10_G_RAD_UNSET_BITS,
 };
-use spyres_star::diffusion::unwired::RadAccelMombarg;
+use spyres_star::diffusion::extra::RadAccelMombarg;
 use spyres_star::StarError;
 
 fn to_f64(n: usize) -> f64 {

@@ -32,7 +32,7 @@ use spyres_mtx::dgbsvx::{
     mtx_dgbsvx_banded_pc, mtx_dgbsvx_block_tridiagonal,
     mtx_dgbsvx_block_tridiagonal_padded, mtx_dgbsvx_block_tridiagonal_pc,
 };
-use spyres_mtx::mtx_decsol_unwired::{
+use spyres_mtx::mtx_decsol::{
     bcyclic_dble_decsolblk, bcyclic_dble_work_sizes,
     copy_all_to_3point_jacobian, copy_one_to_3point_jacobian, lapack_decbc,
     lapack_decc, lapack_decsol, lapack_decsolc, lapack_solbc, lapack_solc,
@@ -40,18 +40,18 @@ use spyres_mtx::mtx_decsol_unwired::{
     tridiag_zwork_sizes,
 };
 use spyres_mtx::mtx_rcond::{mtx_rcond, mtx_rcond_banded};
-use spyres_mtx::mtx_solve_unwired as inc;
-use spyres_mtx::mtx_solve_unwired::{
+use spyres_mtx::mtx_solve as inc;
+use spyres_mtx::mtx_solve::{
     my_getf2_n4, my_getf2_n5, my_getf2_no_pivot, my_getrs1_n4, my_getrs1_n5,
     my_getrs1_no_pivot, my_getrs_no_pivot, qrdcmp, qrsolv,
 };
-use spyres_mtx::mtx_support_unwired::{
+use spyres_mtx::mtx_support::{
     dense_to_col_with_diag_0_based_qp, do_chunk_band_to_row_sparse,
     do_dense_to_col_sparse_0_based_qp, mtx_write_hbcode1, read_hbcode1,
     write_hbcode1,
 };
-use spyres_mtx::my_lapack95_unwired as l95;
-use spyres_mtx::my_lapack95_unwired::{
+use spyres_mtx::my_lapack95 as l95;
+use spyres_mtx::my_lapack95::{
     my_gemm0, my_getf2_4_by_4, my_getf2_5_by_5, my_getrs_4_by_1,
     my_getrs_4_by_4, my_getrs_5_by_1, my_getrs_5_by_5, my_laswp,
     my_laswp_4_by_1, my_laswp_4_by_4, my_laswp_5_by_1, my_laswp_5_by_5,
@@ -1601,7 +1601,7 @@ fn check_solve_inc(r: &Row) -> Result<(), String> {
             let incx = r.params[4];
             let ipiv: Vec<i32> = r.in_ints.iter().map(|&v| v as i32).collect();
             let mut a = in_v;
-            spyres_mtx::mtx_solve_unwired::my_laswp(
+            spyres_mtx::mtx_solve::my_laswp(
                 n, &mut a, lda, k1, k2, &ipiv, incx,
             )
             .map_err(|e| format!("{ctx}: {e:?}"))?;

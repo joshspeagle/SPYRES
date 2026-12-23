@@ -461,11 +461,12 @@ fn get_grad_t(
     }
 
     // `turb_support.f90:434-443` at `k = 0`: `0 > s% nz - n_in` or
-    // `0 < n_out`, with `s% nz` the zone count of the previous `pre_ms_f`
-    // evaluation (`0` before the first, `star/private/init.f90:520`).
+    // `0 < n_out` (`real(dp)` comparison), with `s% nz` the zone count of the
+    // previous `pre_ms_f` evaluation (`0` before the first,
+    // `star/private/init.f90:520`).
     let n_in = c.mix_wind.tdc_num_innermost_cells_forced_nonturbulent;
     let n_out = c.mix_wind.tdc_num_outermost_cells_forced_nonturbulent;
-    if n_in > s_nz || n_out > 0 {
+    if 0.0 > (s_nz as f64) - n_in || 0.0 < n_out {
         grad_t = gradr;
     }
 

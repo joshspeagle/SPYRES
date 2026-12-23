@@ -341,7 +341,7 @@ fn write_one_hb_block(
         &mut rowind,
         &mut values,
     )?;
-    let hb = crate::mtx_support_unwired::write_hbcode1(
+    let hb = crate::mtx_support::write_hbcode1(
         nvar, nvar, nnz, &values, &rowind, &colptr,
     )?;
     out.push_str(&hb);

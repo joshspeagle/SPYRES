@@ -49,7 +49,7 @@ use spyres_eos::pc::elect::{elect11, elect11a, sommerf};
 use spyres_eos::pc::eosfi::eosfi8;
 use spyres_eos::pc::ferinv::chemfit;
 use spyres_eos::pc::melange::melange9;
-use spyres_eos::pc::support_unwired::{get_fition9, get_fscrliq8};
+use spyres_eos::pc::support::{get_fition9, get_fscrliq8};
 use spyres_eos::skye::coulomb_liquid::{
     classical_ocp_liquid_free_energy, liquid_mixing_rule_correction,
     quantum_ocp_liquid_free_energy_correction,

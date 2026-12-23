@@ -486,13 +486,6 @@ pub fn multiply_tolerances_with_factor(
 //    (star/job/run_star_support.f90:1418-1473)
 // ===========================================================================
 
-/// `write(*,1) label, x`, format `(a55,99(1pd26.16))` (`include/formats:1`).
-fn line1(label: &str, xs: &[f64]) {
-    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
-    let vals: String = xs.iter().map(|&x| d26_16(x)).collect();
-    println!("{}{vals}", a55(label));
-}
-
 /// `write(*,2) label, k, x`, format `(a55,i12,99(1pd26.16))`
 /// (`include/formats:2`), with `k` 1-based.
 fn line2(label: &str, k: usize, xs: &[f64]) {
@@ -501,30 +494,41 @@ fn line2(label: &str, k: usize, xs: &[f64]) {
     println!("{}{k:>12}{vals}", a55(label));
 }
 
-/// `do_report_mass_not_fe56` (`star/job/run_star_support.f90:1418-1442`):
-/// the mass that is not `fe56`, a few surface values, and the outermost
-/// cell where `fe56` is the most abundant species (`maxloc`, first maximum).
-/// Nothing is printed when `fe56` is not in the net.
-pub fn do_report_mass_not_fe56(model: &StarModel) {
+/// Formats `do_report_mass_not_fe56` output
+/// (`star/job/run_star_support.f90:1418-1442`) without writing directly to
+/// stdout. Returns an empty string when `fe56` is absent from the net.
+pub(crate) fn format_report_mass_not_fe56(model: &StarModel) -> String {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    use std::fmt::Write as _;
+    let fmt1 = |out: &mut String, label: &str, xs: &[f64]| {
+        let vals: String = xs.iter().map(|&x| d26_16(x)).collect();
+        let _ = writeln!(out, "{}{vals}", a55(label));
+    };
+    let fmt2 = |out: &mut String, label: &str, k: usize, xs: &[f64]| {
+        let vals: String = xs.iter().map(|&x| d26_16(x)).collect();
+        let _ = writeln!(out, "{}{k:>12}{vals}", a55(label));
+    };
     // `fe56 = s% net_iso(ife56)`; `if (fe56 == 0) return`.
     let Ok((_, Some(fe56))) =
         crate::io::report::resolve_iso_slot(model, "fe56")
     else {
-        return;
+        return String::new();
     };
+    let mut out = String::new();
     let species = model.species;
     let mut sumdq = 0.0;
     for k in 0..model.nz {
         sumdq += model.dq[k] * (1.0 - model.xa[k * species + fe56]);
     }
-    line1("R", &[model.r[0]]);
-    line1(
+    fmt1(&mut out, "R", &[model.r[0]]);
+    fmt1(
+        &mut out,
         "g",
         &[model.cgrav[0] * model.mstar / (model.r[0] * model.r[0])],
     );
-    line1("mass non fe56", &[model.xmstar * sumdq, sumdq]);
-    line1("M_center (Msun)", &[model.m_center / M_SUN]);
-    line1("xmstar (g)", &[model.xmstar]);
+    fmt1(&mut out, "mass non fe56", &[model.xmstar * sumdq, sumdq]);
+    fmt1(&mut out, "M_center (Msun)", &[model.m_center / M_SUN]);
+    fmt1(&mut out, "xmstar (g)", &[model.xmstar]);
     for k in 0..model.nz {
         let row = &model.xa[k * species..(k + 1) * species];
         // `maxloc(s% xa(:,k), dim=1)`: the first index of the maximum.
@@ -535,19 +539,30 @@ pub fn do_report_mass_not_fe56(model: &StarModel) {
             }
         }
         if jmax == fe56 {
-            line2(
+            fmt2(
+                &mut out,
                 "mass exterior to fe56 (g)",
                 k + 1,
                 &[(1.0 - model.q[k]) * model.xmstar],
             );
-            line2(
+            fmt2(
+                &mut out,
                 "mass coord top of fe56 (g)",
                 k + 1,
                 &[model.q[k] * model.xmstar],
             );
-            return;
+            break;
         }
     }
+    out
+}
+
+/// `do_report_mass_not_fe56` (`star/job/run_star_support.f90:1418-1442`):
+/// the mass that is not `fe56`, a few surface values, and the outermost
+/// cell where `fe56` is the most abundant species (`maxloc`, first maximum).
+/// Nothing is printed when `fe56` is not in the net.
+pub fn do_report_mass_not_fe56(model: &StarModel) {
+    print!("{}", format_report_mass_not_fe56(model));
 }
 
 /// `do_report_cell_for_xm` (`star/job/run_star_support.f90:1445-1473`): the
@@ -729,5 +744,96 @@ mod tests {
         assert!(zero_a.j_rot.iter().all(|&x| x == 0.0));
         assert!(zero_a.aux.rotmix.d_omega.iter().all(|&x| x == 0.0));
         assert!(zero_a.aux.am_nu_rot.iter().all(|&x| x == 0.0));
+    }
+
+    #[test]
+    fn do_report_mass_not_fe56_formats_normal_path_and_skips_missing_fe56() {
+        use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+
+        let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+        let h1 = catalog.get_nuclide_index("h1").expect("h1 chem_id");
+        let si28 = catalog.get_nuclide_index("si28").expect("si28 chem_id");
+        let fe56 = catalog.get_nuclide_index("fe56").expect("fe56 chem_id");
+
+        // Absent fe56 produces no output (`if (fe56 == 0) return`).
+        let no_fe = StarModel::new(
+            2,
+            vec![h1, si28],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        assert_eq!(format_report_mass_not_fe56(&no_fe), "");
+
+        // Zone 0: h1 dominates. Zone 1: si28 ties fe56 (maxloc picks index 1,
+        // so zone 1 is skipped). Zone 2: fe56 strictly dominates -> k = 3.
+        let mut m = StarModel::new(
+            3,
+            vec![h1, si28, fe56],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        m.r = vec![2.0e10, 1.5e10, 1.0e10];
+        m.cgrav = vec![6.6743e-8; 3];
+        m.m_center = 0.5 * M_SUN;
+        m.xmstar = 1.5 * M_SUN;
+        m.mstar = m.m_center + m.xmstar;
+        m.dq = vec![0.25, 0.25, 0.5];
+        m.q = vec![1.0, 0.75, 0.5];
+        m.xa = vec![
+            0.75, 0.125, 0.125, // zone 0
+            0.25, 0.375, 0.375, // zone 1 (tie: first index wins)
+            0.125, 0.125, 0.75, // zone 2 (fe56 wins -> 1-based k = 3)
+        ];
+
+        let got = format_report_mass_not_fe56(&m);
+        let lines: Vec<&str> = got.lines().collect();
+        assert_eq!(lines.len(), 7, "expected 7 report lines, got:\n{got}");
+
+        // Exact dyadic sum: 0.25*0.875 + 0.25*0.625 + 0.5*0.25 = 0.5.
+        let sumdq = 0.5;
+        assert_eq!(lines[0], format!("{}{}", a55("R"), d26_16(2.0e10)));
+        assert_eq!(
+            lines[1],
+            format!(
+                "{}{}",
+                a55("g"),
+                d26_16(6.6743e-8 * m.mstar / (2.0e10 * 2.0e10))
+            )
+        );
+        assert_eq!(
+            lines[2],
+            format!(
+                "{}{}{}",
+                a55("mass non fe56"),
+                d26_16(m.xmstar * sumdq),
+                d26_16(sumdq)
+            )
+        );
+        assert_eq!(
+            lines[3],
+            format!("{}{}", a55("M_center (Msun)"), d26_16(0.5))
+        );
+        assert_eq!(
+            lines[4],
+            format!("{}{}", a55("xmstar (g)"), d26_16(m.xmstar))
+        );
+        assert_eq!(
+            lines[5],
+            format!(
+                "{}{:>12}{}",
+                a55("mass exterior to fe56 (g)"),
+                3,
+                d26_16(0.5 * m.xmstar)
+            )
+        );
+        assert_eq!(
+            lines[6],
+            format!(
+                "{}{:>12}{}",
+                a55("mass coord top of fe56 (g)"),
+                3,
+                d26_16(0.5 * m.xmstar)
+            )
+        );
     }
 }

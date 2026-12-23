@@ -7,7 +7,7 @@
 
 use spyres_const::{FOUR_THIRDS, PI, RSUN};
 
-use crate::pulse::atm_unwired::store_point_data_atm_osc;
+use crate::pulse::atm::store_point_data_atm_osc;
 use crate::pulse::fgong::{build_atm_structure, PulseDataInput};
 use crate::pulse::gyre_data::GyreDataError;
 use crate::pulse::utils::{

@@ -41,7 +41,7 @@ use spyres_star::rotation::rotation::{
     augment_d_mix_with_rotation, conserve_shell_j_rot_and_distortion,
 };
 use spyres_star::update_rotation_mixing_info;
-use spyres_star::rotation::unwired::{
+use spyres_star::rotation::am_flux::{
     compute_j_fluxes_and_extra_jdot, I_JROT_00, I_JROT_P1,
 };
 use spyres_star::state::aux_hooks::{

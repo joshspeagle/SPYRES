@@ -104,12 +104,12 @@ upstream_path = "star/private/pulse_cafein.f90"
 module = "star"
 upstream_lines = 722
 upstream_sha256 = "52b329e8c177ba885aa04d89668bc135bbd8a3aafbd49cf37cda69b4d58940e2"
-spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/cafein.rs"]
+spyres_files = ["crates/spyres-star/src/pulse/atm.rs", "crates/spyres-star/src/pulse/cafein.rs"]
 notes = "M5 PR-b1: wired T_tau build_atm and store_point_data_atm_cafein; extracted store_point_data_env and store_point_data_ctr cleanly."
 [files.routine_map]
 "get_cafein_data" = "crates/spyres-star/src/pulse/cafein.rs::get_cafein_data"
 "get_cafein_data::log_deriv" = "crates/spyres-star/src/pulse/cafein.rs::log_deriv"
-"get_cafein_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_cafein"
+"get_cafein_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm.rs::store_point_data_atm_cafein"
 "get_cafein_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/cafein.rs::store_point_data_ctr"
 "get_cafein_data::store_point_data_env" = "crates/spyres-star/src/pulse/cafein.rs::store_point_data_env"
 "write_cafein_data" = "crates/spyres-star/src/pulse/cafein.rs::write_cafein_data"
@@ -155,11 +155,11 @@ upstream_path = "star/private/pulse_gyre.f90"
 module = "star"
 upstream_lines = 476
 upstream_sha256 = "c0d93ce9bbed98a4ccc94a5d379d64f6ef640f5a61fbc9d1c42bb5dd00db73da"
-spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/write.rs"]
+spyres_files = ["crates/spyres-star/src/pulse/atm.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/write.rs"]
 notes = "P6 batch 1: schema 120 re-evaluates eval_eps_grav_and_partials for every cell before storing (star/private/pulse_gyre.f90:191-200): in place in star_get_pulse_data_gyre_in_place, on a copy in star_get_pulse_data_gyre; n_atm = 1 accepted, n_atm = 0 stops at the j /= nn+1 check as upstream. build_atm non-T_tau options remain unported in fgong.rs (atm_support.f90, package P8)."
 [files.routine_map]
 "get_gyre_data" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data+star_get_pulse_data_gyre+star_get_pulse_data_gyre_in_place"
-"get_gyre_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_gyre"
+"get_gyre_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm.rs::store_point_data_atm_gyre"
 "get_gyre_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data"
 "get_gyre_data::store_point_data_env" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data"
 "write_gyre_data" = "crates/spyres-star/src/pulse/write.rs::write_gyre_data"
@@ -169,11 +169,11 @@ upstream_path = "star/private/pulse_osc.f90"
 module = "star"
 upstream_lines = 608
 upstream_sha256 = "3cd219c8468f58567795084a5a079a6915a37d7cdceb098433bb48ebfb34e184"
-spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/osc.rs", "crates/spyres-star/src/pulse/write.rs"]
+spyres_files = ["crates/spyres-star/src/pulse/atm.rs", "crates/spyres-star/src/pulse/osc.rs", "crates/spyres-star/src/pulse/write.rs"]
 notes = "M5 PR-b1: wired T_tau build_atm + store_point_data_atm_osc and shared pulse::utils helpers."
 [files.routine_map]
 "get_osc_data" = "crates/spyres-star/src/pulse/osc.rs::get_osc_data"
-"get_osc_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_osc"
+"get_osc_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm.rs::store_point_data_atm_osc"
 "get_osc_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/osc.rs::get_osc_data"
 "get_osc_data::store_point_data_env" = "crates/spyres-star/src/pulse/osc.rs::get_osc_data"
 "write_osc_data" = "crates/spyres-star/src/pulse/write.rs::write_osc_data"

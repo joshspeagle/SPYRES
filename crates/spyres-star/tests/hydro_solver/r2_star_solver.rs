@@ -62,7 +62,7 @@ use spyres_star::hydro::riemann_eqns::{
     try_do1_riemann_momentum_eqn,
 };
 use spyres_star::hydro::rotation::do1_w_div_wc_eqn;
-use spyres_star::hydro::solver_support_unwired::{
+use spyres_star::hydro::solver_support::{
     do1_dj_rot_dt_eqn, get_atm_pt_legacy_grey_and_kap,
     set_ionization_potentials, DjRotDtContext,
 };
@@ -75,7 +75,7 @@ use spyres_star::hydro::tdc_hydro::{
     wrap_hp_cell, wrap_r_m1, wrap_r_p1, wrap_u_00, wrap_u_m1, wrap_v_00,
     wrap_v_m1, wrap_v_p1,
 };
-use spyres_star::hydro::tdc_hydro_unwired::{
+use spyres_star::hydro::tdc_hydro_extra::{
     compute_rho_form_of_d_v_div_r, compute_rho_form_of_d_v_div_r_face,
     compute_rho_form_of_d_v_div_r_face_opt_time_center,
     remesh_for_tdc_pulsations, TdcRemeshControls,
@@ -117,7 +117,7 @@ use spyres_star::rsp::rsp2_ad::{
     wrap_hp_00 as wrap24_hp_00, wrap_hp_p1 as wrap24_hp_p1,
     wrap_w_00 as wrap24_w_00, wrap_w_m1 as wrap24_w_m1,
 };
-use spyres_star::solver::auto_diff_unwired::{
+use spyres_star::solver::auto_diff::{
     get_etrb_start, get_face_weights_ad_support, get_w, get_w_start, shift_m1_33, shift_p1_33,
     star24_to_star33, unwrap, wrap_chi_rho_p1, wrap_chi_t_p1, wrap_cp_p1,
     wrap_d_00_start, wrap_d_m1_start, wrap_d_p1, wrap_d_p1_start, wrap_dxh_lnd,
@@ -1831,7 +1831,7 @@ fn r2_tdc_viscosity() {
                 ..Default::default()
             };
             let rho_form = bin(case, "rho_form");
-            c.mix_wind.tdc_num_outermost_cells_forced_nonturbulent = 1;
+            c.mix_wind.tdc_num_outermost_cells_forced_nonturbulent = 1.0;
 
             let mut m = build_star_model_from_inputs(case, c, true);
             let nz = m.nz;
@@ -1865,7 +1865,7 @@ fn r2_tdc_viscosity() {
             let k = 3_usize; // MESA 1-based k=4
             if rho_form {
                 // `StarControls` does not yet store `tdc_use_density_form_for_eddy_viscosity`
-                // (out-of-scope `controls/mod.rs`); test density-form `tdc_hydro_unwired`
+                // (out-of-scope `controls/mod.rs`); test density-form `tdc_hydro_extra`
                 // directly through the exact MESA `tdc_hydro.f90` equations.
                 let alfam_alfa =
                     m.controls.tdc_alpha_m * m.controls.mixing_length_alpha;
@@ -1886,13 +1886,12 @@ fn r2_tdc_viscosity() {
                 let chi_div_w = |model: &StarModel,
                                  idx: usize|
                  -> AutoDiffRealStarOrder1 {
-                    let inner_forced = idx
-                        + 1
-                        + model
-                            .controls
-                            .mix_wind
-                            .tdc_num_innermost_cells_forced_nonturbulent
-                        > model.nz;
+                    let inner_forced = ((idx + 1) as f64)
+                        > (model.nz as f64)
+                            - model
+                                .controls
+                                .mix_wind
+                                .tdc_num_innermost_cells_forced_nonturbulent;
                     if alfam_alfa == 0.0 || inner_forced {
                         return AutoDiffRealStarOrder1::zero();
                     }
@@ -1931,13 +1930,12 @@ fn r2_tdc_viscosity() {
                     AutoDiffRealStarOrder1,
                     AutoDiffRealStarOrder1,
                 ) {
-                    let inner_forced = idx
-                        + 1
-                        + model
-                            .controls
-                            .mix_wind
-                            .tdc_num_innermost_cells_forced_nonturbulent
-                        > model.nz;
+                    let inner_forced = ((idx + 1) as f64)
+                        > (model.nz as f64)
+                            - model
+                                .controls
+                                .mix_wind
+                                .tdc_num_innermost_cells_forced_nonturbulent;
                     let eq_face = if model.controls.mixing_length_alpha == 0.0
                         || inner_forced
                     {
@@ -1967,16 +1965,15 @@ fn r2_tdc_viscosity() {
                         star24_to_star33(&(m.mlt_vc_ad[kk] / SQRT_2_DIV_3));
                     let (cf, ()) = (chi_div_w(&m, kk), ());
                     let (_, eq_out) = eq_div_w(&m, kk);
-                    let outer_forced = kk
-                        < m.controls
+                    let outer_forced = ((kk + 1) as f64)
+                        <= m.controls
                             .mix_wind
                             .tdc_num_outermost_cells_forced_nonturbulent;
-                    let inner_forced = kk
-                        + 1
-                        + m.controls
-                            .mix_wind
-                            .tdc_num_innermost_cells_forced_nonturbulent
-                        > m.nz;
+                    let inner_forced = ((kk + 1) as f64)
+                        > (m.nz as f64)
+                            - m.controls
+                                .mix_wind
+                                .tdc_num_innermost_cells_forced_nonturbulent;
                     let uq_dm = if m.controls.mixing_length_alpha == 0.0
                         || outer_forced
                         || inner_forced

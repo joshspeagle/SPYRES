@@ -7,4 +7,4 @@ pub mod omega_mix;
 pub mod recycled_omega;
 #[allow(clippy::module_inception)]
 pub mod rotation;
-pub mod unwired;
+pub mod am_flux;

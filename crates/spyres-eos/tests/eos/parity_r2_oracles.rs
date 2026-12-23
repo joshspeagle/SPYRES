@@ -68,7 +68,7 @@ use spyres_eos::pc::fscrliq8_table::{
     do_create_fscrliq8_table, fscrliq8_table_point,
 };
 use spyres_eos::pc::melange::melange9;
-use spyres_eos::pc::support_unwired::{
+use spyres_eos::pc::support::{
     build_fition9_data, check_interpolation_data, fition9, get_fition9,
     get_fscrliq8, load_eos_pc_support_failed, make_interpolation_data,
     read_pc_cache, PcSupportTable,
@@ -89,7 +89,7 @@ use spyres_eos::skye::{
     eval_skye_eos_from_weights, get_skye_eos_results_into,
     get_skye_for_eosdt_into, SkyeConfig,
 };
-use spyres_eos::tables_4d::load_unwired::{
+use spyres_eos::tables_4d::load::{
     check_for_error_in_eosdt_data, load1_eosdt_table_failed,
     load_single_eosdt_do_read, load_single_eosdt_read_one, read_eos_cache,
 };

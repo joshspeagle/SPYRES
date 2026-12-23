@@ -272,8 +272,8 @@ upstream_path = "eos/private/eosdt_load_tables.f90"
 module = "eos"
 upstream_lines = 643
 upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9df0b"
-spyres_files = ["crates/spyres-eos/src/tables_4d/load_unwired.rs", "crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
-notes = "All 12 routines mapped as full (`get_eosdt_table_filenames` supports custom prefixes/suffixes and cache paths, `EosDtXzTable::load1_eosdt_table` wires `check_for_error_in_eosdt_data`, `request_user_to_reinstall` `(X, Z)` checks, `try_read_eos_cache`/`write_eos_cache`, `make_xeos_interpolation_data`, `check_xeos_interpolation_data`, and `load1_eosdt_table_failed`, propagating corrupt-cache read and cache write/move errors cleanly, and `EosDtTableSet::load_single_eosdt_table_by_id` wires `load_single_eosdt_do_read`). 11/12 oracle_exact in `parity_r2_oracles.rs`; `request_user_to_reinstall` excluded as unconditional 0-arg `mesa_error` abort (`eosdt_load_tables.f90:51-64`); upstream `load_single_eosDT_table_by_id` missing `ierr=0` on cached fast paths (`eosdt_load_tables.f90:97,100`) recorded as deferred bug. Remapped 5 evidenced table-loading helpers to active callers load1_eosdt_table and load_single_eosdt_table_by_id (underlying helpers still live in tables_4d/load_unwired.rs, #2103); left request_user_to_reinstall partial pending #2058 evidence (#2011)."
+spyres_files = ["crates/spyres-eos/src/tables_4d/load.rs", "crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
+notes = "All 12 routines mapped as full (`get_eosdt_table_filenames` supports custom prefixes/suffixes and cache paths, `EosDtXzTable::load1_eosdt_table` wires `check_for_error_in_eosdt_data`, `request_user_to_reinstall` `(X, Z)` checks, `try_read_eos_cache`/`write_eos_cache`, `make_xeos_interpolation_data`, `check_xeos_interpolation_data`, and `load1_eosdt_table_failed`, propagating corrupt-cache read and cache write/move errors cleanly, and `EosDtTableSet::load_single_eosdt_table_by_id` wires `load_single_eosdt_do_read`). 11/12 oracle_exact in `parity_r2_oracles.rs`; `request_user_to_reinstall` excluded as unconditional 0-arg `mesa_error` abort (`eosdt_load_tables.f90:51-64`); upstream `load_single_eosDT_table_by_id` missing `ierr=0` on cached fast paths (`eosdt_load_tables.f90:97,100`) recorded as deferred bug. Remapped 5 evidenced table-loading helpers to active callers load1_eosdt_table and load_single_eosdt_table_by_id (underlying helpers still live in tables_4d/load.rs, #2103); left request_user_to_reinstall partial pending #2058 evidence (#2011)."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::get_eosdt_table_filenames+eosdt_relative_data_path+eosdt_table_stem+eosdt_table_stem_with_controls"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -286,7 +286,7 @@ notes = "All 12 routines mapped as full (`get_eosdt_table_filenames` supports cu
 "load_single_eosDT_table_by_id" = "crates/spyres-eos/src/tables_4d/table_set.rs::EosDtTableSet::load_single_eosdt_table_by_id+EosDtTableSet::get_table"
 "load_single_eosDT_table_by_id::do_read" = "crates/spyres-eos/src/tables_4d/table_set.rs::EosDtTableSet::load_single_eosdt_table_by_id"
 "load_single_eosDT_table_by_id::read_one" = "crates/spyres-eos/src/tables_4d/table_set.rs::EosDtTableSet::load_single_eosdt_table_by_id"
-"request_user_to_reinstall" = "crates/spyres-eos/src/tables_4d/load_unwired.rs::request_user_to_reinstall"
+"request_user_to_reinstall" = "crates/spyres-eos/src/tables_4d/load.rs::request_user_to_reinstall"
 
 [[files]]
 upstream_path = "eos/private/eosdt_support.f90"
@@ -535,8 +535,8 @@ upstream_path = "eos/private/pc_support.f90"
 module = "eos"
 upstream_lines = 1043
 upstream_sha256 = "ae248dd11a36929a21d18c4d60eb8b7db5010b7fb2376054c01bafe8b2f94649"
-spyres_files = ["crates/spyres-eos/src/pc/coulomb_ion.rs", "crates/spyres-eos/src/pc/excor_table.rs", "crates/spyres-eos/src/pc/support_unwired.rs"]
-notes = "13/13 routines mapped as full (`load_eos_pc_support_info`, `make_interpolation_data`, `check_interpolation_data`, `write_pc_cache`, and `read_pc_cache` complete `eosPC_support` `.data`/cache loading with explicit corrupt-cache and write/move error propagation alongside `Excor7Table` and `FSCRliq8` evaluation). Remapped FITION9 to coulomb_ion.rs::fition9 and active PC support helpers to excor_table.rs::load_eos_pc_support_info (helpers still in pc/support_unwired.rs, #2103); moved disabled get_FITION9/build_FITION9_data/get_FSCRliq8 to port_status_na (#2011)."
+spyres_files = ["crates/spyres-eos/src/pc/coulomb_ion.rs", "crates/spyres-eos/src/pc/excor_table.rs", "crates/spyres-eos/src/pc/support.rs"]
+notes = "13/13 routines mapped as full (`load_eos_pc_support_info`, `make_interpolation_data`, `check_interpolation_data`, `write_pc_cache`, and `read_pc_cache` complete `eosPC_support` `.data`/cache loading with explicit corrupt-cache and write/move error propagation alongside `Excor7Table` and `FSCRliq8` evaluation). Remapped FITION9 to coulomb_ion.rs::fition9 and active PC support helpers to excor_table.rs::load_eos_pc_support_info (helpers still in pc/support.rs, #2103); moved disabled get_FITION9/build_FITION9_data/get_FSCRliq8 to port_status_na (#2011)."
 [files.routine_map]
 "Do_Interpolations" = "crates/spyres-eos/src/pc/excor_table.rs::Excor7Table::eval"
 "FITION9" = "crates/spyres-eos/src/pc/coulomb_ion.rs::fition9"

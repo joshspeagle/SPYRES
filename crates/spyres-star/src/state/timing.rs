@@ -334,7 +334,7 @@ pub struct ShowTimesCounts<'a> {
 pub fn show_times(t: &mut StarTiming, c: &ShowTimesCounts<'_>) -> Vec<String> {
     use spyres_kap::op_mono::fortran_write::{a55, d26_16};
     let a50i18 = |name: &str, v: i64| format!("{name:>50}{v:>18}");
-    let omp_num_threads = spyres_utils::unwired::utils_omp_get_max_threads();
+    let omp_num_threads = spyres_utils::utils_extra::utils_omp_get_max_threads();
     t.time_total = t.check_before_step_timing
         + t.check_step_loop_timing
         + t.check_after_step_timing;

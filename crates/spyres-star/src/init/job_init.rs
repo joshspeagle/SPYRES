@@ -3077,7 +3077,7 @@ fn write_start_info(
     println!(
         "{}{:>12}",
         a55("OMP_NUM_THREADS"),
-        spyres_utils::unwired::utils_omp_get_max_threads()
+        spyres_utils::utils_extra::utils_omp_get_max_threads()
     );
     Ok(())
 }

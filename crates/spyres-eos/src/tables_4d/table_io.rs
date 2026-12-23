@@ -9,7 +9,7 @@ use spyres_autodiff::f_max_mesa;
 use spyres_const::LN10;
 use spyres_math::str_to_double;
 
-use crate::tables_4d::load_unwired::{
+use crate::tables_4d::load::{
     check_for_error_in_eosdt_data, load1_eosdt_table_failed,
     request_user_to_reinstall, try_read_eos_cache, write_eos_cache,
     EosCacheRead,
