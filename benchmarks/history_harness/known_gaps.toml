@@ -252,7 +252,7 @@ kind = "rust_ignore"
 crate = "spyres-colors"
 file = "crates/spyres-colors/tests/colors/mesa_data_pins.rs"
 test_name = "packaged_mesa_colors_files_equal_a_local_mesa_tree_when_present"
-issue = "#2136"
+issue = "#2190"
 role = "campaign"
 expect_fail_when_run = true
 reason = "Needs full MESA data/colors_data/* files (set MESA_DIR to a full upstream MESA tree). The CI mesa_test_inputs bundle omits colors_data files, while the sibling SHA-256 pin test checks all 18 embedded files unconditionally in CI."
@@ -262,10 +262,10 @@ kind = "rust_ignore"
 crate = "spyres-ionization"
 file = "crates/spyres-ionization/tests/ionization/ion_loaders.rs"
 test_name = "test_read_upstream_fortran_cache_and_fe56_when_mesa_dir_present"
-issue = "#2136"
+issue = "#2190"
 role = "campaign"
 expect_fail_when_run = true
-reason = "Needs full MESA data/ionization_data/ion_00z00x.data (set MESA_DIR to a full upstream MESA tree). The CI mesa_test_inputs bundle omits raw ionization tables, so this test fails loudly under --ignored without a full MESA tree."
+reason = "Needs full MESA data/ionization_data/ion_00z00x.data (set MESA_DIR to a full upstream MESA tree). ion_tables_full.bin ships compiled FMION001 tables, and the CI mesa_test_inputs bundle omits raw ionization tables, so this test fails loudly under --ignored without a full MESA tree. Note: even with MESA_DIR set, fe56.eval(27.5, 7.2) at ion_loaders.rs:239 currently hits the #1410 interior-knot UndefinedUpstream error."
 
 [[test_gaps]]
 kind = "rust_ignore"
@@ -282,10 +282,10 @@ kind = "rust_ignore"
 crate = "spyres-kap"
 file = "crates/spyres-kap/tests/kap/kap_golden.rs"
 test_name = "test_aesopus_hdf5_loader_matches_bundled_agss09_bit_for_bit"
-issue = "#2136"
+issue = "#2190"
 role = "campaign"
 expect_fail_when_run = true
-reason = "Needs full MESA data/kap_data/AESOPUS_AGSS09.h5 (set MESA_DIR to a full upstream MESA tree). The CI mesa_test_inputs bundle omits AESOPUS_AGSS09.h5, so this test fails loudly under --ignored without a full MESA tree."
+reason = "Needs raw MESA data/kap_data/AESOPUS_AGSS09.h5 (set MESA_DIR to a full upstream MESA tree). kap_full ships compiled kap_full/kap_tables_full.bin (FMKAP002) only, and no CI bundle ships AESOPUS_AGSS09.h5, so this test fails loudly under --ignored without a full MESA tree."
 
 [[test_gaps]]
 kind = "rust_ignore"
@@ -352,10 +352,10 @@ kind = "rust_ignore"
 crate = "spyres-star"
 file = "crates/spyres-star/tests/controls_io/pulse_fgong_atm.rs"
 test_name = "test_fgong_atm_parity_against_astero_adipls_capture"
-issue = "#2136"
+issue = "#2190"
 role = "campaign"
 expect_fail_when_run = true
-reason = "Needs a0tap/store_000001.fgong.bin from a local astero_adipls capture root (set SPYRES_ADIPLS_CAPTURES). The CI mesa_adipls_captures bundle omits store_000001.fgong.bin, so this test fails loudly under --ignored without that local capture file."
+reason = "Needs a0tap/store_000001.fgong.bin from a local astero_adipls capture root (set SPYRES_ADIPLS_CAPTURES). The CI mesa_adipls_captures bundle ships call_*.amdl.bin, calls.tsv, and modes.tsv only (zero .fgong.bin files), so this test fails loudly under --ignored without that local capture file."
 
 [[test_gaps]]
 kind = "rust_ignore"

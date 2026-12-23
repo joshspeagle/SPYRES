@@ -730,7 +730,7 @@ fn test_aesopus_hdf5_loader_reads_rcrb_table_and_evaluates_opacities() {
 }
 
 #[test]
-#[ignore = "#2136: needs full MESA data/kap_data/AESOPUS_AGSS09.h5 absent from CI mesa_test_inputs bundle"]
+#[ignore = "#2190: needs raw MESA data/kap_data/AESOPUS_AGSS09.h5 (kap_full ships compiled kap_tables_full.bin only)"]
 fn test_aesopus_hdf5_loader_matches_bundled_agss09_bit_for_bit() {
     let mesa_h5 = spyres_utils::resolve_mesa_test_inputs_dir()
         .join("data")

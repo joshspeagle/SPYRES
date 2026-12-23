@@ -6791,6 +6791,11 @@
       "number": 2136,
       "title": "[Bug] Vacuous early returns in Rust/Python tests when SPYRES_REQUIRE_ZERO_SKIPS=1 (adipls_a3, pulse_fgong_atm, repo-wide scan)",
       "state": "open"
+    },
+    {
+      "number": 2190,
+      "title": "[Test gap] Campaign --ignored tests requiring unpackaged full MESA tree or local fgong.bin capture",
+      "state": "open"
     }
   ]
 }
