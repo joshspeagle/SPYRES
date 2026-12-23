@@ -37,7 +37,7 @@ use crate::provenance::{
     maybe_write_run_record,
 };
 use crate::staging::TempCaseStaging;
-use crate::star::{run_test_suite_case_with_run_record, ColdNetsOutputGuard};
+use crate::star::{run_star_case, ColdNetsOutputGuard, StarRunOptions};
 use spyres_schema::run_record::{RunRecord, RunRecordInput};
 use spyres_utils::sha256::compute_sha256_bytes;
 
@@ -196,8 +196,39 @@ pub fn copy_generated_staged_artifacts(
     Ok(copied)
 }
 
+/// Options controlling an `astero` suite run (`#1841`).
+#[derive(Debug, Clone, Copy)]
+pub struct AsteroRunOptions<'a> {
+    /// Whether `MESA_SKIP_OPTIONAL` branches in `./rn` are skipped (ignored
+    /// by [`run_astero_config`]).
+    pub skip_optional: bool,
+    /// Optional per-stage step cap for smoke or windowed runs.
+    pub max_steps_per_stage: Option<usize>,
+    /// Whether to run a photo restart round-trip check after evolution.
+    pub verify_restart: bool,
+    /// Streaming log and artifact output options.
+    pub logs_opts: StarLogsOptions<'a>,
+    /// Inlist parsing and resolution-factor options (ignored by
+    /// [`run_astero_config`], which reads those fields from `cfg_opts`).
+    pub inlist_opts: InlistLoadOptions,
+}
+
+impl Default for AsteroRunOptions<'_> {
+    fn default() -> Self {
+        Self {
+            skip_optional: true,
+            max_steps_per_stage: None,
+            verify_restart: true,
+            logs_opts: StarLogsOptions::default(),
+            inlist_opts: InlistLoadOptions::default(),
+        }
+    }
+}
+
 /// Executes a single `astero/test_suite/<case>` directory inside
 /// [`TempCaseStaging`].
+///
+/// Thin wrapper over [`run_astero_case`].
 ///
 /// # Errors
 /// Propagates inlist, staging, or optimization errors.
@@ -207,18 +238,25 @@ pub fn run_astero_test_suite_case(
     max_steps_per_stage: Option<usize>,
     verify_restart: bool,
 ) -> Result<CaseRunReport, StarError> {
-    run_astero_test_suite_case_with_options(
+    let (report, _record) = run_astero_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-    )
+        AsteroRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts: StarLogsOptions::default(),
+            inlist_opts: InlistLoadOptions::default(),
+        },
+        None,
+        None,
+    )?;
+    Ok(report)
 }
 
 /// Executes a single `astero/test_suite/<case>` directory while streaming
 /// incremental MESA logs according to `logs_opts`.
+///
+/// Thin wrapper over [`run_astero_case`].
 ///
 /// # Errors
 /// Propagates inlist, staging, or optimization errors.
@@ -229,18 +267,25 @@ pub fn run_astero_test_suite_case_with_logs(
     verify_restart: bool,
     logs_opts: StarLogsOptions<'_>,
 ) -> Result<CaseRunReport, StarError> {
-    run_astero_test_suite_case_with_options(
+    let (report, _record) = run_astero_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        logs_opts,
-        InlistLoadOptions::default(),
-    )
+        AsteroRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            inlist_opts: InlistLoadOptions::default(),
+        },
+        None,
+        None,
+    )?;
+    Ok(report)
 }
 
 /// Executes a single `astero/test_suite/<case>` directory with explicit
 /// [`StarLogsOptions`] and [`InlistLoadOptions`].
+///
+/// Thin wrapper over [`run_astero_case`].
 ///
 /// # Errors
 /// Propagates inlist, staging, or optimization errors.
@@ -252,19 +297,25 @@ pub fn run_astero_test_suite_case_with_options(
     logs_opts: StarLogsOptions<'_>,
     inlist_opts: InlistLoadOptions,
 ) -> Result<CaseRunReport, StarError> {
-    run_astero_test_suite_case_with_case_hooks(
+    let (report, _record) = run_astero_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        logs_opts,
-        inlist_opts,
+        AsteroRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            inlist_opts,
+        },
         None,
-    )
+        None,
+    )?;
+    Ok(report)
 }
 
 /// [`run_astero_test_suite_case_with_options`] with the case's `set_param`
 /// hook ([`AsteroCaseHooks`]).
+///
+/// Thin wrapper over [`run_astero_case`].
 ///
 /// # Errors
 /// Returns [`StarError`] when a named search parameter has no hook, the hook
@@ -278,21 +329,26 @@ pub fn run_astero_test_suite_case_with_case_hooks(
     inlist_opts: InlistLoadOptions,
     set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<CaseRunReport, StarError> {
-    run_astero_test_suite_case_with_hooks(
+    let (report, _record) = run_astero_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        logs_opts,
-        inlist_opts,
+        AsteroRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            inlist_opts,
+        },
         set_param,
         None,
-    )
+    )?;
+    Ok(report)
 }
 
 /// [`run_astero_test_suite_case_with_case_hooks`] with the case's own star
 /// extras as well, writing `<output_root>/run_record.json` when
 /// `logs_opts.output_root` is set.
+///
+/// Thin wrapper over [`run_astero_case`].
 ///
 /// # Errors
 /// As [`run_astero_test_suite_case_with_case_hooks`].
@@ -307,21 +363,25 @@ pub fn run_astero_test_suite_case_with_hooks(
     set_param: Option<&mut dyn AsteroCaseHooks>,
     star_extras: Option<&mut dyn StarExtras>,
 ) -> Result<CaseRunReport, StarError> {
-    let (report, _record) = run_astero_test_suite_case_with_run_record(
+    let (report, _record) = run_astero_case(
         orig_case_dir,
-        skip_optional,
-        max_steps_per_stage,
-        verify_restart,
-        logs_opts,
-        inlist_opts,
+        AsteroRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            inlist_opts,
+        },
         set_param,
         star_extras,
     )?;
     Ok(report)
 }
 
-/// Executes [`run_astero_test_suite_case_with_hooks`] and returns the
-/// assembled `spyres-run-record/1` provenance record alongside the report.
+/// Executes [`run_astero_case`] and returns the assembled `spyres-run-record/1`
+/// provenance record alongside the report.
+///
+/// Thin wrapper over [`run_astero_case`].
 ///
 /// # Errors
 /// As [`run_astero_test_suite_case_with_case_hooks`].
@@ -336,6 +396,44 @@ pub fn run_astero_test_suite_case_with_run_record(
     set_param: Option<&mut dyn AsteroCaseHooks>,
     star_extras: Option<&mut dyn StarExtras>,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
+    run_astero_case(
+        orig_case_dir,
+        AsteroRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            inlist_opts,
+        },
+        set_param,
+        star_extras,
+    )
+}
+
+/// Canonical entry point for executing an `astero` suite case directory with
+/// explicit [`AsteroRunOptions`] and optional [`AsteroCaseHooks`] /
+/// [`StarExtras`] hooks (`#1841`).
+///
+/// Writes `<output_root>/run_record.json` when `opts.logs_opts.output_root` is
+/// set and returns the assembled `spyres-run-record/1` provenance record
+/// alongside the [`CaseRunReport`].
+///
+/// # Errors
+/// Returns [`StarError`] when a named search parameter has no hook, the hook
+/// fails, or staging or evolution fails.
+pub fn run_astero_case(
+    orig_case_dir: &Path,
+    opts: AsteroRunOptions<'_>,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+    star_extras: Option<&mut dyn StarExtras>,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    let AsteroRunOptions {
+        skip_optional,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts,
+        inlist_opts,
+    } = opts;
     let inlist_opts = apply_runner_inlist_env(inlist_opts)?;
     let case_name = orig_case_dir
         .file_name()
@@ -358,13 +456,15 @@ pub fn run_astero_test_suite_case_with_run_record(
         let mut default_extras = spyres_star::DefaultStarExtras;
         let ex: &mut dyn StarExtras =
             star_extras.unwrap_or(&mut default_extras);
-        return run_test_suite_case_with_run_record(
+        return run_star_case(
             orig_case_dir,
-            skip_optional,
-            max_steps_per_stage,
-            verify_restart,
-            logs_opts,
-            inlist_opts,
+            StarRunOptions {
+                skip_optional,
+                max_steps_per_stage,
+                verify_restart,
+                logs_opts,
+                load_opts: inlist_opts,
+            },
             ex,
         );
     }
@@ -509,23 +609,66 @@ fn prepend_config_stage_logs_onto_collected(
 /// file and returns the [`CaseRunReport`] alongside the assembled
 /// `spyres-run-record/1` provenance record (`#1827`).
 ///
+/// Thin wrapper over [`run_astero_config`].
+///
 /// Fails closed before staging or evolving when `extras.status` marks
 /// unmigrated Fortran extras or when any input SHA-256 or schema check fails.
 ///
 /// # Errors
 /// Returns [`StarError`] on config validation, staging, optimization, or
 /// run-record output failure.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn run_astero_config_with_run_record(
     config_path: &Path,
     cfg_opts: &ConfigLoadOptions,
-    _skip_optional: bool,
+    skip_optional: bool,
     max_steps_per_stage: Option<usize>,
     verify_restart: bool,
     logs_opts: StarLogsOptions<'_>,
     set_param: Option<&mut dyn AsteroCaseHooks>,
     star_extras: Option<&mut dyn StarExtras>,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
+    run_astero_config(
+        config_path,
+        cfg_opts,
+        AsteroRunOptions {
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            logs_opts,
+            inlist_opts: InlistLoadOptions::default(),
+        },
+        set_param,
+        star_extras,
+    )
+}
+
+/// Canonical entry point for executing an asteroseismic search run from a
+/// `spyres-config/1` TOML file with explicit [`AsteroRunOptions`] (`#1827`,
+/// `#1841`).
+///
+/// `opts.skip_optional` and `opts.inlist_opts` are ignored because pre-resolved
+/// `spyres-config/1` inputs carry `allow_unsupported_controls` and
+/// `resolution_factor` on `cfg_opts`.
+///
+/// # Errors
+/// Returns [`StarError`] on config validation, staging, optimization, or
+/// run-record output failure.
+#[allow(clippy::too_many_lines)]
+pub fn run_astero_config(
+    config_path: &Path,
+    cfg_opts: &ConfigLoadOptions,
+    opts: AsteroRunOptions<'_>,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+    star_extras: Option<&mut dyn StarExtras>,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    let AsteroRunOptions {
+        skip_optional: _,
+        max_steps_per_stage,
+        verify_restart,
+        logs_opts,
+        inlist_opts: _,
+    } = opts;
     let applied = apply_runner_inlist_env(InlistLoadOptions {
         allow_unsupported_controls: cfg_opts.allow_unsupported_controls,
         resolution_factor: cfg_opts.resolution_factor,
