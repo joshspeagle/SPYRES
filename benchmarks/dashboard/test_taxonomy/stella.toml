@@ -313,3 +313,10 @@ precision = "exact"
 routines = [
   "stella/vladsf/ronfndec.f::ronfict",
 ]
+
+[[tests]]
+path = "crates/spyres-stella/tests/m28_solver.rs"
+language = "rust"
+module = "stella"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/stella_solver_oracles/mesa_26_4_1_stella_solver.hex (MESA 26.4.1 STELLA S1c-1 sparse LU solver, NAG/Harwell helpers, BURNC, Words, and VTIME, #172; routine_map linkage lands with S1c-3)"
