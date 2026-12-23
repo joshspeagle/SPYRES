@@ -550,6 +550,8 @@ def test_via_config_photo_restart_routes_through_config_runner(
     )
     from spyres.testing.harness.cli import harness as cli_harness
 
+    monkeypatch.setattr(harness_runner, "_rust", fake_rust)
+
     case_dir = tmp_path / "star" / "demo"
     case_dir.mkdir(parents=True)
     (tmp_path / "star" / "test_suite" / "ppisn").mkdir(parents=True)
