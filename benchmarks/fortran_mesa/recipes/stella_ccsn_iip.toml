@@ -22,9 +22,11 @@ upstream_inputs = [
   "star/test_suite/ccsn_IIp/inlist_shock_part5_header",
   "stella/obj/f90StellaGF.mak",
   "stella/obj/nfreq_and_mzone.inc",
+  "stella/res/FeII_5169_eta.dat",
   "stella/res/makefile",
   "stella/res/stella_extras.f90",
   "stella/strad/run/mesa.dat",
+  "stella/strad/run/strad.1",
 ]
 commands = [
   "cp -a \"${MESA_DIR}/star/test_suite/ccsn_IIp/.\" \"${SCRATCH_DIR}/ccsn\"",
@@ -35,7 +37,7 @@ commands = [
   "cd \"${SCRATCH_DIR}/stella/eve/run\" && ./eve2.exe",
   "cd \"${SCRATCH_DIR}/stella/vladsf\" && for i in 1 2 3 4 5 6; do ./xronfict.exe \"$i\" > \"mesa_log.$i\"; done",
   "cd \"${SCRATCH_DIR}/stella/strad/run\" && rm -f mesa.prf mesa.crv mesa.res mesa.bm mesa.swd && ./xstella6_mesa.exe && cd ../../res && ./stella_extras",
-  "python3 scripts/data/build_mesa_stella.py --stella-run \"${SCRATCH_DIR}/stella\" --ccsn-run \"${SCRATCH_DIR}/ccsn\" --mesa-dir \"${MESA_DIR}\" --stage \"${SCRATCH_DIR}/stage/mesa_stella\" --out \"${SCRATCH_DIR}/mesa-stella-v3.tar.zst\" --version v3",
+  "python3 scripts/data/build_mesa_stella.py --stella-run \"${SCRATCH_DIR}/stella\" --ccsn-run \"${SCRATCH_DIR}/ccsn\" --mesa-dir \"${MESA_DIR}\" --stage \"${SCRATCH_DIR}/stage/mesa_stella\" --out \"${SCRATCH_DIR}/mesa-stella-v4.tar.zst\" --version v4",
 ]
 bundle_outputs = ["mesa_stella:*"]
 

@@ -332,8 +332,9 @@ def test_real_repo_routines_and_deferred_issues(
     # No synthesized routine row carries closed #174 fallback.
     assert not any("#174" in r.issues for r in scoped_rows)
 
-    # Linked Stella routines carry #172 as deferred_scope; unlinked routines
-    # and unexpanded hapsepWithComp.trf::Happa are marked not_applicable.
+    # Active linked Stella routines carry #172 as deferred_scope; unlinked
+    # routines, uncalled linked routines (dead_code), and unexpanded
+    # hapsepWithComp.trf::Happa are marked not_applicable.
     expected_stella = sum(
         1 for rec in records if rec.upstream_path.startswith("stella/")
     )
@@ -353,10 +354,10 @@ def test_real_repo_routines_and_deferred_issues(
         for r in stella_rows
         if r.status == schema.MigrationStatus.NOT_APPLICABLE
     ]
-    assert len(stella_deferred) == 138
+    assert len(stella_deferred) == 65
     assert len(stella_ported) == 43
     assert len(stella_partial) == 2
-    assert len(stella_na) == 56
+    assert len(stella_na) == 129
     assert (
         len(stella_deferred)
         + len(stella_ported)
