@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Safe Rust extraction of `set-obs.d` (`icasin = 16` -> `icase0 = 6`,
 //! `rdfreq.d.f:213-228`) mode observables from ADIPLS grand-summary
-//! (`agsm.mesa`) records, and standalone FGONG-to-`set-obs` test driver
-//! (`#171`).
-
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+//! (`agsm.mesa`) records (`#171`).
 
 use crate::error::AdiplsError;
-use crate::model::{fgong_amdl_standalone, FgongModel};
-use crate::parser::prune_adipls_c_in;
 use spyres_utils::fortran_unformatted::RecordReader;
 
 /// Gravitational constant hard-coded in standalone `fgong-amdl.d.f:101`
@@ -112,93 +106,6 @@ pub fn read_agsm_set_obs_icase6(
         });
     }
     Ok(modes)
-}
-
-/// RAII temporary scratch directory under `std::env::temp_dir()` removed on drop.
-pub struct ScratchTempDir {
-    path: PathBuf,
-}
-
-impl ScratchTempDir {
-    /// Creates an empty temporary directory under `std::env::temp_dir()`.
-    ///
-    /// # Errors
-    /// Returns [`AdiplsError::Io`] if directory creation fails.
-    pub fn new(prefix: &str) -> Result<Self, AdiplsError> {
-        static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "{prefix}_{}_{}",
-            std::process::id(),
-            id
-        ));
-        if path.exists() {
-            let _ = std::fs::remove_dir_all(&path);
-        }
-        std::fs::create_dir_all(&path).map_err(|e| AdiplsError::Io {
-            path: Some(path.display().to_string()),
-            message: e.to_string(),
-        })?;
-        Ok(Self { path })
-    }
-
-    /// Returns the path to the temporary directory.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for ScratchTempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
-
-/// Converts FGONG input to `amdl.mesa` in a fresh [`ScratchTempDir`] and prunes
-/// `adipls.c.in` using `get-input` rules.
-///
-/// # Errors
-/// Propagates FGONG parsing, AMDL conversion, or filesystem I/O errors.
-pub fn prepare_adipls_test_dir_from_fgong(
-    fgong_raw: &str,
-    adipls_in_raw: &str,
-) -> Result<(ScratchTempDir, String), AdiplsError> {
-    let fgong = FgongModel::from_fgong_str(fgong_raw)?;
-    let amdl = fgong_amdl_standalone(FGONG_AMDL_STANDALONE_CGRAV, &fgong)?;
-    let amdl_bytes = amdl.to_unformatted_bytes()?;
-    let pruned_in = prune_adipls_c_in(adipls_in_raw);
-
-    let tmp = ScratchTempDir::new("spyres_adipls_hex")?;
-    let amdl_path = tmp.path().join("amdl.mesa");
-    std::fs::write(&amdl_path, amdl_bytes).map_err(|e| AdiplsError::Io {
-        path: Some(amdl_path.display().to_string()),
-        message: e.to_string(),
-    })?;
-    Ok((tmp, pruned_in))
-}
-
-/// Reads `agsm.mesa` from `dir` and extracts flattened `(frq_uhz, ekin)`
-/// values under `set-obs.d 16` (`icase0 = 6`).
-///
-/// # Errors
-/// Propagates I/O or `agsm.mesa` parsing errors.
-pub fn read_adipls_test_dir_set_obs(
-    dir: &Path,
-) -> Result<Vec<f64>, AdiplsError> {
-    let agsm_path = dir.join("agsm.mesa");
-    let agsm_bytes =
-        std::fs::read(&agsm_path).map_err(|e| AdiplsError::Io {
-            path: Some(agsm_path.display().to_string()),
-            message: e.to_string(),
-        })?;
-    let modes = read_agsm_set_obs_icase6(&agsm_bytes)?;
-    let mut flat = Vec::with_capacity(modes.len() * 2);
-    for m in modes {
-        flat.push(m.frq_uhz);
-        flat.push(m.ekin);
-    }
-    Ok(flat)
 }
 
 #[cfg(test)]
