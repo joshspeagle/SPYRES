@@ -49,7 +49,7 @@ Online documentation deployments publish the generated crate pages at [Rust API 
 | `spyres-astero` | Asteroseismic scaling relations, surface corrections, separation ratios, and optimization drivers for `SPYRES` |
 | `spyres-gyre` | Safe Rust port of the `GYRE 8.1` oscillation code as bundled with MESA `26.4.1` |
 | `spyres-adipls` | Safe Rust port of MESA `26.4.1` `ADIPLS` (parameter parsing, `FGONG`/`AMDL` models, shooting solver, and mode post-processing) |
-| `spyres-stella` | Safe Rust port of MESA `26.4.1` `STELLA` (four-stage supernova light-curve pipeline: `eve2`, `xronfict`, `xstella6_mesa`, and `stella_extras` in PR `#2193`; `#172`) |
+| `spyres-stella` | Safe Rust port of MESA `26.4.1` `STELLA` (four-stage supernova light-curve pipeline: `eve2`, `xronfict`, `xstella6_mesa`, and `stella_extras`; `#172`) |
 
 ## Schemas, Tables, Testing, and Python Extension
 
