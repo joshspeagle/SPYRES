@@ -294,7 +294,7 @@ def test_real_repo_routines_and_deferred_issues(
         if r.status == schema.MigrationStatus.PARTIAL
         and not r.notes.startswith("Unwired in SPYRES")
     ]
-    assert len(unported_partials) == 7
+    assert len(unported_partials) == 9
     for row in unported_partials:
         assert row.status == schema.MigrationStatus.PARTIAL
         assert row.notes
@@ -345,16 +345,23 @@ def test_real_repo_routines_and_deferred_issues(
     stella_ported = [
         r for r in stella_rows if r.status == schema.MigrationStatus.PORTED
     ]
+    stella_partial = [
+        r for r in stella_rows if r.status == schema.MigrationStatus.PARTIAL
+    ]
     stella_na = [
         r
         for r in stella_rows
         if r.status == schema.MigrationStatus.NOT_APPLICABLE
     ]
     assert len(stella_deferred) == 176
-    assert len(stella_ported) == 7
+    assert len(stella_ported) == 5
+    assert len(stella_partial) == 2
     assert len(stella_na) == 56
     assert (
-        len(stella_deferred) + len(stella_ported) + len(stella_na)
+        len(stella_deferred)
+        + len(stella_ported)
+        + len(stella_partial)
+        + len(stella_na)
         == expected_stella
     )
     assert all("#172" in r.issues for r in stella_deferred)

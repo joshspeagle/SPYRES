@@ -5,20 +5,20 @@
 
 | Metric | Count |
 | :--- | ---: |
-| Scanned Rust files | 1236 |
+| Scanned Rust files | 1248 |
 | Excluded test files | 186 |
 | Excluded test pattern hits | 11 |
 | Suppressed Tier-2 hits | 101 |
-| Tracked code branch hits | 50 |
+| Tracked code branch hits | 56 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
 | `unported_branch` hits | 6 |
 | `declared_unsupported` hits | 0 |
-| `deferred_scope` hits | 1 |
+| `deferred_scope` hits | 7 |
 | `api_subset` hits | 12 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 20 |
-| Comment hits (stale comments) | 100 (46) |
+| Comment hits (stale comments) | 104 (46) |
 
 ## Tracked Production Code Branches
 
@@ -74,6 +74,12 @@
 | `star::pulse::pulse_write_error_fmt` | `crates/spyres-star/src/pulse/write.rs` | `PulseWriteError::fmt` | `api_subset` | none | `allow_full` | star/private/pulse_gyre.f90:full |
 | `star::state::null_other_overshooting_scheme` | `crates/spyres-star/src/state/star_other_b.rs` | `null_other_overshooting_scheme` | `upstream_faithful` | none | `allow_full` | star/other/other_overshooting_scheme.f90:full |
 | `star::state::null_other_surface_pt` | `crates/spyres-star/src/state/star_other_b.rs` | `null_other_surface_pt` | `upstream_faithful` | none | `allow_full` | star/other/other_surface_pt.f90:full |
+| `stella::error::stella_error_unsupported_variant` | `crates/spyres-stella/src/error.rs` | `StellaError` | `deferred_scope` | #172 (open) | `not_applicable` | unmapped |
+| `stella::error::stella_error_fmt_unsupported` | `crates/spyres-stella/src/error.rs` | `StellaError::fmt` | `deferred_scope` | #172 (open) | `not_applicable` | unmapped |
+| `stella::evesn2::run_eve2_kadapt` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
+| `stella::evesn2::run_eve2_rwind` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
+| `stella::evesn2::run_eve2_step` | `crates/spyres-stella/src/evesn2.rs` | `run_eve2` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/eve/evesn2.f:deferred_scope |
+| `stella::stradio::validate_stradio_mode` | `crates/spyres-stella/src/stradio.rs` | `validate_stradio_mode` | `deferred_scope` | #172 (open) | `must_mark_partial` | stella/src/stradio.f:deferred_scope |
 
 ## Full-Manifest Contradictions
 

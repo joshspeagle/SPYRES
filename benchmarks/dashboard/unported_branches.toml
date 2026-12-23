@@ -3,21 +3,21 @@
 
 [summary]
 schema_version = 1
-scanned_rust_files = 1236
+scanned_rust_files = 1248
 test_files_excluded = 186
 test_hits_excluded = 11
 suppressed_tier2_hits = 101
-tracked_branch_hits = 50
+tracked_branch_hits = 56
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
 unported_branch = 6
 declared_unsupported = 0
-deferred_scope = 1
+deferred_scope = 7
 api_subset = 12
 upstream_faithful = 11
 stale_scaffolding = 20
-comment_hits = 100
+comment_hits = 104
 stale_comments = 46
 
 [[branches]]
@@ -869,6 +869,108 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "null_other_surface_PT: unimplemented (star/other/other_surface_pt.f90:46-56)"
+
+[[branches]]
+id = "stella::error::stella_error_unsupported_variant"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/error.rs"
+symbol = "StellaError"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "not_applicable"
+manifest_refs = []
+manifest_routines = []
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "Unsupported(String),"
+
+[[branches]]
+id = "stella::error::stella_error_fmt_unsupported"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/error.rs"
+symbol = "StellaError::fmt"
+pattern_tag = "str:unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "not_applicable"
+manifest_refs = []
+manifest_routines = []
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "stella unsupported: {msg}"
+
+[[branches]]
+id = "stella::evesn2::run_eve2_kadapt"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/evesn2.rs"
+symbol = "run_eve2"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/eve/evesn2.f (deferred_scope)"]
+manifest_routines = ["stella/eve/evesn2.f::EVE"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported(format!("
+
+[[branches]]
+id = "stella::evesn2::run_eve2_rwind"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/evesn2.rs"
+symbol = "run_eve2"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/eve/evesn2.f (deferred_scope)"]
+manifest_routines = ["stella/eve/evesn2.f::EVE"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported("
+
+[[branches]]
+id = "stella::evesn2::run_eve2_step"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/evesn2.rs"
+symbol = "run_eve2"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/eve/evesn2.f (deferred_scope)"]
+manifest_routines = ["stella/eve/evesn2.f::EVE"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(StellaError::Unsupported("
+
+[[branches]]
+id = "stella::stradio::validate_stradio_mode"
+crate = "spyres-stella"
+path = "crates/spyres-stella/src/stradio.rs"
+symbol = "validate_stradio_mode"
+pattern_tag = "ident:Unsupported"
+classification = "deferred_scope"
+issue = "#172"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["stella/src/stradio.f (deferred_scope)"]
+manifest_routines = ["stella/src/stradio.f::StradIO"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "other => Err(StellaError::Unsupported(format!("
 
 [[stale_comments]]
 path = "crates/spyres-adipls/src/adipls_kernels.rs"

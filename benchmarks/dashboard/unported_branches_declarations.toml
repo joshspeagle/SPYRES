@@ -167,6 +167,92 @@ manifest_policy = "must_mark_partial"
 manifest_routines = ["adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist"]
 notes = "c1: MESA 26.4.1 links redistrb without blstio, making i_inout=1 unreachable (#1693)."
 
+[[entries]]
+id = "stella::error::stella_error_unsupported_variant"
+crate = "spyres-stella"
+symbol = "StellaError"
+pattern_tag = "ident:Unsupported"
+file_hint = "crates/spyres-stella/src/error.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/eve/evesn2.f, stella/src/stradio.f"
+manifest_files = []
+manifest_policy = "not_applicable"
+notes = "c1: StellaError::Unsupported enum variant for branches outside STELLA S1a (eve2) scope (#172)."
+
+[[entries]]
+id = "stella::error::stella_error_fmt_unsupported"
+crate = "spyres-stella"
+symbol = "StellaError::fmt"
+literal_fragment = "stella unsupported:"
+file_hint = "crates/spyres-stella/src/error.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/eve/evesn2.f, stella/src/stradio.f"
+manifest_files = []
+manifest_policy = "not_applicable"
+notes = "c1: Display arm formatting StellaError::Unsupported for branches outside STELLA S1a scope (#172)."
+
+[[entries]]
+id = "stella::evesn2::run_eve2_kadapt"
+crate = "spyres-stella"
+symbol = "run_eve2"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "eve2 Kadapt="
+file_hint = "crates/spyres-stella/src/evesn2.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/eve/evesn2.f"
+manifest_files = ["stella/eve/evesn2.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/eve/evesn2.f::EVE"]
+notes = "c1: STELLA S1a covers Kadapt=5 used by ccsn_IIp; other Kadapt modes return StellaError::Unsupported (#172)."
+
+[[entries]]
+id = "stella::evesn2::run_eve2_rwind"
+crate = "spyres-stella"
+symbol = "run_eve2"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "eve2 RWIND > 0"
+file_hint = "crates/spyres-stella/src/evesn2.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/eve/evesn2.f"
+manifest_files = ["stella/eve/evesn2.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/eve/evesn2.f::EVE"]
+notes = "c1: STELLA S1a rejects RWIND > 0 wind branch that prompts on stdin (#172)."
+
+[[entries]]
+id = "stella::evesn2::run_eve2_step"
+crate = "spyres-stella"
+symbol = "run_eve2"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "eve2 STEP > 0"
+file_hint = "crates/spyres-stella/src/evesn2.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/eve/evesn2.f"
+manifest_files = ["stella/eve/evesn2.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/eve/evesn2.f::EVE"]
+notes = "c1: STELLA S1a rejects STEP > 0 sequence mode outside ccsn_IIp scope (#172)."
+
+[[entries]]
+id = "stella::stradio::validate_stradio_mode"
+crate = "spyres-stella"
+symbol = "validate_stradio_mode"
+pattern_tag = "ident:Unsupported"
+literal_fragment = "StradIO mode"
+file_hint = "crates/spyres-stella/src/stradio.rs"
+classification = "deferred_scope"
+issue = "#172"
+upstream_ref = "stella/src/stradio.f"
+manifest_files = ["stella/src/stradio.f"]
+manifest_policy = "must_mark_partial"
+manifest_routines = ["stella/src/stradio.f::StradIO"]
+notes = "c1: STELLA S1a covers StradIO modes 'we'/'rm'/'rc'; remaining modes are deferred to later STELLA stages (#172)."
+
 # ---------------------------------------------------------------------------
 # Defensive / API subset wrappers: Category (c2)
 # ---------------------------------------------------------------------------
