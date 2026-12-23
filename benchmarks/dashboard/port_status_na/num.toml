@@ -179,7 +179,7 @@ parent = "do_newton_wrapper"
 first = 214
 last = 222
 category = "dead_code"
-reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+reason = "Contained size-check helper (num/private/mod_newton.f90:214-222) with 0 callers in MESA 26.4.1 num/."
 
 [[na]]
 upstream_path = "num/private/mod_newton.f90"
@@ -188,7 +188,7 @@ parent = "do_newton_wrapper"
 first = 224
 last = 232
 category = "dead_code"
-reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+reason = "Contained size-check helper (num/private/mod_newton.f90:224-232) with 0 callers in MESA 26.4.1 num/."
 
 [[na]]
 upstream_path = "num/private/mod_newton.f90"
@@ -197,7 +197,7 @@ parent = "do_newton_wrapper"
 first = 234
 last = 242
 category = "dead_code"
-reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+reason = "Contained size-check helper (num/private/mod_newton.f90:234-242) with 0 callers in MESA 26.4.1 num/."
 
 [[na]]
 upstream_path = "num/private/mod_newton.f90"
@@ -206,7 +206,7 @@ parent = "do_newton_wrapper"
 first = 244
 last = 252
 category = "dead_code"
-reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+reason = "Contained size-check helper (num/private/mod_newton.f90:244-252) with 0 callers in MESA 26.4.1 num/."
 
 [[na]]
 upstream_path = "num/public/newton_procs.dek"
@@ -485,4 +485,4 @@ parent = ""
 first = 1
 last = 117
 category = "dead_code"
-reason = "mod_dc_decsol.f does not include slvseu.dek (it includes decomc, decomr, estrad, decsol_done, slvrad and slvrod), so the SEULEX solve routine is never compiled or called."
+reason = "num/private/mod_dc_decsol.f:7-12 includes only decomc, decomr, estrad, decsol_done, slvrad, and slvrod (not slvseu.dek); 0 callers in MESA 26.4.1 num/."

@@ -1083,6 +1083,7 @@ notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.to
 "uniform_mix_section" = "crates/spyres-star/src/state/star_lib_ext.rs::uniform_mix_section"
 "write_star_job" = "crates/spyres-star/src/state/star_lib_ext.rs::write_star_job"
 "write_star_job_id" = "crates/spyres-star/src/state/star_lib_ext.rs::write_star_job_id"
+"show_log_description" = "crates/spyres-star/src/init/job_init.rs::show_log_description"
 "show_terminal_header" = "crates/spyres-star/src/io/terminal.rs::after_evolve_terminal_output"
 "write_terminal_summary" = "crates/spyres-star/src/io/terminal.rs::after_evolve_terminal_output"
 "eval_total_times" = "crates/spyres-star/src/state/timing.rs::StarTiming::total_times"
