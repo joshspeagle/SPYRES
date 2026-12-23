@@ -764,3 +764,25 @@ fn default_binary_photo_digits() -> usize {
 fn default_binary_photo_directory() -> String {
     String::from("photos")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::BinaryInlistControls;
+
+    #[test]
+    fn default_binary_and_job_controls_match_defaults() {
+        let c = BinaryInlistControls::default();
+        assert_eq!(
+            c.inlist_names,
+            [String::from("inlist1"), String::from("inlist2")]
+        );
+        assert!(!c.evolve_both_stars);
+        assert_eq!(c.history_name, "binary_history.data");
+        assert_eq!(c.history_interval, 5);
+        assert!(c.append_to_star_history);
+        assert_eq!(c.m1_msun, 1.0);
+        assert_eq!(c.m2_msun, 0.8);
+        assert_eq!(c.mdot_scheme, "Ritter");
+        assert_eq!(c.max_tries_to_achieve, 20);
+    }
+}

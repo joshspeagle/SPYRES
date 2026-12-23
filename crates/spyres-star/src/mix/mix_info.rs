@@ -2046,3 +2046,46 @@ pub fn adjust_gradt_fraction(
         model.gradt[k] - model.aux.mixing.grada_face[k];
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    #[test]
+    fn remove_embedded_semiconvection_zones_cleans_interior_region() {
+        let nz = 9_usize;
+        let mut m = StarModel::new(
+            nz,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        m.mixing_type = vec![
+            MixingType::NoMixing,
+            MixingType::ConvectiveMixing,
+            MixingType::SemiconvectiveMixing,
+            MixingType::ConvectiveMixing,
+            MixingType::SemiconvectiveMixing,
+            MixingType::ConvectiveMixing,
+            MixingType::SemiconvectiveMixing,
+            MixingType::ConvectiveMixing,
+            MixingType::NoMixing,
+        ];
+        m.aux.mixing.mlt_mixing_type = m.mixing_type.clone();
+        m.d_mix = vec![0.0, 1.0e12, 1.0e8, 2.0e12, 1.0e8, 3.0e12, 1.0e8, 4.0e12, 0.0];
+        m.aux.mixing.d_mix_non_rotation = m.d_mix.clone();
+        m.conv_vel = vec![0.0, 1.0e4, 1.0e2, 2.0e4, 1.0e2, 3.0e4, 1.0e2, 4.0e4, 0.0];
+        m.aux.mixing.cdc = vec![0.0; nz];
+
+        remove_embedded_semiconvection_zones(&mut m);
+        assert_eq!(m.mixing_type[4], MixingType::ConvectiveMixing);
+        assert_eq!(m.d_mix[4], 2.0e12);
+        assert_eq!(m.conv_vel[4], 2.0e4);
+        // Loop starts at k=1 (`in_region` stays true through k=1, so
+        // `clean_embedded_region(0, 7)` keeps k=6 untouched and converts k=2).
+        assert_eq!(m.mixing_type[2], MixingType::ConvectiveMixing);
+        assert_eq!(m.d_mix[2], 1.0e12);
+        assert_eq!(m.mixing_type[6], MixingType::SemiconvectiveMixing);
+    }
+}

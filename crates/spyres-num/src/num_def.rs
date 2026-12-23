@@ -172,3 +172,31 @@ pub fn isolve_name(
         _ => "????",
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        isolve_name, solver_option_str, RODAS3_SOLVER, RODAS4_SOLVER,
+        RODASP_SOLVER, ROS2_SOLVER, ROS3PL_SOLVER, ROS3P_SOLVER, ROSE2_SOLVER,
+    };
+
+    #[test]
+    fn solver_option_str_and_isolve_name_cover_all_solvers() {
+        let cases = [
+            (ROS2_SOLVER, "ros2_solver", "ros2"),
+            (ROSE2_SOLVER, "rose2_solver", "rose2"),
+            (ROS3P_SOLVER, "ros3p_solver", "ros3p"),
+            (ROS3PL_SOLVER, "ros3pl_solver", "ros3pl"),
+            (RODAS3_SOLVER, "rodas3_solver", "rodas3"),
+            (RODAS4_SOLVER, "rodas4_solver", "rodas4"),
+            (RODASP_SOLVER, "rodasp_solver", "rodasp"),
+        ];
+        for (code, opt_name, short_name) in cases {
+            assert_eq!(solver_option_str(code), Ok(opt_name));
+            assert_eq!(isolve_name(code, 8), Ok(short_name));
+        }
+        assert_eq!(solver_option_str(999), Err(-1));
+        assert_eq!(isolve_name(999, 6), Ok("????"));
+        assert!(isolve_name(ROS2_SOLVER, 5).is_err());
+    }
+}

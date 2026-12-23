@@ -1165,3 +1165,23 @@ pub fn null_data_for_extra_profile_columns(
         model.model_number,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    #[test]
+    fn default_extra_profile_columns_returns_empty() {
+        let m = StarModel::new(
+            2,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        let cols = DefaultStarExtras
+            .extra_profile_columns(&m)
+            .expect("default extra profile columns");
+        assert_eq!(cols, Vec::<(String, Vec<f64>)>::new());
+    }
+}

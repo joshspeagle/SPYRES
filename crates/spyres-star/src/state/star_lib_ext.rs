@@ -1564,4 +1564,15 @@ mod tests {
         )
         .is_ok());
     }
+
+    #[test]
+    fn star_create_rsp2_model_reports_upstream_error() {
+        let m = test_model(4);
+        let err = star_create_rsp2_model(&m)
+            .expect_err("upstream mesa_error in init.f90:1028");
+        assert!(
+            matches!(err, StarError::InvalidInput(ref msg) if msg.contains("need to add build_rsp2_model")),
+            "unexpected error: {err}"
+        );
+    }
 }

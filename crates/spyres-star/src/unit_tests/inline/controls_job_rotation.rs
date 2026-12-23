@@ -117,3 +117,31 @@ fn test_do_rotation_surface_v_requires_cached_photosphere() {
         .expect_err("do_rotation without photosphere cache must fail");
     assert!(matches!(err, StarError::InvalidInput(_)));
 }
+
+#[test]
+fn test_after_he_and_c_burn_thresholds() {
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let h1 = cat.get_nuclide_index("h1").expect("h1");
+    let he4 = cat.get_nuclide_index("he4").expect("he4");
+    let c12 = cat.get_nuclide_index("c12").expect("c12");
+    let mut m = StarModel::new(
+        2,
+        vec![h1, he4, c12],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    // Center cell (k = 1) still has H1 above SMALL (1e-4).
+    m.xa = vec![0.7, 0.28, 0.02, 0.01, 0.5, 0.49];
+    assert!(!after_he_burn(&m, 0.1));
+    assert!(!after_c_burn(&m, 0.1));
+
+    // H1 depleted, He4 depleted, C12 above limit -> after_he_burn true, after_c_burn false.
+    m.xa = vec![0.7, 0.28, 0.02, 0.0, 5.0e-5, 0.5];
+    assert!(after_he_burn(&m, 1.0e-4));
+    assert!(!after_c_burn(&m, 0.1));
+
+    // All three depleted below limits -> both true.
+    m.xa = vec![0.7, 0.28, 0.02, 0.0, 5.0e-5, 0.01];
+    assert!(after_he_burn(&m, 1.0e-4));
+    assert!(after_c_burn(&m, 0.05));
+}

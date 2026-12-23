@@ -2234,3 +2234,68 @@ fn solve_burgers_rhs(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn do1_solve_thoul_hu_solves_three_species_system() {
+        let m = 3_usize;
+        let n = 2 * m + 2;
+        let a = [1.0, 4.0, 12.0];
+        let z = [1.0, 2.0, 6.0];
+        let x = [0.7, 0.28, 0.02];
+        let c = [0.7, 0.07, 0.02 / 12.0];
+        let rad_accel = [1.0e2, 2.0e2, 5.0e2];
+        let kappa_st = [
+            0.0, 1.0, 0.5,
+            1.0, 0.0, 0.8,
+            0.5, 0.8, 0.0,
+        ];
+        let zdiff = [0.6; 9];
+        let zdiff1 = [1.3; 9];
+        let zdiff2 = [2.0; 9];
+        let mut ap = vec![0.0; m];
+        let mut at = vec![0.0; m];
+        let mut ar = vec![0.0; m];
+        let mut ax = vec![0.0; m * m];
+        let (mut e_ap, mut e_at, mut e_ar) = (0.0, 0.0, 0.0);
+        let mut e_ax = vec![0.0; m];
+        let (mut g_ap, mut g_at, mut g_ar) = (0.0, 0.0, 0.0);
+        let mut g_ax = vec![0.0; m];
+
+        do1_solve_thoul_hu(
+            n,
+            m,
+            &a,
+            &z,
+            &x,
+            &c,
+            &rad_accel,
+            true,
+            &kappa_st,
+            &zdiff,
+            &zdiff1,
+            &zdiff2,
+            &mut ap,
+            &mut at,
+            &mut ar,
+            &mut ax,
+            &mut e_ap,
+            &mut e_at,
+            &mut e_ar,
+            &mut e_ax,
+            &mut g_ap,
+            &mut g_at,
+            &mut g_ar,
+            &mut g_ax,
+        )
+        .expect("do1_solve_thoul_hu");
+        assert!(ap.iter().all(|v| v.is_finite()) && ap[0] != 0.0);
+        assert!(ar.iter().all(|v| v.is_finite()) && ar[0] != 0.0);
+        assert!(at.iter().all(|v| v.is_finite()));
+        assert!(ax.iter().all(|v| v.is_finite()));
+        assert!(e_ap.is_finite() && g_ap.is_finite());
+    }
+}

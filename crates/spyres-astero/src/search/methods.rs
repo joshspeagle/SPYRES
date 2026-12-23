@@ -334,3 +334,93 @@ pub(crate) fn run_powell_driver(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inlist::controls::MAX_CONSTRAINTS;
+
+    fn sample_row(
+        sample_number: usize,
+        chi2: f64,
+        initial_mass: f64,
+    ) -> AsteroSampleFileRow {
+        let params = AsteroParamSet {
+            initial_mass,
+            initial_y: 0.27,
+            initial_feh: 0.0,
+            alpha: 1.8,
+            f_ov: 0.0,
+            my_param1: 0.0,
+            my_param2: 0.0,
+            my_param3: 0.0,
+        };
+        AsteroSampleFileRow {
+            sample_number,
+            chi2: Some(chi2),
+            params,
+            model_number: sample_number,
+            age_yr: 1.0e6,
+            constraint_values: [0.0; MAX_CONSTRAINTS],
+            delta_nu_uhz: 0.0,
+            nu_max_uhz: 0.0,
+            a_div_r: -1.0,
+            correction_r: -1.0,
+            chi2_seismo: 0.0,
+            chi2_spectro: chi2,
+            model_freqs: Default::default(),
+            model_freqs_corr: Default::default(),
+            model_inertias: Default::default(),
+            model_orders: Default::default(),
+            surf_coef1: 0.0,
+            surf_coef2: 0.0,
+            ratios_n: 0,
+            ratios_l0_first: 0,
+            ratios_l1_first: 0,
+            obs_r01: Vec::new(),
+            obs_r01_sigmas: Vec::new(),
+            model_r01: Vec::new(),
+            obs_r10: Vec::new(),
+            obs_r10_sigmas: Vec::new(),
+            model_r10: Vec::new(),
+            obs_r02: Vec::new(),
+            obs_r02_sigmas: Vec::new(),
+            model_r02: Vec::new(),
+            op_code: None,
+        }
+    }
+
+    #[test]
+    fn extract_simplex_restart_sorts_inverts_and_filters_by_max_sample_num() {
+        let mut ctrl = AsteroSearchControls::default();
+        ctrl.param_names[0] = String::from("mass");
+        ctrl.indexed_params[0] = AsteroSearchParam {
+            first: 1.0,
+            min: 0.8,
+            max: 1.2,
+            delta: 0.1,
+            vary: true,
+        };
+        // Upstream `read1_sample_from_file` omits `sample_chi2` (#1389);
+        // pass `Some(chi2)` directly to test `setup_simplex_and_f` logic.
+        let rows = vec![
+            sample_row(1, 9.0, 0.9),
+            sample_row(2, 1.5, 1.0),
+            sample_row(3, 4.0, 1.1),
+            sample_row(4, 20.0, 1.15),
+        ];
+        let (kept, vertices, f_vals) =
+            extract_simplex_restart(&ctrl, &rows).expect("extract restart");
+        assert_eq!(f_vals, vec![1.5, 4.0]);
+        assert_eq!(
+            vertices,
+            vec![
+                vec![simplex_inverse(1.0, 1.0, 0.8, 1.2)],
+                vec![simplex_inverse(1.1, 1.0, 0.8, 1.2)],
+            ]
+        );
+        let kept_nums: Vec<usize> =
+            kept.iter().map(|s| s.sample_number).collect();
+        assert_eq!(kept_nums, vec![1, 2, 3]);
+    }
+}

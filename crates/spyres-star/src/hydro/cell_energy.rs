@@ -459,3 +459,44 @@ pub fn get_dke_dt_dpe_dt(
         d_dpedt_dlnrp1,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    #[test]
+    fn cell_start_specific_ke_and_pe_match_qp_helpers() {
+        let mut m = StarModel::new(
+            2,
+            vec![1],
+            StarJobControls::default(),
+            StarControls {
+                v_flag: true,
+                ..StarControls::default()
+            },
+        );
+        m.dm = vec![1.0e32, 2.0e32];
+        m.m = vec![3.0e32, 2.0e32];
+        m.m_grav = vec![3.0e32, 2.0e32];
+        m.r = vec![2.0e10, 1.0e10];
+        m.cgrav = vec![6.6743e-8; 2];
+        m.v = vec![1.0e6, 5.0e5];
+        m.aux.m_grav_start = m.m_grav.clone();
+        m.aux.r_start = m.r.clone();
+        m.v_start = m.v.clone();
+
+        let ke0 = cell_start_specific_ke(&m, 0);
+        let ke1 = cell_start_specific_ke(&m, 1);
+        assert_eq!(ke0.to_bits(), cell_start_specific_ke_qp(&m, 0).to_f64().to_bits());
+        assert_eq!(ke1.to_bits(), cell_start_specific_ke_qp(&m, 1).to_f64().to_bits());
+        assert!(ke0 > 0.0 && ke1 > 0.0);
+
+        let pe0 = cell_start_specific_pe(&m, 0).expect("pe0");
+        assert_eq!(
+            pe0.to_bits(),
+            cell_start_specific_pe_qp(&m, 0).expect("pe0 qp").to_bits()
+        );
+        assert!(pe0 < 0.0);
+    }
+}

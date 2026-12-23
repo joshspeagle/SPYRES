@@ -1621,7 +1621,7 @@ pub(crate) fn mix_rotational_coefficient(
 
 #[cfg(test)]
 mod tests {
-    use super::{set_d_dsi, set_d_sh, Setup};
+    use super::{set_d_dsi, set_d_sh, zero_if_convective, MixingType, Setup};
     use crate::controls::{StarControls, StarJobControls};
     use crate::state::model::StarModel;
 
@@ -1677,5 +1677,18 @@ mod tests {
             m.aux.rotmix.d_sh[1].is_finite() && m.aux.rotmix.d_sh[1] > 0.0,
             "set_D_SH (0xa9b2) has csound*scale_height as dst so finite src=dd wins"
         );
+    }
+
+    #[test]
+    fn zero_if_convective_zeroes_only_convective_entries() {
+        let mt = [
+            MixingType::NoMixing,
+            MixingType::ConvectiveMixing,
+            MixingType::SemiconvectiveMixing,
+            MixingType::ConvectiveMixing,
+        ];
+        let mut dc = [1.0, 2.0, 3.0, 4.0];
+        zero_if_convective(&mt, &mut dc);
+        assert_eq!(dc, [1.0, 0.0, 3.0, 0.0]);
     }
 }

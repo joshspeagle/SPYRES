@@ -3562,6 +3562,20 @@ fn adipls_io_close_unlisted_unit_returns_invalid_model() {
 }
 
 #[test]
+fn adipls_io_close_file_closes_opened_unit_and_clears_iopen() {
+    let dir = crate::io_dir();
+    let mut io = AdiplsIo::new(dir.clone());
+    io.openfs(9, "close_ok.dat", "u", "f")
+        .expect("open unit 9");
+    assert_eq!(io.cofile.iopen[0], 2);
+    assert_eq!(io.dmpfil(6).len(), 3);
+    io.close_file(9).expect("close unit 9");
+    assert_eq!(io.cofile.iopen[0], 0);
+    assert_eq!(io.dmpfil(6).len(), 2);
+    clean_dir(&dir);
+}
+
+#[test]
 fn adipls_io_openfs_overflow_past_99_returns_error() {
     let dir = crate::io_dir();
     let mut io = AdiplsIo::new(dir.clone());
