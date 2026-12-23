@@ -1030,10 +1030,11 @@ pub fn m30y12(
             if j < 1 {
                 return Err(StellaError::UpstreamOutOfBounds {
                     routine: "M30Y12",
-                    index: j,
+                    index: i64::from(j),
                     issue: "#2159",
                     detail: "NEXTC(J) negative subscript after zero pivot \
-                             (m28aux.f:258,580-582)",
+                             (m28aux.f:258,580-582)"
+                        .to_string(),
                 });
             }
             nextc[idx(j)] = iq[idx(ii)].abs();

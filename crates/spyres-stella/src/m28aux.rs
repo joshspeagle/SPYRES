@@ -610,10 +610,11 @@ pub fn m30cys(
                             if j < 1 || j > n {
                                 return Err(StellaError::UpstreamOutOfBounds {
                                     routine: "M30CYS",
-                                    index: j,
+                                    index: i64::from(j),
                                     issue: "#2159",
                                     detail: "W(ICN(JJ)) out of bounds in \
-                                             forward U solve (m28aux.f:1001)",
+                                             forward U solve (m28aux.f:1001)"
+                                        .to_string(),
                                 });
                             }
                             wii -= a[idx(jj)] * w[idx(j)];
@@ -867,10 +868,11 @@ pub fn m30cyn(
                             if j < 1 || j > n {
                                 return Err(StellaError::UpstreamOutOfBounds {
                                     routine: "M30CYN",
-                                    index: j,
+                                    index: i64::from(j),
                                     issue: "#2159",
                                     detail: "W(ICN(JJ)) out of bounds in \
-                                             forward U solve (m28aux.f:1173)",
+                                             forward U solve (m28aux.f:1173)"
+                                        .to_string(),
                                 });
                             }
                             wii -= a[idx(jj)] * w[idx(j)];

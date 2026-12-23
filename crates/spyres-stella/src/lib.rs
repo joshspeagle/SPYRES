@@ -32,6 +32,22 @@
 //!   - Utilities: `words.f` ([`mod@words`]), `burnc.f` ([`mod@burnc`]), and
 //!     `vtimef90.f` ([`mod@vtime`]).
 //!
+//! - Stage S1c-2 (consolidated `StradState` and 13 physics, opacity, transport,
+//!   Jacobian, photometry, and multistep-coefficient files; `4,395` source
+//!   lines):
+//!   - State: [`strad_state`] (`COMMON` blocks, heap-backed `REAL*4` opacity
+//!     slices replacing `EQUIVALENCE`, and explicit `-fno-automatic` locals).
+//!   - Opacity and heating: `hapsepnc.f` ([`hapsepnc`]), `oparon.f`
+//!     ([`oparon`]), and `volenpumnoint.f` ([`volenpumnoint`]).
+//!   - Gamma deposition and zoning: `gdepos6.f` ([`gdepos6`]) and `nthnew.f`
+//!     ([`nthnew`]).
+//!   - Transport and Eddington factors: `traneq.f` ([`mod@traneq`]) and `eddi.f`
+//!     ([`eddi`]).
+//!   - Jacobian and RHS assembly: `hcdhaph.f` ([`hcdhaph`]), `hcdfjrad.f`
+//!     ([`hcdfjrad`]), and `hcdfnrad.f` ([`hcdfnrad`]).
+//!   - Photometry and multistep coefficients: `ubv.f` ([`mod@ubv`]),
+//!     `obsubvri.f` ([`obsubvri`]), and `cosetbgh.f` ([`cosetbgh`]).
+//!
 //! # Upstream Build Semantics (`-fno-automatic`)
 //!
 //! MESA 26.4.1 builds fixed-form `.f` STELLA sources with
@@ -50,17 +66,27 @@
 pub mod azdat;
 pub mod burnc;
 pub mod constants;
+pub mod cosetbgh;
+pub mod eddi;
 pub mod edensol;
 pub mod error;
 pub mod evesn2;
 pub mod f01br;
+pub mod gdepos6;
 pub mod gshfdxsec;
+pub mod hapsepnc;
+pub mod hcdfjrad;
+pub mod hcdfnrad;
+pub mod hcdhaph;
 pub mod length;
 pub mod lineexpab;
 pub mod m28aux;
 pub mod m28y12;
 pub mod nag_io;
+pub mod nthnew;
+pub mod obsubvri;
 pub mod opacityt;
+pub mod oparon;
 pub mod opazr;
 pub mod pfsaha;
 pub(crate) mod pfsaha_tables;
@@ -72,7 +98,11 @@ pub(crate) mod sahaeqn_tables;
 pub mod sahaz;
 pub mod setnucms;
 pub mod state;
+pub mod strad_state;
 pub mod stradio;
+pub mod traneq;
+pub mod ubv;
+pub mod volenpumnoint;
 pub mod vtime;
 pub mod words;
 pub mod xronf_math;
@@ -83,6 +113,8 @@ pub use constants::{
     StellaUnits, KOMAX, MAXDER, MFREQ, MZON, NATOM, NFREQ, NSTAGE, NSTAGEZ,
     NVARS, NYDIM,
 };
+pub use cosetbgh::{coset, rescal};
+pub use eddi::feau;
 pub use edensol::EdensolState;
 pub use error::StellaError;
 pub use evesn2::{
@@ -93,7 +125,12 @@ pub use evesn2::{
 pub use f01br::{
     f01brq, f01brr, f01brs, f01bru, f01brv, f01brw, f01brx, f01bry, f01brz,
 };
+pub use gdepos6::gdepos;
 pub use gshfdxsec::GshfdState;
+pub use hapsepnc::happa;
+pub use hcdfjrad::difjac;
+pub use hcdfnrad::difmat;
+pub use hcdhaph::dhaph;
 pub use length::length;
 pub use lineexpab::{
     parse_lineatom_dat, read_linedata_dump, write_linedata_dump, LineDumpData,
@@ -102,7 +139,10 @@ pub use lineexpab::{
 pub use m28aux::{m28bys, m28cyn, m28cys, m28dys, m30bys, m30cyn, m30cys};
 pub use m28y12::{m28y12, m30y12};
 pub use nag_io::{p01abf, p01abz, x04aaf, x04abf, x04baf, NagState};
+pub use nthnew::{nth, smooth};
+pub use obsubvri::ubvnew;
 pub use opacityt::OpacityState;
+pub use oparon::opacit as oparon_opacit;
 pub use opazr::opacit;
 pub use pfsaha::pfsaha;
 pub use ronfndec::{
@@ -114,10 +154,18 @@ pub use sahaeqn::sahaeqn;
 pub use sahaz::ursosz;
 pub use setnucms::{setnucms, NUCMASS};
 pub use state::EosState;
+pub use strad_state::{
+    DifjacState, GdeposState, HcdfnradState, StradState, VolenState, ALFCON,
+    DELTA, LCURDM, LICN, LIRN, MSTA_DIM, NFRGAM, NFRMIN, NFUNC, NP, NPTSB,
+    NPTSI, NPTSMAX, NPTSR, NPTSU, NPTSV, NZ, OP_SLICE_LEN, RADC3, ZERJ,
+};
 pub use stradio::{
     decode_fortran_record, encode_fortran_record, read_eve_model_bytes,
     validate_stradio_mode, write_eve_model_bytes, EveModelRecord, StradIoMode,
 };
+pub use traneq::traneq;
+pub use ubv::{fp, ubv};
+pub use volenpumnoint::volen;
 pub use vtime::{
     bas_tat, dat_tim, date_time, format_unix_datetime, ltime, second, tremain,
     tremain_with_elapsed, vtime, RUN_TIME_SECONDS,

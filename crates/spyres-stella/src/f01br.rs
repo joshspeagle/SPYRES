@@ -82,9 +82,10 @@ pub fn f01brq(
                 if j < 1 || j > n {
                     return Err(StellaError::UpstreamOutOfBounds {
                         routine: "F01BRQ",
-                        index: j,
+                        index: i64::from(j),
                         issue: "#2159",
-                        detail: "W(ICN(JJ)) out of bounds (f01brqt.f:45-46)",
+                        detail: "W(ICN(JJ)) out of bounds (f01brqt.f:45-46)"
+                            .to_string(),
                     });
                 }
                 w[idx(j)] = a[idx(jj)].abs().max(w[idx(j)]);
