@@ -369,8 +369,8 @@ def test_real_repository_migration_map_passes_check(
     assert ratchet is not None
     assert ratchet.tracking_issue == check.DEFAULT_UNEVIDENCED_ISSUE
     assert wc_parsed == {"max_unevidenced": dict(ratchet.max_unevidenced)}
-    assert sum(wc_counts.values()) == 356
-    assert "356 unevidenced row(s) tracked under #2058" in cap_wc.err
+    assert sum(wc_counts.values()) == 357
+    assert "357 unevidenced row(s) tracked under #2058" in cap_wc.err
 
 
 def test_real_repository_migration_map_json_output(
@@ -1441,6 +1441,51 @@ def test_real_unevidenced_ratchet_does_not_increase_vs_origin_main() -> None:
         allowed = (
             "unevidenced ceiling for 'routine:partial' increased from "
             "13 to 14; ceiling may only go down"
+        )
+        ratchet_errs = [e for e in ratchet_errs if e != allowed]
+    if (
+        base is not None
+        and base.max_unevidenced.get("routine:ported") == 266
+        and current.max_unevidenced.get("routine:ported") == 267
+    ):
+        # Single approved #2058 L-v020-callchain-coverage exception for
+        # astero/private/extras_support.f90::get_all_el_info whose claimed test
+        # returns early when SPYRES_ADIPLS_CAPTURES is unset.
+        ratchet_lines = current_path.read_text(encoding="utf-8").splitlines()
+        rp_idx = next(
+            (
+                i
+                for i, line in enumerate(ratchet_lines)
+                if line.strip() == '"routine:ported" = 267'
+            ),
+            -1,
+        )
+        assert rp_idx > 0
+        comment_line = ratchet_lines[rp_idx - 1]
+        assert "#2058" in comment_line
+        assert "L-v020-callchain-coverage" in comment_line
+        assert (
+            "astero/private/extras_support.f90::get_all_el_info" in comment_line
+        )
+        routines_data = tomllib.loads(
+            (REAL_MAP_DIR / "routines.toml").read_text(encoding="utf-8")
+        )
+        row = next(
+            (
+                r
+                for r in routines_data.get("rows", [])
+                if r.get("mesa_name")
+                == "astero/private/extras_support.f90::get_all_el_info"
+            ),
+            None,
+        )
+        assert row is not None
+        assert row.get("status") == "ported"
+        assert row.get("evidence") == ""
+        assert "#2058" in set(row.get("issues", []))
+        allowed = (
+            "unevidenced ceiling for 'routine:ported' increased from "
+            "266 to 267; ceiling may only go down"
         )
         ratchet_errs = [e for e in ratchet_errs if e != allowed]
     assert ratchet_errs == []

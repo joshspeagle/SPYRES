@@ -12,4 +12,5 @@ tracking_issue = "#2058"
 "internal_write:ported" = 76
 # +1: row moved out of not_applicable by the #2101 audit; hidden work, not a regression (do_report_mass_not_fe56)
 "routine:partial" = 14
-"routine:ported" = 266
+# +1: #2058 L-v020-callchain-coverage audit: test returns early without SPYRES_ADIPLS_CAPTURES (astero/private/extras_support.f90::get_all_el_info)
+"routine:ported" = 267

@@ -87,7 +87,6 @@ transform = "rename:Cofile::opnfil"
 evidence = "test:spyres-adipls::ofiles_units::cofile_lookups_follow_ofiles"
 issues = []
 
-# call chain: test_adipls_a3_captures_parity_pipeline -> verify_surface_effects_captures -> eval_model_astero_sample_with_output_root
 [[rows]]
 kind = "routine"
 mesa_name = "astero/private/extras_support.f90::get_all_el_info"
@@ -96,8 +95,9 @@ rust_target = "crates/spyres-astero/src/eval/sample.rs::eval_model_astero_sample
 python_name = ""
 status = "ported"
 transform = "rename:eval_model_astero_sample_with_output_root"
-evidence = "test:spyres-astero::adipls_a3::test_adipls_a3_captures_parity_pipeline"
-issues = []
+evidence = ""
+issues = ["#2058"]
+notes = "Demoted to unevidenced under #2058 (L-v020-callchain-coverage): test_adipls_a3_captures_parity_pipeline returns early when SPYRES_ADIPLS_CAPTURES is unset (0/10 body lines hit in eval_model_astero_sample_with_output_root)."
 
 [[rows]]
 kind = "routine"
