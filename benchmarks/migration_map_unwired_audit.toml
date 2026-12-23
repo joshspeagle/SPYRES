@@ -83,18 +83,6 @@ call_path = ""
 issue = ""
 
 [[entries]]
-mesa_name = "net/private/burner_derivs.inc::derivs"
-classification = "engine_called"
-call_path = "net/private/net_burn_support.f90:116"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/private/burner_jakob.inc::jakob"
-classification = "engine_called"
-call_path = "net/private/net_burn_support.f90:130"
-issue = "#2011"
-
-[[entries]]
 mesa_name = "net/private/net_initialize.f90::add_net_isos"
 classification = "library_only"
 call_path = ""
@@ -123,18 +111,6 @@ mesa_name = "net/private/net_initialize.f90::remove_net_reactions"
 classification = "library_only"
 call_path = ""
 issue = ""
-
-[[entries]]
-mesa_name = "net/public/burner_const_density_get_eos_info.inc::get_eos_info_for_burn_at_const_density"
-classification = "engine_called"
-call_path = "net/private/net_burn_const_density.f90:398"
-issue = "#2011"
-
-[[entries]]
-mesa_name = "net/public/burner_finish_substep.inc::burner_finish_substep"
-classification = "engine_called"
-call_path = "net/private/net_burn.f90:246"
-issue = "#2011"
 
 [[entries]]
 mesa_name = "net/public/net_def.f90::do_net_set_eps_nuc_cancel"

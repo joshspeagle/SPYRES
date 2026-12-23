@@ -319,17 +319,14 @@ pub fn stah(
                     / (dc.p4 * spyres_math::powi_f90(s.r_1, 4));
 
             if !solve_stah_zone_t(model, chem, dc, &mut s, nzn, n, l)? {
-                // `failed` (`star/private/rsp_build.f90:782-790`): `stop`
-                // unless still adjusting the first outer `dmN` within 55 tries.
-                if !adjusting_dmn || dmn_cnt > 1 || ig > 54 {
-                    return Err(StarError::ConvergenceFailure(format!(
-                        "STAH: no convergence in STA inner loop at zone {n} (IGR = {})",
-                        s.igr_0
-                    )));
-                }
-                ig += 1;
-                dmn *= 0.25;
-                dmn -= dmn / 1.0e3;
+                stah_failed(
+                    adjusting_dmn,
+                    dmn_cnt,
+                    &mut ig,
+                    &mut dmn,
+                    n,
+                    s.igr_0,
+                )?;
                 continue 'top;
             }
 
@@ -385,26 +382,7 @@ pub fn stah(
     }
 
     if n != 0 {
-        nzn -= n;
-        grid.nzn = nzn;
-        for i in 1..=nzn {
-            grid.r[i] = grid.r[i + n];
-            grid.p[i] = grid.p[i + n];
-            grid.vol[i] = grid.vol[i + n];
-            grid.e[i] = grid.e[i + n];
-            grid.t[i] = grid.t[i + n];
-            grid.k[i] = grid.k[i + n];
-            grid.m[i] = grid.m[i + n];
-            grid.dm[i] = grid.dm[i + n];
-            grid.dm_bar[i] = grid.dm_bar[i + n];
-            grid.hp_face[i] = grid.hp_face[i + n];
-            grid.y_face[i] = grid.y_face[i + n];
-            grid.cps[i] = grid.cps[i + n];
-            grid.qqs[i] = grid.qqs[i + n];
-            grid.lc[i] = grid.lc[i + n];
-            grid.lr[i] = grid.lr[i + n];
-            w_face[i] = w_face[i + n];
-        }
+        nzn = stah_change_nzn(&mut grid, &mut w_face, n);
     }
 
     let efl02 = dc.efl0 * dc.efl0;
@@ -575,4 +553,131 @@ fn solve_stah_zone_t(
         )));
     }
     Ok(false)
+}
+
+/// Inner-loop retry and failure guard (`STAH::failed` in
+/// `star/private/rsp_build.f90:781-790`).
+///
+/// # Errors
+/// Returns [`StarError::ConvergenceFailure`] once `adjusting_dmn` is false,
+/// `dmn_cnt > 1`, or `ig > 54`.
+pub(crate) fn stah_failed(
+    adjusting_dmn: bool,
+    dmn_cnt: usize,
+    ig: &mut usize,
+    dmn: &mut f64,
+    n: usize,
+    igr_0: f64,
+) -> Result<(), StarError> {
+    if !adjusting_dmn || dmn_cnt > 1 || *ig > 54 {
+        return Err(StarError::ConvergenceFailure(format!(
+            "STAH: no convergence in STA inner loop at zone {n} (IGR = {igr_0})"
+        )));
+    }
+    *ig += 1;
+    *dmn *= 0.25;
+    *dmn -= *dmn / 1.0e3;
+    Ok(())
+}
+
+/// Shifts retained envelope zones down by `n` (`STAH::change_NZN` in
+/// `star/private/rsp_build.f90:814-834`).
+pub(crate) fn stah_change_nzn(
+    grid: &mut RspEnvGrid,
+    w_face: &mut [f64],
+    n: usize,
+) -> usize {
+    let nzn = grid.nzn - n;
+    grid.nzn = nzn;
+    for i in 1..=nzn {
+        grid.r[i] = grid.r[i + n];
+        grid.p[i] = grid.p[i + n];
+        grid.vol[i] = grid.vol[i + n];
+        grid.e[i] = grid.e[i + n];
+        grid.t[i] = grid.t[i + n];
+        grid.k[i] = grid.k[i + n];
+        grid.m[i] = grid.m[i + n];
+        grid.dm[i] = grid.dm[i + n];
+        grid.dm_bar[i] = grid.dm_bar[i + n];
+        grid.hp_face[i] = grid.hp_face[i + n];
+        grid.y_face[i] = grid.y_face[i + n];
+        grid.cps[i] = grid.cps[i + n];
+        grid.qqs[i] = grid.qqs[i + n];
+        grid.lc[i] = grid.lc[i + n];
+        grid.lr[i] = grid.lr[i + n];
+        w_face[i] = w_face[i + n];
+    }
+    nzn
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{stah_change_nzn, stah_failed, RspEnvGrid};
+    use crate::controls::StarError;
+
+    #[test]
+    fn stah_failed_retries_then_errors_at_limit() {
+        let mut ig = 54_usize;
+        let mut dmn = 1.0_f64;
+        stah_failed(true, 1, &mut ig, &mut dmn, 7, 1.5).expect("retry allowed");
+        assert_eq!(ig, 55);
+        assert_eq!(dmn.to_bits(), (0.25_f64 - 0.25_f64 / 1.0e3).to_bits());
+
+        let err = stah_failed(true, 1, &mut ig, &mut dmn, 7, 1.5)
+            .expect_err("ig > 54 must fail");
+        assert!(matches!(
+            err,
+            StarError::ConvergenceFailure(ref m)
+                if m.contains("zone 7 (IGR = 1.5)")
+        ));
+        assert!(stah_failed(false, 1, &mut 0, &mut dmn, 3, 0.5).is_err());
+        assert!(stah_failed(true, 2, &mut 0, &mut dmn, 3, 0.5).is_err());
+    }
+
+    #[test]
+    fn stah_change_nzn_shifts_all_envelope_arrays() {
+        let mut grid = RspEnvGrid::new(5);
+        let mut w_face = vec![0.0_f64; 7];
+        for i in 1..=5 {
+            let v = f64::from(u32::try_from(i).expect("idx"));
+            grid.r[i] = 10.0 + v;
+            grid.p[i] = 20.0 + v;
+            grid.vol[i] = 30.0 + v;
+            grid.e[i] = 40.0 + v;
+            grid.t[i] = 50.0 + v;
+            grid.k[i] = 60.0 + v;
+            grid.m[i] = 70.0 + v;
+            grid.dm[i] = 80.0 + v;
+            grid.dm_bar[i] = 90.0 + v;
+            grid.hp_face[i] = 100.0 + v;
+            grid.y_face[i] = 110.0 + v;
+            grid.cps[i] = 120.0 + v;
+            grid.qqs[i] = 130.0 + v;
+            grid.lc[i] = 140.0 + v;
+            grid.lr[i] = 150.0 + v;
+            w_face[i] = 160.0 + v;
+        }
+        let nzn = stah_change_nzn(&mut grid, &mut w_face, 2);
+        assert_eq!(nzn, 3);
+        assert_eq!(grid.nzn, 3);
+        for i in 1..=3 {
+            let shifted = f64::from(u32::try_from(i + 2).expect("idx"));
+            assert_eq!(grid.r[i].to_bits(), (10.0 + shifted).to_bits());
+            assert_eq!(grid.p[i].to_bits(), (20.0 + shifted).to_bits());
+            assert_eq!(grid.vol[i].to_bits(), (30.0 + shifted).to_bits());
+            assert_eq!(grid.e[i].to_bits(), (40.0 + shifted).to_bits());
+            assert_eq!(grid.t[i].to_bits(), (50.0 + shifted).to_bits());
+            assert_eq!(grid.k[i].to_bits(), (60.0 + shifted).to_bits());
+            assert_eq!(grid.m[i].to_bits(), (70.0 + shifted).to_bits());
+            assert_eq!(grid.dm[i].to_bits(), (80.0 + shifted).to_bits());
+            assert_eq!(grid.dm_bar[i].to_bits(), (90.0 + shifted).to_bits());
+            assert_eq!(grid.hp_face[i].to_bits(), (100.0 + shifted).to_bits());
+            assert_eq!(grid.y_face[i].to_bits(), (110.0 + shifted).to_bits());
+            assert_eq!(grid.cps[i].to_bits(), (120.0 + shifted).to_bits());
+            assert_eq!(grid.qqs[i].to_bits(), (130.0 + shifted).to_bits());
+            assert_eq!(grid.lc[i].to_bits(), (140.0 + shifted).to_bits());
+            assert_eq!(grid.lr[i].to_bits(), (150.0 + shifted).to_bits());
+            assert_eq!(w_face[i].to_bits(), (160.0 + shifted).to_bits());
+        }
+    }
 }

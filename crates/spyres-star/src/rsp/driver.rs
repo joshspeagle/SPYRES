@@ -133,9 +133,15 @@ pub(crate) fn init_rsp_model_from_bundle(
                     return Ok(InitRspOutcome::Terminate(reason));
                 }
                 None => {
-                    return Err(StarError::InvalidInput(String::from(
-                        "use_other_rsp_build_model = .true. requires an other_rsp_build_model hook",
-                    )));
+                    return Err(
+                        match crate::rsp::unwired::null_other_rsp_build_model(0)
+                        {
+                            Err(err) => err,
+                            Ok(()) => StarError::InvalidInput(String::from(
+                                "no implementation for other_rsp_build_model",
+                            )),
+                        },
+                    );
                 }
             }
             finish_rsp_build_model(&mut model)?;
@@ -729,9 +735,7 @@ pub fn rsp_one_step_with_extras(
             );
             crate::hydro::brunt_surf::do_brunt_n2(model)?;
             if !extras.other_rsp_linear_analysis(model, &chem, log_dir)? {
-                return Err(StarError::InvalidInput(String::from(
-                    "use_other_rsp_linear_analysis = .true. requires an other_rsp_linear_analysis hook",
-                )));
+                crate::rsp::unwired::null_other_rsp_linear_analysis(0, false)?;
             }
             model.aux.rsp.have_set_velocities = true;
         } else {

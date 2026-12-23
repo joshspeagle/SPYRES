@@ -376,10 +376,9 @@ module = "kap"
 upstream_lines = 1171
 upstream_sha256 = "5327093fb10ee6661b77699adac0071ac7a03744e73ae75456536e0117ac9c27"
 spyres_files = ["crates/spyres-kap/src/op_mono/mombarg.rs", "crates/spyres-kap/src/op_mono/mombarg_grad.rs"]
-notes = "All 7 Mombarg monochromatic opacity and radiative-acceleration routines ported with explicit #169 OOB/dimension guards (#903, #909, #910, #1311). interpolate_kappa matches libkap.a at 0 ULP in kap_r2_oracles (#1526); remaining 6 routines (compute_kappa, compute_kappa_fast, compute_kappa_grid, compute_grad, compute_grad_fast, compute_gamma_grid) require the multi-GB on-demand op_mono_master_grid bundle (#286, ignored CI tests)."
+notes = "6 active Mombarg monochromatic opacity and radiative-acceleration routines ported with explicit #169 OOB/dimension guards (#903, #909, #910, #1311); compute_grad is dead_code N/A (commented out at kap/public/kap_lib.f90:728-731). interpolate_kappa matches libkap.a in kap_r2_oracles (#1526); remaining 5 routines (compute_kappa, compute_kappa_fast, compute_kappa_grid, compute_grad_fast, compute_gamma_grid) require the multi-GB on-demand op_mono_master_grid bundle (#286, ignored CI tests)."
 [files.routine_map]
 "compute_gamma_grid" = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_gamma_grid"
-"compute_grad" = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad"
 "compute_grad_fast" = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad_fast"
 "compute_kappa" = "crates/spyres-kap/src/op_mono/mombarg.rs::compute_kappa"
 "compute_kappa_fast" = "crates/spyres-kap/src/op_mono/mombarg.rs::compute_kappa_fast"

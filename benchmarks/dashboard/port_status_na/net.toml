@@ -254,3 +254,39 @@ first = 3362
 last = 3371
 category = "superseded"
 reason = "Two-branch constant selector returning species_co56 (22) or species_21 (21), superseded by NetGeneralInfo.species and APPROX21_SPECIES/APPROX21_CO56_SPECIES; audit caller match at data/star_data/zams_models/create_z2m2_y28/src/run_star_extras.f90:277 is a lexical match on local integer variable species (#2011)."
+
+[[na]]
+upstream_path = "net/private/burner_derivs.inc"
+routine = "derivs"
+parent = ""
+first = 1
+last = 7
+category = "superseded"
+reason = "Fortran abstract interface header included by net/private/net_burn_support.f90:116,132; superseded by Rust closures and BurnerDerivs callback trait (#2011)."
+
+[[na]]
+upstream_path = "net/private/burner_jakob.inc"
+routine = "jakob"
+parent = ""
+first = 1
+last = 8
+category = "superseded"
+reason = "Fortran abstract interface header included by net/private/net_burn_support.f90:132; superseded by Rust closures and BurnerJakob callback trait (#2011)."
+
+[[na]]
+upstream_path = "net/public/burner_const_density_get_eos_info.inc"
+routine = "get_eos_info_for_burn_at_const_density"
+parent = ""
+first = 1
+last = 15
+category = "superseded"
+reason = "Fortran abstract interface header included by net/private/net_burn_const_density.f90:398; superseded by ConstDensityEosCallback trait (#2011)."
+
+[[na]]
+upstream_path = "net/public/burner_finish_substep.inc"
+routine = "burner_finish_substep"
+parent = ""
+first = 1
+last = 7
+category = "superseded"
+reason = "Fortran abstract interface header included by net/private/net_burn.f90:249; superseded by Rust BurnerFinishSubstep callback trait (#2011)."

@@ -7137,3 +7137,167 @@ status = "ported"
 transform = "identity"
 evidence = "test:spyres-star::hydro_solver::cov4a2_solver_norms_partials::run_solver_test_partials_real_equ_l_versus_l_completes"
 issues = []
+
+# call chain: work_run_executes_use_first_values_case_dir calls spyres_astero::work::run::run.
+[[rows]]
+kind = "routine"
+mesa_name = "astero/work/src/run.f90::run"
+mesa_source = "astero/work/src/run.f90:1-10"
+rust_target = "crates/spyres-astero/src/work/run.rs::run"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-astero::search_162::work_run_executes_use_first_values_case_dir"
+issues = []
+
+# call chain: roche_psi_error_and_eval_psi_sentinel calls roche_psi and RocheDeformationTables::eval_psi directly.
+[[rows]]
+kind = "routine"
+mesa_name = "binary/private/binary_roche_deformation.f90::roche_psi"
+mesa_source = "binary/private/binary_roche_deformation.f90:199-234"
+rust_target = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_psi+roche_psi"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-runner::cov3c_binary_coverage::roche_psi_error_and_eval_psi_sentinel"
+issues = []
+notes = "L-v020-error-path-evidence: upstream omits assign_stars leaving this_star/other_star unset; port returns explicit InvalidInput error (#169)."
+
+# call chain: test_1505_ideal_and_blend_matches_mesa_0ulp calls run_ideal_and_blend -> get_ideal_alfa.
+[[rows]]
+kind = "routine"
+mesa_name = "eos/private/ideal.f90::get_ideal_alfa"
+mesa_source = "eos/private/ideal.f90:34-48"
+rust_target = "crates/spyres-eos/src/ideal.rs::get_ideal_alfa"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-eos::parity_1505_oracles::test_1505_ideal_and_blend_matches_mesa_0ulp"
+issues = ["#1273"]
+notes = "L-v020-error-path-evidence: upstream leaves intent(out) ierr unset; port returns explicit error (#1273, #169)."
+
+# call chain: bcspeval_returns_undefined_upstream_error calls bcspeval directly.
+[[rows]]
+kind = "routine"
+mesa_name = "interp_2d/private/bicub_sg.f::bcspeval"
+mesa_source = "interp_2d/private/bicub_sg.f:37-150"
+rust_target = "crates/spyres-interp2d/src/exact/bicub_sg.rs::bcspeval"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-interp2d::exact::bicub_sg::tests::bcspeval_returns_undefined_upstream_error"
+issues = []
+notes = "L-v020-error-path-evidence: upstream passes literals 0, 0 for assigned indices i, j; port returns explicit UndefinedUpstream error (#1409)."
+
+# reach check: star/1.4M_ms_op_mono reach census (benchmarks/dashboard/reach/case_reached.toml) does not record compute_gamma_grid; kept unevidenced under #1999 and #2058.
+[[rows]]
+kind = "routine"
+mesa_name = "kap/private/op_eval_mombarg.f90::compute_gamma_grid"
+mesa_source = "kap/private/op_eval_mombarg.f90:304-410"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_gamma_grid"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = ""
+issues = ["#1999", "#2058"]
+notes = "Not present in benchmarks/dashboard/reach/case_reached.toml for star/1.4M_ms_op_mono; requires #286 op_mono_master_grid bundle (#1999)."
+
+# reach check: star/1.4M_ms_op_mono reach census (benchmarks/dashboard/reach/case_reached.toml) does not record compute_grad_fast; kept unevidenced under #1999 and #2058.
+[[rows]]
+kind = "routine"
+mesa_name = "kap/private/op_eval_mombarg.f90::compute_grad_fast"
+mesa_source = "kap/private/op_eval_mombarg.f90:414-630"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad_fast"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = ""
+issues = ["#1999", "#2058"]
+notes = "Not present in benchmarks/dashboard/reach/case_reached.toml for star/1.4M_ms_op_mono; requires #286 op_mono_master_grid bundle (#1999)."
+
+# reach check: star/1.4M_ms_op_mono reach census (benchmarks/dashboard/reach/case_reached.toml) does not record compute_kappa_fast; kept unevidenced under #1999 and #2058.
+[[rows]]
+kind = "routine"
+mesa_name = "kap/private/op_eval_mombarg.f90::compute_kappa_fast"
+mesa_source = "kap/private/op_eval_mombarg.f90:935-1138"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg.rs::compute_kappa_fast"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = ""
+issues = ["#1999", "#2058"]
+notes = "Not present in benchmarks/dashboard/reach/case_reached.toml for star/1.4M_ms_op_mono; requires #286 op_mono_master_grid bundle (#1999)."
+
+# reach check: star/1.4M_ms_op_mono reach census (benchmarks/dashboard/reach/case_reached.toml) does not record call_compute_grad_mombarg; kept unevidenced under #1999 and #2058.
+[[rows]]
+kind = "routine"
+mesa_name = "kap/public/kap_lib.f90::call_compute_grad_mombarg"
+mesa_source = "kap/public/kap_lib.f90:712-749"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_grad_mombarg"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = ""
+issues = ["#1999", "#2058"]
+notes = "Not present in benchmarks/dashboard/reach/case_reached.toml for star/1.4M_ms_op_mono; requires #286 op_mono_master_grid bundle (#1999)."
+
+# reach check: star/1.4M_ms_op_mono reach census (benchmarks/dashboard/reach/case_reached.toml) does not record call_compute_gamma_grid_mombarg; kept unevidenced under #1999 and #2058.
+[[rows]]
+kind = "routine"
+mesa_name = "kap/public/kap_lib.f90::call_compute_gamma_grid_mombarg"
+mesa_source = "kap/public/kap_lib.f90:751-766"
+rust_target = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_gamma_grid_mombarg"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = ""
+issues = ["#1999", "#2058"]
+notes = "Not present in benchmarks/dashboard/reach/case_reached.toml for star/1.4M_ms_op_mono; requires #286 op_mono_master_grid bundle (#1999)."
+
+# call chain: init_or_update_rsp_other_build_unset_calls_null_hook calls init_or_update_model_from_bundle -> init_rsp_model_with_extras -> null_other_rsp_build_model.
+[[rows]]
+kind = "routine"
+mesa_name = "star/other/other_rsp_build_model.f90::null_other_rsp_build_model"
+mesa_source = "star/other/other_rsp_build_model.f90:42-48"
+rust_target = "crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_build_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::cov4a2_job_init_photo_and_relax::init_or_update_rsp_other_build_unset_calls_null_hook"
+issues = []
+
+# call chain: rsp_one_step_other_linear_unset_calls_null_hook calls rsp_one_step_with_extras -> null_other_rsp_linear_analysis.
+[[rows]]
+kind = "routine"
+mesa_name = "star/other/other_rsp_linear_analysis.f90::null_other_rsp_linear_analysis"
+mesa_source = "star/other/other_rsp_linear_analysis.f90:32-41"
+rust_target = "crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_linear_analysis"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp_hyd_step::rsp_one_step_other_linear_unset_calls_null_hook"
+issues = []
+
+# call chain: stah_failed_retries_then_errors_at_limit calls stah_failed directly (extracted from stah).
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_build.f90::STAH::failed"
+mesa_source = "star/private/rsp_build.f90:781-790"
+rust_target = "crates/spyres-star/src/rsp/stah.rs::stah_failed"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp::stah::tests::stah_failed_retries_then_errors_at_limit"
+issues = []
+
+# call chain: stah_change_nzn_shifts_all_envelope_arrays calls stah_change_nzn directly (extracted from stah).
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/rsp_build.f90::STAH::change_NZN"
+mesa_source = "star/private/rsp_build.f90:814-834"
+rust_target = "crates/spyres-star/src/rsp/stah.rs::stah_change_nzn"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::rsp::stah::tests::stah_change_nzn_shifts_all_envelope_arrays"
+issues = []
