@@ -1248,3 +1248,106 @@ fn get_star_job_long_preceding_line_truncates_scan_safely() {
     .expect("scan_namelist_control must handle >512 char lines");
     assert!(got.trim().starts_with("xxxx"));
 }
+
+#[test]
+fn tdc_num_forced_nonturbulent_save_and_roundtrip_as_real() {
+    use spyres_star::inlist::parser::InlistBundle;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static SEQ: AtomicUsize = AtomicUsize::new(1);
+    let dir = std::env::temp_dir().join(format!(
+        "spyres_tdc_nonturb_rt_{}_{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+
+    // 1. Default values emit `0.0,` and round-trip cleanly.
+    std::fs::write(
+        dir.join("inlist_default"),
+        "&controls\n\
+           save_controls_namelist = .true.\n\
+           controls_namelist_name = 'saved_default.nml'\n\
+         /\n",
+    )
+    .expect("write default inlist");
+    let _b_def =
+        InlistBundle::from_file_in_case_dir(&dir, "inlist_default")
+            .expect("load default inlist");
+    let saved_def = std::fs::read_to_string(dir.join("saved_default.nml"))
+        .expect("read saved default namelist");
+    assert!(
+        saved_def
+            .contains(" TDC_NUM_INNERMOST_CELLS_FORCED_NONTURBULENT=0.0,\n"),
+        "missing default innermost 0.0"
+    );
+    assert!(
+        saved_def
+            .contains(" TDC_NUM_OUTERMOST_CELLS_FORCED_NONTURBULENT=0.0,\n"),
+        "missing default outermost 0.0"
+    );
+    let rt_def =
+        InlistBundle::from_file_in_case_dir(&dir, "saved_default.nml")
+            .expect("round-trip saved default namelist");
+    assert_eq!(
+        rt_def
+            .controls
+            .mix_wind
+            .tdc_num_innermost_cells_forced_nonturbulent,
+        0.0
+    );
+    assert_eq!(
+        rt_def
+            .controls
+            .mix_wind
+            .tdc_num_outermost_cells_forced_nonturbulent,
+        0.0
+    );
+
+    // 2. Fractional real(dp) values survive save + reload without truncation.
+    std::fs::write(
+        dir.join("inlist_frac"),
+        "&controls\n\
+           TDC_num_innermost_cells_forced_nonturbulent = 2.5d0\n\
+           TDC_num_outermost_cells_forced_nonturbulent = 1.5d0\n\
+           save_controls_namelist = .true.\n\
+           controls_namelist_name = 'saved_frac.nml'\n\
+         /\n",
+    )
+    .expect("write fractional inlist");
+    let b_frac = InlistBundle::from_file_in_case_dir(&dir, "inlist_frac")
+        .expect("load fractional inlist");
+    assert_eq!(
+        b_frac
+            .controls
+            .mix_wind
+            .tdc_num_innermost_cells_forced_nonturbulent,
+        2.5
+    );
+    assert_eq!(
+        b_frac
+            .controls
+            .mix_wind
+            .tdc_num_outermost_cells_forced_nonturbulent,
+        1.5
+    );
+    let rt_frac = InlistBundle::from_file_in_case_dir(&dir, "saved_frac.nml")
+        .expect("round-trip saved fractional namelist");
+    assert_eq!(
+        rt_frac
+            .controls
+            .mix_wind
+            .tdc_num_innermost_cells_forced_nonturbulent,
+        2.5
+    );
+    assert_eq!(
+        rt_frac
+            .controls
+            .mix_wind
+            .tdc_num_outermost_cells_forced_nonturbulent,
+        1.5
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

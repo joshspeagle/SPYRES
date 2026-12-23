@@ -196,7 +196,7 @@ fn verify_dict_row(
             let mapped =
                 state.map_cache.entry(cid.to_owned()).or_insert_with(|| {
                     let mut out = Vec::new();
-                    spyres_utils::unwired::integer_dict_map(
+                    spyres_utils::utils_extra::integer_dict_map(
                         avl,
                         &mut |k, v| {
                             out.push((k.to_owned(), v));
@@ -322,7 +322,7 @@ fn verify_idict_row(
             let mapped =
                 state.map_cache.entry(cid.to_owned()).or_insert_with(|| {
                     let mut out = Vec::new();
-                    spyres_utils::unwired::integer_idict_map(
+                    spyres_utils::utils_extra::integer_idict_map(
                         avl,
                         &mut |a, b, v| {
                             out.push((a, b, v));
@@ -381,7 +381,7 @@ fn verify_nan_row(cols: &[&str], line_no: usize, line: &str) {
             let snan_bits = parse_u64_hex(cols[3]);
 
             let mut scalar_def = 0.0_f64;
-            spyres_utils::unwired::set_to_nan(&mut scalar_def);
+            spyres_utils::utils_extra::set_to_nan(&mut scalar_def);
             assert_eq!(scalar_def.to_bits(), set_to_nan_bits, "set_to_nan");
 
             let mut quiet_val = 0.0_f64;

@@ -75,23 +75,26 @@ fn check_r_start(model: &StarModel) -> Result<(), StarError> {
 }
 
 /// Upstream's `k > s% nz - s% TDC_num_innermost_cells_forced_nonturbulent`
+/// (`star/private/tdc_hydro.f90:174,256,321,368,404`, `real(dp)` comparison)
 /// for 0-based `k`.
 fn in_forced_inner(model: &StarModel, k: usize) -> bool {
-    k + 1
-        + model
-            .controls
-            .mix_wind
-            .tdc_num_innermost_cells_forced_nonturbulent
-        > model.nz
+    ((k + 1) as f64)
+        > (model.nz as f64)
+            - model
+                .controls
+                .mix_wind
+                .tdc_num_innermost_cells_forced_nonturbulent
 }
 
-/// Upstream's `k <= s% TDC_num_outermost_cells_forced_nonturbulent` for
+/// Upstream's `k <= s% TDC_num_outermost_cells_forced_nonturbulent`
+/// (`star/private/tdc_hydro.f90:173,367,403`, `real(dp)` comparison) for
 /// 0-based `k`.
 fn in_forced_outer(model: &StarModel, k: usize) -> bool {
-    k < model
-        .controls
-        .mix_wind
-        .tdc_num_outermost_cells_forced_nonturbulent
+    ((k + 1) as f64)
+        <= model
+            .controls
+            .mix_wind
+            .tdc_num_outermost_cells_forced_nonturbulent
 }
 
 /// `ALFAM_ALFA` (`star/private/tdc_hydro.f90:166-171,249-254`).

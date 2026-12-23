@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use spyres_utils::unwired::{
+use spyres_utils::utils_extra::{
     append_data, append_data_filter_badnums, append_line,
 };
 

@@ -2217,11 +2217,25 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.tdc_include_eturb_in_energy_equation) },
     },
     FieldMap {
+        mesa: "TDC_num_innermost_cells_forced_nonturbulent",
+        rust: "controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent",
+        how: "name",
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.tdc_num_innermost_cells_forced_nonturbulent, v); if res.is_ok() { m.restore_controls_snapshot("replay", "spyres_replay_state:generated", Some(frozen_cfg), None, None, None); } res },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent) },
+    },
+    FieldMap {
         mesa: "tdc_num_iters",
         rust: "aux.mixing.tdc_num_iters",
         how: "name",
         set: |m, k, v| { let _ = k; set_cell_int(&mut m.aux.mixing.tdc_num_iters[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell_int(&m.aux.mixing.tdc_num_iters[..], k) },
+    },
+    FieldMap {
+        mesa: "TDC_num_outermost_cells_forced_nonturbulent",
+        rust: "controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent",
+        how: "name",
+        set: |m, k, v| { let _ = k; let mut frozen_cfg = (*m.controls).clone(); let res = set_f64(&mut frozen_cfg.mix_wind.tdc_num_outermost_cells_forced_nonturbulent, v); if res.is_ok() { m.restore_controls_snapshot("replay", "spyres_replay_state:generated", Some(frozen_cfg), None, None, None); } res },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent) },
     },
     FieldMap {
         mesa: "thermohaline_coeff",
@@ -2751,8 +2765,6 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("T_start", "not stored; SPYRES keeps lnT_start"),
     ("TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation", "no Rust field of this name"),
     ("TDC_hydro_use_mass_interp_face_values", "no Rust field of this name"),
-    ("TDC_num_innermost_cells_forced_nonturbulent", "type mismatch with controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent"),
-    ("TDC_num_outermost_cells_forced_nonturbulent", "type mismatch with controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent"),
     ("TDC_use_density_form_for_eddy_viscosity", "no Rust field of this name"),
     ("thermohaline_option", "no Rust field of this name"),
     ("timing_num_get_eos_calls", "timing counter, not ported"),
@@ -3738,6 +3750,8 @@ pub fn poison_all(m: &mut StarModel) {
     frozen_cfg.mix_wind.t_mix_limit = POISON;
     frozen_cfg.mix_wind.tcenter_max_for_sig_min_factor_full_off = POISON;
     frozen_cfg.mix_wind.tcenter_min_for_sig_min_factor_full_on = POISON;
+    frozen_cfg.mix_wind.tdc_num_innermost_cells_forced_nonturbulent = POISON;
+    frozen_cfg.mix_wind.tdc_num_outermost_cells_forced_nonturbulent = POISON;
     frozen_cfg.mix_wind.threshold_for_smooth_brunt_b = POISON;
     frozen_cfg.mix_wind.total_mass_for_inject_extra_ergs_sec = POISON;
     frozen_cfg.mix_wind.uniform_am_nu_non_rot = POISON;
@@ -6733,6 +6747,18 @@ pub fn visit_reals(
         "controls.mix_wind.tcenter_min_for_sig_min_factor_full_on",
         std::slice::from_ref(
             &m.controls.mix_wind.tcenter_min_for_sig_min_factor_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent",
+        std::slice::from_ref(
+            &m.controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent,
+        ),
+    );
+    f(
+        "controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent",
+        std::slice::from_ref(
+            &m.controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent,
         ),
     );
     f(
@@ -11925,6 +11951,22 @@ pub fn visit_reals_mut(
         "controls.mix_wind.tcenter_min_for_sig_min_factor_full_on",
         std::slice::from_mut(
             &mut frozen_cfg.mix_wind.tcenter_min_for_sig_min_factor_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .tdc_num_innermost_cells_forced_nonturbulent,
+        ),
+    );
+    f(
+        "controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent",
+        std::slice::from_mut(
+            &mut frozen_cfg
+                .mix_wind
+                .tdc_num_outermost_cells_forced_nonturbulent,
         ),
     );
     f(

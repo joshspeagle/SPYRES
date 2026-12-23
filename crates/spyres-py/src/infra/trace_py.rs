@@ -341,7 +341,8 @@ pub fn trace_binary_case<'py>(
     is_logs_dir=true,
     numerics_mode=None,
     allow_unsupported_controls=false,
-    extras=None
+    extras=None,
+    save_search_tracks=false
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn trace_astero_case<'py>(
@@ -356,6 +357,7 @@ pub fn trace_astero_case<'py>(
     numerics_mode: Option<&str>,
     allow_unsupported_controls: bool,
     extras: Option<Py<PyAny>>,
+    save_search_tracks: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
@@ -377,7 +379,8 @@ pub fn trace_astero_case<'py>(
                     is_logs_dir,
                     respect_intervals,
                     write_profiles,
-                );
+                )
+                .with_save_search_tracks(save_search_tracks);
                 run_astero_test_suite_case_with_hooks(
                     Path::new(case_dir),
                     skip_optional,
@@ -404,7 +407,8 @@ pub fn trace_astero_case<'py>(
                     is_logs_dir,
                     respect_intervals,
                     write_profiles,
-                );
+                )
+                .with_save_search_tracks(save_search_tracks);
                 run_astero_test_suite_case_with_case_hooks(
                     Path::new(case_dir),
                     skip_optional,
@@ -642,7 +646,8 @@ pub fn trace_binary_config<'py>(
     numerics_mode=None,
     allow_unsupported_controls=false,
     extras=None,
-    verify_input_files=true
+    verify_input_files=true,
+    save_search_tracks=false
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn trace_astero_config<'py>(
@@ -659,6 +664,7 @@ pub fn trace_astero_config<'py>(
     allow_unsupported_controls: bool,
     extras: Option<Py<PyAny>>,
     verify_input_files: bool,
+    save_search_tracks: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
     let cfg_opts = ConfigLoadOptions {
@@ -684,7 +690,8 @@ pub fn trace_astero_config<'py>(
                     is_logs_dir,
                     respect_intervals,
                     write_profiles,
-                );
+                )
+                .with_save_search_tracks(save_search_tracks);
                 run_astero_config_with_run_record(
                     Path::new(config_path),
                     &cfg_opts,
@@ -706,7 +713,8 @@ pub fn trace_astero_config<'py>(
                     is_logs_dir,
                     respect_intervals,
                     write_profiles,
-                );
+                )
+                .with_save_search_tracks(save_search_tracks);
                 run_astero_config_with_run_record(
                     Path::new(config_path),
                     &cfg_opts,

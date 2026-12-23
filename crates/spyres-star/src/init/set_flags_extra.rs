@@ -208,14 +208,14 @@ where
 /// Propagates any error from `remesh_for_TDC_pulsations` or `set_vars`.
 pub fn set_tdc_to_rsp2_mesh(model: &mut StarModel) -> Result<(), StarError> {
     println!(" doing automatic RSP style remesh for TDC Pulsations");
-    let ctrl = crate::hydro::tdc_hydro_unwired::TdcRemeshControls {
+    let ctrl = crate::hydro::tdc_hydro_extra::TdcRemeshControls {
         use_mass_interp_face_values: model
             .controls
             .tdc_hydro_use_mass_interp_face_values,
         ..Default::default()
     };
     set_tdc_to_rsp2_mesh_with_remesh(model, |m| {
-        crate::hydro::tdc_hydro_unwired::remesh_for_tdc_pulsations(m, &ctrl)
+        crate::hydro::tdc_hydro_extra::remesh_for_tdc_pulsations(m, &ctrl)
     })
 }
 

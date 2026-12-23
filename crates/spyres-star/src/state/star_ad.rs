@@ -216,7 +216,7 @@ impl StarAdExt for StarAdOrder1 {
 /// from the argument of the same name. MESA's `xtra1` and `xtra2` lanes
 /// have no slot here (see [`MESA_LANE`]), so `u.dxtra*` are not stored.
 #[must_use]
-pub fn wrap(u: &crate::solver::auto_diff_unwired::UnwrappedStarAd) -> StarAdOrder1 {
+pub fn wrap(u: &crate::solver::auto_diff::UnwrappedStarAd) -> StarAdOrder1 {
     let mut var = StarAdOrder1::constant(u.val);
     var.d1[I_LND_M1] = u.dlnd_m1;
     var.d1[I_LND_00] = u.dlnd_00;

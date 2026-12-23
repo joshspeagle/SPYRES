@@ -22,7 +22,7 @@ pub mod idict_avl;
 pub mod nan;
 pub mod sha256;
 pub mod system_unwired;
-pub mod unwired;
+pub mod utils_extra;
 
 mod array_utils;
 mod dict;

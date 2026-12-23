@@ -7,7 +7,7 @@ pub mod driver;
 pub mod extras_support_unwired;
 pub(crate) mod methods;
 pub mod powell_grid;
-pub mod run_support_unwired;
+pub mod run_support;
 #[doc(hidden)]
 pub mod sample_io;
 pub mod simplex;

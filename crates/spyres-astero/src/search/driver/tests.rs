@@ -344,6 +344,7 @@ fn zero_step_tracks_match_mesa_history_and_avoid_tracks_gaps() {
         output_root: Some(dir.as_path()),
         history_interval_override: Some(1),
         write_profiles_override: Some(false),
+        save_search_tracks: true,
         ..StarLogsOptions::default()
     };
     let mut hooks = ZeroStepTestHooks { track: 0 };
@@ -383,6 +384,31 @@ fn zero_step_tracks_match_mesa_history_and_avoid_tracks_gaps() {
             .expect("read max_age 0-step history");
     let data_rows: Vec<&str> = t2_hist.lines().skip(6).collect();
     assert_eq!(data_rows.len(), 1, "model-0 row only:\n{t2_hist}");
+
+    // Default (`save_search_tracks = false`) writes `LOGS/history.data`
+    // without creating `tracks/` (`#2107`).
+    let no_tracks_dir = dir.join("out_default");
+    let default_logs = StarLogsOptions {
+        output_root: Some(no_tracks_dir.as_path()),
+        history_interval_override: Some(1),
+        write_profiles_override: Some(false),
+        ..StarLogsOptions::default()
+    };
+    assert!(!default_logs.save_search_tracks);
+    let mut default_hooks = ZeroStepTestHooks { track: 0 };
+    let default_rep = run_star_astero_with_case_hooks(
+        &dir,
+        "inlist",
+        None,
+        &ctrl,
+        default_logs,
+        InlistLoadOptions::default(),
+        Some(&mut default_hooks),
+    )
+    .expect("default no-tracks search");
+    assert_eq!(default_rep.track_stages.len(), 4);
+    assert!(no_tracks_dir.join("LOGS").join("history.data").is_file());
+    assert!(!no_tracks_dir.join("tracks").exists());
 
     fs::remove_dir_all(&dir).expect("cleanup");
 }

@@ -17,7 +17,7 @@ use crate::io::report::set_phot_info;
 use crate::micro::micro::builtin_helm_table;
 use crate::micro::op_mono::check_get_kap_op_mono;
 use crate::rsp::eos_kap::{effective_opacity_factor, RspChemCache};
-use crate::solver::auto_diff_unwired::{
+use crate::solver::auto_diff::{
     shift_m1_33, wrap_dxh_lnd, wrap_u_face_00, wrap_u_face_p1, I33_LND_00,
     I33_LND_M1, I33_LNR_00, I33_LNR_P1, I33_V_00, I33_V_P1,
 };

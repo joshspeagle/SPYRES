@@ -321,7 +321,7 @@ path = "crates/spyres-rates/tests/rates/rates_r2_oracles.rs"
 language = "rust"
 module = "rates"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/rates_r2_oracles/mesa_26_4_1_rates_r2_oracles.tsv (librates.a wide grid, IEEE edges, ratelib_unwired, jina/try1, reaclib_support, rates_def/rates_lib, user/raw tables, #1524)"
+provenance = "benchmarks/fortran_mesa/rates_r2_oracles/mesa_26_4_1_rates_r2_oracles.tsv (librates.a wide grid, IEEE edges, ratelib_extra, jina/try1, reaclib_support, rates_def/rates_lib, user/raw tables, #1524)"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/rates_r2_oracles/mesa_26_4_1_rates_r2_oracles.tsv"

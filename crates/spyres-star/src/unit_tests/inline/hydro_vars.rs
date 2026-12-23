@@ -1338,7 +1338,7 @@ fn test_get_grad_t_for_model_radiative_convective_and_forced_k0() {
     assert!(out[0] > grada && out[0] < 0.8, "gradT = {}", out[0]);
     model
         .override_controls_with("test", "test setup", |ctl_mut| {
-            ctl_mut.mix_wind.tdc_num_outermost_cells_forced_nonturbulent = 1;
+            ctl_mut.mix_wind.tdc_num_outermost_cells_forced_nonturbulent = 1.0;
         })
         .unwrap();
     let (mix, out) = call(&mut model, 0.8);

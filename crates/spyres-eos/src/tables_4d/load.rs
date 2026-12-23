@@ -456,9 +456,14 @@ mod tests {
 
     #[test]
     fn smoke_eosdt_load_helpers_and_cache() {
-        assert!(request_user_to_reinstall()
-            .to_string()
-            .contains("install a new version"));
+        let reinstall = request_user_to_reinstall();
+        assert!(matches!(
+            &reinstall,
+            crate::EosError::TableIo { context, detail }
+                if *context == "request_user_to_reinstall"
+                    && detail.contains("install a new version of the eos data")
+                    && detail.contains("mesa/data/eosDT_data")
+        ));
         assert!(check_for_error_in_eosdt_data(0, "ok").is_ok());
         assert!(check_for_error_in_eosdt_data(-1, "missing.data").is_err());
         assert!(load1_eosdt_table_failed(0, "ok").is_ok());

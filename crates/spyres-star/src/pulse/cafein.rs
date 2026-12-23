@@ -5,7 +5,7 @@ use spyres_const::{CGAS, CLIGHT, CRAD, M_SUN, PI, PI4, R_SUN};
 
 use super::exporters::{at1, fortran_e_no_1p, gyre_err};
 use crate::controls::StarError;
-use crate::pulse::atm_unwired::store_point_data_atm_cafein;
+use crate::pulse::atm::store_point_data_atm_cafein;
 use crate::pulse::fgong::build_atm_structure_parts;
 use crate::pulse::gyre_data::GyreDataInput;
 use crate::pulse::utils::{

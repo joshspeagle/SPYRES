@@ -398,4 +398,137 @@ mod tests {
         assert_eq!(osc[25], 0.3);
         assert_eq!(osc[35], 0.0);
     }
+
+    #[test]
+    fn pulse_callers_with_add_atmosphere_emit_atm_points() {
+        use crate::controls::{StarControls, StarJobControls};
+        use crate::pulse::cafein::get_cafein_data;
+        use crate::pulse::fgong::PulseIsoIndices;
+        use crate::pulse::gyre_data::get_gyre_data;
+        use crate::pulse::osc::get_osc_data;
+        use crate::state::model::StarModel;
+        use crate::AtmOption;
+        use spyres_chem::NuclideCatalog;
+        use spyres_const::{L_SUN, M_SUN, R_SUN};
+        use spyres_eos::EosConfig;
+
+        let cat = NuclideCatalog::builtin_ref();
+        let h1 = cat.get_nuclide_index("h1").expect("h1");
+        let he4 = cat.get_nuclide_index("he4").expect("he4");
+        let nz = 4_usize;
+        let mut model = StarModel::new(
+            nz,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model
+            .override_controls_with("test", "pulse atm caller test", |c| {
+                c.atm_option = AtmOption::TTau;
+                c.use_simple_es_for_kap = true;
+                c.calculate_brunt_n2 = true;
+                c.rotation_flag = false;
+                c.interpolate_rho_for_pulse_data = false;
+                c.add_double_points_to_pulse_data = false;
+                c.gyre_data_schema = 110;
+            })
+            .unwrap();
+        model.r = vec![R_SUN, 0.8 * R_SUN, 0.6 * R_SUN, 0.35 * R_SUN];
+        model.rmid =
+            vec![0.9 * R_SUN, 0.7 * R_SUN, 0.475 * R_SUN, 0.175 * R_SUN];
+        model.m = vec![M_SUN, 0.9 * M_SUN, 0.7 * M_SUN, 0.4 * M_SUN];
+        model.m_grav = vec![M_SUN, 0.9 * M_SUN, 0.7 * M_SUN, 0.4 * M_SUN];
+        model.dm = vec![0.1 * M_SUN, 0.2 * M_SUN, 0.3 * M_SUN, 0.4 * M_SUN];
+        model.dq = vec![0.1, 0.2, 0.3, 0.4];
+        model.lum = vec![L_SUN; nz];
+        model.peos = vec![1.0e5, 1.0e7, 1.0e9, 1.0e11];
+        model.pgas = vec![9.9e4, 9.9e6, 9.9e8, 9.9e10];
+        model.rho = vec![2.0e-7, 1.0e-5, 1.0e-3, 1.0e-1];
+        model.t = vec![5772.0, 2.0e4, 1.0e5, 5.0e5];
+        model.teff = 5772.0;
+        model.tau_base = 2.0 / 3.0;
+        model.tau = vec![2.0 / 3.0, 10.0, 1.0e3, 1.0e5];
+        crate::io::report::set_phot_info(&mut model);
+        model.abar = vec![1.28; nz];
+        model.mu = vec![0.62; nz];
+        model.brunt_n2 = vec![1.0e-6; nz];
+        model.grav = vec![2.74e4, 3.0e4, 4.0e4, 6.0e4];
+        model.cgrav = vec![STANDARD_CGRAV; nz];
+        model.gamma1 = vec![5.0 / 3.0; nz];
+        model.grada = vec![0.4; nz];
+        model.gradt = vec![0.2; nz];
+        model.gradr = vec![0.2; nz];
+        model.chi_t = vec![1.0; nz];
+        model.chi_rho = vec![1.0; nz];
+        model.opacity = vec![0.34; nz];
+        model.d_opacity_dlnt = vec![0.0; nz];
+        model.d_opacity_dlnd = vec![0.0; nz];
+        model.eps_nuc = vec![0.0; nz];
+        model.d_epsnuc_dlnt = vec![0.0; nz];
+        model.d_epsnuc_dlnd = vec![0.0; nz];
+        model.omega = vec![0.0; nz];
+        model.cp = vec![1.0e8; nz];
+        model.ln_s = vec![18.0; nz];
+        model.lnfree_e = vec![-0.5; nz];
+        model.scale_height = vec![1.0e7; nz];
+        model.xa = [0.7, 0.3].repeat(nz);
+
+        // Caller 1: get_cafein_data -> store_point_data_atm_cafein.
+        // `row[4]` is normalized by `r_star` (`cafein.rs:453`).
+        let (caf_g, caf_p) =
+            get_cafein_data(&model, false, true, true).expect("get_cafein_data");
+        assert!(caf_p.len() > nz, "expected atm rows in cafein output");
+        assert_eq!(caf_g[0], 1.0);
+        assert!(caf_p.last().unwrap()[4] > 1.0);
+
+        // Caller 2: get_gyre_data -> store_point_data_atm_gyre.
+        // Reversed center-to-surface on return (`gyre_data.rs:391-393`).
+        let gyre_in = GyreDataInput::from_model(&model).expect("gyre input");
+        let (gyr_g, gyr_p) =
+            get_gyre_data(&gyre_in, false, true, true).expect("get_gyre_data");
+        assert!(gyr_p.len() > nz, "expected atm rows in gyre output");
+        assert_eq!(gyr_g[0], M_SUN);
+        assert!(gyr_p.last().unwrap()[0] > R_SUN);
+
+        // Caller 3: get_osc_data -> store_point_data_atm_osc.
+        let eos_cfg = EosConfig::default();
+        let pulse_atm = crate::pulse::fgong::PulseAtmInput::from_model(&model);
+        let x_arr = vec![0.7; nz];
+        let y_arr = vec![0.3; nz];
+        let mix_arr = vec![spyres_const::MixingType::NoMixing; nz];
+        let pulse_in = PulseDataInput {
+            base: gyre_in,
+            species: 2,
+            xa: &model.xa,
+            iso: PulseIsoIndices {
+                h1: Some(0),
+                he4: Some(1),
+                ..PulseIsoIndices::default()
+            },
+            x: x_arr,
+            y: y_arr,
+            cp: &model.cp,
+            lnfree_e: &model.lnfree_e,
+            eps_grav: vec![0.0; nz],
+            dxdt_nuc_h1: None,
+            mixing_type: &mix_arr,
+            pgas: &model.pgas,
+            gradr: &model.gradr,
+            chem_id: &model.chem_id,
+            eos_config: &eos_cfg,
+            teff: model.teff,
+            star_age: 1.0,
+            initial_z: 0.02,
+            initial_y: 0.28,
+            mixing_length_alpha: 1.8,
+            fgong_zero_a_inside_r: 0.0,
+            largest_conv_mixing_region_bottom: None,
+            atm: pulse_atm,
+        };
+        let (osc_g, osc_p) =
+            get_osc_data(&pulse_in, false, true, true).expect("get_osc_data");
+        assert!(osc_p.len() > nz, "expected atm rows in osc output");
+        assert_eq!(osc_g[0], M_SUN);
+        assert!(osc_p[0][0] > R_SUN);
+    }
 }

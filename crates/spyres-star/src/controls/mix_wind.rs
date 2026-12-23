@@ -814,10 +814,10 @@ pub struct MixWindControls {
     pub gradt_excess_min_log_tau_full_on: f64,
     /// Maximum $\log_{10} \tau$ below which MLT++ is off (`gradT_excess_max_log_tau_full_off`, `-99.0` default).
     pub gradt_excess_max_log_tau_full_off: f64,
-    /// Number of innermost cells forced non-turbulent in MLT/TDC (`TDC_num_innermost_cells_forced_nonturbulent`, `0` default).
-    pub tdc_num_innermost_cells_forced_nonturbulent: usize,
-    /// Number of outermost cells forced non-turbulent in MLT/TDC (`TDC_num_outermost_cells_forced_nonturbulent`, `0` default).
-    pub tdc_num_outermost_cells_forced_nonturbulent: usize,
+    /// Number of innermost cells forced non-turbulent in MLT/TDC (`TDC_num_innermost_cells_forced_nonturbulent`, `real(dp)` in `star_controls.inc:267`, `0.0` default).
+    pub tdc_num_innermost_cells_forced_nonturbulent: f64,
+    /// Number of outermost cells forced non-turbulent in MLT/TDC (`TDC_num_outermost_cells_forced_nonturbulent`, `real(dp)` in `star_controls.inc:268`, `0.0` default).
+    pub tdc_num_outermost_cells_forced_nonturbulent: f64,
     /// Dump diagnostic snapshots during `do_conv_premix` (`conv_premix_dump_snapshots`, `false` default).
     pub conv_premix_dump_snapshots: bool,
 
@@ -1260,8 +1260,8 @@ impl Default for MixWindControls {
             gradt_excess_max_logt: 8.0,
             gradt_excess_min_log_tau_full_on: -99.0,
             gradt_excess_max_log_tau_full_off: -99.0,
-            tdc_num_innermost_cells_forced_nonturbulent: 0,
-            tdc_num_outermost_cells_forced_nonturbulent: 0,
+            tdc_num_innermost_cells_forced_nonturbulent: 0.0,
+            tdc_num_outermost_cells_forced_nonturbulent: 0.0,
             conv_premix_dump_snapshots: false,
             mass_change_full_on_dt: 1.0e-99,
             mass_change_full_off_dt: 1.0e-99,

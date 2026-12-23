@@ -577,3 +577,31 @@ fn test_run_astero_config_just_call_extras_copies_staged_artifacts() {
 
     fs::remove_dir_all(&base).expect("cleanup");
 }
+
+#[test]
+fn record_harness_tracks_instrument_records_only_when_enabled() {
+    let mut rec = crate::provenance::build_suite_run_record(
+        "astero",
+        "synthetic_case",
+        &[],
+    );
+    let base_len = rec.inputs.len();
+    let base_digest = rec.config_digest_sha256.clone();
+
+    super::record_harness_tracks_instrument(&mut rec, false);
+    assert_eq!(rec.inputs.len(), base_len);
+    assert_eq!(rec.config_digest_sha256, base_digest);
+
+    super::record_harness_tracks_instrument(&mut rec, true);
+    assert_eq!(rec.inputs.len(), base_len + 1);
+    let inst = rec.inputs.last().expect("instrument entry");
+    assert_eq!(inst.stage, "harness");
+    assert_eq!(inst.kind, "instrument");
+    assert_eq!(inst.path, "save_search_tracks=true");
+    assert_eq!(
+        rec.config_digest_sha256,
+        spyres_utils::sha256::compute_sha256_bytes(
+            rec.canonical_provenance_json().as_bytes()
+        )
+    );
+}

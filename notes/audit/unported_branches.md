@@ -42,8 +42,8 @@
 | `mtx::lapack::lapack_error_enum` | `crates/spyres-mtx/src/lapack/mod.rs` | `LapackError` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `mtx::lapack::lapack_error_fmt` | `crates/spyres-mtx/src/lapack/mod.rs` | `LapackError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `mtx::lapack::lapack_error_fmt` | `crates/spyres-mtx/src/lapack/mod.rs` | `LapackError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
-| `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol_unwired.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
-| `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol_unwired.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
+| `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
+| `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
 | `num::mod_dc_decsol::slvrod_second_order` | `crates/spyres-num/src/mod_dc_decsol/slvrod.rs` | `slvrod` | `upstream_faithful` | none | `allow_full` | num/private/slvrod.dek:full |
 | `num::mod_newton::block_triangular_jacobian` | `crates/spyres-num/src/mod_newton.rs` | `Ctx::setmatrix` | `upstream_faithful` | none | `allow_full` | num/private/mod_newton.f90:full |
 | `py::star::extras_startup_continue_with` | `crates/spyres-py/src/star/extras_adapter_trait_py.rs` | `PyStarExtrasAdapter::extras_startup` | `api_subset` | none | `allow_full` | unmapped |
@@ -51,9 +51,9 @@
 | `star::hydro::riemann_dudt_switches` | `crates/spyres-star/src/hydro/riemann_eqns.rs` | `try_do1_riemann_momentum_eqn` | `upstream_faithful` | none | `allow_full` | star/private/hydro_riemann.f90:full |
 | `star::hydro::riemann_dudt_switches` | `crates/spyres-star/src/hydro/riemann_eqns.rs` | `try_do1_riemann_momentum_eqn` | `upstream_faithful` | none | `allow_full` | star/private/hydro_riemann.f90:full |
 | `star::hydro::riemann_dudt_switches` | `crates/spyres-star/src/hydro/riemann_eqns.rs` | `try_do1_riemann_momentum_eqn` | `upstream_faithful` | none | `allow_full` | star/private/hydro_riemann.f90:full |
-| `star::hydro::solver_support_unwired_other_kap` | `crates/spyres-star/src/hydro/solver_support_unwired.rs` | `get_atm_pt_legacy_grey_and_kap` | `unported_branch` | #2000 (open) | `must_mark_partial` | star/private/atm_support.f90:partial |
-| `star::hydro::solver_support_unwired_other_kap` | `crates/spyres-star/src/hydro/solver_support_unwired.rs` | `get_atm_pt_legacy_grey_and_kap` | `unported_branch` | #2000 (open) | `must_mark_partial` | star/private/atm_support.f90:partial |
-| `star::hydro::tdc_hydro_unwired_eval_cell0_kap` | `crates/spyres-star/src/hydro/tdc_hydro_unwired.rs` | `eval_cell0_kap` | `unported_branch` | #2000 (open) | `must_mark_partial` | star/private/tdc_hydro_support.f90:partial |
+| `star::hydro::solver_support_unwired_other_kap` | `crates/spyres-star/src/hydro/solver_support.rs` | `get_atm_pt_legacy_grey_and_kap` | `unported_branch` | #2000 (open) | `must_mark_partial` | star/private/atm_support.f90:partial |
+| `star::hydro::solver_support_unwired_other_kap` | `crates/spyres-star/src/hydro/solver_support.rs` | `get_atm_pt_legacy_grey_and_kap` | `unported_branch` | #2000 (open) | `must_mark_partial` | star/private/atm_support.f90:partial |
+| `star::hydro::tdc_hydro_unwired_eval_cell0_kap` | `crates/spyres-star/src/hydro/tdc_hydro_extra.rs` | `eval_cell0_kap` | `unported_branch` | #2000 (open) | `must_mark_partial` | star/private/tdc_hydro_support.f90:partial |
 | `star::init::add_fpe_checks_nan_fill` | `crates/spyres-star/src/init/job_init.rs` | `check_fpe_checks_env_value` | `unported_branch` | #1704 (open) | `must_mark_partial` | star/job/run_star_support.f90:partial |
 | `star::io::rsp_map_builtin_fallback` | `crates/spyres-star/src/io/rsp_map.rs` | `resolve_single_map_token` | `stale_scaffolding` | none | `allow_full` | star/private/rsp.f90:full, star/private/star_profile_def.f90:full |
 | `star::mesh::preview_split_merge_amr_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `preview_split_merge_amr` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
@@ -97,8 +97,8 @@ None.
   - `crates/spyres-mtx/src/lapack/mod.rs` (`LapackError`): `UnportedPath {`
   - `crates/spyres-mtx/src/lapack/mod.rs` (`LapackError::fmt`): `Self::UnportedPath { routine, lines } => write!(`
   - `crates/spyres-mtx/src/lapack/mod.rs` (`LapackError::fmt`): `{routine}: branch at lines {lines} of the Reference LAPACK 3.12.0 source is not ported (never reached by GYRE's calls)`
-  - `crates/spyres-mtx/src/mtx_decsol_unwired.rs` (`lapack_decsol`): `crate::lapack::LapackError::UnportedPath { .. } => {`
-  - `crates/spyres-mtx/src/mtx_decsol_unwired.rs` (`lapack_decsol`): `lapack_decsol dgetrf reported an unported LAPACK path`
+  - `crates/spyres-mtx/src/mtx_decsol.rs` (`lapack_decsol`): `crate::lapack::LapackError::UnportedPath { .. } => {`
+  - `crates/spyres-mtx/src/mtx_decsol.rs` (`lapack_decsol`): `lapack_decsol dgetrf reported an unported LAPACK path`
   - `crates/spyres-star/src/io/rsp_map.rs` (`resolve_single_map_token`): `map column <{tok}> is an upstream profile column that the profile evaluator does not support (star/private/profile_getval.f90:219-246)`
   - `crates/spyres-star/src/micro/op_mono.rs` (`calc_g_rad_not_ported`): `not_ported(&format!(`
   - `crates/spyres-star/src/micro/op_mono.rs` (`calc_g_rad_not_ported`): `pub fn calc_g_rad_not_ported(`

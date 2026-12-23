@@ -438,6 +438,17 @@ issues = []
 
 [[rows]]
 kind = "routine"
+mesa_name = "eos/private/eosdt_load_tables.f90::request_user_to_reinstall"
+mesa_source = "eos/private/eosdt_load_tables.f90:51-64"
+rust_target = "crates/spyres-eos/src/tables_4d/load.rs::request_user_to_reinstall"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-eos::tables_4d::load::tests::smoke_eosdt_load_helpers_and_cache"
+issues = []
+
+[[rows]]
+kind = "routine"
 mesa_name = "gyre/gyre/src/forum/src/lib/order_m.fypp::locate_uniform_${suffix}$_"
 mesa_source = "gyre/gyre/src/forum/src/lib/order_m.fypp:509-550"
 rust_target = "crates/spyres-gyre/src/forum.rs::locate_uniform"
@@ -1199,7 +1210,7 @@ issues = []
 kind = "routine"
 mesa_name = "rates/private/ratelib.f90::jina_reaclib_1_4"
 mesa_source = "rates/private/ratelib.f90:3716-3730"
-rust_target = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+rust_target = "crates/spyres-rates/src/ratelib_extra/jina.rs::eval_jina_reaclib"
 python_name = ""
 status = "ported"
 transform = "rename:eval_jina_reaclib"
@@ -1718,6 +1729,17 @@ issues = []
 
 [[rows]]
 kind = "routine"
+mesa_name = "star/private/atm_support.f90::get_legacy"
+mesa_source = "star/private/atm_support.f90:891-998"
+rust_target = "crates/spyres-star/src/hydro/solver_support.rs::get_legacy"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::hydro::solver_support::tests::test_get_legacy_and_atm_pt_legacy_grey_and_kap"
+issues = []
+
+[[rows]]
+kind = "routine"
 mesa_name = "star/private/diffusion.f90::adjust_timestep"
 mesa_source = "star/private/diffusion.f90:2002-2048"
 rust_target = "crates/spyres-star/src/diffusion/diffusion.rs::adjust_timestep"
@@ -1731,11 +1753,11 @@ issues = []
 kind = "routine"
 mesa_name = "star/private/diffusion.f90::get_diffusion_classes"
 mesa_source = "star/private/diffusion.f90:1941-1965"
-rust_target = "crates/spyres-star/src/diffusion/unwired.rs::get_diffusion_classes"
+rust_target = "crates/spyres-star/src/diffusion/extra.rs::get_diffusion_classes"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::diffusion::unwired::tests::smoke_diffusion_class_builders"
+evidence = "test:spyres-star::diffusion::extra::tests::smoke_diffusion_class_builders"
 issues = []
 notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
 
@@ -1743,11 +1765,11 @@ notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalo
 kind = "routine"
 mesa_name = "star/private/diffusion.f90::get_max_number_of_classes"
 mesa_source = "star/private/diffusion.f90:1924-1938"
-rust_target = "crates/spyres-star/src/diffusion/unwired.rs::get_max_number_of_classes"
+rust_target = "crates/spyres-star/src/diffusion/extra.rs::get_max_number_of_classes"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::diffusion::unwired::tests::smoke_diffusion_class_builders"
+evidence = "test:spyres-star::diffusion::extra::tests::smoke_diffusion_class_builders"
 issues = []
 notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
 
@@ -1755,13 +1777,37 @@ notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalo
 kind = "routine"
 mesa_name = "star/private/diffusion.f90::get_min_number_of_classes"
 mesa_source = "star/private/diffusion.f90:1888-1920"
-rust_target = "crates/spyres-star/src/diffusion/unwired.rs::get_min_number_of_classes"
+rust_target = "crates/spyres-star/src/diffusion/extra.rs::get_min_number_of_classes"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "test:spyres-star::diffusion::unwired::tests::smoke_diffusion_class_builders"
+evidence = "test:spyres-star::diffusion::extra::tests::smoke_diffusion_class_builders"
 issues = []
 notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalone port)."
+
+# call chain: direct unit test (caller setup_struct_info_with_radaccel at diffusion/procs.rs:1432 hardcodes call_load_op_master UPSTREAM_DIMS requiring the 4.5 GB op_mono_master_grid bundle)
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/diffusion_procs.f90::calc_g_rad_mombarg"
+mesa_source = "star/private/diffusion_procs.f90:1214-1374"
+rust_target = "crates/spyres-star/src/diffusion/extra.rs::calc_g_rad_mombarg"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::diffusion::extra::tests::smoke_calc_g_rad_mombarg_and_set1_g_rad_mombarg"
+issues = ["#1307"]
+
+# call chain: smoke_calc_g_rad_mombarg_and_set1_g_rad_mombarg -> calc_g_rad_mombarg -> set1_g_rad_mombarg
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/diffusion_procs.f90::set1_g_rad_mombarg"
+mesa_source = "star/private/diffusion_procs.f90:1377-1462"
+rust_target = "crates/spyres-star/src/diffusion/extra.rs::set1_g_rad_mombarg"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "test:spyres-star::diffusion::extra::tests::smoke_calc_g_rad_mombarg_and_set1_g_rad_mombarg"
+issues = ["#1307"]
 
 [[rows]]
 kind = "routine"
@@ -2159,6 +2205,42 @@ python_name = ""
 status = "ported"
 transform = "identity"
 evidence = "test:spyres-star::io::photo_io::tests::photo_in_out_preserves_rotation_flags_forced_factors_and_revised_net"
+issues = []
+
+# call chain: pulse_callers_with_add_atmosphere_emit_atm_points -> get_cafein_data -> store_point_data_atm_cafein
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/pulse_cafein.f90::get_cafein_data::store_point_data_atm"
+mesa_source = "star/private/pulse_cafein.f90:276-377"
+rust_target = "crates/spyres-star/src/pulse/atm.rs::store_point_data_atm_cafein"
+python_name = ""
+status = "ported"
+transform = "rename:store_point_data_atm_cafein"
+evidence = "test:spyres-star::pulse::atm::tests::pulse_callers_with_add_atmosphere_emit_atm_points"
+issues = []
+
+# call chain: pulse_callers_with_add_atmosphere_emit_atm_points -> get_gyre_data -> store_point_data_atm_gyre
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/pulse_gyre.f90::get_gyre_data::store_point_data_atm"
+mesa_source = "star/private/pulse_gyre.f90:271-314"
+rust_target = "crates/spyres-star/src/pulse/atm.rs::store_point_data_atm_gyre"
+python_name = ""
+status = "ported"
+transform = "rename:store_point_data_atm_gyre"
+evidence = "test:spyres-star::pulse::atm::tests::pulse_callers_with_add_atmosphere_emit_atm_points"
+issues = []
+
+# call chain: pulse_callers_with_add_atmosphere_emit_atm_points -> get_osc_data -> store_point_data_atm_osc
+[[rows]]
+kind = "routine"
+mesa_name = "star/private/pulse_osc.f90::get_osc_data::store_point_data_atm"
+mesa_source = "star/private/pulse_osc.f90:247-347"
+rust_target = "crates/spyres-star/src/pulse/atm.rs::store_point_data_atm_osc"
+python_name = ""
+status = "ported"
+transform = "rename:store_point_data_atm_osc"
+evidence = "test:spyres-star::pulse::atm::tests::pulse_callers_with_add_atmosphere_emit_atm_points"
 issues = []
 
 [[rows]]
@@ -3468,7 +3550,7 @@ notes = "Call chain: run_eve2 (EVE) -> sahaz::ursosz; all 5 mesa-stella-v2 eve2 
 kind = "routine"
 mesa_name = "utils/public/utils_lib.f90::append_data"
 mesa_source = "utils/public/utils_lib.f90:1011-1034"
-rust_target = "crates/spyres-utils/src/unwired.rs::append_data"
+rust_target = "crates/spyres-utils/src/utils_extra.rs::append_data"
 python_name = ""
 status = "ported"
 transform = "identity"
@@ -3480,7 +3562,7 @@ notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalo
 kind = "routine"
 mesa_name = "utils/public/utils_lib.f90::append_data_filter_badnums"
 mesa_source = "utils/public/utils_lib.f90:1036-1063"
-rust_target = "crates/spyres-utils/src/unwired.rs::append_data_filter_badnums"
+rust_target = "crates/spyres-utils/src/utils_extra.rs::append_data_filter_badnums"
 python_name = ""
 status = "ported"
 transform = "identity"
@@ -3492,7 +3574,7 @@ notes = "Library entry point (not called by MESA 26.4.1 engine; unwired standalo
 kind = "routine"
 mesa_name = "utils/public/utils_lib.f90::append_line"
 mesa_source = "utils/public/utils_lib.f90:987-1008"
-rust_target = "crates/spyres-utils/src/unwired.rs::append_line"
+rust_target = "crates/spyres-utils/src/utils_extra.rs::append_line"
 python_name = ""
 status = "ported"
 transform = "identity"
@@ -3521,11 +3603,11 @@ mesa_name = "star/job/run_star_support.f90::do_report_mass_not_fe56"
 mesa_source = "star/job/run_star_support.f90:1420-1444"
 rust_target = "crates/spyres-star/src/init/run_star_support_extra.rs::do_report_mass_not_fe56"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "identity"
-evidence = ""
-issues = ["#2101", "#2058"]
-notes = "Remapped from not_applicable (fortran_io) in #2101 PR2; full code port at run_star_support_extra.rs:508-551 with 0 case_reached.toml hits and no direct Rust test yet."
+evidence = "test:spyres-star::init::run_star_support_extra::tests::do_report_mass_not_fe56_formats_normal_path_and_skips_missing_fe56"
+issues = []
+notes = "Remapped from not_applicable (fortran_io) in #2101 PR2; normal-path unit test added in #2103 (run_star_support_extra.rs)."
 
 # call chain: libhdf5_tar_fit_file_reads_as_h5dump_reports calls Hdf5Io::open_ro and Hdf5Io::create, checking TAR fit reads and round-trip copy.
 [[rows]]

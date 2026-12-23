@@ -88,7 +88,7 @@ use spyres_astero::search::extras_support_unwired::{
     astero_how_many_extra_profile_columns, set_current_from_best,
 };
 use spyres_astero::search::powell_grid::map_bobyqa_param;
-use spyres_astero::search::run_support_unwired::{
+use spyres_astero::search::run_support::{
     simplex_inverse, simplex_param,
 };
 use spyres_astero::search::sample_io::{

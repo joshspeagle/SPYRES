@@ -543,17 +543,15 @@ impl InlistBundle {
             "num_cells_for_smooth_brunt_b",
             0,
         )?;
-        ctrl.try_usize_into(
+        ctrl.try_f64_into(
             "controls",
             &mut mw.tdc_num_innermost_cells_forced_nonturbulent,
             "tdc_num_innermost_cells_forced_nonturbulent",
-            0,
         )?;
-        ctrl.try_usize_into(
+        ctrl.try_f64_into(
             "controls",
             &mut mw.tdc_num_outermost_cells_forced_nonturbulent,
             "tdc_num_outermost_cells_forced_nonturbulent",
-            0,
         )?;
 
         let n_ov = mw.overshoot_sets.len();

@@ -3,7 +3,7 @@
 
 use crate::eos_def_init::{EosDefState, FREEEOS_NUM_ZS};
 use crate::helm::table_io::resolve_mesa_data_dir;
-use crate::tables_4d::load_unwired::load_single_eosdt_do_read;
+use crate::tables_4d::load::load_single_eosdt_do_read;
 use crate::tables_4d::slice_cache::{
     load_or_build_dt_slice_with_cache_path_with_buf,
     reload_verified_dt_slice_streaming_with_buf,
