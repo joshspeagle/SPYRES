@@ -43,7 +43,7 @@ use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::mesh::{Mesh, MeshPlan};
-use spyres_next_engine::state::{SpeciesMajor, State};
+use spyres_next_engine::state::{Layout, SpeciesMajor, State, StructVar, VarClass};
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy};
 
@@ -103,13 +103,24 @@ pub struct SplitMerge {
     pub controls: MeshControls,
     /// Mixing-length parameter, for the profiles the plan reads.
     pub conv: Convection,
+    /// When true the mesh never changes (time-convergence diagnostics of
+    /// prototype `P-TIME`, `#2226`).
+    pub frozen: bool,
+    /// Cell masses of the mesh the last plan was made on (g), for
+    /// [`Mesh::remap_vector`].
+    planned_from: Vec<f64>,
 }
 
 impl SplitMerge {
     /// A split/merge mesh with the given controls.
     #[must_use]
     pub const fn new(controls: MeshControls, conv: Convection) -> Self {
-        Self { controls, conv }
+        Self {
+            controls,
+            conv,
+            frozen: false,
+            planned_from: Vec::new(),
+        }
     }
 
     /// The size `s_k` of every cell (see the module documentation).
@@ -205,6 +216,10 @@ impl<P: MathPolicy> Mesh<P> for SplitMerge {
         state: &State,
         _budget: &ErrorBudget,
     ) -> Result<Option<MeshPlan>, EngineError> {
+        if self.frozen {
+            return Ok(None);
+        }
+        self.planned_from.clone_from(&state.dm);
         let s = self.sizes::<P>(state)?;
         let nz = state.n_zones();
         let mut dm = Vec::with_capacity(nz + nz / 8);
@@ -245,6 +260,64 @@ impl<P: MathPolicy> Mesh<P> for SplitMerge {
 
     fn estimate(&self) -> EstimatorTerm {
         EstimatorTerm::zero(ErrorSource::Mesh)
+    }
+
+    /// Carries a predictor vector across a split or merge (`#2226`): a
+    /// copied cell keeps its values; both halves of a split cell keep the
+    /// cell values, the outer half the old outer face, and the new face
+    /// between them takes the mean of `r^3` and of `L` of the old faces;
+    /// a merged cell takes the mass-weighted mean of the cell values and
+    /// the outer face of the pair. Only differences of two vectors carried
+    /// the same way are used by the predictor, so the result need not
+    /// match the conservative state remap.
+    fn remap_vector(
+        &self,
+        plan: &MeshPlan,
+        layout: &Layout,
+        from: &[f64],
+    ) -> Option<Vec<f64>> {
+        let old = &self.planned_from;
+        let origins = match_plan(old, &plan.dm)?;
+        let nb = layout.block_size();
+        let off = |v| layout.offset(VarClass::Structure(v));
+        let (rho, t, r, l) = (
+            off(StructVar::LnRho)?,
+            off(StructVar::LnT)?,
+            off(StructVar::LnR)?,
+            off(StructVar::Lum)?,
+        );
+        if from.len() != old.len() * nb {
+            return None;
+        }
+        let mut out = vec![0.0; plan.dm.len() * nb];
+        let get = |k: usize, i: usize| from[k * nb + i];
+        for (j, o) in origins.iter().enumerate() {
+            let dst = &mut out[j * nb..(j + 1) * nb];
+            match *o {
+                Origin::Copy(k) | Origin::Half(k, false) => {
+                    dst.copy_from_slice(&from[k * nb..(k + 1) * nb]);
+                }
+                Origin::Half(k, true) => {
+                    dst.copy_from_slice(&from[k * nb..(k + 1) * nb]);
+                    let (r_in, l_in) = if k + 1 < old.len() {
+                        (P::exp(3.0 * get(k + 1, r)), get(k + 1, l))
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    let r3 = 0.5 * (P::exp(3.0 * get(k, r)) + r_in);
+                    dst[r] = P::ln(r3) / 3.0;
+                    dst[l] = 0.5 * (get(k, l) + l_in);
+                }
+                Origin::Merge(k) => {
+                    dst.copy_from_slice(&from[k * nb..(k + 1) * nb]);
+                    let (a, b) = (old[k], old[k + 1]);
+                    for i in [rho, t] {
+                        dst[i] = (a * get(k, i) + b * get(k + 1, i)) / (a + b);
+                    }
+                }
+            }
+        }
+        Some(out)
     }
 }
 

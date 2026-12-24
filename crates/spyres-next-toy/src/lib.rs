@@ -58,6 +58,7 @@ pub mod recipe;
 pub mod run;
 pub mod species;
 pub mod time;
+pub mod tstep;
 
 pub use error::ToyError;
 pub use recipe::{ToyConfig, ToyRecipe};

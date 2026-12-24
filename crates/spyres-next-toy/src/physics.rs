@@ -52,6 +52,7 @@ use spyres_next_engine::micro::{
     BatchKey, Field, NetOut, Provider, ThermoBatch,
 };
 use spyres_next_engine::physics::{declare_hydrostatic, Physics};
+use spyres_next_engine::time::StageCoefficients;
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
     Derived, LayoutBuilder, State, StructVar, VarClass,
@@ -215,6 +216,23 @@ struct ZoneConst {
     ln_mu_out: f64,
 }
 
+/// Time-discretisation terms of one zone at a general implicit stage
+/// (`#2226`), see [`StageCoefficients`].
+struct StageTerms {
+    /// `alpha * dt` (s).
+    alpha_dt: f64,
+    /// Weight of the start-of-step rate terms.
+    theta: f64,
+    /// `sum_j beta_j e(rho_j, T_j, X_stage)` (erg g^-1).
+    e_hist: f64,
+    /// `sum_j beta_j rho_j` (g cm^-3).
+    rho_hist: f64,
+    /// Start-of-step `L_k - L_{k+1} - dm_k eps_k` (erg s^-1).
+    rn: f64,
+    /// Start-of-step `P / rho^2` (erg cm^3 g^-2).
+    pr_n: f64,
+}
+
 /// The four residual rows of one zone, in the order
 /// (hydrostatic, temperature gradient, radius, luminosity).
 fn zone_rows<R: Real, E: Extras>(
@@ -223,6 +241,7 @@ fn zone_rows<R: Real, E: Extras>(
     own: Cell<R>,
     inn: Option<Cell<R>>,
     extras: &E,
+    g: Option<&StageTerms>,
 ) -> [R; 4] {
     let c = R::cst;
     let rho = own.ln_rho.exp();
@@ -244,8 +263,25 @@ fn zone_rows<R: Real, E: Extras>(
         lum: own.lum,
     };
     let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
-    let lumin = (own.lum - l_in - c(z.dm) * (own.eps + extra + eps_grav))
-        / c(z.l_scale);
+    let lumin = match g {
+        None => {
+            (own.lum - l_in - c(z.dm) * (own.eps + extra + eps_grav))
+                / c(z.l_scale)
+        }
+        Some(g) => {
+            // General implicit stage (`#2226`): time differences over the
+            // stage's history, rate terms weighted by `1 - theta` at the
+            // iterate and `theta` at the start of the step.
+            let th = g.theta;
+            let pr = c(1.0 - th) * p / (rho * rho) + c(th * g.pr_n);
+            let egrav = (c(g.e_hist) - own.e) / c(g.alpha_dt)
+                + pr * (rho - c(g.rho_hist)) / c(g.alpha_dt);
+            (c(1.0 - th) * (own.lum - l_in - c(z.dm) * (own.eps + extra))
+                + c(th * g.rn)
+                - c(z.dm) * egrav)
+                / c(z.l_scale)
+        }
+    };
     let (hydro, tgrad) = match out {
         None => {
             // Grey boundary condition at the centre of cell 0.
@@ -356,6 +392,12 @@ pub fn fill_thermo_batch(state: &State, b: &mut ThermoBatch) {
 pub struct StructureScratch {
     batch: ThermoBatch,
     net: NetOut,
+    /// Per iterate at a general stage (`#2226`): `ln mu` of the stage
+    /// composition and the history sums of [`StageTerms`].
+    general: bool,
+    ln_mu: Vec<f64>,
+    e_hist: Vec<f64>,
+    rho_hist: Vec<f64>,
 }
 
 /// The toy structure equations.
@@ -373,6 +415,13 @@ pub struct ToyStructure {
     e_start: Vec<f64>,
     ln_mu: Vec<f64>,
     m_face: Vec<f64>,
+    /// When true, stages other than backward Euler use the general stage
+    /// rows (`#2226`); the backward-Euler path is unchanged.
+    pub general_stages: bool,
+    /// Per try, in general mode: start-of-step `L_k - L_{k+1} - dm eps`
+    /// (erg s^-1) and `P / rho^2`, with the start-of-step composition.
+    rn: Vec<f64>,
+    pr_n: Vec<f64>,
 }
 
 impl ToyStructure {
@@ -389,6 +438,9 @@ impl ToyStructure {
             e_start: Vec::new(),
             ln_mu: Vec::new(),
             m_face: Vec::new(),
+            general_stages: false,
+            rn: Vec::new(),
+            pr_n: Vec::new(),
         }
     }
 
@@ -410,7 +462,13 @@ impl ToyStructure {
         Ok(())
     }
 
-    fn zone_const(&self, ctx_dt: f64, trial: &State, k: usize) -> ZoneConst {
+    fn zone_const(
+        &self,
+        ctx_dt: f64,
+        trial: &State,
+        k: usize,
+        ln_mu: &[f64],
+    ) -> ZoneConst {
         ZoneConst {
             k,
             dm: trial.dm[k],
@@ -422,9 +480,107 @@ impl ToyStructure {
             dt: ctx_dt,
             l_scale: self.l_scale,
             conv: self.conv,
-            ln_mu: self.ln_mu[k],
-            ln_mu_out: if k > 0 { self.ln_mu[k - 1] } else { 0.0 },
+            ln_mu: ln_mu[k],
+            ln_mu_out: if k > 0 { ln_mu[k - 1] } else { 0.0 },
         }
+    }
+
+    /// Start-of-step rate terms of the general stage rows (`#2226`), with
+    /// the start-of-step composition.
+    fn start_rates<P: MathPolicy>(
+        &mut self,
+        start: &State,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let nz = start.n_zones();
+        let mut scratch = StructureScratch::default();
+        self.network_at::<P>(start, &mut scratch, work)?;
+        self.pr_n.clear();
+        self.rn.clear();
+        for k in 0..nz {
+            let mut x = [0.0; N_SPECIES];
+            for (s, xs) in x.iter_mut().enumerate() {
+                *xs = start.x.get(s, k);
+            }
+            let st = eos(
+                Plain::<P>::new(start.ln_rho[k]),
+                Plain::new(start.ln_t[k]),
+                inv_mu(&x),
+            );
+            let rho = st.rho.val();
+            self.pr_n.push(st.p.val() / (rho * rho));
+            let l_in = if k + 1 < nz { start.lum[k + 1] } else { 0.0 };
+            self.rn
+                .push(start.lum[k] - l_in - start.dm[k] * scratch.net.eps_nuc.val[k]);
+        }
+        Ok(())
+    }
+
+    /// History sums of a general stage at the stage composition of
+    /// `ctx.trial` (`#2226`).
+    fn stage_sums<P: MathPolicy, E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        scratch: &mut StructureScratch,
+        work: &mut CostCounters,
+    ) -> Result<(), SolveError> {
+        let o = Offsets::of(ctx.layout)?;
+        let trial = ctx.trial;
+        let nz = trial.n_zones();
+        let st = ctx.stage;
+        scratch.ln_mu.clear();
+        scratch.e_hist.clear();
+        scratch.rho_hist.clear();
+        for k in 0..nz {
+            let mut x = [0.0; N_SPECIES];
+            for (s, xs) in x.iter_mut().enumerate() {
+                *xs = trial.x.get(s, k);
+            }
+            let im = inv_mu(&x);
+            scratch.ln_mu.push(-P::ln(im));
+            let (mut eh, mut rh) = (0.0, 0.0);
+            for j in 0..st.n_history {
+                let h = &ctx.history[j];
+                let (lr, lt) = (h[k * NV + o.rho], h[k * NV + o.t]);
+                let es = eos(Plain::<P>::new(lr), Plain::new(lt), im);
+                eh += st.beta[j] * es.e.val();
+                rh += st.beta[j] * es.rho.val();
+            }
+            scratch.e_hist.push(eh);
+            scratch.rho_hist.push(rh);
+        }
+        work.record(
+            spyres_next_num::WorkEvent::ProviderZones,
+            (st.n_history * nz) as u64,
+        );
+        Ok(())
+    }
+
+    /// The general stage terms of zone `k`, or `None` on the
+    /// backward-Euler path.
+    fn stage_terms<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        scratch: &StructureScratch,
+        k: usize,
+    ) -> Option<StageTerms> {
+        if !scratch.general {
+            return None;
+        }
+        let st = ctx.stage;
+        let (rn, pr_n) = if st.theta == 0.0 {
+            (0.0, 0.0)
+        } else {
+            (self.rn[k], self.pr_n[k])
+        };
+        Some(StageTerms {
+            alpha_dt: st.alpha * ctx.dt,
+            theta: st.theta,
+            e_hist: scratch.e_hist[k],
+            rho_hist: scratch.rho_hist[k],
+            rn,
+            pr_n,
+        })
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
@@ -495,6 +651,9 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
         self.ln_mu.clear();
         self.ln_mu.extend((0..nz).map(|k| ln_mu::<P>(trial, k)));
         self.m_face = face_masses(&trial.dm);
+        if self.general_stages {
+            self.start_rates::<P>(_start, _work)?;
+        }
         Ok(())
     }
 
@@ -507,7 +666,13 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
         scratch: &mut StructureScratch,
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
-        self.network_at::<P>(ctx.trial, scratch, work)
+        self.network_at::<P>(ctx.trial, scratch, work)?;
+        scratch.general = self.general_stages
+            && *ctx.stage != StageCoefficients::backward_euler();
+        if scratch.general {
+            self.stage_sums::<P, E>(ctx, scratch, work)?;
+        }
+        Ok(())
     }
 
     fn residual<E: Extras>(
@@ -527,14 +692,17 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
             derived: ctx.derived,
             net: &scratch.net,
         };
+        let ln_mu = if scratch.general { &scratch.ln_mu } else { &self.ln_mu };
         for k in ctx.zones.clone() {
-            let z = self.zone_const(ctx.dt, trial, k);
+            let z = self.zone_const(ctx.dt, trial, k, ln_mu);
+            let g = self.stage_terms(ctx, scratch, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.plain::<P>(k - 1)),
                 cells.plain::<P>(k),
                 (k + 1 < nz).then(|| cells.plain::<P>(k + 1)),
                 ctx.extras,
+                g.as_ref(),
             );
             for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
                 f[k * NV + pos] += r.val();
@@ -560,14 +728,17 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
             derived: ctx.derived,
             net: &scratch.net,
         };
+        let ln_mu = if scratch.general { &scratch.ln_mu } else { &self.ln_mu };
         for k in ctx.zones.clone() {
-            let z = self.zone_const(ctx.dt, trial, k);
+            let z = self.zone_const(ctx.dt, trial, k, ln_mu);
+            let g = self.stage_terms(ctx, scratch, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
                 cells.dual::<P>(k, 1, o),
                 (k + 1 < nz).then(|| cells.dual::<P>(k + 1, 2, o)),
                 ctx.extras,
+                g.as_ref(),
             );
             for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
                 for (s, d) in r.d.iter().enumerate() {

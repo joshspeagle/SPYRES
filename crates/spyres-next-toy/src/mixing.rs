@@ -59,7 +59,7 @@ impl<P: MathPolicy> RowContributor<P> for ConvectiveMixing {
 /// Solves the implicit-diffusion system (rows below) for each right-hand
 /// side in `rhs`, in place. The matrix is a diagonally dominant M-matrix,
 /// so elimination needs no pivoting.
-fn thomas(lo: &[f64], up: &[f64], rhs: &mut [&mut [f64]]) {
+pub(crate) fn thomas(lo: &[f64], up: &[f64], rhs: &mut [&mut [f64]]) {
     // Rows are `-lo_k x_{k-1} + (1 + lo_k + up_k) x_k - up_k x_{k+1}` with
     // `lo, up >= 0`. Gaussian elimination keeps the pivot as
     // `piv_k = up_k + ex_k` with the row excess `ex_k = 1 + lo_k ex_{k-1} /

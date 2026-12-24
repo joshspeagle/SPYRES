@@ -77,6 +77,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     if first == "time" {
         return spyres_next_lab::time_cmd::run(&args[1..]).map(ExitCode::from);
     }
+    if first == "tstep" {
+        return spyres_next_lab::tstep_cmd::run(&args[1..]).map(ExitCode::from);
+    }
     if first == "toy" {
         return spyres_next_lab::toy_cmd::run(&args[1..]).map(ExitCode::from);
     }

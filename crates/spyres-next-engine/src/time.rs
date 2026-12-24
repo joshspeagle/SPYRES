@@ -102,6 +102,42 @@ pub trait Integrator: Component {
     /// them drops them all). Called only when `past` is not empty; the
     /// default leaves `x` as it is.
     fn predict(&self, _past: &[PastStep], _dt: f64, _x: &mut [f64]) {}
+
+    /// Whether the result of [`Integrator::predict`] is the starting guess
+    /// of the first stage's Newton solve. The default, `true`, keeps the
+    /// contract above (one `predict` call per try, at the start of the
+    /// solve). An integrator that returns `false` has `predict` called once
+    /// at the start of every try instead (when `past` is not empty), before
+    /// the split operators, which receive the prediction in
+    /// [`crate::products::StepProducts::predicted`]; Newton's starts then
+    /// come from [`Integrator::stage_guess`] (prototype `P-TIME`, `#2226`).
+    fn newton_guess(&self) -> bool {
+        true
+    }
+
+    /// Writes the starting guess of stage `stage` into `x`, which holds the
+    /// result of the previous stage (or the start of the solve) on entry.
+    /// `history` is as in [`Integrator::estimate`], up to the previous
+    /// stage; `predicted` is the end-of-step prediction of this try, if
+    /// any. The default leaves `x` as it is (`#2226`).
+    fn stage_guess(
+        &self,
+        _stage: usize,
+        _history: &[Vec<f64>],
+        _predicted: Option<&[f64]>,
+        _dt: f64,
+        _x: &mut [f64],
+    ) {
+    }
+
+    /// Whether each stage sees the composition linearly interpolated in
+    /// time between the start of the step and the end of the split
+    /// sequence, at the stage end ([`StageCoefficients::end`]). The
+    /// default, `false`, holds the post-split composition in every stage
+    /// (`#2226`).
+    fn stage_composition(&self) -> bool {
+        false
+    }
 }
 
 /// An accepted step kept for [`Integrator::predict`].

@@ -62,6 +62,24 @@ pub struct StepProducts {
     /// Specific energy released by the split burn over the try, per cell
     /// (erg g^-1). Empty or of length `n_zones`.
     pub eps_split_burn: Vec<f64>,
+    /// The integrator's end-of-step prediction of the structure for this
+    /// try, when it predicts (`#2226`): split operators may integrate along
+    /// the path from the start state to it.
+    pub predicted: Option<PredictedStructure>,
+}
+
+/// An end-of-step prediction of the structure unknowns, per cell or face
+/// as in [`crate::state::State`] (`#2226`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PredictedStructure {
+    /// ln(rho / g cm^-3) per cell.
+    pub ln_rho: Vec<f64>,
+    /// ln(T / K) per cell.
+    pub ln_t: Vec<f64>,
+    /// ln(r / cm) at each outer face.
+    pub ln_r: Vec<f64>,
+    /// Luminosity (erg s^-1) at each outer face.
+    pub lum: Vec<f64>,
 }
 
 impl StepProducts {
@@ -71,6 +89,7 @@ impl StepProducts {
         self.mix_type.clear();
         self.boundaries.clear();
         self.eps_split_burn.clear();
+        self.predicted = None;
     }
 
     /// Checks that every per-face and per-cell list is empty or has one

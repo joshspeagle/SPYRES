@@ -18,6 +18,7 @@ pub mod sha256;
 pub mod time_cmd;
 pub mod timing;
 pub mod toy_cmd;
+pub mod tstep_cmd;
 
 pub use spyres_next_num::CostCounters;
 

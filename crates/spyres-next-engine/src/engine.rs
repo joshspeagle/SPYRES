@@ -116,7 +116,7 @@ use crate::micro::{
 };
 use crate::newton::{normalize, Newton, NonlinearSystem, ZoneSet};
 use crate::physics::Physics;
-use crate::products::StepProducts;
+use crate::products::{PredictedStructure, StepProducts};
 use crate::recipe::{Component, Components, Recipe};
 use crate::split::{SplitOp, Splitting};
 use crate::state::{
@@ -752,6 +752,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &self.wasted
     }
 
+    /// The recipe's components, for reading their records (`#2226`).
+    #[must_use]
+    pub const fn components(&self) -> &Components<P, R> {
+        &self.components
+    }
+
     /// The confidence report so far: every step accepted with an error
     /// recorded as a model approximation (stall rule) or with a source of
     /// order `0` over its share (module docs).
@@ -1198,6 +1204,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     fn attempt(&mut self, dt: f64) -> Result<Vec<EstimatorTerm>, EngineError> {
         let mut terms = Vec::new();
         self.products.clear();
+        self.predict_structure(dt)?;
         let stages = self.components.splitting.stages().to_vec();
         for stage in stages {
             let h = stage.fraction * dt;
@@ -1272,6 +1279,35 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         Ok(terms)
     }
 
+    /// Writes the integrator's end-of-step prediction for a try of `dt`
+    /// into the products, when it predicts, has history and does not use
+    /// the prediction as Newton's start (`#2226`).
+    fn predict_structure(&mut self, dt: f64) -> Result<(), EngineError> {
+        let integrator = &self.components.integrator;
+        // Only for integrators whose prediction is not Newton's start: the
+        // others keep exactly one `predict` call per try, in the solve.
+        if integrator.predictor_depth() == 0
+            || self.past.is_empty()
+            || integrator.newton_guess()
+        {
+            return Ok(());
+        }
+        let trial = self.state.trial();
+        let n = trial.n_zones() * self.layout.block_size();
+        let mut x = vec![0.0; n];
+        self.layout.gather(trial, &mut x)?;
+        integrator.predict(&self.past, dt, &mut x);
+        let mut pred = trial.clone();
+        self.layout.scatter(&x, &mut pred)?;
+        self.products.predicted = Some(PredictedStructure {
+            ln_rho: pred.ln_rho,
+            ln_t: pred.ln_t,
+            ln_r: pred.ln_r,
+            lum: pred.lum,
+        });
+        Ok(())
+    }
+
     /// Checks the lengths of the shared products against the trial state.
     fn check_products(&self) -> Result<(), EngineError> {
         self.products
@@ -1334,12 +1370,46 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let mut x = vec![0.0; n];
         layout.gather(trial, &mut x)?;
         history.push(x.clone());
-        if !past.is_empty() {
+        if !past.is_empty() && integrator.newton_guess() {
             integrator.predict(past, dt, &mut x);
         }
+        let predicted: Option<Vec<f64>> =
+            match (&products.predicted, integrator.newton_guess()) {
+                (Some(p), false) => {
+                    let mut tmp = trial.clone();
+                    tmp.ln_rho.clone_from(&p.ln_rho);
+                    tmp.ln_t.clone_from(&p.ln_t);
+                    tmp.ln_r.clone_from(&p.ln_r);
+                    tmp.lum.clone_from(&p.lum);
+                    let mut v = vec![0.0; n];
+                    layout.gather(&tmp, &mut v)?;
+                    Some(v)
+                }
+                _ => None,
+            };
+        // Per-stage composition (`#2226`): the post-split composition is
+        // the end point; each stage sees the linear interpolation in time.
+        let x_end = integrator.stage_composition().then(|| trial.x.clone());
         let coupled_transport = coupled.then_some(&*transport);
         for i in 0..integrator.n_stages() {
             let stage = integrator.stage(i);
+            integrator.stage_guess(i, &history, predicted.as_deref(), dt, &mut x);
+            if let Some(xe) = &x_end {
+                #[allow(clippy::float_cmp)] // 1.0 marks the step end exactly
+                if stage.end == 1.0 {
+                    trial.x.clone_from(xe);
+                } else {
+                    let c = stage.end;
+                    for s in 0..xe.n_species() {
+                        let (a, b) = (start.x.species(s), xe.species(s));
+                        let out = trial.x.species_mut(s);
+                        for k in 0..out.len() {
+                            out[k] = a[k] + c * (b[k] - a[k]);
+                        }
+                    }
+                }
+                derived.invalidate();
+            }
             let outcome = {
                 let mut system = StageSystem::<P, R, E> {
                     layout,
