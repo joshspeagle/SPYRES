@@ -528,7 +528,7 @@ def _mismatches(
     result: list[str] = mod._provenance_mismatches(
         mod._provenance_view(direct),
         mod._provenance_view(other),
-        other_may_add_static_keys=via_config,
+        other_is_via_config=via_config,
     )
     return result
 
@@ -582,3 +582,42 @@ def test_provenance_one_sided_keys() -> None:
         "history": [_ev("ExtrasHook", 2.0, model_number=7)],
     }
     assert _mismatches(direct, other) == ["controls.dt_extra"]
+
+
+def test_provenance_converter_consumed_keys_are_named_and_via_config_only() -> (
+    None
+):
+    mod = _load_module()
+    assert mod.CONVERTER_CONSUMED_KEYS == frozenset(
+        {"binary_job.inlist_names(1)", "binary_job.inlist_names(2)"}
+    )
+    direct = _direct_provenance()
+    direct["binary_job.inlist_names(1)"] = {
+        "effective_value": "inlist1",
+        "history": [_ev("InlistAssignment", "inlist1")],
+    }
+    direct["binary_job.inlist_names(3)"] = {
+        "effective_value": "inlist3",
+        "history": [_ev("InlistAssignment", "inlist3")],
+    }
+    # Only the named slots are exempt, and only against via_config.
+    assert _mismatches(direct, _config_provenance()) == [
+        "binary_job.inlist_names(3)"
+    ]
+    other = _config_provenance()
+    del other["star_job.history_columns_file"]
+    assert _mismatches(direct, other, via_config=False) == [
+        "binary_job.inlist_names(1)",
+        "binary_job.inlist_names(3)",
+    ]
+
+
+def test_provenance_runtime_stage_label_must_match() -> None:
+    # Runtime events are compared with their stage label, so a mode that
+    # labels the same write differently fails (#2234 astero search
+    # controls, now labelled `astero` in both modes).
+    other = _config_provenance()
+    other["controls.max_model_number"]["history"][1]["stage_id"] = "astero"
+    assert _mismatches(_direct_provenance(), other) == [
+        "controls.max_model_number"
+    ]

@@ -24,8 +24,9 @@ use spyres_schema::provenance::{
     ControlWriteLog, ProvenanceValue, SourceLocation, WriteKind, WriteRecord,
 };
 use spyres_schema::{
-    is_include_key, parse_defaults_file, parse_namelist_file,
-    section_include_prefix, ControlDefault, ControlValue, NamelistAssignment,
+    default_mesa_lower_bound, is_include_key, parse_defaults_file,
+    parse_namelist_file, section_include_prefix, ControlDefault, ControlValue,
+    NamelistAssignment,
 };
 use spyres_star::inlist::parser::InlistBundle;
 
@@ -53,6 +54,11 @@ struct SectionWalk<'a> {
     prefix: String,
     slots: Slots,
     log: ControlWriteLog,
+    /// `.defaults` declarations, used to name the slot of an unsubscripted
+    /// assignment to an array control (`None`: names are left as written).
+    defaults: Option<&'a mut MesaDefaults>,
+    /// Lowest integer subscript written to each array key in this walk.
+    min_subscript: HashMap<String, i64>,
 }
 
 /// Whether a missing extra inlist ends this namelist's reading silently
@@ -99,17 +105,45 @@ fn slot_of(assign: &NamelistAssignment, base: &str) -> Option<usize> {
 }
 
 impl SectionWalk<'_> {
+    /// The subscript an assignment is recorded under. A Fortran namelist
+    /// read of one unsubscripted value into an array sets its first element,
+    /// so for a control the `.defaults` files declare as an array (or that
+    /// this walk saw subscripted) the slot is named explicitly, as the
+    /// converter names it (`spyres.migrate.resolver._array_lower_bound_slot`:
+    /// the array's lower bound, else the lowest subscript written).
+    fn record_subscript(
+        &mut self,
+        assign: &NamelistAssignment,
+    ) -> Option<String> {
+        let key = assign.name.to_ascii_lowercase();
+        if let Some(sub) = assign.subscript.as_deref() {
+            if let Ok(idx) = sub.trim().parse::<i64>() {
+                let min = self.min_subscript.entry(key).or_insert(idx);
+                *min = (*min).min(idx);
+            }
+            return Some(sub.to_owned());
+        }
+        if let Some(defs) = self.defaults.as_deref_mut() {
+            if defs.is_array(&self.namelist, &key) {
+                let lb = default_mesa_lower_bound(&self.namelist, &key, 0);
+                return Some(lb.to_string());
+            }
+        }
+        self.min_subscript.get(&key).map(ToString::to_string)
+    }
+
     fn record(
         &mut self,
         assign: &NamelistAssignment,
         file: &str,
         chain: &[String],
     ) {
+        let subscript = self.record_subscript(assign);
         self.log.record_write(WriteRecord {
             kind: WriteKind::InlistAssignment,
             namelist: &self.namelist,
             key: &assign.name,
-            subscript: assign.subscript.as_deref(),
+            subscript: subscript.as_deref(),
             old_value: None,
             value: ProvenanceValue::from(&assign.value),
             model_number: None,
@@ -275,6 +309,8 @@ impl SectionWalk<'_> {
 /// Reads `entry_inlist` in `case_dir` once per namelist in `namelists` and
 /// returns one load [`ControlWriteLog`] per namelist (scoped to `stage_id`)
 /// holding an `InlistAssignment` event for every assignment, in read order.
+/// With `defaults`, an unsubscripted assignment to an array control is
+/// recorded under its first element's subscript ([`SectionWalk`]).
 ///
 /// # Errors
 /// Returns a message when the entry inlist or an extra inlist it names cannot
@@ -284,6 +320,7 @@ pub fn inlist_load_logs(
     entry_inlist: &str,
     stage_id: &str,
     namelists: &[&str],
+    mut defaults: Option<&mut MesaDefaults>,
 ) -> Result<Vec<(String, ControlWriteLog)>, String> {
     let entry = InlistBundle::resolve_inlist_path(case_dir, entry_inlist)
         .ok_or_else(|| {
@@ -301,6 +338,8 @@ pub fn inlist_load_logs(
             namelist,
             slots: Slots::default(),
             log: ControlWriteLog::new(stage_id),
+            defaults: defaults.as_deref_mut(),
+            min_subscript: HashMap::new(),
         };
         walk.walk(&entry, 1, &[])?;
         out.push((walk.namelist, walk.log));
@@ -418,6 +457,18 @@ impl MesaDefaults {
         res.as_deref().map_err(Clone::clone)
     }
 
+    /// Whether the `.defaults` files declare `namelist::key` as an array;
+    /// `false` when it is undeclared or no MESA root was found.
+    pub fn is_array(&mut self, namelist: &str, key: &str) -> bool {
+        self.entries(namelist).is_ok_and(|entries| {
+            entries
+                .iter()
+                .rev()
+                .find(|(_, c)| c.name.eq_ignore_ascii_case(key))
+                .is_some_and(|(_, c)| c.is_array)
+        })
+    }
+
     /// The `.defaults` value of `namelist::key(subscript)`; the last
     /// declaration wins, as the included files assign in order.
     ///
@@ -439,8 +490,10 @@ impl MesaDefaults {
                 format!("no .defaults declaration for {namelist}.{key}")
             })?;
         let want = match subscript {
-            Some(s) => Some(s.trim()),
-            None if ctrl.is_array => Some("1"),
+            Some(s) => Some(s.trim().to_owned()),
+            None if ctrl.is_array => {
+                Some(default_mesa_lower_bound(namelist, key, 0).to_string())
+            }
             None => None,
         };
         let value = want

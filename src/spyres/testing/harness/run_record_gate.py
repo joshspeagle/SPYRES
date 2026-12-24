@@ -329,6 +329,8 @@ def merge_stage_run_records(
     ``errors`` when stage ``k - 1`` loaded the control from its settings;
     a key that stage ``k - 1`` only wrote while running and that has no
     default is engine state outside the namelists and is not reset.
+    Unsubscripted writes to array controls are first renamed to their first
+    element (:func:`stage_resets.canonical_provenance`).
 
     Args:
         records: Non-empty sequence of ``(stage_label, run_record)`` pairs in
@@ -485,11 +487,12 @@ def merge_stage_run_records(
         raw_prov = rec.get("provenance")
         if not isinstance(raw_prov, Mapping):
             raw_prov = {}
+        if defaults_lookup is None:
+            defaults_lookup = stage_resets.mesa_defaults_lookup()
+        raw_prov = stage_resets.canonical_provenance(raw_prov, defaults_lookup)
         for qkey in sorted(
             prev_written - stage_resets.stage_loaded_keys(raw_prov)
         ):
-            if defaults_lookup is None:
-                defaults_lookup = stage_resets.mesa_defaults_lookup()
             nl, base, sub = stage_resets.split_qualified_key(qkey)
             default = defaults_lookup(nl, base, sub)
             if default is None and qkey not in prev_settings:

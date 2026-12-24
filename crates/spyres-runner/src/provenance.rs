@@ -397,7 +397,13 @@ impl ProvenanceCollector {
         inlist: &str,
         namelists: &[&str],
     ) -> Option<Vec<(String, ControlWriteLog)>> {
-        match inlist_load_logs(case_dir, inlist, stage_id, namelists) {
+        match inlist_load_logs(
+            case_dir,
+            inlist,
+            stage_id,
+            namelists,
+            Some(&mut self.defaults),
+        ) {
             Ok(load) => Some(load),
             Err(msg) => {
                 self.record_error(
@@ -426,7 +432,23 @@ impl ProvenanceCollector {
         inlist: &str,
         model: &StarModel,
     ) {
-        let mut logs = collect_star_model_logs(stage_id, model);
+        self.push_direct_star_logs(
+            stage_id,
+            case_dir,
+            inlist,
+            collect_star_model_logs(stage_id, model),
+        );
+    }
+
+    /// [`Self::push_direct_star_stage`] on already collected star logs
+    /// (`<stage>:controls`, `:job`, `:eos`, `:kap`).
+    pub fn push_direct_star_logs(
+        &mut self,
+        stage_id: &str,
+        case_dir: &Path,
+        inlist: &str,
+        mut logs: Vec<(String, ControlWriteLog)>,
+    ) {
         self.add_inlist_load_events(
             stage_id,
             case_dir,

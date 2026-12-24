@@ -746,6 +746,13 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_static_provenance_agreement.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Runs scripts/ci/check_static_provenance.py over the 106 end-to-end manifest cases: the load-time run record of a direct run (inlist walk plus stage-boundary .defaults resets) must agree with that of the converted spyres-config/1 run under the provenance rules of scripts/ci/compare_acceptance_campaigns.py, with a negative control (#2234)."
+
+[[tests]]
 path = "crates/spyres-runner/tests/config_intake_digest_k3/main.rs"
 language = "rust"
 module = "tooling"

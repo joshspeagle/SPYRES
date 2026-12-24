@@ -219,7 +219,7 @@ pub fn run_binary_suite_case(
 /// `&binary_job` and `&binary_controls` reads of the entry inlist onto the
 /// binary log, and each star's inlist onto its `donor:` / `accretor:` logs,
 /// matching the logs a `spyres-config/1` binary run records.
-fn add_binary_direct_load_events(
+pub(crate) fn add_binary_direct_load_events(
     provenance: &mut ProvenanceCollector,
     case_dir: &Path,
     inlist_opts: InlistLoadOptions,

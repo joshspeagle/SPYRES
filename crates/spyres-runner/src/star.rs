@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use spyres_schema::provenance::ControlWriteLog;
 use spyres_schema::run_record::RunRecord;
 use spyres_star::controls::StarError;
 use spyres_star::init::rn_parser::{parse_rn_stages_with_multi_stars, RnStage};
@@ -709,11 +710,23 @@ pub fn run_test_suite_case_with_run_record(
 ///
 /// # Errors
 /// Returns [`StarError`] if `inlist` parsing, stage execution, or log output fails.
-#[allow(clippy::too_many_lines)]
 pub fn run_star_case(
     orig_case_dir: &Path,
     opts: StarRunOptions<'_>,
     extras: &mut dyn StarExtras,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    run_star_case_with_unstaged_logs(orig_case_dir, opts, extras, Vec::new())
+}
+
+/// [`run_star_case`], with `unstaged_logs` (the search controls of an astero
+/// `astero_just_call_my_extras_check_model` case) added to the run record
+/// outside any stage.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn run_star_case_with_unstaged_logs(
+    orig_case_dir: &Path,
+    opts: StarRunOptions<'_>,
+    extras: &mut dyn StarExtras,
+    unstaged_logs: Vec<(String, ControlWriteLog)>,
 ) -> Result<(CaseRunReport, RunRecord), StarError> {
     let StarRunOptions {
         skip_optional,
@@ -907,6 +920,7 @@ pub fn run_star_case(
 
     cold_nets_guard.flush()?;
 
+    provenance.push_unstaged(unstaged_logs);
     let run_record = provenance.finish_suite("star", &case_name);
     maybe_write_run_record(logs_opts.output_root, &run_record)?;
     let report = finalize_case_run_report(

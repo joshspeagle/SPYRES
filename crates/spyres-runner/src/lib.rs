@@ -13,6 +13,7 @@ pub mod provenance;
 pub mod pulse_test;
 pub mod staging;
 pub mod star;
+pub mod static_provenance;
 
 pub use crate::astero::{
     copy_generated_staged_artifacts, is_astero_search_passed, run_astero_case,
@@ -55,4 +56,7 @@ pub use crate::star::{
     run_test_suite_photo_restart_with_extras,
     run_test_suite_restart_with_extras, stage_cold_run_nets,
     ColdNetsOutputGuard, StarRunOptions,
+};
+pub use crate::static_provenance::{
+    config_static_run_record, direct_static_run_record,
 };

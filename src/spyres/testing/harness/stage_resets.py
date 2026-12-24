@@ -51,7 +51,13 @@ class DefaultValue:
     value: Any
     file: str
     line: int
+    array_slot: str | None = None
+    """For an array control looked up without a subscript: the slot an
+    unsubscripted assignment writes (the first element), else ``None``."""
 
+
+_ALL_SLOTS = ":"
+"""Table subscript of a ``.defaults`` broadcast ``x(:) = v``."""
 
 DefaultsLookup = Callable[[str, str, str | None], DefaultValue | None]
 """``(namelist, key, subscript) -> DefaultValue`` or ``None`` when unknown."""
@@ -182,7 +188,9 @@ def make_reset_event(
     return ev
 
 
-def _discover_defaults_root() -> pathlib.Path | None:
+def discover_defaults_root() -> pathlib.Path | None:
+    """MESA root holding ``*/defaults``: ``MESA_DIR``, else the cached MESA
+    test inputs, else ``None``."""
     from spyres.data import fetch
     from spyres.migrate import resolver
 
@@ -217,7 +225,7 @@ def mesa_defaults_lookup(
         root = (
             pathlib.Path(mesa_dir)
             if mesa_dir is not None
-            else _discover_defaults_root()
+            else discover_defaults_root()
         )
         out: dict[str, dict[tuple[str, str | None], DefaultValue]] = {}
         if root is None:
@@ -229,9 +237,13 @@ def mesa_defaults_lookup(
                 for a in assigns:
                     if a.is_null:
                         continue
-                    slots[(a.key.lower(), a.subscript)] = DefaultValue(
-                        a.value, file_label, a.line
-                    )
+                    value = DefaultValue(a.value, file_label, a.line)
+                    slots[(a.key.lower(), a.subscript)] = value
+                    if a.is_slice and (a.slice_spec or "").strip() == ":":
+                        # `x(:) = v` sets every element, but the parser
+                        # expands it to slot 1 only when the bound is
+                        # unknown; keep it for the other slots.
+                        slots[(a.key.lower(), _ALL_SLOTS)] = value
         return out
 
     def _lookup(
@@ -243,7 +255,80 @@ def mesa_defaults_lookup(
         slots = table.get(namelist.lower(), {})
         k = key.lower()
         if subscript is not None:
-            return slots.get((k, subscript.strip())) or slots.get((k, None))
-        return slots.get((k, None)) or slots.get((k, "1"))
+            return (
+                slots.get((k, subscript.strip()))
+                or slots.get((k, _ALL_SLOTS))
+                or slots.get((k, None))
+            )
+        scalar = slots.get((k, None))
+        if scalar is not None:
+            return scalar
+        from spyres.migrate import resolver
+
+        first = str(resolver._lower_bound_for(namelist, k, 0))
+        element = slots.get((k, first))
+        if element is None:
+            return None
+        return dataclasses.replace(element, array_slot=first)
 
     return _lookup
+
+
+def canonical_provenance(
+    provenance: Mapping[str, Any], defaults_lookup: DefaultsLookup
+) -> dict[str, Any]:
+    """Name unsubscripted writes to array controls by their first element.
+
+    A Fortran namelist read of one unsubscripted value into an array sets
+    its first element, and the converter records such a write as ``key(1)``
+    (``key(0)`` for the zero-based astero arrays); records made without
+    ``.defaults`` information may name it ``key``. Renaming makes the two
+    spellings one slot, so a stage that writes ``x`` and a later one that
+    writes ``x(1)`` neither split the value nor trigger a false reset.
+
+    Args:
+        provenance: One record's ``provenance`` map.
+        defaults_lookup: ``.defaults`` lookup that reports array controls.
+
+    Returns:
+        A new map; renamed entries merge into an existing ``key(slot)``
+        entry in ``seq`` order, and their events gain the ``subscript``.
+    """
+    groups: dict[str, list[tuple[Mapping[str, Any], str | None]]] = {}
+    for qkey in sorted(provenance):
+        entry = provenance[qkey]
+        if not isinstance(entry, Mapping):
+            continue
+        nl, key, sub = split_qualified_key(str(qkey))
+        target, slot = str(qkey), None
+        if sub is None and "__" not in key:
+            found = defaults_lookup(nl, key, None)
+            if found is not None and found.array_slot is not None:
+                slot = found.array_slot
+                target = f"{nl}.{key}({slot})"
+        groups.setdefault(target, []).append((entry, slot))
+    out: dict[str, Any] = {}
+    for target, parts in groups.items():
+        if len(parts) == 1 and parts[0][1] is None:
+            out[target] = parts[0][0]
+            continue
+        events: list[dict[str, Any]] = []
+        for entry, slot in parts:
+            for ev in _events(entry):
+                ev_copy = dict(ev)
+                if slot is not None:
+                    ev_copy["subscript"] = slot
+                events.append(ev_copy)
+        events.sort(key=lambda ev: int(ev.get("seq") or 0))
+        valued = [ev for ev in events if "value" in ev]
+        eff = (
+            valued[-1]["value"]
+            if valued
+            else parts[-1][0].get("effective_value")
+        )
+        out[target] = {
+            **dict(parts[0][0]),
+            "effective_value": eff,
+            "history": events,
+        }
+    return out

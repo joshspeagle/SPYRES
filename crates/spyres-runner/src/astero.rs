@@ -37,7 +37,9 @@ use crate::provenance::{
     ProvenanceCollector, STAR_NAMELISTS,
 };
 use crate::staging::TempCaseStaging;
-use crate::star::{run_star_case, ColdNetsOutputGuard, StarRunOptions};
+use crate::star::{
+    run_star_case_with_unstaged_logs, ColdNetsOutputGuard, StarRunOptions,
+};
 use spyres_schema::run_record::{RunRecord, RunRecordInput};
 use spyres_utils::sha256::compute_sha256_bytes;
 
@@ -59,7 +61,9 @@ fn record_harness_tracks_instrument(
     record.config_digest_sha256 = compute_sha256_bytes(canonical.as_bytes());
 }
 
-fn ensure_entry_inlist_copied(staged_dir: &Path) -> Result<(), StarError> {
+pub(crate) fn ensure_entry_inlist_copied(
+    staged_dir: &Path,
+) -> Result<(), StarError> {
     let inlist_dst = staged_dir.join("inlist");
     if !inlist_dst.exists() && staged_dir.join("rn").is_file() {
         if let Some(first_inlist) = parse_rn_stages(staged_dir, true)?
@@ -452,11 +456,21 @@ pub fn run_astero_case(
         inlist_opts,
     )?;
     if first_bundle.job.astero_just_call_my_extras_check_model {
+        // `run_star_astero` reads the search controls and runs
+        // `init_obs_data` before it checks
+        // `astero_just_call_my_extras_check_model`
+        // (`astero/private/astero_run_support.f90:147-153, 172-174`), as
+        // `run_astero_config` does; the run record keeps those writes.
+        let mut frozen_ctrl = direct_astero_search_controls(
+            staging.staged_dir.as_path(),
+            inlist_opts,
+        )?;
+        init_obs_controls_for_bundle(&first_bundle, &mut frozen_ctrl)?;
         drop(staging);
         let mut default_extras = spyres_star::DefaultStarExtras;
         let ex: &mut dyn StarExtras =
             star_extras.unwrap_or(&mut default_extras);
-        return run_star_case(
+        return run_star_case_with_unstaged_logs(
             orig_case_dir,
             StarRunOptions {
                 skip_optional,
@@ -466,6 +480,10 @@ pub fn run_astero_case(
                 load_opts: inlist_opts,
             },
             ex,
+            vec![(
+                String::from("astero:search_controls"),
+                frozen_ctrl.write_log().clone(),
+            )],
         );
     }
     run_astero_search_case_with_run_record(
@@ -479,24 +497,19 @@ pub fn run_astero_case(
     )
 }
 
-pub(crate) fn run_astero_search_case_with_run_record(
-    staging: &TempCaseStaging,
-    case_name: &str,
-    max_steps_per_stage: Option<usize>,
-    verify_restart: bool,
-    logs_opts: StarLogsOptions<'_>,
+/// Reads a direct run's `&astero_search_controls` and applies the `MESA_DIR`
+/// fallback, as [`run_astero_config`] does for a `spyres-config/1` run. The
+/// controls are labelled with the `astero` stage, the label the config
+/// intake gives them, so both modes record the same events (`#2234`).
+pub(crate) fn direct_astero_search_controls(
+    case_dir: &Path,
     inlist_opts: InlistLoadOptions,
-    set_param: Option<&mut dyn AsteroCaseHooks>,
-) -> Result<(CaseRunReport, RunRecord), StarError> {
-    let t0 = Instant::now();
-    let case_dir = staging.staged_dir.as_path();
-    let _rates_run =
-        spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
+) -> Result<FrozenAsteroControls, StarError> {
     let ctrl =
         parse_astero_search_controls_with_options(case_dir, inlist_opts)?;
     let mut frozen_ctrl = FrozenAsteroControls::freeze_initial(
         ctrl,
-        "stage_1",
+        "astero",
         "astero_search_controls",
         "inlist_astero_search_controls",
     );
@@ -516,6 +529,23 @@ pub(crate) fn run_astero_search_case_with_run_record(
             .map_err(|e| StarError::InvalidInput(e.to_string()))?;
         }
     }
+    Ok(frozen_ctrl)
+}
+
+pub(crate) fn run_astero_search_case_with_run_record(
+    staging: &TempCaseStaging,
+    case_name: &str,
+    max_steps_per_stage: Option<usize>,
+    verify_restart: bool,
+    logs_opts: StarLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    set_param: Option<&mut dyn AsteroCaseHooks>,
+) -> Result<(CaseRunReport, RunRecord), StarError> {
+    let t0 = Instant::now();
+    let case_dir = staging.staged_dir.as_path();
+    let _rates_run =
+        spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
+    let frozen_ctrl = direct_astero_search_controls(case_dir, inlist_opts)?;
 
     let pre_snapshot = if logs_opts.output_root.is_some() {
         Some(snapshot_staged_files(case_dir)?)

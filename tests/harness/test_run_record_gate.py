@@ -893,12 +893,10 @@ def test_merge_stage_run_records_resets_unloaded_controls_to_defaults() -> None:
         ("controls", "max_model_number", None): -1,
         ("controls", "x_ctrl", "2"): 0.0,
     }
-    calls: list[tuple[str, str, str | None]] = []
 
     def lookup(
         nl: str, key: str, sub: str | None
     ) -> stage_resets.DefaultValue | None:
-        calls.append((nl, key, sub))
         val = defaults.get((nl, key, sub))
         if val is None:
             return None
@@ -955,9 +953,15 @@ def test_merge_stage_run_records_resets_unloaded_controls_to_defaults() -> None:
     assert reset["actor"] == stage_resets.STAGE_RESET_ACTOR
     assert reset["value_bits"] == "0x3ff0000000000000"
     # Reset once, at stage 2; stage 3 resets only what stage 2 wrote.
-    assert sorted(calls) == [
-        ("controls", "mesh_delta_coeff", None),
-        ("controls", "x_ctrl", "2"),
+    resets = sorted(
+        (key, ev["stage_id"])
+        for key, entry in prov.items()
+        for ev in entry["history"]
+        if ev.get("actor") == stage_resets.STAGE_RESET_ACTOR
+    )
+    assert resets == [
+        ("controls.mesh_delta_coeff", "stage_2"),
+        ("controls.x_ctrl(2)", "stage_2"),
     ]
     assert merged["errors"] == []
     errs, _ = run_record_gate.validate_run_record(merged, label="merged")
@@ -1005,3 +1009,35 @@ def test_merge_skips_engine_state_and_floats_int_defaults() -> None:
     assert dxdt["effective_value"] == 1.0
     assert isinstance(dxdt["effective_value"], float)
     assert dxdt["history"][-1]["value_bits"] == "0x3ff0000000000000"
+
+
+def test_merge_treats_x_and_x1_of_an_array_as_one_slot() -> None:
+    """A stage that writes ``x`` and a later one that writes ``x(1)`` of an
+    array control write one slot: no reset, one key (#2234)."""
+
+    def lookup(
+        nl: str, key: str, sub: str | None
+    ) -> stage_resets.DefaultValue | None:
+        if key == "required_termination_code_string":
+            return stage_resets.DefaultValue(
+                "", "star_job.defaults", 250, array_slot="1"
+            )
+        return None
+
+    def rec(key: str, value: str) -> dict[str, Any]:
+        ev = _prov_event("InlistAssignment", value, namelist="star_job")
+        return _stage_record({f"star_job.{key}": [ev]})
+
+    merged = run_record_gate.merge_stage_run_records(
+        [
+            ("p1", rec("required_termination_code_string", "max_age")),
+            ("p2", rec("required_termination_code_string(1)", "xa_lim")),
+        ],
+        defaults_lookup=lookup,
+    )
+    prov = merged["provenance"]
+    key = "star_job.required_termination_code_string(1)"
+    assert [k for k in prov if "termination" in k] == [key]
+    assert [ev["value"] for ev in prov[key]["history"]] == ["max_age", "xa_lim"]
+    assert prov[key]["effective_value"] == "xa_lim"
+    assert merged["errors"] == []

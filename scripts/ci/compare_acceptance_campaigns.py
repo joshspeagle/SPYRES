@@ -36,7 +36,10 @@ the config stage name. So for each control:
   ``InlistAssignment``/``StageDefault``/``MesaDefault`` without a
   ``model_number``) must match exactly in kind, stage, model number, value,
   value bits and site;
-- a control recorded in direct mode must be recorded in the other mode;
+- a control recorded in direct mode must be recorded in the other mode,
+  except in ``via_config`` for the keys in :data:`CONVERTER_CONSUMED_KEYS`,
+  which the converter turns into the config's own structure instead of
+  control values;
 - a control recorded only in the other mode fails, except in ``via_config``
   when all its events are static loads (the converter writes some defaults
   as explicit assignments).
@@ -274,21 +277,38 @@ def _provenance_view(provenance: Mapping[str, Any]) -> _ProvenanceView:
     return _ProvenanceView(effective, runtime, frozenset(static_only))
 
 
+CONVERTER_CONSUMED_KEYS: frozenset[str] = frozenset(
+    {"binary_job.inlist_names(1)", "binary_job.inlist_names(2)"}
+)
+"""Controls a direct run records that a ``via_config`` run cannot.
+
+``spyres convert`` turns ``&binary_job inlist_names`` into the
+``[binary.star1]`` and ``[binary.star2]`` tables of the config
+(``spyres.migrate.convert``, ``flatten_inlist_names``), so the config run
+has no such control. The inlists they name are still read in both modes, and
+their controls are compared. Every other direct-mode control, including the
+input files the converter moves to ``[inputs]`` (re-injected as
+``config_v1:inputs`` events), must appear in both records; the static check
+``scripts/ci/check_static_provenance.py`` confirms this list is complete for
+all 106 manifest cases.
+"""
+
+
 def _provenance_mismatches(
     direct: _ProvenanceView,
     other: _ProvenanceView,
     *,
-    other_may_add_static_keys: bool,
+    other_is_via_config: bool,
 ) -> list[str]:
     """Compare two modes' provenance views; return the differing keys.
 
     A key fails when (1) both modes record it with different effective
     values, (2) its runtime events differ, (3) direct records it and the
-    other mode does not, or (4) the other mode records it and direct does
-    not, unless it carries only static load events and
-    ``other_may_add_static_keys`` (``via_config``, whose converter writes
-    some defaults out as explicit assignments, for example re-injected
-    ``[inputs]`` file names).
+    other mode does not, unless ``other_is_via_config`` and the key is in
+    :data:`CONVERTER_CONSUMED_KEYS`, or (4) the other mode records it and
+    direct does not, unless ``other_is_via_config`` and it carries only
+    static load events (the converter writes some defaults out as explicit
+    assignments, for example re-injected ``[inputs]`` file names).
     """
     bad: set[str] = set()
     for key in direct.effective.keys() & other.effective.keys():
@@ -297,10 +317,12 @@ def _provenance_mismatches(
     for key in direct.runtime.keys() | other.runtime.keys():
         if direct.runtime.get(key, []) != other.runtime.get(key, []):
             bad.add(key)
-    bad.update(direct.effective.keys() - other.effective.keys())
+    missing = direct.effective.keys() - other.effective.keys()
     extra = other.effective.keys() - direct.effective.keys()
-    if other_may_add_static_keys:
+    if other_is_via_config:
+        missing = missing - CONVERTER_CONSUMED_KEYS
         extra = extra - other.static_only
+    bad.update(missing)
     bad.update(extra)
     return sorted(bad)
 
@@ -504,7 +526,7 @@ def _compare_run_records(
             diff_keys = _provenance_mismatches(
                 d_prov,
                 _provenance_view(m_rec["provenance"]),
-                other_may_add_static_keys=mode == "via_config",
+                other_is_via_config=mode == "via_config",
             )
             if diff_keys:
                 sample = ", ".join(diff_keys[:5])

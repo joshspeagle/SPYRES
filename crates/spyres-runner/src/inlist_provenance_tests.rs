@@ -10,6 +10,7 @@ use spyres_star::inlist::config_v1::ConfigLoadOptions;
 
 use super::*;
 use crate::provenance::{ProvenanceCollector, STAR_NAMELISTS};
+use spyres_schema::provenance::WriteEvent;
 
 struct TempDir(PathBuf);
 
@@ -57,8 +58,9 @@ fn inlist_walk_records_lines_include_chain_and_skips_directives() {
         "inlist_common",
         "&controls\n  mesh_delta_coeff = 0.8d0\n  max_model_number = 20\n/\n",
     );
-    let logs = inlist_load_logs(&tmp.0, "inlist", "stage_1", &["controls"])
-        .expect("walk succeeds");
+    let logs =
+        inlist_load_logs(&tmp.0, "inlist", "stage_1", &["controls"], None)
+            .expect("walk succeeds");
     let evs = log_of(&logs, "controls").events();
     let got: Vec<(&str, Option<usize>, &str, Vec<String>)> = evs
         .iter()
@@ -88,6 +90,58 @@ fn inlist_walk_records_lines_include_chain_and_skips_directives() {
 }
 
 #[test]
+fn unsubscripted_array_assignment_is_named_by_its_first_element() {
+    let tmp = TempDir::new("array_slot");
+    tmp.write(
+        "star/defaults/star_job.defaults",
+        "      required_termination_code_string(:) = ''\n      \
+         pgstar_flag = .false.\n",
+    );
+    tmp.write(
+        "astero/defaults/astero_search.defaults",
+        "      nl(:) = 0\n",
+    );
+    tmp.write(
+        "inlist",
+        "&star_job\n  required_termination_code_string = 'max_age'\n  \
+         pgstar_flag = .true.\n  extras_lpar(2) = .true.\n  \
+         extras_lpar = .false.\n/\n",
+    );
+    let mut defs = MesaDefaults::new(Some(tmp.0.clone()));
+    let logs = inlist_load_logs(
+        &tmp.0,
+        "inlist",
+        "stage_1",
+        &["star_job"],
+        Some(&mut defs),
+    )
+    .unwrap();
+    let names: Vec<String> = log_of(&logs, "star_job")
+        .events()
+        .iter()
+        .map(WriteEvent::qualified_key)
+        .collect();
+    // A declared array names its lower bound; an undeclared key written
+    // with a subscript earlier in the walk names the lowest one written;
+    // a scalar keeps its bare name.
+    assert_eq!(
+        names,
+        [
+            "star_job.required_termination_code_string(1)",
+            "star_job.pgstar_flag",
+            "star_job.extras_lpar(2)",
+            "star_job.extras_lpar(2)",
+        ]
+    );
+    assert!(defs.is_array("astero_search_controls", "nl"));
+    assert!(!defs.is_array("star_job", "pgstar_flag"));
+    assert_eq!(
+        default_mesa_lower_bound("astero_search_controls", "nl", 0),
+        0
+    );
+}
+
+#[test]
 fn inlist_walk_reads_only_the_requested_namelist() {
     let tmp = TempDir::new("sections");
     tmp.write(
@@ -100,9 +154,14 @@ fn inlist_walk_reads_only_the_requested_namelist() {
         "inlist_b",
         "&star_job\n  pgstar_flag = .false.\n/\n&eos\n  use_FreeEOS = .false.\n/\n",
     );
-    let logs =
-        inlist_load_logs(&tmp.0, "inlist", "stage_1", &["star_job", "eos"])
-            .expect("walk succeeds");
+    let logs = inlist_load_logs(
+        &tmp.0,
+        "inlist",
+        "stage_1",
+        &["star_job", "eos"],
+        None,
+    )
+    .expect("walk succeeds");
     assert_eq!(log_of(&logs, "star_job").events().len(), 1);
     // `inlist_b` is reached only through `&star_job`, so its `&eos` block is
     // never read.
@@ -173,7 +232,7 @@ fn model_logs(
                     old_value: Some(ProvenanceValue::Int(1000)),
                     value: ProvenanceValue::Int(1234),
                     model_number: Some(3),
-                    source: SourceLocation::new("test.f90:1", None, *nl),
+                    source: SourceLocation::new("unit test", None, *nl),
                     reason: None,
                     actor: None,
                     site_id: Some("test:site"),
@@ -471,13 +530,14 @@ fn inlist_walk_matches_engine_loader() {
                 else {
                     continue;
                 };
-                let walk = inlist_load_logs(&case_dir, &name, "s", &namelists)
-                    .unwrap_or_else(|e| {
-                        panic!(
-                            "{}: {name}: engine loads, walk fails: {e}",
-                            case_dir.display()
-                        )
-                    });
+                let walk =
+                    inlist_load_logs(&case_dir, &name, "s", &namelists, None)
+                        .unwrap_or_else(|e| {
+                            panic!(
+                                "{}: {name}: engine loads, walk fails: {e}",
+                                case_dir.display()
+                            )
+                        });
                 assert_eq!(
                     walk_timeline(&walk),
                     engine,
