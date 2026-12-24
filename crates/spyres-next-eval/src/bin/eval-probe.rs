@@ -1,5 +1,13 @@
 // A throwaway probe driver: one long main loop with short local names.
-#![allow(clippy::too_many_lines, clippy::many_single_char_names)]
+#![allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::needless_pass_by_value,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Toy probes of `#2225`: evaluations per zone-step and answers for each
 //! arm, from one relaxed starting model to central hydrogen 1e-4.
@@ -7,10 +15,10 @@
 //! ```text
 //! eval-probe MASS [ARM...]     arms: base pred tfirst pred-tfirst
 //! ```
-#![allow(clippy::cast_precision_loss)]
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use spyres_next_lab::json::Value;
 use spyres_next_lab::ledger::{ExitStatus, Ledger, RunEnd, RunStart};
@@ -21,7 +29,8 @@ use spyres_next_engine::time::Integrator;
 use spyres_next_engine::transport::Transport;
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_eval::{
-    components, settings_with_cache, Eager, Order, Predicting, Probes, Settled,
+    components, settings_with_cache, Eager, OneMode, Order, Predicting, Probes,
+    Settled,
 };
 use spyres_next_num::{CostCounters, Exact};
 use spyres_next_toy::mixing::ConvectiveMixing;
@@ -106,8 +115,8 @@ fn run<I: Integrator, T: Transport<Exact>>(
     transport: T,
     order: Order,
     cache: f64,
+    probes: Probes,
 ) -> Out {
-    let probes = Probes::default();
     let t0 = Instant::now();
     let mut rows = Vec::new();
     let mut zone_steps = 0;
@@ -232,6 +241,8 @@ fn main() {
                 .next()?
                 .split("-dt")
                 .next()?
+                .split("-one")
+                .next()?
                 .parse()
                 .ok()
         };
@@ -244,16 +255,34 @@ fn main() {
             cfg.dt_coeff = c;
         }
         let mix = ConvectiveMixing::new(cfg.conv);
+        let probes = Probes {
+            one_mode: if arm.contains("-one-shadow") {
+                OneMode::Shadow
+            } else if arm.contains("-one") {
+                OneMode::Act
+            } else {
+                OneMode::Off
+            },
+            ..Probes::default()
+        };
+        let pred = Predicting(Arc::clone(&probes.one));
+        let stats = Arc::clone(&probes.one_stats);
         let o = match (
             arm.starts_with("pred"),
             arm.starts_with("full") || arm.starts_with("base"),
         ) {
-            (_, true) => {
-                run(&cfg, &start, BeVarcontrol, Eager(mix), order, cache)
-            }
-            (true, false) => run(&cfg, &start, Predicting, mix, order, cache),
+            (_, true) => run(
+                &cfg,
+                &start,
+                BeVarcontrol,
+                Eager(mix),
+                order,
+                cache,
+                probes,
+            ),
+            (true, false) => run(&cfg, &start, pred, mix, order, cache, probes),
             (false, false) => {
-                run(&cfg, &start, BeVarcontrol, mix, order, cache)
+                run(&cfg, &start, BeVarcontrol, mix, order, cache, probes)
             }
         };
         let w = &o.work;
@@ -311,6 +340,30 @@ fn main() {
             at_xc(&o.rows, 0.2, |r| r.star_age),
             o.rows.last().map_or(f64::NAN, |r| r.star_age)
         );
+        if let Ok(st) = stats.lock() {
+            if !st.is_empty() {
+                let n = st.len();
+                let mut ratio: Vec<f64> = st
+                    .iter()
+                    .filter(|(_, c)| c.is_finite())
+                    .map(|(e, c)| c / e)
+                    .collect();
+                ratio.sort_by(f64::total_cmp);
+                let q = |f: f64| {
+                    ratio
+                        .get(((ratio.len() as f64 - 1.0) * f) as usize)
+                        .copied()
+                        .unwrap_or(f64::NAN)
+                };
+                let tol = cfg.dt_coeff * cfg.newton_target;
+                let over = st.iter().filter(|(_, c)| *c > 0.1 * tol).count();
+                let over_tol = st.iter().filter(|(_, c)| *c > tol).count();
+                println!(
+                    "    one-iteration accepts {n} of {} tries; true/estimated remaining p50 {:.2} p90 {:.2} max {:.2}; true > 0.1 tol: {over}, > tol: {over_tol}",
+                    o.work.tries, q(0.5), q(0.9), q(1.0)
+                );
+            }
+        }
         if o.reuse.0 > 0 {
             println!(
                 "    reused zones checked {}: largest bound {:.2e}; largest error/bound: ln P {:.2}, e {:.2}, kappa {:.2}",

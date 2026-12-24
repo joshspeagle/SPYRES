@@ -90,8 +90,47 @@ impl<P: MathPolicy, T: Provider<P>> Provider<P> for Counting<T> {
 
 /// The toy integrator with a starting guess extrapolated linearly from the
 /// two most recent accepted states, scaled by the step ratio.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Predicting;
+///
+/// It records its displacement for [`OneStep`] in the shared
+/// [`OneInfo`], or nothing when it did not predict (first step, remesh,
+/// retry), so the one-iteration rule falls back to two iterations.
+#[derive(Debug, Clone, Default)]
+pub struct Predicting(pub OneInfo);
+
+/// State shared by [`Predicting`], [`Recording`] and [`OneStep`] within
+/// one solve.
+#[derive(Debug, Clone, Default)]
+pub struct OneShared {
+    /// The predictor's displacement of this solve, until the first
+    /// correction consumes it.
+    pub pred_dx: Option<Vec<f64>>,
+    /// Scaled norms of the predictor displacement and of the first
+    /// correction, set at the first correction.
+    pub d_c1: Option<(f64, f64)>,
+    /// Fingerprint of the last prediction's base (first entry bits and
+    /// `dt` of the most recent accepted state), to detect a retry.
+    pub last_base: Option<(u64, u64)>,
+}
+
+/// Handle on [`OneShared`].
+pub type OneInfo = Arc<Mutex<OneShared>>;
+
+/// Scaled largest change: `|d ln rho|`, `|d ln T|`, `|d ln r|` and
+/// `|dL| / max|L|`, as in [`Recording`].
+fn scaled_max(layout: &Layout, x: &[f64], dx: &[f64]) -> f64 {
+    let nb = layout.block_size().max(1);
+    let nz = x.len() / nb;
+    let l = layout.offset(VarClass::Structure(StructVar::Lum));
+    let lmax = l.map_or(1.0, |l| {
+        (0..nz)
+            .fold(0.0_f64, |m, k| m.max(x[k * nb + l].abs()))
+            .max(1e-300)
+    });
+    (0..nz * nb).fold(0.0_f64, |m, j| {
+        let d = dx[j].abs();
+        m.max(if Some(j % nb) == l { d / lmax } else { d })
+    })
+}
 
 impl Component for Predicting {
     fn name(&self) -> &'static str {
@@ -138,6 +177,26 @@ impl Integrator for Predicting {
     /// when the most recent entry is not the solve's start (it differs from
     /// `x` in the structure unknowns), it plays the part of `x_1`.
     fn predict(&self, past: &[PastStep], dt: f64, x: &mut [f64]) {
+        let start = x.to_vec();
+        Self::predict_into(past, dt, x);
+        if let Ok(mut sh) = self.0.lock() {
+            let base = past.first().and_then(|p| {
+                p.x.first().map(|v| (v.to_bits(), p.dt.to_bits()))
+            });
+            let retry = base.is_some() && base == sh.last_base;
+            sh.last_base = base;
+            let moved = x
+                .iter()
+                .zip(&start)
+                .any(|(a, b)| a.to_bits() != b.to_bits());
+            sh.pred_dx = (moved && !retry)
+                .then(|| x.iter().zip(&start).map(|(a, b)| a - b).collect());
+        }
+    }
+}
+
+impl Predicting {
+    fn predict_into(past: &[PastStep], dt: f64, x: &mut [f64]) {
         let (Some(p0), p1) = (past.first(), past.get(1)) else {
             return;
         };
@@ -240,6 +299,8 @@ pub type SettleLog = Arc<Mutex<Vec<Settled>>>;
 pub struct Recording<G> {
     /// The wrapped globalization.
     pub inner: G,
+    /// Shared with [`Predicting`] and [`OneStep`].
+    pub one: OneInfo,
     /// Threshold scale (the Newton tolerance).
     pub tol: f64,
     /// The log.
@@ -249,6 +310,13 @@ pub struct Recording<G> {
 impl<G: Globalization> Globalization for Recording<G> {
     fn limit(&mut self, layout: &Layout, x: &[f64], dx: &mut [f64]) -> f64 {
         let f = self.inner.limit(layout, x, dx);
+        if let Ok(mut sh) = self.one.lock() {
+            sh.d_c1 = sh.pred_dx.take().and_then(|p| {
+                (p.len() == dx.len()).then(|| {
+                    (scaled_max(layout, x, &p), scaled_max(layout, x, dx))
+                })
+            });
+        }
         let nb = layout.block_size();
         let nz = x.len() / nb.max(1);
         let l = layout.offset(VarClass::Structure(StructVar::Lum));
@@ -313,6 +381,112 @@ impl Termination for Logged {
     }
 }
 
+/// What [`OneStep`] does with its estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OneMode {
+    /// Not used: the toy rule alone.
+    #[default]
+    Off,
+    /// Accepts after one iteration on the estimate.
+    Act,
+    /// Records the estimate, then iterates once more to measure the true
+    /// remaining error (the answer is the two-iteration one).
+    Shadow,
+}
+
+/// Per one-iteration acceptance: the estimated remaining error and, in
+/// shadow mode, the next correction norm (the error actually left).
+pub type OneStats = Arc<Mutex<Vec<(f64, f64)>>>;
+
+/// A termination that can accept after one iteration, taking the ratio of
+/// the first correction to the predictor's displacement as the contraction
+/// `q`; the remaining error is `c q / (1 - q)` as in the toy rule. Without
+/// a trustworthy prediction (none, first step, remesh, retry) or with
+/// `q >= 0.5` it defers to the toy rule, which needs two iterations
+/// unless the first correction alone is within the stop fraction.
+#[derive(Debug, Clone)]
+pub struct OneStep {
+    /// The toy rule (with the settle log).
+    pub inner: Logged,
+    /// Shared with [`Predicting`] and [`Recording`].
+    pub one: OneInfo,
+    /// What to do with the estimate.
+    pub mode: OneMode,
+    /// Acceptance records.
+    pub stats: OneStats,
+    pending: Option<f64>,
+    remaining: Option<f64>,
+}
+
+impl OneStep {
+    /// The rule in `mode`.
+    #[must_use]
+    pub fn new(
+        inner: Logged,
+        one: OneInfo,
+        mode: OneMode,
+        stats: OneStats,
+    ) -> Self {
+        Self {
+            inner,
+            one,
+            mode,
+            stats,
+            pending: None,
+            remaining: None,
+        }
+    }
+}
+
+impl Termination for OneStep {
+    fn check(&mut self, rec: &IterationRecord, tol: f64) -> Verdict {
+        self.remaining = None;
+        let verdict = self.inner.check(rec, tol);
+        if let Some(est) = self.pending.take() {
+            if let Ok(mut st) = self.stats.lock() {
+                st.push((est, rec.correction_norm));
+            }
+        }
+        if rec.iteration != 1 || self.mode == OneMode::Off {
+            return verdict;
+        }
+        let d_c1 = self.one.lock().ok().and_then(|mut sh| sh.d_c1.take());
+        if verdict != Verdict::Continue {
+            return verdict;
+        }
+        let Some((d, c1)) = d_c1 else {
+            return verdict;
+        };
+        let q = if d > 0.0 { c1 / d } else { f64::INFINITY };
+        if q.is_nan() || q >= 0.5 {
+            return verdict;
+        }
+        let est = rec.correction_norm * q / (1.0 - q);
+        if est > RemainingError::STOP_FRACTION * tol {
+            return verdict;
+        }
+        match self.mode {
+            OneMode::Act => {
+                if let Ok(mut st) = self.stats.lock() {
+                    st.push((est, f64::NAN));
+                }
+                self.remaining = Some(est);
+                Verdict::Converged
+            }
+            OneMode::Shadow => {
+                self.pending = Some(est);
+                verdict
+            }
+            OneMode::Off => verdict,
+        }
+    }
+
+    fn remaining_error(&self) -> f64 {
+        self.remaining
+            .unwrap_or_else(|| self.inner.remaining_error())
+    }
+}
+
 /// The toy mixing with the engine's eager refresh before it (the engine's
 /// behaviour before `#2225`: it declares that it reads the shared
 /// microphysics, which it does not).
@@ -363,7 +537,7 @@ impl<P: MathPolicy> Transport<P> for Eager {
 
 /// Newton solver of [`EvalRecipe`].
 pub type EvalNewton =
-    ModularNewton<BlockThomas, Logged, AlwaysRefresh, Recording<TrustRegion>>;
+    ModularNewton<BlockThomas, OneStep, AlwaysRefresh, Recording<TrustRegion>>;
 
 /// The toy recipe with the probe points, over integrator `I` and
 /// transport `T`.
@@ -401,6 +575,12 @@ pub struct Probes {
     pub eos_calls: Arc<AtomicU64>,
     /// Settled-zone log.
     pub settle: SettleLog,
+    /// Shared one-iteration state (give the same handle to [`Predicting`]).
+    pub one: OneInfo,
+    /// One-iteration rule mode.
+    pub one_mode: OneMode,
+    /// One-iteration acceptance records.
+    pub one_stats: OneStats,
 }
 
 /// The components of a probe arm.
@@ -429,13 +609,19 @@ pub fn components<P: MathPolicy, I: Integrator, T: Transport<P>>(
         events: NoEvents,
         linear: BlockThomas,
         newton: ModularNewton::new(
-            Logged {
-                inner: RemainingError::default(),
-                log: Arc::clone(&probes.settle),
-            },
+            OneStep::new(
+                Logged {
+                    inner: RemainingError::default(),
+                    log: Arc::clone(&probes.settle),
+                },
+                Arc::clone(&probes.one),
+                probes.one_mode,
+                Arc::clone(&probes.one_stats),
+            ),
             AlwaysRefresh,
             Recording {
                 inner: TrustRegion::default(),
+                one: Arc::clone(&probes.one),
                 tol,
                 log: Arc::clone(&probes.settle),
             },
