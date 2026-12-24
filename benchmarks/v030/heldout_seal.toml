@@ -1,0 +1,23 @@
+# Held-out seal (#2213). The case list is private; verify with --verify-seal.
+schema = "spyres-heldout-seal/1"
+set_id = "heldout-v1"
+sealed_on = "2026-12-24"
+drawn_by = "a referee agent that implements no prototypes and has no role in tuning the spyres engine"
+sha256 = "fb07b1f30a7bb7c2a8482626ffb4c9c3edd80f51e56ca02a398c5338b9d438b1"
+n_cases = 13
+canonical_form = "UTF-8 lines joined by newline with a trailing newline: 'spyres-heldout/1', 'salt=<64 hex>', then the sorted case ids (suite/case)"
+selection_rule = "Pool: every case of the 106 that is not a canary member. Stratum: the wave assigned by canary_lib.assign_wave and recorded in canary_inventory.toml [waves]. Within each stratum, rank pool cases by SHA-256(salt || 0x00 || case_id) and take the first quota cases. The salt is 32 random bytes from the operating system, stored only in the private plaintext."
+inventory_sha256 = "4f61609e91cb7cd854ee97cb475b757296c74fd276cd252efdd5dc0deb28f370"
+rotation_policy = "heldout-v1 is scored only by the referee, from the first held-out scoring (M2.3) through gate G4 (M2.4) and the generalization step M3.2. It is then retired: its cases become ordinary development cases of their waves. Each coverage wave after the canaries starts with a fresh draw (heldout-v2, -v3, ...) with a new salt, from cases of the next wave and later waves that no implementer has tuned on, following the plan rule that the held-out rotation draws from the next wave. A set whose names reach an implementer is retired at once and redrawn."
+total = 13
+quota_rule = "proportional to stratum pools (largest share deficit first), at least 1 per non-empty stratum, W7 fixed at 0"
+quotas = { W1 = 4, W2 = 4, W3 = 1, W4 = 1, W5 = 1, W6 = 2 }
+
+[strata]
+W1 = { pool = 33, drawn = 4 }
+W2 = { pool = 28, drawn = 4 }
+W3 = { pool = 5, drawn = 1 }
+W4 = { pool = 9, drawn = 1 }
+W5 = { pool = 7, drawn = 1 }
+W6 = { pool = 14, drawn = 2 }
+W7 = { pool = 1, drawn = 0 }
