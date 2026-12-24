@@ -40,6 +40,7 @@ struct CliArgs {
     skip_optional: bool,
     respect_intervals: bool,
     write_profiles: bool,
+    save_search_tracks: bool,
     numerics_mode: Option<NumericsMode>,
     allow_unsupported_controls: bool,
     run_record_path: Option<PathBuf>,
@@ -54,7 +55,7 @@ fn usage() -> &'static str {
      --language <none|rust|python> [--handler <name>] [--status <status>] \
      [--case-dir <path> --output-dir <path> | --out-target <path>] \
      [--single-history-file] [--max-steps <n>] [--skip-optional] \
-     [--respect-intervals] [--write-profiles] \
+     [--respect-intervals] [--write-profiles] [--save-search-tracks] \
      [--numerics-mode <strict|fast>] [--allow-unsupported-controls] \
      [--run-record-path <path>] [--report-json <path>]"
 }
@@ -108,6 +109,7 @@ fn parse_args(
             "--skip-optional" => cfg.skip_optional = true,
             "--respect-intervals" => cfg.respect_intervals = true,
             "--write-profiles" => cfg.write_profiles = true,
+            "--save-search-tracks" => cfg.save_search_tracks = true,
             "--numerics-mode" => {
                 let raw = parse_next_value(&mut args, "--numerics-mode")?;
                 let mode = raw.parse::<NumericsMode>().map_err(|e| {
@@ -447,12 +449,13 @@ fn run_astero_case(
         allow_unsupported_controls: cfg.allow_unsupported_controls,
         resolution_factor: None,
     };
-    let logs_opts = StarLogsOptions::from_target(
+    let mut logs_opts = StarLogsOptions::from_target(
         out_target,
         is_logs_dir,
         cfg.respect_intervals,
         cfg.write_profiles,
     );
+    logs_opts.save_search_tracks = cfg.save_search_tracks && is_logs_dir;
     let (rep, rec) = run_in_opt_mode(cfg.numerics_mode, move || {
         match (astero_hooks, star_extras) {
             (Some(mut h), Some(mut s)) => {
@@ -619,6 +622,7 @@ mod tests {
             "--skip-optional",
             "--respect-intervals",
             "--write-profiles",
+            "--save-search-tracks",
             "--numerics-mode",
             "strict",
             "--allow-unsupported-controls",
@@ -634,8 +638,13 @@ mod tests {
         assert!(cfg.skip_optional);
         assert!(cfg.respect_intervals);
         assert!(cfg.write_profiles);
+        assert!(cfg.save_search_tracks);
         assert!(cfg.allow_unsupported_controls);
         assert_eq!(cfg.numerics_mode, Some(NumericsMode::Strict));
+
+        let defaults = parse(&["--suite", "astero", "--language", "rust"])
+            .expect("minimal args parse");
+        assert!(!defaults.save_search_tracks);
     }
 
     #[test]
