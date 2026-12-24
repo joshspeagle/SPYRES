@@ -9,6 +9,7 @@ description = "Experiment driver for the clean-slate spyres engine (v0.3.0 lab, 
 publish = false
 
 [dependencies]
+spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-next-num = { path = "../spyres-next-num" }
 
 [lints]

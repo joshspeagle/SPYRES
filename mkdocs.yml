@@ -155,6 +155,7 @@ nav:
       - spyres Engine (v0.3.0): design/spyres-engine-v030.md
       - spyres Engine Interfaces (v0.3.0 RFC): design/spyres-engine-interfaces.md
       - Experiment Ledger v1 (v0.3.0): design/experiment-ledger-v1.md
+      - Lab Timing Harness v1 (v0.3.0): design/lab-timing-v1.md
   - Verification:
       - Live Progress Dashboard: benchmarks/progress-dashboard.md
       - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md

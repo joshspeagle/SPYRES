@@ -295,6 +295,7 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     species: Vec<Nuclide>,
     max_tries: u32,
     work: CostCounters,
+    wasted: CostCounters,
     _policy: PhantomData<P>,
 }
 
@@ -362,6 +363,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             species: settings.species,
             max_tries: settings.max_tries,
             work: CostCounters::default(),
+            wasted: CostCounters::default(),
             _policy: PhantomData,
         };
         engine.refresh_current()?;
@@ -421,6 +423,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &self.work
     }
 
+    /// The part of [`Engine::work`] done in tries that were not accepted
+    /// (rejected by the controller, event locator or a hook, or ended by a
+    /// failed solve). Work lost to an unrecoverable error is not included.
+    /// See [`CostCounters::wasted_fraction`].
+    pub const fn wasted_work(&self) -> &CostCounters {
+        &self.wasted
+    }
+
     /// The dials this engine runs at.
     pub const fn dials(&self) -> Dials {
         self.dials
@@ -461,14 +471,19 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         )?;
         c.burn.prepare(self.state.current(), &self.derived)?;
         for _ in 0..self.max_tries {
+            let mark = self.work;
             self.work.record(WorkEvent::Try, 1);
             self.state.reset_trial();
             match self.attempt(dt) {
                 Ok(terms) => match self.judge(dt, &terms) {
                     Judgement::Accept(outcome) => return Ok(outcome),
-                    Judgement::Retry(next) => dt = next,
+                    Judgement::Retry(next) => {
+                        self.wasted.accumulate(&self.work.since(&mark));
+                        dt = next;
+                    }
                 },
                 Err(EngineError::Solve(e)) => {
+                    self.wasted.accumulate(&self.work.since(&mark));
                     dt = self.components.controller.on_failure(
                         dt,
                         &e,

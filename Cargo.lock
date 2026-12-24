@@ -842,6 +842,7 @@ dependencies = [
 name = "spyres-next-lab"
 version = "0.1.0"
 dependencies = [
+ "spyres-next-engine",
  "spyres-next-num",
 ]
 

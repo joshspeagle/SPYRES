@@ -7,6 +7,17 @@
 //! microphysics provider counts the zones it actually evaluated (a cache
 //! hit is not an evaluation). Counting at the place where the work happens
 //! keeps the counts honest when a component is swapped.
+//!
+//! **Wasted work.** A try that is rejected (by the controller, the event
+//! locator, a hook or a failed solve) still did work. The engine keeps a
+//! second [`CostCounters`] holding only the work of tries that were not
+//! accepted, built with [`CostCounters::since`] from a copy taken at the
+//! start of each try. The **wasted-work fraction**
+//! ([`CostCounters::wasted_fraction`]) is the work in rejected tries
+//! divided by the total work, both measured in zone-iterations, the cost
+//! model's unit (run time is about zone-iterations times the cost of one
+//! zone-iteration). The wasted account also holds every other counter, so
+//! wasted provider zones or burn substeps can be read off separately.
 
 /// One kind of work, for [`CostCounters::record`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -92,6 +103,51 @@ impl CostCounters {
         ratio(self.iterations, self.tries)
     }
 
+    /// The work done since `mark`, an earlier copy of these counters.
+    ///
+    /// Counters only grow, so each field is the difference of the two
+    /// copies; a field smaller than its mark (a `mark` that is not an
+    /// earlier copy) gives zero rather than wrapping.
+    #[must_use]
+    pub fn since(&self, mark: &Self) -> Self {
+        Self {
+            steps: self.steps.saturating_sub(mark.steps),
+            tries: self.tries.saturating_sub(mark.tries),
+            iterations: self.iterations.saturating_sub(mark.iterations),
+            zone_iterations: self
+                .zone_iterations
+                .saturating_sub(mark.zone_iterations),
+            residuals: self.residuals.saturating_sub(mark.residuals),
+            jacobians: self.jacobians.saturating_sub(mark.jacobians),
+            factorizations: self
+                .factorizations
+                .saturating_sub(mark.factorizations),
+            solves: self.solves.saturating_sub(mark.solves),
+            provider_zones: self
+                .provider_zones
+                .saturating_sub(mark.provider_zones),
+            burn_substeps: self
+                .burn_substeps
+                .saturating_sub(mark.burn_substeps),
+        }
+    }
+
+    /// The wasted-work fraction of a run whose total work is `self` and
+    /// whose work in rejected tries is `wasted`.
+    ///
+    /// Defined as `wasted.zone_iterations / self.zone_iterations`: the
+    /// share of zone-iterations (zones touched, summed over Newton
+    /// iterations) spent in tries that were not accepted. It lies in
+    /// `[0, 1]` when `wasted` is part of `self`. Work outside Newton
+    /// iterations (split burn substeps, provider refreshes) is not in this
+    /// number; compare those fields of the two accounts directly.
+    ///
+    /// Returns `None` before the first zone-iteration.
+    #[must_use]
+    pub fn wasted_fraction(&self, wasted: &Self) -> Option<f64> {
+        ratio(wasted.zone_iterations, self.zone_iterations)
+    }
+
     /// Adds another run segment's counters to these.
     pub fn accumulate(&mut self, other: &Self) {
         self.steps += other.steps;
@@ -131,6 +187,69 @@ mod tests {
         });
         assert_eq!(c.tries_per_step(), Some(1.5));
         assert_eq!(c.iterations_per_try(), Some(5.0));
+    }
+
+    #[test]
+    fn since_returns_the_fieldwise_difference_from_an_earlier_copy() {
+        let mark = CostCounters {
+            steps: 2,
+            tries: 3,
+            iterations: 10,
+            zone_iterations: 1_000,
+            residuals: 12,
+            jacobians: 10,
+            factorizations: 10,
+            solves: 11,
+            provider_zones: 3_000,
+            burn_substeps: 40,
+        };
+        let mut now = mark;
+        for (event, n) in [
+            (WorkEvent::Try, 1),
+            (WorkEvent::Iteration, 4),
+            (WorkEvent::ZoneIterations, 400),
+            (WorkEvent::Residual, 5),
+            (WorkEvent::Jacobian, 4),
+            (WorkEvent::Factorization, 4),
+            (WorkEvent::Solve, 4),
+            (WorkEvent::ProviderZones, 1_200),
+            (WorkEvent::BurnSubsteps, 7),
+        ] {
+            now.record(event, n);
+        }
+        assert_eq!(
+            now.since(&mark),
+            CostCounters {
+                steps: 0,
+                tries: 1,
+                iterations: 4,
+                zone_iterations: 400,
+                residuals: 5,
+                jacobians: 4,
+                factorizations: 4,
+                solves: 4,
+                provider_zones: 1_200,
+                burn_substeps: 7,
+            }
+        );
+        // A mark that is not an earlier copy saturates at zero.
+        assert_eq!(mark.since(&now).tries, 0);
+    }
+
+    #[test]
+    fn wasted_fraction_is_rejected_zone_iterations_over_total() {
+        let total = CostCounters {
+            zone_iterations: 4_000,
+            ..CostCounters::default()
+        };
+        assert_eq!(CostCounters::default().wasted_fraction(&total), None);
+        assert_eq!(total.wasted_fraction(&CostCounters::default()), Some(0.0));
+        let wasted = CostCounters {
+            zone_iterations: 1_000,
+            ..CostCounters::default()
+        };
+        assert_eq!(total.wasted_fraction(&wasted), Some(0.25));
+        assert_eq!(total.wasted_fraction(&total), Some(1.0));
     }
 
     #[test]

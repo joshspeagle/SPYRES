@@ -24,6 +24,7 @@
 //! | [`dial`], [`budget`] | speed preset, error budget, confidence | `P-TIME`, `#2207` |
 //! | [`extras`] | user hooks | core v0 (`#2002`) |
 //! | [`engine`] | the step driver | `I0.11` |
+//! | [`noop`] | the no-op reference recipe (tests, lab timing smoke) | `I0.10`, `I0.4` |
 //!
 //! The linear solver trait lives in `spyres-next-num`
 //! ([`spyres_next_num::BlockTridiagonalSolver`], `P-LIN`). The interfaces are
@@ -43,6 +44,7 @@ pub mod kernel;
 pub mod mesh;
 pub mod micro;
 pub mod newton;
+pub mod noop;
 pub mod physics;
 pub mod recipe;
 pub mod split;
