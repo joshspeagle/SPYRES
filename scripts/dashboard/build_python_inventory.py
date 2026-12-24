@@ -3,10 +3,9 @@
 """Generate or check the Python and JAX port inventory (`P1.5`).
 
 Maps every public function and class in ``src/spyres/<pkg>/`` (excluding
-``testing/``, ``plotting/``, ``migrate/``, and ``extras/``) to the Rust item
-it mirrors
-across
-``crates/spyres-*``, classifies each Python symbol by execution kind
+``testing/``, ``plotting/``, ``migrate/``, ``extras/``, and ``lab/``) to the
+Rust item it mirrors across ``crates/spyres-*``, classifies each Python
+symbol by execution kind
 (``pure-python mirror``, ``PyO3 wrapper``, ``JAX kernel``,
 ``JAX engine twin (frozen)``), computes staleness from per-span ``git blame``
 committer timestamps (``mirror-current``, ``mirror-stale``, ``python-only``,
@@ -38,7 +37,7 @@ JSON_RELPATH = pathlib.Path("notes") / "audit" / "python_inventory.json"
 MD_RELPATH = pathlib.Path("notes") / "audit" / "python_inventory.md"
 
 EXCLUDED_PY_SUBPACKAGES: frozenset[str] = frozenset(
-    {"testing", "plotting", "migrate", "extras"}
+    {"testing", "plotting", "migrate", "extras", "lab"}
 )
 EXCLUDED_CRATES: frozenset[str] = frozenset(
     {"spyres-py", "spyres-testing", "spyres-crlibm-sys"}
