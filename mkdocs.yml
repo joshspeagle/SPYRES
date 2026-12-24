@@ -152,6 +152,7 @@ nav:
       - Config Schema v1 (v0.2.0): design/config-schema-v1.md
       - Rust Extras Loading (v0.2.0): design/rust-extras-loading.md
       - Python Extras API (v0.2.0): design/python-extras-api.md
+      - spyres Engine (v0.3.0): design/spyres-engine-v030.md
   - Verification:
       - Live Progress Dashboard: benchmarks/progress-dashboard.md
       - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md
