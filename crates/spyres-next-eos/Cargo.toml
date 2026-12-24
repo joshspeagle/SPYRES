@@ -1,0 +1,22 @@
+[package]
+name = "spyres-next-eos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Fast equation of state for the clean-slate spyres engine (v0.3.0 lab, #2225)"
+publish = false
+
+[dependencies]
+spyres-eos = { path = "../spyres-eos" }
+spyres-chem = { path = "../spyres-chem" }
+spyres-const = { path = "../spyres-const" }
+spyres-autodiff = { path = "../spyres-autodiff" }
+spyres-math = { path = "../spyres-math" }
+spyres-next-capture = { path = "../spyres-next-capture" }
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-num = { path = "../spyres-next-num" }
+
+[lints]
+workspace = true
