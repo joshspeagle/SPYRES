@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Runs the first-star recipe from a captured start state.
+//!
+//! Usage: `star_run <snapshot dir> <out dir> <mode> <max steps> [xc_stop]
+//! [net] [zbase] [alpha]`, where `mode` is `frozen-dt` (take the frozen
+//! run's steps from the snapshot's history, then error control) or
+//! `control[-lte][:tolerance]` (error control from the start, starting at
+//! the frozen first step; `-lte` for the local-error estimate). Writes `LOGS/history.data`, `steps.tsv`, `profiles/` and
+//! `run.txt` (settings, what is missing, work, timing).
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use spyres_next_num::{Exact, MathPolicy};
+use spyres_next_star::run::{evolve, load_start, render_history};
+use spyres_next_star::species::H1;
+use spyres_next_star::{StarConfig, MISSING};
+
+fn frozen_dts(dir: &Path) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+    let text = std::fs::read_to_string(dir.join("trace/LOGS/history.data"))?;
+    let lines: Vec<&str> = text.lines().collect();
+    let names: Vec<&str> = lines[5].split_whitespace().collect();
+    let ia = names.iter().position(|n| *n == "star_age").ok_or("star_age")?;
+    let mut prev = 0.0;
+    let mut out = Vec::new();
+    for l in &lines[6..] {
+        let age: f64 = l.split_whitespace().nth(ia).ok_or("row")?.replace('D', "E").parse()?;
+        out.push((age - prev) * spyres_next_star::consts::YEAR);
+        prev = age;
+    }
+    Ok(out)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let a: Vec<String> = std::env::args().collect();
+    let dir = Path::new(&a[1]);
+    let out = Path::new(&a[2]);
+    let mode = a[3].as_str();
+    let max_steps: u64 = a[4].parse()?;
+    let xc_stop: f64 = a.get(5).map_or(Ok(0.5), |s| s.parse())?;
+    let net = a.get(6).map_or("basic.net", String::as_str);
+    let zbase: f64 = a.get(7).map_or(Ok(0.02), |s| s.parse())?;
+    let alpha: f64 = a.get(8).map_or(Ok(1.89), |s| s.parse())?;
+    let mut cfg = StarConfig::new(net, zbase, alpha);
+    let dts = frozen_dts(dir)?;
+    // `control[-lte][:target]`: own error control with the change measure
+    // or the local-error estimate, and an optional time tolerance.
+    let (kind, target) = mode.split_once(':').map_or((mode, None), |(k, t)| (k, Some(t)));
+    if let Some(t) = target {
+        cfg.varcontrol_target = t.parse()?;
+    }
+    match kind {
+        "frozen-dt" => cfg.schedule.clone_from(&dts),
+        "control" => {}
+        "control-lte" => cfg.time_lte = true,
+        _ => return Err(format!("unknown mode {mode}").into()),
+    }
+    let mut start = load_start(dir, 1)?;
+    start.dt = dts[0];
+    std::fs::create_dir_all(out.join("LOGS"))?;
+    std::fs::create_dir_all(out.join("profiles"))?;
+    let mut steps_tsv = String::from(
+        "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio\teos_ms\tkap_ms\tneu_ms\tnet_ms\tcompose_ms\tresidual_ms\tjacobian_ms\tlinear_ms\n",
+    );
+    let write_profile = |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
+        let m = spyres_next_star::physics::face_masses(&s.dm);
+        let mut t = String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]\n");
+        for k in 0..s.n_zones() {
+            let _ = writeln!(
+                t,
+                "{k}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
+                m[k], s.dm[k], s.ln_r[k], s.lum[k], s.ln_t[k], s.ln_rho[k],
+                s.x.get(H1, k), s.x.get(2, k)
+            );
+            t.pop();
+            for i in 0..s.x.n_species() {
+                let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
+            }
+            t.push('\n');
+        }
+        std::fs::write(out.join(format!("profiles/profile_{}.tsv", s.model_number)), t)
+    };
+    write_profile(&start)?;
+    let res = evolve::<Exact>(&cfg, start, xc_stop, max_steps, |row, rec, st| {
+        let _ = write_profile(st);
+        let w = &rec.work;
+        let _ = writeln!(
+            steps_tsv,
+            "{}\t{:.6e}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{:.4e}",
+            rec.model, rec.dt, rec.wall_s, w.tries, w.iterations, w.residuals,
+            w.jacobians, w.provider_zones, w.burn_substeps, rec.limiting.0, rec.limiting.1
+        );
+        steps_tsv.pop();
+        for v in rec.timers {
+            let _ = write!(steps_tsv, "\t{:.3}", v as f64 * 1e-6);
+        }
+        steps_tsv.push('\n');
+        eprintln!(
+            "model {:4} dt {:.3e} yr  log_L {:.6} log_Teff {:.6} Xc {:.6} its {} tries {} wall {:.2} s",
+            row.model_number, rec.dt / spyres_next_star::consts::YEAR, row.log_l, row.log_teff,
+            row.center_h1, w.iterations, w.tries, rec.wall_s
+        );
+    })?;
+    write_profile(&res.final_state)?;
+    std::fs::write(
+        out.join("LOGS/history.data"),
+        render_history(&[("recipe", "first-star-v0".to_owned()), ("mode", mode.to_owned())], &res.history),
+    )?;
+    std::fs::write(out.join("steps.tsv"), steps_tsv)?;
+    let w = &res.work;
+    let mut txt = String::new();
+    let step_wall: f64 = res.steps.iter().map(|r| r.wall_s).sum();
+    let mut tot = [0u64; spyres_next_micro::timers::N_SLOTS];
+    for r in &res.steps {
+        for (t, v) in tot.iter_mut().zip(r.timers) {
+            *t += v;
+        }
+    }
+    let _ = writeln!(txt, "time in engine.step: {step_wall:.3} s over {} steps", res.steps.len());
+    for (name, ns) in spyres_next_micro::timers::NAMES.iter().zip(tot) {
+        let s = ns as f64 * 1e-9;
+        let _ = writeln!(txt, "  {name:>9}: {s:8.3} s  {:5.1}%", 100.0 * s / step_wall);
+    }
+    let _ = writeln!(txt, "  (compose includes its own network calls; eos includes start-of-step energy; nested scopes double count)");
+    let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
+    let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",
+        w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);
+    let _ = writeln!(txt, "wasted tries {} iterations {}", res.wasted.tries, res.wasted.iterations);
+    let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
+    let _ = writeln!(txt, "math policy {:?}", Exact::ARITHMETIC);
+    let _ = writeln!(txt, "missing or simplified:");
+    for m in MISSING {
+        let _ = writeln!(txt, "  - {m}");
+    }
+    std::fs::write(out.join("run.txt"), &txt)?;
+    print!("{txt}");
+    Ok(())
+}

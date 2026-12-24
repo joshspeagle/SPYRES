@@ -1,0 +1,19 @@
+[package]
+name = "spyres-next-star"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "First real star on the spyres engine: structure, convection and composition with oracle microphysics (v0.3.0 lab, #2222)"
+publish = false
+
+[dependencies]
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-num = { path = "../spyres-next-num" }
+spyres-next-micro = { path = "../spyres-next-micro" }
+spyres-next-net = { path = "../spyres-next-net" }
+spyres-next-capture = { path = "../spyres-next-capture" }
+
+[lints]
+workspace = true

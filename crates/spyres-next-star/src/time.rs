@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Time stepping of the toy baseline: backward Euler with MESA-style
+//! change limits, a MESA-style controller, Newton policies and Lie
+//! splitting.
+//!
+//! The "estimates" here are not error estimates but MESA's step-size
+//! heuristics expressed in the engine's budget: the time estimate is the
+//! mean weighted absolute change of the structure unknowns over the step
+//! (in the spirit of MESA's `varcontrol`), the burn estimate is the largest relative abundance
+//! change ([`crate::burn`]), and the Newton estimate is the error left at
+//! termination. The recipe sets each source's tolerance to its MESA-style
+//! target times a resolution coefficient (see [`crate::recipe`]).
+
+use spyres_next_engine::budget::{Assessment, ErrorSource, EstimatorTerm};
+use spyres_next_engine::error::SolveError;
+use spyres_next_engine::newton::{
+    Globalization, IterationRecord, Termination, Verdict,
+};
+use spyres_next_engine::split::{SplitOp, SplitStage, Splitting};
+use spyres_next_engine::state::{Layout, StructVar, VarClass};
+use spyres_next_engine::time::{
+    Controller, Integrator, Rails, StageCoefficients, StepDecision,
+};
+use spyres_next_engine::Component;
+
+/// Floor of the luminosity weight, as a fraction of the largest `|L|`.
+const L_FLOOR: f64 = 1e-3;
+
+/// Backward Euler whose time estimate follows MESA's `varcontrol`: the
+/// mean over all unknowns of the weighted absolute change over the step,
+/// with weight 1 on `ln rho`, `ln T`, `ln r` (so a change is a relative
+/// change) and `1 / max(|L_k|, 1e-3 max|L|)` on `L`.
+///
+/// A mean of absolute values (an L1 norm) and not an RMS: when a convective
+/// boundary engulfs one cell of different composition, that cell's
+/// structure jumps by a few percent whatever the step, and an RMS lets that
+/// one cell drive the step to zero, while the mean weighs it by its share
+/// of the unknowns.
+///
+/// Optionally (`lte`), the time estimate is instead an estimate of the
+/// local error of the backward Euler step: half the second difference of
+/// the weighted unknowns, `|dx_n - (h_n / h_{n-1}) dx_{n-1}| h_n / (h_n +
+/// h_{n-1})` (`dx` the change over a step, `h` the step), averaged over the
+/// unknowns like the change measure. Backward Euler's error per step is
+/// `h^2 x'' / 2`, which this approximates with the previous accepted step;
+/// the first step, with no previous step, uses the change measure.
+#[derive(Debug, Default)]
+pub struct BeVarcontrol {
+    /// Local-error estimate instead of the change measure.
+    pub lte: bool,
+    /// The last estimate's `(x0, x1, h)` and the previous accepted step's
+    /// `(dx, h)`.
+    memory: std::sync::Mutex<(Option<(Vec<f64>, Vec<f64>, f64)>, Option<(Vec<f64>, f64)>)>,
+}
+
+impl Clone for BeVarcontrol {
+    fn clone(&self) -> Self {
+        Self::new(self.lte)
+    }
+}
+
+impl BeVarcontrol {
+    /// The change measure (`lte = false`) or the local-error estimate.
+    #[must_use]
+    pub fn new(lte: bool) -> Self {
+        Self { lte, memory: std::sync::Mutex::new((None, None)) }
+    }
+}
+
+
+impl Component for BeVarcontrol {
+    fn name(&self) -> &'static str {
+        "backward-euler-varcontrol"
+    }
+
+    fn error_sources(&self) -> &'static [ErrorSource] {
+        &[ErrorSource::Time]
+    }
+}
+
+impl Integrator for BeVarcontrol {
+    fn n_stages(&self) -> usize {
+        1
+    }
+
+    fn stage(&self, _: usize) -> StageCoefficients {
+        StageCoefficients::backward_euler()
+    }
+
+    fn order(&self) -> u32 {
+        1
+    }
+
+    fn weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
+        let nb = layout.block_size();
+        let lum = layout.offset(VarClass::Structure(StructVar::Lum));
+        let nv = layout.n_vars();
+        let l_max = lum.map_or(0.0, |o| {
+            x.iter()
+                .skip(o)
+                .step_by(nb)
+                .fold(0.0_f64, |a, v| a.max(v.abs()))
+        });
+        for (r, wi) in w.iter_mut().enumerate() {
+            let i = r % nb;
+            *wi = if i >= nv {
+                0.0
+            } else if Some(i) == lum {
+                1.0 / x[r].abs().max(L_FLOOR * l_max).max(f64::MIN_POSITIVE)
+            } else {
+                1.0
+            };
+        }
+    }
+
+    fn estimate(
+        &self,
+        history: &[Vec<f64>],
+        weights: &[f64],
+        dt: f64,
+    ) -> EstimatorTerm {
+        let (x0, x1) = (&history[0], &history[history.len() - 1]);
+        let n = weights.iter().filter(|w| **w != 0.0).count().max(1);
+        if self.lte {
+            if let Ok(mut mem) = self.memory.lock() {
+                let same = |a: &[f64], b: &[f64]| {
+                    a.len() == b.len()
+                        && a.iter().zip(b).zip(weights).all(|((p, q), w)| *w == 0.0 || p.to_bits() == q.to_bits())
+                };
+                // A new step starts from the end of the last estimate's try:
+                // that try was accepted.
+                let accepted = mem.0.as_ref().and_then(|(a, b, h)| {
+                    (same(b, x0) && !same(a, x0)).then(|| (b.iter().zip(a).map(|(p, q)| p - q).collect::<Vec<_>>(), *h))
+                });
+                if let Some(acc) = accepted {
+                    mem.1 = Some(acc);
+                }
+                mem.0 = Some((x0.clone(), x1.clone(), dt));
+                if let Some((dx_prev, h_prev)) = &mem.1 {
+                    if dx_prev.len() == x0.len() && *h_prev > 0.0 {
+                        let r = dt / h_prev;
+                        let s: f64 = (0..x0.len())
+                            .map(|i| ((x1[i] - x0[i]) - r * dx_prev[i]).abs() * weights[i])
+                            .sum();
+                        #[allow(clippy::cast_precision_loss)]
+                        let value = s / n as f64 * dt / (dt + h_prev);
+                        return EstimatorTerm { source: ErrorSource::Time, value };
+                    }
+                }
+            }
+        }
+        let s: f64 = x0
+            .iter()
+            .zip(x1)
+            .zip(weights)
+            .map(|((a, b), w)| ((b - a) * w).abs())
+            .sum();
+        #[allow(clippy::cast_precision_loss)] // unknown counts stay below 2^53
+        let value = s / n as f64;
+        EstimatorTerm {
+            source: ErrorSource::Time,
+            value,
+        }
+    }
+}
+
+/// MESA-style step control: accept a try whose largest budget ratio is at
+/// most `reject_above`, and propose `dt * min(max_factor, safety / ratio)`
+/// for the next step (the rails then cap growth and size); otherwise
+/// retry with `dt * max(min_factor, safety / ratio)`. A failed solve is
+/// retried at `dt * retry_factor`.
+///
+/// The default `reject_above` is infinite: as in MESA with its default
+/// controls (the `*_hard_limit` controls off), the change limits only set
+/// the next step and never reject a converged one. The change caused by a
+/// convective boundary engulfing a cell of different composition does not
+/// shrink with the step, so a finite rejection threshold can drive the
+/// step to zero there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MesaController {
+    /// Largest accepted budget ratio (infinite: never reject).
+    pub reject_above: f64,
+    /// Safety factor on the proposed step.
+    pub safety: f64,
+    /// Largest step multiplier.
+    pub max_factor: f64,
+    /// Smallest step multiplier on a rejection.
+    pub min_factor: f64,
+    /// Step multiplier after a failed solve.
+    pub retry_factor: f64,
+}
+
+impl Default for MesaController {
+    fn default() -> Self {
+        Self {
+            reject_above: f64::INFINITY,
+            safety: 0.9,
+            max_factor: 2.0,
+            min_factor: 0.2,
+            retry_factor: 0.5,
+        }
+    }
+}
+
+impl Component for MesaController {
+    fn name(&self) -> &'static str {
+        "mesa-style-controller"
+    }
+}
+
+impl Controller for MesaController {
+    fn decide(
+        &mut self,
+        dt: f64,
+        a: &Assessment,
+        _order: u32,
+        _rails: &Rails,
+    ) -> StepDecision {
+        let factor = if a.ratio > 0.0 {
+            self.safety / a.ratio
+        } else {
+            self.max_factor
+        };
+        if a.ratio.is_nan() || a.ratio > self.reject_above {
+            let f = if a.ratio.is_finite() {
+                factor.max(self.min_factor)
+            } else {
+                self.min_factor
+            };
+            StepDecision::Reject { retry_dt: dt * f }
+        } else {
+            StepDecision::Accept {
+                next_dt: dt * factor.min(self.max_factor),
+            }
+        }
+    }
+
+    fn on_failure(
+        &mut self,
+        dt: f64,
+        _failure: &SolveError,
+        _rails: &Rails,
+    ) -> f64 {
+        dt * self.retry_factor
+    }
+}
+
+/// Newton termination on the estimated remaining error: with correction
+/// norm `c` and contraction `q` (ratio to the previous norm), the error
+/// left is `c q / (1 - q)` once `q < 0.9`, and `c` before that. Stops when
+/// it is at most [`RemainingError::STOP_FRACTION`] of the tolerance;
+/// reports divergence when the correction grows by more than a factor 2 at
+/// the third iteration or later, or is not finite.
+///
+/// Stopping well inside the tolerance keeps the Newton term of the budget
+/// at a ratio of at most 0.1, so it never sets the step: the controller
+/// sees only the largest ratio, and a solver term sitting near 1 would hold
+/// the step fixed however small the change limits are.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RemainingError {
+    remaining: f64,
+}
+
+impl RemainingError {
+    /// Fraction of the Newton tolerance at which iteration stops.
+    pub const STOP_FRACTION: f64 = 0.1;
+}
+
+impl Termination for RemainingError {
+    fn check(&mut self, rec: &IterationRecord, tol: f64) -> Verdict {
+        let c = rec.correction_norm;
+        if !c.is_finite() {
+            return Verdict::Diverged;
+        }
+        let q = rec.contraction.unwrap_or(1.0);
+        if rec.iteration >= 3 && q > 2.0 {
+            return Verdict::Diverged;
+        }
+        self.remaining = if q < 0.9 { c * q / (1.0 - q) } else { c };
+        if self.remaining <= Self::STOP_FRACTION * tol {
+            Verdict::Converged
+        } else {
+            Verdict::Continue
+        }
+    }
+
+    fn remaining_error(&self) -> f64 {
+        self.remaining
+    }
+}
+
+/// Trust region on the logarithmic unknowns: scales the whole correction
+/// so that no `ln rho`, `ln T` or `ln r` changes by more than `max_dln`
+/// in one iteration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrustRegion {
+    /// Largest change of a logarithmic unknown per iteration.
+    pub max_dln: f64,
+}
+
+impl Default for TrustRegion {
+    fn default() -> Self {
+        Self { max_dln: 0.5 }
+    }
+}
+
+impl Globalization for TrustRegion {
+    fn limit(&mut self, layout: &Layout, _x: &[f64], dx: &mut [f64]) -> f64 {
+        let nb = layout.block_size();
+        let logs: Vec<usize> =
+            [StructVar::LnRho, StructVar::LnT, StructVar::LnR]
+                .iter()
+                .filter_map(|v| layout.offset(VarClass::Structure(*v)))
+                .collect();
+        let big = dx
+            .iter()
+            .enumerate()
+            .filter(|(r, _)| logs.contains(&(r % nb)))
+            .fold(0.0_f64, |a, (_, d)| a.max(d.abs()));
+        if big <= self.max_dln {
+            return 1.0;
+        }
+        let f = self.max_dln / big;
+        for d in dx.iter_mut() {
+            *d *= f;
+        }
+        f
+    }
+}
+
+/// Lie splitting: burn, then mixing, then the structure solve, each over
+/// the whole step.
+#[derive(Debug, Clone)]
+pub struct LieSplitting([SplitStage; 3]);
+
+impl Default for LieSplitting {
+    fn default() -> Self {
+        let st = |op| SplitStage { op, fraction: 1.0 };
+        Self([
+            st(SplitOp::Burn),
+            st(SplitOp::Transport),
+            st(SplitOp::Structure),
+        ])
+    }
+}
+
+impl Component for LieSplitting {
+    fn name(&self) -> &'static str {
+        "lie-burn-mix-structure"
+    }
+}
+
+impl Splitting for LieSplitting {
+    fn stages(&self) -> &[SplitStage] {
+        &self.0
+    }
+
+    fn estimate(&self) -> EstimatorTerm {
+        EstimatorTerm::zero(ErrorSource::Split)
+    }
+}
+
+/// A controller that takes its steps from a schedule (for example the
+/// frozen engine's steps, to compare at equal `dt`), and after the
+/// schedule ends behaves as `fallback`. It accepts every scheduled try and
+/// halves the step on a solve failure.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StarController {
+    /// Steps still to take (s), next first; empty for error control.
+    pub schedule: std::collections::VecDeque<f64>,
+    /// Controller used once the schedule is empty.
+    pub fallback: MesaController,
+    /// Steps taken from the schedule so far.
+    pub scheduled_taken: u64,
+}
+
+impl Component for StarController {
+    fn name(&self) -> &'static str {
+        "star-controller (schedule, then error control)"
+    }
+}
+
+impl Controller for StarController {
+    fn decide(
+        &mut self,
+        dt: f64,
+        a: &Assessment,
+        order: u32,
+        rails: &Rails,
+    ) -> StepDecision {
+        if self.schedule.is_empty() {
+            return self.fallback.decide(dt, a, order, rails);
+        }
+        // `dt` was the scheduled step: accept and move to the next one.
+        StepDecision::Accept {
+            next_dt: self.schedule.get(1).copied().unwrap_or(dt),
+        }
+    }
+
+    fn accepted(&mut self, _dt: f64, _a: &Assessment) {
+        if self.schedule.pop_front().is_some() {
+            self.scheduled_taken += 1;
+        }
+    }
+
+    fn on_failure(
+        &mut self,
+        dt: f64,
+        failure: &SolveError,
+        rails: &Rails,
+    ) -> f64 {
+        self.fallback.on_failure(dt, failure, rails)
+    }
+}

@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Coupled burning and mixing of the composition over one step.
+//!
+//! With the structure (`rho`, `T`, `r`) held at the start of the step, the
+//! molar abundances `Y_{i,k}` (mol g^-1) of every cell `k` obey
+//!
+//! `dY_k/dt = f(Y_k; rho_k, T_k) + (F_{k+1} - F_k) / dm_k`,
+//! `F_k = a_k (Y_{k-1} - Y_k)`, `a_k = (4 pi r_k^2 rho_k)^2 D_k / dm_bar_k`,
+//!
+//! where `f` is the network's `dY/dt` and `F_k` the diffusive mass flux of
+//! species across face `k` (same `a_k` as [`crate::mixing`]). One backward
+//! Euler step over `dt` gives a nonlinear system whose Jacobian is block
+//! tridiagonal: `I (1 + lo_k + up_k) - dt J_k` on the diagonal (`J_k` the
+//! network Jacobian) and `-lo_k I`, `-up_k I` off it, with `lo_k = a_k dt /
+//! dm_k` and `up_k = a_{k+1} dt / dm_k`. It is solved by Newton's method
+//! with a block Thomas elimination (8 x 8 blocks) and a positivity line
+//! search.
+//!
+//! Why coupled: inside a convective core the mixing time (hours) is far
+//! shorter than the step, so the core burns as one well-mixed body. Burning
+//! each cell alone for the whole step and mixing afterwards lets short-lived
+//! species (`he3`, and `c12`, `n14` near CN equilibrium) relax towards each
+//! cell's own equilibrium first; on the first step of a 1.5 Msun ZAMS model
+//! this left central `he3` 2.4% off the coupled answer and `log L_nuc`
+//! 3e-3 dex high.
+//!
+//! The rates are evaluated at a prediction of the end-of-step `rho`, `T`
+//! (backward Euler wants end-of-step rates): linear extrapolation in time
+//! of `ln rho` and `ln T` from the previous step's start state,
+//! `ln T_pred = ln T + (ln T - ln T_prev) dt / (t - t_prev)`, cell by cell
+//! on the (fixed) mesh. With start-of-step rates the core burned too slowly
+//! while it contracted and heated after CN equilibrium (at 15 to 20 times
+//! `dln T` per step for `c12(p,g)`), and consumed 15% less hydrogen per
+//! unit of nuclear energy than the structure released in those steps.
+//!
+//! Simplification (listed in [`crate::MISSING`]): the predicted, not the
+//! solved, end-of-step `rho`, `T`; MESA solves composition and structure in
+//! one Newton system.
+
+use std::sync::{Arc, Mutex};
+
+use spyres_next_engine::error::EngineError;
+use spyres_next_engine::state::{SpeciesMajor, State};
+use spyres_next_net::net::Workspace;
+use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
+use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
+
+use crate::dense::{lu_factor, lu_solve};
+use crate::physics::abar_zbar;
+use crate::species::{A, HE4, H1, N_SPECIES};
+
+const N: usize = N_SPECIES;
+
+/// Network state reused across steps.
+#[derive(Debug)]
+pub struct Composer {
+    net: Arc<CompiledNetwork>,
+    ws: Mutex<Option<(Workspace, ZoneNet)>>,
+    /// Floor on the mass fraction in the centre cell when measuring the
+    /// relative burn change.
+    x_floor: f64,
+    /// Start states of the current and the previous step: `(age, ln rho,
+    /// ln T)`, for the end-of-step prediction.
+    starts: Mutex<[Option<(f64, Vec<f64>, Vec<f64>)>; 2]>,
+}
+
+impl Clone for Composer {
+    fn clone(&self) -> Self {
+        Self::new(Arc::clone(&self.net), self.x_floor)
+    }
+}
+
+fn err(message: String) -> EngineError {
+    EngineError::Component {
+        component: "star-composition",
+        message,
+    }
+}
+
+impl Composer {
+    /// A composer over `net`.
+    #[must_use]
+    pub fn new(net: Arc<CompiledNetwork>, x_floor: f64) -> Self {
+        Self {
+            net,
+            ws: Mutex::new(None),
+            x_floor,
+            starts: Mutex::new([None, None]),
+        }
+    }
+
+    /// Predicted end-of-step `(ln rho, ln T)` per cell; the start values on
+    /// the first step or after a change of the number of cells.
+    fn predict(&self, state: &State, dt: f64) -> Result<(Vec<f64>, Vec<f64>), EngineError> {
+        let mut starts = self
+            .starts
+            .lock()
+            .map_err(|_| err("poisoned start states".into()))?;
+        #[allow(clippy::float_cmp)]
+        let same_step = starts[0].as_ref().is_some_and(|s| s.0 == state.age);
+        if !same_step {
+            starts[1] = starts[0].take();
+            starts[0] = Some((state.age, state.ln_rho.clone(), state.ln_t.clone()));
+        }
+        let nz = state.n_zones();
+        match &starts[1] {
+            Some((age, lr, lt)) if lr.len() == nz && state.age > *age => {
+                let f = dt / (state.age - age);
+                Ok((
+                    (0..nz).map(|k| state.ln_rho[k] + (state.ln_rho[k] - lr[k]) * f).collect(),
+                    (0..nz).map(|k| state.ln_t[k] + (state.ln_t[k] - lt[k]) * f).collect(),
+                ))
+            }
+            _ => Ok((state.ln_rho.clone(), state.ln_t.clone())),
+        }
+    }
+
+    /// Advances `state.x` by `dt` with face coefficients `a` (length
+    /// `nz + 1`, `a[0] = a[nz] = 0`). Returns the largest relative change
+    /// of `h1` or `he4` due to burning alone (`dt |A f| / X`), the burn
+    /// error measure.
+    ///
+    /// # Errors
+    /// Network failures, a singular block, or no convergence in 40 Newton
+    /// iterations.
+    #[allow(clippy::too_many_lines)]
+    pub fn advance<P: MathPolicy>(
+        &self,
+        state: &mut State,
+        a: &[f64],
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<f64, EngineError> {
+        let _timer = spyres_next_micro::timers::guard(spyres_next_micro::timers::Slot::Compose);
+        let nz = state.n_zones();
+        let mut guard = self
+            .ws
+            .lock()
+            .map_err(|_| err("poisoned workspace".into()))?;
+        let (ws, zn) =
+            guard.get_or_insert_with(|| (self.net.workspace(), ZoneNet::default()));
+        let (mut lo, mut up) = (vec![0.0; nz], vec![0.0; nz]);
+        for k in 0..nz {
+            let f = dt / state.dm[k];
+            lo[k] = a[k] * f;
+            up[k] = a[k + 1] * f;
+        }
+        let (ln_rho, ln_t) = self.predict(state, dt)?;
+        let y0: Vec<[f64; N]> = (0..nz)
+            .map(|k| std::array::from_fn(|i| state.x.get(i, k) / A[i]))
+            .collect();
+        let mut y = y0.clone();
+        let mut dinv = vec![[0.0; N * N]; nz];
+        let mut r = vec![[0.0; N]; nz];
+        let mut f_burn = vec![[0.0; N]; nz];
+        let mut piv = [0usize; N];
+        for _it in 1..=40 {
+            // Network at every cell, and the Newton residual
+            // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
+            for k in 0..nz {
+                let mut xs = SpeciesMajor::zeros(N, 1);
+                let mut x = [0.0; N];
+                for i in 0..N {
+                    x[i] = A[i] * y[k][i];
+                    xs.set(i, 0, x[i]);
+                }
+                let (abar, zbar) = abar_zbar(&xs, 0);
+                self.net
+                    .eval_zone::<P>(ws, &x, ln_rho[k], ln_t[k], abar, zbar, zn)
+                    .map_err(|e| err(format!("network at zone {k}: {}", e.0)))?;
+                for i in 0..N {
+                    let mix_lo = if k > 0 { lo[k] * (y[k - 1][i] - y[k][i]) } else { 0.0 };
+                    let mix_up = if k + 1 < nz { up[k] * (y[k + 1][i] - y[k][i]) } else { 0.0 };
+                    f_burn[k][i] = zn.dydt[i];
+                    r[k][i] = -(y[k][i] - y0[k][i] - dt * zn.dydt[i] - mix_lo - mix_up);
+                }
+                // Diagonal block, column-major m[j*N + i] = d r_i / d Y_j.
+                let m = &mut dinv[k];
+                for j in 0..N {
+                    for i in 0..N {
+                        m[j * N + i] = -dt * zn.jac[j * N + i];
+                    }
+                    m[j * N + j] += 1.0 + lo[k] + up[k];
+                }
+            }
+            work.record(WorkEvent::ProviderZones, nz as u64);
+            work.record(WorkEvent::BurnSubsteps, nz as u64);
+            // Block Thomas: D'_k = D_k - lo_k up_{k-1} D'^{-1}_{k-1},
+            // r'_k = r_k + lo_k D'^{-1}_{k-1} r'_{k-1}; store D'^{-1}_k.
+            for k in 0..nz {
+                if k > 0 {
+                    let c = lo[k] * up[k - 1];
+                    let (prev, cur) = dinv.split_at_mut(k);
+                    let p = &prev[k - 1];
+                    for q in 0..N * N {
+                        cur[0][q] -= c * p[q];
+                    }
+                    let mut add = [0.0; N];
+                    for j in 0..N {
+                        for i in 0..N {
+                            add[i] += p[j * N + i] * r[k - 1][j];
+                        }
+                    }
+                    for i in 0..N {
+                        r[k][i] += lo[k] * add[i];
+                    }
+                }
+                let mut lu = dinv[k];
+                lu_factor(&mut lu, N, &mut piv)
+                    .map_err(|()| err(format!("singular block at zone {k}")))?;
+                let mut inv = [0.0; N * N];
+                for j in 0..N {
+                    let mut e = [0.0; N];
+                    e[j] = 1.0;
+                    lu_solve(&lu, N, &piv, &mut e);
+                    inv[j * N..(j + 1) * N].copy_from_slice(&e);
+                }
+                dinv[k] = inv;
+            }
+            // Back substitution: d_k = D'^{-1}_k (r'_k + up_k d_{k+1}).
+            let mut d = vec![[0.0; N]; nz];
+            for k in (0..nz).rev() {
+                let mut rhs = r[k];
+                if k + 1 < nz {
+                    for i in 0..N {
+                        rhs[i] += up[k] * d[k + 1][i];
+                    }
+                }
+                for j in 0..N {
+                    for i in 0..N {
+                        d[k][i] += dinv[k][j * N + i] * rhs[j];
+                    }
+                }
+            }
+            work.record(WorkEvent::Factorization, 1);
+            // Positivity line search over all cells.
+            let mut lambda: f64 = 1.0;
+            for k in 0..nz {
+                for i in 0..N {
+                    if y[k][i] <= 0.0 && d[k][i] < 0.0 {
+                        d[k][i] = 0.0;
+                    }
+                    if y[k][i] + d[k][i] < 0.0 {
+                        lambda = lambda.min(0.9 * y[k][i] / -d[k][i]);
+                    }
+                }
+            }
+            if !(lambda.is_finite() && lambda > 1e-12) {
+                return Err(err(format!("line search collapsed ({lambda:e})")));
+            }
+            let mut change: f64 = 0.0;
+            for k in 0..nz {
+                for i in 0..N {
+                    let s = lambda * d[k][i];
+                    y[k][i] += s;
+                    change = change.max((A[i] * s).abs());
+                }
+            }
+            if !change.is_finite() {
+                return Err(err("non-finite Newton correction".into()));
+            }
+            #[allow(clippy::float_cmp)]
+            if change <= 1e-13 && lambda == 1.0 {
+                let centre = nz - 1;
+                let mut burn: f64 = 0.0;
+                for k in 0..nz {
+                    let floor = if k == centre { self.x_floor } else { 1.0 };
+                    for s in [H1, HE4] {
+                        let x = A[s] * y[k][s];
+                        burn = burn.max((dt * A[s] * f_burn[k][s]).abs() / x.max(floor));
+                    }
+                    for i in 0..N {
+                        state.x.set(i, k, A[i] * y[k][i].max(0.0));
+                    }
+                }
+                return Ok(burn);
+            }
+        }
+        Err(err("no convergence in 40 iterations".into()))
+    }
+}

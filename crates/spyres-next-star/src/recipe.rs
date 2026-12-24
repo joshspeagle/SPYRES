@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The first-star recipe and its settings.
+//!
+//! [`StarRecipe`] wires oracle microphysics (frozen EOS, opacity and
+//! neutrinos through `spyres-next-micro`; the compiled network of
+//! `#2228`) to new-engine structure, convection, mixing, burning and time
+//! components. It is an `exact`-arithmetic recipe only, because oracles
+//! implement `Provider<Exact>` alone (decision Q3).
+
+use std::sync::Arc;
+
+use spyres_next_engine::budget::ErrorSource;
+use spyres_next_engine::dial::SpeedPreset;
+use spyres_next_engine::error::ConfigError;
+use spyres_next_engine::newton::ModularNewton;
+use spyres_next_engine::noop::{AlwaysRefresh, FixedMesh, NoEvents, NoLimits};
+use spyres_next_engine::time::Rails;
+use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
+use spyres_next_micro::{OracleEos, OracleKap, OracleNeu};
+use spyres_next_net::provider::CompiledNetwork;
+use spyres_next_num::Exact;
+
+use crate::burn::SplitBurn;
+use crate::consts::YEAR;
+use crate::linear::BlockThomas;
+use crate::compose::Composer;
+use crate::mixing::ConvectiveMixing;
+use crate::mlt::{Convection, Criterion};
+use crate::physics::StarStructure;
+use crate::time::{
+    BeVarcontrol, LieSplitting, MesaController, RemainingError, StarController,
+    TrustRegion,
+};
+
+/// Newton solver: remaining-error termination, a fresh Jacobian every
+/// iteration, trust region on the logarithms.
+pub type StarNewton =
+    ModularNewton<BlockThomas, RemainingError, AlwaysRefresh, TrustRegion>;
+
+/// The first-star recipe.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StarRecipe;
+
+impl Recipe<Exact> for StarRecipe {
+    const NAME: &'static str = "first-star-v0";
+    type Eos = OracleEos;
+    type Opacity = OracleKap;
+    type Neutrino = OracleNeu;
+    type Physics = StarStructure;
+    type Mesh = FixedMesh;
+    type Integrator = BeVarcontrol;
+    type Controller = StarController;
+    type Limits = NoLimits;
+    type Events = NoEvents;
+    type Linear = BlockThomas;
+    type Newton = StarNewton;
+    type Splitting = LieSplitting;
+    type Burn = SplitBurn;
+    type Transport = ConvectiveMixing;
+}
+
+/// Settings of one run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StarConfig {
+    /// Network file name of the frozen network data (e.g. `basic.net`).
+    pub net_name: String,
+    /// Base metallicity of the opacity tables (`Zbase`).
+    pub zbase: f64,
+    /// Convection settings.
+    pub conv: Convection,
+    /// Target of the mean weighted absolute change of the structure
+    /// unknowns per step (`varcontrol`).
+    pub varcontrol_target: f64,
+    /// Target of the largest change of the H and He-4 mass fractions per
+    /// step (relative in the centre cell, absolute elsewhere).
+    pub burn_target: f64,
+    /// Newton remaining-error tolerance.
+    pub newton_target: f64,
+    /// Floor of the relative abundance change (mass fraction).
+    pub x_floor: f64,
+    /// Burn and mix in one implicit solve ([`crate::compose`]) instead of
+    /// burning each cell alone and mixing afterwards.
+    pub coupled_composition: bool,
+    /// Time error from a local-error estimate of backward Euler instead of
+    /// the change measure ([`crate::time::BeVarcontrol`]).
+    pub time_lte: bool,
+    /// Largest step (yr).
+    pub max_dt_yr: f64,
+    /// Largest growth factor of the step.
+    pub max_growth: f64,
+    /// Tries per step before the run fails.
+    pub max_tries: u32,
+    /// Newton iterations per solve before the try fails.
+    pub max_newton_iterations: u32,
+    /// Steps to take from a schedule first (s), e.g. the frozen run's.
+    pub schedule: Vec<f64>,
+}
+
+impl StarConfig {
+    /// Settings for a network, `Zbase` and mixing-length `alpha`, with
+    /// MESA-like targets (`varcontrol_target = 1e-3`, the MESA default).
+    #[must_use]
+    pub fn new(net_name: &str, zbase: f64, alpha: f64) -> Self {
+        Self {
+            net_name: net_name.to_owned(),
+            zbase,
+            conv: Convection {
+                alpha,
+                criterion: Criterion::Schwarzschild,
+            },
+            varcontrol_target: 1e-3,
+            burn_target: 0.02,
+            newton_target: 1e-6,
+            x_floor: 0.01,
+            coupled_composition: true,
+            time_lte: false,
+            max_dt_yr: 1e9,
+            max_growth: 1.2,
+            max_tries: 12,
+            max_newton_iterations: 25,
+            schedule: Vec::new(),
+        }
+    }
+
+    /// Engine settings: each source gets its own target as tolerance.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::InvalidSetting`] for a target that is not positive.
+    pub fn engine_settings(&self, species: Vec<Nuclide>) -> Result<EngineSettings, ConfigError> {
+        for (name, v) in [
+            ("varcontrol_target", self.varcontrol_target),
+            ("burn_target", self.burn_target),
+            ("newton_target", self.newton_target),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(ConfigError::InvalidSetting {
+                    name,
+                    value: v.to_string(),
+                });
+            }
+        }
+        let sum = self.varcontrol_target + self.burn_target + self.newton_target;
+        let growth = if self.schedule.is_empty() { self.max_growth } else { 1e6 };
+        Ok(EngineSettings {
+            dials: SpeedPreset::Full.dials(),
+            base_tolerance: sum,
+            shares: vec![
+                (ErrorSource::Time, self.varcontrol_target / sum),
+                (ErrorSource::Burn, self.burn_target / sum),
+                (ErrorSource::Newton, self.newton_target / sum),
+            ],
+            rails: Rails {
+                min_dt: 1.0,
+                max_dt: self.max_dt_yr * YEAR,
+                max_growth: growth,
+                limits: Vec::new(),
+            },
+            max_tries: self.max_tries,
+            species,
+        })
+    }
+
+    /// The components of the recipe.
+    #[must_use]
+    pub fn components(
+        &self,
+        eos: OracleEos,
+        net: Arc<CompiledNetwork>,
+    ) -> Components<Exact, StarRecipe> {
+        let kap = OracleKap::new(&eos, self.zbase);
+        Components {
+            physics: StarStructure::new(self.conv, Arc::clone(&net), eos.clone()),
+            eos,
+            opacity: kap,
+            neutrino: OracleNeu,
+            mesh: FixedMesh,
+            integrator: BeVarcontrol::new(self.time_lte),
+            controller: StarController {
+                schedule: self.schedule.iter().copied().collect(),
+                fallback: MesaController::default(),
+                scheduled_taken: 0,
+            },
+            limits: NoLimits,
+            events: NoEvents,
+            linear: BlockThomas,
+            newton: ModularNewton::new(
+                RemainingError::default(),
+                AlwaysRefresh,
+                TrustRegion::default(),
+                self.max_newton_iterations,
+            ),
+            splitting: LieSplitting::default(),
+            burn: SplitBurn::new(self.coupled_composition, self.x_floor, Arc::clone(&net)),
+            transport: if self.coupled_composition {
+                ConvectiveMixing::coupled(self.conv, Composer::new(net, self.x_floor))
+            } else {
+                ConvectiveMixing::new(self.conv)
+            },
+        }
+    }
+}

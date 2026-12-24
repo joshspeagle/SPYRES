@@ -1,0 +1,22 @@
+[package]
+name = "spyres-next-micro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Oracle microphysics providers over the frozen leaf crates for the spyres engine (v0.3.0 lab, #2222)"
+publish = false
+
+[dependencies]
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-num = { path = "../spyres-next-num" }
+spyres-eos = { path = "../spyres-eos" }
+spyres-kap = { path = "../spyres-kap" }
+spyres-neu = { path = "../spyres-neu" }
+spyres-chem = { path = "../spyres-chem" }
+spyres-const = { path = "../spyres-const" }
+spyres-net = { path = "../spyres-net" }
+
+[lints]
+workspace = true
