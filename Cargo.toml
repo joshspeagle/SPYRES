@@ -36,6 +36,8 @@ members = [
   "crates/spyres-replay-state",
   "crates/spyres-bench",
   "crates/spyres-py",
+  "crates/spyres-next-num",
+  "crates/spyres-next-lab",
 ]
 
 [workspace.package]
@@ -72,6 +74,13 @@ codegen-units = 1
 inherits = "release"
 lto = false
 codegen-units = 16
+
+# Lab experiments (#2211): fast to build, optimized; timing runs use `release`.
+[profile.lab]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
 
 [profile.dev]
 opt-level = 2
