@@ -7,11 +7,16 @@
 //! `[2/3, 3/2]`: on a mesh whose outer cells hold `1e-10` of the star that
 //! compresses a handful of surface cells by tens of per cent each step, and
 //! the structure solve then failed to converge (124 iterations, 5 tries on
-//! the first step). Here the cells whose exterior mass is below
+//! the first step). The engine's remap with a bounded factor
+//! (`redistribute_mass_within`, 1.001) fails too: it is conservative by
+//! mass column from the base, so the new outer cells take the `rho`, `T`
+//! of material from an exterior mass of about `|dm|`, thousands of times
+//! deeper than their own, and the structure solve cannot recover from that
+//! starting guess. Here the cells whose exterior mass is below
 //! `depth * |dm|` (at least the outer cell) all have their mass multiplied
 //! by `(M_layer + dm) / M_layer`, a factor within `1 / depth` of one, and
-//! keep their composition, `ln rho`, `ln T`, `r` and `L` as the starting
-//! point of the structure solve.
+//! keep their composition, `ln rho`, `ln T`, `r` and `L` (a homologous
+//! starting guess, as MESA's remap in relative mass coordinate does).
 //!
 //! Simplification (listed in [`crate::MISSING`]): the lost material leaves
 //! from the whole layer, not from the surface, which is exact for a layer

@@ -97,6 +97,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         cfg.reimers_eta = eta;
     }
+    // `STAR_SURFACE=photosphere` (lab): grey boundary at tau = 2/3.
+    cfg.surface_half_cell =
+        std::env::var("STAR_SURFACE").map_or(true, |v| v != "photosphere");
+    // `STAR_JITTER=<seed>` (lab): every scheduled step scaled by a factor
+    // uniform in [0.9, 1.1] from a fixed-seed generator.
+    if let Some(seed) = std::env::var("STAR_JITTER")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        let mut s =
+            seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        for d in &mut cfg.schedule {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            #[allow(clippy::cast_precision_loss)]
+            let u = (s >> 11) as f64 / (1u64 << 53) as f64;
+            *d *= 0.9 + 0.2 * u;
+        }
+    }
+    // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
+    cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
     let mut start = load_start(dir, 1)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = std::env::var("STAR_REFINE")
@@ -219,6 +241,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let _ = writeln!(txt, "math policy {:?}", Exact::ARITHMETIC);
+    let _ = writeln!(
+        txt,
+        "splitting error: {}",
+        if cfg.corrector {
+            "estimated by the corrector pass (composition change between predictor and corrector)"
+        } else {
+            "not estimated"
+        }
+    );
     let _ = writeln!(txt, "missing or simplified:");
     for m in MISSING {
         let _ = writeln!(txt, "  - {m}");

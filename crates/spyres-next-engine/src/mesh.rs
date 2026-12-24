@@ -227,11 +227,37 @@ struct Segment {
 /// Returns [`EngineError::Component`] when `dm` is not finite, the state has
 /// no cells, or the loss is not smaller than the star's mass, and the
 /// errors of [`MassRate::validate`] for a gain.
-#[allow(clippy::too_many_lines)]
 pub fn redistribute_mass(
     state: &mut State,
     dm: f64,
     rate: &MassRate,
+) -> Result<EstimatorTerm, EngineError> {
+    redistribute_mass_within(state, dm, rate, MASS_CHANGE_MAX_FACTOR)
+}
+
+/// [`redistribute_mass`] with the region chosen as the fewest outer cells
+/// whose rescaling factor lies within `[1 / max_factor, max_factor]`
+/// (`max_factor > 1`), or the whole star when none does.
+///
+/// Proposed in `#2222`: with the default `max_factor = 1.5`, a wind that
+/// removes `1e-8` of a star whose outer cells hold `1e-12` each compresses
+/// the outer few cells by a third every step, and the structure solve of a
+/// real star then fails to converge. A factor near one (say `1.001`)
+/// spreads the change over a region `~1/(max_factor - 1)` times the loss,
+/// and every cell's mass changes by at most `max_factor - 1`. The cost is
+/// that the remap mixes the region's composition over a sliver of each
+/// cell per step; a caller whose region crosses a composition gradient may
+/// prefer a larger factor.
+///
+/// # Errors
+///
+/// As [`redistribute_mass`], and when `max_factor` is not above one.
+#[allow(clippy::too_many_lines)]
+pub fn redistribute_mass_within(
+    state: &mut State,
+    dm: f64,
+    rate: &MassRate,
+    max_factor: f64,
 ) -> Result<EstimatorTerm, EngineError> {
     let bad = |message: &str| EngineError::Component {
         component: "mass-change",
@@ -240,6 +266,9 @@ pub fn redistribute_mass(
     let nz = state.n_zones();
     if nz == 0 {
         return Err(bad("the state has no cells"));
+    }
+    if !(max_factor > 1.0) {
+        return Err(bad("the largest rescaling factor must exceed one"));
     }
     if !dm.is_finite() {
         return Err(bad("the mass change is not finite"));
@@ -262,8 +291,8 @@ pub fn redistribute_mass(
         kb += 1;
         let factor = (m_reg + dm) / m_reg;
         if kb >= MASS_CHANGE_MIN_CELLS
-            && factor * MASS_CHANGE_MAX_FACTOR >= 1.0
-            && factor <= MASS_CHANGE_MAX_FACTOR
+            && factor * max_factor >= 1.0
+            && factor <= max_factor
         {
             break;
         }

@@ -269,6 +269,7 @@ struct ZoneConst {
     dt: f64,
     l_scale: f64,
     conv: Convection,
+    surface_half_cell: bool,
 }
 
 /// The four residual rows of one zone, in the order
@@ -306,7 +307,8 @@ fn zone_rows<R: Real, E: Extras>(
         None => {
             // Grey boundary condition at the centre of cell 0.
             let r2 = (c(2.0) * own.ln_r).exp();
-            let tau = c(2.0 / 3.0) + own.kap * c(z.dm / (2.0 * FOUR_PI)) / r2;
+            let half = if z.surface_half_cell { z.dm } else { 0.0 };
+            let tau = c(2.0 / 3.0) + own.kap * c(half / (2.0 * FOUR_PI)) / r2;
             let bc = grey(z.mass, own.ln_r, own.lum, own.kap, tau);
             (own.ln_p - bc.ln_p, own.ln_t - bc.ln_t)
         }
@@ -404,6 +406,10 @@ impl Clone for StructureScratch {
 pub struct StarStructure {
     /// Convection settings.
     pub conv: Convection,
+    /// Apply the grey boundary at the centre of the outer cell, at
+    /// `tau = 2/3 + kap dm_0 / (8 pi R^2)` (default); `false` applies it at
+    /// `tau = 2/3` to the outer cell's values (lab comparison).
+    pub surface_half_cell: bool,
     network: Arc<CompiledNetwork>,
     eos: OracleEos,
     ln_rho_start: Vec<f64>,
@@ -427,6 +433,7 @@ impl StarStructure {
     ) -> Self {
         Self {
             conv,
+            surface_half_cell: true,
             network,
             eos,
             ln_rho_start: Vec::new(),
@@ -468,6 +475,7 @@ impl StarStructure {
             dt: ctx_dt,
             l_scale: self.l_scale,
             conv: self.conv,
+            surface_half_cell: self.surface_half_cell,
         }
     }
 
