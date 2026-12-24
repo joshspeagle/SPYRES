@@ -29,8 +29,7 @@ use spyres_star::state::model::StarModel;
 
 use crate::inlist_env::apply_runner_inlist_env;
 use crate::provenance::{
-    build_config_run_record, build_suite_run_record, collect_star_model_logs,
-    maybe_write_run_record,
+    collect_star_model_logs, maybe_write_run_record, ProvenanceCollector,
 };
 use crate::staging::TempCaseStaging;
 
@@ -743,7 +742,7 @@ pub fn run_star_case(
 
     let mut last_stage_model: Option<StarModel> = None;
     let mut stage_reports = Vec::with_capacity(rn_stages.len());
-    let mut provenance_logs = Vec::new();
+    let mut provenance = ProvenanceCollector::new(orig_case_dir);
     let mut stage_counter = 0_usize;
     let (mut total_steps, mut total_newton, mut total_retries) = (0, 0, 0);
     let mut photo_restart_verified = false;
@@ -769,13 +768,15 @@ pub fn run_star_case(
             )?;
             let mut stop_case = false;
             abnormal_termination = false;
-            for o in outcomes {
+            for (star_idx, o) in outcomes.into_iter().enumerate() {
                 let (rep, model) = (o.report, o.model);
                 stage_counter += 1;
-                provenance_logs.extend(collect_star_model_logs(
+                provenance.push_direct_star_stage(
                     &format!("stage_{stage_counter}"),
+                    case_dir,
+                    &job.inlist_names[star_idx],
                     &model,
-                ));
+                );
                 last_stage_terminated_by_extras = o.terminated_by_extras;
                 let stage_abnormal = !o.forced_stop
                     && model.aux.step_hist.result_reason
@@ -882,10 +883,12 @@ pub fn run_star_case(
                             !case_dir.join(out_name).is_file()
                         });
                     stage_counter += 1;
-                    provenance_logs.extend(collect_star_model_logs(
+                    provenance.push_direct_star_stage(
                         &format!("stage_{stage_counter}"),
+                        case_dir,
+                        inlist,
                         &model,
-                    ));
+                    );
                     last_stage_model = Some(model);
                     if abnormal_termination
                         || stage.stage_term_mismatch
@@ -904,8 +907,7 @@ pub fn run_star_case(
 
     cold_nets_guard.flush()?;
 
-    let run_record =
-        build_suite_run_record("star", &case_name, &provenance_logs);
+    let run_record = provenance.finish_suite("star", &case_name);
     maybe_write_run_record(logs_opts.output_root, &run_record)?;
     let report = finalize_case_run_report(
         case_name,
@@ -1579,7 +1581,7 @@ pub fn run_star_config(
 
     let mut last_stage_model: Option<StarModel> = None;
     let mut stage_reports = Vec::new();
-    let mut provenance_logs = Vec::new();
+    let mut provenance = ProvenanceCollector::new(&orig_base);
     let mut stage_counter = start_stage_idx;
     let (mut total_steps, mut total_newton, mut total_retries) = (0, 0, 0);
     let mut photo_restart_verified = false;
@@ -1606,10 +1608,11 @@ pub fn run_star_config(
             for o in outcomes {
                 let (rep, model) = (o.report, o.model);
                 stage_counter += 1;
-                provenance_logs.extend(collect_star_model_logs(
-                    &format!("stage_{stage_counter}"),
-                    &model,
-                ));
+                let stage_id = format!("stage_{stage_counter}");
+                provenance.push_stage(
+                    &stage_id,
+                    collect_star_model_logs(&stage_id, &model),
+                );
                 last_stage_terminated_by_extras = o.terminated_by_extras;
                 let stage_abnormal = !o.forced_stop
                     && model.aux.step_hist.result_reason
@@ -1724,10 +1727,11 @@ pub fn run_star_config(
                             |out_name| !case_dir.join(out_name).is_file(),
                         );
                     stage_counter += 1;
-                    provenance_logs.extend(collect_star_model_logs(
-                        &format!("stage_{stage_counter}"),
-                        &model,
-                    ));
+                    let stage_id = format!("stage_{stage_counter}");
+                    provenance.push_stage(
+                        &stage_id,
+                        collect_star_model_logs(&stage_id, &model),
+                    );
                     last_stage_model = Some(model);
                     if abnormal_termination
                         || stage.stage_term_mismatch
@@ -1759,11 +1763,10 @@ pub fn run_star_config(
     exec_result?;
 
     cold_nets_guard.flush()?;
-    let run_record = build_config_run_record(
+    let run_record = provenance.finish_config(
         "star",
         config_path,
         &bundle.config.config_sha256,
-        &provenance_logs,
     );
     maybe_write_run_record(logs_opts.output_root, &run_record)?;
     let report = finalize_case_run_report(

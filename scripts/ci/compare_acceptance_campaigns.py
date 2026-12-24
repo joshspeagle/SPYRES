@@ -19,10 +19,31 @@ one candidate SHA without importing ``spyres._rust``:
 5. Valid ``run_record.json`` provenance on every executed case in all three
    modes (via :mod:`spyres.testing.harness.run_record_gate`), zero errors,
    consistent ``extras.language`` transitions (``python`` -> ``rust``,
-   ``none`` -> ``none``), matching control provenance values and event streams
-   modulo expected mode-specific metadata (``policy.config_path``, ``extras``,
-   ``inputs``, and provenance source path/line/sequence numbers), and optional
+   ``none`` -> ``none``), matching control provenance (below), and optional
    static ``FrozenControls`` write scanning.
+
+Provenance is compared like with like (``#2234``). The modes load settings
+differently: direct mode records one ``InlistAssignment`` per inlist write
+(superseded writes included, with file, line and include chain) plus
+``MesaDefault`` resets at stage boundaries, while ``--via-config`` records
+one event per converted key, often of kind ``StageDefault``, labelled with
+the config stage name. So for each control:
+
+- ``effective_value`` must be equal in both modes (booleans never equal
+  numbers; ``1`` equals ``1.0`` because the converter writes real controls as
+  TOML floats);
+- runtime events (every event that is not a static load, i.e. not
+  ``InlistAssignment``/``StageDefault``/``MesaDefault`` without a
+  ``model_number``) must match exactly in kind, stage, model number, value,
+  value bits and site;
+- a control recorded in direct mode must be recorded in the other mode;
+- a control recorded only in the other mode fails, except in ``via_config``
+  when all its events are static loads (the converter writes some defaults
+  as explicit assignments).
+
+Ignored: the order, count, kind, source file/line/include chain, stage label
+and sequence number of static load events, and the ``__freeze_initial__``
+pseudo-key, whose value names each mode's input file.
 """
 
 from __future__ import annotations
@@ -40,7 +61,7 @@ _SRC_DIR = REPO_ROOT / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
-from spyres.testing.harness import run_record_gate  # noqa: E402
+from spyres.testing.harness import run_record_gate, stage_resets  # noqa: E402
 
 _MODES: tuple[str, ...] = ("direct", "via_config", "rust_extras")
 _SHA_RUN_KEYS: tuple[str, ...] = ("head_sha", "git_sha", "commit", "sha")
@@ -190,31 +211,98 @@ def _photo_restart_signature(
     return status, mnum, steps
 
 
-def _normalize_provenance_map(
-    provenance: Mapping[str, Any],
-) -> dict[str, tuple[Any, list[tuple[Any, ...]]]]:
-    out: dict[str, tuple[Any, list[tuple[Any, ...]]]] = {}
+def _same_value(a: Any, b: Any) -> bool:
+    """Typed JSON equality: numbers compare by value, booleans only to
+    booleans (so ``True`` never equals ``1``)."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    return bool(a == b)
+
+
+@dataclasses.dataclass(frozen=True)
+class _ProvenanceView:
+    """What two modes' run records must agree on for one case."""
+
+    effective: dict[str, Any]
+    runtime: dict[str, list[tuple[Any, ...]]]
+    static_only: frozenset[str]
+
+
+def _provenance_view(provenance: Mapping[str, Any]) -> _ProvenanceView:
+    """Split a provenance map into effective values and runtime events.
+
+    Pseudo-keys containing ``__`` (the ``__freeze_initial__`` baseline marker,
+    which names the mode's input file) are skipped. Static load events
+    (:data:`stage_resets.STATIC_LOAD_KINDS` with no ``model_number``) differ
+    by mode in source, stage label, kind and count, so only their outcome,
+    ``effective_value``, is kept. Every other event is a write the engine
+    made while running and is kept as ``(kind, stage_id, model_number,
+    value, value_bits, site_id)``.
+    """
+    effective: dict[str, Any] = {}
+    runtime: dict[str, list[tuple[Any, ...]]] = {}
+    static_only: set[str] = set()
     for key in sorted(provenance):
         entry = provenance[key]
-        if not isinstance(entry, Mapping):
+        if "__" in str(key) or not isinstance(entry, Mapping):
             continue
-        hist_norm: list[tuple[Any, ...]] = []
+        effective[str(key)] = entry.get("effective_value")
+        events: list[tuple[Any, ...]] = []
         raw_hist = entry.get("history")
-        if isinstance(raw_hist, list):
-            for ev in raw_hist:
-                if not isinstance(ev, Mapping):
-                    continue
-                hist_norm.append(
-                    (
-                        ev.get("kind"),
-                        ev.get("stage_id"),
-                        ev.get("value"),
-                        ev.get("bits"),
-                        ev.get("site_id"),
-                    )
+        for ev in raw_hist if isinstance(raw_hist, list) else []:
+            if not isinstance(ev, Mapping):
+                continue
+            if (
+                ev.get("kind") in stage_resets.STATIC_LOAD_KINDS
+                and ev.get("model_number") is None
+            ):
+                continue
+            events.append(
+                (
+                    ev.get("kind"),
+                    ev.get("stage_id"),
+                    ev.get("model_number"),
+                    ev.get("value"),
+                    ev.get("value_bits"),
+                    ev.get("site_id"),
                 )
-        out[str(key)] = (entry.get("effective_value"), hist_norm)
-    return out
+            )
+        if events:
+            runtime[str(key)] = events
+        else:
+            static_only.add(str(key))
+    return _ProvenanceView(effective, runtime, frozenset(static_only))
+
+
+def _provenance_mismatches(
+    direct: _ProvenanceView,
+    other: _ProvenanceView,
+    *,
+    other_may_add_static_keys: bool,
+) -> list[str]:
+    """Compare two modes' provenance views; return the differing keys.
+
+    A key fails when (1) both modes record it with different effective
+    values, (2) its runtime events differ, (3) direct records it and the
+    other mode does not, or (4) the other mode records it and direct does
+    not, unless it carries only static load events and
+    ``other_may_add_static_keys`` (``via_config``, whose converter writes
+    some defaults out as explicit assignments, for example re-injected
+    ``[inputs]`` file names).
+    """
+    bad: set[str] = set()
+    for key in direct.effective.keys() & other.effective.keys():
+        if not _same_value(direct.effective[key], other.effective[key]):
+            bad.add(key)
+    for key in direct.runtime.keys() | other.runtime.keys():
+        if direct.runtime.get(key, []) != other.runtime.get(key, []):
+            bad.add(key)
+    bad.update(direct.effective.keys() - other.effective.keys())
+    extra = other.effective.keys() - direct.effective.keys()
+    if other_may_add_static_keys:
+        extra = extra - other.static_only
+    bad.update(extra)
+    return sorted(bad)
 
 
 def _normalize_internal_notes(
@@ -404,7 +492,7 @@ def _compare_run_records(
             continue
         label = f"{key[0]}/{key[1]}"
         d_rec = records_by_mode["direct"][key]
-        d_prov = _normalize_provenance_map(d_rec["provenance"])
+        d_prov = _provenance_view(d_rec["provenance"])
         d_ov_len = len(d_rec["runtime_overrides"])
         d_notes = _normalize_internal_notes(d_rec["internal_write_notes"])
         d_extras = d_rec.get("extras")
@@ -413,14 +501,12 @@ def _compare_run_records(
         )
         for mode in ("via_config", "rust_extras"):
             m_rec = records_by_mode[mode][key]
-            m_prov = _normalize_provenance_map(m_rec["provenance"])
-            if m_prov != d_prov:
-                m_keys = set(m_prov)
-                d_keys = set(d_prov)
-                diff_keys = sorted(
-                    (m_keys ^ d_keys)
-                    | {k for k in m_keys & d_keys if m_prov[k] != d_prov[k]}
-                )
+            diff_keys = _provenance_mismatches(
+                d_prov,
+                _provenance_view(m_rec["provenance"]),
+                other_may_add_static_keys=mode == "via_config",
+            )
+            if diff_keys:
                 sample = ", ".join(diff_keys[:5])
                 mismatches.append(
                     f"{mode}: {label}: provenance mismatch on "

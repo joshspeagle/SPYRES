@@ -29,6 +29,8 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeGuard
 
+from spyres.testing.harness import stage_resets
+
 RUN_RECORD_SCHEMA = "spyres-run-record/1"
 RUN_RECORD_KEYS: frozenset[str] = frozenset(
     {
@@ -306,6 +308,8 @@ def _validate_extras_block(
 
 def merge_stage_run_records(
     records: Sequence[tuple[str, Mapping[str, Any]]],
+    *,
+    defaults_lookup: stage_resets.DefaultsLookup | None = None,
 ) -> dict[str, Any]:
     """Merge per-stage ``spyres-run-record/1`` dicts into one combined record.
 
@@ -317,9 +321,20 @@ def merge_stage_run_records(
     across warning lists, and recomputes ``config_digest_sha256`` over the
     canonical sorted JSON provenance map.
 
+    Each stage is a new MESA process that resets every control to its
+    ``.defaults`` value before reading its inlist, so a control written in
+    stage ``k - 1`` that stage ``k`` does not load gets a ``MesaDefault``
+    reset event at the start of stage ``k`` (:mod:`stage_resets`,
+    ``#2234``). A reset whose default cannot be found is recorded in
+    ``errors`` when stage ``k - 1`` loaded the control from its settings;
+    a key that stage ``k - 1`` only wrote while running and that has no
+    default is engine state outside the namelists and is not reset.
+
     Args:
         records: Non-empty sequence of ``(stage_label, run_record)`` pairs in
             chronological stage order.
+        defaults_lookup: ``.defaults`` lookup for the resets; when ``None``,
+            :func:`stage_resets.mesa_defaults_lookup` is built on first use.
 
     Returns:
         Combined ``spyres-run-record/1`` dictionary with sorted keys.
@@ -351,6 +366,8 @@ def merge_stage_run_records(
     next_seq = 1
     merged_extras: dict[str, str | None] | None = None
     missing_stage_extras = False
+    prev_written: set[str] = set()
+    prev_settings: set[str] = set()
 
     for stage_idx, (label, rec) in enumerate(records, start=1):
         if not isinstance(rec, Mapping):
@@ -466,7 +483,49 @@ def merge_stage_run_records(
                 errors.append(err)
 
         raw_prov = rec.get("provenance")
-        if isinstance(raw_prov, Mapping):
+        if not isinstance(raw_prov, Mapping):
+            raw_prov = {}
+        for qkey in sorted(
+            prev_written - stage_resets.stage_loaded_keys(raw_prov)
+        ):
+            if defaults_lookup is None:
+                defaults_lookup = stage_resets.mesa_defaults_lookup()
+            nl, base, sub = stage_resets.split_qualified_key(qkey)
+            default = defaults_lookup(nl, base, sub)
+            if default is None and qkey not in prev_settings:
+                # Written only while running and not a namelist member that
+                # a reader resets (engine state such as `s% do_burn`).
+                continue
+            if default is None:
+                errors.append(
+                    {
+                        "id": f"CFG-ERR-PROV-001:{qkey}",
+                        "message": (
+                            f"cannot record the stage-boundary reset of "
+                            f"{qkey}: no .defaults value found"
+                        ),
+                        "severity": "error",
+                        "stage": stage_tag,
+                    }
+                )
+                continue
+            prior = merged_prov.get(qkey)
+            reset_ev = stage_resets.make_reset_event(
+                qkey,
+                default,
+                stage_tag,
+                next_seq,
+                like=prior["effective_value"] if prior else None,
+            )
+            next_seq += 1
+            bucket = merged_prov.setdefault(
+                qkey, {"effective_value": reset_ev["value"], "history": []}
+            )
+            bucket["history"].append(reset_ev)
+            bucket["effective_value"] = reset_ev["value"]
+        prev_written = stage_resets.stage_written_keys(raw_prov)
+        prev_settings = stage_resets.stage_settings_keys(raw_prov)
+        if raw_prov:
             for key in sorted(raw_prov):
                 entry = raw_prov[key]
                 if not isinstance(entry, Mapping):

@@ -33,8 +33,8 @@ use spyres_star::state::model::StarModel;
 
 use crate::inlist_env::{apply_runner_inlist_env, resolve_mesa_dir_env};
 use crate::provenance::{
-    build_config_run_record, build_suite_run_record, collect_star_model_logs,
-    maybe_write_run_record,
+    build_config_run_record, collect_star_model_logs, maybe_write_run_record,
+    ProvenanceCollector, STAR_NAMELISTS,
 };
 use crate::staging::TempCaseStaging;
 use crate::star::{run_star_case, ColdNetsOutputGuard, StarRunOptions};
@@ -558,15 +558,12 @@ pub(crate) fn run_astero_search_case_with_run_record(
         )?;
         photo_restart_verified = c1 == c2;
     }
-    let mut logs = vec![(
-        String::from("astero:search_controls"),
-        search_rep
-            .astero_write_log
-            .clone()
-            .unwrap_or_else(|| frozen_ctrl.write_log().clone()),
-    )];
-    logs.extend(collect_star_model_logs("stage_1", last_mod));
-    let mut run_record = build_suite_run_record("astero", case_name, &logs);
+    let search_log = search_rep
+        .astero_write_log
+        .clone()
+        .unwrap_or_else(|| frozen_ctrl.write_log().clone());
+    let mut run_record =
+        direct_astero_run_record(case_dir, case_name, search_log, last_mod);
     record_harness_tracks_instrument(
         &mut run_record,
         logs_opts.save_search_tracks,
@@ -583,6 +580,31 @@ pub(crate) fn run_astero_search_case_with_run_record(
         photo_restart_verified,
     )?;
     Ok((report, run_record))
+}
+
+/// The run record of a direct astero search: the search controls log, then
+/// the last star's logs with its `&star_job`, `&controls`, `&eos` and `&kap`
+/// inlist load events (`#2234`). The search controls keep their single
+/// baseline event.
+fn direct_astero_run_record(
+    case_dir: &Path,
+    case_name: &str,
+    search_log: ControlWriteLog,
+    last_mod: &StarModel,
+) -> RunRecord {
+    let mut logs = vec![(String::from("astero:search_controls"), search_log)];
+    logs.extend(collect_star_model_logs("stage_1", last_mod));
+    let mut provenance = ProvenanceCollector::new(case_dir);
+    provenance.add_inlist_load_events(
+        "stage_1",
+        case_dir,
+        "inlist",
+        &STAR_NAMELISTS,
+        "stage_1:",
+        &mut logs,
+    );
+    provenance.push_unstaged(logs);
+    provenance.finish_suite("astero", case_name)
 }
 
 fn prepend_config_stage_logs_onto_collected(

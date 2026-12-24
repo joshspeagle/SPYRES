@@ -8,6 +8,7 @@
 pub mod astero;
 pub mod binary;
 pub mod inlist_env;
+pub mod inlist_provenance;
 pub mod provenance;
 pub mod pulse_test;
 pub mod staging;
@@ -39,7 +40,7 @@ pub use crate::inlist_env::{
 };
 pub use crate::provenance::{
     build_config_run_record, build_suite_run_record, collect_star_model_logs,
-    maybe_write_run_record,
+    maybe_write_run_record, ProvenanceCollector,
 };
 pub use crate::pulse_test::{
     run_adipls_test_suite_from_fgong, run_gyre_test_suite_values,

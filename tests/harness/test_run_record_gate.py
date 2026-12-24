@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from spyres.testing.harness import run_record_gate
+from spyres.testing.harness import run_record_gate, stage_resets
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -424,6 +424,13 @@ def test_attempt_2_retry_precedence_and_same_attempt_duplicate(
     assert len(res_dup.duplicate_records) == 1
 
 
+def _fixed_default(
+    nl: str, key: str, sub: str | None
+) -> stage_resets.DefaultValue:
+    """A ``.defaults`` lookup that needs no MESA test inputs."""
+    return stage_resets.DefaultValue(0.0, f"{nl}.defaults", 1)
+
+
 def test_merge_stage_run_records_retags_stages_and_dedups_notes() -> None:
     """Multi-stage merge preserves 15 keys, re-tags stages, and recomputes."""
     stage1 = _make_valid_record(
@@ -469,7 +476,8 @@ def test_merge_stage_run_records_retags_stages_and_dedups_notes() -> None:
     stage2["stale_acknowledgements"] = ["CFG-RTW-002:old", "CFG-RTW-001:b"]
 
     merged = run_record_gate.merge_stage_run_records(
-        [("part_01_inlist_a", stage1), ("part_02_inlist_b", stage2)]
+        [("part_01_inlist_a", stage1), ("part_02_inlist_b", stage2)],
+        defaults_lookup=_fixed_default,
     )
     assert set(merged.keys()) == run_record_gate.RUN_RECORD_KEYS
     assert list(merged.keys()) == sorted(merged.keys())
@@ -758,7 +766,9 @@ def test_extras_block_validation_merge_and_rust_extras_gate(
     s2 = _make_valid_record("star", "p2")
     s1["extras"] = {"language": "rust", "handler": "examples_extras::star::x"}
     s2["extras"] = {"language": "rust", "handler": "examples_extras::star::x"}
-    merged = run_record_gate.merge_stage_run_records([("p1", s1), ("p2", s2)])
+    merged = run_record_gate.merge_stage_run_records(
+        [("p1", s1), ("p2", s2)], defaults_lookup=_fixed_default
+    )
     assert merged["extras"] == s1["extras"]
     assert list(merged.keys()) == sorted(merged.keys())
     assert (
@@ -846,3 +856,152 @@ def test_extras_block_validation_merge_and_rust_extras_gate(
     assert "star/no_extras: missing required 'extras'" in joined
     assert "star/py_extras: rust_extras run forbids" in joined
     assert "star/mismatch: run_record extras" in joined
+
+
+def _prov_event(kind: str, value: Any, **extra: Any) -> dict[str, Any]:
+    return {
+        "file": "inlist",
+        "kind": kind,
+        "line": 1,
+        "namelist": "controls",
+        "raw_token": str(value),
+        "seq": 1,
+        "stage_id": "stage_1",
+        "value": value,
+        **extra,
+    }
+
+
+def _stage_record(prov: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    rec = _make_valid_record("star", "part", with_override=False)
+    rec["internal_write_notes"] = []
+    rec["triggered_warnings"] = []
+    rec["warnings_emitted"] = []
+    rec["provenance"] = {
+        key: {"effective_value": evs[-1]["value"], "history": evs}
+        for key, evs in prov.items()
+    }
+    return rec
+
+
+def test_merge_stage_run_records_resets_unloaded_controls_to_defaults() -> None:
+    """A control written in stage k-1 and not loaded in stage k returns to
+    its ``.defaults`` value, as each MESA ``do_one`` part re-reads the
+    defaults before its inlist (#2234)."""
+    defaults = {
+        ("controls", "mesh_delta_coeff", None): 1.0,
+        ("controls", "max_model_number", None): -1,
+        ("controls", "x_ctrl", "2"): 0.0,
+    }
+    calls: list[tuple[str, str, str | None]] = []
+
+    def lookup(
+        nl: str, key: str, sub: str | None
+    ) -> stage_resets.DefaultValue | None:
+        calls.append((nl, key, sub))
+        val = defaults.get((nl, key, sub))
+        if val is None:
+            return None
+        return stage_resets.DefaultValue(val, "controls.defaults", 7)
+
+    stage1 = _stage_record(
+        {
+            "controls.max_model_number": [
+                _prov_event("InlistAssignment", 1000),
+                _prov_event(
+                    "MesaInternalWrite",
+                    1234,
+                    model_number=3,
+                    site_id="relax:max_model_number",
+                ),
+            ],
+            "controls.mesh_delta_coeff": [_prov_event("InlistAssignment", 0.8)],
+            "controls.x_ctrl(2)": [_prov_event("InlistAssignment", 5.0)],
+        }
+    )
+    note = _make_finding(
+        rule="CFG-RTW-003",
+        severity="note",
+        subject="controls.max_model_number@relax:max_model_number",
+        site_id="relax:max_model_number",
+        key="controls.max_model_number",
+        count=1,
+        first_model=3,
+        last_model=3,
+    )
+    for field in (
+        "internal_write_notes",
+        "triggered_warnings",
+        "warnings_emitted",
+    ):
+        stage1[field] = [note]
+    stage2 = _stage_record(
+        {"controls.max_model_number": [_prov_event("InlistAssignment", 5000)]}
+    )
+    stage3 = _stage_record(
+        {"controls.max_model_number": [_prov_event("InlistAssignment", 6000)]}
+    )
+    merged = run_record_gate.merge_stage_run_records(
+        [("p1", stage1), ("p2", stage2), ("p3", stage3)],
+        defaults_lookup=lookup,
+    )
+    prov = merged["provenance"]
+    assert prov["controls.max_model_number"]["effective_value"] == 6000
+    assert prov["controls.mesh_delta_coeff"]["effective_value"] == 1.0
+    assert prov["controls.x_ctrl(2)"]["effective_value"] == 0.0
+    reset = prov["controls.mesh_delta_coeff"]["history"][-1]
+    assert reset["kind"] == "MesaDefault"
+    assert reset["stage_id"] == "stage_2"
+    assert reset["actor"] == stage_resets.STAGE_RESET_ACTOR
+    assert reset["value_bits"] == "0x3ff0000000000000"
+    # Reset once, at stage 2; stage 3 resets only what stage 2 wrote.
+    assert sorted(calls) == [
+        ("controls", "mesh_delta_coeff", None),
+        ("controls", "x_ctrl", "2"),
+    ]
+    assert merged["errors"] == []
+    errs, _ = run_record_gate.validate_run_record(merged, label="merged")
+    assert errs == []
+
+    # A reset with no known default is an error, not a silent stale value.
+    merged_err = run_record_gate.merge_stage_run_records(
+        [("p1", stage1), ("p2", stage2)],
+        defaults_lookup=lambda nl, key, sub: None,
+    )
+    assert [e["id"] for e in merged_err["errors"]] == [
+        "CFG-ERR-PROV-001:controls.mesh_delta_coeff",
+        "CFG-ERR-PROV-001:controls.x_ctrl(2)",
+    ]
+
+
+def test_merge_skips_engine_state_and_floats_int_defaults() -> None:
+    """A key a stage only writes while running with no ``.defaults`` entry
+    is engine state outside the namelists (``s% do_burn``) and is not reset;
+    an integer default literal of a real control is recorded as a float."""
+
+    def lookup(
+        nl: str, key: str, sub: str | None
+    ) -> stage_resets.DefaultValue | None:
+        if key == "dxdt_nuc_factor":
+            return stage_resets.DefaultValue(1, "controls.defaults", 9)
+        return None
+
+    stage1 = _stage_record(
+        {
+            "controls.do_burn": [
+                _prov_event("MesaInternalWrite", False, model_number=1)
+            ],
+            "controls.dxdt_nuc_factor": [_prov_event("InlistAssignment", 0.5)],
+        }
+    )
+    stage2 = _stage_record({})
+    merged = run_record_gate.merge_stage_run_records(
+        [("p1", stage1), ("p2", stage2)], defaults_lookup=lookup
+    )
+    assert merged["errors"] == []
+    prov = merged["provenance"]
+    assert prov["controls.do_burn"]["effective_value"] is False
+    dxdt = prov["controls.dxdt_nuc_factor"]
+    assert dxdt["effective_value"] == 1.0
+    assert isinstance(dxdt["effective_value"], float)
+    assert dxdt["history"][-1]["value_bits"] == "0x3ff0000000000000"
