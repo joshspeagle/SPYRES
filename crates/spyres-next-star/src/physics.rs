@@ -445,6 +445,7 @@ impl StarStructure {
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         fill_thermo_batch(trial, &mut scratch.batch);
+        timers::count(timers::Count::NetStructure, trial.n_zones() as u64);
         Provider::<P>::eval_batch(
             self.network.as_ref(),
             BatchKey::new(trial.model_number, 0),
@@ -564,6 +565,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         b.ln_rho.clone_from(&self.ln_rho_start);
         b.ln_t.clone_from(&self.ln_t_start);
         let mut out = EosOut::default();
+        timers::count(timers::Count::EosStart, nz as u64);
         Provider::<Exact>::eval_batch(
             &self.eos,
             BatchKey::new(trial.model_number, 1),

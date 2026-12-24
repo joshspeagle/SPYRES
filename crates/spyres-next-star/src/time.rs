@@ -19,7 +19,7 @@ use spyres_next_engine::newton::{
 use spyres_next_engine::split::{SplitOp, SplitStage, Splitting};
 use spyres_next_engine::state::{Layout, StructVar, VarClass};
 use spyres_next_engine::time::{
-    Controller, Integrator, Rails, StageCoefficients, StepDecision,
+    Controller, Integrator, PastStep, Rails, StageCoefficients, StepDecision,
 };
 use spyres_next_engine::Component;
 
@@ -58,6 +58,9 @@ pub struct BeVarcontrol {
     pub first_step_free: bool,
     /// Variable names by position in a block, for diagnostics.
     names: std::sync::Mutex<Vec<&'static str>>,
+    /// Start each solve from a linear extrapolation of the two most recent
+    /// accepted states (`#2225`).
+    pub predict: bool,
 }
 
 impl BeVarcontrol {
@@ -93,7 +96,9 @@ impl BeVarcontrol {
 
 impl Clone for BeVarcontrol {
     fn clone(&self) -> Self {
-        Self::new(self.lte)
+        let mut c = Self::new(self.lte);
+        c.predict = self.predict;
+        c
     }
 }
 
@@ -106,6 +111,7 @@ impl BeVarcontrol {
             memory: std::sync::Mutex::new((None, None)),
             names: std::sync::Mutex::new(Vec::new()),
             first_step_free: lte,
+            predict: false,
         }
     }
 }
@@ -131,6 +137,46 @@ impl Integrator for BeVarcontrol {
 
     fn order(&self) -> u32 {
         1
+    }
+
+    fn predictor_depth(&self) -> usize {
+        if self.predict {
+            2
+        } else {
+            0
+        }
+    }
+
+    /// `x += (dt / dt_0) (x_0 - x_1)`, with `x_0` the most recent accepted
+    /// state (reached by a step `dt_0`) and `x_1` the one before. When the
+    /// most recent entry is not the solve's start (a stage before the
+    /// structure solve changed the unknowns), it plays the part of `x_1`.
+    fn predict(&self, past: &[PastStep], dt: f64, x: &mut [f64]) {
+        let Some(p0) = past.first() else {
+            return;
+        };
+        if p0.x.len() != x.len() {
+            return;
+        }
+        let same =
+            p0.x.iter()
+                .zip(x.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits());
+        let (prev, dt_prev) = if same {
+            match past.get(1) {
+                Some(p) if p.x.len() == x.len() => (&p.x, p0.dt),
+                _ => return,
+            }
+        } else {
+            (&p0.x, p0.dt)
+        };
+        if dt_prev.is_nan() || dt_prev <= 0.0 {
+            return;
+        }
+        let r = dt / dt_prev;
+        for (xi, pi) in x.iter_mut().zip(prev.iter()) {
+            *xi += r * (*xi - *pi);
+        }
     }
 
     fn weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
@@ -365,11 +411,27 @@ impl Controller for MesaController {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RemainingError {
     remaining: f64,
+    /// At the first iteration of a solve started from a trusted
+    /// prediction, take the ratio of the correction to the prediction's
+    /// displacement as the contraction when below 0.5, so a solve can stop
+    /// after one iteration (`#2225`,
+    /// [`spyres_next_engine::newton::IterationRecord::prediction`]).
+    pub use_prediction: bool,
 }
 
 impl RemainingError {
     /// Fraction of the Newton tolerance at which iteration stops.
     pub const STOP_FRACTION: f64 = 0.1;
+
+    /// The rule, reading the prediction's displacement when
+    /// `use_prediction` is set.
+    #[must_use]
+    pub fn with_prediction(use_prediction: bool) -> Self {
+        Self {
+            remaining: 0.0,
+            use_prediction,
+        }
+    }
 }
 
 impl Termination for RemainingError {
@@ -378,7 +440,13 @@ impl Termination for RemainingError {
         if !c.is_finite() {
             return Verdict::Diverged;
         }
-        let q = rec.contraction.unwrap_or(1.0);
+        let q = rec.contraction.unwrap_or_else(|| {
+            rec.prediction
+                .filter(|_| self.use_prediction)
+                .map(|d| c / d)
+                .filter(|q| *q < 0.5)
+                .unwrap_or(1.0)
+        });
         if rec.iteration >= 3 && q > 2.0 {
             return Verdict::Diverged;
         }

@@ -308,6 +308,9 @@ pub struct StepRecord {
     pub limiting: (Option<spyres_next_engine::budget::ErrorSource>, f64),
     /// Wall time by component over the step (ns, [`timers::NAMES`] order).
     pub timers: [u64; timers::N_SLOTS],
+    /// Zones evaluated by counter over the step ([`timers::COUNT_NAMES`]
+    /// order; history output excluded).
+    pub counts: [u64; timers::N_COUNTS],
 }
 
 /// What a run produced.
@@ -398,8 +401,10 @@ pub fn evolve<P: MathPolicy>(
         let before = *engine.work();
         let t0 = Instant::now();
         let tm0 = timers::snapshot();
+        let ct0 = timers::counts();
         let outcome = engine.step();
         let tm1 = timers::snapshot();
+        let ct1 = timers::counts();
         let wall = t0.elapsed().as_secs_f64();
         let (dt, assessment) = match outcome {
             Ok(StepOutcome::Accepted { dt, assessment, .. }) => {
@@ -422,6 +427,7 @@ pub fn evolve<P: MathPolicy>(
             work: w,
             limiting: (assessment.limiting, assessment.ratio),
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
+            counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
         };
         let row = HistoryRow::of(
             engine.state(),

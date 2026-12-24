@@ -219,6 +219,7 @@ impl Provider<Exact> for OracleEos {
             };
         }
         work.record(WorkEvent::ProviderZones, n as u64);
+        crate::timers::count(crate::timers::Count::Eos, n as u64);
         Ok(())
     }
 }

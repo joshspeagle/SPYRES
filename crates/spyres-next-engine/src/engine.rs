@@ -369,6 +369,49 @@ impl<P: MathPolicy, R: Recipe<P>> Micro<'_, P, R> {
     }
 }
 
+/// The inputs of the shared microphysics (`ln rho`, `ln T`, composition)
+/// of a state before a split operator, to invalidate afterwards only the
+/// zones the operator changed (`#2225`). The providers are deterministic
+/// per zone, so data of a zone whose inputs are bit-identical stay exact
+/// (and a kept zone keeps its bound); a change of zone count invalidates
+/// everything.
+struct MicroInputs {
+    ln_rho: Vec<f64>,
+    ln_t: Vec<f64>,
+    x: SpeciesMajor,
+}
+
+impl MicroInputs {
+    fn of(s: &State) -> Self {
+        Self {
+            ln_rho: s.ln_rho.clone(),
+            ln_t: s.ln_t.clone(),
+            x: s.x.clone(),
+        }
+    }
+
+    fn invalidate_changed(&self, derived: &mut Derived, s: &State) {
+        let nz = s.n_zones();
+        let ns = s.x.n_species();
+        if self.ln_rho.len() != nz
+            || self.x.n_species() != ns
+            || derived.versions.0.len() != nz
+        {
+            derived.invalidate();
+            return;
+        }
+        let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
+        for k in 0..nz {
+            let unchanged = same(self.ln_rho[k], s.ln_rho[k])
+                && same(self.ln_t[k], s.ln_t[k])
+                && (0..ns).all(|i| same(self.x.get(i, k), s.x.get(i, k)));
+            if !unchanged {
+                derived.versions.0[k] = 0;
+            }
+        }
+    }
+}
+
 /// Per zone, a first-order bound on how far the microphysics held in
 /// `derived` (evaluated at the state `from`) are from their values at the
 /// unknowns `x`: the largest of `|d f / d ln rho| |d ln rho| + |d f / d ln
@@ -1426,6 +1469,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     if self.components.transport.reads_derived() {
                         self.ensure_trial_derived()?;
                     }
+                    let before = MicroInputs::of(self.state.trial());
                     let (_, trial) = self.state.split();
                     self.components.transport.split_step(
                         trial,
@@ -1434,13 +1478,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         h,
                         &mut self.work,
                     )?;
-                    self.derived.invalidate();
+                    before.invalidate_changed(&mut self.derived, trial);
                     self.components
                         .transport
                         .write_products(&mut self.products);
                     self.check_products()?;
                 }
                 SplitOp::Burn => {
+                    let before = MicroInputs::of(self.state.trial());
                     let (_, trial) = self.state.split();
                     self.components.burn.split_step(
                         trial,
@@ -1448,7 +1493,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         h,
                         &mut self.work,
                     )?;
-                    self.derived.invalidate();
+                    before.invalidate_changed(&mut self.derived, trial);
                     self.components.burn.write_products(&mut self.products);
                     self.check_products()?;
                 }
@@ -1459,13 +1504,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         .clone()
                         .or_else(|| self.components.mesh.mass_rate(trial));
                     if let Some(rate) = rate {
+                        let before = MicroInputs::of(trial);
                         terms.push(self.components.mesh.change_mass(
                             trial,
                             rate.mdot * h,
                             &rate,
                             &mut self.work,
                         )?);
-                        self.derived.invalidate();
+                        before.invalidate_changed(&mut self.derived, trial);
                     }
                 }
                 SplitOp::Structure => {

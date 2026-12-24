@@ -83,6 +83,7 @@ impl Provider<Exact> for OracleNeu {
             evaluated += 1;
         }
         work.record(WorkEvent::ProviderZones, evaluated);
+        crate::timers::count(crate::timers::Count::Neu, evaluated);
         Ok(())
     }
 }

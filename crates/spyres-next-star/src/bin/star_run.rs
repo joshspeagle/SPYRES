@@ -97,6 +97,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         cfg.reimers_eta = eta;
     }
+    // `STAR_PREDICT`, `STAR_ONE`, `STAR_CACHE=<target>` (lab, `#2225`).
+    let flag = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    cfg.guess = match (flag("STAR_PREDICT"), flag("STAR_ONE")) {
+        (false, _) => spyres_next_star::recipe::Guess::Start,
+        (true, false) => spyres_next_star::recipe::Guess::Predict,
+        (true, true) => spyres_next_star::recipe::Guess::PredictOneIteration,
+    };
+    if let Some(c) = std::env::var("STAR_CACHE")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
+        cfg.cache_target = c;
+    }
     let mut start = load_start(dir, 1)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = std::env::var("STAR_REFINE")
@@ -209,6 +222,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     let _ = writeln!(txt, "  (compose includes its own network calls; eos includes start-of-step energy; nested scopes double count)");
+    let zone_steps: u64 = (1..res.history.len())
+        .map(|i| res.history[i].num_zones as u64)
+        .sum();
+    let mut ct = [0u64; spyres_next_micro::timers::N_COUNTS];
+    for r in &res.steps {
+        for (t, v) in ct.iter_mut().zip(r.counts) {
+            *t += v;
+        }
+    }
+    let _ = write!(
+        txt,
+        "zone evaluations per zone-step (total over {zone_steps} zone-steps):"
+    );
+    for (name, n) in spyres_next_micro::timers::COUNT_NAMES.iter().zip(ct) {
+        let _ = write!(
+            txt,
+            " {name} {:.3} ({n})",
+            n as f64 / zone_steps.max(1) as f64
+        );
+    }
+    let _ = writeln!(txt);
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",
         w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);

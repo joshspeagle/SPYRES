@@ -135,6 +135,7 @@ impl Provider<Exact> for OracleKap {
             out.kap.d_ln_t[k] = o.kap * o.dlnkap_dln_t;
         }
         work.record(WorkEvent::ProviderZones, n as u64);
+        crate::timers::count(crate::timers::Count::Kap, n as u64);
         Ok(())
     }
 }

@@ -60,6 +60,19 @@ impl Recipe<Exact> for StarRecipe {
     type Transport = ConvectiveMixing;
 }
 
+/// Starting guess of the structure solve (`#2225`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Guess {
+    /// The state after the stages before the solve.
+    #[default]
+    Start,
+    /// A linear extrapolation of the two most recent accepted states.
+    Predict,
+    /// As `Predict`, and a solve may stop after one iteration when the
+    /// first correction is small against the prediction's displacement.
+    PredictOneIteration,
+}
+
 /// Settings of one run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarConfig {
@@ -105,6 +118,12 @@ pub struct StarConfig {
     pub max_newton_iterations: u32,
     /// Steps to take from a schedule first (s), e.g. the frozen run's.
     pub schedule: Vec<f64>,
+    /// Starting guess of the structure solve (`#2225`).
+    pub guess: Guess,
+    /// Cache target: microphysics of the last Newton iterate are kept at
+    /// the end of a solve where their first-order change is within it
+    /// (`#2225`); `0` evaluates every zone afresh.
+    pub cache_target: f64,
 }
 
 impl StarConfig {
@@ -133,6 +152,8 @@ impl StarConfig {
             max_tries: 12,
             max_newton_iterations: 25,
             schedule: Vec::new(),
+            guess: Guess::Start,
+            cache_target: 0.0,
         }
     }
 
@@ -157,8 +178,10 @@ impl StarConfig {
                 });
             }
         }
-        let sum =
-            self.varcontrol_target + self.burn_target + self.newton_target;
+        let sum = self.varcontrol_target
+            + self.burn_target
+            + self.newton_target
+            + self.cache_target;
         let growth = if self.schedule.is_empty() {
             self.max_growth
         } else {
@@ -171,6 +194,7 @@ impl StarConfig {
                 (ErrorSource::Time, self.varcontrol_target / sum),
                 (ErrorSource::Burn, self.burn_target / sum),
                 (ErrorSource::Newton, self.newton_target / sum),
+                (ErrorSource::Cache, self.cache_target / sum),
             ],
             rails: Rails {
                 min_dt: 1.0,
@@ -201,7 +225,11 @@ impl StarConfig {
             opacity: kap,
             neutrino: OracleNeu,
             mesh: WindMesh::default(),
-            integrator: BeVarcontrol::new(self.time_lte),
+            integrator: {
+                let mut i = BeVarcontrol::new(self.time_lte);
+                i.predict = self.guess != Guess::Start;
+                i
+            },
             controller: StarController {
                 schedule: self.schedule.iter().copied().collect(),
                 fallback: if self.time_lte {
@@ -221,7 +249,9 @@ impl StarConfig {
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(
-                RemainingError::default(),
+                RemainingError::with_prediction(
+                    self.guess == Guess::PredictOneIteration,
+                ),
                 AlwaysRefresh,
                 TrustRegion::default(),
                 self.max_newton_iterations,

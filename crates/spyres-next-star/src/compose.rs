@@ -278,6 +278,10 @@ impl Composer {
             }
             work.record(WorkEvent::ProviderZones, nz as u64);
             work.record(WorkEvent::BurnSubsteps, nz as u64);
+            spyres_next_micro::timers::count(
+                spyres_next_micro::timers::Count::NetCompose,
+                nz as u64,
+            );
             // Block Thomas: D'_k = D_k - lo_k up_{k-1} D'^{-1}_{k-1},
             // r'_k = r_k + lo_k D'^{-1}_{k-1} r'_{k-1}; store D'^{-1}_k.
             for k in 0..nz {

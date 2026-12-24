@@ -61,6 +61,49 @@ pub fn guard(slot: Slot) -> Guard {
     }
 }
 
+/// Zones evaluated, by counter (lab instrumentation, `#2225`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Count {
+    /// EOS zones, every call.
+    Eos = 0,
+    /// Of those, the structure's start-of-step energy batches.
+    EosStart,
+    /// Opacity zones.
+    Kap,
+    /// Neutrino zones.
+    Neu,
+    /// Network zones in the structure solve.
+    NetStructure,
+    /// Network zones in the coupled composition solve.
+    NetCompose,
+}
+
+/// Number of counters.
+pub const N_COUNTS: usize = 6;
+
+/// Counter names, in counter order.
+pub const COUNT_NAMES: [&str; N_COUNTS] = [
+    "eos",
+    "eos_start",
+    "kap",
+    "neu",
+    "net_structure",
+    "net_compose",
+];
+
+static COUNTS: [AtomicU64; N_COUNTS] = [const { AtomicU64::new(0) }; N_COUNTS];
+
+/// Adds `n` zones to `counter`.
+pub fn count(counter: Count, n: u64) {
+    COUNTS[counter as usize].fetch_add(n, Ordering::Relaxed);
+}
+
+/// Current zone counts, in counter order.
+#[must_use]
+pub fn counts() -> [u64; N_COUNTS] {
+    std::array::from_fn(|i| COUNTS[i].load(Ordering::Relaxed))
+}
+
 /// Current totals (ns), in slot order.
 #[must_use]
 pub fn snapshot() -> [u64; N_SLOTS] {
