@@ -643,3 +643,85 @@ def test_cli_map_regenerate_runs_without_rust_extension(
         check=False,
     )
     assert proc.returncode == 0, f"{proc.stderr}\n{proc.stdout}"
+
+
+def test_load_k2_control_cases_walks_stages_list_and_ignores_metadata(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``_load_k2_control_cases`` reads controls inside ``[[stages]]``."""
+    from types import SimpleNamespace
+
+    from spyres.migrate import convert, store
+
+    manifest_path = tmp_path / regenerate.CASE_MANIFEST_REL
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        "[[cases]]\n"
+        'suite = "star"\n'
+        'case = "single_pre_copy"\n\n'
+        "[[cases]]\n"
+        'suite = "star"\n'
+        'case = "multi_stage"\n',
+        encoding="utf-8",
+    )
+    map_dir = tmp_path / "benchmarks" / "migration_map"
+    map_dir.mkdir(parents=True, exist_ok=True)
+    mesa_dir = tmp_path / "mesa"
+    for cname in ("single_pre_copy", "multi_stage"):
+        (mesa_dir / "star" / "test_suite" / cname).mkdir(
+            parents=True, exist_ok=True
+        )
+
+    configs: dict[str, dict[str, object]] = {
+        "single_pre_copy": {
+            "run": {"suite": "star"},
+            "stages": [
+                {
+                    "name": "stage_1",
+                    "handoff": "fresh",
+                    "pre_copy": [{"src": "std.mod", "dst": "start.mod"}],
+                    "inputs": {"load_model": "start.mod"},
+                    "extras": {"language": "none"},
+                    "controls": {"max_model_number": 5},
+                    "star_job": {"save_model_when_terminate": True},
+                }
+            ],
+        },
+        "multi_stage": {
+            "run": {"suite": "star"},
+            "stages": [
+                {
+                    "name": "stage_1",
+                    "handoff": "fresh",
+                    "controls": {"initial_mass": 2.0},
+                },
+                {
+                    "name": "stage_2",
+                    "handoff": "saved_model",
+                    "controls": {"max_model_number": 10},
+                },
+            ],
+        },
+    }
+
+    def fake_convert(
+        case_dir: pathlib.Path, **_kwargs: object
+    ) -> SimpleNamespace:
+        return SimpleNamespace(parsed_config=configs[case_dir.name])
+
+    monkeypatch.setattr(
+        store, "load_migration_map", lambda *_a, **_kw: object()
+    )
+    monkeypatch.setattr(convert, "convert_case", fake_convert)
+
+    got = regenerate._load_k2_control_cases(tmp_path, mesa_dir)
+    assert got[("controls", "max_model_number")] == (
+        "case:star/multi_stage",
+        "case:star/single_pre_copy",
+    )
+    assert got[("controls", "initial_mass")] == ("case:star/multi_stage",)
+    assert got[("star_job", "save_model_when_terminate")] == (
+        "case:star/single_pre_copy",
+    )
+    assert not any(nl in {"pre_copy", "inputs", "extras"} for nl, _ in got)

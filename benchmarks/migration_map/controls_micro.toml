@@ -802,7 +802,7 @@ python_name = "eos.logrho_min_for_all_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_min_for_all_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ns_h"
 issues = []
 
 [[rows]]
@@ -830,7 +830,7 @@ python_name = "eos.logrho_min_for_any_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_rho_min_for_any_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ns_h"
 issues = []
 
 [[rows]]
@@ -1124,7 +1124,7 @@ python_name = "eos.logt_min_for_all_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_t_min_for_all_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ns_h"
 issues = []
 
 [[rows]]
@@ -1152,7 +1152,7 @@ python_name = "eos.logt_min_for_any_skye"
 status = "inert_unless_enabled"
 transform = "rename:log_t_min_for_any_skye"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ns_h"
 issues = []
 
 [[rows]]
@@ -1194,7 +1194,7 @@ python_name = "eos.mass_fraction_limit_for_pc"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates"
 issues = []
 
 [[rows]]
@@ -1208,7 +1208,7 @@ python_name = "eos.mass_fraction_limit_for_skye"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ppisn"
 issues = []
 
 [[rows]]
@@ -1402,7 +1402,7 @@ python_name = "eos.use_cms"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_CMS (eos/private/eosdt_eval.f90:411)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/carbon_kh"
 issues = []
 
 [[rows]]
@@ -1416,7 +1416,7 @@ python_name = "eos.use_freeeos"
 status = "inert_unless_enabled"
 transform = "rename:use_free_eos"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
-evidence = "case:binary/wind_fed_bhhmxb"
+evidence = "case:binary/wind_fed_bhhmxb case:star/carbon_kh"
 issues = []
 
 [[rows]]
@@ -1430,7 +1430,7 @@ python_name = "eos.use_opal_scvh"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_OPAL_SCVH (eos/private/eosdt_eval.f90:665)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/carbon_kh"
 issues = []
 
 [[rows]]
@@ -1472,7 +1472,7 @@ python_name = "eos.use_pc"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_PC (eos/private/eosdt_eval.f90:539)"
-evidence = "case:star/conductive_flame case:star/rsp_BLAP case:star/split_burn_big_net"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/carbon_kh"
 issues = []
 
 [[rows]]
@@ -1486,7 +1486,7 @@ python_name = "eos.use_simple_skye_blends"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ns_h"
 issues = []
 
 [[rows]]
@@ -1500,7 +1500,7 @@ python_name = "eos.use_skye"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
-evidence = "case:star/conductive_flame case:star/rsp_BLAP case:star/split_burn_big_net"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/carbon_kh"
 issues = []
 
 [[rows]]
@@ -1718,7 +1718,7 @@ python_name = "kap.kap_co_prefix"
 status = "inert_unless_enabled"
 transform = "prefix_to_enum:kap_co_option"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "case:star/20M_z2m2_high_rotation case:star/rsp_BEP case:star/rsp_BLAP"
+evidence = "case:star/1.4M_ms_op_mono case:star/12M_pre_ms_to_core_collapse case:star/16M_conv_premix"
 issues = []
 
 [[rows]]
@@ -1811,7 +1811,7 @@ python_name = "kap.kap_type2_full_off_x"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/1.4M_ms_op_mono"
 issues = []
 
 [[rows]]
@@ -1839,7 +1839,7 @@ python_name = "kap.kap_type2_full_on_x"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Type2_opacities (kap/private/kap_eval.f90:287,520)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/1.4M_ms_op_mono"
 issues = []
 
 [[rows]]
@@ -2074,7 +2074,7 @@ python_name = "kap.user_kap_xs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/low_z"
 issues = []
 
 [[rows]]
@@ -2088,7 +2088,7 @@ python_name = "kap.user_kap_zs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/low_z"
 issues = []
 
 [[rows]]
@@ -2186,7 +2186,7 @@ python_name = "kap.user_num_kap_xs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/low_z"
 issues = []
 
 [[rows]]
@@ -2200,7 +2200,7 @@ python_name = "kap.user_num_kap_xs_for_this_z"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/low_z"
 issues = []
 
 [[rows]]
@@ -2214,7 +2214,7 @@ python_name = "kap.user_num_kap_zs"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "kap_file_prefix == 'user' (kap/private/kap_ctrls_io.f90:285)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/low_z"
 issues = []
 
 [[rows]]

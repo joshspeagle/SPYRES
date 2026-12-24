@@ -64,7 +64,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::adv
 python_name = "star_job.adv_net"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ppisn"
 issues = []
 
 [[rows]]
@@ -90,7 +90,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::aut
 python_name = "star_job.auto_extend_net"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/carbon_kh case:star/wd_nova_burst"
 issues = []
 
 [[rows]]
@@ -156,7 +156,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_d_omega_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/twin_studies"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/15M_dynamo case:star/1M_pre_ms_to_wd"
 issues = []
 
 [[rows]]
@@ -182,7 +182,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_d_omega_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:star/split_burn_big_net"
+evidence = "case:star/pisn case:star/split_burn_big_net"
 issues = []
 
 [[rows]]
@@ -208,7 +208,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_net"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/example_astero case:star/20M_z2m2_high_rotation case:star/hot_cool_wind"
+evidence = "case:astero/example_astero case:star/20M_z2m2_high_rotation case:star/5M_cepheid_blue_loop"
 issues = []
 
 [[rows]]
@@ -235,7 +235,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_rotation_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/high_rot_darkening case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -274,7 +274,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_rti_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -300,7 +300,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_u_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:star/hse_riemann"
+evidence = "case:star/ccsn_IIp case:star/hse_riemann case:star/pisn"
 issues = []
 
 [[rows]]
@@ -313,7 +313,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_v_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:star/hse_riemann case:star/ns_c case:star/ns_he"
+evidence = "case:star/15M_dynamo case:star/ccsn_IIp case:star/hse_riemann"
 issues = []
 
 [[rows]]
@@ -326,7 +326,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_w_div_wc_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/high_rot_darkening"
 issues = []
 
 [[rows]]
@@ -352,7 +352,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_initial_z"
 status = "ported"
 transform = "identity"
-evidence = "case:star/20M_z2m2_high_rotation case:star/twin_studies"
+evidence = "case:star/20M_z2m2_high_rotation case:star/pisn case:star/twin_studies"
 issues = []
 
 [[rows]]
@@ -379,7 +379,7 @@ python_name = "star_job.change_mass_years_for_dt"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_mass or relax_initial_mass or relax_mass_scale or relax_initial_mass_scale (star/job/run_star_support.f90:2422)"
-evidence = "case:star/make_zams_ultra_high_mass"
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo"
 issues = []
 
 [[rows]]
@@ -392,7 +392,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_net"
 status = "ported"
 transform = "identity"
-evidence = "case:star/conductive_flame case:star/gyre_in_mesa_wd case:star/starspots"
+evidence = "case:star/1.4M_ms_op_mono case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -419,7 +419,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_rotation_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/12M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -510,7 +510,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_v_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/gyre_in_mesa_wd"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/1M_thermohaline case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -523,7 +523,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cha
 python_name = "star_job.change_w_div_wc_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ppisn"
 issues = []
 
 [[rows]]
@@ -589,7 +589,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::che
 python_name = "star_job.chem_name1"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_pre_ccsn_13bvn case:star/pisn"
 issues = []
 
 [[rows]]
@@ -602,7 +602,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::che
 python_name = "star_job.chem_name2"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_pre_ccsn_13bvn case:star/pisn"
 issues = []
 
 [[rows]]
@@ -656,7 +656,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cor
 python_name = "star_job.core_avg_eps"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_planets case:star/tzo"
 issues = []
 
 [[rows]]
@@ -669,7 +669,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cor
 python_name = "star_job.core_avg_rho"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_planets case:star/tzo"
 issues = []
 
 [[rows]]
@@ -708,7 +708,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::cre
 python_name = "star_job.create_pre_main_sequence_model"
 status = "ported"
 transform = "rename:create_pre_ms_model"
-evidence = "case:star/other_physics_hooks"
+evidence = "case:star/other_physics_hooks case:star/ppisn"
 issues = []
 
 [[rows]]
@@ -774,7 +774,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::dlg
 python_name = "star_job.dlg_core_mass_per_step"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_planets case:star/tzo"
 issues = []
 
 [[rows]]
@@ -801,7 +801,7 @@ python_name = "star_job.dlgm_per_step"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_mass or relax_initial_mass or relax_mass_scale or relax_initial_mass_scale (star/job/run_star_support.f90:2422)"
-evidence = "case:star/make_zams_ultra_high_mass case:star/wd_stable_h_burn"
+evidence = "case:star/make_zams_ultra_high_mass case:star/tzo case:star/wd_stable_h_burn"
 issues = []
 
 [[rows]]
@@ -827,7 +827,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::dlo
 python_name = "star_job.dlogtau_factor"
 status = "ported"
 transform = "identity"
-evidence = "case:star/wd_he_shell_ignition case:star/wd_stable_h_burn"
+evidence = "case:star/irradiated_planet case:star/pisn case:star/wd_he_shell_ignition"
 issues = []
 
 [[rows]]
@@ -866,7 +866,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::dum
 python_name = "star_job.dump_missing_metals_into_heaviest"
 status = "ported"
 transform = "identity"
-evidence = "case:star/20M_z2m2_high_rotation case:star/split_burn_big_net case:star/twin_studies"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/20M_z2m2_high_rotation"
 issues = []
 
 [[rows]]
@@ -931,7 +931,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::ele
 python_name = "star_job.electron_coulomb_corrections"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -944,7 +944,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::ena
 python_name = "star_job.enable_adaptive_network"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/adjust_net"
 issues = []
 
 [[rows]]
@@ -1135,7 +1135,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::fal
 python_name = "star_job.fallback_check_total_energy"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -1161,7 +1161,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::fil
 python_name = "star_job.filename_for_profile_when_terminate"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/c13_pocket case:star/carbon_kh case:star/make_pre_ccsn_13bvn"
 issues = []
 
 [[rows]]
@@ -1174,7 +1174,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::fil
 python_name = "star_job.filename_of_special_rate"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/example_astero"
+evidence = "case:astero/example_astero case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -1187,7 +1187,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::fir
 python_name = "star_job.first_model_for_timing"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/1.4M_ms_op_mono case:star/c13_pocket case:star/timing"
 issues = []
 
 [[rows]]
@@ -1241,7 +1241,7 @@ python_name = "star_job.initial_age"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "set_initial_age (star/job/run_star_support.f90:1961)"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/check_redo"
+evidence = "case:star/1.3M_ms_high_Z case:star/1.5M_with_diffusion case:star/15M_dynamo"
 issues = []
 
 [[rows]]
@@ -1255,7 +1255,7 @@ python_name = "star_job.initial_h1"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "set_uniform_initial_composition (star/job/run_star_support.f90:2198)"
-evidence = "case:binary/double_bh case:star/make_metals case:star/starspots"
+evidence = "case:binary/double_bh case:star/1.4M_ms_op_mono case:star/make_he_wd"
 issues = []
 
 [[rows]]
@@ -1269,7 +1269,7 @@ python_name = "star_job.initial_h2"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "set_uniform_initial_composition (star/job/run_star_support.f90:2198)"
-evidence = "case:binary/double_bh case:star/make_metals case:star/starspots"
+evidence = "case:binary/double_bh case:star/1.4M_ms_op_mono case:star/make_he_wd"
 issues = []
 
 [[rows]]
@@ -1283,7 +1283,7 @@ python_name = "star_job.initial_he3"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "set_uniform_initial_composition (star/job/run_star_support.f90:2198)"
-evidence = "case:binary/double_bh case:star/make_metals case:star/starspots"
+evidence = "case:binary/double_bh case:star/1.4M_ms_op_mono case:star/make_he_wd"
 issues = []
 
 [[rows]]
@@ -1297,7 +1297,7 @@ python_name = "star_job.initial_he4"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "set_uniform_initial_composition (star/job/run_star_support.f90:2198)"
-evidence = "case:binary/double_bh case:star/make_metals case:star/starspots"
+evidence = "case:binary/double_bh case:star/1.4M_ms_op_mono case:star/make_he_wd"
 issues = []
 
 [[rows]]
@@ -1324,7 +1324,7 @@ python_name = "star_job.initial_model_number"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "set_initial_model_number (star/job/run_star_support.f90:2003)"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/check_redo"
+evidence = "case:star/1.3M_ms_high_Z case:star/1.4M_ms_op_mono case:star/1.5M_with_diffusion"
 issues = []
 
 [[rows]]
@@ -1337,7 +1337,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::ini
 python_name = "star_job.initial_model_relax_num_steps"
 status = "ported"
 transform = "identity"
-evidence = "case:star/conductive_flame case:star/custom_colors"
+evidence = "case:star/conductive_flame case:star/custom_colors case:star/make_planets"
 issues = []
 
 [[rows]]
@@ -1376,7 +1376,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::ion
 python_name = "star_job.ion_coulomb_corrections"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -1431,7 +1431,7 @@ python_name = "star_job.irrad_col_depth"
 status = "inert_unless_enabled"
 transform = "rename:column_depth_for_irradiation"
 read_when = "set_irradiation or set_initial_irradiation or relax_irradiation or relax_initial_irradiation (star/job/run_star_support.f90:2357-2362,2558)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/irradiated_planet"
 issues = []
 
 [[rows]]
@@ -1486,7 +1486,7 @@ python_name = "star_job.lg_max_abs_mdot"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_mass or relax_initial_mass or relax_mass_scale or relax_initial_mass_scale (star/job/run_star_support.f90:2422)"
-evidence = "case:star/make_sdb"
+evidence = "case:star/make_he_wd case:star/make_sdb case:star/pisn"
 issues = []
 
 [[rows]]
@@ -1512,7 +1512,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::lim
 python_name = "star_job.limit_initial_dt"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -1552,7 +1552,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::loa
 python_name = "star_job.load_saved_model"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/1.5M_with_diffusion case:star/conv_core_cpm case:star/custom_rates"
 issues = []
 
 [[rows]]
@@ -1578,7 +1578,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::mas
 python_name = "star_job.mass_in_gm_for_create_initial_model"
 status = "ported"
 transform = "identity"
-evidence = "case:star/make_brown_dwarf"
+evidence = "case:star/make_brown_dwarf case:star/make_planets"
 issues = []
 
 [[rows]]
@@ -1605,7 +1605,7 @@ python_name = "star_job.max_dt_for_relax_angular_momentum"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_angular_momentum or relax_initial_angular_momentum (star/job/run_star_support.f90:2857)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -1618,7 +1618,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::max
 python_name = "star_job.max_dt_for_relax_entropy"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd case:star/ppisn case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -1685,7 +1685,7 @@ python_name = "star_job.max_steps_to_relax_entropy"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_entropy or relax_initial_entropy (star/job/run_star_support.f90:2918)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd case:star/ppisn"
 issues = []
 
 [[rows]]
@@ -1763,7 +1763,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::min
 python_name = "star_job.min_x_for_add"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/adjust_net"
 issues = []
 
 [[rows]]
@@ -1776,7 +1776,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::min
 python_name = "star_job.min_x_for_keep"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/adjust_net"
 issues = []
 
 [[rows]]
@@ -1789,7 +1789,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::min
 python_name = "star_job.min_x_for_n"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/adjust_net"
 issues = []
 
 [[rows]]
@@ -1906,7 +1906,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::nea
 python_name = "star_job.near_zams_relax_omega_div_omega_crit"
 status = "ported"
 transform = "identity"
-evidence = "case:star/20M_z2m2_high_rotation case:star/twin_studies"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/20M_z2m2_high_rotation"
 issues = []
 
 [[rows]]
@@ -1946,7 +1946,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_core_mass"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_planets case:star/tzo"
 issues = []
 
 [[rows]]
@@ -1972,7 +1972,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_d_omega_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/split_burn_big_net"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/15M_dynamo case:star/1M_pre_ms_to_wd"
 issues = []
 
 [[rows]]
@@ -2037,7 +2037,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_l_center"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -2051,7 +2051,7 @@ python_name = "star_job.new_mass"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_mass or relax_initial_mass or relax_mass_scale or relax_initial_mass_scale (star/job/run_star_support.f90:2422)"
-evidence = "case:star/make_zams_ultra_high_mass case:star/wd_stable_h_burn"
+evidence = "case:star/custom_rates case:star/make_he_wd case:star/make_zams_ultra_high_mass"
 issues = []
 
 [[rows]]
@@ -2077,7 +2077,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_net_name"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/example_astero case:star/20M_z2m2_high_rotation case:star/conductive_flame"
+evidence = "case:astero/example_astero case:star/1.4M_ms_op_mono case:star/12M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -2103,7 +2103,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_omega_div_omega_crit"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/jdot_ls_check case:star/20M_z2m2_high_rotation case:star/split_burn_big_net"
+evidence = "case:binary/jdot_ls_check case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -2157,7 +2157,7 @@ python_name = "star_job.new_rotation_flag"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "change_rotation_flag or change_initial_rotation_flag (star/job/run_star_support.f90:2131)"
-evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/1M_thermohaline"
+evidence = "case:binary/double_bh case:binary/jdot_ls_check case:star/12M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -2198,7 +2198,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_rti_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -2224,7 +2224,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_surface_rotation_v"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/double_bh case:star/1M_thermohaline"
+evidence = "case:binary/double_bh case:star/15M_dynamo case:star/1M_thermohaline"
 issues = []
 
 [[rows]]
@@ -2238,7 +2238,7 @@ python_name = "star_job.new_u_flag"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "change_u_flag or change_initial_u_flag (star/defaults/star_job.defaults:1536)"
-evidence = "case:star/hse_riemann"
+evidence = "case:star/ccsn_IIp case:star/hse_riemann case:star/pisn"
 issues = []
 
 [[rows]]
@@ -2251,7 +2251,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_v_center"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -2265,7 +2265,7 @@ python_name = "star_job.new_v_flag"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "change_v_flag or change_initial_v_flag (star/defaults/star_job.defaults:1506)"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/gyre_in_mesa_wd"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/15M_dynamo case:star/1M_thermohaline"
 issues = []
 
 [[rows]]
@@ -2278,7 +2278,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new
 python_name = "star_job.new_w_div_wc_flag"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/high_rot_darkening case:star/ppisn"
 issues = []
 
 [[rows]]
@@ -2292,7 +2292,7 @@ python_name = "star_job.new_y"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_Y or relax_initial_Y or change_Y or change_initial_Y (star/job/run_star_support.f90:2406)"
-evidence = "case:binary/double_bh"
+evidence = "case:binary/double_bh case:star/tzo"
 issues = []
 
 [[rows]]
@@ -2306,7 +2306,7 @@ python_name = "star_job.new_z"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_Z or relax_initial_Z or change_Z or change_initial_Z (star/job/run_star_support.f90:2388)"
-evidence = "case:binary/double_bh case:star/20M_z2m2_high_rotation case:star/split_burn_big_net"
+evidence = "case:binary/double_bh case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -2319,7 +2319,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::num
 python_name = "star_job.num_special_rate_factors"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/example_astero"
+evidence = "case:astero/example_astero case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -2345,7 +2345,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::num
 python_name = "star_job.num_steps_to_relax_composition"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/carbon_kh case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -2358,7 +2358,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::num
 python_name = "star_job.num_steps_to_relax_rotation"
 status = "ported"
 transform = "identity"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/twin_studies"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/1M_thermohaline case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -2372,7 +2372,7 @@ python_name = "star_job.num_timescales_for_relax_angular_momentum"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_angular_momentum or relax_initial_angular_momentum (star/job/run_star_support.f90:2857)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2385,7 +2385,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::num
 python_name = "star_job.num_timescales_for_relax_entropy"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd case:star/ppisn case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2411,7 +2411,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::pau
 python_name = "star_job.pause_before_terminate"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/1.5M_with_diffusion case:star/16M_conv_premix case:star/16M_predictive_mix"
 issues = []
 
 [[rows]]
@@ -2579,7 +2579,7 @@ python_name = "star_job.pre_ms_relax_to_start_radiative_core"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "create_pre_main_sequence_model (star/job/run_star_support.f90:1635)"
-evidence = "case:star/custom_colors case:star/starspots"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/R_CrB_star"
 issues = []
 
 [[rows]]
@@ -2632,7 +2632,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::pro
 python_name = "star_job.profile_starting_model"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/rsp_save_and_load_file"
 issues = []
 
 [[rows]]
@@ -2645,7 +2645,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rad
 python_name = "star_job.radius_in_cm_for_create_initial_model"
 status = "ported"
 transform = "identity"
-evidence = "case:star/make_brown_dwarf"
+evidence = "case:star/make_brown_dwarf case:star/make_planets"
 issues = []
 
 [[rows]]
@@ -2658,7 +2658,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rat
 python_name = "star_job.rate_cache_suffix"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates"
 issues = []
 
 [[rows]]
@@ -2671,7 +2671,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rat
 python_name = "star_job.rate_tables_dir"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates"
 issues = []
 
 [[rows]]
@@ -2697,7 +2697,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rea
 python_name = "star_job.reaction_for_special_factor"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/example_astero"
+evidence = "case:astero/example_astero case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -2738,7 +2738,7 @@ python_name = "star_job.relax_angular_momentum_filename"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_angular_momentum or relax_initial_angular_momentum (star/job/run_star_support.f90:2857)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2751,7 +2751,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_composition_filename"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2764,7 +2764,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_core"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_planets"
 issues = []
 
 [[rows]]
@@ -2777,7 +2777,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_core_years_for_dt"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_planets case:star/tzo"
 issues = []
 
 [[rows]]
@@ -2804,7 +2804,7 @@ python_name = "star_job.relax_entropy_filename"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_entropy or relax_initial_entropy (star/job/run_star_support.f90:2918)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2830,7 +2830,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_angular_momentum"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2843,7 +2843,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_composition"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2856,7 +2856,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_core"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/tzo"
 issues = []
 
 [[rows]]
@@ -2882,7 +2882,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_entropy"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -2908,7 +2908,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_irradiation"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/irradiated_planet"
 issues = []
 
 [[rows]]
@@ -2947,7 +2947,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_mass"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_he_wd"
 issues = []
 
 [[rows]]
@@ -2986,7 +2986,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_mass_to_remove_h_env"
 status = "ported"
 transform = "identity"
-evidence = "case:star/make_sdb"
+evidence = "case:star/make_sdb case:star/pisn"
 issues = []
 
 [[rows]]
@@ -3025,7 +3025,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_omega_div_omega_crit"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/high_rot_darkening"
 issues = []
 
 [[rows]]
@@ -3090,7 +3090,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_tau_factor"
 status = "ported"
 transform = "identity"
-evidence = "case:star/wd_he_shell_ignition case:star/wd_stable_h_burn"
+evidence = "case:star/custom_rates case:star/irradiated_planet case:star/pisn"
 issues = []
 
 [[rows]]
@@ -3103,7 +3103,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_to_xaccrete"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/carbon_kh case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -3142,7 +3142,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_y"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/double_bh"
+evidence = "case:binary/double_bh case:star/tzo"
 issues = []
 
 [[rows]]
@@ -3155,7 +3155,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_initial_z"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/double_bh"
+evidence = "case:binary/double_bh case:star/tzo"
 issues = []
 
 [[rows]]
@@ -3181,7 +3181,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_irradiation_max_yrs_dt"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/irradiated_planet"
 issues = []
 
 [[rows]]
@@ -3195,7 +3195,7 @@ python_name = "star_job.relax_irradiation_min_steps"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_irradiation or relax_initial_irradiation (star/job/run_star_support.f90:2558)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/irradiated_planet"
 issues = []
 
 [[rows]]
@@ -3260,7 +3260,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_mass"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates case:star/tzo"
 issues = []
 
 [[rows]]
@@ -3338,7 +3338,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_mass_scale"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/tzo"
 issues = []
 
 [[rows]]
@@ -3403,7 +3403,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_omega_max_yrs_dt"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/high_rot_darkening case:star/magnetic_braking case:star/ppisn"
 issues = []
 
 [[rows]]
@@ -3521,7 +3521,7 @@ python_name = "star_job.relax_to_this_irrad_flux"
 status = "inert_unless_enabled"
 transform = "rename:new_irradiation_flux"
 read_when = "relax_irradiation or relax_initial_irradiation (star/job/run_star_support.f90:2558)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/irradiated_planet"
 issues = []
 
 [[rows]]
@@ -3547,7 +3547,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_to_this_tau_factor"
 status = "ported"
 transform = "identity"
-evidence = "case:star/wd_he_shell_ignition case:star/wd_stable_h_burn"
+evidence = "case:star/custom_rates case:star/irradiated_planet case:star/pisn"
 issues = []
 
 [[rows]]
@@ -3612,7 +3612,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_y"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/tzo"
 issues = []
 
 [[rows]]
@@ -3653,7 +3653,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rel
 python_name = "star_job.relax_z"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/tzo"
 issues = []
 
 [[rows]]
@@ -3928,7 +3928,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_center_set_zero_v_center"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -3954,7 +3954,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_fallback_at_each_step"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -3967,7 +3967,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_fallback_speed_limit"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -4058,7 +4058,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_initial_center_by_entropy"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -4175,7 +4175,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_initial_center_by_temperature"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/gyre_in_mesa_envelope"
 issues = []
 
 [[rows]]
@@ -4526,7 +4526,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_surface_by_relax_to_star_cut"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd"
 issues = []
 
 [[rows]]
@@ -4578,7 +4578,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_surface_do_entropy"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd"
 issues = []
 
 [[rows]]
@@ -4591,7 +4591,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_surface_do_jrot"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd"
 issues = []
 
 [[rows]]
@@ -4604,7 +4604,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rem
 python_name = "star_job.remove_surface_turn_off_energy_sources_and_sinks"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd"
 issues = []
 
 [[rows]]
@@ -4617,7 +4617,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rep
 python_name = "star_job.replace_element"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_pre_ccsn_13bvn"
 issues = []
 
 [[rows]]
@@ -4630,7 +4630,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rep
 python_name = "star_job.replace_element_nzhi"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_pre_ccsn_13bvn"
 issues = []
 
 [[rows]]
@@ -4643,7 +4643,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rep
 python_name = "star_job.replace_element_nzlo"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_pre_ccsn_13bvn"
 issues = []
 
 [[rows]]
@@ -4656,7 +4656,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::rep
 python_name = "star_job.replace_initial_element"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/pisn"
 issues = []
 
 [[rows]]
@@ -4814,7 +4814,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::sav
 python_name = "star_job.save_photo_when_terminate"
 status = "ported"
 transform = "identity"
-evidence = "case:star/make_sdb"
+evidence = "case:star/extended_convective_penetration case:star/gyre_in_mesa_rsg case:star/make_sdb"
 issues = []
 
 [[rows]]
@@ -4918,7 +4918,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::sec
 python_name = "star_job.seconds_for_initial_dt"
 status = "ported"
 transform = "identity"
-evidence = "case:star/conductive_flame case:star/ns_he"
+evidence = "case:star/ccsn_IIp case:star/conductive_flame case:star/ns_h"
 issues = []
 
 [[rows]]
@@ -4983,7 +4983,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_cumulative_energy_error_at_step"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/double_bh"
+evidence = "case:binary/double_bh case:star/carbon_kh case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -5009,7 +5009,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_cumulative_energy_error_each_step_if_age_less_than"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/simplex_solar_calibration"
 issues = []
 
 [[rows]]
@@ -5035,7 +5035,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_age"
 status = "ported"
 transform = "identity"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/check_redo"
+evidence = "case:star/1.3M_ms_high_Z case:star/1.5M_with_diffusion case:star/15M_dynamo"
 issues = []
 
 [[rows]]
@@ -5061,7 +5061,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_dt"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/surface_effects case:binary/jdot_ls_check case:star/conductive_flame"
+evidence = "case:astero/surface_effects case:binary/jdot_ls_check case:star/accreted_material_j"
 issues = []
 
 [[rows]]
@@ -5087,7 +5087,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_l_center"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -5100,7 +5100,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_model_number"
 status = "ported"
 transform = "identity"
-evidence = "case:star/1M_thermohaline case:star/20M_z2m2_high_rotation case:star/check_redo"
+evidence = "case:star/1.3M_ms_high_Z case:star/1.4M_ms_op_mono case:star/1.5M_with_diffusion"
 issues = []
 
 [[rows]]
@@ -5113,7 +5113,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_number_retries"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/20M_pre_ms_to_core_collapse case:star/gyre_in_mesa_rsg case:star/pisn"
 issues = []
 
 [[rows]]
@@ -5139,7 +5139,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_omega_div_omega_crit"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/jdot_ls_check"
+evidence = "case:binary/jdot_ls_check case:star/accreted_material_j"
 issues = []
 
 [[rows]]
@@ -5152,7 +5152,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_surface_rotation_v"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/double_bh"
+evidence = "case:binary/double_bh case:star/15M_dynamo case:star/conserve_angular_momentum"
 issues = []
 
 [[rows]]
@@ -5178,7 +5178,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_to_xa_for_accretion"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/R_CrB_star"
 issues = []
 
 [[rows]]
@@ -5204,7 +5204,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_initial_v_center"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/ccsn_IIp"
 issues = []
 
 [[rows]]
@@ -5308,7 +5308,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_nzlo"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/R_CrB_star"
 issues = []
 
 [[rows]]
@@ -5477,7 +5477,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_to_xa_for_accretion"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/R_CrB_star"
 issues = []
 
 [[rows]]
@@ -5503,7 +5503,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::set
 python_name = "star_job.set_uniform_initial_composition"
 status = "ported"
 transform = "identity"
-evidence = "case:binary/double_bh case:star/make_metals case:star/starspots"
+evidence = "case:binary/double_bh case:star/1.4M_ms_op_mono case:star/make_he_wd"
 issues = []
 
 [[rows]]
@@ -5581,7 +5581,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::sho
 python_name = "star_job.show_net_reactions_info"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates"
 issues = []
 
 [[rows]]
@@ -5594,7 +5594,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::sho
 python_name = "star_job.show_net_species_info"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/custom_rates case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -5607,7 +5607,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::sho
 python_name = "star_job.show_retry_counts_when_terminate"
 status = "ported"
 transform = "identity"
-evidence = "case:star/20M_z2m2_high_rotation case:star/split_burn_big_net"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/20M_z2m2_high_rotation"
 issues = []
 
 [[rows]]
@@ -5620,7 +5620,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::sho
 python_name = "star_job.show_timestep_limit_counts_when_terminate"
 status = "ported"
 transform = "identity"
-evidence = "case:star/20M_z2m2_high_rotation case:star/split_burn_big_net"
+evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/20M_z2m2_high_rotation"
 issues = []
 
 [[rows]]
@@ -5633,7 +5633,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::spe
 python_name = "star_job.special_rate_factor"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/example_astero"
+evidence = "case:astero/example_astero case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse"
 issues = []
 
 [[rows]]
@@ -5646,7 +5646,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::spe
 python_name = "star_job.special_weak_states_file"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -5659,7 +5659,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::spe
 python_name = "star_job.special_weak_transitions_file"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -5698,7 +5698,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::ste
 python_name = "star_job.steps_to_take_before_terminate"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/gyre_in_mesa_envelope case:star/make_pre_ccsn_13bvn"
 issues = []
 
 [[rows]]
@@ -5777,7 +5777,7 @@ python_name = "star_job.timescale_for_relax_angular_momentum"
 status = "inert_unless_enabled"
 transform = "identity"
 read_when = "relax_angular_momentum or relax_initial_angular_momentum (star/job/run_star_support.f90:2857)"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -5790,7 +5790,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::tim
 python_name = "star_job.timescale_for_relax_composition"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd case:star/ppisn case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -5803,7 +5803,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::tim
 python_name = "star_job.timescale_for_relax_entropy"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/make_co_wd case:star/ppisn case:star/relax_composition_j_entropy"
 issues = []
 
 [[rows]]
@@ -5816,7 +5816,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::use
 python_name = "star_job.use_3a_fl87"
 status = "ported"
 transform = "identity"
-evidence = "case:star/wd_he_shell_ignition"
+evidence = "case:star/custom_rates case:star/wd_c_core_ignition case:star/wd_he_shell_ignition"
 issues = []
 
 [[rows]]
@@ -5855,7 +5855,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::use
 python_name = "star_job.use_special_weak_rates"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/wd_aic"
 issues = []
 
 [[rows]]
@@ -5921,7 +5921,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::wri
 python_name = "star_job.write_profile_when_terminate"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+evidence = "case:star/c13_pocket case:star/carbon_kh case:star/make_pre_ccsn_13bvn"
 issues = []
 
 [[rows]]
@@ -5934,7 +5934,7 @@ rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::yea
 python_name = "star_job.years_for_initial_dt"
 status = "ported"
 transform = "identity"
-evidence = "case:astero/surface_effects case:binary/jdot_ls_check case:star/hse_riemann"
+evidence = "case:astero/surface_effects case:binary/jdot_ls_check case:star/accreted_material_j"
 issues = []
 
 [[rows]]

@@ -1588,6 +1588,10 @@ def _load_k2_control_cases(
         for sec, val in res.parsed_config.items():
             if isinstance(val, Mapping):
                 _walk_config_controls(str(sec), val, cid, hits)
+            elif isinstance(val, list):
+                for entry in val:
+                    if isinstance(entry, Mapping):
+                        _walk_config_controls(str(sec), entry, cid, hits)
     return {
         key: tuple(f"case:{c}" for c in sorted(vals)[:MAX_CASE_EVIDENCE_TOKENS])
         for key, vals in hits.items()

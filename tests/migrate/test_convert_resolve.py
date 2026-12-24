@@ -537,6 +537,34 @@ def test_validate_config_rejects_schema_violations() -> None:
             '[policy]\nacknowledge = ["CFG-*"]\n',
             "blanket wildcard",
         ),
+        (
+            'schema = "spyres-config/1"\nmesa_release = "26.4.1"\n'
+            '[run]\nsuite = "star"\nphysics = "mesa-26.4.1"\n'
+            '[[stages]]\nname = "s1"\nhandoff = "fresh"\n'
+            'pre_copy = [{ src = "a.mod", dst = "b.mod", extra = "x" }]\n',
+            "expected exact keys",
+        ),
+        (
+            'schema = "spyres-config/1"\nmesa_release = "26.4.1"\n'
+            '[run]\nsuite = "star"\nphysics = "mesa-26.4.1"\n'
+            '[[stages]]\nname = "s1"\nhandoff = "fresh"\n'
+            'pre_copy = [{ src = "a.mod" }]\n',
+            "expected exact keys",
+        ),
+        (
+            'schema = "spyres-config/1"\nmesa_release = "26.4.1"\n'
+            '[run]\nsuite = "star"\nphysics = "mesa-26.4.1"\n'
+            '[[stages]]\nname = "s1"\nhandoff = "fresh"\n'
+            'pre_copy = [{ src = "   ", dst = "b.mod" }]\n',
+            "required non-empty string",
+        ),
+        (
+            'schema = "spyres-config/1"\nmesa_release = "26.4.1"\n'
+            '[run]\nsuite = "star"\nphysics = "mesa-26.4.1"\n'
+            '[[stages]]\nname = "s1"\nhandoff = "fresh"\n'
+            'pre_copy = [{ src = "a.mod", dst = "" }]\n',
+            "required non-empty string",
+        ),
     ]
     for toml_text, needle in bad_cases:
         with pytest.raises(convert.ConversionConfigError) as exc_info:
@@ -813,11 +841,123 @@ def test_convert_emits_optional_stages_with_fallback_model(
     assert mid["optional"] is True
     assert mid["fallback_model"] == "standard_mid.mod"
     assert mid["output_model"] == "mid.mod"
+    assert "pre_copy" not in r_default.parsed_config["stages"][2]
 
     r_skip = convert.convert_case(
         cdir, mesa_dir=mesa, repo_root=REPO_ROOT, skip_optional=True
     )
     assert r_skip.stage_count == 2
+    assert r_skip.parsed_config["stages"][1]["pre_copy"] == [
+        {"src": "standard_mid.mod", "dst": "mid.mod"}
+    ]
+
+
+def test_convert_single_stage_skip_optional_cp_and_writeback(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Single optional-skip cp emits 1-element [[stages]] with pre_copy."""
+    mesa = _make_minimal_mesa_defaults(tmp_path / "mesa")
+    cdir = tmp_path / "single_opt_cp"
+    _write(
+        cdir / "rn",
+        """
+        #!/usr/bin/env bash
+        source "${MESA_DIR}/star/test_suite/test_suite_helpers"
+        if [ -n "$MESA_SKIP_OPTIONAL" ]; then
+           cp standard_zams.mod zams.mod
+        else
+           do_one inlist_zams zams.mod
+           cp zams.mod standard_zams.mod
+        fi
+        do_one inlist_main final.mod
+        """,
+    )
+    _write(
+        cdir / "inlist_zams",
+        "&star_job\n  create_pre_main_sequence_model = .true.\n/\n",
+    )
+    _write(
+        cdir / "inlist_main",
+        "&star_job\n  load_saved_model = .true.\n"
+        "  load_model_filename = 'zams.mod'\n/\n",
+    )
+
+    r_skip = convert.convert_case(
+        cdir, mesa_dir=mesa, repo_root=REPO_ROOT, skip_optional=True
+    )
+    assert r_skip.stage_count == 1
+    assert len(r_skip.parsed_config["stages"]) == 1
+    st0 = r_skip.parsed_config["stages"][0]
+    assert st0["pre_copy"] == [{"src": "standard_zams.mod", "dst": "zams.mod"}]
+    convert.validate_config_toml(r_skip.config_toml, repo_root=REPO_ROOT)
+
+    r_full = convert.convert_case(
+        cdir, mesa_dir=mesa, repo_root=REPO_ROOT, skip_optional=False
+    )
+    assert r_full.stage_count == 2
+    s1, s2 = r_full.parsed_config["stages"]
+    assert s1["optional"] is True
+    assert s1["fallback_model"] == "standard_zams.mod"
+    assert "pre_copy" not in s2
+
+
+def test_convert_unconditional_pre_copy_both_modes(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unconditional cp emits pre_copy regardless of skip_optional."""
+    mesa = _make_minimal_mesa_defaults(tmp_path / "mesa")
+    cdir = tmp_path / "uncond_cp"
+    _write(
+        cdir / "rn",
+        """
+        #!/usr/bin/env bash
+        source "${MESA_DIR}/star/test_suite/test_suite_helpers"
+        cp standard_start.mod start.mod
+        do_one inlist_main final.mod
+        """,
+    )
+    _write(
+        cdir / "inlist_main",
+        "&star_job\n  load_saved_model = .true.\n"
+        "  load_model_filename = 'start.mod'\n/\n",
+    )
+    for skip_opt in (True, False):
+        res = convert.convert_case(
+            cdir, mesa_dir=mesa, repo_root=REPO_ROOT, skip_optional=skip_opt
+        )
+        assert len(res.parsed_config["stages"]) == 1
+        assert res.parsed_config["stages"][0]["pre_copy"] == [
+            {"src": "standard_start.mod", "dst": "start.mod"}
+        ]
+        convert.validate_config_toml(res.config_toml, repo_root=REPO_ROOT)
+
+
+def test_convert_single_stage_logs_dir_emits_stages_array(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Single-stage rn script with logs_dir keeps it in [[stages]]."""
+    mesa = _make_minimal_mesa_defaults(tmp_path / "mesa")
+    cdir = tmp_path / "single_logs"
+    _write(
+        cdir / "rn",
+        """
+        #!/usr/bin/env bash
+        source "${MESA_DIR}/star/test_suite/test_suite_helpers"
+        do_one inlist_main final.mod LOGS_custom
+        """,
+    )
+    _write(
+        cdir / "inlist_main",
+        "&star_job\n  create_pre_main_sequence_model = .true.\n/\n",
+    )
+    res = convert.convert_case(
+        cdir, mesa_dir=mesa, repo_root=REPO_ROOT, skip_optional=True
+    )
+    assert len(res.parsed_config["stages"]) == 1
+    st0 = res.parsed_config["stages"][0]
+    assert st0["logs_dir"] == "LOGS_custom"
+    assert st0["output_model"] == "final.mod"
+    convert.validate_config_toml(res.config_toml, repo_root=REPO_ROOT)
 
 
 def test_convert_omits_untouched_default_array_slots(
@@ -1372,7 +1512,22 @@ def test_convert_manifest_106_cases_round_trip(
             skip_optional=False,
             run_conflict_rules=False,
         )
-        if len(res.stages) == 1:
+        is_ms_single = (
+            len(res.stages) == 1
+            and bool(res.stages[0].components)
+            and (cdir / "inlist_multi_stars_job").is_file()
+            and r1.suite == "star"
+        )
+        has_single_stage_meta = (
+            len(res.stages) == 1
+            and not is_ms_single
+            and bool(
+                res.stages[0].spec.logs_dir
+                or res.stages[0].spec.optional
+                or res.stages[0].spec.pre_copies
+            )
+        )
+        if len(res.stages) == 1 and not has_single_stage_meta:
             st0 = res.stages[0]
             is_ms = (
                 bool(st0.components)

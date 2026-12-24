@@ -21,7 +21,7 @@ use spyres_schema::{ControlValue, NamelistAssignment};
 use crate::controls::{StarControls, StarJobControls};
 use crate::inlist::config_v1::{
     ConfigAssignment, ConfigLoadOptions, ConfigSectionTable, ConfigV1,
-    ConfigV1Error, InputsConfigV1, StarComponentConfigV1,
+    ConfigV1Error, InputsConfigV1, StagePreCopyV1, StarComponentConfigV1,
 };
 use crate::inlist::parser::{InlistBundle, InlistLoadOptions, SectionControls};
 
@@ -60,6 +60,8 @@ pub struct StarConfigStage {
     pub output_model: Option<String>,
     /// Optional logs directory name.
     pub logs_dir: Option<String>,
+    /// Pre-stage file copies executed before running this stage.
+    pub pre_copy: Vec<StagePreCopyV1>,
     /// Underlying [`InlistBundle`] (retains `[colors]` and raw sections).
     pub bundle: InlistBundle,
     /// Frozen `&star_job` controls with provenance log.
@@ -250,6 +252,7 @@ fn build_star_config_bundle(
             None,
             None,
             None,
+            Vec::new(),
             &cfg.inputs,
             &sections,
             load_opts,
@@ -274,6 +277,7 @@ fn build_star_config_bundle(
                 st.input_model.clone(),
                 st.output_model.clone(),
                 st.logs_dir.clone(),
+                st.pre_copy.clone(),
                 &eff_inputs,
                 &sections,
                 load_opts,
@@ -309,6 +313,7 @@ pub fn build_component_stage(
         None,
         None,
         None,
+        Vec::new(),
         &eff_inputs,
         &comp.sections,
         load_opts,
@@ -373,6 +378,7 @@ fn build_star_stage(
     input_model: Option<String>,
     output_model: Option<String>,
     logs_dir: Option<String>,
+    pre_copy: Vec<StagePreCopyV1>,
     inputs: &InputsConfigV1,
     tables: &BTreeMap<String, ConfigSectionTable>,
     load_opts: InlistLoadOptions,
@@ -432,6 +438,7 @@ fn build_star_stage(
         input_model,
         output_model,
         logs_dir,
+        pre_copy,
         bundle,
         job,
         controls,
