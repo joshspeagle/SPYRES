@@ -1,0 +1,18 @@
+[package]
+name = "spyres-next-eval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Probes of fewer physics evaluations per step for the spyres engine (v0.3.0 lab, #2225)"
+publish = false
+
+[dependencies]
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-num = { path = "../spyres-next-num" }
+spyres-next-toy = { path = "../spyres-next-toy" }
+spyres-next-lab = { path = "../spyres-next-lab" }
+
+[lints]
+workspace = true

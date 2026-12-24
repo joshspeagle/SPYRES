@@ -121,6 +121,7 @@ use crate::recipe::{Component, Components, Recipe};
 use crate::split::{SplitOp, Splitting};
 use crate::state::{
     Derived, DoubleBuffer, Layout, LayoutBuilder, SpeciesMajor, State,
+    StructVar, VarClass,
 };
 use crate::time::{
     Controller, EventLocator, Integrator, PastStep, Rails, StageCoefficients,
@@ -361,6 +362,87 @@ impl<P: MathPolicy, R: Recipe<P>> Micro<'_, P, R> {
             derived.versions.bump(k);
         }
         Ok(())
+    }
+}
+
+/// Per zone, a first-order bound on how far the microphysics held in
+/// `derived` (evaluated at the state `from`) are from their values at the
+/// unknowns `x`: the largest of `|d f / d ln rho| |d ln rho| + |d f / d ln
+/// T| |d ln T|` over the fields, absolute for `ln P` and relative to
+/// `|f|` for the others (dimensionless). Composition is fixed in the
+/// structure solve, so `ln rho` and `ln T` are the only moving inputs.
+fn input_moves(
+    layout: &Layout,
+    from: &State,
+    derived: &Derived,
+    x: &[f64],
+) -> Vec<f64> {
+    use crate::micro::Field;
+    let nb = layout.block_size();
+    let col = |v| layout.offset(VarClass::Structure(v));
+    let (cr, ct) = (col(StructVar::LnRho), col(StructVar::LnT));
+    let eos = &derived.eos;
+    let rel: [&Field; 7] = [
+        &eos.e,
+        &eos.s,
+        &eos.grad_ad,
+        &eos.cp,
+        &eos.chi_rho,
+        &eos.chi_t,
+        &derived.kap.kap,
+    ];
+    (0..from.n_zones())
+        .map(|k| {
+            let dr = cr.map_or(0.0, |i| (x[k * nb + i] - from.ln_rho[k]).abs());
+            let dt = ct.map_or(0.0, |i| (x[k * nb + i] - from.ln_t[k]).abs());
+            let first =
+                |f: &Field| f.d_ln_rho[k].abs() * dr + f.d_ln_t[k].abs() * dt;
+            let mut m = first(&eos.ln_p);
+            for f in rel {
+                let v = f.val[k].abs();
+                let d = first(f);
+                m = m.max(if v > 0.0 {
+                    d / v
+                } else if d > 0.0 {
+                    f64::INFINITY
+                } else {
+                    0.0
+                });
+            }
+            if m.is_nan() {
+                f64::INFINITY
+            } else {
+                m
+            }
+        })
+        .collect()
+}
+
+/// After a structure solve with unknowns `x`, keeps the microphysics of
+/// the last evaluated iterate (in `from`) in zones whose bound from
+/// [`input_moves`] is at most `cache_tol`, recording the bound in
+/// [`Derived::extrapolated`], and marks every other zone stale. With no
+/// cache share or no current data, marks every zone stale.
+fn keep_settled(
+    layout: &Layout,
+    from: &State,
+    derived: &mut Derived,
+    x: &[f64],
+    cache_tol: f64,
+) {
+    let nz = from.n_zones();
+    if !(cache_tol > 0.0 && derived.is_current(nz)) {
+        derived.invalidate();
+        return;
+    }
+    let bounds = input_moves(layout, from, derived, x);
+    derived.extrapolated.resize(nz, 0.0);
+    for (k, b) in bounds.iter().enumerate() {
+        if *b <= cache_tol {
+            derived.extrapolated[k] = *b;
+        } else {
+            derived.versions.0[k] = 0;
+        }
     }
 }
 
@@ -720,14 +802,35 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             neutrino: &c.neutrino,
             species: &self.species,
         };
-        micro
-            .refresh(
-                &mut self.scratch,
-                self.state.trial(),
-                &mut self.derived,
-                std::slice::from_ref(&(0..nz)),
-                &mut self.work,
-            )
+        // Only the stale zones when some are still fresh (a selective
+        // end-of-step refresh, `#2225`); every zone otherwise.
+        let v = &self.derived.versions.0;
+        let mut stale: Vec<Range<usize>> = Vec::new();
+        if v.len() == nz && v.iter().any(|s| *s != 0) {
+            for (k, s) in v.iter().enumerate() {
+                if *s != 0 {
+                    continue;
+                }
+                match stale.last_mut() {
+                    Some(r) if r.end == k => r.end = k + 1,
+                    _ => stale.push(k..k + 1),
+                }
+            }
+        } else {
+            stale.push(0..nz);
+        }
+        stale
+            .iter()
+            .try_for_each(|r| {
+                micro.refresh_range(
+                    &mut self.scratch,
+                    self.state.trial(),
+                    &mut self.derived,
+                    r.clone(),
+                    false,
+                    &mut self.work,
+                )
+            })
             .map_err(|e| match e {
                 MicroError::OutOfDomain { .. } => SolveError::Micro(e).into(),
                 other => EngineError::Micro(other),
@@ -737,6 +840,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// The accepted state.
     pub fn state(&self) -> &State {
         self.state.current()
+    }
+
+    /// The shared microphysics held for the accepted state. Zones with a
+    /// non-zero [`Derived::extrapolated`] entry hold data of a nearby
+    /// state within that bound (`#2225`).
+    #[must_use]
+    pub const fn derived(&self) -> &Derived {
+        &self.derived
     }
 
     /// Work counters so far.
@@ -1203,7 +1314,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             let h = stage.fraction * dt;
             match stage.op {
                 SplitOp::Transport => {
-                    self.ensure_trial_derived()?;
+                    if self.components.transport.reads_derived() {
+                        self.ensure_trial_derived()?;
+                    }
                     let (_, trial) = self.state.split();
                     self.components.transport.split_step(
                         trial,
@@ -1376,8 +1489,19 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             terms.push(outcome.error);
             history.push(x.clone());
         }
+        // The microphysics of the last evaluated iterate (still in `trial`)
+        // serve the converged state in zones where their first-order change
+        // over the last correction is at most the cache share; that change
+        // is their error bound, charged to `ErrorSource::Cache`.
+        // Other zones are refreshed before the next read (`#2225`).
+        keep_settled(
+            layout,
+            trial,
+            derived,
+            &x,
+            budget.tolerance(ErrorSource::Cache),
+        );
         layout.scatter(&x, trial)?;
-        derived.invalidate();
         let mut w = vec![0.0; n];
         integrator.weights(layout, &x, &mut w);
         terms.push(integrator.estimate(&history, &w, dt));

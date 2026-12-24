@@ -69,6 +69,14 @@ pub trait Transport<P: MathPolicy>: Component + RowContributor<P> {
         work: &mut CostCounters,
     ) -> Result<(), EngineError>;
 
+    /// Whether [`Transport::split_step`] reads `derived` (default `true`).
+    /// When it does not, the engine does not refresh the shared
+    /// microphysics before the split step, and the `derived` it passes may
+    /// belong to an earlier state (`#2225`).
+    fn reads_derived(&self) -> bool {
+        true
+    }
+
     /// Error estimate of the last step.
     fn estimate(&self) -> EstimatorTerm;
     /// Writes the mixing products of the last try ([`StepProducts`]: the

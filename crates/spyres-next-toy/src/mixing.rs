@@ -95,6 +95,11 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         TransportMode::Split(Corrector::None)
     }
 
+    /// The mixing computes its own face profile from the state.
+    fn reads_derived(&self) -> bool {
+        false
+    }
+
     fn split_step(
         &mut self,
         state: &mut State,
