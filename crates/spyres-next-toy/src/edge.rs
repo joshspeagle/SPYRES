@@ -41,6 +41,10 @@ pub enum EdgeMode {
     Sub,
     /// Zero of `grad_rad - grad_ad` extrapolated from inside the core.
     Conv,
+    /// `Conv` with a guard: the Ledoux crossing when fewer than four
+    /// cells lie inside it, and at most one cell of motion per step from
+    /// the carried boundary.
+    ConvGuarded,
 }
 
 /// The mode selected by `PTIME_EDGE`.
@@ -49,6 +53,7 @@ pub fn mode() -> EdgeMode {
     match std::env::var("PTIME_EDGE").as_deref() {
         Ok("sub") => EdgeMode::Sub,
         Ok("conv") => EdgeMode::Conv,
+        Ok("convg") => EdgeMode::ConvGuarded,
         _ => EdgeMode::Off,
     }
 }
@@ -161,6 +166,24 @@ impl EdgeTracker {
         let m_b = match mode {
             EdgeMode::Conv => {
                 conv_edge(inner, self.prev.unwrap_or(sub)).unwrap_or(sub)
+            }
+            EdgeMode::ConvGuarded => {
+                let (p_sub, _) = edge_cell(&run.m_face, &state.dm, sub);
+                let cells_inside = state.n_zones().saturating_sub(p_sub + 1);
+                if cells_inside < 4 {
+                    sub
+                } else {
+                    let raw = conv_edge(inner, self.prev.unwrap_or(sub))
+                        .unwrap_or(sub);
+                    match self.prev {
+                        Some(m0) => {
+                            let (p0, _) = edge_cell(&run.m_face, &state.dm, m0);
+                            let d = state.dm[p0];
+                            raw.clamp(m0 - d, m0 + d)
+                        }
+                        None => raw,
+                    }
+                }
             }
             _ => sub,
         };

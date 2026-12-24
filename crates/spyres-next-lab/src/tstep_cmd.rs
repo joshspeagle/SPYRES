@@ -131,6 +131,7 @@ struct Opts {
     experiment: String,
     arm_name: Option<String>,
     schwarzschild: bool,
+    mesh_coeff: f64,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -146,6 +147,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         experiment: EXPERIMENT.to_owned(),
         arm_name: None,
         schwarzschild: false,
+        mesh_coeff: 1.0,
     };
     let mut it = args.iter();
     let list = |s: &str| -> Result<Vec<f64>, String> {
@@ -169,6 +171,9 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--tols" => o.tols = list(&val()?)?,
             "--frozen-mesh" => o.frozen = true,
             "--schwarzschild" => o.schwarzschild = true,
+            "--mesh-coeff" => {
+                o.mesh_coeff = val()?.parse().map_err(|e| format!("{e}"))?
+            }
             "--label" => o.label = val()?,
             "--experiment" => o.experiment = val()?,
             "--arm-name" => o.arm_name = Some(val()?),
@@ -191,6 +196,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     let ledger = Ledger::new(o.ledger.clone());
     let hash = registration_hash(&ledger, &o.experiment)?;
     let mut toy = ToyConfig::baseline(o.mass);
+    toy.mesh.coeff = o.mesh_coeff;
     toy.stop_at_tams = true;
     if o.schwarzschild {
         toy.conv.criterion = spyres_next_toy::mlt::Criterion::Schwarzschild;
@@ -240,6 +246,10 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 ("mass_msun".to_owned(), Value::Float(o.mass)),
                 ("setting".to_owned(), Value::from(setting.as_str())),
                 ("frozen_mesh".to_owned(), Value::Bool(o.frozen)),
+                (
+                    "mesh_coeff".to_owned(),
+                    Value::from(format!("{}", o.mesh_coeff).as_str()),
+                ),
                 ("label".to_owned(), Value::from(o.label.as_str())),
                 (
                     "probe_env".to_owned(),
