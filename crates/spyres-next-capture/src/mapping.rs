@@ -12,8 +12,9 @@
 //!   [`StructVar::LnR`], `L` to [`StructVar::Lum`], `v` to
 //!   [`StructVar::Vel`], and the slots after `nvar_hydro` to
 //!   [`VarClass::Composition`] in network order. Any other frozen variable
-//!   (`u`, `w`, `Hp`, `alpha_RTI`, `w_div_wc`, `j_rot`) has no field in
-//!   [`State`] and is an error, never dropped.
+//!   (`u`, `w`, `Hp`, `alpha_RTI`, `w_div_wc`) has no field in [`State`]
+//!   and is an error, never dropped; `j_rot` is an error until capture maps
+//!   it to [`State::j_rot`].
 //! - **Units.** Frozen and new variables share units (natural logarithms of
 //!   CGS values, luminosity in erg s^-1, velocity in cm s^-1, cell mass in
 //!   g, mass fractions), so values are copied bit for bit.
@@ -33,7 +34,8 @@
 //!   rebuilds `x_scale` from the start state for callers that need it.
 
 use spyres_next_engine::state::{
-    Layout, LayoutBuilder, SpeciesMajor, State, StructVar, VarClass,
+    InnerBoundary, Layout, LayoutBuilder, SpeciesMajor, State, StructVar,
+    VarClass,
 };
 use spyres_next_num::BlockTridiagonal;
 
@@ -189,8 +191,8 @@ impl VarMap {
 ///
 /// `dt` is the call's time step (s), `age` the age at the start of the step
 /// (s) and `model_number` the accepted steps of the start state (the dumped
-/// model number minus one). Angular velocity is not in the step dump, so
-/// [`State::omega`] is `None`.
+/// model number minus one). Rotation is not mapped yet, so
+/// [`State::j_rot`] is `None`.
 ///
 /// # Errors
 ///
@@ -240,11 +242,13 @@ pub fn state_from_zones(
         ln_r: required(2, "lnR")?,
         lum: required(3, "L")?,
         vel: cols[4].map(column),
-        omega: None,
+        j_rot: None,
         x,
         age,
         dt,
         model_number,
+        inner: InnerBoundary::default(),
+        fields: Vec::new(),
     };
     state.validate()?;
     Ok(state)

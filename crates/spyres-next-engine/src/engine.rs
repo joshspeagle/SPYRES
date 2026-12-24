@@ -6,20 +6,93 @@
 //! star on it). Data flow of one step:
 //!
 //! 1. start-of-step hook;
-//! 2. mesh plan and conservative remap, if the mesh asks;
+//! 2. mesh plan and conservative remap, if the mesh asks; the remap's
+//!    error estimate is charged to every try of the step;
 //! 3. per-step preparation: physics (regime tags, boundaries, lagged
 //!    terms) and burn regimes;
 //! 4. tries, each from a fresh copy of the accepted state: the split
-//!    sequence runs transport and burn half-steps and the structure solve,
-//!    which runs one Newton solve per integrator stage over the system
-//!    assembled from every row contributor, with microphysics refreshed at
-//!    each iterate;
-//! 5. the error budget assesses every estimate of the try; the controller
-//!    accepts or rejects; an event inside the step shortens it; the
-//!    check-model hook may reject or terminate;
+//!    sequence runs transport and burn half-steps and the structure solve.
+//!    Before the solve every row contributor's `prepare_structure` runs
+//!    once; the solve runs one Newton solve per integrator stage over the
+//!    system assembled from every row contributor, with microphysics
+//!    refreshed at each iterate;
+//! 5. the error budget assesses every estimate of the try; the step-size
+//!    limits are computed; the controller proposes to accept or reject on
+//!    the sources that shrink with the step; an event inside the step
+//!    shortens it; the check-model hook may reject or terminate; only then
+//!    does the controller record the acceptance;
 //! 6. acceptance swaps the double buffer.
+//!
+//! **Fresh microphysics.** The shared microphysics ([`Derived`]) carry
+//! per-zone stamps. Whenever the trial state changes outside a refresh (the
+//! reset before a retry, a split operator, the end of a structure solve)
+//! the engine marks them stale, and it refreshes them before handing them
+//! to any component. Every `&Derived` a component receives therefore
+//! belongs to the state it receives with it. A Newton iterate is evaluated
+//! in one pass ([`NonlinearSystem::evaluate`]): microphysics are refreshed
+//! once for the residual and the Jacobian.
+//!
+//! **Failures.** A recoverable solve failure ([`SolveError::is_recoverable`]:
+//! no convergence, divergence, non-finite values, a singular factorization,
+//! a provider input out of domain on a trial state) is retried with the
+//! controller's failure step; an input out of domain is counted by provider
+//! and zone ([`Engine::out_of_domain`]). On the accepted state (at
+//! construction or after a remesh) it is fatal, as is every other failure:
+//! shadow divergence, unsupported requests, oracle errors, shape and block
+//! size errors. [`EngineError::TooManyTries`] and
+//! [`EngineError::TimeStepTooSmall`] carry the last retry's cause.
+//!
+//! **Order in dt.** Each error source has an order in the step
+//! ([`ErrorSource::dt_order`]). A source of order `0` (Newton termination,
+//! inner solves, caches, the remap, mesh resolution) does not shrink when
+//! the step is cut, so the controller never decides on it; when such a
+//! source is over its share at acceptance, the step is recorded as a
+//! [`BudgetExcess`] with the source's remedy. The remap in particular runs
+//! once, before the tries, so its estimate is the same for every try.
+//!
+//! **Stall rule.** A source of order `q > 0` can still fail to shrink with
+//! the step: instantaneous mixing across a composition jump reports a
+//! splitting error that cutting cannot cure. When a try's ratio for such a
+//! source exceeds one and an earlier, longer try of the same step reported
+//! a positive estimate of it, the engine compares the two: with steps
+//! `dt_b > dt_a` and estimates `e_b`, `e_a` (each the sum of the source's
+//! terms), the source has **stalled** when
+//!
+//! `e_a > e_b * (dt_a / dt_b)^(q/2)`,
+//!
+//! that is, when its observed order `ln(e_a / e_b) / ln(dt_a / dt_b)` is
+//! below `q/2`, halfway between the expected order and none. For the time
+//! error `q` is the integrator's order. After a stall the controller
+//! decides without that source for the rest of the step, and when a try is
+//! accepted with its ratio still above one, the step is recorded as a
+//! [`ModelApproximation`] in the [`ConfidenceReport`]. Every other source
+//! keeps its vote, and the accepted [`StepOutcome::Accepted::assessment`]
+//! still reports every ratio. A non-finite estimate never stalls. A stalled
+//! source is accepted only while its ratio in the try that would be
+//! accepted is at most [`STALL_RATIO_LIMIT`] (an estimate up to ten times
+//! its share); above it, or when that estimate is not finite, the run stops
+//! with [`EngineError::StallOverLimit`], naming the source, the ratio and
+//! the step and estimate of every try. The cure for a stalled splitting
+//! error belongs to `P-SPLIT`.
+//!
+//! **Restart.** [`Engine::snapshot`] holds everything between steps that
+//! the next step reads: the accepted state, each component's own snapshot,
+//! the predictor history, the products of the last try (the next
+//! start-step hook sees them) and the external mass rate. The rest is
+//! derived again by [`Engine::restore`]: the derived microphysics are
+//! refreshed, the step's remap term is cleared (the next step sets it),
+//! and a held factorization is dropped. Taking a snapshot drops the held
+//! factorization in the running engine too, so a run that continues after
+//! a photo and a run restarted from that photo both refactor at the next
+//! step and continue bit for bit, whether or not the Newton solver reuses
+//! its factorization across steps. For a recipe that does reuse it, the
+//! photo cadence is therefore part of the trajectory: runs with different
+//! cadences can differ in the last bits. Work counters, the
+//! confidence report and the out-of-domain counts are records of the run,
+//! not inputs to the next step: a restoring engine keeps its own.
 
 use std::marker::PhantomData;
+use std::ops::Range;
 
 use spyres_next_num::{
     BlockTridiagonal, BlockTridiagonalSolver, CostCounters, MathPolicy,
@@ -27,21 +100,31 @@ use spyres_next_num::{
 };
 
 use crate::assembly::{AssemblyCtx, RowContributor};
-use crate::budget::{Assessment, ErrorBudget, ErrorSource, EstimatorTerm};
+use crate::budget::{
+    Assessment, BudgetExcess, ConfidenceReport, ErrorBudget, ErrorSource,
+    EstimatorTerm, ModelApproximation, N_SOURCES, STALL_RATIO_LIMIT,
+};
 use crate::burn::BurnCoupling;
 use crate::dial::Dials;
-use crate::error::{ConfigError, EngineError, MicroError, SolveError};
+use crate::error::{
+    ConfigError, EngineError, MicroError, RetryCause, SolveError,
+};
 use crate::extras::{Extras, HookAction, StepView};
-use crate::mesh::Mesh;
-use crate::micro::{Provider, ThermoBatch};
-use crate::newton::{Newton, NonlinearSystem};
+use crate::mesh::{MassRate, Mesh};
+use crate::micro::{
+    BatchKey, BatchOutput, EosOut, KapOut, NeuOut, Provider, ThermoBatch,
+};
+use crate::newton::{normalize, Newton, NonlinearSystem, ZoneSet};
 use crate::physics::Physics;
-use crate::recipe::{Components, Recipe};
+use crate::products::StepProducts;
+use crate::recipe::{Component, Components, Recipe};
 use crate::split::{SplitOp, Splitting};
-use crate::state::{Derived, DoubleBuffer, Layout, LayoutBuilder, State};
+use crate::state::{
+    Derived, DoubleBuffer, Layout, LayoutBuilder, SpeciesMajor, State,
+};
 use crate::time::{
-    Controller, EventLocator, Integrator, Rails, StageCoefficients,
-    StepDecision,
+    Controller, EventLocator, Integrator, PastStep, Rails, StageCoefficients,
+    StepDecision, TimestepLimits,
 };
 use crate::transport::{Transport, TransportMode};
 
@@ -63,7 +146,8 @@ pub struct EngineSettings {
     pub base_tolerance: f64,
     /// Each error source's share of the total.
     pub shares: Vec<(ErrorSource, f64)>,
-    /// Time-step rails.
+    /// Time-step rails; their `limits` are replaced on every try by the
+    /// recipe's [`TimestepLimits`].
     pub rails: Rails,
     /// Tries per step before the run fails.
     pub max_tries: u32,
@@ -80,7 +164,8 @@ pub enum StepOutcome {
         dt: f64,
         /// Step to attempt next (s).
         next_dt: f64,
-        /// The budget assessment of the accepted try.
+        /// The budget assessment of the accepted try, with every source
+        /// (including a splitting error recorded as a model approximation).
         assessment: Assessment,
     },
     /// A hook ended the run (after accepting the step, if one was taken).
@@ -95,6 +180,10 @@ struct MicroScratch<P: MathPolicy, R: Recipe<P>> {
     eos: <R::Eos as Provider<P>>::Hints,
     opacity: <R::Opacity as Provider<P>>::Hints,
     neutrino: <R::Neutrino as Provider<P>>::Hints,
+    /// Outputs of a partial refresh, copied into [`Derived`] afterwards.
+    part_eos: <R::Eos as Provider<P>>::Output,
+    part_kap: <R::Opacity as Provider<P>>::Output,
+    part_neu: <R::Neutrino as Provider<P>>::Output,
 }
 
 impl<P: MathPolicy, R: Recipe<P>> MicroScratch<P, R> {
@@ -104,6 +193,9 @@ impl<P: MathPolicy, R: Recipe<P>> MicroScratch<P, R> {
             eos: Default::default(),
             opacity: Default::default(),
             neutrino: Default::default(),
+            part_eos: EosOut::default(),
+            part_kap: KapOut::default(),
+            part_neu: NeuOut::default(),
         }
     }
 }
@@ -116,30 +208,36 @@ struct Micro<'a, P: MathPolicy, R: Recipe<P>> {
 }
 
 impl<P: MathPolicy, R: Recipe<P>> Micro<'_, P, R> {
-    /// Evaluates the shared providers on `state` into `derived`. The whole
-    /// star is one batch for now; chunked and fused passes are an open
-    /// question of the RFC.
-    fn refresh(
+    /// Fills the batch with zones `zones` of `state`.
+    fn fill(
         &self,
-        scratch: &mut MicroScratch<P, R>,
+        b: &mut ThermoBatch,
         state: &State,
-        derived: &mut Derived,
-        work: &mut CostCounters,
+        zones: Range<usize>,
     ) -> Result<(), MicroError> {
-        let nz = state.n_zones();
-        let b = &mut scratch.batch;
-        b.first_zone = 0;
-        b.ln_rho.clone_from(&state.ln_rho);
-        b.ln_t.clone_from(&state.ln_t);
-        b.x.clone_from(&state.x);
-        b.abar.resize(nz, 0.0);
-        b.zbar.resize(nz, 0.0);
-        for k in 0..nz {
+        let n = zones.len();
+        b.first_zone = zones.start;
+        b.ln_rho.clear();
+        b.ln_rho.extend_from_slice(&state.ln_rho[zones.clone()]);
+        b.ln_t.clear();
+        b.ln_t.extend_from_slice(&state.ln_t[zones.clone()]);
+        if zones.start == 0 && zones.end == state.n_zones() {
+            b.x.clone_from(&state.x);
+        } else {
+            b.x = SpeciesMajor::zeros(state.x.n_species(), n);
+            for s in 0..state.x.n_species() {
+                b.x.species_mut(s)
+                    .copy_from_slice(&state.x.species(s)[zones.clone()]);
+            }
+        }
+        b.abar.resize(n, 0.0);
+        b.zbar.resize(n, 0.0);
+        for (i, k) in zones.enumerate() {
             let (mut inv_a, mut z_over_a) = (0.0, 0.0);
-            for (s, n) in self.species.iter().enumerate() {
+            for (s, nuc) in self.species.iter().enumerate() {
                 let x = state.x.get(s, k);
-                inv_a += x / n.a;
-                z_over_a += x * n.z / n.a;
+                inv_a += x / nuc.a;
+                z_over_a += x * nuc.z / nuc.a;
             }
             if inv_a.is_nan() || inv_a <= 0.0 {
                 return Err(MicroError::OutOfDomain {
@@ -147,28 +245,147 @@ impl<P: MathPolicy, R: Recipe<P>> Micro<'_, P, R> {
                     zone: k,
                 });
             }
-            b.abar[k] = 1.0 / inv_a;
-            b.zbar[k] = z_over_a / inv_a;
+            b.abar[i] = 1.0 / inv_a;
+            b.zbar[i] = z_over_a / inv_a;
         }
-        self.eos
-            .eval_batch(b, &mut derived.eos, &mut scratch.eos, work)?;
-        self.opacity.eval_batch(
-            b,
-            &mut derived.kap,
-            &mut scratch.opacity,
-            work,
-        )?;
-        self.neutrino.eval_batch(
-            b,
-            &mut derived.neu,
-            &mut scratch.neutrino,
-            work,
-        )?;
-        derived.versions.0.resize(nz, 0);
-        for k in 0..nz {
+        Ok(())
+    }
+
+    /// Evaluates the shared providers on the zones of `ranges` (sorted and
+    /// disjoint) of `state` into `derived` and stamps those zones fresh;
+    /// unless the ranges cover the whole star, every other zone is marked
+    /// stale. The batch is chunk `0` for now; the common core drives
+    /// fixed-size zone chunks in one fused pass (RFC Q4).
+    fn refresh(
+        &self,
+        scratch: &mut MicroScratch<P, R>,
+        state: &State,
+        derived: &mut Derived,
+        ranges: &[Range<usize>],
+        work: &mut CostCounters,
+    ) -> Result<(), MicroError> {
+        let nz = state.n_zones();
+        if derived.versions.0.len() != nz || ranges.len() <= 1 {
+            let zones = ranges.first().cloned().unwrap_or(0..nz);
+            return self
+                .refresh_range(scratch, state, derived, zones, true, work);
+        }
+        for (i, r) in ranges.iter().enumerate() {
+            self.refresh_range(
+                scratch,
+                state,
+                derived,
+                r.clone(),
+                i == 0,
+                work,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// [`Micro::refresh`] of one range; a partial refresh marks the other
+    /// zones stale first when `invalidate` is set.
+    fn refresh_range(
+        &self,
+        scratch: &mut MicroScratch<P, R>,
+        state: &State,
+        derived: &mut Derived,
+        zones: Range<usize>,
+        invalidate: bool,
+        work: &mut CostCounters,
+    ) -> Result<(), MicroError> {
+        let nz = state.n_zones();
+        let whole = (zones.start == 0 && zones.end == nz)
+            || derived.versions.0.len() != nz;
+        let zones = if whole { 0..nz } else { zones };
+        let key = BatchKey::new(state.model_number, 0);
+        self.fill(&mut scratch.batch, state, zones.clone())?;
+        let b = &scratch.batch;
+        if whole {
+            self.eos.eval_batch(
+                key,
+                b,
+                &mut derived.eos,
+                &mut scratch.eos,
+                work,
+            )?;
+            self.opacity.eval_batch(
+                key,
+                b,
+                &mut derived.kap,
+                &mut scratch.opacity,
+                work,
+            )?;
+            self.neutrino.eval_batch(
+                key,
+                b,
+                &mut derived.neu,
+                &mut scratch.neutrino,
+                work,
+            )?;
+            derived.versions.0.resize(nz, 0);
+        } else {
+            self.eos.eval_batch(
+                key,
+                b,
+                &mut scratch.part_eos,
+                &mut scratch.eos,
+                work,
+            )?;
+            self.opacity.eval_batch(
+                key,
+                b,
+                &mut scratch.part_kap,
+                &mut scratch.opacity,
+                work,
+            )?;
+            self.neutrino.eval_batch(
+                key,
+                b,
+                &mut scratch.part_neu,
+                &mut scratch.neutrino,
+                work,
+            )?;
+            scratch.part_eos.copy_into(&mut derived.eos, zones.start);
+            scratch.part_kap.copy_into(&mut derived.kap, zones.start);
+            scratch.part_neu.copy_into(&mut derived.neu, zones.start);
+            if invalidate {
+                derived.versions.invalidate();
+            }
+        }
+        if !derived.extrapolated.is_empty() {
+            derived.extrapolated.resize(nz, 0.0);
+            derived.extrapolated[zones.clone()].fill(0.0);
+        }
+        for k in zones {
             derived.versions.bump(k);
         }
         Ok(())
+    }
+}
+
+/// The scratch of every row contributor, owned by the engine.
+struct RowScratch<P: MathPolicy, R: Recipe<P>> {
+    physics: <R::Physics as RowContributor<P>>::Scratch,
+    transport: <R::Transport as RowContributor<P>>::Scratch,
+    mesh: <R::Mesh as RowContributor<P>>::Scratch,
+    burn: <R::Burn as RowContributor<P>>::Scratch,
+    /// The zone ranges and halos of the current evaluation, kept to reuse
+    /// their allocation.
+    ranges: Vec<Range<usize>>,
+    halos: Vec<Range<usize>>,
+}
+
+impl<P: MathPolicy, R: Recipe<P>> RowScratch<P, R> {
+    fn new() -> Self {
+        Self {
+            physics: Default::default(),
+            transport: Default::default(),
+            mesh: Default::default(),
+            burn: Default::default(),
+            ranges: Vec::new(),
+            halos: Vec::new(),
+        }
     }
 }
 
@@ -190,36 +407,115 @@ struct StageSystem<'a, P: MathPolicy, R: Recipe<P>, E: Extras> {
     history: &'a [Vec<f64>],
     dt: f64,
     extras: &'a E,
+    products: &'a StepProducts,
+    rows: &'a mut RowScratch<P, R>,
+}
+
+/// The assembly context of a [`StageSystem`] over zones `$z`, borrowing
+/// only the fields it needs so the row scratch stays mutably borrowable.
+macro_rules! assembly_ctx {
+    ($s:expr, $z:expr) => {
+        AssemblyCtx {
+            layout: $s.layout,
+            start: $s.start,
+            trial: &*$s.trial,
+            derived: &*$s.derived,
+            stage: $s.stage,
+            history: $s.history,
+            dt: $s.dt,
+            extras: $s.extras,
+            products: $s.products,
+            zones: $z,
+        }
+    };
 }
 
 impl<P: MathPolicy, R: Recipe<P>, E: Extras> StageSystem<'_, P, R, E> {
-    fn at_iterate(
+    /// Refreshes `halos` and assembles the rows of `ranges` (both sorted
+    /// and disjoint); `prepare_iterate` sees the hull of the ranges.
+    fn assemble(
         &mut self,
         x: &[f64],
+        ranges: &[Range<usize>],
+        halos: &[Range<usize>],
+        f: &mut [f64],
+        mut jac: Option<&mut BlockTridiagonal>,
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
-        self.layout
-            .scatter(x, self.trial)
-            .map_err(|_| SolveError::Shape {
-                expected: self.trial.n_zones() * self.layout.block_size(),
-                got: x.len(),
-            })?;
-        self.micro
-            .refresh(self.scratch, self.trial, self.derived, work)?;
-        Ok(())
-    }
-
-    fn ctx(&self) -> AssemblyCtx<'_, E> {
-        AssemblyCtx {
-            layout: self.layout,
-            start: self.start,
-            trial: self.trial,
-            derived: self.derived,
-            stage: self.stage,
-            history: self.history,
-            dt: self.dt,
-            extras: self.extras,
+        let nb = self.layout.block_size();
+        let (Some(first), Some(last)) = (ranges.first(), ranges.last()) else {
+            return Ok(());
+        };
+        let hull = first.start..last.end;
+        self.micro.refresh(
+            self.scratch,
+            self.trial,
+            self.derived,
+            halos,
+            work,
+        )?;
+        let (nv, scaled) = (self.layout.n_vars(), self.layout.is_scaled());
+        let ctx = assembly_ctx!(self, hull);
+        let rows = &mut *self.rows;
+        let t = self.transport;
+        self.physics
+            .prepare_iterate(&ctx, &mut rows.physics, work)?;
+        if let Some(t) = t {
+            t.prepare_iterate(&ctx, &mut rows.transport, work)?;
         }
+        self.mesh.prepare_iterate(&ctx, &mut rows.mesh, work)?;
+        self.burn.prepare_iterate(&ctx, &mut rows.burn, work)?;
+        for range in ranges {
+            let ctx = AssemblyCtx {
+                zones: range.clone(),
+                ..ctx
+            };
+            f[range.start * nb..range.end * nb].fill(0.0);
+            self.physics.residual(&ctx, x, f, &mut rows.physics, work)?;
+            if let Some(t) = t {
+                t.residual(&ctx, x, f, &mut rows.transport, work)?;
+            }
+            self.mesh.residual(&ctx, x, f, &mut rows.mesh, work)?;
+            self.burn.residual(&ctx, x, f, &mut rows.burn, work)?;
+            if scaled {
+                for k in range.clone() {
+                    for i in 0..nv {
+                        f[k * nb + i] *= self.layout.row_scale(i);
+                    }
+                }
+            }
+            let Some(jac) = jac.as_deref_mut() else {
+                continue;
+            };
+            jac.clear_zones(range.clone());
+            self.physics
+                .jacobian(&ctx, x, jac, &mut rows.physics, work)?;
+            if let Some(t) = t {
+                t.jacobian(&ctx, x, jac, &mut rows.transport, work)?;
+            }
+            self.mesh.jacobian(&ctx, x, jac, &mut rows.mesh, work)?;
+            self.burn.jacobian(&ctx, x, jac, &mut rows.burn, work)?;
+            for k in range.clone() {
+                if scaled {
+                    for i in 0..nv {
+                        let s = self.layout.row_scale(i);
+                        for j in 0..nb {
+                            let idx = jac.index(k, i, j);
+                            jac.lower[idx] *= s;
+                            jac.diag[idx] *= s;
+                            jac.upper[idx] *= s;
+                        }
+                    }
+                }
+                // Identity rows on padding keep the padded system
+                // non-singular.
+                for i in nv..nb {
+                    let idx = jac.index(k, i, i);
+                    jac.diag[idx] = 1.0;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -234,46 +530,40 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> NonlinearSystem
         self.trial.n_zones()
     }
 
-    fn residual(
+    fn evaluate(
         &mut self,
         x: &[f64],
+        zones: &ZoneSet,
         f: &mut [f64],
+        jac: Option<&mut BlockTridiagonal>,
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
-        self.at_iterate(x, work)?;
-        f.fill(0.0);
-        let ctx = self.ctx();
-        self.physics.residual(&ctx, x, f, work)?;
-        if let Some(t) = self.transport {
-            t.residual(&ctx, x, f, work)?;
+        let nz = self.trial.n_zones();
+        let nb = self.layout.block_size();
+        if f.len() != nz * nb {
+            return Err(SolveError::Shape {
+                expected: nz * nb,
+                got: f.len(),
+            });
         }
-        self.mesh.residual(&ctx, x, f, work)?;
-        self.burn.residual(&ctx, x, f, work)
-    }
-
-    fn jacobian(
-        &mut self,
-        x: &[f64],
-        jac: &mut BlockTridiagonal,
-        work: &mut CostCounters,
-    ) -> Result<(), SolveError> {
-        self.at_iterate(x, work)?;
-        let ctx = self.ctx();
-        self.physics.jacobian(&ctx, x, jac, work)?;
-        if let Some(t) = self.transport {
-            t.jacobian(&ctx, x, jac, work)?;
-        }
-        self.mesh.jacobian(&ctx, x, jac, work)?;
-        self.burn.jacobian(&ctx, x, jac, work)?;
-        // Identity rows on padding keep the padded system non-singular.
-        let (nv, nb) = (self.layout.n_vars(), self.layout.block_size());
-        for k in 0..jac.n_zones() {
-            for i in nv..nb {
-                let idx = jac.index(k, i, i);
-                jac.diag[idx] = 1.0;
-            }
-        }
-        Ok(())
+        self.layout
+            .scatter(x, self.trial)
+            .map_err(|_| SolveError::Shape {
+                expected: nz * nb,
+                got: x.len(),
+            })?;
+        let mut ranges = std::mem::take(&mut self.rows.ranges);
+        let mut halos = std::mem::take(&mut self.rows.halos);
+        zones.ranges_into(nz, &mut ranges);
+        // Rows of a range read their stencil neighbours, so microphysics
+        // are refreshed one zone further on each side, with overlapping
+        // halos merged.
+        halos.clone_from(&ranges);
+        normalize(&mut halos, nz, 1);
+        let result = self.assemble(x, &ranges, &halos, f, jac, work);
+        self.rows.ranges = ranges;
+        self.rows.halos = halos;
+        result
     }
 
     fn weights(&self, x: &[f64], w: &mut [f64]) {
@@ -288,6 +578,14 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     state: DoubleBuffer<State>,
     derived: Derived,
     scratch: MicroScratch<P, R>,
+    rows: RowScratch<P, R>,
+    remap_term: Option<EstimatorTerm>,
+    confidence: ConfidenceReport,
+    out_of_domain: Vec<DomainMiss>,
+    products: StepProducts,
+    mass_rate: Option<MassRate>,
+    past: Vec<PastStep>,
+    poisoned: Option<String>,
     layout: Layout,
     budget: ErrorBudget,
     rails: Rails,
@@ -356,6 +654,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             state: DoubleBuffer::new(initial),
             derived: Derived::default(),
             scratch: MicroScratch::new(),
+            rows: RowScratch::new(),
+            remap_term: None,
+            confidence: ConfidenceReport::default(),
+            out_of_domain: Vec::new(),
+            products: StepProducts::default(),
+            mass_rate: None,
+            past: Vec::new(),
+            poisoned: None,
             layout,
             budget,
             rails: settings.rails,
@@ -393,11 +699,20 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             &mut self.scratch,
             self.state.current(),
             &mut self.derived,
+            std::slice::from_ref(&(0..self.state.current().n_zones())),
             &mut self.work,
         )
     }
 
-    fn refresh_trial(&mut self) -> Result<(), MicroError> {
+    /// Refreshes the shared microphysics for the trial state unless they
+    /// are already fresh. An input out of domain on a trial state is
+    /// recoverable (a shorter step may cure it, RFC §7); every other
+    /// provider failure stops the run.
+    fn ensure_trial_derived(&mut self) -> Result<(), EngineError> {
+        let nz = self.state.trial().n_zones();
+        if self.derived.is_current(nz) {
+            return Ok(());
+        }
         let c = &self.components;
         let micro = Micro::<P, R> {
             eos: &c.eos,
@@ -405,12 +720,18 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             neutrino: &c.neutrino,
             species: &self.species,
         };
-        micro.refresh(
-            &mut self.scratch,
-            self.state.trial(),
-            &mut self.derived,
-            &mut self.work,
-        )
+        micro
+            .refresh(
+                &mut self.scratch,
+                self.state.trial(),
+                &mut self.derived,
+                std::slice::from_ref(&(0..nz)),
+                &mut self.work,
+            )
+            .map_err(|e| match e {
+                MicroError::OutOfDomain { .. } => SolveError::Micro(e).into(),
+                other => EngineError::Micro(other),
+            })
     }
 
     /// The accepted state.
@@ -431,6 +752,75 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &self.wasted
     }
 
+    /// The confidence report so far: every step accepted with an error
+    /// recorded as a model approximation (stall rule) or with a source of
+    /// order `0` over its share (module docs).
+    pub const fn confidence(&self) -> &ConfidenceReport {
+        &self.confidence
+    }
+
+    /// Every provider input found out of domain on a trial state (and
+    /// recovered by a shorter step), by provider and zone, in order of
+    /// first occurrence.
+    pub fn out_of_domain(&self) -> &[DomainMiss] {
+        &self.out_of_domain
+    }
+
+    /// The shared products of the last try ([`StepProducts`]).
+    pub const fn products(&self) -> &StepProducts {
+        &self.products
+    }
+
+    /// Sets the external mass-change rate (a binary driver's transfer
+    /// rate), used by the recipe's mass-change stage in place of the mesh's
+    /// own rate; `None` returns to the mesh's.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Component`] when the recipe has no mass-change
+    /// stage or the rate is not valid ([`MassRate::validate`]).
+    pub fn set_mass_rate(
+        &mut self,
+        rate: Option<MassRate>,
+    ) -> Result<(), EngineError> {
+        if let Some(r) = &rate {
+            let has_stage = self
+                .components
+                .splitting
+                .stages()
+                .iter()
+                .any(|s| s.op == SplitOp::MassChange);
+            if !has_stage {
+                return Err(EngineError::Component {
+                    component: "mass-change",
+                    message: "the recipe has no mass-change stage".to_owned(),
+                });
+            }
+            r.validate(self.state.current().x.n_species())?;
+        }
+        self.mass_rate = rate;
+        Ok(())
+    }
+
+    fn count_out_of_domain(&mut self, e: &SolveError) {
+        let SolveError::Micro(MicroError::OutOfDomain { provider, zone }) = *e
+        else {
+            return;
+        };
+        match self
+            .out_of_domain
+            .iter_mut()
+            .find(|m| m.provider == provider && m.zone == zone)
+        {
+            Some(m) => m.count += 1,
+            None => self.out_of_domain.push(DomainMiss {
+                provider,
+                zone,
+                count: 1,
+            }),
+        }
+    }
+
     /// The dials this engine runs at.
     pub const fn dials(&self) -> Dials {
         self.dials
@@ -441,25 +831,75 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &self.layout
     }
 
-    /// Takes one step.
+    /// Takes one step: [`Engine::prepare_step`], then tries until one is
+    /// accepted ([`Engine::try_step`], [`Engine::assess_try`],
+    /// [`Engine::roll_back`]), then [`Engine::commit`].
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError`] when a component fails outside a recoverable
-    /// solve, the step size falls below the minimum rail, or no try is
-    /// accepted within the try limit.
+    /// Returns [`EngineError`] when a component fails in a way a shorter
+    /// step cannot cure ([`SolveError::is_recoverable`]), a component
+    /// proposes an invalid step, the step size falls below the minimum
+    /// rail, or no try is accepted within the try limit; the last two carry
+    /// the cause of the last retry.
     pub fn step(&mut self) -> Result<StepOutcome, EngineError> {
-        let mut dt = self.state.current().dt;
+        let mut plan = match self.prepare_step()? {
+            Prepared::Ready(plan) => plan,
+            Prepared::Terminated { reason } => {
+                return Ok(StepOutcome::Terminated { reason })
+            }
+        };
+        loop {
+            let (dt, cause) = match self.try_step(&mut plan)? {
+                TryResult::Finished(terms) => {
+                    match self.assess_try(&mut plan, &terms)? {
+                        TryVerdict::Accept(acceptance) => {
+                            return self.commit(plan, acceptance)
+                        }
+                        TryVerdict::Retry { dt, cause } => (dt, cause),
+                    }
+                }
+                TryResult::Retry { dt, cause } => (dt, cause),
+            };
+            self.roll_back(&mut plan, dt, cause)?;
+        }
+    }
+
+    /// Opens a step: the start-step hook, a remesh when the mesh asks for
+    /// one, and the per-step preparation of physics and burn. Returns the
+    /// plan the tries of this step share.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the accepted state's step or the hook's
+    /// factor is not valid, the remesh or a preparation fails, or a failed
+    /// restore poisoned the engine ([`Engine::restore`]).
+    pub fn prepare_step(&mut self) -> Result<Prepared, EngineError> {
+        if let Some(message) = &self.poisoned {
+            return Err(EngineError::Component {
+                component: "engine",
+                message: message.clone(),
+            });
+        }
+        let mut dt = valid_dt(self.state.current().dt, "state")?;
+        let mut last_cause = None;
         let view = StepView {
             state: self.state.current(),
             derived: &self.derived,
+            products: &self.products,
             dt,
         };
         match self.extras.start_step(&view) {
             HookAction::Continue => {}
-            HookAction::Reject { dt_factor } => dt *= dt_factor,
+            HookAction::Reject { dt_factor } => {
+                dt *= valid_factor(dt_factor, "start_step")?;
+                last_cause = Some(RetryCause::Hook {
+                    hook: "start_step",
+                    dt_factor,
+                });
+            }
             HookAction::Terminate { reason } => {
-                return Ok(StepOutcome::Terminated { reason })
+                return Ok(Prepared::Terminated { reason })
             }
         }
         self.remesh_if_needed()?;
@@ -470,79 +910,353 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             &mut self.work,
         )?;
         c.burn.prepare(self.state.current(), &self.derived)?;
-        for _ in 0..self.max_tries {
-            let mark = self.work;
-            self.work.record(WorkEvent::Try, 1);
-            self.state.reset_trial();
-            match self.attempt(dt) {
-                Ok(terms) => match self.judge(dt, &terms) {
-                    Judgement::Accept(outcome) => return Ok(outcome),
-                    Judgement::Retry(next) => {
-                        self.wasted.accumulate(&self.work.since(&mark));
-                        dt = next;
-                    }
-                },
-                Err(EngineError::Solve(e)) => {
-                    self.wasted.accumulate(&self.work.since(&mark));
-                    dt = self.components.controller.on_failure(
-                        dt,
-                        &e,
-                        &self.rails,
-                    );
-                }
-                Err(e) => return Err(e),
-            }
-            if dt < self.rails.min_dt {
-                return Err(EngineError::TimeStepTooSmall {
+        Ok(Prepared::Ready(StepPlan {
+            dt,
+            tries: 0,
+            last_cause,
+            watch: StallWatch::default(),
+            mark: self.work,
+        }))
+    }
+
+    /// Runs one try of `plan.dt` from the accepted state: the split stages,
+    /// the structure solve and the end-of-try refresh. A recoverable solve
+    /// failure comes back as a retry with the controller's failure step.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::TooManyTries`] when the plan has used its
+    /// tries, and any failure a shorter step cannot cure.
+    pub fn try_step(
+        &mut self,
+        plan: &mut StepPlan,
+    ) -> Result<TryResult, EngineError> {
+        if plan.tries >= self.max_tries {
+            return Err(EngineError::TooManyTries {
+                tries: self.max_tries,
+                dt: plan.dt,
+                last_cause: plan.last_cause.clone(),
+            });
+        }
+        plan.mark = self.work;
+        self.work.record(WorkEvent::Try, 1);
+        self.state.reset_trial();
+        if plan.tries > 0 {
+            // The derived data belong to the abandoned try's state.
+            self.derived.invalidate();
+        }
+        match self.attempt(plan.dt) {
+            Ok(terms) => Ok(TryResult::Finished(terms)),
+            Err(EngineError::Solve(e)) if e.is_recoverable() => {
+                self.count_out_of_domain(&e);
+                let dt = self.components.controller.on_failure(
+                    plan.dt,
+                    &e,
+                    &self.rails,
+                );
+                Ok(TryResult::Retry {
                     dt,
-                    min_dt: self.rails.min_dt,
-                });
+                    cause: RetryCause::Solve(e),
+                })
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Ends a try that was not accepted: counts its work as wasted, tells
+    /// every component ([`Component::on_reject`]), and sets the plan's next
+    /// step to `dt`. The accepted state is untouched; the next try starts
+    /// from it. A driver may roll back a try that [`Engine::assess_try`]
+    /// accepted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidStep`] when `dt` is not positive and
+    /// finite, [`EngineError::TimeStepTooSmall`] below the minimum rail and
+    /// [`EngineError::TooManyTries`] after the last try; both carry `cause`.
+    pub fn roll_back(
+        &mut self,
+        plan: &mut StepPlan,
+        dt: f64,
+        cause: RetryCause,
+    ) -> Result<(), EngineError> {
+        self.wasted.accumulate(&self.work.since(&plan.mark));
+        self.for_each_component(|c| c.on_reject());
+        plan.tries += 1;
+        plan.dt = valid_dt(dt, "retry step")?;
+        plan.last_cause = Some(cause);
+        if plan.dt < self.rails.min_dt {
+            return Err(EngineError::TimeStepTooSmall {
+                dt: plan.dt,
+                min_dt: self.rails.min_dt,
+                last_cause: plan.last_cause.clone(),
+            });
+        }
+        if plan.tries >= self.max_tries {
+            return Err(EngineError::TooManyTries {
+                tries: self.max_tries,
+                dt: plan.dt,
+                last_cause: plan.last_cause.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Calls `f` on every component that is not a provider, in recipe
+    /// order.
+    fn for_each_component(&mut self, f: impl FnMut(&mut dyn Component)) {
+        each_component(&mut self.components, f);
+    }
+
+    /// Everything between steps that the next step reads, for a restart
+    /// photo: the accepted state, every component's snapshot in recipe
+    /// order ([`Component::snapshot`]), the predictor history, the shared
+    /// products of the last try and the external mass rate. What the engine
+    /// derives again is left out (module documentation).
+    ///
+    /// Taking the snapshot drops the held factorization
+    /// ([`Newton::invalidate`]), as a restore from it would, so the running
+    /// engine and one restarted from the snapshot continue bit for bit. For
+    /// a recipe that reuses its factorization across steps the photo cadence
+    /// therefore changes the last bits of the trajectory.
+    pub fn snapshot(&mut self) -> EngineSnapshot {
+        self.components.newton.invalidate();
+        self.capture()
+    }
+
+    /// [`Engine::snapshot`] without touching the engine, for the backup a
+    /// restore puts back when it fails.
+    fn capture(&self) -> EngineSnapshot {
+        let components = self
+            .component_list()
+            .into_iter()
+            .map(|x| (x.name(), x.snapshot()))
+            .collect();
+        EngineSnapshot {
+            state: self.state.current().clone(),
+            components,
+            past: self.past.clone(),
+            products: self.products.clone(),
+            mass_rate: self.mass_rate.clone(),
+        }
+    }
+
+    fn snapshot_names(&self) -> Vec<&'static str> {
+        self.component_list()
+            .into_iter()
+            .map(Component::name)
+            .collect()
+    }
+
+    /// Every component that is not a provider, in recipe order.
+    fn component_list(&self) -> [&dyn Component; 10] {
+        let c = &self.components;
+        [
+            &c.physics,
+            &c.mesh,
+            &c.integrator,
+            &c.controller,
+            &c.limits,
+            &c.events,
+            &c.newton,
+            &c.splitting,
+            &c.burn,
+            &c.transport,
+        ]
+    }
+
+    /// Restores a snapshot ([`Engine::snapshot`]) into this engine, which
+    /// may have moved on to another zone count. The derived data are
+    /// refreshed and any held factorization is dropped.
+    ///
+    /// A restore that fails leaves the engine as it was: the snapshot is
+    /// checked first, and if a component then refuses its data or the
+    /// refresh fails, the engine's own snapshot taken beforehand is put
+    /// back. If even that fails, the engine is poisoned: every later step
+    /// returns an error until a restore succeeds, which defines every input
+    /// of the next step again and clears the poison.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Component`] when the snapshot's components
+    /// differ from this engine's, a predictor vector does not match the
+    /// state, or a component refuses its data, and any error of validating
+    /// or refreshing the state or of [`Engine::set_mass_rate`].
+    pub fn restore(
+        &mut self,
+        snap: &EngineSnapshot,
+    ) -> Result<(), EngineError> {
+        snap.state.validate()?;
+        let live = self.snapshot_names();
+        let saved: Vec<&str> = snap.components.iter().map(|c| c.0).collect();
+        if live != saved {
+            return Err(EngineError::Component {
+                component: "snapshot",
+                message: format!("components {saved:?} differ from {live:?}"),
+            });
+        }
+        let n = snap.state.n_zones() * self.layout.block_size();
+        if snap.past.iter().any(|p| p.x.len() != n) {
+            return Err(EngineError::Component {
+                component: "snapshot",
+                message: "a predictor vector does not match the state"
+                    .to_owned(),
+            });
+        }
+        let backup = self.capture();
+        match self.apply_snapshot(snap) {
+            Ok(()) => {
+                self.components.newton.invalidate();
+                self.poisoned = None;
+                Ok(())
+            }
+            Err(e) => {
+                if let Err(again) = self.apply_snapshot(&backup) {
+                    self.poisoned = Some(format!(
+                        "a failed restore ({e}) could not be undone: {again}"
+                    ));
+                }
+                Err(e)
             }
         }
-        Err(EngineError::TooManyTries {
-            tries: self.max_tries,
-            dt,
-        })
+    }
+
+    /// Writes a checked snapshot into the engine.
+    fn apply_snapshot(
+        &mut self,
+        snap: &EngineSnapshot,
+    ) -> Result<(), EngineError> {
+        let mut i = 0;
+        let mut err = None;
+        self.for_each_component(|c| {
+            if err.is_none() {
+                if let Err(message) = c.restore(&snap.components[i].1) {
+                    err = Some(EngineError::Component {
+                        component: c.name(),
+                        message,
+                    });
+                }
+            }
+            i += 1;
+        });
+        if let Some(e) = err {
+            return Err(e);
+        }
+        let (_, trial) = self.state.split();
+        trial.clone_from(&snap.state);
+        self.state.accept();
+        self.state.reset_trial();
+        self.set_mass_rate(snap.mass_rate.clone())?;
+        self.past.clone_from(&snap.past);
+        self.products.clone_from(&snap.products);
+        self.remap_term = None;
+        self.refresh_current()?;
+        Ok(())
     }
 
     fn remesh_if_needed(&mut self) -> Result<(), EngineError> {
+        self.remap_term = None;
         let c = &mut self.components;
         if let Some(plan) = c.mesh.plan(self.state.current(), &self.budget)? {
             let (cur, trial) = self.state.split();
-            c.mesh.remap(&plan, cur, trial, &mut self.work)?;
+            let term = c.mesh.remap(&plan, cur, trial, &mut self.work)?;
             trial.validate()?;
+            // A held factorization survives a remesh that keeps the zone
+            // count: the Newton solver treats it as a chord Jacobian and
+            // refreshes it when the iteration stops contracting.
+            if trial.n_zones() != cur.n_zones() {
+                c.newton.invalidate();
+            }
+            let carried: Option<Vec<Vec<f64>>> = self
+                .past
+                .iter()
+                .map(|p| c.mesh.remap_vector(&plan, &self.layout, &p.x))
+                .collect();
+            match carried {
+                Some(xs) => {
+                    for (p, x) in self.past.iter_mut().zip(xs) {
+                        p.x = x;
+                    }
+                }
+                None => self.past.clear(),
+            }
             self.state.accept();
-            c.newton.invalidate();
             self.refresh_current()?;
+            self.remap_term = Some(term);
         }
         Ok(())
     }
 
     /// Runs the split sequence of one try and collects its estimates.
+    ///
+    /// The shared products are cleared at the start of the try, and each
+    /// stage that makes one writes it as soon as it has run: transport
+    /// after its split step (or after the structure solve, when it runs in
+    /// Newton), burn after its split step. A stage therefore reads the
+    /// products of the stages before it in this try, and nothing from an
+    /// earlier try.
     fn attempt(&mut self, dt: f64) -> Result<Vec<EstimatorTerm>, EngineError> {
         let mut terms = Vec::new();
+        self.products.clear();
         let stages = self.components.splitting.stages().to_vec();
         for stage in stages {
             let h = stage.fraction * dt;
             match stage.op {
                 SplitOp::Transport => {
+                    self.ensure_trial_derived()?;
                     let (_, trial) = self.state.split();
                     self.components.transport.split_step(
                         trial,
                         &self.derived,
+                        &self.products,
                         h,
                         &mut self.work,
                     )?;
+                    self.derived.invalidate();
+                    self.components
+                        .transport
+                        .write_products(&mut self.products);
+                    self.check_products()?;
                 }
                 SplitOp::Burn => {
                     let (_, trial) = self.state.split();
                     self.components.burn.split_step(
                         trial,
+                        &self.products,
                         h,
                         &mut self.work,
                     )?;
+                    self.derived.invalidate();
+                    self.components.burn.write_products(&mut self.products);
+                    self.check_products()?;
                 }
-                SplitOp::Structure => self.structure_solve(h, &mut terms)?,
+                SplitOp::MassChange => {
+                    let (_, trial) = self.state.split();
+                    let rate = self
+                        .mass_rate
+                        .clone()
+                        .or_else(|| self.components.mesh.mass_rate(trial));
+                    if let Some(rate) = rate {
+                        terms.push(self.components.mesh.change_mass(
+                            trial,
+                            rate.mdot * h,
+                            &rate,
+                            &mut self.work,
+                        )?);
+                        self.derived.invalidate();
+                    }
+                }
+                SplitOp::Structure => {
+                    self.structure_solve(h, &mut terms)?;
+                    if self.components.transport.mode()
+                        == TransportMode::InNewton
+                    {
+                        self.components
+                            .transport
+                            .write_products(&mut self.products);
+                        self.check_products()?;
+                    }
+                }
             }
         }
         let c = &self.components;
@@ -552,8 +1266,20 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             c.burn.estimate(),
             c.mesh.estimate(),
         ]);
-        self.refresh_trial()?;
+        terms.extend(self.remap_term);
+        self.ensure_trial_derived()?;
+        terms.extend(self.derived.cache_term());
         Ok(terms)
+    }
+
+    /// Checks the lengths of the shared products against the trial state.
+    fn check_products(&self) -> Result<(), EngineError> {
+        self.products
+            .validate(self.state.trial().n_zones())
+            .map_err(|message| EngineError::Component {
+                component: "products",
+                message,
+            })
     }
 
     /// One Newton solve per integrator stage over the assembled system.
@@ -567,11 +1293,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             state,
             derived,
             scratch,
+            rows,
             layout,
             budget,
             extras,
             species,
             work,
+            past,
+            products,
             ..
         } = self;
         let Components {
@@ -589,16 +1318,26 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         } = components;
         let (layout, budget, extras, species) =
             (&*layout, &*budget, &*extras, &species[..]);
+        let (start, trial) = state.split();
+        let coupled = transport.mode() == TransportMode::InNewton;
+        let products = &*products;
+        physics.prepare_structure(start, trial, products, dt, work)?;
+        if coupled {
+            transport.prepare_structure(start, trial, products, dt, work)?;
+        }
+        mesh.prepare_structure(start, trial, products, dt, work)?;
+        burn.prepare_structure(start, trial, products, dt, work)?;
         let (physics, mesh, burn, integrator) =
             (&*physics, &*mesh, &*burn, &*integrator);
-        let (start, trial) = state.split();
         let n = trial.n_zones() * layout.block_size();
         let mut history = Vec::with_capacity(integrator.n_stages() + 1);
         let mut x = vec![0.0; n];
         layout.gather(trial, &mut x)?;
         history.push(x.clone());
-        let coupled_transport = (transport.mode() == TransportMode::InNewton)
-            .then_some(&*transport);
+        if !past.is_empty() {
+            integrator.predict(past, dt, &mut x);
+        }
+        let coupled_transport = coupled.then_some(&*transport);
         for i in 0..integrator.n_stages() {
             let stage = integrator.stage(i);
             let outcome = {
@@ -623,6 +1362,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     history: &history,
                     dt,
                     extras,
+                    products,
+                    rows: &mut *rows,
                 };
                 newton.solve(
                     &mut system,
@@ -636,52 +1377,180 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             history.push(x.clone());
         }
         layout.scatter(&x, trial)?;
+        derived.invalidate();
         let mut w = vec![0.0; n];
         integrator.weights(layout, &x, &mut w);
         terms.push(integrator.estimate(&history, &w, dt));
         Ok(())
     }
 
-    /// Applies the budget, controller, event locator and check-model hook
-    /// to a completed try.
-    fn judge(&mut self, dt: f64, terms: &[EstimatorTerm]) -> Judgement {
-        let assessment = self.budget.assess(terms);
+    /// Applies the budget, the stall rule, the step-size limits, the
+    /// controller, the event locator and the check-model hook to a
+    /// finished try of `plan.dt`. Nothing is recorded: the controller
+    /// records an acceptance only in [`Engine::commit`], after the event
+    /// locator and the hook have also passed the try.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidStep`] when the controller proposes a
+    /// step that is not positive and finite or the hook a factor outside
+    /// `(0, 1)`.
+    pub fn assess_try(
+        &mut self,
+        plan: &mut StepPlan,
+        terms: &[EstimatorTerm],
+    ) -> Result<TryVerdict, EngineError> {
+        let dt = plan.dt;
+        let watch = &mut plan.watch;
         let c = &mut self.components;
-        let order = c.integrator.order();
+        let time_order = c.integrator.order();
+        let assessment = self.budget.assess(terms);
+        watch.observe(dt, terms, &assessment, time_order);
+        let basis = self
+            .budget
+            .assess_where(terms, |s| s.dt_order() > 0 && !watch.has_stalled(s));
+        self.rails.limits.clear();
+        c.limits.limits(
+            self.state.current(),
+            self.state.trial(),
+            dt,
+            &mut self.rails.limits,
+        );
+        let controller = c.controller.name();
         let next_dt =
-            match c.controller.decide(dt, &assessment, order, &self.rails) {
-                StepDecision::Accept { next_dt } => next_dt,
+            match c.controller.decide(dt, &basis, time_order, &self.rails) {
+                StepDecision::Accept { next_dt } => {
+                    valid_dt(next_dt, controller)?
+                }
                 StepDecision::Reject { retry_dt } => {
-                    return Judgement::Retry(retry_dt)
+                    return Ok(TryVerdict::Retry {
+                        dt: valid_dt(retry_dt, controller)?,
+                        cause: RetryCause::Budget {
+                            limiting: basis.limiting,
+                            ratio: basis.ratio,
+                        },
+                    })
                 }
             };
+        let age = self.state.current().age;
         if let Some(hit) =
-            c.events.locate(self.state.current(), self.state.trial())
+            c.events
+                .locate(self.state.current(), self.state.trial(), age, dt)
         {
-            if hit.fraction > 0.0 && hit.fraction < 1.0 {
-                return Judgement::Retry(dt * hit.fraction);
+            if event_inside(hit.fraction, age, dt) {
+                return Ok(TryVerdict::Retry {
+                    dt: dt * hit.fraction,
+                    cause: RetryCause::Event { name: hit.name },
+                });
             }
         }
         let view = StepView {
             state: self.state.trial(),
             derived: &self.derived,
+            products: &self.products,
             dt,
         };
         let terminate = match self.extras.check_model(&view) {
             HookAction::Continue => None,
             HookAction::Reject { dt_factor } => {
-                return Judgement::Retry(dt * dt_factor)
+                let f = valid_factor(dt_factor, "check_model")?;
+                return Ok(TryVerdict::Retry {
+                    dt: dt * f,
+                    cause: RetryCause::Hook {
+                        hook: "check_model",
+                        dt_factor,
+                    },
+                });
             }
             HookAction::Terminate { reason } => Some(reason),
         };
+        for stall in watch.stalls() {
+            let ratio = assessment.ratio_of(stall.source);
+            if !within_stall_limit(ratio) {
+                return Err(EngineError::StallOverLimit {
+                    source: stall.source,
+                    ratio,
+                    limit: STALL_RATIO_LIMIT,
+                    model_number: self.state.current().model_number + 1,
+                    tries: watch.tries_of(stall.source),
+                });
+            }
+        }
+        Ok(TryVerdict::Accept(Acceptance {
+            next_dt,
+            basis,
+            assessment,
+            terminate,
+        }))
+    }
+
+    /// Commits an accepted try: the controller records it
+    /// ([`Controller::accepted`]), stalls and order-0 excesses enter the
+    /// confidence report, the trial becomes the accepted state with its age,
+    /// model number and next step, and every component is told
+    /// ([`Component::on_accept`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the accepted state cannot be gathered
+    /// for the predictor's history (a layout mismatch).
+    pub fn commit(
+        &mut self,
+        plan: StepPlan,
+        acceptance: Acceptance,
+    ) -> Result<StepOutcome, EngineError> {
+        let Acceptance {
+            next_dt,
+            basis,
+            assessment,
+            terminate,
+        } = acceptance;
+        let StepPlan { dt, watch, .. } = plan;
+        let c = &mut self.components;
+        c.controller.accepted(dt, &basis);
         let next_dt = self.rails.clamp(next_dt, dt);
         let (_, trial) = self.state.split();
         trial.age += dt;
         trial.dt = next_dt;
         trial.model_number += 1;
+        let model_number = trial.model_number;
+        for stall in watch.stalls() {
+            let ratio = assessment.ratio_of(stall.source);
+            if ratio > 1.0 {
+                self.confidence.approximations.push(ModelApproximation {
+                    model_number,
+                    ratio,
+                    ..stall
+                });
+            }
+        }
+        for source in ErrorSource::ALL {
+            let ratio = assessment.ratio_of(source);
+            if source.dt_order() == 0 && ratio > 1.0 {
+                self.confidence.excesses.push(BudgetExcess {
+                    model_number,
+                    source,
+                    ratio,
+                    remedy: source.remedy(),
+                });
+            }
+        }
         self.state.accept();
         self.work.record(WorkEvent::Step, 1);
-        Judgement::Accept(match terminate {
+        let depth = self.components.integrator.predictor_depth();
+        if depth > 0 {
+            let mut x = vec![
+                0.0;
+                self.layout.block_size()
+                    * self.state.current().n_zones()
+            ];
+            self.layout.gather(self.state.current(), &mut x)?;
+            self.past.insert(0, PastStep { dt, x });
+            self.past.truncate(depth);
+        }
+        let accepted = self.state.current();
+        each_component(&mut self.components, |c| c.on_accept(accepted));
+        Ok(match terminate {
             Some(reason) => StepOutcome::Terminated { reason },
             None => StepOutcome::Accepted {
                 dt,
@@ -692,7 +1561,480 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     }
 }
 
-enum Judgement {
-    Accept(StepOutcome),
-    Retry(f64),
+/// Calls `f` on every component of `c` that is not a provider, in recipe
+/// order.
+fn each_component<P: MathPolicy, R: Recipe<P>>(
+    c: &mut Components<P, R>,
+    mut f: impl FnMut(&mut dyn Component),
+) {
+    f(&mut c.physics);
+    f(&mut c.mesh);
+    f(&mut c.integrator);
+    f(&mut c.controller);
+    f(&mut c.limits);
+    f(&mut c.events);
+    f(&mut c.newton);
+    f(&mut c.splitting);
+    f(&mut c.burn);
+    f(&mut c.transport);
+}
+
+/// What [`Engine::prepare_step`] opened.
+// Returned once per step and unpacked at once; boxing the plan would add
+// an allocation per step.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug)]
+pub enum Prepared {
+    /// A step is open; its tries share the plan.
+    Ready(StepPlan),
+    /// The start-step hook ended the run before a step.
+    Terminated {
+        /// The hook's reason.
+        reason: String,
+    },
+}
+
+/// The state shared by the tries of one step: the step to try next, the
+/// tries used, the last retry's cause and the stall history.
+#[derive(Debug)]
+pub struct StepPlan {
+    dt: f64,
+    tries: u32,
+    last_cause: Option<RetryCause>,
+    watch: StallWatch,
+    mark: CostCounters,
+}
+
+impl StepPlan {
+    /// The step the next try takes (s).
+    #[must_use]
+    pub const fn dt(&self) -> f64 {
+        self.dt
+    }
+
+    /// Tries rolled back so far in this step.
+    #[must_use]
+    pub const fn tries(&self) -> u32 {
+        self.tries
+    }
+}
+
+/// What [`Engine::try_step`] produced.
+#[derive(Debug)]
+pub enum TryResult {
+    /// The try ran to the end; its estimates go to [`Engine::assess_try`].
+    Finished(Vec<EstimatorTerm>),
+    /// A recoverable solve failure; roll back and retry with `dt` (s).
+    Retry {
+        /// The controller's failure step (s).
+        dt: f64,
+        /// The failure.
+        cause: RetryCause,
+    },
+}
+
+/// The verdict of [`Engine::assess_try`].
+#[derive(Debug)]
+pub enum TryVerdict {
+    /// The try passed; [`Engine::commit`] makes it the accepted state.
+    Accept(Acceptance),
+    /// Roll back and retry with `dt` (s).
+    Retry {
+        /// The step to try next (s).
+        dt: f64,
+        /// Why.
+        cause: RetryCause,
+    },
+}
+
+/// An accepted try waiting for [`Engine::commit`].
+#[derive(Debug)]
+pub struct Acceptance {
+    next_dt: f64,
+    basis: Assessment,
+    assessment: Assessment,
+    terminate: Option<String>,
+}
+
+impl Acceptance {
+    /// The budget assessment of the try, with every source.
+    #[must_use]
+    pub const fn assessment(&self) -> &Assessment {
+        &self.assessment
+    }
+}
+
+/// The accepted state and every component's internal state
+/// ([`Engine::snapshot`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngineSnapshot {
+    /// The accepted state.
+    pub state: State,
+    /// Each component's name and snapshot, in recipe order.
+    pub components: Vec<(&'static str, Vec<f64>)>,
+    /// The predictor history ([`Integrator::predict`]).
+    pub past: Vec<PastStep>,
+    /// The shared products of the last try (seen by the next start-step
+    /// hook).
+    pub products: StepProducts,
+    /// The external mass rate ([`Engine::set_mass_rate`]).
+    pub mass_rate: Option<MassRate>,
+}
+
+/// A provider input found out of domain on a trial state, recovered by a
+/// shorter step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DomainMiss {
+    /// Provider name.
+    pub provider: &'static str,
+    /// Global zone index.
+    pub zone: usize,
+    /// How many tries failed there.
+    pub count: u64,
+}
+
+/// Relative part of the event landing tolerance (fraction of the step).
+pub const EVENT_LANDING_TOL: f64 = 1e-9;
+
+/// Whether an event at `fraction` of a step of length `dt` (s) from age
+/// `age` (s) lies inside the step, so the step is cut to land on it.
+///
+/// An event within `EVENT_LANDING_TOL * dt + 4 eps (|age| + dt)` of either
+/// end counts as landed: the retry step `dt * fraction` and the age sum
+/// round, so a locator asked again on the shortened step may report a
+/// fraction just below one (or an event already landed may report one
+/// just above zero), and cutting again would walk the step to the minimum.
+#[must_use]
+pub fn event_inside(fraction: f64, age: f64, dt: f64) -> bool {
+    let slack = EVENT_LANDING_TOL * dt + 4.0 * f64::EPSILON * (age.abs() + dt);
+    fraction * dt > slack && (1.0 - fraction) * dt > slack
+}
+
+/// `dt` if it is a positive, finite step (s).
+fn valid_dt(dt: f64, from: &'static str) -> Result<f64, EngineError> {
+    if dt.is_finite() && dt > 0.0 {
+        Ok(dt)
+    } else {
+        Err(EngineError::InvalidStep { value: dt, from })
+    }
+}
+
+/// `f` if it is a step multiplier in `(0, 1)`.
+fn valid_factor(f: f64, from: &'static str) -> Result<f64, EngineError> {
+    if f > 0.0 && f < 1.0 {
+        Ok(f)
+    } else {
+        Err(EngineError::InvalidStep { value: f, from })
+    }
+}
+
+/// The per-source error history of one step, for the stall rule (module
+/// documentation).
+#[derive(Debug, Default)]
+struct StallWatch {
+    /// Step and estimate (sum of the source's terms) of the last finished
+    /// try, per source.
+    last: [Option<(f64, f64)>; N_SOURCES],
+    /// Set once a source has stalled in this step; the model number and
+    /// ratio are filled in at acceptance.
+    stalled: [Option<ModelApproximation>; N_SOURCES],
+    /// Step and per-source estimates of every finished try, for
+    /// [`EngineError::StallOverLimit`].
+    tries: Vec<(f64, [f64; N_SOURCES])>,
+}
+
+impl StallWatch {
+    /// Records a finished try of length `dt` and applies the stall test to
+    /// every source whose error should shrink with the step.
+    fn observe(
+        &mut self,
+        dt: f64,
+        terms: &[EstimatorTerm],
+        assessment: &Assessment,
+        time_order: u32,
+    ) {
+        let mut sums = [0.0; N_SOURCES];
+        for t in terms {
+            sums[t.source.slot()] += t.value;
+        }
+        self.tries.push((dt, sums));
+        for (slot, source) in ErrorSource::ALL.into_iter().enumerate() {
+            let order = match source {
+                ErrorSource::Time => time_order.max(1),
+                s => s.dt_order(),
+            };
+            if order == 0 {
+                continue;
+            }
+            let e_a = sums[slot];
+            if self.stalled[slot].is_none() && assessment.ratio_of(source) > 1.0
+            {
+                if let Some((dt_b, e_b)) = self.last[slot] {
+                    if stalled(order, dt_b, e_b, dt, e_a) {
+                        self.stalled[slot] = Some(ModelApproximation {
+                            model_number: 0,
+                            source,
+                            ratio: 0.0,
+                            dt_before: dt_b,
+                            estimate_before: e_b,
+                            dt_after: dt,
+                            estimate_after: e_a,
+                        });
+                    }
+                }
+            }
+            self.last[slot] = Some((dt, e_a));
+        }
+    }
+
+    fn has_stalled(&self, source: ErrorSource) -> bool {
+        ErrorSource::ALL
+            .iter()
+            .position(|s| *s == source)
+            .is_some_and(|i| self.stalled[i].is_some())
+    }
+
+    fn stalls(&self) -> impl Iterator<Item = ModelApproximation> + '_ {
+        self.stalled.iter().flatten().copied()
+    }
+
+    /// Step and estimate of `source` in every try so far.
+    fn tries_of(&self, source: ErrorSource) -> Vec<(f64, f64)> {
+        self.tries
+            .iter()
+            .map(|(dt, sums)| (*dt, sums[source.slot()]))
+            .collect()
+    }
+}
+
+/// Whether a stalled source's ratio may be accepted: at most
+/// [`STALL_RATIO_LIMIT`], with a NaN or infinite ratio over the limit.
+fn within_stall_limit(ratio: f64) -> bool {
+    ratio.is_finite() && ratio <= STALL_RATIO_LIMIT
+}
+
+/// Whether an estimate `e_b` at step `dt_b` that became `e_a` at the
+/// shorter step `dt_a` has stalled for a source of order `q` in the step:
+/// `e_a > e_b (dt_a / dt_b)^(q/2)`, tested as `e_a^2 dt_b^q > e_b^2 dt_a^q`
+/// (observed order below half the expected one).
+fn stalled(q: u32, dt_b: f64, e_b: f64, dt_a: f64, e_a: f64) -> bool {
+    let (mut pb, mut pa) = (1.0, 1.0);
+    for _ in 0..q {
+        pb *= dt_b;
+        pa *= dt_a;
+    }
+    dt_a < dt_b
+        && e_b > 0.0
+        && e_b.is_finite()
+        && e_a.is_finite()
+        && e_a * e_a * pb > e_b * e_b * pa
+}
+
+#[cfg(test)]
+mod tests {
+    use spyres_next_num::{BlockTridiagonal, CostCounters, Exact};
+
+    use super::{
+        event_inside, stalled, within_stall_limit, Engine, Micro, MicroScratch,
+        RowScratch, StageSystem, STALL_RATIO_LIMIT,
+    };
+    use crate::dial::Fidelity;
+    use crate::extras::NoExtras;
+    use crate::newton::{NonlinearSystem, ZoneSet};
+    use crate::noop::{components, initial_state, NoopRecipe, NZ};
+    use crate::products::StepProducts;
+    use crate::state::Derived;
+    use crate::time::StageCoefficients;
+    use crate::Nuclide;
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn one_evaluation_serves_residual_and_jacobian_and_a_partial_one_keeps_other_rows(
+    ) {
+        let c = components::<Exact>(0, Fidelity::Full);
+        let layout =
+            Engine::<Exact, NoopRecipe, NoExtras>::build_layout(&c).unwrap();
+        let nb = layout.block_size();
+        let start = initial_state();
+        let mut trial = start.clone();
+        let mut x = vec![0.0; NZ * nb];
+        layout.gather(&start, &mut x).unwrap();
+        let history = vec![x.clone()];
+        let (mut derived, mut scratch, mut rows) =
+            (Derived::default(), MicroScratch::new(), RowScratch::new());
+        let species = [Nuclide { a: 1.0, z: 1.0 }];
+        let stage = StageCoefficients::backward_euler();
+        let scaled = layout
+            .clone()
+            .with_row_scales(vec![2.0; layout.n_vars()])
+            .unwrap();
+        let mut sys = StageSystem::<Exact, NoopRecipe, NoExtras> {
+            layout: &layout,
+            start: &start,
+            trial: &mut trial,
+            derived: &mut derived,
+            micro: Micro {
+                eos: &c.eos,
+                opacity: &c.opacity,
+                neutrino: &c.neutrino,
+                species: &species,
+            },
+            scratch: &mut scratch,
+            physics: &c.physics,
+            mesh: &c.mesh,
+            burn: &c.burn,
+            transport: None,
+            integrator: &c.integrator,
+            stage: &stage,
+            history: &history,
+            dt: 1.0,
+            extras: &NoExtras,
+            products: &StepProducts::default(),
+            rows: &mut rows,
+        };
+        let mut work = CostCounters::default();
+        let x2: Vec<f64> = x.iter().map(|v| v + 0.5).collect();
+        let (mut f_a, mut f_b) = (vec![9.0; NZ * nb], vec![9.0; NZ * nb]);
+        let mut jac = BlockTridiagonal::zeros(NZ, nb);
+        sys.evaluate(&x2, &ZoneSet::All, &mut f_a, Some(&mut jac), &mut work)
+            .unwrap();
+        sys.evaluate(&x2, &ZoneSet::All, &mut f_b, None, &mut work)
+            .unwrap();
+        assert_eq!(f_a, f_b, "the Jacobian pass does not change the residual");
+        let diff: Vec<f64> = x2.iter().zip(&x).map(|(a, b)| a - b).collect();
+        assert_eq!(f_a, diff);
+        // One refresh of three providers over NZ zones per evaluation.
+        assert_eq!(work.provider_zones, 2 * 3 * NZ as u64);
+        // A partial evaluation of zone 2 rewrites only its rows, refreshes
+        // its stencil (zones 1 to 3) and leaves the other zones stale.
+        let mut x3 = x2.clone();
+        x3[2 * nb] += 1.0;
+        let mut f_c = f_a.clone();
+        let before = work.provider_zones;
+        jac.diag.fill(7.0);
+        sys.evaluate(
+            &x3,
+            &ZoneSet::Range(2..3),
+            &mut f_c,
+            Some(&mut jac),
+            &mut work,
+        )
+        .unwrap();
+        assert_eq!(work.provider_zones - before, 3 * 3);
+        for (r, (c3, a)) in f_c.iter().zip(&f_a).enumerate() {
+            let expected = if r == 2 * nb { 1.5 } else { *a };
+            assert_eq!(*c3, expected, "row {r}");
+        }
+        let bs = nb * nb;
+        let untouched =
+            |v: &[f64]| v.iter().all(|e| e.to_bits() == 7.0_f64.to_bits());
+        assert!(untouched(&jac.diag[..2 * bs]));
+        assert!(untouched(&jac.diag[3 * bs..]));
+        assert_eq!(jac.diag[jac.index(2, 0, 0)], 1.0);
+        assert_eq!(
+            sys.derived.versions.0.iter().filter(|v| **v != 0).count(),
+            3
+        );
+        // Two separated ranges, given out of order: zones 0 and 4 are
+        // rewritten as a full evaluation would, their halos 0..2 and 3..5
+        // refreshed, and zone 2 and every other row left as they were.
+        let mut x4 = x3.clone();
+        x4[0] += 2.0;
+        x4[4 * nb] += 3.0;
+        let mut f_full = vec![0.0; NZ * nb];
+        let mut jac_full = BlockTridiagonal::zeros(NZ, nb);
+        sys.evaluate(
+            &x4,
+            &ZoneSet::All,
+            &mut f_full,
+            Some(&mut jac_full),
+            &mut work,
+        )
+        .unwrap();
+        let mut f_d = f_c.clone();
+        jac.diag.fill(7.0);
+        let before = work.provider_zones;
+        sys.evaluate(
+            &x4,
+            &ZoneSet::Ranges(vec![4..5, 0..1]),
+            &mut f_d,
+            Some(&mut jac),
+            &mut work,
+        )
+        .unwrap();
+        assert_eq!(work.provider_zones - before, 3 * 4);
+        for (r, (d, c)) in f_d.iter().zip(&f_c).enumerate() {
+            let zone = r / nb;
+            let expected = if zone == 0 || zone == 4 {
+                f_full[r]
+            } else {
+                *c
+            };
+            assert_eq!(d.to_bits(), expected.to_bits(), "row {r}");
+        }
+        assert!(untouched(&jac.diag[bs..4 * bs]));
+        assert_eq!(&jac.diag[..bs], &jac_full.diag[..bs]);
+        assert_eq!(&jac.diag[4 * bs..], &jac_full.diag[4 * bs..]);
+        assert_eq!(
+            sys.derived.versions.0.iter().filter(|v| **v != 0).count(),
+            4
+        );
+        assert_eq!(sys.derived.versions.0[2], 0);
+        // The layout's row scales multiply every real residual row and the
+        // same rows of the Jacobian blocks; padding keeps identity rows.
+        sys.layout = &scaled;
+        let mut f_s = vec![9.0; NZ * nb];
+        sys.evaluate(&x2, &ZoneSet::All, &mut f_s, Some(&mut jac), &mut work)
+            .unwrap();
+        let nv = layout.n_vars();
+        for (r, (s, a)) in f_s.iter().zip(&f_a).enumerate() {
+            let expected = if r % nb < nv { 2.0 * a } else { *a };
+            assert_eq!(s.to_bits(), expected.to_bits(), "row {r}");
+        }
+        for k in 0..NZ {
+            for i in 0..nb {
+                let expected = if i < nv { 2.0 } else { 1.0 };
+                assert_eq!(jac.diag[jac.index(k, i, i)], expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stalled_ratio_is_accepted_up_to_the_limit_and_never_when_not_finite() {
+        assert!(within_stall_limit(3.0));
+        assert!(within_stall_limit(STALL_RATIO_LIMIT));
+        assert!(!within_stall_limit(
+            STALL_RATIO_LIMIT * (1.0 + f64::EPSILON)
+        ));
+        assert!(!within_stall_limit(f64::NAN));
+        assert!(!within_stall_limit(f64::INFINITY));
+    }
+
+    #[test]
+    fn stall_test_separates_first_order_convergence_from_a_fixed_jump() {
+        // Halving the step: first order halves the estimate, a jump keeps
+        // it; the threshold is the factor sqrt(1/2) = 0.707.
+        assert!(!stalled(1, 2.0, 1.0, 1.0, 0.5));
+        assert!(!stalled(1, 2.0, 1.0, 1.0, 0.70));
+        assert!(stalled(1, 2.0, 1.0, 1.0, 0.71));
+        assert!(stalled(1, 2.0, 1.0, 1.0, 1.0));
+        // Second order: halving must cut by 4; the threshold is 1/2.
+        assert!(!stalled(2, 2.0, 1.0, 1.0, 0.49));
+        assert!(stalled(2, 2.0, 1.0, 1.0, 0.51));
+        // No cut, no earlier estimate, or a non-finite estimate: no stall.
+        assert!(!stalled(1, 1.0, 1.0, 1.0, 1.0));
+        assert!(!stalled(1, 2.0, 0.0, 1.0, 1.0));
+        assert!(!stalled(1, 2.0, 1.0, 1.0, f64::INFINITY));
+    }
+
+    #[test]
+    fn an_event_within_the_landing_tolerance_of_either_end_has_landed() {
+        let dt = 1e7;
+        assert!(event_inside(0.5, 0.0, dt));
+        assert!(!event_inside(1.0 - 1e-12, 0.0, dt));
+        assert!(!event_inside(1e-12, 0.0, dt));
+        // Far into a run the age's rounding dominates the slack.
+        assert!(!event_inside(1.0 - 1e-7, 1e17, 1e3));
+        assert!(event_inside(1.0 - 1e-7, 0.0, 1e3));
+    }
 }

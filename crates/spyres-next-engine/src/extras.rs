@@ -38,6 +38,9 @@ pub struct StepView<'a> {
     pub state: &'a State,
     /// Shared microphysics of that state.
     pub derived: &'a Derived,
+    /// Shared products of the last try (empty at `start_step` of a step
+    /// whose previous try wrote none).
+    pub products: &'a crate::products::StepProducts,
     /// The step being attempted (s).
     pub dt: f64,
 }

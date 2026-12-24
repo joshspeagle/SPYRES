@@ -15,6 +15,12 @@ use std::fmt;
 use std::str::FromStr;
 
 /// The run-level arithmetic setting recorded in every run record.
+///
+/// Independent of the speed preset. The resolved run default depends on the
+/// engine: `fast` for the `spyres` engine once the shadow and error-budget
+/// evidence supports it, `exact` for `mesa-26.4.1` (where `fast` is allowed
+/// with a warning). The type's own default is `Exact`, the safe value for a
+/// caller that does not resolve a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Arithmetic {
     /// Correctly rounded elementary functions, no fused multiply-add,

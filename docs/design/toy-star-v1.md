@@ -25,14 +25,14 @@ crate stays a driver. The lab's `spyres-lab toy` command depends on it.
 | `eos` | ideal gas plus radiation | `Eos` provider |
 | `opacity` | Kramers plus electron scattering | `Opacity` provider |
 | `network` | 9 analytic reactions on 8 species; backward-Euler burn | `Network` provider, `BurnIntegrator` |
-| `atm` | grey Eddington boundary; zero neutrino losses | `Atmosphere`, `Neutrino` providers |
+| `atm` | grey Eddington boundary with partials through the opacity; zero neutrino losses | `Atmosphere`, `Neutrino` providers |
 | `mlt` | Schwarzschild or Ledoux criterion with mixing-length theory | kernel |
-| `physics` | Lagrangian hydrostatic structure rows | `Physics`, `RowContributor` |
+| `physics` | Lagrangian hydrostatic structure rows, per-try constants in `prepare_structure`, the network evaluated once per iterate in `prepare_iterate` into engine-owned scratch | `Physics`, `RowContributor` |
 | `burn`, `mixing` | split burning and split convective mixing | `BurnCoupling`, `Transport` |
-| `mesh` | split and merge before every step, conservative remap | `Mesh` |
+| `mesh` | split and merge before every step, conservative remap with a total-energy error estimate | `Mesh` |
 | `time` | backward Euler with MESA-style change limits, controller, Newton policies, Lie splitting | `Integrator`, `Controller`, `Termination`, `Globalization`, `Splitting` |
 | `linear` | block-tridiagonal LU (block Thomas) with partial pivoting | `BlockTridiagonalSolver` |
-| `recipe` | the recipe `toy-baseline` and its settings `ToyConfig` | `Recipe` |
+| `recipe` | the recipe `toy-baseline` and its settings `ToyConfig`; no step-size limits or events (the engine's `NoLimits`, `NoEvents`) | `Recipe` |
 | `model`, `run` | starting model, evolution, history output | |
 
 Kernels are generic over the engine's `Real` scalar. Evaluated on `Plain` they give values; evaluated on the crate's
@@ -74,8 +74,10 @@ of convective mixing is `D = v_c l / 3`.
 
 **Discretisation.** Lagrangian, staggered: cell `k` holds `dm`, `ln rho`, `ln T` and the composition; its outer face
 holds `ln r` and `L`. Four rows per zone: radius (cell volume), luminosity (energy equation with backward-Euler
-`eps_grav`), hydrostatic equilibrium, and temperature gradient (MLT at the face). Newton solves the structure only;
-its Jacobian is exact, by the chain rule through the shared providers' partials.
+`eps_grav`), hydrostatic equilibrium, and temperature gradient (MLT at the face, with `delta = chi_T / chi_rho` from
+the EOS output). Newton solves the structure only; its Jacobian is exact, by the chain rule through the shared
+providers' partials. What the solve holds fixed (the start-of-step energy with the post-split composition, `ln mu`,
+the face masses) is computed once per try in `prepare_structure`.
 
 **Splitting.** Lie splitting over the whole step, in the order burn, mixing, structure. The burn is backward Euler per
 zone at the start-of-step `rho` and `T`; mixing is backward-Euler diffusion with one tridiagonal solve shared by all
@@ -85,14 +87,17 @@ equation the start-of-step energy is re-evaluated with the post-split compositio
 **Step control.** MESA-style change limits mapped onto the engine's error budget, each with tolerance
 `dt_coeff * target`: the mean weighted absolute change of the structure unknowns (`varcontrol`, target `1e-3`), the
 change of central `h1` and `he4` relative to `max(X, 0.01)` and of `h1` and `he4` absolute elsewhere (target
-`0.02`), and the Newton remaining error (target `1e-5`, iteration stopping at a tenth of it). The controller proposes
-`dt * min(2, 0.9 / ratio)`, never rejects a converged step (as MESA with its hard limits off), and halves the step
-after a failed solve, up to 12 tries.
+`0.02`), the Newton remaining error (target `1e-5`, iteration stopping at a tenth of it), and the remap's relative
+change of total energy (target `1e-3`; in the `c = 1` runs to the TAMS it peaked at `1.5e-4`, a ratio of 0.15, so it
+never set the step). The controller proposes `dt * min(2, 0.9 / ratio)`, never rejects a converged step (as MESA with
+its hard limits off), and halves the step after a failed solve, up to 12 tries.
 
 **Mesh.** Before every step each cell gets a size `max(|dlnP|/0.1, |dlnT|/0.05, |d(r/R)|/0.02,
 min(max(|dX_h1|, |dX_he4|)/0.01, dm/(1e-3 M)), dm/(0.01 M)) / mesh_coeff`; cells of size above 1 are halved and
 adjacent pairs whose sizes sum below 1/2 merge. The remap reconstructs `1/rho` and `e` linearly with minmod slopes and
-copies composition; it conserves mass, species masses, volume and internal energy to rounding.
+copies composition; it conserves mass, species masses, volume and internal energy to rounding, and returns the change
+of total energy `|Delta E| / (E_int + |E_grav|)`, with the gravitational energy from the trapezoid rule in mass at the
+faces, as its error estimate.
 
 **Starting model.** An `n = 3` polytrope (`R = R_sun (M/M_sun)^0.65`) with face luminosities that satisfy the
 radiative temperature-gradient rows, relaxed with frozen composition by backward Euler with growing steps until the
@@ -134,6 +139,11 @@ extractor (`spyres.lab.drift`) on the notes in `benchmarks/v030/toy/`, and the t
 | 1.3 Msun | `c = 1/8` (reference) | 10175 | 5046 | 416 |
 | 16 Msun | `c = 1` (baseline) | 2553 | 629 | 14.9 |
 | 16 Msun | `c = 1/8` (reference) | 24648 | 4785 | 929 |
+
+These measurements predate the interface amendments of `#2220`. After them the `c = 1` runs to the TAMS were rerun:
+step, try and Newton-iteration counts and the final zone count are unchanged, and the observables of the table below
+moved by at most `2e-13` relative (round-off from `delta` now taken from the EOS output and from the tolerances
+rescaled by the new remap share). The finer rungs were not rerun.
 
 Cost grows by a factor of about 4 per halving (2 from cells, 2 from steps), so each reference is about 70 baseline
 runs. The full baselines to `1.1 t_TAMS` (or helium exhaustion for 16 Msun, at `1.07 t_TAMS`) take 1194 steps and
@@ -179,10 +189,15 @@ relied on. The maximum core mass over the main sequence, in the notes as a furth
 
 **Ledoux, not Schwarzschild.** With the Schwarzschild criterion the composition gradient left by a receding or
 growing core is convectively unstable in patches. Each patch that switches on mixes a cell of different composition
-into its neighbours in a time far shorter than any step, a structural jump that does not shrink with the step. The
-step controller then drives the step to zero, and at short steps Newton cannot follow the jump. The 1.3 Msun star
-still runs with Schwarzschild; the 16 Msun star does not get past `X_c = 0.04`. The Ledoux criterion keeps the gradient
-region stable, which is also how MESA cases treat it unless they add semiconvection.
+into its neighbours in a time far shorter than any step, a structural jump that does not shrink with the step. A
+controller that rejects tries on that jump drives the step towards zero. Measured on 2026-12-24 with the baseline
+controller, which never rejects a converged try, both stars reach the TAMS with Schwarzschild: the 16 Msun star in
+2660 steps without a rejected try, the 1.3 Msun star in 1606. With a rejection threshold of one, the 16 Msun star of the
+base branch stops at `X_c = 0.30` after twelve rejected tries; with the engine's stall rule, which records the time
+estimate as a model approximation once it stops shrinking with the step, it reaches the TAMS with five such steps
+recorded. An earlier statement on this page, that the 16 Msun star does not get past `X_c = 0.04`, could not be
+reproduced. The Ledoux criterion keeps the gradient region stable, which is also how MESA cases treat it unless they add
+semiconvection.
 
 **CN-processed start.** Starting with solar `c12`, its burning at 50 times the CNO-cycle rate creates a large transient
 core that recedes within a few million years and leaves a composition step that the later core engulfs again cell by
@@ -214,5 +229,12 @@ narrows a jump between two cells. Without the `1e-3 M` floor a jump was split wi
 
 ## 8. Not yet done
 
-The engine's misfits found while writing the toy are listed in the `I0.11` pull request with proposals. The remap's
-EOS work is not counted. Sensitivities of the burn are refused. Nothing here is compared with MESA.
+The engine misfits found while writing the toy were settled by the interface amendments of `#2220`
+([interfaces RFC](spyres-engine-interfaces.md) §14), with two left in the toy itself. The MESA-style change limits
+(`varcontrol` and the abundance limit) still sit in the error budget instead of a `TimestepLimits` component: as a
+limit computed from the start and end of the step, the abundance limit would also count the change made by mixing,
+which changes the baseline's step control, so the move waits for `P-TIME`. Split mixing does not yet report the
+structure jump it causes as a splitting error; with the engine's stall rule that is a recipe change for `P-SPLIT`. The
+structure rows call the grey boundary directly instead of the atmosphere provider, because they apply it at the centre
+of the outermost cell, where `tau` depends on the opacity and the provider has no `tau` input. The remap's EOS work is
+not counted. Sensitivities of the burn are refused (`MicroError::Unsupported`). Nothing here is compared with MESA.

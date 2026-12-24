@@ -15,6 +15,7 @@ use crate::assembly::RowContributor;
 use crate::budget::EstimatorTerm;
 use crate::error::{EngineError, MicroError};
 use crate::micro::ThermoBatch;
+use crate::products::StepProducts;
 use crate::recipe::Component;
 use crate::state::{Derived, SpeciesMajor, State};
 
@@ -92,7 +93,8 @@ pub struct BurnResult {
 /// policy, never on batch composition, lane mates or thread count; the
 /// integrator counts substeps in [`CostCounters::burn_substeps`]. A zone
 /// that fails to converge is an error naming the zone, never a clamped
-/// abundance.
+/// abundance; an integrator without sensitivities returns
+/// [`MicroError::Unsupported`] when they are requested.
 pub trait BurnIntegrator<P: MathPolicy>: Send + Sync {
     /// Burns every zone of `batch`.
     ///
@@ -116,7 +118,7 @@ pub trait BurnIntegrator<P: MathPolicy>: Send + Sync {
 /// zones are burned inside the residual evaluation; `split_step` advances
 /// split zones over a split stage. `estimate` reports the burn-integration
 /// error of the last step ([`crate::budget::ErrorSource::Burn`]).
-pub trait BurnCoupling<P: MathPolicy>: Component + RowContributor {
+pub trait BurnCoupling<P: MathPolicy>: Component + RowContributor<P> {
     /// Tags each zone's regime for the coming step and keeps the tags.
     ///
     /// # Errors
@@ -131,7 +133,9 @@ pub trait BurnCoupling<P: MathPolicy>: Component + RowContributor {
     /// The regime tags of the current step, one per zone.
     fn regimes(&self) -> &[BurnRegime];
 
-    /// Advances split zones of `state` by `dt` (s).
+    /// Advances split zones of `state` by `dt` (s), with the products
+    /// earlier stages of the try wrote (`products`: the mixing a burn
+    /// regime reads).
     ///
     /// # Errors
     ///
@@ -139,10 +143,15 @@ pub trait BurnCoupling<P: MathPolicy>: Component + RowContributor {
     fn split_step(
         &mut self,
         state: &mut State,
+        products: &StepProducts,
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError>;
 
     /// Burn-error estimate of the last step.
     fn estimate(&self) -> EstimatorTerm;
+    /// Writes the burn products of the last try ([`StepProducts`]: the
+    /// energy a split burn released per cell). Called at the end of every
+    /// try after transport; the default writes none.
+    fn write_products(&self, _out: &mut StepProducts) {}
 }

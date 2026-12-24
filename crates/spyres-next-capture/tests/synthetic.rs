@@ -103,7 +103,7 @@ fn state_loads_with_exact_values_in_surface_first_order() {
         s.x.species(1),
         [s.x.get(1, 0), s.x.get(1, 1), s.x.get(1, 2)]
     );
-    assert!(s.omega.is_none());
+    assert!(s.j_rot.is_none());
     assert_eq!(s.dt, 7000.0);
     assert_eq!(s.model_number, 6);
     assert_eq!(s.age, 1000.5 * 6.0 * 31_557_600.0);

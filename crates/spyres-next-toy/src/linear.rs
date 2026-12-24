@@ -44,12 +44,36 @@ impl BlockTridiagonalSolver for BlockThomas {
         m: &BlockTridiagonal,
         work: &mut CostCounters,
     ) -> Result<BlockLu, LinearError> {
+        let mut f = BlockLu {
+            n_zones: 0,
+            n_vars: 0,
+            lu: Vec::new(),
+            piv: Vec::new(),
+            g: Vec::new(),
+            lower: Vec::new(),
+        };
+        self.factor_into(m, &mut f, work)?;
+        Ok(f)
+    }
+
+    fn factor_into(
+        &mut self,
+        m: &BlockTridiagonal,
+        f: &mut BlockLu,
+        work: &mut CostCounters,
+    ) -> Result<(), LinearError> {
         work.record(WorkEvent::Factorization, 1);
         let (nz, nv) = (m.n_zones(), m.n_vars());
         let bs = nv * nv;
-        let mut lu = m.diag.clone();
-        let mut piv = vec![0usize; nz * nv];
-        let mut g = vec![0.0; nz * bs];
+        f.n_zones = nz;
+        f.n_vars = nv;
+        f.lu.clone_from(&m.diag);
+        f.lower.clone_from(&m.lower);
+        f.piv.clear();
+        f.piv.resize(nz * nv, 0);
+        f.g.clear();
+        f.g.resize(nz * bs, 0.0);
+        let (lu, piv, g) = (&mut f.lu, &mut f.piv, &mut f.g);
         for k in 0..nz {
             if k > 0 {
                 // D'_k = D_k - L_k G_{k-1}.
@@ -83,14 +107,7 @@ impl BlockTridiagonalSolver for BlockThomas {
                 }
             }
         }
-        Ok(BlockLu {
-            n_zones: nz,
-            n_vars: nv,
-            lu,
-            piv,
-            g,
-            lower: m.lower.clone(),
-        })
+        Ok(())
     }
 
     fn solve(
@@ -208,5 +225,34 @@ mod tests {
             assert!((a - e).abs() <= 1e-13 * e.abs(), "{a} vs {e}");
         }
         assert_eq!((w.factorizations, w.solves), (1, 1));
+    }
+
+    #[test]
+    fn factoring_into_held_storage_gives_the_same_factor_bit_for_bit() {
+        let (nz, nv) = (5, 2);
+        let mut a = BlockTridiagonal::zeros(nz, nv);
+        let mut b = BlockTridiagonal::zeros(nz, nv);
+        for (i, v) in a.diag.iter_mut().enumerate() {
+            *v = if i % 3 == 0 { 4.0 } else { 0.5 };
+        }
+        for (i, v) in b.diag.iter_mut().enumerate() {
+            *v = if i % 3 == 0 { 3.0 } else { 0.25 };
+        }
+        for m in [&mut a, &mut b] {
+            for k in 1..nz {
+                let idx = m.index(k, 0, 1);
+                m.lower[idx] = 0.1;
+                let idx = m.index(k - 1, 1, 0);
+                m.upper[idx] = -0.2;
+            }
+        }
+        let mut w = CostCounters::default();
+        let mut s = BlockThomas;
+        let fresh = s.factor(&b, &mut w).unwrap();
+        // Storage first holding another matrix's factor.
+        let mut held = s.factor(&a, &mut w).unwrap();
+        s.factor_into(&b, &mut held, &mut w).unwrap();
+        assert_eq!(held, fresh);
+        assert_eq!(w.factorizations, 3);
     }
 }

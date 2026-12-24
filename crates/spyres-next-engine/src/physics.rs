@@ -22,7 +22,7 @@ use crate::state::{Derived, LayoutBuilder, State, StructVar, VarClass};
 /// locations, lagged non-local quantities with their lag indicators). It
 /// reads microphysics only from [`Derived`] (shared providers) or from
 /// providers it owns (atmosphere).
-pub trait Physics<P: MathPolicy>: Component + RowContributor {
+pub trait Physics<P: MathPolicy>: Component + RowContributor<P> {
     /// Per-step preparation.
     ///
     /// # Errors

@@ -11,6 +11,7 @@ use spyres_next_num::{CostCounters, MathPolicy};
 use crate::assembly::RowContributor;
 use crate::budget::EstimatorTerm;
 use crate::error::EngineError;
+use crate::products::StepProducts;
 use crate::recipe::Component;
 use crate::state::{Derived, State};
 
@@ -41,13 +42,20 @@ pub enum TransportMode {
 /// and sum to one by construction of the scheme, not by clipping. In
 /// [`TransportMode::InNewton`] it declares its unknowns and adds rows; in
 /// [`TransportMode::Split`] the engine calls `split_step` at the stages the
-/// splitting names. `estimate` reports the lag or splitting error it
-/// introduces ([`crate::budget::ErrorSource::Lag`]).
-pub trait Transport<P: MathPolicy>: Component + RowContributor {
+/// splitting names, with `derived` fresh for the `state` it receives.
+/// `estimate` reports the lag error it introduces
+/// ([`crate::budget::ErrorSource::Lag`]) or, for a split operator whose
+/// effect on the structure does not shrink with the step (instantaneous
+/// mixing across a composition jump), the structure jump as a splitting
+/// error ([`crate::budget::ErrorSource::Split`]); the engine then decides
+/// by the stall rule of [`crate::engine`] whether shortening the step can
+/// cure it.
+pub trait Transport<P: MathPolicy>: Component + RowContributor<P> {
     /// Where the operator runs.
     fn mode(&self) -> TransportMode;
 
-    /// Advances `state` by `dt` (s) with coefficients from `derived`.
+    /// Advances `state` by `dt` (s) with coefficients from `derived` and
+    /// the products earlier stages of the try wrote (`products`).
     ///
     /// # Errors
     ///
@@ -56,10 +64,15 @@ pub trait Transport<P: MathPolicy>: Component + RowContributor {
         &mut self,
         state: &mut State,
         derived: &Derived,
+        products: &StepProducts,
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError>;
 
     /// Error estimate of the last step.
     fn estimate(&self) -> EstimatorTerm;
+    /// Writes the mixing products of the last try ([`StepProducts`]: the
+    /// coefficient and type per face, convective boundaries). Called at
+    /// the end of every try into emptied lists; the default writes none.
+    fn write_products(&self, _out: &mut StepProducts) {}
 }

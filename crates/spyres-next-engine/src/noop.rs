@@ -19,19 +19,20 @@ use crate::error::{ConfigError, EngineError, MicroError, SolveError};
 use crate::extras::Extras;
 use crate::mesh::{Mesh, MeshPlan};
 use crate::micro::{
-    BatchOutput, Cached, EosOut, KapOut, NeuOut, Provider, ProviderKind,
-    ThermoBatch,
+    BatchKey, BatchOutput, Cached, EosOut, KapOut, NeuOut, Provider,
+    ProviderKind, ThermoBatch,
 };
 use crate::newton::{
     Globalization, IterationRecord, ModularNewton, ReusePolicy, Termination,
     Verdict,
 };
 use crate::physics::{declare_hydrostatic, Physics};
+use crate::products::StepProducts;
 use crate::split::{SplitOp, SplitStage, Splitting};
 use crate::state::{Derived, Layout, LayoutBuilder, SpeciesMajor, State};
 use crate::time::{
-    Controller, EventHit, EventLocator, Integrator, Rails, StageCoefficients,
-    StepDecision,
+    Controller, EventHit, EventLocator, Integrator, RailLimit, Rails,
+    StageCoefficients, StepDecision, TimestepLimits,
 };
 use crate::transport::{Corrector, Transport, TransportMode};
 use crate::{Component, Components, Engine, EngineSettings, Nuclide, Recipe};
@@ -61,6 +62,7 @@ impl<P: MathPolicy, O: BatchOutput> Provider<P> for Noop<O> {
 
     fn eval_batch(
         &self,
+        _key: BatchKey,
         input: &ThermoBatch,
         out: &mut O,
         (): &mut (),
@@ -85,7 +87,9 @@ impl Component for IdentityPhysics {
     }
 }
 
-impl RowContributor for IdentityPhysics {
+impl<P: MathPolicy> RowContributor<P> for IdentityPhysics {
+    type Scratch = ();
+
     fn declare(&self, layout: &mut LayoutBuilder) -> Result<(), ConfigError> {
         declare_hydrostatic(layout)
     }
@@ -95,10 +99,11 @@ impl RowContributor for IdentityPhysics {
         ctx: &AssemblyCtx<'_, E>,
         x: &[f64],
         f: &mut [f64],
+        (): &mut (),
         _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let (nv, nb) = (ctx.layout.n_vars(), ctx.layout.block_size());
-        for k in 0..ctx.trial.n_zones() {
+        for k in ctx.zones.clone() {
             for i in 0..nv {
                 let r = k * nb + i;
                 f[r] += x[r] - ctx.history[0][r];
@@ -112,9 +117,10 @@ impl RowContributor for IdentityPhysics {
         ctx: &AssemblyCtx<'_, E>,
         _x: &[f64],
         jac: &mut BlockTridiagonal,
+        (): &mut (),
         _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
-        for k in 0..jac.n_zones() {
+        for k in ctx.zones.clone() {
             for i in 0..ctx.layout.n_vars() {
                 let idx = jac.index(k, i, i);
                 jac.diag[idx] += 1.0;
@@ -147,9 +153,11 @@ impl Component for FixedMesh {
     }
 }
 
-impl RowContributor for FixedMesh {}
+impl<P: MathPolicy> RowContributor<P> for FixedMesh {
+    type Scratch = ();
+}
 
-impl Mesh for FixedMesh {
+impl<P: MathPolicy> Mesh<P> for FixedMesh {
     fn plan(
         &mut self,
         _: &State,
@@ -164,7 +172,7 @@ impl Mesh for FixedMesh {
         _: &State,
         _: &mut State,
         _: &mut CostCounters,
-    ) -> Result<(), EngineError> {
+    ) -> Result<EstimatorTerm, EngineError> {
         Err(EngineError::Component {
             component: "fixed-mesh",
             message: "never plans a remesh".to_owned(),
@@ -227,6 +235,14 @@ pub struct KeepStep {
     rejections: u32,
 }
 
+impl KeepStep {
+    /// A controller that rejects the first `rejections` tries.
+    #[must_use]
+    pub const fn new(rejections: u32) -> Self {
+        Self { rejections }
+    }
+}
+
 impl Component for KeepStep {
     fn name(&self) -> &'static str {
         "keep-step"
@@ -254,8 +270,23 @@ impl Controller for KeepStep {
     }
 }
 
+/// Step-size limits that add no cap.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoLimits;
+
+impl Component for NoLimits {
+    fn name(&self) -> &'static str {
+        "no-limits"
+    }
+}
+
+impl<P: MathPolicy> TimestepLimits<P> for NoLimits {
+    fn limits(&mut self, _: &State, _: &State, _: f64, _: &mut Vec<RailLimit>) {
+    }
+}
+
 /// An event locator that finds no events.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct NoEvents;
 
 impl Component for NoEvents {
@@ -265,7 +296,13 @@ impl Component for NoEvents {
 }
 
 impl EventLocator for NoEvents {
-    fn locate(&mut self, _: &State, _: &State) -> Option<EventHit> {
+    fn locate(
+        &mut self,
+        _: &State,
+        _: &State,
+        _: f64,
+        _: f64,
+    ) -> Option<EventHit> {
         None
     }
 }
@@ -395,7 +432,9 @@ impl Component for NoBurn {
     }
 }
 
-impl RowContributor for NoBurn {}
+impl<P: MathPolicy> RowContributor<P> for NoBurn {
+    type Scratch = ();
+}
 
 impl<P: MathPolicy> BurnCoupling<P> for NoBurn {
     fn prepare(
@@ -414,6 +453,7 @@ impl<P: MathPolicy> BurnCoupling<P> for NoBurn {
     fn split_step(
         &mut self,
         _: &mut State,
+        _: &StepProducts,
         _: f64,
         _: &mut CostCounters,
     ) -> Result<(), EngineError> {
@@ -431,6 +471,14 @@ pub struct NoTransport {
     fidelity: Fidelity,
 }
 
+impl NoTransport {
+    /// No transport, declaring fidelity `fidelity`.
+    #[must_use]
+    pub const fn new(fidelity: Fidelity) -> Self {
+        Self { fidelity }
+    }
+}
+
 impl Component for NoTransport {
     fn name(&self) -> &'static str {
         "no-transport"
@@ -441,7 +489,9 @@ impl Component for NoTransport {
     }
 }
 
-impl RowContributor for NoTransport {}
+impl<P: MathPolicy> RowContributor<P> for NoTransport {
+    type Scratch = ();
+}
 
 impl<P: MathPolicy> Transport<P> for NoTransport {
     fn mode(&self) -> TransportMode {
@@ -452,6 +502,7 @@ impl<P: MathPolicy> Transport<P> for NoTransport {
         &mut self,
         _: &mut State,
         _: &Derived,
+        _: &StepProducts,
         _: f64,
         _: &mut CostCounters,
     ) -> Result<(), EngineError> {
@@ -482,6 +533,7 @@ impl<P: MathPolicy> Recipe<P> for NoopRecipe {
     type Mesh = FixedMesh;
     type Integrator = BackwardEuler;
     type Controller = KeepStep;
+    type Limits = NoLimits;
     type Events = NoEvents;
     type Linear = DiagonalSolver;
     type Newton = NoopNewton;
@@ -505,6 +557,7 @@ pub fn components<P: MathPolicy>(
         mesh: FixedMesh,
         integrator: BackwardEuler,
         controller: KeepStep { rejections },
+        limits: NoLimits,
         events: NoEvents,
         linear: DiagonalSolver,
         newton: ModularNewton::new(OneIteration, AlwaysRefresh, FullStep, 10),

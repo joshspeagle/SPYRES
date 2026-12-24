@@ -32,6 +32,6 @@ pub const L_SUN: f64 = 3.828e33;
 /// Julian year (s).
 pub const YEAR: f64 = 3.155_76e7;
 /// `pi`.
-pub const PI: f64 = std::f64::consts::PI;
+pub const PI: f64 = spyres_next_num::consts::PI;
 /// `4 pi`.
 pub const FOUR_PI: f64 = 4.0 * PI;

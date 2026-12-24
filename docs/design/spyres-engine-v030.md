@@ -6,7 +6,7 @@ status is reported only by the generated scorecards.
 ## 1. Why a second engine
 
 Up to `v0.2.0`, SPYRES reproduces MESA `26.4.1` bit for bit, including its bugs. That engine is kept, frozen, as the
-`mesa-26.4.1` physics setting. It remains the reference implementation of MESA `26.4.1` inside SPYRES and the baseline
+`mesa-26.4.1` value of the `engine` setting. It remains the reference implementation of MESA `26.4.1` inside SPYRES and the baseline
 for every measurement below.
 
 The `spyres` engine is a separate engine written clean-slate: a new data layout and new numerical methods from the
@@ -22,10 +22,10 @@ first line, not a copy of the frozen engine. Its goals, in order:
 
 | | `mesa-26.4.1` engine | `spyres` engine |
 | :-- | :-- | :-- |
-| Crates | the frozen physics and numerics crates (§2.1) at the `v0.2.0` tag plus merged `frozen-fix` commits | `spyres-next-*` (placeholder prefix) |
+| Crates | the frozen physics and numerics crates (§2.1) at the `v0.2.0` tag plus merged `frozen-fix` commits; to be renamed `spyres-mesa-*` after the `v0.2.0` tag | `spyres-next-*` (placeholder prefix), taking the plain `spyres-*` names after that rename |
 | Changes allowed | crash and build fixes that pass every `v0.1.0` and `v0.2.0` gate | any, under the departure process (§6) |
 | Judged by | bit-identity to MESA `26.4.1` (verification levels 1-3) | science-target band (§5) |
-| Selected by | `physics = "mesa-26.4.1"` | `physics = "spyres"` (default from `v0.3.0`) |
+| Selected by | `engine = "mesa-26.4.1"` | `engine = "spyres"` (default from `v0.3.0`) |
 
 ### 2.1 Freeze boundary
 
@@ -70,7 +70,7 @@ The component interfaces, the state layout and the data flow of one step are spe
 | Micro providers | EOS, opacity, neutrinos, rates, screening, network, atmosphere, diffusion coefficients behind batch traits, each with oracle, native, cached and shadow (run two, compare) implementations |
 | Physics kernels | pure per-zone and per-face functions for structure, energy, convection (including time-dependent convection), convective boundaries located inside a cell, winds, surface boundary |
 | Mesh | remesh on demand, a mesh that moves between steps, or mesh equations inside the Newton solve, with fitted fronts and conservative remap |
-| Time integrator and controller | embedded error estimates, a PI step controller, event location; MESA's timestep limits remain as rails |
+| Time integrator and controller | embedded error estimates, a PI step controller, event location; MESA's timestep limits remain as rails, supplied by a separate step-size limits component |
 | Nonlinear and linear solvers | Newton with termination tied to the time-error tolerance, Jacobian reuse, trust region; block-tridiagonal solvers with a thread-count-independent parallel variant |
 | Burn coupling | chosen per zone by regime (coupled, condensed with sensitivities, or split), sharing one batched burn integrator |
 | Transport | mixing, element diffusion and angular-momentum transport, in the Newton solve or split with a corrector |
@@ -86,9 +86,11 @@ per-phase confidence estimate.
 ### 3.3 Determinism and math routing
 
 From graduation to `main`, the `exact` policy is bit-identical across machines and thread counts (verification level
-1). All elementary functions go through the math-policy type: correctly rounded functions under `exact`, platform math
-and fused multiply-add only inside the `fast` policy. Parallel reductions use a fixed partition and a fixed reduction
-tree.
+1). All elementary functions go through the math-policy type: correctly rounded functions under `exact`; under `fast`,
+our own vectorisable polynomials in plain arithmetic, so no platform call and no lint exception is needed. Fused
+multiply-add enters the `fast` policy only if the kernel prototype shows that it pays, through an approved exception
+to the frozen governance test ([interfaces RFC](spyres-engine-interfaces.md), decision Q2). Parallel reductions use a
+fixed partition and a fixed reduction tree.
 
 ### 3.4 Safety
 
@@ -100,17 +102,23 @@ burning; GPU work stays an experiment until measured against them.
 
 ## 4. The speed preset and its two dials
 
-A `spyres`-engine run records four settings: physics, arithmetic (`exact`, `fast`), backend (`rust`, `jax`, `auto`),
-and a **speed preset**. The preset is the user control; it maps to two expert dials, both recorded in every run.
+A `spyres`-engine run records four settings: `engine` (`mesa-26.4.1`, `spyres`), `arithmetic` (`exact`, `fast`),
+`backend` (`rust`, `jax`, `auto`), and a **speed preset**. The preset is the user control; it maps to two expert
+dials, both recorded in every run.
 
 | Preset | Accuracy | Fidelity | Use |
 | :-- | :-- | :-- | :-- |
 | `full` (default) | `1` | `full` | production runs |
 | `balanced` | `2` | `full` | faster runs with the full physics |
-| `fast` | `4` | `reduced` | prototyping |
+| `approximate` | `4` | `reduced` | prototyping with declared model approximations |
 | `sketch` | `8` | `low` | quick exploration and scans |
 
 The mapping is a proposal, tuned when the coarse dial is calibrated (`#2207`).
+
+**Arithmetic** is independent of the preset: any preset runs under `exact` or `fast`. The `spyres` engine defaults to
+`fast`, provided the shadow comparisons against `exact` oracles and the error-budget evidence support it; until then
+its default stays `exact`. The `mesa-26.4.1` engine defaults to `exact`, its only judged mode; running it with `fast`
+is allowed with a warning.
 
 **Accuracy** (`0.5`, `1`, `2`, `4`, `8`) scales the error budget of §3.2: time, Newton, inner-solve, lag, cache, remap
 and mesh tolerances. Every effect of accuracy is a numerical error that shrinks as the value falls; the confidence
@@ -223,7 +231,7 @@ control meaning, a fixed upstream bug, a different default.
 
 | Release | `spyres` engine |
 | :-- | :-- |
-| `v0.2.x` (optional preview) | the engine on the canary cases as the opt-in setting `physics = "spyres-preview"`; default stays `mesa-26.4.1` |
+| `v0.2.x` (optional preview) | the engine on the canary cases as the opt-in setting `engine = "spyres-preview"`; default stays `mesa-26.4.1` |
 | `v0.3.0` | default engine; everything ported by `v0.2.0` within band or under approved departures; speed preset released; departures listed |
 | `v0.4.0` | Python/PyO3 front end, public API, UI/UX, full plotting and documentation built on the configuration schema |
 | `v0.5.0` | JAX vectorization and automatic differentiation, using the `Real`-generic kernels as the specification |

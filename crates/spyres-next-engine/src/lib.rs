@@ -16,11 +16,12 @@
 //! | [`physics`] | structure equations | core v0, `P-KERN` |
 //! | [`assembly`] | Newton-system assembly | core v0 |
 //! | [`newton`] | nonlinear solver | `P-NEWTON` (with `P-LIN` reuse) |
-//! | [`time`] | integrator, controller, events | `P-TIME` |
+//! | [`time`] | integrator, controller, step-size limits, events | `P-TIME` |
 //! | [`mesh`] | mesh strategy | `P-MESH` |
 //! | [`split`] | operator splitting | `P-SPLIT` |
 //! | [`burn`] | burn regimes and coupling | `P-BURN`, `P-GPU` |
 //! | [`transport`] | mixing, diffusion, rotation | `P-SPLIT`, `P-DIFF` |
+//! | [`products`] | mixing, boundaries and burn energy shared between components | `P-SPLIT`, `P-MESH` |
 //! | [`dial`], [`budget`] | speed preset, error budget, confidence | `P-TIME`, `#2207` |
 //! | [`extras`] | user hooks | core v0 (`#2002`) |
 //! | [`engine`] | the step driver | `I0.11` |
@@ -46,6 +47,7 @@ pub mod micro;
 pub mod newton;
 pub mod noop;
 pub mod physics;
+pub mod products;
 pub mod recipe;
 pub mod split;
 pub mod state;

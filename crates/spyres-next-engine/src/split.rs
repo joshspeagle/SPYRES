@@ -19,6 +19,11 @@ pub enum SplitOp {
     Transport,
     /// The split burn operator ([`crate::burn::BurnCoupling`]).
     Burn,
+    /// Mass gain or loss in the outer layers over the stage
+    /// ([`crate::mesh::Mesh::change_mass`]), at the external rate when one
+    /// is set ([`crate::Engine::set_mass_rate`]) and otherwise at the mesh's
+    /// own ([`crate::mesh::Mesh::mass_rate`]).
+    MassChange,
 }
 
 /// One stage of the split sequence.

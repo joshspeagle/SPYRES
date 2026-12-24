@@ -17,11 +17,10 @@
 //! computed from the state the operator receives, with this component's
 //! own EOS and opacity kernels.
 
-use std::marker::PhantomData;
-
 use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorSource, EstimatorTerm};
 use spyres_next_engine::error::EngineError;
+use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::transport::{Corrector, Transport, TransportMode};
 use spyres_next_engine::Component;
@@ -34,30 +33,28 @@ use crate::species::N_SPECIES;
 
 /// The convective-mixing transport component.
 #[derive(Debug, Clone)]
-pub struct ConvectiveMixing<P: MathPolicy> {
+pub struct ConvectiveMixing {
     /// Mixing-length parameter (dimensionless).
     pub conv: Convection,
-    _policy: PhantomData<P>,
 }
 
-impl<P: MathPolicy> ConvectiveMixing<P> {
+impl ConvectiveMixing {
     /// Mixing with convection settings `conv`.
     #[must_use]
-    pub fn new(conv: Convection) -> Self {
-        Self {
-            conv,
-            _policy: PhantomData,
-        }
+    pub const fn new(conv: Convection) -> Self {
+        Self { conv }
     }
 }
 
-impl<P: MathPolicy> Component for ConvectiveMixing<P> {
+impl Component for ConvectiveMixing {
     fn name(&self) -> &'static str {
         "toy-convective-mixing"
     }
 }
 
-impl<P: MathPolicy> RowContributor for ConvectiveMixing<P> {}
+impl<P: MathPolicy> RowContributor<P> for ConvectiveMixing {
+    type Scratch = ();
+}
 
 /// Solves the implicit-diffusion system (rows below) for each right-hand
 /// side in `rhs`, in place. The matrix is a diagonally dominant M-matrix,
@@ -93,7 +90,7 @@ fn thomas(lo: &[f64], up: &[f64], rhs: &mut [&mut [f64]]) {
     }
 }
 
-impl<P: MathPolicy> Transport<P> for ConvectiveMixing<P> {
+impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
     fn mode(&self) -> TransportMode {
         TransportMode::Split(Corrector::None)
     }
@@ -102,6 +99,7 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing<P> {
         &mut self,
         state: &mut State,
         _derived: &Derived,
+        _products: &StepProducts,
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {

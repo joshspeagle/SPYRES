@@ -40,7 +40,7 @@
 //!    on which the Ledoux boundary stays pinned.
 
 use spyres_next_engine::extras::NoExtras;
-use spyres_next_engine::state::{SpeciesMajor, State};
+use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_num::{CostCounters, MathPolicy, Plain, Real};
 
@@ -230,11 +230,13 @@ pub fn polytrope_guess<P: MathPolicy>(
         ln_r: vec![0.0; n],
         lum: vec![0.0; n],
         vel: None,
-        omega: None,
+        j_rot: None,
         x: SpeciesMajor::zeros(N_SPECIES, n),
         age: 0.0,
         dt,
         model_number: 0,
+        inner: InnerBoundary::default(),
+        fields: Vec::new(),
     };
     let m_scale = FOUR_PI * alpha * alpha * alpha * rho_c;
     let mut ln_p = vec![0.0; n];

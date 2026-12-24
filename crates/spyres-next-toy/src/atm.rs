@@ -17,8 +17,8 @@
 
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
-    AtmOut, BatchOutput, NeuOut, Provider, ProviderKind, SurfaceInput,
-    ThermoBatch,
+    AtmOut, BatchKey, BatchOutput, NeuOut, Provider, ProviderKind,
+    SurfaceInput, ThermoBatch,
 };
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
@@ -57,11 +57,13 @@ pub fn grey<R: Real>(mass: f64, ln_r: R, lum: R, kap: R, tau: R) -> GreyOut<R> {
 
 /// The grey atmosphere as an engine provider
 /// ([`spyres_next_engine::micro::Atmosphere`]): photospheric (`tau = 2/3`)
-/// `ln T` and `ln P` with exact partials in `ln R` and `L`.
+/// `ln T` and `ln P` with exact partials in `ln R`, `L` and, through the
+/// opacity and its partials [`SurfaceInput::d_kap`], the outermost cell's
+/// `ln rho` and `ln T`.
 ///
-/// The partials at fixed opacity are all the output type holds; the
-/// structure equations, which also need the partial in the surface
-/// opacity, call [`grey`] directly.
+/// The structure equations still call [`grey`] directly: they apply the
+/// condition at the centre of the outermost cell, where `tau` itself
+/// depends on the opacity, and the provider's input has no `tau`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GreyAtmosphere;
 
@@ -80,6 +82,7 @@ impl<P: MathPolicy> Provider<P> for GreyAtmosphere {
 
     fn eval_batch(
         &self,
+        _key: BatchKey,
         input: &SurfaceInput,
         out: &mut AtmOut,
         (): &mut (),
@@ -96,11 +99,13 @@ impl<P: MathPolicy> Provider<P> for GreyAtmosphere {
         {
             return Err(bad);
         }
+        // Partial slots: ln R, L, then the surface cell's ln rho and ln T
+        // (through the opacity).
         let s = grey(
             input.mass,
-            Dual::<P, 2>::var(input.ln_r, 0),
+            Dual::<P, 4>::var(input.ln_r, 0),
             Dual::var(input.lum, 1),
-            Dual::cst(input.kap),
+            Dual::with_partials(input.kap, &[2, 3], &input.d_kap),
             Dual::cst(2.0 / 3.0),
         );
         if !(s.gamma.v < 1.0 && s.ln_p.v.is_finite()) {
@@ -111,6 +116,8 @@ impl<P: MathPolicy> Provider<P> for GreyAtmosphere {
             ln_p: s.ln_p.v,
             d_ln_r: [s.ln_t.d[0], s.ln_p.d[0]],
             d_lum: [s.ln_t.d[1], s.ln_p.d[1]],
+            d_ln_rho: [s.ln_t.d[2], s.ln_p.d[2]],
+            d_ln_t: [s.ln_t.d[3], s.ln_p.d[3]],
         };
         work.record(WorkEvent::ProviderZones, 1);
         Ok(())
@@ -138,6 +145,7 @@ impl<P: MathPolicy> Provider<P> for ZeroNeutrino {
 
     fn eval_batch(
         &self,
+        _key: BatchKey,
         input: &ThermoBatch,
         out: &mut NeuOut,
         (): &mut (),

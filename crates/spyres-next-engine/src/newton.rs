@@ -9,14 +9,76 @@
 //! [`Globalization`] (trust region, composition projection,
 //! pseudo-transient continuation).
 
+use std::ops::Range;
+
 use spyres_next_num::{
     BlockTridiagonal, BlockTridiagonalSolver, CostCounters, WorkEvent,
 };
 
-use crate::budget::{ErrorSource, EstimatorTerm};
+use crate::budget::{weighted_max, weighted_rms, ErrorSource, EstimatorTerm};
 use crate::error::SolveError;
 use crate::recipe::Component;
 use crate::state::Layout;
+
+/// The zones an evaluation refreshes and re-assembles.
+///
+/// The common core will choose a subset per iterate (a dirty-zone policy,
+/// prototype `P-NEWTON`); the toy star and the no-op recipe refresh every
+/// zone. Zones that need work are often scattered (a burning shell,
+/// convective edges, ionisation zones), so a set may hold several ranges.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ZoneSet {
+    /// Every zone.
+    #[default]
+    All,
+    /// The zones `start..end`.
+    Range(Range<usize>),
+    /// The union of several ranges, in any order; overlapping and adjacent
+    /// ranges are merged.
+    Ranges(Vec<Range<usize>>),
+}
+
+impl ZoneSet {
+    /// Writes the set into `out` as sorted, disjoint, non-adjacent,
+    /// non-empty ranges over a system of `n_zones` zones (ranges past the end
+    /// are cut at `n_zones`).
+    pub fn ranges_into(&self, n_zones: usize, out: &mut Vec<Range<usize>>) {
+        out.clear();
+        match self {
+            Self::All => out.push(0..n_zones),
+            Self::Range(r) => out.push(r.clone()),
+            Self::Ranges(rs) => out.extend(rs.iter().cloned()),
+        }
+        normalize(out, n_zones, 0);
+    }
+}
+
+/// Cuts each range to `0..n_zones`, widens it by `halo` zones on each
+/// side, drops empty ones, sorts them and merges overlapping or adjacent
+/// ones, in place.
+pub fn normalize(ranges: &mut Vec<Range<usize>>, n_zones: usize, halo: usize) {
+    for r in ranges.iter_mut() {
+        let end = r.end.min(n_zones);
+        let start = r.start.min(end);
+        *r = if start < end {
+            start.saturating_sub(halo)..(end + halo).min(n_zones)
+        } else {
+            0..0
+        };
+    }
+    ranges.retain(|r| !r.is_empty());
+    ranges.sort_unstable_by_key(|r| r.start);
+    let mut merged = 0;
+    for i in 0..ranges.len() {
+        if merged > 0 && ranges[i].start <= ranges[merged - 1].end {
+            ranges[merged - 1].end = ranges[merged - 1].end.max(ranges[i].end);
+        } else {
+            ranges[merged] = ranges[i].clone();
+            merged += 1;
+        }
+    }
+    ranges.truncate(merged);
+}
 
 /// The nonlinear system `F(x) = 0` of one stage, as Newton sees it.
 ///
@@ -28,27 +90,25 @@ pub trait NonlinearSystem {
     /// Number of zones.
     fn n_zones(&self) -> usize;
 
-    /// Evaluates the residual at `x` into `f`.
+    /// Evaluates the residual at `x` into `f` and, when `jac` is given, the
+    /// Jacobian into `jac`, in one pass: microphysics are refreshed once
+    /// for both.
+    ///
+    /// Only the rows of the zones in `zones` are rewritten (residual
+    /// entries and the three Jacobian blocks of each such zone); the rows
+    /// of every other zone keep what `f` and `jac` held, so the caller owns
+    /// persistent storage and a partial evaluation updates it in place.
+    /// With [`ZoneSet::All`] every row is rewritten.
     ///
     /// # Errors
     ///
     /// Returns [`SolveError`] when microphysics or a contributor fails.
-    fn residual(
+    fn evaluate(
         &mut self,
         x: &[f64],
+        zones: &ZoneSet,
         f: &mut [f64],
-        work: &mut CostCounters,
-    ) -> Result<(), SolveError>;
-
-    /// Assembles the Jacobian at `x` into `jac`.
-    ///
-    /// # Errors
-    ///
-    /// As for [`NonlinearSystem::residual`].
-    fn jacobian(
-        &mut self,
-        x: &[f64],
-        jac: &mut BlockTridiagonal,
+        jac: Option<&mut BlockTridiagonal>,
         work: &mut CostCounters,
     ) -> Result<(), SolveError>;
 
@@ -62,13 +122,19 @@ pub trait NonlinearSystem {
 pub struct IterationRecord {
     /// Iteration number, from 1.
     pub iteration: u32,
-    /// Weighted RMS norm of the applied correction (dimensionless).
+    /// Weighted RMS norm of the applied correction over the real unknowns
+    /// ([`weighted_rms`], dimensionless).
     pub correction_norm: f64,
     /// Ratio of this correction norm to the previous one, from the second
     /// iteration on.
     pub contraction: Option<f64>,
     /// Fraction of the full correction applied by the globalization.
     pub step_fraction: f64,
+    /// The zone with the largest weighted correction `|dx_i w_i|`
+    /// ([`crate::budget::weighted_max`]).
+    pub max_zone: usize,
+    /// That largest weighted correction (dimensionless).
+    pub max_correction: f64,
 }
 
 /// Verdict of a termination test.
@@ -104,6 +170,19 @@ pub trait ReusePolicy {
         last: Option<&IterationRecord>,
         have_factor: bool,
     ) -> bool;
+
+    /// The zones to evaluate before the next iteration (the dirty-zone
+    /// policy). Rows of other zones keep their values from the last
+    /// evaluation. `last` is `None` at the start of a solve, where the
+    /// engine evaluates every zone whatever this returns. The default
+    /// evaluates every zone.
+    fn zones(
+        &mut self,
+        _last: Option<&IterationRecord>,
+        _n_zones: usize,
+    ) -> ZoneSet {
+        ZoneSet::All
+    }
 }
 
 /// Limits a correction before it is applied (prototype `P-NEWTON`: per-zone
@@ -128,7 +207,9 @@ pub struct NewtonOutcome {
 /// Contract: on success `x` holds the converged iterate; on failure `x` is
 /// unspecified and the caller restarts from its own copy. The solver
 /// counts iterations, residuals and Jacobians; the linear solver counts
-/// its own work. It never loosens `tol` to report convergence.
+/// its own work. It never loosens `tol` to report convergence. Its
+/// residual, weight and matrix storage persists across solves, so a solve
+/// on an unchanged shape allocates nothing.
 pub trait Newton<L: BlockTridiagonalSolver>: Component {
     /// Solves `system` from the initial iterate in `x`.
     ///
@@ -162,6 +243,13 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     /// Iteration limit.
     pub max_iterations: u32,
     factor: Option<L::Factor>,
+    /// Persistent storage: residual, correction, weights and matrix. The
+    /// residual keeps every zone's rows across iterations, so a partial
+    /// evaluation ([`ReusePolicy::zones`]) updates it in place.
+    f: Vec<f64>,
+    dx: Vec<f64>,
+    w: Vec<f64>,
+    jac: BlockTridiagonal,
 }
 
 impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
@@ -178,7 +266,16 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             globalization,
             max_iterations,
             factor: None,
+            f: Vec::new(),
+            dx: Vec::new(),
+            w: Vec::new(),
+            jac: BlockTridiagonal::zeros(0, 0),
         }
+    }
+
+    /// Whether a factorization is held (for tests of the reuse policy).
+    pub const fn holds_factor(&self) -> bool {
+        self.factor.is_some()
     }
 }
 
@@ -195,18 +292,29 @@ where
     }
 }
 
+/// Factors `jac` into the held factorization, or into a new one; a
+/// failure drops the held one, since a failed `factor_into` leaves it
+/// unspecified.
+fn refactor<L: BlockTridiagonalSolver>(
+    linear: &mut L,
+    jac: &BlockTridiagonal,
+    factor: &mut Option<L::Factor>,
+    work: &mut CostCounters,
+) -> Result<(), SolveError> {
+    let done = match factor {
+        Some(held) => linear.factor_into(jac, held, work),
+        None => linear.factor(jac, work).map(|v| *factor = Some(v)),
+    };
+    done.map_err(|e| {
+        *factor = None;
+        e.into()
+    })
+}
+
 fn first_non_finite(v: &[f64], block: usize) -> Option<usize> {
     v.iter()
         .position(|e| !e.is_finite())
         .map(|i| i / block.max(1))
-}
-
-fn wrms(v: &[f64], w: &[f64]) -> f64 {
-    let n = v.len().max(1);
-    let s: f64 = v.iter().zip(w).map(|(a, b)| (a * b) * (a * b)).sum();
-    #[allow(clippy::cast_precision_loss)] // vector lengths stay far below 2^53
-    let mean = s / n as f64;
-    mean.sqrt()
 }
 
 impl<L, T, U, G> Newton<L> for ModularNewton<L, T, U, G>
@@ -233,53 +341,79 @@ where
                 got: x.len(),
             });
         }
-        let (mut f, mut w) = (vec![0.0; n], vec![0.0; n]);
-        let mut jac = BlockTridiagonal::zeros(nz, block);
+        self.f.resize(n, 0.0);
+        self.dx.resize(n, 0.0);
+        self.w.resize(n, 0.0);
+        if (self.jac.n_zones(), self.jac.n_vars()) != (nz, block) {
+            self.jac.reshape(nz, block);
+            self.factor = None;
+        }
+        let Self {
+            termination,
+            reuse,
+            globalization,
+            max_iterations,
+            factor,
+            f,
+            dx,
+            w,
+            jac,
+        } = self;
         let mut last: Option<IterationRecord> = None;
-        for iteration in 1..=self.max_iterations {
+        for iteration in 1..=*max_iterations {
             work.record(WorkEvent::Iteration, 1);
             work.record(WorkEvent::ZoneIterations, nz as u64);
-            system.residual(x, &mut f, work)?;
+            let refresh = factor.is_none()
+                || reuse.refresh(last.as_ref(), factor.is_some());
+            let zones = match last.as_ref() {
+                None => ZoneSet::All,
+                Some(record) => reuse.zones(Some(record), nz),
+            };
+            system.evaluate(
+                x,
+                &zones,
+                f,
+                refresh.then_some(&mut *jac),
+                work,
+            )?;
             work.record(WorkEvent::Residual, 1);
-            if let Some(zone) = first_non_finite(&f, block) {
+            if let Some(zone) = first_non_finite(f, block) {
                 return Err(SolveError::NonFinite { zone });
             }
-            if self.factor.is_none()
-                || self.reuse.refresh(last.as_ref(), self.factor.is_some())
-            {
-                jac.clear();
-                system.jacobian(x, &mut jac, work)?;
+            if refresh {
                 work.record(WorkEvent::Jacobian, 1);
-                self.factor = Some(linear.factor(&jac, work)?);
+                refactor(linear, jac, factor, work)?;
             }
-            let factor =
-                self.factor.as_ref().ok_or(SolveError::NotConverged {
-                    iterations: iteration,
-                })?;
-            for v in &mut f {
-                *v = -*v;
+            let held = factor.as_ref().ok_or(SolveError::NotConverged {
+                iterations: iteration,
+            })?;
+            for (d, v) in dx.iter_mut().zip(f.iter()) {
+                *d = -*v;
             }
-            linear.solve(factor, &mut f, work)?;
-            let step_fraction =
-                self.globalization.limit(system.layout(), x, &mut f);
-            for (xi, di) in x.iter_mut().zip(&f) {
+            linear.solve(held, dx, work)?;
+            let step_fraction = globalization.limit(system.layout(), x, dx);
+            for (xi, di) in x.iter_mut().zip(dx.iter()) {
                 *xi += di;
             }
-            system.weights(x, &mut w);
-            let norm = wrms(&f, &w);
+            system.weights(x, w);
+            let norm = weighted_rms(system.layout(), dx, w);
+            let (max_zone, max_correction) =
+                weighted_max(system.layout(), dx, w);
             let record = IterationRecord {
                 iteration,
                 correction_norm: norm,
                 contraction: last.map(|l| norm / l.correction_norm),
                 step_fraction,
+                max_zone,
+                max_correction,
             };
-            match self.termination.check(&record, tol) {
+            match termination.check(&record, tol) {
                 Verdict::Converged => {
                     return Ok(NewtonOutcome {
                         iterations: iteration,
                         error: EstimatorTerm {
                             source: ErrorSource::Newton,
-                            value: self.termination.remaining_error(),
+                            value: termination.remaining_error(),
                         },
                     })
                 }
@@ -290,11 +424,33 @@ where
             }
         }
         Err(SolveError::NotConverged {
-            iterations: self.max_iterations,
+            iterations: *max_iterations,
         })
     }
 
     fn invalidate(&mut self) {
         self.factor = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize, ZoneSet};
+
+    #[test]
+    fn zone_ranges_are_cut_sorted_and_merged_with_their_halos() {
+        let mut out = Vec::new();
+        let set = ZoneSet::Ranges(vec![7..9, 2..3, 3..4, 5..5, 12..20]);
+        set.ranges_into(10, &mut out);
+        // 2..3 and 3..4 are adjacent and merge; 5..5 is empty; 12..20 is
+        // past the end.
+        assert_eq!(out, vec![2..4, 7..9]);
+        // Halos of one zone: 1..5 and 6..10 merge only if they touch.
+        normalize(&mut out, 10, 1);
+        assert_eq!(out, vec![1..5, 6..10]);
+        normalize(&mut out, 10, 1);
+        assert_eq!(out, vec![0..10]);
+        ZoneSet::All.ranges_into(3, &mut out);
+        assert_eq!(out, vec![0..3]);
     }
 }

@@ -233,6 +233,6 @@ mod tests {
         // x^y at (2, 3): d/dx = 3 * 4 = 12, d/dy = 8 ln 2.
         let p = D2::var(2.0, 0).pow(D2::var(3.0, 1));
         assert_eq!((p.v, p.d[0]), (8.0, 12.0));
-        assert!((p.d[1] - 8.0 * std::f64::consts::LN_2).abs() < 1e-14);
+        assert!((p.d[1] - 8.0 * spyres_next_num::consts::LN_2).abs() < 1e-14);
     }
 }

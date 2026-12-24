@@ -19,7 +19,7 @@
 
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
-    BatchOutput, EosOut, Provider, ProviderKind, ThermoBatch,
+    BatchKey, BatchOutput, EosOut, Provider, ProviderKind, ThermoBatch,
 };
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
@@ -57,6 +57,10 @@ pub struct EosState<R> {
     pub cp: R,
     /// First adiabatic exponent (dimensionless).
     pub gamma1: R,
+    /// `chi_rho = (dln P / dln rho)_T = beta` (dimensionless).
+    pub chi_rho: R,
+    /// `chi_T = (dln P / dln T)_rho = 4 - 3 beta` (dimensionless).
+    pub chi_t: R,
     /// `delta = -dln rho/dln T` at constant pressure, `chi_T / chi_rho`.
     pub delta: R,
 }
@@ -92,6 +96,8 @@ pub fn eos<R: Real>(ln_rho: R, ln_t: R, inv_mu: f64) -> EosState<R> {
         grad_ad: gamma3m1 / gamma1,
         cp: cv * gamma1 / chi_rho,
         gamma1,
+        chi_rho,
+        chi_t,
         delta: chi_t / chi_rho,
     }
 }
@@ -181,6 +187,7 @@ impl<P: MathPolicy> Provider<P> for ToyEos {
 
     fn eval_batch(
         &self,
+        _key: BatchKey,
         input: &ThermoBatch,
         out: &mut EosOut,
         (): &mut (),
@@ -204,6 +211,9 @@ impl<P: MathPolicy> Provider<P> for ToyEos {
                 (&mut out.grad_ad, s.grad_ad),
                 (&mut out.cp, s.cp),
                 (&mut out.gamma1, s.gamma1),
+                (&mut out.chi_rho, s.chi_rho),
+                (&mut out.chi_t, s.chi_t),
+                (&mut out.delta, s.delta),
             ] {
                 field.val[k] = v.v;
                 field.d_ln_rho[k] = v.d[0];

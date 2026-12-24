@@ -10,9 +10,9 @@
 //! checks use a relative tolerance of `1e-7` (two orders of headroom).
 
 use spyres_next_engine::micro::{
-    AtmOut, EosOut, Field, KapOut, NetOut, Provider, SurfaceInput,
+    AtmOut, BatchKey, EosOut, Field, KapOut, NetOut, Provider, SurfaceInput,
 };
-use spyres_next_engine::state::{SpeciesMajor, State};
+use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_num::{CostCounters, Exact, MathPolicy, Plain, Real};
 use spyres_next_toy::atm::{grey, GreyAtmosphere};
 use spyres_next_toy::consts::{L_SUN, M_SUN, R_SUN};
@@ -78,11 +78,13 @@ fn one_zone_state(ln_rho: f64, ln_t: f64, x: &[f64; N_SPECIES]) -> State {
         ln_r: vec![0.0],
         lum: vec![0.0],
         vel: None,
-        omega: None,
+        j_rot: None,
         x: s,
         age: 0.0,
         dt: 1.0,
         model_number: 0,
+        inner: InnerBoundary::default(),
+        fields: Vec::new(),
     }
 }
 
@@ -123,20 +125,27 @@ fn eos_provider_partials_match_central_differences() {
         let mut out = EosOut::default();
         Provider::<Exact>::eval_batch(
             &ToyEos,
+            BatchKey::default(),
             &batch,
             &mut out,
             &mut (),
             &mut w,
         )
         .unwrap();
-        let fields: [(&str, &Field, Getter); 6] = [
+        let fields: [(&str, &Field, Getter); 9] = [
             ("ln_p", &out.ln_p, |s| s.ln_p.val()),
             ("e", &out.e, |s| s.e.val()),
             ("s", &out.s, |s| s.s.val()),
             ("grad_ad", &out.grad_ad, |s| s.grad_ad.val()),
             ("cp", &out.cp, |s| s.cp.val()),
             ("gamma1", &out.gamma1, |s| s.gamma1.val()),
+            ("chi_rho", &out.chi_rho, |s| s.chi_rho.val()),
+            ("chi_t", &out.chi_t, |s| s.chi_t.val()),
+            ("delta", &out.delta, |s| s.delta.val()),
         ];
+        // chi_rho and chi_T are the partials of ln P.
+        assert!((out.chi_rho.val[0] - out.ln_p.d_ln_rho[0]).abs() < 1e-14);
+        assert!((out.chi_t.val[0] - out.ln_p.d_ln_t[0]).abs() < 1e-14);
         for (name, field, get) in fields {
             let f_r = |v: f64| get(&eos(P1::new(v), P1::new(lt), imu));
             let f_t = |v: f64| get(&eos(P1::new(lr), P1::new(v), imu));
@@ -156,6 +165,7 @@ fn opacity_provider_partials_match_central_differences() {
         let mut out = KapOut::default();
         Provider::<Exact>::eval_batch(
             &ToyOpacity,
+            BatchKey::default(),
             &batch,
             &mut out,
             &mut (),
@@ -205,6 +215,7 @@ fn network_partials_match_central_differences() {
         let mut out = NetOut::default();
         Provider::<Exact>::eval_batch(
             &ToyNetwork,
+            BatchKey::default(),
             &batch,
             &mut out,
             &mut (),
@@ -331,41 +342,71 @@ fn mlt_temperature_gradient_lies_between_adiabatic_and_radiative() {
 
 #[test]
 fn grey_atmosphere_provider_partials_match_central_differences() {
+    // The surface cell's opacity at (lr, lt) and its partials come from the
+    // toy opacity, so the ln rho and ln T partials of the boundary values
+    // include the opacity dependence.
+    let x = composition();
+    let (lr, lt) = (Exact::ln(1e-9), Exact::ln(3e4));
+    let kap_at = |r: f64, t: f64| {
+        kap(
+            Dual::<Exact, 2>::var(r, 0),
+            Dual::var(t, 1),
+            x[H1],
+            metals(&x),
+        )
+    };
+    let k0 = kap_at(lr, lt);
     let mass = 1.3 * M_SUN;
-    let (ln_r, lum, kp) = (Exact::ln(0.9 * R_SUN), 2.5 * L_SUN, 0.5);
+    let (ln_r, lum) = (Exact::ln(0.9 * R_SUN), 2.5 * L_SUN);
     let mut out = AtmOut::default();
     let input = SurfaceInput {
         mass,
         ln_r,
         lum,
-        kap: kp,
+        kap: k0.v,
+        d_kap: k0.d,
     };
     let mut w = CostCounters::default();
     Provider::<Exact>::eval_batch(
         &GreyAtmosphere,
+        BatchKey::default(),
         &input,
         &mut out,
         &mut (),
         &mut w,
     )
     .unwrap();
-    let g = |r: f64, l: f64| {
+    let g = |r: f64, l: f64, rho: f64, t: f64| {
         let o = grey(
             mass,
             P1::new(r),
             P1::new(l),
-            P1::new(kp),
+            P1::new(kap_at(rho, t).v),
             P1::new(2.0 / 3.0),
         );
         [o.ln_t.val(), o.ln_p.val()]
     };
     for q in 0..2 {
-        let fd_r = (g(ln_r + H, lum)[q] - g(ln_r - H, lum)[q]) / (2.0 * H);
+        let fd_r = (g(ln_r + H, lum, lr, lt)[q] - g(ln_r - H, lum, lr, lt)[q])
+            / (2.0 * H);
         let hl = H * lum;
-        let fd_l = (g(ln_r, lum + hl)[q] - g(ln_r, lum - hl)[q]) / (2.0 * hl);
+        let fd_l = (g(ln_r, lum + hl, lr, lt)[q]
+            - g(ln_r, lum - hl, lr, lt)[q])
+            / (2.0 * hl);
+        let fd_rho = (g(ln_r, lum, lr + H, lt)[q]
+            - g(ln_r, lum, lr - H, lt)[q])
+            / (2.0 * H);
+        let fd_t = (g(ln_r, lum, lr, lt + H)[q] - g(ln_r, lum, lr, lt - H)[q])
+            / (2.0 * H);
         close(out.d_ln_r[q], fd_r, 1.0, "grey/dlnR");
         close(out.d_lum[q] * lum, fd_l * lum, 1.0, "grey/dL");
+        close(out.d_ln_rho[q], fd_rho, 1.0, "grey/dlnrho");
+        close(out.d_ln_t[q], fd_t, 1.0, "grey/dlnT");
     }
+    // At tau = 2/3 the temperature does not depend on the opacity; the
+    // pressure does.
+    assert_eq!(out.d_ln_rho[0], 0.0);
+    assert!(out.d_ln_rho[1].abs() > 1e-3);
 }
 
 #[test]
@@ -381,7 +422,7 @@ fn grey_atmosphere_reproduces_the_effective_temperature_at_two_thirds() {
     );
     let teff4 = lum
         / (4.0
-            * std::f64::consts::PI
+            * spyres_next_toy::consts::PI
             * r
             * r
             * spyres_next_toy::consts::SIGMA_SB);

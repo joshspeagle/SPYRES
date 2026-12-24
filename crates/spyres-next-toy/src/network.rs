@@ -35,7 +35,7 @@
 use spyres_next_engine::burn::{BurnBatch, BurnIntegrator, BurnResult};
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
-    BatchOutput, NetOut, Provider, ProviderKind, ThermoBatch,
+    BatchKey, BatchOutput, NetOut, Provider, ProviderKind, ThermoBatch,
 };
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
@@ -200,6 +200,7 @@ impl<P: MathPolicy> Provider<P> for ToyNetwork {
 
     fn eval_batch(
         &self,
+        _key: BatchKey,
         input: &ThermoBatch,
         out: &mut NetOut,
         (): &mut (),
@@ -376,9 +377,9 @@ impl<P: MathPolicy> BurnIntegrator<P> for BackwardEulerBurn {
         let b = &batch.start;
         b.check("toy-burn")?;
         if batch.sensitivities {
-            return Err(MicroError::Oracle {
+            return Err(MicroError::Unsupported {
                 provider: "toy-burn",
-                message: "burn sensitivities are not implemented".to_owned(),
+                what: "burn sensitivities",
             });
         }
         let n = b.len();

@@ -12,7 +12,7 @@
 
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
-    BatchOutput, KapOut, Provider, ProviderKind, ThermoBatch,
+    BatchKey, BatchOutput, KapOut, Provider, ProviderKind, ThermoBatch,
 };
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
@@ -69,6 +69,7 @@ impl<P: MathPolicy> Provider<P> for ToyOpacity {
 
     fn eval_batch(
         &self,
+        _key: BatchKey,
         input: &ThermoBatch,
         out: &mut KapOut,
         (): &mut (),

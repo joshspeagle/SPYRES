@@ -17,7 +17,8 @@ use crate::micro::{Eos, Neutrino, Opacity, Provider};
 use crate::newton::Newton;
 use crate::physics::Physics;
 use crate::split::Splitting;
-use crate::time::{Controller, EventLocator, Integrator};
+use crate::state::State;
+use crate::time::{Controller, EventLocator, Integrator, TimestepLimits};
 use crate::transport::Transport;
 
 /// What every component tells the engine about itself.
@@ -37,9 +38,43 @@ pub trait Component {
     fn error_sources(&self) -> &'static [ErrorSource] {
         &[]
     }
+
+    /// Called after the engine commits an accepted step, with the new
+    /// accepted state, for a component that keeps history between steps
+    /// (a predictor, a controller's error history, a lagged field). The
+    /// default does nothing.
+    fn on_accept(&mut self, _accepted: &State) {}
+
+    /// Called after the engine rolls back a try that was not accepted, so a
+    /// component that changed its own state during the try can return to
+    /// where the step began. The default does nothing.
+    fn on_reject(&mut self) {}
+
+    /// The component's internal state between steps, for a checkpoint
+    /// (restart photo), as plain numbers the component documents. The
+    /// default, for a component that keeps none, is empty.
+    fn snapshot(&self) -> Vec<f64> {
+        Vec::new()
+    }
+
+    /// Restores what [`Component::snapshot`] returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when `data` is not a snapshot of this component.
+    /// The default accepts only the empty snapshot.
+    fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        if data.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{} keeps no snapshot", self.name()))
+        }
+    }
 }
 
-/// A recipe: the component types of one engine configuration.
+/// A recipe: the component types of one engine configuration, in one flat
+/// list of fourteen slots (RFC Q10: no sub-recipes until the bake-offs show
+/// which slots change together).
 ///
 /// The shared microphysics providers (EOS, opacity, neutrinos) are named
 /// here because several components read them; providers used by one
@@ -59,11 +94,13 @@ pub trait Recipe<P: MathPolicy> {
     /// Structure equations.
     type Physics: Physics<P>;
     /// Mesh strategy.
-    type Mesh: Mesh;
+    type Mesh: Mesh<P>;
     /// Time integrator.
     type Integrator: Integrator;
     /// Step-size controller.
     type Controller: Controller;
+    /// Step-size limits that are not error estimates (RFC Q7).
+    type Limits: TimestepLimits<P>;
     /// Event locator.
     type Events: EventLocator;
     /// Linear solver.
@@ -95,6 +132,8 @@ pub struct Components<P: MathPolicy, R: Recipe<P>> {
     pub integrator: R::Integrator,
     /// Step-size controller.
     pub controller: R::Controller,
+    /// Step-size limits.
+    pub limits: R::Limits,
     /// Event locator.
     pub events: R::Events,
     /// Linear solver.
@@ -135,6 +174,7 @@ impl<P: MathPolicy, R: Recipe<P>> Components<P, R> {
             c(&self.mesh),
             c(&self.integrator),
             c(&self.controller),
+            c(&self.limits),
             c(&self.events),
             c(&self.newton),
             c(&self.splitting),

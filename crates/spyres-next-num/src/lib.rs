@@ -12,6 +12,8 @@
 //!   with the value-type and derivative-carrier axes;
 //! - [`linear`]: the block-tridiagonal matrix layout and the
 //!   [`BlockTridiagonalSolver`] trait (prototype `P-LIN`);
+//! - [`consts`]: mathematical constants, the engine's route to `pi` and
+//!   the logarithms of 2 and 10;
 //! - [`counters`]: the work counters ([`CostCounters`]) that every
 //!   component feeds, so prototypes are compared on the same cost model.
 //!
@@ -20,6 +22,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod consts;
 pub mod counters;
 pub mod linear;
 pub mod policy;

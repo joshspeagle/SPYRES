@@ -32,6 +32,7 @@ use crate::model::zams_model;
 use crate::profile::FaceProfile;
 use crate::recipe::ToyConfig;
 use crate::species::{H1, HE3, HE4};
+use spyres_next_num::consts::LN_10;
 
 /// Central hydrogen mass fraction that defines the TAMS.
 pub const XC_TAMS: f64 = 1e-4;
@@ -140,9 +141,9 @@ impl HistoryRow {
             center_h1: state.x.get(H1, c),
             center_he3: state.x.get(HE3, c),
             center_he4: state.x.get(HE4, c),
-            log_cntr_t: state.ln_t[c] / std::f64::consts::LN_10,
-            log_cntr_rho: state.ln_rho[c] / std::f64::consts::LN_10,
-            log_cntr_p: prof.ln_p[c] / std::f64::consts::LN_10,
+            log_cntr_t: state.ln_t[c] / LN_10,
+            log_cntr_rho: state.ln_rho[c] / LN_10,
+            log_cntr_p: prof.ln_p[c] / LN_10,
             mass_conv_core: mcc / M_SUN,
             conv_core_flag: u8::from(mcc > 0.0),
         })

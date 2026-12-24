@@ -93,6 +93,9 @@ impl fmt::Display for Fidelity {
 }
 
 /// The user-facing speed preset.
+///
+/// The preset sets accuracy and fidelity only; the arithmetic setting
+/// (`exact`, `fast`) is independent of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SpeedPreset {
     /// Production runs: accuracy `1`, fidelity `full`.
@@ -100,20 +103,48 @@ pub enum SpeedPreset {
     Full,
     /// Faster runs with the full physics: accuracy `2`, fidelity `full`.
     Balanced,
-    /// Prototyping: accuracy `4`, fidelity `reduced`.
-    Fast,
+    /// Prototyping with declared model approximations: accuracy `4`,
+    /// fidelity `reduced`.
+    Approximate,
     /// Quick exploration and scans: accuracy `8`, fidelity `low`.
     Sketch,
 }
 
 impl SpeedPreset {
+    /// The preset's name as written in configuration files and records.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Balanced => "balanced",
+            Self::Approximate => "approximate",
+            Self::Sketch => "sketch",
+        }
+    }
+
+    /// Parses the value written in configuration files.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::InvalidSetting`] unless `value` is one of
+    /// `full`, `balanced`, `approximate`, `sketch`.
+    pub fn parse(value: &str) -> Result<Self, ConfigError> {
+        [Self::Full, Self::Balanced, Self::Approximate, Self::Sketch]
+            .into_iter()
+            .find(|p| p.as_str() == value)
+            .ok_or_else(|| ConfigError::InvalidSetting {
+                name: "preset",
+                value: value.to_owned(),
+            })
+    }
+
     /// The dials this preset maps to (proposal, tuned under `#2207`).
     #[must_use]
     pub const fn dials(self) -> Dials {
         let (accuracy, fidelity) = match self {
             Self::Full => (Accuracy::One, Fidelity::Full),
             Self::Balanced => (Accuracy::Two, Fidelity::Full),
-            Self::Fast => (Accuracy::Four, Fidelity::Reduced),
+            Self::Approximate => (Accuracy::Four, Fidelity::Reduced),
             Self::Sketch => (Accuracy::Eight, Fidelity::Low),
         };
         Dials { accuracy, fidelity }
@@ -147,8 +178,21 @@ mod tests {
         let d = SpeedPreset::Balanced.dials();
         assert_eq!((d.accuracy, d.fidelity), (Accuracy::Two, Fidelity::Full));
         assert!(SpeedPreset::Full.dials().counts_for_speed_target());
-        assert!(!SpeedPreset::Fast.dials().counts_for_speed_target());
+        assert!(!SpeedPreset::Approximate.dials().counts_for_speed_target());
         assert_eq!(SpeedPreset::Sketch.dials().accuracy.factor(), 8.0);
+    }
+
+    #[test]
+    fn preset_names_round_trip_and_the_old_fast_name_is_refused() {
+        for p in [
+            SpeedPreset::Full,
+            SpeedPreset::Balanced,
+            SpeedPreset::Approximate,
+            SpeedPreset::Sketch,
+        ] {
+            assert_eq!(SpeedPreset::parse(p.as_str()), Ok(p));
+        }
+        assert!(SpeedPreset::parse("fast").is_err());
     }
 
     #[test]

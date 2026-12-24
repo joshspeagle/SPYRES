@@ -32,24 +32,27 @@
 //! for `T` and `rho`). All rows are dimensionless and of order one per unit
 //! change of the unknowns (`L_scale` is the largest `|L|` at the start of
 //! the step). Composition is held fixed during the solve (it is advanced by
-//! the split burn and mixing operators).
+//! the split burn and mixing operators), so `e_k^n`, `ln mu` and the face
+//! masses are computed once per try, in `prepare_structure`.
 //!
 //! Microphysics comes from the engine's shared providers ([`Derived`]: EOS
 //! and opacity with their partials in `ln rho` and `ln T`, neutrinos) and
 //! from this component's own network provider. The Jacobian is assembled
 //! exactly by the chain rule through those partials, using a 12-partial
 //! dual number over the three zones of the stencil; `delta = chi_T /
-//! chi_rho`, which the EOS output does not carry, comes from the identity
-//! `delta = rho T c_P grad_ad / P`.
-
-use std::marker::PhantomData;
+//! chi_rho` comes from the EOS output with its partials. The network
+//! output and its batch live in the engine-owned scratch, so the zone
+//! loops allocate nothing per call.
 
 use spyres_next_engine::assembly::{AssemblyCtx, RowContributor};
 use spyres_next_engine::error::{ConfigError, EngineError, SolveError};
 use spyres_next_engine::extras::Extras;
 use spyres_next_engine::kernel::ZoneSample;
-use spyres_next_engine::micro::{Field, NetOut, Provider, ThermoBatch};
+use spyres_next_engine::micro::{
+    BatchKey, Field, NetOut, Provider, ThermoBatch,
+};
 use spyres_next_engine::physics::{declare_hydrostatic, Physics};
+use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
     Derived, LayoutBuilder, State, StructVar, VarClass,
 };
@@ -124,6 +127,7 @@ struct Cell<R> {
     e: R,
     grad_ad: R,
     cp: R,
+    delta: R,
     kap: R,
     eps: R,
     ln_r: R,
@@ -148,6 +152,7 @@ impl CellData<'_> {
             e: v(&d.eos.e),
             grad_ad: v(&d.eos.grad_ad),
             cp: v(&d.eos.cp),
+            delta: v(&d.eos.delta),
             kap: v(&d.kap.kap),
             eps: Plain::new(self.net.eps_nuc.val[k] - d.neu.eps_neu.val[k]),
             ln_r: Plain::new(self.trial.ln_r[k]),
@@ -181,6 +186,7 @@ impl CellData<'_> {
             e: lift(&d.eos.e),
             grad_ad: lift(&d.eos.grad_ad),
             cp: lift(&d.eos.cp),
+            delta: lift(&d.eos.delta),
             kap: lift(&d.kap.kap),
             eps: D12::with_partials(
                 n.val[k] - nu.val[k],
@@ -261,10 +267,7 @@ fn zone_rows<R: Real, E: Extras>(
                 + c(G * z.m_face * dm_bar / FOUR_PI) / (r2 * r2 * p_face);
             let t_face = mix(o.ln_t, own.ln_t).exp();
             let rho_face = mix(o.ln_rho, own.ln_rho).exp();
-            let delta = |x: &Cell<R>, px: R| {
-                (x.ln_rho + x.ln_t).exp() * x.cp * x.grad_ad / px
-            };
-            let delta_face = mix(delta(&o, p_out), delta(&own, p));
+            let delta_face = mix(o.delta, own.delta);
             let face = FaceIn {
                 t: t_face,
                 rho: rho_face,
@@ -320,9 +323,21 @@ pub fn face_masses(dm: &[f64]) -> Vec<f64> {
 /// engine's mean mass and charge numbers.
 #[must_use]
 pub fn thermo_batch(state: &State) -> ThermoBatch {
+    let mut b = ThermoBatch::default();
+    fill_thermo_batch(state, &mut b);
+    b
+}
+
+/// Fills `b` with the thermodynamic batch of the whole star, reusing its
+/// allocations.
+pub fn fill_thermo_batch(state: &State, b: &mut ThermoBatch) {
     let nz = state.n_zones();
-    let mut abar = vec![0.0; nz];
-    let mut zbar = vec![0.0; nz];
+    b.first_zone = 0;
+    b.ln_rho.clone_from(&state.ln_rho);
+    b.ln_t.clone_from(&state.ln_t);
+    b.x.clone_from(&state.x);
+    b.abar.resize(nz, 0.0);
+    b.zbar.resize(nz, 0.0);
     for k in 0..nz {
         let (mut inv_a, mut z_over_a) = (0.0, 0.0);
         for s in 0..N_SPECIES {
@@ -330,22 +345,22 @@ pub fn thermo_batch(state: &State) -> ThermoBatch {
             inv_a += x / A[s];
             z_over_a += x * Z[s] / A[s];
         }
-        abar[k] = 1.0 / inv_a;
-        zbar[k] = z_over_a / inv_a;
+        b.abar[k] = 1.0 / inv_a;
+        b.zbar[k] = z_over_a / inv_a;
     }
-    ThermoBatch {
-        first_zone: 0,
-        ln_rho: state.ln_rho.clone(),
-        ln_t: state.ln_t.clone(),
-        abar,
-        zbar,
-        x: state.x.clone(),
-    }
+}
+
+/// Working storage of [`ToyStructure`], owned by the engine: the network
+/// batch and output of the current iterate.
+#[derive(Debug, Clone, Default)]
+pub struct StructureScratch {
+    batch: ThermoBatch,
+    net: NetOut,
 }
 
 /// The toy structure equations.
 #[derive(Debug, Clone)]
-pub struct ToyStructure<P: MathPolicy> {
+pub struct ToyStructure {
     /// Convection settings.
     pub conv: Convection,
     network: ToyNetwork,
@@ -353,10 +368,14 @@ pub struct ToyStructure<P: MathPolicy> {
     ln_t_start: Vec<f64>,
     rho_start: Vec<f64>,
     l_scale: f64,
-    _policy: PhantomData<P>,
+    /// Per try: start-of-step specific energy with the try's composition
+    /// (erg g^-1), `ln mu`, and the mass inside each face (g).
+    e_start: Vec<f64>,
+    ln_mu: Vec<f64>,
+    m_face: Vec<f64>,
 }
 
-impl<P: MathPolicy> ToyStructure<P> {
+impl ToyStructure {
     /// Structure equations with convection settings `conv`.
     #[must_use]
     pub fn new(conv: Convection) -> Self {
@@ -367,86 +386,128 @@ impl<P: MathPolicy> ToyStructure<P> {
             ln_t_start: Vec::new(),
             rho_start: Vec::new(),
             l_scale: 1.0,
-            _policy: PhantomData,
+            e_start: Vec::new(),
+            ln_mu: Vec::new(),
+            m_face: Vec::new(),
         }
     }
 
-    fn network_at(
+    fn network_at<P: MathPolicy>(
         &self,
         trial: &State,
+        scratch: &mut StructureScratch,
         work: &mut CostCounters,
-    ) -> Result<NetOut, SolveError> {
-        let mut out = NetOut::default();
+    ) -> Result<(), SolveError> {
+        fill_thermo_batch(trial, &mut scratch.batch);
         Provider::<P>::eval_batch(
             &self.network,
-            &thermo_batch(trial),
-            &mut out,
+            BatchKey::new(trial.model_number, 0),
+            &scratch.batch,
+            &mut scratch.net,
             &mut (),
             work,
         )?;
-        Ok(out)
+        Ok(())
     }
 
-    fn zone_const(
-        &self,
-        ctx_dt: f64,
-        trial: &State,
-        m: &[f64],
-        k: usize,
-    ) -> ZoneConst {
+    fn zone_const(&self, ctx_dt: f64, trial: &State, k: usize) -> ZoneConst {
         ZoneConst {
             k,
             dm: trial.dm[k],
             dm_out: if k > 0 { trial.dm[k - 1] } else { 0.0 },
-            m_face: m[k],
-            mass: m[0],
-            e_start: self.e_start(trial, k),
+            m_face: self.m_face[k],
+            mass: self.m_face[0],
+            e_start: self.e_start[k],
             rho_start: self.rho_start[k],
             dt: ctx_dt,
             l_scale: self.l_scale,
             conv: self.conv,
-            ln_mu: ln_mu::<P>(trial, k),
-            ln_mu_out: if k > 0 { ln_mu::<P>(trial, k - 1) } else { 0.0 },
+            ln_mu: self.ln_mu[k],
+            ln_mu_out: if k > 0 { self.ln_mu[k - 1] } else { 0.0 },
         }
-    }
-
-    /// Start-of-step specific energy of cell `k` with the trial's
-    /// composition (erg g^-1).
-    fn e_start(&self, trial: &State, k: usize) -> f64 {
-        let mut x = [0.0; N_SPECIES];
-        for (s, xs) in x.iter_mut().enumerate() {
-            *xs = trial.x.get(s, k);
-        }
-        eos(
-            Plain::<P>::new(self.ln_rho_start[k]),
-            Plain::new(self.ln_t_start[k]),
-            inv_mu(&x),
-        )
-        .e
-        .val()
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
-        if self.rho_start.len() == nz {
-            Ok(())
-        } else {
-            Err(SolveError::Shape {
-                expected: nz,
-                got: self.rho_start.len(),
-            })
+        for v in [&self.rho_start, &self.e_start, &self.ln_mu, &self.m_face] {
+            if v.len() != nz {
+                return Err(SolveError::Shape {
+                    expected: nz,
+                    got: v.len(),
+                });
+            }
         }
+        Ok(())
     }
 }
 
-impl<P: MathPolicy> Component for ToyStructure<P> {
+/// Start-of-step specific energy of cell `k` (erg g^-1) at the start-of-step
+/// `ln rho` and `ln T` with the composition of `trial`.
+fn e_start_of<P: MathPolicy>(
+    ln_rho: f64,
+    ln_t: f64,
+    trial: &State,
+    k: usize,
+) -> f64 {
+    let mut x = [0.0; N_SPECIES];
+    for (s, xs) in x.iter_mut().enumerate() {
+        *xs = trial.x.get(s, k);
+    }
+    eos(Plain::<P>::new(ln_rho), Plain::new(ln_t), inv_mu(&x))
+        .e
+        .val()
+}
+
+impl Component for ToyStructure {
     fn name(&self) -> &'static str {
         "toy-structure"
     }
 }
 
-impl<P: MathPolicy> RowContributor for ToyStructure<P> {
+impl<P: MathPolicy> RowContributor<P> for ToyStructure {
+    type Scratch = StructureScratch;
+
     fn declare(&self, layout: &mut LayoutBuilder) -> Result<(), ConfigError> {
         declare_hydrostatic(layout)
+    }
+
+    fn prepare_structure(
+        &mut self,
+        _start: &State,
+        trial: &State,
+        _products: &StepProducts,
+        _dt: f64,
+        _work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let nz = trial.n_zones();
+        if self.ln_rho_start.len() != nz {
+            return Err(EngineError::Component {
+                component: "toy-structure",
+                message: format!(
+                    "prepared for {} zones, the trial has {nz}",
+                    self.ln_rho_start.len()
+                ),
+            });
+        }
+        self.e_start.clear();
+        self.e_start.extend((0..nz).map(|k| {
+            e_start_of::<P>(self.ln_rho_start[k], self.ln_t_start[k], trial, k)
+        }));
+        self.ln_mu.clear();
+        self.ln_mu.extend((0..nz).map(|k| ln_mu::<P>(trial, k)));
+        self.m_face = face_masses(&trial.dm);
+        Ok(())
+    }
+
+    /// Evaluates the network once per iterate, for the residual and the
+    /// Jacobian. It covers the whole star even when the zone range is a
+    /// part of it (the toy evaluates every zone).
+    fn prepare_iterate<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        scratch: &mut StructureScratch,
+        work: &mut CostCounters,
+    ) -> Result<(), SolveError> {
+        self.network_at::<P>(ctx.trial, scratch, work)
     }
 
     fn residual<E: Extras>(
@@ -454,21 +515,20 @@ impl<P: MathPolicy> RowContributor for ToyStructure<P> {
         ctx: &AssemblyCtx<'_, E>,
         _x: &[f64],
         f: &mut [f64],
-        work: &mut CostCounters,
+        scratch: &mut StructureScratch,
+        _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let o = Offsets::of(ctx.layout)?;
         let trial = ctx.trial;
         let nz = trial.n_zones();
         self.check_prepared(nz)?;
-        let net = self.network_at(trial, work)?;
         let cells = CellData {
             trial,
             derived: ctx.derived,
-            net: &net,
+            net: &scratch.net,
         };
-        let m = face_masses(&trial.dm);
-        for k in 0..nz {
-            let z = self.zone_const(ctx.dt, trial, &m, k);
+        for k in ctx.zones.clone() {
+            let z = self.zone_const(ctx.dt, trial, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.plain::<P>(k - 1)),
@@ -488,21 +548,20 @@ impl<P: MathPolicy> RowContributor for ToyStructure<P> {
         ctx: &AssemblyCtx<'_, E>,
         _x: &[f64],
         jac: &mut BlockTridiagonal,
-        work: &mut CostCounters,
+        scratch: &mut StructureScratch,
+        _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let o = Offsets::of(ctx.layout)?;
         let trial = ctx.trial;
         let nz = trial.n_zones();
         self.check_prepared(nz)?;
-        let net = self.network_at(trial, work)?;
         let cells = CellData {
             trial,
             derived: ctx.derived,
-            net: &net,
+            net: &scratch.net,
         };
-        let m = face_masses(&trial.dm);
-        for k in 0..nz {
-            let z = self.zone_const(ctx.dt, trial, &m, k);
+        for k in ctx.zones.clone() {
+            let z = self.zone_const(ctx.dt, trial, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
@@ -529,7 +588,7 @@ impl<P: MathPolicy> RowContributor for ToyStructure<P> {
     }
 }
 
-impl<P: MathPolicy> Physics<P> for ToyStructure<P> {
+impl<P: MathPolicy> Physics<P> for ToyStructure {
     fn prepare(
         &mut self,
         state: &State,

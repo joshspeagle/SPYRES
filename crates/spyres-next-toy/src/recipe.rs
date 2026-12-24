@@ -12,7 +12,7 @@ use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
 use spyres_next_engine::error::ConfigError;
 use spyres_next_engine::newton::ModularNewton;
-use spyres_next_engine::noop::{AlwaysRefresh, NoEvents};
+use spyres_next_engine::noop::{AlwaysRefresh, NoEvents, NoLimits};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Recipe};
 use spyres_next_num::MathPolicy;
@@ -32,6 +32,9 @@ use crate::time::{
     BeVarcontrol, LieSplitting, MesaController, RemainingError, TrustRegion,
 };
 
+/// Default remap tolerance (see [`ToyConfig::remap_target`]).
+pub const REMAP_TARGET: f64 = 1e-3;
+
 /// Newton solver of the toy baseline: remaining-error termination,
 /// a fresh Jacobian every iteration, trust region on the logarithms.
 pub type ToyNewton =
@@ -46,16 +49,17 @@ impl<P: MathPolicy> Recipe<P> for ToyRecipe {
     type Eos = ToyEos;
     type Opacity = ToyOpacity;
     type Neutrino = ZeroNeutrino;
-    type Physics = ToyStructure<P>;
-    type Mesh = SplitMerge<P>;
+    type Physics = ToyStructure;
+    type Mesh = SplitMerge;
     type Integrator = BeVarcontrol;
     type Controller = MesaController;
+    type Limits = NoLimits;
     type Events = NoEvents;
     type Linear = BlockThomas;
     type Newton = ToyNewton;
     type Splitting = LieSplitting;
-    type Burn = SplitBurn<P>;
-    type Transport = ConvectiveMixing<P>;
+    type Burn = SplitBurn;
+    type Transport = ConvectiveMixing;
 }
 
 /// Settings of one toy run.
@@ -83,6 +87,9 @@ pub struct ToyConfig {
     pub burn_target: f64,
     /// Newton remaining-error tolerance at `dt_coeff = 1`.
     pub newton_target: f64,
+    /// Tolerance of the remap's relative total-energy change at
+    /// `dt_coeff = 1` (the remap error estimate of [`crate::mesh`]).
+    pub remap_target: f64,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
     /// Largest step (yr).
@@ -117,6 +124,7 @@ impl ToyConfig {
             varcontrol_target: 1e-3,
             burn_target: 0.02,
             newton_target: 1e-5,
+            remap_target: REMAP_TARGET,
             x_floor: 0.01,
             max_dt_yr: 1e10,
             max_tries: 12,
@@ -151,6 +159,7 @@ impl ToyConfig {
             ("varcontrol_target", self.varcontrol_target),
             ("burn_target", self.burn_target),
             ("newton_target", self.newton_target),
+            ("remap_target", self.remap_target),
             ("mass_msun", self.mass_msun),
         ];
         for (name, v) in positive {
@@ -167,8 +176,10 @@ impl ToyConfig {
                 value: format!("{:e}", self.dt_coeff * self.newton_target),
             });
         }
-        let sum =
-            self.varcontrol_target + self.burn_target + self.newton_target;
+        let sum = self.varcontrol_target
+            + self.burn_target
+            + self.newton_target
+            + self.remap_target;
         Ok(EngineSettings {
             dials: SpeedPreset::Full.dials(),
             base_tolerance: self.dt_coeff * sum,
@@ -176,6 +187,7 @@ impl ToyConfig {
                 (ErrorSource::Time, self.varcontrol_target / sum),
                 (ErrorSource::Burn, self.burn_target / sum),
                 (ErrorSource::Newton, self.newton_target / sum),
+                (ErrorSource::Remap, self.remap_target / sum),
             ],
             rails: Rails {
                 min_dt: 1.0,
@@ -203,6 +215,7 @@ impl ToyConfig {
             mesh: SplitMerge::new(self.mesh, self.conv),
             integrator: BeVarcontrol,
             controller: MesaController::default(),
+            limits: NoLimits,
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(

@@ -78,6 +78,32 @@ impl BlockTridiagonal {
         self.upper.fill(0.0);
     }
 
+    /// Gives the matrix `n_zones` blocks of size `n_vars x n_vars`, all
+    /// zero, reusing the allocation.
+    pub fn reshape(&mut self, n_zones: usize, n_vars: usize) {
+        let len = n_zones * n_vars * n_vars;
+        self.n_zones = n_zones;
+        self.n_vars = n_vars;
+        for v in [&mut self.lower, &mut self.diag, &mut self.upper] {
+            v.clear();
+            v.resize(len, 0.0);
+        }
+    }
+
+    /// Sets the three blocks of every zone in `zones` to zero (the rows of
+    /// those zones), leaving the other zones' rows untouched.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `zones.end > self.n_zones()`.
+    pub fn clear_zones(&mut self, zones: std::ops::Range<usize>) {
+        let bs = self.n_vars * self.n_vars;
+        let r = zones.start * bs..zones.end * bs;
+        self.lower[r.clone()].fill(0.0);
+        self.diag[r.clone()].fill(0.0);
+        self.upper[r].fill(0.0);
+    }
+
     /// Checks that a vector has the system length.
     ///
     /// # Errors
@@ -152,6 +178,9 @@ impl std::error::Error for LinearError {}
 /// - [`factor`](Self::factor) reads the matrix and returns a factorization
 ///   the caller owns, so the Newton solver decides when to reuse it (chord
 ///   iterations, reuse across stages and steps);
+///   [`factor_into`](Self::factor_into) does the same into a factorization
+///   the caller already holds, reusing its storage, with a bit-identical
+///   result;
 /// - [`solve`](Self::solve) overwrites `rhs` (length
 ///   `n_zones * n_vars`, zone-major) with the solution;
 /// - under the `exact` math policy both are bit-identical for every thread
@@ -181,6 +210,24 @@ pub trait BlockTridiagonalSolver {
         work: &mut CostCounters,
     ) -> Result<Self::Factor, LinearError>;
 
+    /// Factors `matrix` into `factor`, reusing its storage when the shape
+    /// allows. The result equals [`factor`](Self::factor)'s bit for bit; on
+    /// error `factor` is unspecified. The default allocates a new
+    /// factorization.
+    ///
+    /// # Errors
+    ///
+    /// As for [`factor`](Self::factor).
+    fn factor_into(
+        &mut self,
+        matrix: &BlockTridiagonal,
+        factor: &mut Self::Factor,
+        work: &mut CostCounters,
+    ) -> Result<(), LinearError> {
+        *factor = self.factor(matrix, work)?;
+        Ok(())
+    }
+
     /// Solves with an existing factorization, overwriting `rhs`.
     ///
     /// # Errors
@@ -207,5 +254,19 @@ mod tests {
         assert_eq!(m.index(1, 0, 0), 4);
         assert_eq!(m.system_len(), 6);
         assert!(m.check_len(5).is_err());
+    }
+
+    #[test]
+    fn clearing_a_zone_range_leaves_the_other_rows() {
+        let mut m = BlockTridiagonal::zeros(3, 2);
+        m.diag.fill(1.0);
+        m.clear_zones(1..2);
+        assert_eq!(
+            m.diag,
+            [1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        );
+        m.reshape(2, 3);
+        assert_eq!((m.n_zones(), m.n_vars(), m.diag.len()), (2, 3, 18));
+        assert!(m.diag.iter().all(|v| *v == 0.0));
     }
 }

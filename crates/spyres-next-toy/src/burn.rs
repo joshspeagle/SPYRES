@@ -17,14 +17,13 @@
 //! hydrogen-burning shell, where `X` passes through every small value,
 //! hold the step to a few years for the whole shell-burning phase.
 
-use std::marker::PhantomData;
-
 use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorSource, EstimatorTerm};
 use spyres_next_engine::burn::{
     BurnBatch, BurnCoupling, BurnIntegrator, BurnRegime, BurnResult,
 };
 use spyres_next_engine::error::EngineError;
+use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy};
@@ -35,7 +34,7 @@ use crate::species::{H1, HE4};
 
 /// The split burn component.
 #[derive(Debug, Clone)]
-pub struct SplitBurn<P: MathPolicy> {
+pub struct SplitBurn {
     /// When true the composition is frozen (used to relax the starting
     /// model to thermal equilibrium): the split step does nothing.
     pub frozen: bool,
@@ -44,10 +43,9 @@ pub struct SplitBurn<P: MathPolicy> {
     regimes: Vec<BurnRegime>,
     last: f64,
     integrator: BackwardEulerBurn,
-    _policy: PhantomData<P>,
 }
 
-impl<P: MathPolicy> SplitBurn<P> {
+impl SplitBurn {
     /// A split burn; `frozen` disables composition changes.
     #[must_use]
     pub fn new(frozen: bool, x_floor: f64) -> Self {
@@ -57,12 +55,11 @@ impl<P: MathPolicy> SplitBurn<P> {
             regimes: Vec::new(),
             last: 0.0,
             integrator: BackwardEulerBurn,
-            _policy: PhantomData,
         }
     }
 }
 
-impl<P: MathPolicy> Component for SplitBurn<P> {
+impl Component for SplitBurn {
     fn name(&self) -> &'static str {
         "toy-split-burn"
     }
@@ -72,9 +69,11 @@ impl<P: MathPolicy> Component for SplitBurn<P> {
     }
 }
 
-impl<P: MathPolicy> RowContributor for SplitBurn<P> {}
+impl<P: MathPolicy> RowContributor<P> for SplitBurn {
+    type Scratch = ();
+}
 
-impl<P: MathPolicy> BurnCoupling<P> for SplitBurn<P> {
+impl<P: MathPolicy> BurnCoupling<P> for SplitBurn {
     fn prepare(
         &mut self,
         state: &State,
@@ -96,6 +95,7 @@ impl<P: MathPolicy> BurnCoupling<P> for SplitBurn<P> {
     fn split_step(
         &mut self,
         state: &mut State,
+        _products: &StepProducts,
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {

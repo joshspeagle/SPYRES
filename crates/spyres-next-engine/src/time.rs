@@ -5,7 +5,11 @@
 //! The integrator turns one step into implicit stages and estimates the
 //! local time error; the controller turns the error budget's assessment
 //! into the next step size. MESA's time-step limits remain as rails that
-//! cap the controller, never as the controller itself.
+//! cap the controller, never as the controller itself: static rails come
+//! from the settings, and the limits that depend on the step just taken
+//! come from a separate [`TimestepLimits`] component (RFC Q7).
+
+use spyres_next_num::MathPolicy;
 
 use crate::budget::{Assessment, EstimatorTerm};
 use crate::error::SolveError;
@@ -85,14 +89,36 @@ pub trait Integrator: Component {
         weights: &[f64],
         dt: f64,
     ) -> EstimatorTerm;
+    /// How many accepted steps [`Integrator::predict`] reads. The default,
+    /// `0`, keeps no history and never calls `predict`.
+    fn predictor_depth(&self) -> usize {
+        0
+    }
+
+    /// Writes the starting guess of the structure solve for a step of `dt`
+    /// (s) into `x`, which holds the start of the solve on entry. `past`
+    /// holds up to [`Integrator::predictor_depth`] accepted steps, most
+    /// recent first, each on the current mesh (a remesh that cannot carry
+    /// them drops them all). Called only when `past` is not empty; the
+    /// default leaves `x` as it is.
+    fn predict(&self, _past: &[PastStep], _dt: f64, _x: &mut [f64]) {}
+}
+
+/// An accepted step kept for [`Integrator::predict`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PastStep {
+    /// The step that led to this state (s).
+    pub dt: f64,
+    /// The accepted unknown vector, in the layout's order.
+    pub x: Vec<f64>,
 }
 
 /// One hard cap on the time step.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RailLimit {
     /// The control the cap comes from (a MESA control name or an engine
     /// limit), for the run record.
-    pub control: String,
+    pub control: &'static str,
     /// The cap (s).
     pub max_dt: f64,
 }
@@ -106,7 +132,9 @@ pub struct Rails {
     pub max_dt: f64,
     /// Largest ratio of one step to the previous accepted step.
     pub max_growth: f64,
-    /// Further caps computed for this step.
+    /// Caps from the recipe's [`TimestepLimits`] for the try being judged;
+    /// the engine refills them before each decision, and any given in the
+    /// settings are replaced.
     pub limits: Vec<RailLimit>,
 }
 
@@ -141,8 +169,14 @@ pub enum StepDecision {
 /// Contract: decisions depend only on the arguments and the controller's
 /// own history; every proposed step is capped by `rails`. A retry after a
 /// solver failure uses the failure, not a fixed factor, when it can.
+/// [`Controller::decide`] only proposes: an accepting proposal may still be
+/// overruled by an event inside the step or a hook, so the controller
+/// records a step in its history only in [`Controller::accepted`], which
+/// the engine calls once the step is really taken. The assessment it sees
+/// covers only the sources that shrink with the step and have not stalled.
 pub trait Controller: Component {
-    /// Decides on a completed try of length `dt` (s).
+    /// Proposes a verdict on a finished try of length `dt` (s), without
+    /// recording it.
     fn decide(
         &mut self,
         dt: f64,
@@ -158,6 +192,13 @@ pub trait Controller: Component {
         failure: &SolveError,
         rails: &Rails,
     ) -> f64;
+
+    /// Records that a try of length `dt` (s) with `assessment` was
+    /// accepted (after the event locator and the hooks). The default keeps
+    /// no history.
+    fn accepted(&mut self, dt: f64, assessment: &Assessment) {
+        let _ = (dt, assessment);
+    }
 }
 
 /// An event found inside a step.
@@ -171,11 +212,44 @@ pub struct EventHit {
 
 /// Locates events (a threshold crossing, a stage end, a front reaching a
 /// zone) inside an accepted try, so the step can be shortened to land on
-/// them (prototype `P-TIME`).
+/// them (prototype `P-TIME`). An event within the landing tolerance of
+/// either end of the step counts as landed
+/// ([`crate::engine::event_inside`]).
 pub trait EventLocator: Component {
-    /// Returns the earliest event strictly inside the step from `start` to
-    /// `end`, if any.
-    fn locate(&mut self, start: &State, end: &State) -> Option<EventHit>;
+    /// Returns the earliest event strictly inside the step that starts at
+    /// age `age` (s) with length `dt` (s) and takes `start` to `end`, if
+    /// any. `end.age` has not been advanced yet; the step's time interval
+    /// is `[age, age + dt]`.
+    fn locate(
+        &mut self,
+        start: &State,
+        end: &State,
+        age: f64,
+        dt: f64,
+    ) -> Option<EventHit>;
+}
+
+/// Step-size limits that depend on the step just taken (prototype
+/// `P-TIME`; RFC Q7): MESA's change limits (`delta_lgL_limit`,
+/// `delta_XH_cntr_limit`, ...) and any other cap that is not an error
+/// estimate.
+///
+/// A separate component, so the error-controlled controller and a
+/// MESA-style controller see the same limits in attribution runs. The
+/// engine calls it on every finished try before the controller decides,
+/// and the caps it appends enter [`Rails::limits`]. Better algorithms may
+/// later change, replace or remove these limits; they never enter the
+/// error budget.
+pub trait TimestepLimits<P: MathPolicy>: Component {
+    /// Appends caps on the next step after a try of length `dt` (s) from
+    /// `start` to `end` (`end.age` not yet advanced).
+    fn limits(
+        &mut self,
+        start: &State,
+        end: &State,
+        dt: f64,
+        caps: &mut Vec<RailLimit>,
+    );
 }
 
 #[cfg(test)]
@@ -189,7 +263,7 @@ mod tests {
             max_dt: 1e10,
             max_growth: 1.2,
             limits: vec![RailLimit {
-                control: "delta_lg_XH_cntr_limit".to_owned(),
+                control: "delta_lg_XH_cntr_limit",
                 max_dt: 50.0,
             }],
         };

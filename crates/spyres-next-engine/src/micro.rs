@@ -21,8 +21,6 @@
 //! Prototype: `P-KERN` (structure-of-arrays EOS, cache hit rates); `P-BURN` (rates and
 //! network); `P-DIFF` (diffusion coefficients).
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
 
 use crate::dial::Fidelity;
@@ -42,6 +40,32 @@ pub enum ProviderKind {
     Shadow,
 }
 
+/// Identifies one batch of one evaluation pass: the model number of the
+/// state being evaluated and the index of the zone chunk.
+///
+/// The key, not the order of calls, is what [`Shadow`] samples on, so the
+/// set of sampled batches is the same however chunks are scheduled across
+/// threads (RFC Q9). While the engine evaluates the whole star as one
+/// batch, `chunk` is `0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct BatchKey {
+    /// Model number of the state the batch belongs to.
+    pub model_number: u64,
+    /// Index of the zone chunk within the pass.
+    pub chunk: u32,
+}
+
+impl BatchKey {
+    /// The key of chunk `chunk` of model `model_number`.
+    #[must_use]
+    pub const fn new(model_number: u64, chunk: u32) -> Self {
+        Self {
+            model_number,
+            chunk,
+        }
+    }
+}
+
 /// Output types that a batch can be written into and compared.
 pub trait BatchOutput: Default + Send {
     /// Resizes every per-zone vector to `n_zones`.
@@ -50,6 +74,33 @@ pub trait BatchOutput: Default + Send {
     /// (`|a - b| / max(|a|, |b|)`, zero where both are zero). Shapes must
     /// match; a mismatch returns infinity.
     fn max_rel_diff(&self, other: &Self) -> f64;
+    /// Copies this batch's per-zone entries into `dst` at zones
+    /// `first..first + n`, where `n` is this batch's length; `dst` keeps its
+    /// other zones. Used to refresh part of the star in place.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `dst` is shorter than `first + n` zones.
+    fn copy_into(&self, dst: &mut Self, first: usize);
+}
+
+/// Copies per-zone blocks of `width` entries from `src` into `dst` at
+/// block `first`.
+fn copy_blocks(src: &[f64], dst: &mut [f64], width: usize, first: usize) {
+    dst[first * width..first * width + src.len()].copy_from_slice(src);
+}
+
+/// Copies an entity-major array (`e * n + k`) of `n_src` zones per entity
+/// into one of `n_dst` zones per entity, at zone `first`.
+fn copy_major(src: &[f64], dst: &mut [f64], entities: usize, first: usize) {
+    if entities == 0 {
+        return;
+    }
+    let (n_src, n_dst) = (src.len() / entities, dst.len() / entities);
+    for e in 0..entities {
+        dst[e * n_dst + first..e * n_dst + first + n_src]
+            .copy_from_slice(&src[e * n_src..(e + 1) * n_src]);
+    }
 }
 
 /// A batch microphysics provider.
@@ -58,14 +109,21 @@ pub trait BatchOutput: Default + Send {
 /// - `eval_batch` resizes `out` to the batch length and fills every entry,
 ///   or returns an error; it never leaves defaults in place of a value;
 /// - a zone outside the provider's domain returns
-///   [`MicroError::OutOfDomain`]; a fallback to another provider is the job
+///   [`MicroError::OutOfDomain`], and a request the implementation does not
+///   support (a sensitivity, a partial it does not compute) returns
+///   [`MicroError::Unsupported`]; a fallback to another provider is the job
 ///   of an explicit wrapper that counts it, never of the provider;
 /// - `hints` are per-zone warm-start data (last table cell, blend region)
 ///   owned by the caller; they change speed, never results;
 /// - the provider counts the zones it evaluated in
 ///   [`CostCounters::provider_zones`];
 /// - results depend only on the inputs and the policy `P`, never on batch
-///   boundaries or thread count.
+///   boundaries, thread count or `key`; the key only names the batch (for
+///   sampling wrappers such as [`Shadow`]).
+///
+/// An oracle (an adapter over a frozen leaf crate) implements
+/// `Provider<Exact>` only; a `fast` recipe reaches an oracle only through
+/// [`Shadow`] (RFC Q3).
 pub trait Provider<P: MathPolicy>: Send + Sync {
     /// Batch input.
     type Input;
@@ -87,14 +145,15 @@ pub trait Provider<P: MathPolicy>: Send + Sync {
         Fidelity::Full
     }
 
-    /// Evaluates one batch.
+    /// Evaluates the batch `key`.
     ///
     /// # Errors
     ///
     /// Returns [`MicroError`] when a zone is out of domain, the batch is
-    /// inconsistent, or an oracle call fails.
+    /// inconsistent, a request is unsupported, or an oracle call fails.
     fn eval_batch(
         &self,
+        key: BatchKey,
         input: &Self::Input,
         out: &mut Self::Output,
         hints: &mut Self::Hints,
@@ -202,6 +261,12 @@ impl Field {
             .max(max_rel(&self.d_ln_rho, &o.d_ln_rho))
             .max(max_rel(&self.d_ln_t, &o.d_ln_t))
     }
+
+    fn copy_into(&self, dst: &mut Self, first: usize) {
+        copy_blocks(&self.val, &mut dst.val, 1, first);
+        copy_blocks(&self.d_ln_rho, &mut dst.d_ln_rho, 1, first);
+        copy_blocks(&self.d_ln_t, &mut dst.d_ln_t, 1, first);
+    }
 }
 
 macro_rules! fields_output {
@@ -219,6 +284,10 @@ macro_rules! fields_output {
 
             fn max_rel_diff(&self, o: &Self) -> f64 {
                 0.0_f64$(.max(self.$field.max_rel_diff(&o.$field)))+
+            }
+
+            fn copy_into(&self, dst: &mut Self, first: usize) {
+                $(self.$field.copy_into(&mut dst.$field, first);)+
             }
         }
     };
@@ -240,6 +309,13 @@ fields_output!(
         cp,
         /// First adiabatic exponent (dimensionless).
         gamma1,
+        /// `chi_rho = (d ln P / d ln rho)_T` (dimensionless).
+        chi_rho,
+        /// `chi_T = (d ln P / d ln T)_rho` (dimensionless).
+        chi_t,
+        /// `delta = -(d ln rho / d ln T)_P = chi_T / chi_rho`
+        /// (dimensionless).
+        delta,
     }
 );
 
@@ -280,6 +356,11 @@ impl BatchOutput for RatesOut {
     fn max_rel_diff(&self, o: &Self) -> f64 {
         max_rel(&self.rate, &o.rate).max(max_rel(&self.d_ln_t, &o.d_ln_t))
     }
+
+    fn copy_into(&self, dst: &mut Self, first: usize) {
+        copy_major(&self.rate, &mut dst.rate, self.n_reactions, first);
+        copy_major(&self.d_ln_t, &mut dst.d_ln_t, self.n_reactions, first);
+    }
 }
 
 /// Network right-hand side and Jacobian.
@@ -309,6 +390,13 @@ impl BatchOutput for NetOut {
             .max(max_rel(&self.dydt, &o.dydt))
             .max(max_rel(&self.jac, &o.jac))
     }
+
+    fn copy_into(&self, dst: &mut Self, first: usize) {
+        self.eps_nuc.copy_into(&mut dst.eps_nuc, first);
+        copy_major(&self.dydt, &mut dst.dydt, self.n_species, first);
+        let w = self.n_species * self.n_species;
+        copy_blocks(&self.jac, &mut dst.jac, w, first);
+    }
 }
 
 /// Surface inputs of the atmosphere boundary condition.
@@ -322,9 +410,15 @@ pub struct SurfaceInput {
     pub lum: f64,
     /// Opacity in the outermost cell (cm^2 g^-1).
     pub kap: f64,
+    /// Partials of `kap` in the outermost cell's `ln rho` and `ln T`
+    /// (cm^2 g^-1), so the boundary values can carry their opacity
+    /// dependence.
+    pub d_kap: [f64; 2],
 }
 
-/// Atmosphere boundary values with partials in `ln R` and `L`.
+/// Atmosphere boundary values with their partials in the surface unknowns:
+/// `ln R` and `L` at the photosphere face, and the outermost cell's
+/// `ln rho` and `ln T`, which enter through the opacity.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct AtmOut {
     /// ln(T / K) at the base of the atmosphere.
@@ -335,30 +429,40 @@ pub struct AtmOut {
     pub d_ln_r: [f64; 2],
     /// Partials of `(ln_t, ln_p)` in `L` (per erg s^-1).
     pub d_lum: [f64; 2],
+    /// Partials of `(ln_t, ln_p)` in the outermost cell's `ln rho`,
+    /// through [`SurfaceInput::d_kap`].
+    pub d_ln_rho: [f64; 2],
+    /// Partials of `(ln_t, ln_p)` in the outermost cell's `ln T`, through
+    /// [`SurfaceInput::d_kap`].
+    pub d_ln_t: [f64; 2],
+}
+
+impl AtmOut {
+    fn entries(&self) -> [f64; 10] {
+        [
+            self.ln_t,
+            self.ln_p,
+            self.d_ln_r[0],
+            self.d_ln_r[1],
+            self.d_lum[0],
+            self.d_lum[1],
+            self.d_ln_rho[0],
+            self.d_ln_rho[1],
+            self.d_ln_t[0],
+            self.d_ln_t[1],
+        ]
+    }
 }
 
 impl BatchOutput for AtmOut {
     fn resize(&mut self, _n: usize) {}
 
     fn max_rel_diff(&self, o: &Self) -> f64 {
-        max_rel(
-            &[
-                self.ln_t,
-                self.ln_p,
-                self.d_ln_r[0],
-                self.d_ln_r[1],
-                self.d_lum[0],
-                self.d_lum[1],
-            ],
-            &[
-                o.ln_t,
-                o.ln_p,
-                o.d_ln_r[0],
-                o.d_ln_r[1],
-                o.d_lum[0],
-                o.d_lum[1],
-            ],
-        )
+        max_rel(&self.entries(), &o.entries())
+    }
+
+    fn copy_into(&self, dst: &mut Self, _first: usize) {
+        *dst = *self;
     }
 }
 
@@ -379,6 +483,11 @@ impl BatchOutput for DiffOut {
 
     fn max_rel_diff(&self, o: &Self) -> f64 {
         max_rel(&self.k_ij, &o.k_ij)
+    }
+
+    fn copy_into(&self, dst: &mut Self, first: usize) {
+        let w = self.n_classes * self.n_classes;
+        copy_blocks(&self.k_ij, &mut dst.k_ij, w, first);
     }
 }
 
@@ -464,36 +573,41 @@ impl<P: MathPolicy, T: Provider<P>> Provider<P> for Cached<T> {
 
     fn eval_batch(
         &self,
+        key: BatchKey,
         input: &Self::Input,
         out: &mut Self::Output,
         hints: &mut Self::Hints,
         work: &mut CostCounters,
     ) -> Result<(), MicroError> {
-        self.inner.eval_batch(input, out, hints, work)
+        self.inner.eval_batch(key, input, out, hints, work)
     }
 }
 
 /// A primary provider `A` checked against an `exact` oracle `B`.
 ///
-/// Every `every`-th call also runs the oracle on the same batch and fails
-/// with [`MicroError::ShadowDivergence`] when the outputs differ by more
-/// than `bound` (pinned in the experiment ledger before the run). The
-/// primary's result is what the engine uses.
-#[derive(Debug)]
+/// The batch with key `(n, c)` (model number, chunk index) also runs the
+/// oracle on the same input when `(n + c)` is a multiple of `every`, and
+/// fails with [`MicroError::ShadowDivergence`] when the outputs differ by
+/// more than `bound` (pinned in the experiment ledger before the run).
+/// Sampling depends on the key only, never on how many calls came before,
+/// so it is the same for every thread count and chunk schedule (RFC Q9);
+/// the chunk term staggers the chunks of one model, so over `every`
+/// consecutive models each chunk index is checked once. The primary's
+/// result is what the engine uses.
+#[derive(Debug, Clone)]
 pub struct Shadow<A, B> {
     /// The provider whose output the engine uses.
     pub primary: A,
     /// The oracle it is checked against.
     pub oracle: B,
-    /// Sampling period in calls (`1` checks every call).
+    /// Sampling period in models (`1` checks every batch).
     pub every: u64,
     /// Largest allowed relative difference.
     pub bound: f64,
-    calls: AtomicU64,
 }
 
 impl<A, B> Shadow<A, B> {
-    /// A shadow pair checking every `every`-th call against `bound`.
+    /// A shadow pair sampling with period `every` against `bound`.
     #[must_use]
     pub fn new(primary: A, oracle: B, every: u64, bound: f64) -> Self {
         Self {
@@ -501,8 +615,15 @@ impl<A, B> Shadow<A, B> {
             oracle,
             every: every.max(1),
             bound,
-            calls: AtomicU64::new(0),
         }
+    }
+
+    /// Whether the batch `key` is checked against the oracle.
+    #[must_use]
+    pub fn samples(&self, key: BatchKey) -> bool {
+        key.model_number
+            .wrapping_add(u64::from(key.chunk))
+            .is_multiple_of(self.every)
     }
 }
 
@@ -530,16 +651,18 @@ where
 
     fn eval_batch(
         &self,
+        key: BatchKey,
         input: &Self::Input,
         out: &mut Self::Output,
         hints: &mut Self::Hints,
         work: &mut CostCounters,
     ) -> Result<(), MicroError> {
-        self.primary.eval_batch(input, out, &mut hints.0, work)?;
-        let call = self.calls.fetch_add(1, Ordering::Relaxed);
-        if call.is_multiple_of(self.every) {
+        self.primary
+            .eval_batch(key, input, out, &mut hints.0, work)?;
+        if self.samples(key) {
             let mut reference = A::Output::default();
             self.oracle.eval_batch(
+                key,
                 input,
                 &mut reference,
                 &mut hints.1,

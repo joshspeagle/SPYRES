@@ -7,6 +7,7 @@ use std::fmt;
 
 pub use spyres_next_num::LinearError;
 
+use crate::budget::ErrorSource;
 use crate::dial::Fidelity;
 
 /// Failure of a microphysics provider on a zone batch.
@@ -27,6 +28,14 @@ pub enum MicroError {
         max_rel_diff: f64,
         /// The bound pinned before the run.
         bound: f64,
+    },
+    /// The provider does not implement what the call asked for (for
+    /// example burn sensitivities or a partial it does not compute).
+    Unsupported {
+        /// Provider name.
+        provider: &'static str,
+        /// What was asked for.
+        what: &'static str,
     },
     /// The provider received inputs of inconsistent lengths.
     Shape {
@@ -56,6 +65,9 @@ impl fmt::Display for MicroError {
                 f,
                 "{provider}: shadow difference {max_rel_diff:e} exceeds bound {bound:e}"
             ),
+            Self::Unsupported { provider, what } => {
+                write!(f, "{provider}: {what} is not supported")
+            }
             Self::Shape { provider } => {
                 write!(f, "{provider}: inconsistent batch lengths")
             }
@@ -122,6 +134,84 @@ impl fmt::Display for SolveError {
 }
 
 impl std::error::Error for SolveError {}
+
+impl SolveError {
+    /// Whether a shorter step may cure this failure, so the engine retries
+    /// the step (RFC §7, failures).
+    ///
+    /// Recoverable: no convergence, divergence, a non-finite residual or
+    /// correction, a singular or non-finite factorization, and a
+    /// microphysics input out of domain at a Newton iterate. Everything
+    /// else is a defect that a shorter step cannot cure and stops the run: a
+    /// shadow divergence, an unsupported request, an oracle error, a shape
+    /// mismatch and an unsupported block size.
+    #[must_use]
+    pub const fn is_recoverable(&self) -> bool {
+        match self {
+            Self::NotConverged { .. }
+            | Self::Diverged { .. }
+            | Self::NonFinite { .. }
+            | Self::Linear(
+                LinearError::Singular { .. } | LinearError::NonFinite { .. },
+            )
+            | Self::Micro(MicroError::OutOfDomain { .. }) => true,
+            Self::Linear(
+                LinearError::Shape { .. }
+                | LinearError::UnsupportedBlockSize { .. },
+            )
+            | Self::Micro(
+                MicroError::ShadowDivergence { .. }
+                | MicroError::Unsupported { .. }
+                | MicroError::Shape { .. }
+                | MicroError::Oracle { .. },
+            )
+            | Self::Shape { .. } => false,
+        }
+    }
+}
+
+/// Why the engine shortened a step and tried again; the last one is kept
+/// in [`EngineError::TooManyTries`] and [`EngineError::TimeStepTooSmall`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum RetryCause {
+    /// A recoverable solve failure ([`SolveError::is_recoverable`]).
+    Solve(SolveError),
+    /// The controller rejected the try on the error budget.
+    Budget {
+        /// The source with the largest ratio among those the controller
+        /// decided on.
+        limiting: Option<crate::budget::ErrorSource>,
+        /// That ratio.
+        ratio: f64,
+    },
+    /// An event lies inside the step; the retry lands on it.
+    Event {
+        /// Event name.
+        name: &'static str,
+    },
+    /// A step hook rejected the try.
+    Hook {
+        /// Which hook (`start_step` or `check_model`).
+        hook: &'static str,
+        /// The step multiplier it asked for.
+        dt_factor: f64,
+    },
+}
+
+impl fmt::Display for RetryCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Solve(e) => write!(f, "solve failure: {e}"),
+            Self::Budget { limiting, ratio } => {
+                write!(f, "error budget ratio {ratio:e} ({limiting:?})")
+            }
+            Self::Event { name } => write!(f, "event {name} inside the step"),
+            Self::Hook { hook, dt_factor } => {
+                write!(f, "{hook} rejected the try (factor {dt_factor})")
+            }
+        }
+    }
+}
 
 impl From<LinearError> for SolveError {
     fn from(e: LinearError) -> Self {
@@ -199,6 +289,8 @@ pub enum EngineError {
         tries: u32,
         /// Last time step attempted (s).
         dt: f64,
+        /// Why the last try was not accepted.
+        last_cause: Option<RetryCause>,
     },
     /// The controller asked for a time step below the minimum rail.
     TimeStepTooSmall {
@@ -206,6 +298,34 @@ pub enum EngineError {
         dt: f64,
         /// Minimum allowed (s).
         min_dt: f64,
+        /// Why the last try was not accepted.
+        last_cause: Option<RetryCause>,
+    },
+    /// A component proposed a step that is not positive and finite (a NaN
+    /// from the controller, for example), or a hook asked for a step
+    /// multiplier outside `(0, 1)`.
+    InvalidStep {
+        /// The value proposed (a step in s, or a multiplier).
+        value: f64,
+        /// Who proposed it.
+        from: &'static str,
+    },
+    /// A source of order `q > 0` stalled (cutting the step stopped
+    /// reducing it) and its budget ratio in the try that would be accepted
+    /// is above [`crate::budget::STALL_RATIO_LIMIT`] or not finite. Fatal:
+    /// neither a retry nor a shorter step would cure it.
+    StallOverLimit {
+        /// The stalled source.
+        source: ErrorSource,
+        /// Its budget ratio in the try that would be accepted.
+        ratio: f64,
+        /// The limit ([`crate::budget::STALL_RATIO_LIMIT`]).
+        limit: f64,
+        /// Model number the step would have produced.
+        model_number: u64,
+        /// Step (s) and estimate of the source (dimensionless) of every try
+        /// of the step, in order.
+        tries: Vec<(f64, f64)>,
     },
     /// A component reported an error of its own.
     Component {
@@ -222,20 +342,58 @@ impl fmt::Display for EngineError {
             Self::Config(e) => write!(f, "configuration: {e}"),
             Self::Micro(e) => write!(f, "microphysics: {e}"),
             Self::Solve(e) => write!(f, "solve: {e}"),
-            Self::TooManyTries { tries, dt } => {
+            Self::TooManyTries {
+                tries,
+                dt,
+                last_cause,
+            } => {
                 write!(
                     f,
                     "step not accepted after {tries} tries (last dt {dt:e} s)"
-                )
+                )?;
+                write_cause(f, last_cause.as_ref())
             }
-            Self::TimeStepTooSmall { dt, min_dt } => {
-                write!(f, "time step {dt:e} s below minimum {min_dt:e} s")
+            Self::TimeStepTooSmall {
+                dt,
+                min_dt,
+                last_cause,
+            } => {
+                write!(f, "time step {dt:e} s below minimum {min_dt:e} s")?;
+                write_cause(f, last_cause.as_ref())
+            }
+            Self::InvalidStep { value, from } => {
+                write!(f, "{from} proposed the invalid step value {value}")
+            }
+            Self::StallOverLimit {
+                source,
+                ratio,
+                limit,
+                model_number,
+                tries,
+            } => {
+                write!(
+                    f,
+                    "the {source:?} error stalled at model {model_number} \
+                     with budget ratio {ratio} above the limit {limit}; \
+                     tries (dt s, estimate):"
+                )?;
+                for (dt, e) in tries {
+                    write!(f, " ({dt:e}, {e:e})")?;
+                }
+                Ok(())
             }
             Self::Component { component, message } => {
                 write!(f, "{component}: {message}")
             }
         }
     }
+}
+
+fn write_cause(
+    f: &mut fmt::Formatter<'_>,
+    cause: Option<&RetryCause>,
+) -> fmt::Result {
+    cause.map_or(Ok(()), |c| write!(f, "; last cause: {c}"))
 }
 
 impl std::error::Error for EngineError {}

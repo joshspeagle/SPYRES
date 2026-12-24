@@ -6,13 +6,13 @@
 //! between steps, and mesh equations inside the Newton solve (declared
 //! through [`RowContributor`]).
 
-use spyres_next_num::CostCounters;
+use spyres_next_num::{CostCounters, MathPolicy};
 
 use crate::assembly::RowContributor;
-use crate::budget::{ErrorBudget, EstimatorTerm};
+use crate::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
 use crate::error::EngineError;
 use crate::recipe::Component;
-use crate::state::State;
+use crate::state::{Layout, RemapPolicy, State};
 
 /// A new mesh: target cell masses, surface first.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -25,11 +25,20 @@ pub struct MeshPlan {
 /// `MovingBetweenSteps`, `InNewton`).
 ///
 /// Contract: `remap` conserves total mass, the mass of every species,
-/// total energy and angular momentum to round-off, and is monotone (no new
-/// extrema in conserved cell averages). It writes a complete state.
-/// `estimate` reports the remap and spatial truncation error of the last
-/// step ([`crate::budget::ErrorSource::Remap`] or `Mesh`).
-pub trait Mesh: Component + RowContributor {
+/// total internal energy and total angular momentum to round-off, and is
+/// monotone (no new extrema in conserved cell averages). It writes every
+/// field of the state. A cell remap cannot also conserve total energy: moving
+/// mass changes the gravitational energy at second order in the cell size.
+/// `remap` therefore returns the change of total energy, relative to a
+/// scale the component documents, as its error estimate
+/// ([`crate::budget::ErrorSource::Remap`]); the engine charges it to the
+/// remap share in every try of that step, so a component that remaps
+/// declares `Remap` among its error sources. `estimate` reports the
+/// spatial truncation error of the last step
+/// ([`crate::budget::ErrorSource::Mesh`]). The remap term is fixed for the
+/// step, so shortening the step cannot reduce it: the mesh plans within its
+/// share (`P-MESH`).
+pub trait Mesh<P: MathPolicy>: Component + RowContributor<P> {
     /// Decides before a step whether to remesh, and to what.
     ///
     /// # Errors
@@ -41,7 +50,9 @@ pub trait Mesh: Component + RowContributor {
         budget: &ErrorBudget,
     ) -> Result<Option<MeshPlan>, EngineError>;
 
-    /// Remaps `from` onto `plan`, writing the result into `to`.
+    /// Remaps `from` onto `plan`, writing the result into `to`, and returns
+    /// the remap error estimate (the relative change of total energy,
+    /// source [`crate::budget::ErrorSource::Remap`]).
     ///
     /// # Errors
     ///
@@ -53,8 +64,324 @@ pub trait Mesh: Component + RowContributor {
         from: &State,
         to: &mut State,
         work: &mut CostCounters,
-    ) -> Result<(), EngineError>;
+    ) -> Result<EstimatorTerm, EngineError>;
 
-    /// Error estimate of the last step.
+    /// Spatial truncation estimate of the last step.
     fn estimate(&self) -> EstimatorTerm;
+
+    /// Changes the star's mass by `dm` (g; negative for a loss) at a fixed
+    /// zone count, for a [`crate::split::SplitOp::MassChange`] stage;
+    /// `rate` says what gained material carries. Returns the operator's
+    /// error estimate (source [`crate::budget::ErrorSource::Remap`]).
+    ///
+    /// The default is [`redistribute_mass`], which works for any gain and
+    /// any loss smaller than the star's mass.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the change cannot be made (see
+    /// [`redistribute_mass`]).
+    fn change_mass(
+        &mut self,
+        state: &mut State,
+        dm: f64,
+        rate: &MassRate,
+        _work: &mut CostCounters,
+    ) -> Result<EstimatorTerm, EngineError> {
+        redistribute_mass(state, dm, rate)
+    }
+
+    /// The mass-change rate the mesh's own wind or accretion model sets for
+    /// `state`, used by a [`crate::split::SplitOp::MassChange`] stage when
+    /// no external rate is set ([`crate::Engine::set_mass_rate`]). The
+    /// default is none.
+    fn mass_rate(&self, _state: &State) -> Option<MassRate> {
+        None
+    }
+
+    /// Carries an unknown vector of the old mesh (`from`, in the layout's
+    /// order) onto `plan`, for the predictor's history
+    /// ([`crate::time::Integrator::predict`]). `None`, the default, drops
+    /// the history.
+    fn remap_vector(
+        &self,
+        _plan: &MeshPlan,
+        _layout: &Layout,
+        _from: &[f64],
+    ) -> Option<Vec<f64>> {
+        None
+    }
+}
+
+/// A mass-change rate with what the gained material carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MassRate {
+    /// Rate of change of the star's mass (g s^-1): positive for accretion,
+    /// negative for a wind.
+    pub mdot: f64,
+    /// Mass fractions of accreted material, in composition order; they sum
+    /// to one. Unused for a loss.
+    pub accreted_x: Vec<f64>,
+    /// Specific angular momentum of accreted material (cm^2 s^-1), used when
+    /// the state carries rotation. Unused for a loss.
+    pub accreted_j: f64,
+}
+
+impl MassRate {
+    /// Checks the rate against a state of `n_species` species.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Component`] when the rate or the accreted
+    /// specific angular momentum is not finite, or the accreted composition
+    /// has the wrong length, a negative or non-finite fraction, or does not
+    /// sum to one within `1e-10`.
+    pub fn validate(&self, n_species: usize) -> Result<(), EngineError> {
+        let bad = |message: String| EngineError::Component {
+            component: "mass-change",
+            message,
+        };
+        if !self.mdot.is_finite() || !self.accreted_j.is_finite() {
+            return Err(bad("rate or accreted j is not finite".to_owned()));
+        }
+        if self.accreted_x.len() != n_species {
+            return Err(bad(format!(
+                "{} accreted fractions for {n_species} species",
+                self.accreted_x.len()
+            )));
+        }
+        if self.accreted_x.iter().any(|x| !x.is_finite() || *x < 0.0) {
+            return Err(bad("an accreted fraction is negative".to_owned()));
+        }
+        let sum: f64 = self.accreted_x.iter().sum();
+        if (sum - 1.0).abs() > 1e-10 {
+            return Err(bad(format!("accreted fractions sum to {sum}")));
+        }
+        Ok(())
+    }
+}
+
+/// Fewest outer cells the mass change redistributes.
+pub const MASS_CHANGE_MIN_CELLS: usize = 4;
+
+/// The outer region grows inward until its mass changes by a factor
+/// within `[1 / MASS_CHANGE_MAX_FACTOR, MASS_CHANGE_MAX_FACTOR]`.
+pub const MASS_CHANGE_MAX_FACTOR: f64 = 1.5;
+
+/// One piece of the old material column of the outer region: its mass (g)
+/// and the old cell it comes from (`None` for accreted material).
+#[derive(Debug, Clone, Copy)]
+struct Segment {
+    mass: f64,
+    cell: Option<usize>,
+}
+
+/// Changes the mass of `state` by `dm` (g; negative removes) at a fixed zone
+/// count, conserving mass, species masses, angular momentum and the
+/// component fields of policy [`RemapPolicy::Conserved`] to round-off.
+///
+/// **Region.** The change is spread over the outer cells `0..k_b`, with
+/// `k_b` the smallest count of at least [`MASS_CHANGE_MIN_CELLS`] cells
+/// whose total mass `m` changes by a factor `(m + dm) / m` within
+/// `[2/3, 3/2]` ([`MASS_CHANGE_MAX_FACTOR`]), or the whole star when no
+/// such count exists. Every cell of the region has its mass multiplied by
+/// that factor, so the outer resolution keeps its relative spacing; cells
+/// below keep their mass and every value exactly. This follows the idea of
+/// MESA `26.4.1`, which keeps the cell masses of the interior and moves the
+/// inner edge of the rescaled region inward until its rescaling factor lies
+/// between `0.67` and `1.5` (`star/private/adjust_mass.f90:740-772`, in
+/// `revise_q_and_dq`), and remaps composition by mass coordinate with
+/// accreted material added at the surface (`set_xa`, lines 835-874). It
+/// does not reproduce MESA's separate outer region of fixed mass fractions,
+/// its temperature limits on the region or its back-off at a composition
+/// change.
+///
+/// **Remap.** The old material of the region, as a column in mass from
+/// the region's base, loses its top `-dm` for a loss or gains a layer of
+/// accreted material of mass `dm` on top (composition and specific angular
+/// momentum from `rate`; other values from the outer cell). The new cells
+/// partition the new column, and each takes the mass-weighted average of
+/// the material it overlaps for species, `j_rot` and conserved fields.
+/// Intensive and lagged fields, `ln_rho` and `ln_t` take the value of the
+/// material at the cell's mass midpoint; face values (`ln_r`, `lum`,
+/// `vel`) take the value of the old face at or above the new face in mass.
+/// The structure is a starting point for the structure solve, which
+/// restores hydrostatic and thermal balance.
+///
+/// **Energy and time derivatives.** The stage runs before the structure
+/// solve gathers `history[0]`, so the solve's time derivatives start from
+/// the redistributed state and see no mass-change source: moved material
+/// carries its start-of-step temperature and density, lost material takes
+/// its specific internal energy out of the star, and accreted material
+/// arrives with the outer cell's temperature and density. The physics
+/// component computes the start-of-step energy of each cell from the
+/// trial state at `history[0]`, which equals the accepted state below the
+/// region. The returned estimate is the mass-weighted root-mean-square, over
+/// the star, of the difference between the mass-averaged `ln_t` of the
+/// material each new cell overlaps and the midpoint value it takes: the
+/// smearing of the thermal profile, which a component with the EOS may
+/// replace with an energy estimate.
+///
+/// # Errors
+///
+/// Returns [`EngineError::Component`] when `dm` is not finite, the state has
+/// no cells, or the loss is not smaller than the star's mass, and the
+/// errors of [`MassRate::validate`] for a gain.
+#[allow(clippy::too_many_lines)]
+pub fn redistribute_mass(
+    state: &mut State,
+    dm: f64,
+    rate: &MassRate,
+) -> Result<EstimatorTerm, EngineError> {
+    let bad = |message: &str| EngineError::Component {
+        component: "mass-change",
+        message: message.to_owned(),
+    };
+    let nz = state.n_zones();
+    if nz == 0 {
+        return Err(bad("the state has no cells"));
+    }
+    if !dm.is_finite() {
+        return Err(bad("the mass change is not finite"));
+    }
+    if dm == 0.0 {
+        return Ok(EstimatorTerm::zero(ErrorSource::Remap));
+    }
+    let total: f64 = state.dm.iter().sum();
+    if dm <= -total {
+        return Err(bad("the loss is not smaller than the star's mass"));
+    }
+    let ns = state.x.n_species();
+    if dm > 0.0 {
+        rate.validate(ns)?;
+    }
+    // The region: the outer `kb` cells.
+    let (mut kb, mut m_reg) = (0, 0.0);
+    while kb < nz {
+        m_reg += state.dm[kb];
+        kb += 1;
+        let factor = (m_reg + dm) / m_reg;
+        if kb >= MASS_CHANGE_MIN_CELLS
+            && factor * MASS_CHANGE_MAX_FACTOR >= 1.0
+            && factor <= MASS_CHANGE_MAX_FACTOR
+        {
+            break;
+        }
+    }
+    let m_new = m_reg + dm;
+    let factor = m_new / m_reg;
+    let mut new_dm: Vec<f64> =
+        state.dm[..kb].iter().map(|d| d * factor).collect();
+    let outer: f64 = new_dm[..kb - 1].iter().sum();
+    new_dm[kb - 1] = m_new - outer;
+    // The old column from the base up, then the new cells from the base up.
+    let mut column: Vec<Segment> = (0..kb)
+        .rev()
+        .map(|k| Segment {
+            mass: state.dm[k],
+            cell: Some(k),
+        })
+        .collect();
+    if dm < 0.0 {
+        let mut cut = -dm;
+        while let Some(top) = column.last_mut() {
+            if top.mass > cut {
+                top.mass -= cut;
+                break;
+            }
+            cut -= top.mass;
+            column.pop();
+        }
+    } else {
+        column.push(Segment {
+            mass: dm,
+            cell: None,
+        });
+    }
+    let old = state.clone();
+    let x_of = |seg: Segment, s: usize| match seg.cell {
+        Some(k) => old.x.get(s, k),
+        None => rate.accreted_x[s],
+    };
+    let j_of =
+        |seg: Segment, j: &[f64]| seg.cell.map_or(rate.accreted_j, |k| j[k]);
+    let cell_of = |seg: Segment| seg.cell.unwrap_or(0);
+    // Old face tops in mass from the region's base, for the face lookup.
+    let mut old_top = vec![0.0; kb];
+    let mut c = 0.0;
+    for k in (0..kb).rev() {
+        c += old.dm[k];
+        old_top[k] = c;
+    }
+    let mut acc_x = vec![0.0; ns];
+    let mut acc_f = vec![0.0; old.fields.len()];
+    let (mut idx, mut left) = (0, column[0].mass);
+    let (mut base, mut smear) = (0.0, 0.0);
+    for k in (0..kb).rev() {
+        let need_total = new_dm[k];
+        let mid = base + 0.5 * need_total;
+        let mut need = need_total;
+        let mut pos = base;
+        let (mut acc_j, mut acc_lnt) = (0.0, 0.0);
+        acc_x.fill(0.0);
+        acc_f.fill(0.0);
+        let mut mid_seg = column[idx];
+        while need > 0.0 {
+            let last = idx + 1 == column.len();
+            let ov = if last { need } else { need.min(left) };
+            let seg = column[idx];
+            if pos <= mid && mid <= pos + ov {
+                mid_seg = seg;
+            }
+            for (s, a) in acc_x.iter_mut().enumerate() {
+                *a += x_of(seg, s) * ov;
+            }
+            if let Some(j) = old.j_rot.as_deref() {
+                acc_j += j_of(seg, j) * ov;
+            }
+            for (a, f) in acc_f.iter_mut().zip(&old.fields) {
+                *a += f.values[cell_of(seg)] * ov;
+            }
+            acc_lnt += old.ln_t[cell_of(seg)] * ov;
+            pos += ov;
+            need -= ov;
+            left -= ov;
+            if left <= 0.0 && !last {
+                idx += 1;
+                left = column[idx].mass;
+            }
+        }
+        let src = cell_of(mid_seg);
+        state.dm[k] = need_total;
+        for (s, a) in acc_x.iter().enumerate() {
+            state.x.set(s, k, a / need_total);
+        }
+        if let Some(j) = state.j_rot.as_mut() {
+            j[k] = acc_j / need_total;
+        }
+        for ((f, a), of) in state.fields.iter_mut().zip(&acc_f).zip(&old.fields)
+        {
+            f.values[k] = match f.policy {
+                RemapPolicy::Conserved => a / need_total,
+                RemapPolicy::Intensive | RemapPolicy::Lagged => of.values[src],
+            };
+        }
+        state.ln_rho[k] = old.ln_rho[src];
+        state.ln_t[k] = old.ln_t[src];
+        let d = acc_lnt / need_total - old.ln_t[src];
+        smear += need_total * d * d;
+        // The face value at or above the new face top.
+        let top = base + need_total;
+        let f = (0..kb).rev().find(|&q| old_top[q] >= top).unwrap_or(0);
+        state.ln_r[k] = old.ln_r[f];
+        state.lum[k] = old.lum[f];
+        if let (Some(v), Some(ov)) = (state.vel.as_mut(), old.vel.as_ref()) {
+            v[k] = ov[f];
+        }
+        base = top;
+    }
+    Ok(EstimatorTerm {
+        source: ErrorSource::Remap,
+        value: (smear / (total + dm)).sqrt(),
+    })
 }

@@ -28,13 +28,16 @@
 //! mass, the mass of every species, total volume and total internal energy
 //! are conserved to rounding; total energy is not, because the
 //! gravitational energy of the redistributed mass changes at second order
-//! in the cell size. `T` follows from `rho`, `e` and the composition by
+//! in the cell size. The remap returns that change as its error estimate
+//! (source `Remap`): `|E_new - E_old| / (E_int + |E_grav|)_old`, with
+//! `E = E_int + E_grav`, `E_int = sum_k dm_k e_k` and
+//! `E_grav = -G sum_k dm_k (m_k / r_k + m_{k+1} / r_{k+1}) / 2` (the
+//! trapezoid rule in mass at the faces, the same on both meshes, with
+//! `m / r = 0` at the centre). `T` follows from `rho`, `e` and the composition by
 //! inverting the EOS ([`crate::eos::ln_t_from_e`]); `r` at every face
 //! follows from the cumulative volume from the centre; `L` at a new face
 //! inside a split cell is the mean of the cell's two face values, and is
 //! copied at every other face.
-
-use std::marker::PhantomData;
 
 use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
@@ -44,9 +47,10 @@ use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy};
 
-use crate::consts::FOUR_PI;
+use crate::consts::{FOUR_PI, G};
 use crate::eos::ln_t_from_e;
 use crate::mlt::Convection;
+use crate::physics::face_masses;
 use crate::profile::FaceProfile;
 use crate::species::{inv_mu, H1, HE4, N_SPECIES};
 
@@ -94,23 +98,18 @@ impl Default for MeshControls {
 
 /// The split/merge mesh component.
 #[derive(Debug, Clone)]
-pub struct SplitMerge<P: MathPolicy> {
+pub struct SplitMerge {
     /// Resolution settings.
     pub controls: MeshControls,
     /// Mixing-length parameter, for the profiles the plan reads.
     pub conv: Convection,
-    _policy: PhantomData<P>,
 }
 
-impl<P: MathPolicy> SplitMerge<P> {
+impl SplitMerge {
     /// A split/merge mesh with the given controls.
     #[must_use]
-    pub fn new(controls: MeshControls, conv: Convection) -> Self {
-        Self {
-            controls,
-            conv,
-            _policy: PhantomData,
-        }
+    pub const fn new(controls: MeshControls, conv: Convection) -> Self {
+        Self { controls, conv }
     }
 
     /// The size `s_k` of every cell (see the module documentation).
@@ -118,7 +117,10 @@ impl<P: MathPolicy> SplitMerge<P> {
     /// # Errors
     ///
     /// Returns [`EngineError`] when the profiles cannot be computed.
-    pub fn sizes(&self, state: &State) -> Result<Vec<f64>, EngineError> {
+    pub fn sizes<P: MathPolicy>(
+        &self,
+        state: &State,
+    ) -> Result<Vec<f64>, EngineError> {
         let c = &self.controls;
         let prof = FaceProfile::<P>::of(state, self.conv)?;
         let nz = state.n_zones();
@@ -154,13 +156,19 @@ impl<P: MathPolicy> SplitMerge<P> {
     }
 }
 
-impl<P: MathPolicy> Component for SplitMerge<P> {
+impl Component for SplitMerge {
     fn name(&self) -> &'static str {
         "toy-split-merge"
     }
+
+    fn error_sources(&self) -> &'static [ErrorSource] {
+        &[ErrorSource::Remap]
+    }
 }
 
-impl<P: MathPolicy> RowContributor for SplitMerge<P> {}
+impl<P: MathPolicy> RowContributor<P> for SplitMerge {
+    type Scratch = ();
+}
 
 /// Minmod slope limiter.
 fn minmod(a: f64, b: f64) -> f64 {
@@ -191,13 +199,13 @@ fn slopes(f: &[f64], dm: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-impl<P: MathPolicy> Mesh for SplitMerge<P> {
+impl<P: MathPolicy> Mesh<P> for SplitMerge {
     fn plan(
         &mut self,
         state: &State,
         _budget: &ErrorBudget,
     ) -> Result<Option<MeshPlan>, EngineError> {
-        let s = self.sizes(state)?;
+        let s = self.sizes::<P>(state)?;
         let nz = state.n_zones();
         let mut dm = Vec::with_capacity(nz + nz / 8);
         let mut changed = false;
@@ -231,7 +239,7 @@ impl<P: MathPolicy> Mesh for SplitMerge<P> {
         // The remap's EOS work is not counted yet (it is a few evaluations
         // per cell on steps that change the mesh).
         _work: &mut CostCounters,
-    ) -> Result<(), EngineError> {
+    ) -> Result<EstimatorTerm, EngineError> {
         remap::<P>(plan, from, to, self.conv)
     }
 
@@ -280,8 +288,24 @@ fn match_plan(old: &[f64], new: &[f64]) -> Option<Vec<Origin>> {
     (k == old.len()).then_some(out)
 }
 
+/// Total energy `E_int + E_grav` and the scale `E_int + |E_grav|` (erg)
+/// of cells `dm` with specific internal energies `e` and face radii
+/// `exp(ln_r)` (see the module documentation).
+fn energies<P: MathPolicy>(dm: &[f64], e: &[f64], ln_r: &[f64]) -> (f64, f64) {
+    let m = face_masses(dm);
+    let n = dm.len();
+    let m_over_r = |k: usize| if k < n { m[k] / P::exp(ln_r[k]) } else { 0.0 };
+    let (mut e_int, mut e_grav) = (0.0, 0.0);
+    for k in 0..n {
+        e_int += dm[k] * e[k];
+        e_grav -= G * dm[k] * 0.5 * (m_over_r(k) + m_over_r(k + 1));
+    }
+    (e_int + e_grav, e_int + e_grav.abs())
+}
+
 /// Conservative remap of `from` onto the cell masses of `plan` (see the
-/// module documentation).
+/// module documentation); returns the relative change of total energy as
+/// the remap error estimate.
 ///
 /// # Errors
 ///
@@ -293,7 +317,14 @@ pub fn remap<P: MathPolicy>(
     from: &State,
     to: &mut State,
     conv: Convection,
-) -> Result<(), EngineError> {
+) -> Result<EstimatorTerm, EngineError> {
+    if from.j_rot.is_some() || !from.fields.is_empty() {
+        return Err(EngineError::Component {
+            component: "toy-split-merge",
+            message: "the toy remap carries no rotation or component fields"
+                .to_owned(),
+        });
+    }
     let origins = match_plan(&from.dm, &plan.dm).ok_or_else(|| {
         EngineError::Component {
             component: "toy-split-merge",
@@ -313,6 +344,7 @@ pub fn remap<P: MathPolicy>(
     let mut ln_rho = vec![0.0; n_new];
     let mut ln_t = vec![0.0; n_new];
     let mut v_new = vec![0.0; n_new];
+    let mut e_new = vec![0.0; n_new];
     let mut lum = vec![0.0; n_new];
     for (i, origin) in origins.iter().enumerate() {
         let mut xi = [0.0; N_SPECIES];
@@ -353,6 +385,7 @@ pub fn remap<P: MathPolicy>(
             x.set(s, i, *xs);
         }
         v_new[i] = v;
+        e_new[i] = e;
         ln_rho[i] = -P::ln(v);
         ln_t[i] = ln_t_from_e::<P>(ln_rho[i], e, inv_mu(&xi), i)?;
     }
@@ -363,6 +396,8 @@ pub fn remap<P: MathPolicy>(
         r3 += 3.0 * plan.dm[i] * v_new[i] / FOUR_PI;
         ln_r[i] = P::ln(r3) / 3.0;
     }
+    let (e_old, scale) = energies::<P>(&from.dm, &prof.e, &from.ln_r);
+    let (e_tot, _) = energies::<P>(&plan.dm, &e_new, &ln_r);
     *to = State {
         dm: plan.dm.clone(),
         ln_rho,
@@ -370,11 +405,16 @@ pub fn remap<P: MathPolicy>(
         ln_r,
         lum,
         vel: None,
-        omega: None,
+        j_rot: None,
         x,
         age: from.age,
         dt: from.dt,
         model_number: from.model_number,
+        inner: from.inner,
+        fields: Vec::new(),
     };
-    Ok(())
+    Ok(EstimatorTerm {
+        source: ErrorSource::Remap,
+        value: (e_tot - e_old).abs() / scale,
+    })
 }

@@ -3,6 +3,7 @@
 //! operators (burn, mixing, remap), the starting model, and a short
 //! evolution through the engine.
 
+use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::mesh::MeshPlan;
 use spyres_next_engine::state::{Derived, State};
@@ -164,11 +165,18 @@ fn convective_mixing_conserves_species_and_homogenises_the_core() {
     let before: Vec<f64> =
         (0..N_SPECIES).map(|i| species_mass(&s, i)).collect();
     let prof = FaceProfile::<Exact>::of(&s, cfg.conv).unwrap();
-    let mut mix = ConvectiveMixing::<Exact>::new(cfg.conv);
+    let mut mix = ConvectiveMixing::new(cfg.conv);
     let mut w = CostCounters::default();
     // A step far longer than the convective turnover time.
-    mix.split_step(&mut s, &Derived::default(), 1e15, &mut w)
-        .unwrap();
+    Transport::<Exact>::split_step(
+        &mut mix,
+        &mut s,
+        &Derived::default(),
+        &spyres_next_engine::products::StepProducts::default(),
+        1e15,
+        &mut w,
+    )
+    .unwrap();
     for (i, b) in before.iter().enumerate() {
         let a = species_mass(&s, i);
         assert!(
@@ -214,7 +222,15 @@ fn remap_conserves_mass_species_volume_and_internal_energy() {
     }
     let plan = MeshPlan { dm };
     let mut out = s.clone();
-    remap::<Exact>(&plan, &s, &mut out, cfg.conv).unwrap();
+    let term = remap::<Exact>(&plan, &s, &mut out, cfg.conv).unwrap();
+    // The estimate is the relative total-energy change, set by the
+    // gravitational energy of the moved mass, second order in cell size.
+    assert_eq!(term.source, ErrorSource::Remap);
+    assert!(
+        term.value > 0.0 && term.value < 1e-3,
+        "remap {:e}",
+        term.value
+    );
     let totals = |st: &State| {
         let mut vol = 0.0;
         let mut eint = 0.0;

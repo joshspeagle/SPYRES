@@ -91,8 +91,8 @@ The loader (`spyres-next-capture`, module `mapping`) maps by name, never by posi
   reversal.
 - **Variables.** `lnd`, `lnT`, `lnR`, `L` and `v` map to `StructVar::{LnRho, LnT, LnR, Lum, Vel}`; the slots after
   `nvar_hydro` map to `VarClass::Composition(s)` in network order. Any other frozen variable (`u`, `w`, `Hp`,
-  `alpha_RTI`, `w_div_wc`, `j_rot`) has no field in `State` and is an error. Angular velocity is not a frozen solver
-  variable, so `State::omega` is `None`.
+  `alpha_RTI`, `w_div_wc`) has no field in `State` and is an error; `j_rot` is an error until capture maps it to
+  `State::j_rot`, which stays `None`.
 - **State.** `dm` from `DM`; `dt` from the call; `model_number` is the dumped model minus one (the start state is the end
   of model `m - 1`); `age` from the manifest. The start state is the solver state at the call: after remeshing and any
   operator-split burn of the step, before the first Newton correction.
