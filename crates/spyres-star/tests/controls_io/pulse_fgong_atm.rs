@@ -2,8 +2,11 @@
 //! Integration tests for [`spyres_star::pulse::fgong`] atmospheric attachment
 //! (`add_atmosphere = true` via `build_atm` and `store_point_data_atm`), loud
 //! unsupported/invalid error checks, `#746` `eos_proc` `log10(pgas) * LN10`
-//! consistency, and optional `SPYRES_ADIPLS_CAPTURES` parity on
-//! `astero_adipls` (`a0tap/store_000001.fgong.bin`).
+//! consistency, and `astero_adipls` FGONG comparison evolving 50 steps from
+//! `mesa_test_inputs` via `run_do_one_stage` and checking exact `to_bits()`
+//! equality on all `69,535` FGONG words against `a0tap/store_000001.fgong.bin`
+//! in `mesa_adipls_captures` (`SPYRES_ADIPLS_CAPTURES` or the fetched data
+//! directory).
 
 #![forbid(unsafe_code)]
 #![allow(clippy::float_cmp)]
@@ -11,6 +14,8 @@
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use spyres_atm::radiation_pressure;
 use spyres_const::{LN10, RSUN, STANDARD_CGRAV};
@@ -19,7 +24,9 @@ use spyres_math::log10;
 use spyres_star::controls::error_layout::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation,
 };
-use spyres_star::io::model_io::read_mod_str_with_dir;
+use spyres_star::inlist::runner::{
+    run_do_one_stage, ExtrasDirective, StarExtras, StarLogsOptions,
+};
 use spyres_star::micro::other_hooks::{
     OtherKapGetArgs, OtherKapGetHandle, OtherKapGetHook, OtherKapGetResult,
 };
@@ -27,8 +34,8 @@ use spyres_star::pulse::fgong::{get_fgong_data, PulseDataInput};
 use spyres_star::pulse::gyre_data::GyreDataError;
 use spyres_star::pulse::write::{FGONG_ICONST, FGONG_IVAR};
 use spyres_star::{
-    eval_photosphere_info, load_zams_model, set_hydro_vars, InlistBundle,
-    InlistLoadOptions, StarControls, StarJobControls, StarModel,
+    eval_photosphere_info, load_zams_model, set_hydro_vars, InlistLoadOptions,
+    StarControls, StarJobControls, StarModel,
 };
 
 fn build_hydrated_solar_zams() -> StarModel {
@@ -263,120 +270,209 @@ fn read_captured_fgong_bin(path: &Path) -> CapturedFgongBin {
     }
 }
 
-fn load_and_hydrate_captured_mod(
+struct ScratchDir(PathBuf);
+
+impl ScratchDir {
+    fn create(prefix: &str) -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let pid = std::process::id();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("{prefix}_{pid}_{nanos}_{seq}"));
+        std::fs::create_dir(&path).unwrap_or_else(|e| {
+            panic!("failed to create scratch dir {}: {e}", path.display());
+        });
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn copy_astero_adipls_inputs(src_dir: &Path, dst_dir: &Path) {
+    let entries = std::fs::read_dir(src_dir).unwrap_or_else(|e| {
+        panic!("failed to list {}: {e}", src_dir.display());
+    });
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|e| {
+            panic!("failed to read entry in {}: {e}", src_dir.display());
+        });
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let needed = name.starts_with("inlist")
+            || Path::new(name).extension().is_some_and(|ext| ext == "list")
+            || name == "standard_zams.mod";
+        if !needed {
+            continue;
+        }
+        let dst = dst_dir.join(name);
+        std::fs::copy(&path, &dst).unwrap_or_else(|e| {
+            panic!(
+                "failed to copy {} -> {}: {e}",
+                path.display(),
+                dst.display()
+            );
+        });
+    }
+}
+
+struct CaptureFgongAtStep50 {
+    captured: Option<(usize, Vec<f64>, Vec<Vec<f64>>)>,
+}
+
+impl StarExtras for CaptureFgongAtStep50 {
+    fn extras_check_model(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        if m.model_number == 50 && self.captured.is_none() {
+            assert!(
+                spyres_star::io::report::cached_photosphere_info(m).is_ok(),
+                "photosphere cache must be populated before model 50 check"
+            );
+            let input =
+                PulseDataInput::from_model(m).expect("evolved pulse input");
+            let (g, pd) = get_fgong_data(&input, true, false, true)
+                .expect("evolved astero_adipls fgong");
+            self.captured = Some((m.model_number, g, pd));
+            return ExtrasDirective::Terminate(String::from("captured_50"));
+        }
+        ExtrasDirective::KeepGoing
+    }
+}
+
+fn evolve_astero_adipls_to_step_50(
     case_dir: &Path,
-    mod_path: &Path,
-) -> StarModel {
-    let bundle = InlistBundle::from_file_in_case_dir_with_options(
-        case_dir,
-        "inlist",
+) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let scratch = ScratchDir::create("spyres_fgong_capture");
+    copy_astero_adipls_inputs(case_dir, scratch.path());
+    let mut extras = CaptureFgongAtStep50 { captured: None };
+    let outcome = run_do_one_stage(
+        scratch.path(),
+        "inlist_astero_adipls_header",
+        None,
+        None,
+        Some(52),
+        StarLogsOptions::default(),
         InlistLoadOptions {
             allow_unsupported_controls: true,
             resolution_factor: None,
         },
+        &mut extras,
+        Instant::now(),
     )
     .unwrap_or_else(|e| {
-        panic!("inlist load failed {}: {e}", case_dir.display())
+        panic!("run_do_one_stage failed for {}: {e}", case_dir.display());
     });
-    let mod_text = std::fs::read_to_string(mod_path).unwrap_or_else(|e| {
-        panic!("read mod failed {}: {e}", mod_path.display())
-    });
-    let mut controls = bundle.controls;
-    controls.calculate_brunt_n2 = true;
-    // `.mod` headers omit `initial_y`; MESA's `model_builder` resolves `< 0` to `0.24 + 2*initial_z`.
-    if controls.initial_y < 0.0 {
-        controls.initial_y = (0.24 + 2.0 * controls.initial_z).clamp(0.0, 1.0);
+    assert!(
+        outcome.terminated_by_extras,
+        "expected extras stop at model 50, got steps={} term={:?}",
+        outcome.report.steps_taken, outcome.report.termination_code
+    );
+    let (model_number, g, pd) = extras
+        .captured
+        .expect("model 50 FGONG capture was not produced");
+    assert_eq!(model_number, 50);
+    (g, pd)
+}
+
+fn resolve_astero_adipls_fgong_path() -> Option<PathBuf> {
+    let rel = "astero_adipls/a0tap/store_000001.fgong.bin";
+    if let Some(v) =
+        std::env::var_os("SPYRES_ADIPLS_CAPTURES").filter(|v| !v.is_empty())
+    {
+        let root = PathBuf::from(v);
+        assert!(
+            root.is_dir(),
+            "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
+            root.display()
+        );
+        let fgong_path = root.join(rel);
+        assert!(
+            fgong_path.is_file(),
+            "missing `{}` under SPYRES_ADIPLS_CAPTURES",
+            fgong_path.display()
+        );
+        return Some(fgong_path);
     }
-    let mut model =
-        read_mod_str_with_dir(&mod_text, controls, bundle.job, Some(case_dir))
-            .unwrap_or_else(|e| {
-                panic!("read_mod failed {}: {e}", mod_path.display())
-            });
-    model.restore_controls_snapshot("stage_1", "test_setup", None, None, Some(bundle.eos_config), None);
-    model.restore_controls_snapshot("stage_1", "test_setup", None, None, None, Some(bundle.kap_config));
-    set_hydro_vars(&mut model, false, true).unwrap_or_else(|e| {
-        panic!("set_hydro_vars failed {}: {e}", mod_path.display())
-    });
-    model
+    let root =
+        spyres_utils::resolve_spyres_data_dir().join("mesa_adipls_captures");
+    let fgong_path = root.join(rel);
+    if fgong_path.is_file() {
+        return Some(fgong_path);
+    }
+    assert!(
+        !spyres_utils::require_zero_skips_enabled(),
+        "the mesa_adipls_captures FGONG store is missing (`{}`; set \
+         SPYRES_ADIPLS_CAPTURES, run `spyres data fetch \
+         --include-test-inputs`, or set SPYRES_REQUIRE_ZERO_SKIPS=0 locally); \
+         #2190",
+        fgong_path.display()
+    );
+    eprintln!(
+        "NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out): missing {}",
+        fgong_path.display()
+    );
+    None
 }
 
 #[test]
-#[ignore = "#2190: needs a0tap/store_000001.fgong.bin absent from CI mesa_adipls_captures bundle (set SPYRES_ADIPLS_CAPTURES)"]
 fn test_fgong_atm_parity_against_astero_adipls_capture() {
-    let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").expect(
-        "set SPYRES_ADIPLS_CAPTURES to a local capture root containing \
-         astero_adipls/a0tap/store_000001.fgong.bin",
-    );
-    let root = PathBuf::from(raw.trim());
-    assert!(
-        root.is_dir(),
-        "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
-        root.display()
-    );
+    let Some(case_dir) = spyres_utils::require_mesa_test_input_path(
+        "astero/test_suite/astero_adipls",
+    ) else {
+        return;
+    };
+    let Some(fgong_path) = resolve_astero_adipls_fgong_path() else {
+        return;
+    };
 
-    let case_dir = root.join("astero_adipls");
-    let model = load_and_hydrate_captured_mod(
-        &case_dir,
-        &case_dir.join("pulse_tap/models/adipls_eval_000001_step_0000050.mod"),
-    );
-    let input = PulseDataInput::from_model(&model).expect("pulse input");
-    let (g, pd) =
-        get_fgong_data(&input, true, false, true).expect("astero_adipls fgong");
-    let cap =
-        read_captured_fgong_bin(&case_dir.join("a0tap/store_000001.fgong.bin"));
+    let (g, pd) = evolve_astero_adipls_to_step_50(&case_dir);
+    let cap = read_captured_fgong_bin(&fgong_path);
 
     assert_eq!(cap.iconst, FGONG_ICONST);
     assert_eq!(cap.ivar, FGONG_IVAR);
-    for (idx, (&got_v, &cap_v)) in
-        g.iter().zip(cap.global_data.iter()).enumerate()
-    {
-        if idx == 4 {
-            let denom = cap_v.abs().max(1.0);
-            assert!(
-                (got_v - cap_v).abs() / denom <= 1.0e-3,
-                "astero_adipls global[{idx}] got={got_v} cap={cap_v}"
-            );
-            continue;
-        }
-        let tol = if idx == 10 || idx == 11 {
-            1.0e-2
-        } else {
-            5.0e-4
-        };
-        let denom = cap_v.abs().max(1.0e-30);
-        assert!(
-            (got_v - cap_v).abs() / denom <= tol,
-            "astero_adipls global[{idx}] got={got_v:.12e} cap={cap_v:.12e}"
+    assert_eq!(g.len(), cap.global_data.len());
+    assert_eq!(pd.len(), cap.nn);
+    for idx in 0..FGONG_ICONST {
+        let got_v = g[idx];
+        let cap_v = cap.global_data[idx];
+        assert_eq!(
+            got_v.to_bits(),
+            cap_v.to_bits(),
+            "astero_adipls global[{idx}] got={got_v:.17e} ({:#018x}) \
+             cap={cap_v:.17e} ({:#018x})",
+            got_v.to_bits(),
+            cap_v.to_bits()
         );
     }
 
-    assert!(
-        pd.len().abs_diff(cap.nn) <= 4,
-        "astero_adipls atm nn got={} cap={}",
-        pd.len(),
-        cap.nn
-    );
-    for row in [0usize, 2, 3, 4, 6, 7, 9, 10, 11, 12, 13] {
-        let got_v = pd[0][row];
-        let cap_v = cap.point_data[row];
-        let rel = (got_v - cap_v).abs() / cap_v.abs().max(1.0e-30);
-        assert!(
-            rel <= 2.0e-2,
-            "astero_adipls atm top row={row}: got={got_v:.10e} cap={cap_v:.10e} rel={rel:.3e}"
-        );
-    }
-    let got_ctr = pd.last().expect("ctr");
-    let cap_ctr_base = (cap.nn - 1) * FGONG_IVAR;
-    assert_eq!(got_ctr[0], 0.0);
-    assert_eq!(got_ctr[1], cap.point_data[cap_ctr_base + 1]);
-    for row in [2usize, 3, 4, 5, 9, 10, 11, 12, 13, 17, 25, 26, 27] {
-        let got_v = got_ctr[row];
-        let cap_v = cap.point_data[cap_ctr_base + row];
-        let rel = (got_v - cap_v).abs() / cap_v.abs().max(1.0e-12);
-        assert!(
-            rel <= 5.0e-3,
-            "astero_adipls ctr row={row}: got={got_v:.10e} cap={cap_v:.10e} rel={rel:.3e}"
-        );
+    for (j, pd_row) in pd.iter().enumerate() {
+        let base = j * FGONG_IVAR;
+        assert_eq!(pd_row.len(), FGONG_IVAR);
+        for (row, &got_v) in pd_row.iter().enumerate() {
+            let cap_v = cap.point_data[base + row];
+            assert_eq!(
+                got_v.to_bits(),
+                cap_v.to_bits(),
+                "astero_adipls point[j={j}, row={row}] got={got_v:.17e} \
+                 ({:#018x}) cap={cap_v:.17e} ({:#018x})",
+                got_v.to_bits(),
+                cap_v.to_bits()
+            );
+        }
     }
 }
 

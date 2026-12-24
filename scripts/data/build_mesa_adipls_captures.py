@@ -4,10 +4,11 @@
 
 Stages the MESA 26.4.1 ADIPLS A0 glue-tap captures that the A2b parity test
 and the G1 measurement replay (``<case>/a0tap/{calls.tsv,modes.tsv,
-call_*.amdl.bin}``) into ``--stage``, writes ``PROVENANCE.json`` there, packs
-the staged tree into a deterministic tar archive (sorted members, fixed
-mtime, root ownership) compressed with zstd, and writes the per-file
-manifest ``src/spyres/data/bundle_hashes/mesa_adipls_captures.sha256.tsv``.
+call_*.amdl.bin}`` plus ``astero_adipls/a0tap/store_000001.fgong.bin``) into
+``--stage``, writes ``PROVENANCE.json`` there, packs the staged tree into a
+deterministic tar archive (sorted members, fixed mtime, root ownership)
+compressed with zstd, and writes the per-file manifest
+``src/spyres/data/bundle_hashes/mesa_adipls_captures.sha256.tsv``.
 
 The capture runs follow ``benchmarks/fortran_mesa/adipls_oracles/``
 (``build_mesa_overlay.sh`` then ``run_mesa_captures.sh <case>``). The
@@ -20,7 +21,7 @@ Usage::
 
     python scripts/data/build_mesa_adipls_captures.py --captures <dir> \\
         --histories <dir> --stage <dir>/data/mesa_adipls_captures \\
-        --out <archive> [--version v1]
+        --out <archive> [--version v2]
 
 Prints the archive SHA-256 and the sizes for ``bundles.toml``.
 """
@@ -49,6 +50,9 @@ CASES = (
     "fast_simplex",
     "surface_effects",
 )
+EXTRA_CASE_FILES: dict[str, tuple[str, ...]] = {
+    "astero_adipls": ("store_000001.fgong.bin",),
+}
 
 
 def _zstd_writer(path: pathlib.Path) -> BinaryIO:
@@ -72,21 +76,29 @@ def _stage(captures: pathlib.Path, histories: pathlib.Path, stage: pathlib.Path)
         src = captures / case / "a0tap"
         dst = stage / case / "a0tap"
         dst.mkdir(parents=True, exist_ok=True)
-        files = ["calls.tsv", "modes.tsv"] + sorted(
-            p.name for p in src.glob("call_*.amdl.bin")
-        )
+        amdl_files = sorted(p.name for p in src.glob("call_*.amdl.bin"))
+        extra_files = list(EXTRA_CASE_FILES.get(case, ()))
+        for name in extra_files:
+            if not (src / name).is_file():
+                raise SystemExit(f"{case}: missing required extra file {name}")
+        files = ["calls.tsv", "modes.tsv", *amdl_files, *extra_files]
         for name in files:
             shutil.copyfile(src / name, dst / name)
         tap = captures / case / "pulse_tap" / "modes.tsv"
         ref = histories / "runs" / "astero" / case / "pulse_tap" / "modes.tsv"
         if tap.read_bytes() != ref.read_bytes():
             raise SystemExit(f"{case}: pulse_tap/modes.tsv differs from histories")
-        cases[case] = {
+        rec: dict[str, object] = {
             "calls_tsv_sha256": _sha256(dst / "calls.tsv"),
             "modes_tsv_sha256": _sha256(dst / "modes.tsv"),
-            "amdl_bin_files": len(files) - 2,
+            "amdl_bin_files": len(amdl_files),
             "pulse_tap_modes_tsv_sha256": _sha256(tap),
         }
+        if extra_files:
+            rec["extra_files"] = {
+                name: _sha256(dst / name) for name in extra_files
+            }
+        cases[case] = rec
     return cases
 
 
@@ -125,10 +137,11 @@ def _provenance(
             "build": run["recipe"]["build"],
             "run": run["recipe"]["run"],
         },
-        "contents": "<case>/a0tap/{calls.tsv,modes.tsv,call_*.amdl.bin}: "
-        "the ADIPLS A0 glue-tap captures (the inputs and the modes of every "
-        "get_modes call); store_*.bin files and the rest of the run "
-        "directories are not included",
+        "contents": "<case>/a0tap/{calls.tsv,modes.tsv,call_*.amdl.bin} plus "
+        "astero_adipls/a0tap/store_000001.fgong.bin: the ADIPLS A0 glue-tap "
+        "captures (the inputs and the modes of every get_modes call, plus the "
+        "first astero_adipls FGONG store); other store_*.bin files and the "
+        "rest of the run directories are not included",
         "taps_change_nothing": "the runs' pulse_tap/modes.tsv are "
         "byte-identical to runs/astero/<case>/pulse_tap/modes.tsv of the "
         "mesa-histories bundle, so the taps changed nothing",
@@ -159,7 +172,7 @@ def main() -> None:
     parser.add_argument("--histories", type=pathlib.Path, required=True)
     parser.add_argument("--stage", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--version", default="v1")
+    parser.add_argument("--version", default="v2")
     args = parser.parse_args()
     cases = _stage(args.captures, args.histories, args.stage)
     prov = _provenance(args.captures, cases, args.version)
