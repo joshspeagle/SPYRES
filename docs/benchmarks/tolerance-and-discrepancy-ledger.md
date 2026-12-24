@@ -6,7 +6,7 @@
 
 ## 1. Three-Level Numerics Policy & Test-Suite Tolerance Classes
 
-### 1.1 Three Fidelity Levels for Canonical Rust `"strict"` Mode
+### 1.1 Three Verification Levels for Canonical Rust `"strict"` Mode
 
 | Level | Requirement | Enforcement Gate |
 | :--- | :--- | :--- |
