@@ -310,7 +310,7 @@ impl SectionWalk<'_> {
 /// returns one load [`ControlWriteLog`] per namelist (scoped to `stage_id`)
 /// holding an `InlistAssignment` event for every assignment, in read order.
 /// With `defaults`, an unsubscripted assignment to an array control is
-/// recorded under its first element's subscript ([`SectionWalk`]).
+/// recorded under its first element's subscript (`SectionWalk`).
 ///
 /// # Errors
 /// Returns a message when the entry inlist or an extra inlist it names cannot
