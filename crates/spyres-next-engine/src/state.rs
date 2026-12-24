@@ -295,6 +295,12 @@ pub struct Derived {
     /// list means evaluated. Charged to the cache share
     /// ([`Derived::cache_term`]); a refresh of a zone sets it to `0`.
     pub extrapolated: Vec<f64>,
+    /// Per zone, the `[ln rho, ln T]` a kept zone's data were evaluated at
+    /// (the last Newton iterate, `#2225`); `NaN` for a zone evaluated at
+    /// the state it is handed with, and empty when no zone was kept. With
+    /// the state's composition these inputs reproduce the data exactly,
+    /// which is how a restore rebuilds them ([`crate::engine::KeptZone`]).
+    pub kept_inputs: Vec<[f64; 2]>,
 }
 
 impl Derived {

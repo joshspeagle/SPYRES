@@ -384,10 +384,12 @@ impl Termination for Logged {
 /// What [`OneStep`] does with its estimate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OneMode {
-    /// Not used: the toy rule alone.
+    /// The prediction is hidden from the termination: two iterations unless
+    /// the first correction alone is within the stop fraction.
     #[default]
     Off,
-    /// Accepts after one iteration on the estimate.
+    /// The engine's rule: the toy termination reads the prediction and
+    /// may accept after one iteration.
     Act,
     /// Records the estimate, then iterates once more to measure the true
     /// remaining error (the answer is the two-iteration one).
@@ -397,6 +399,9 @@ pub enum OneMode {
 /// Per one-iteration acceptance: the estimated remaining error and, in
 /// shadow mode, the next correction norm (the error actually left).
 pub type OneStats = Arc<Mutex<Vec<(f64, f64)>>>;
+
+/// Per solve, the prediction displacement its first iteration saw.
+pub type PredictionLog = Arc<Mutex<Vec<Option<f64>>>>;
 
 /// A termination that can accept after one iteration, taking the ratio of
 /// the first correction to the predictor's displacement as the contraction
@@ -414,8 +419,9 @@ pub struct OneStep {
     pub mode: OneMode,
     /// Acceptance records.
     pub stats: OneStats,
+    /// First-iteration predictions.
+    pub log: PredictionLog,
     pending: Option<f64>,
-    remaining: Option<f64>,
 }
 
 impl OneStep {
@@ -426,64 +432,77 @@ impl OneStep {
         one: OneInfo,
         mode: OneMode,
         stats: OneStats,
+        log: PredictionLog,
     ) -> Self {
         Self {
             inner,
             one,
             mode,
             stats,
+            log,
             pending: None,
-            remaining: None,
         }
     }
 }
 
 impl Termination for OneStep {
     fn check(&mut self, rec: &IterationRecord, tol: f64) -> Verdict {
-        self.remaining = None;
-        let verdict = self.inner.check(rec, tol);
+        if rec.iteration == 1 {
+            if let Ok(mut log) = self.log.lock() {
+                log.push(rec.prediction);
+            }
+        }
         if let Some(est) = self.pending.take() {
             if let Ok(mut st) = self.stats.lock() {
                 st.push((est, rec.correction_norm));
             }
         }
-        if rec.iteration != 1 || self.mode == OneMode::Off {
-            return verdict;
-        }
-        let d_c1 = self.one.lock().ok().and_then(|mut sh| sh.d_c1.take());
-        if verdict != Verdict::Continue {
-            return verdict;
-        }
-        let Some((d, c1)) = d_c1 else {
-            return verdict;
+        let stripped = IterationRecord {
+            prediction: None,
+            ..*rec
         };
-        let q = if d > 0.0 { c1 / d } else { f64::INFINITY };
-        if q.is_nan() || q >= 0.5 {
-            return verdict;
-        }
-        let est = rec.correction_norm * q / (1.0 - q);
-        if est > RemainingError::STOP_FRACTION * tol {
-            return verdict;
-        }
         match self.mode {
+            OneMode::Off => self.inner.check(&stripped, tol),
             OneMode::Act => {
-                if let Ok(mut st) = self.stats.lock() {
-                    st.push((est, f64::NAN));
+                // The engine's rule (the toy termination reads the
+                // prediction); log the one-iteration acceptances the rule
+                // without a prediction would not have made.
+                let verdict = self.inner.check(rec, tol);
+                let plain =
+                    rec.correction_norm <= RemainingError::STOP_FRACTION * tol;
+                if rec.iteration == 1
+                    && rec.prediction.is_some()
+                    && verdict == Verdict::Converged
+                    && !plain
+                {
+                    if let Ok(mut st) = self.stats.lock() {
+                        st.push((self.inner.remaining_error(), f64::NAN));
+                    }
                 }
-                self.remaining = Some(est);
-                Verdict::Converged
-            }
-            OneMode::Shadow => {
-                self.pending = Some(est);
                 verdict
             }
-            OneMode::Off => verdict,
+            OneMode::Shadow => {
+                // Iterate as without a prediction; where the engine's rule
+                // would have stopped after one iteration, record its
+                // estimate and the next correction (the error left).
+                let verdict = self.inner.check(&stripped, tol);
+                if rec.iteration == 1 && verdict == Verdict::Continue {
+                    if let Some(d) = rec.prediction {
+                        let q = rec.correction_norm / d;
+                        let est = rec.correction_norm * q / (1.0 - q);
+                        if q < 0.5 && est <= RemainingError::STOP_FRACTION * tol
+                        {
+                            self.pending = Some(est);
+                        }
+                    }
+                }
+                verdict
+            }
         }
     }
 
     fn remaining_error(&self) -> f64 {
-        self.remaining
-            .unwrap_or_else(|| self.inner.remaining_error())
+        self.inner.remaining_error()
     }
 }
 
@@ -581,6 +600,8 @@ pub struct Probes {
     pub one_mode: OneMode,
     /// One-iteration acceptance records.
     pub one_stats: OneStats,
+    /// First-iteration predictions, per solve.
+    pub predictions: PredictionLog,
 }
 
 /// The components of a probe arm.
@@ -617,6 +638,7 @@ pub fn components<P: MathPolicy, I: Integrator, T: Transport<P>>(
                 Arc::clone(&probes.one),
                 probes.one_mode,
                 Arc::clone(&probes.one_stats),
+                Arc::clone(&probes.predictions),
             ),
             AlwaysRefresh,
             Recording {

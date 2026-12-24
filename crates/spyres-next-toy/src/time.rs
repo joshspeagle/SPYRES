@@ -190,7 +190,10 @@ impl Controller for MesaController {
 
 /// Newton termination on the estimated remaining error: with correction
 /// norm `c` and contraction `q` (ratio to the previous norm), the error
-/// left is `c q / (1 - q)` once `q < 0.9`, and `c` before that. Stops when
+/// left is `c q / (1 - q)` once `q < 0.9`, and `c` before that. At the
+/// first iteration of a solve started from a trusted prediction, `q` is
+/// the ratio of `c` to the prediction's displacement when below 0.5
+/// ([`IterationRecord::prediction`]). Stops when
 /// it is at most [`RemainingError::STOP_FRACTION`] of the tolerance;
 /// reports divergence when the correction grows by more than a factor 2 at
 /// the third iteration or later, or is not finite.
@@ -215,7 +218,16 @@ impl Termination for RemainingError {
         if !c.is_finite() {
             return Verdict::Diverged;
         }
-        let q = rec.contraction.unwrap_or(1.0);
+        // At the first iteration of a solve started from a trusted
+        // prediction, the ratio of the correction to the prediction's
+        // displacement stands in for the contraction, so a solve can stop
+        // after one iteration (`#2225`); it is used only below 0.5.
+        let q = rec.contraction.unwrap_or_else(|| {
+            rec.prediction
+                .map(|d| c / d)
+                .filter(|q| *q < 0.5)
+                .unwrap_or(1.0)
+        });
         if rec.iteration >= 3 && q > 2.0 {
             return Verdict::Diverged;
         }
@@ -298,7 +310,17 @@ impl Splitting for LieSplitting {
         &self.0
     }
 
+    /// Not an estimate: the toy does not estimate its splitting error, and
+    /// returns zero so the budget leaves the source out. At 16 solar masses
+    /// the two orders' ages differ by up to 5.9% over central hydrogen at
+    /// the default steps, converging at first order (`#2225`); run outputs
+    /// say "not estimated" ([`LieSplitting::ESTIMATE`]).
     fn estimate(&self) -> EstimatorTerm {
         EstimatorTerm::zero(ErrorSource::Split)
     }
+}
+
+impl LieSplitting {
+    /// What run outputs report for the splitting error.
+    pub const ESTIMATE: &'static str = "not estimated";
 }

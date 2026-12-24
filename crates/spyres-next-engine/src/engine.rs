@@ -358,6 +358,10 @@ impl<P: MathPolicy, R: Recipe<P>> Micro<'_, P, R> {
             derived.extrapolated.resize(nz, 0.0);
             derived.extrapolated[zones.clone()].fill(0.0);
         }
+        if !derived.kept_inputs.is_empty() {
+            derived.kept_inputs.resize(nz, [f64::NAN; 2]);
+            derived.kept_inputs[zones.clone()].fill([f64::NAN; 2]);
+        }
         for k in zones {
             derived.versions.bump(k);
         }
@@ -397,7 +401,10 @@ fn input_moves(
             let dt = ct.map_or(0.0, |i| (x[k * nb + i] - from.ln_t[k]).abs());
             let first =
                 |f: &Field| f.d_ln_rho[k].abs() * dr + f.d_ln_t[k].abs() * dt;
-            let mut m = first(&eos.ln_p);
+            // `ln P` is held absolute: its bound carries a rounding floor
+            // of 8 ulp of `|ln P|` (one ulp is 7e-15 at `|ln P| ~ 40`).
+            let mut m =
+                first(&eos.ln_p) + 8.0 * f64::EPSILON * eos.ln_p.val[k].abs();
             for f in rel {
                 let v = f.val[k].abs();
                 let d = first(f);
@@ -416,6 +423,33 @@ fn input_moves(
             }
         })
         .collect()
+}
+
+/// Moves the start of a solve `x` to the integrator's prediction from
+/// `past` (nothing when `past` is empty) and returns its weighted RMS
+/// displacement, in the Newton correction norm, when the prediction is
+/// `trusted` for a one-iteration estimate (`#2225`: not in a retry, not
+/// right after a remesh); `None` otherwise or when nothing moved.
+fn predict<I: Integrator + ?Sized>(
+    integrator: &I,
+    past: &[PastStep],
+    trusted: bool,
+    layout: &Layout,
+    dt: f64,
+    x: &mut [f64],
+) -> Option<f64> {
+    if past.is_empty() {
+        return None;
+    }
+    let x0 = x.to_vec();
+    integrator.predict(past, dt, x);
+    if !trusted {
+        return None;
+    }
+    let mut w = vec![0.0; x.len()];
+    integrator.weights(layout, x, &mut w);
+    let d: Vec<f64> = x.iter().zip(&x0).map(|(a, b)| a - b).collect();
+    Some(crate::budget::weighted_rms(layout, &d, &w)).filter(|d| *d > 0.0)
 }
 
 /// After a structure solve with unknowns `x`, keeps the microphysics of
@@ -437,11 +471,14 @@ fn keep_settled(
     }
     let bounds = input_moves(layout, from, derived, x);
     derived.extrapolated.resize(nz, 0.0);
+    derived.kept_inputs.resize(nz, [f64::NAN; 2]);
     for (k, b) in bounds.iter().enumerate() {
         if *b <= cache_tol {
             derived.extrapolated[k] = *b;
+            derived.kept_inputs[k] = [from.ln_rho[k], from.ln_t[k]];
         } else {
             derived.versions.0[k] = 0;
+            derived.kept_inputs[k] = [f64::NAN; 2];
         }
     }
 }
@@ -668,6 +705,8 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     mass_rate: Option<MassRate>,
     past: Vec<PastStep>,
     poisoned: Option<String>,
+    /// Whether the current try follows a rejected or failed one.
+    retrying: bool,
     layout: Layout,
     budget: ErrorBudget,
     rails: Rails,
@@ -744,6 +783,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             mass_rate: None,
             past: Vec::new(),
             poisoned: None,
+            retrying: false,
             layout,
             budget,
             rails: settings.rails,
@@ -1052,7 +1092,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         plan.mark = self.work;
         self.work.record(WorkEvent::Try, 1);
         self.state.reset_trial();
-        if plan.tries > 0 {
+        self.retrying = plan.tries > 0;
+        if self.retrying {
             // The derived data belong to the abandoned try's state.
             self.derived.invalidate();
         }
@@ -1149,7 +1190,75 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             past: self.past.clone(),
             products: self.products.clone(),
             mass_rate: self.mass_rate.clone(),
+            kept: self.kept_zones(),
         }
+    }
+
+    /// The kept zones of the accepted state's microphysics.
+    fn kept_zones(&self) -> Vec<KeptZone> {
+        let d = &self.derived;
+        let nz = self.state.current().n_zones();
+        if !d.is_current(nz) || d.kept_inputs.len() != nz {
+            return Vec::new();
+        }
+        d.kept_inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| !v[0].is_nan())
+            .map(|(zone, v)| KeptZone {
+                zone,
+                ln_rho: v[0],
+                ln_t: v[1],
+                bound: d.extrapolated.get(zone).copied().unwrap_or(0.0),
+            })
+            .collect()
+    }
+
+    /// Rebuilds the accepted state's microphysics after a restore: every
+    /// zone at the state, except kept zones, evaluated at their recorded
+    /// inputs, so a restored run continues bit for bit like the run that
+    /// took the snapshot.
+    fn refresh_restored(
+        &mut self,
+        kept: &[KeptZone],
+    ) -> Result<(), EngineError> {
+        if kept.is_empty() {
+            return Ok(self.refresh_current()?);
+        }
+        let nz = self.state.current().n_zones();
+        let mut at = self.state.current().clone();
+        for z in kept {
+            if z.zone >= nz {
+                return Err(EngineError::Component {
+                    component: "snapshot",
+                    message: format!("kept zone {} beyond {nz} zones", z.zone),
+                });
+            }
+            at.ln_rho[z.zone] = z.ln_rho;
+            at.ln_t[z.zone] = z.ln_t;
+        }
+        let c = &self.components;
+        let micro = Micro::<P, R> {
+            eos: &c.eos,
+            opacity: &c.opacity,
+            neutrino: &c.neutrino,
+            species: &self.species,
+        };
+        micro.refresh(
+            &mut self.scratch,
+            &at,
+            &mut self.derived,
+            std::slice::from_ref(&(0..nz)),
+            &mut self.work,
+        )?;
+        let d = &mut self.derived;
+        d.extrapolated.resize(nz, 0.0);
+        d.kept_inputs.resize(nz, [f64::NAN; 2]);
+        for z in kept {
+            d.extrapolated[z.zone] = z.bound;
+            d.kept_inputs[z.zone] = [z.ln_rho, z.ln_t];
+        }
+        Ok(())
     }
 
     fn snapshot_names(&self) -> Vec<&'static str> {
@@ -1261,7 +1370,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         self.past.clone_from(&snap.past);
         self.products.clone_from(&snap.products);
         self.remap_term = None;
-        self.refresh_current()?;
+        self.refresh_restored(&snap.kept)?;
         Ok(())
     }
 
@@ -1414,6 +1523,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             work,
             past,
             products,
+            retrying,
+            remap_term,
             ..
         } = self;
         let Components {
@@ -1447,9 +1558,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         let mut x = vec![0.0; n];
         layout.gather(trial, &mut x)?;
         history.push(x.clone());
-        if !past.is_empty() {
-            integrator.predict(past, dt, &mut x);
-        }
+        let trust = remap_term.is_none() && !*retrying;
+        newton.predicted(predict(integrator, past, trust, layout, dt, &mut x));
         let coupled_transport = coupled.then_some(&*transport);
         for i in 0..integrator.n_stages() {
             let stage = integrator.stage(i);
@@ -1489,18 +1599,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             terms.push(outcome.error);
             history.push(x.clone());
         }
-        // The microphysics of the last evaluated iterate (still in `trial`)
-        // serve the converged state in zones where their first-order change
-        // over the last correction is at most the cache share; that change
-        // is their error bound, charged to `ErrorSource::Cache`.
-        // Other zones are refreshed before the next read (`#2225`).
-        keep_settled(
-            layout,
-            trial,
-            derived,
-            &x,
-            budget.tolerance(ErrorSource::Cache),
-        );
+        let cache_tol = budget.tolerance(ErrorSource::Cache);
+        keep_settled(layout, trial, derived, &x, cache_tol);
         layout.scatter(&x, trial)?;
         let mut w = vec![0.0; n];
         integrator.weights(layout, &x, &mut w);
@@ -1803,6 +1903,24 @@ pub struct EngineSnapshot {
     pub products: StepProducts,
     /// The external mass rate ([`Engine::set_mass_rate`]).
     pub mass_rate: Option<MassRate>,
+    /// Zones whose microphysics were kept from the last Newton iterate
+    /// rather than evaluated at the state (`#2225`), with the inputs they
+    /// were evaluated at, so a restore rebuilds them exactly.
+    pub kept: Vec<KeptZone>,
+}
+
+/// A zone whose microphysics were kept from the last Newton iterate
+/// ([`EngineSnapshot::kept`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeptZone {
+    /// Zone index.
+    pub zone: usize,
+    /// `ln rho` the data were evaluated at.
+    pub ln_rho: f64,
+    /// `ln T` the data were evaluated at.
+    pub ln_t: f64,
+    /// The error bound charged for them ([`Derived::extrapolated`]).
+    pub bound: f64,
 }
 
 /// A provider input found out of domain on a trial state, recovered by a

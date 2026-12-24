@@ -135,6 +135,13 @@ pub struct IterationRecord {
     pub max_zone: usize,
     /// That largest weighted correction (dimensionless).
     pub max_correction: f64,
+    /// At the first iteration of a solve that started from a trusted
+    /// prediction ([`Newton::predicted`]), the weighted RMS norm of the
+    /// prediction's displacement from the start of the step, in the same
+    /// norm as `correction_norm`; `None` otherwise. Its ratio to the first
+    /// correction lets a termination estimate a contraction after one
+    /// iteration (`#2225`).
+    pub prediction: Option<f64>,
 }
 
 /// Verdict of a termination test.
@@ -229,6 +236,12 @@ pub trait Newton<L: BlockTridiagonalSolver>: Component {
     /// Drops any held factorization (called after a remesh changes the
     /// system's shape).
     fn invalidate(&mut self);
+
+    /// Tells the next solve that its initial iterate is a prediction that
+    /// moved the unknowns by `displacement` (weighted RMS norm), or that
+    /// there is no trusted prediction (`None`: first step, after a remesh
+    /// or in a retry). Consumed by the next solve; the default ignores it.
+    fn predicted(&mut self, _displacement: Option<f64>) {}
 }
 
 /// The shared Newton loop, parameterised by its three policies.
@@ -250,6 +263,8 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     dx: Vec<f64>,
     w: Vec<f64>,
     jac: BlockTridiagonal,
+    /// The prediction displacement for the next solve.
+    prediction: Option<f64>,
 }
 
 impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
@@ -270,6 +285,7 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             dx: Vec::new(),
             w: Vec::new(),
             jac: BlockTridiagonal::zeros(0, 0),
+            prediction: None,
         }
     }
 
@@ -358,8 +374,10 @@ where
             dx,
             w,
             jac,
+            prediction,
         } = self;
         let mut last: Option<IterationRecord> = None;
+        let prediction = prediction.take();
         for iteration in 1..=*max_iterations {
             work.record(WorkEvent::Iteration, 1);
             work.record(WorkEvent::ZoneIterations, nz as u64);
@@ -406,6 +424,7 @@ where
                 step_fraction,
                 max_zone,
                 max_correction,
+                prediction: if iteration == 1 { prediction } else { None },
             };
             match termination.check(&record, tol) {
                 Verdict::Converged => {
@@ -430,6 +449,10 @@ where
 
     fn invalidate(&mut self) {
         self.factor = None;
+    }
+
+    fn predicted(&mut self, displacement: Option<f64>) {
+        self.prediction = displacement;
     }
 }
 
