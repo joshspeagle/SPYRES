@@ -100,6 +100,9 @@ pub struct StarConfig {
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
+    /// Winds through the engine's conservative remap with a homologous
+    /// starting guess ([`WindMesh::engine_remap`]).
+    pub wind_engine_remap: bool,
     /// Splitting error target (mass fraction, relative above the burn
     /// floors), used with `corrector`.
     pub split_target: f64,
@@ -139,6 +142,7 @@ impl StarConfig {
             reimers_eta: 0.0,
             corrector: false,
             surface_half_cell: true,
+            wind_engine_remap: true,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
             max_dt_yr: 1e9,
@@ -231,7 +235,7 @@ impl StarConfig {
             eos,
             opacity: kap,
             neutrino: OracleNeu,
-            mesh: WindMesh::default(),
+            mesh: WindMesh::new(self.wind_engine_remap),
             integrator: BeVarcontrol::new(self.time_lte),
             controller: StarController {
                 schedule: self.schedule.iter().copied().collect(),

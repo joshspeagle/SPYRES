@@ -127,10 +127,10 @@ impl Composer {
         }
     }
 
-    /// Local burn error `max_k |dX_n - (h_n / h_{n-1}) dX_{n-1}| h_n / (h_n
-    /// + h_{n-1}) / max(X, floor)` over `h1` and `he4`, with the previous
-    /// accepted step's changes; `None` without one. Records this solve's
-    /// changes.
+    /// Local burn error over `h1` and `he4`:
+    /// `max_k |dX_n - r dX_{n-1}| h_n / (h_n + h_{n-1}) / max(X, floor)`
+    /// with `r = h_n / h_{n-1}` and the previous accepted step's changes;
+    /// `None` without one. Records this solve's changes.
     fn local_error(
         &self,
         age: f64,

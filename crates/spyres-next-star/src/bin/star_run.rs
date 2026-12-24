@@ -117,6 +117,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             *d *= 0.9 + 0.2 * u;
         }
     }
+    // `STAR_WIND_REMAP=legacy` (lab): winds by rescaling the outer layer
+    // keeping every value, instead of the engine's remap (default).
+    if std::env::var("STAR_WIND_REMAP").is_ok_and(|v| v == "legacy") {
+        cfg.wind_engine_remap = false;
+    }
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
     cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
     let mut start = load_start(dir, 1)?;

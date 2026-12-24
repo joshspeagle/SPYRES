@@ -3,7 +3,8 @@
 //! (the regime of a main-sequence wind on a stellar mesh, `#2222`).
 
 use spyres_next_engine::mesh::{
-    redistribute_mass, redistribute_mass_within, MassRate,
+    redistribute_mass, redistribute_mass_mapped, redistribute_mass_within,
+    MassRate, StructureGuess,
 };
 use spyres_next_engine::state::{SpeciesMajor, State};
 
@@ -99,13 +100,13 @@ fn a_factor_bound_not_above_one_is_an_error() {
 }
 
 #[test]
-fn a_bounded_factor_still_gives_the_outer_cells_deep_temperatures() {
-    // The remap is conservative by mass column from the region's base, so
-    // after a loss the new outer cells hold material from an exterior mass
-    // of about the loss: their starting `ln T` comes from far below. This
-    // documents why a real star's structure solve still failed with the
-    // bound (#2222); a homologous starting guess for `ln rho`, `ln T`, `r`
-    // and `L` (relative position in the region) avoids it.
+fn a_bounded_factor_with_the_midpoint_guess_gives_the_outer_cells_deep_temperatures(
+) {
+    // The midpoint guess takes `ln T` from the material at each new cell's
+    // mass midpoint, conservative by column from the region's base: after
+    // a loss the outer cells sit at an exterior mass of about the loss, far
+    // below their own. A real star's structure solve failed from this
+    // starting guess (#2222).
     let old = star();
     let mut st = old.clone();
     let total: f64 = old.dm.iter().sum();
@@ -113,4 +114,108 @@ fn a_bounded_factor_still_gives_the_outer_cells_deep_temperatures() {
         .unwrap();
     let jump = st.ln_t[0] - old.ln_t[0];
     assert!(jump > 0.3, "outer cell ln T moved by {jump}");
+}
+
+#[test]
+fn the_homologous_guess_keeps_each_cells_structure_and_remaps_its_material() {
+    let mut old = star();
+    // A composition gradient in the outer cells, so the remap is visible.
+    for k in 0..40 {
+        #[allow(clippy::cast_precision_loss)]
+        let h = 0.7 - 0.01 * k as f64;
+        old.x.set(0, k, h);
+        old.x.set(1, k, 1.0 - h);
+    }
+    let mut st = old.clone();
+    let total: f64 = old.dm.iter().sum();
+    let loss = 1e-8 * total;
+    let (_, map) = redistribute_mass_mapped(
+        &mut st,
+        -loss,
+        &loss_rate(),
+        1.001,
+        StructureGuess::Homologous,
+    )
+    .unwrap();
+    st.validate().unwrap();
+    assert_eq!(st.ln_t, old.ln_t);
+    assert_eq!(st.ln_rho, old.ln_rho);
+    assert_eq!(st.ln_r, old.ln_r);
+    assert_eq!(st.lum, old.lum);
+    // Composition is the conservative remap: hydrogen mass closes with the
+    // material removed from the top of the column.
+    let h_old: f64 = (0..old.n_zones())
+        .map(|k| old.x.get(0, k) * old.dm[k])
+        .sum();
+    let h_new: f64 = (0..st.n_zones()).map(|k| st.x.get(0, k) * st.dm[k]).sum();
+    let h_removed = removed_from_top(&old, loss, |k| old.x.get(0, k));
+    assert!(
+        ((h_old - h_removed) - h_new).abs() <= 64.0 * f64::EPSILON * h_old,
+        "hydrogen {h_new} vs {}",
+        h_old - h_removed
+    );
+    // The map's mass per new cell equals the new cell's mass.
+    for k in 0..map.region {
+        let m: f64 = map.pieces[map.starts[k]..map.starts[k + 1]]
+            .iter()
+            .map(|p| p.1)
+            .sum();
+        assert!((m - st.dm[k]).abs() <= 1e-12 * st.dm[k], "cell {k}");
+    }
+}
+
+/// The integral of a specific quantity `q` over the top `loss` grams of
+/// the old star.
+fn removed_from_top(old: &State, loss: f64, q: impl Fn(usize) -> f64) -> f64 {
+    let (mut left, mut acc) = (loss, 0.0);
+    for (k, &m) in old.dm.iter().enumerate() {
+        let take = left.min(m);
+        acc += take * q(k);
+        left -= take;
+        if left <= 0.0 {
+            break;
+        }
+    }
+    acc
+}
+
+#[test]
+fn start_of_step_energy_from_the_map_closes_the_energy_budget_of_a_loss() {
+    // Internal energy before the loss = internal energy the remapped cells
+    // start the step with + energy carried off by the lost material, to
+    // round-off: the structure solve's eps_grav, which compares the end
+    // of step energy with this start-of-step energy, then sees no energy
+    // created or destroyed by the remap.
+    let old = star();
+    #[allow(clippy::cast_precision_loss)]
+    let e_old: Vec<f64> = (0..old.n_zones())
+        .map(|k| 1e12 * (1.0 + 0.05 * k as f64))
+        .collect();
+    let mut st = old.clone();
+    let total: f64 = old.dm.iter().sum();
+    let loss = 1e-8 * total;
+    let (_, map) = redistribute_mass_mapped(
+        &mut st,
+        -loss,
+        &loss_rate(),
+        1.001,
+        StructureGuess::Homologous,
+    )
+    .unwrap();
+    let e_start = map.remap_specific(&e_old, f64::NAN);
+    let before: f64 = e_old.iter().zip(&old.dm).map(|(e, m)| e * m).sum();
+    let after: f64 = e_start.iter().zip(&st.dm).map(|(e, m)| e * m).sum();
+    let carried = removed_from_top(&old, loss, |k| e_old[k]);
+    assert!(
+        (before - after - carried).abs() <= 64.0 * f64::EPSILON * before,
+        "budget residual {:e} of {before:e}",
+        before - after - carried
+    );
+    // The homologous guess alone would not close: it keeps each cell's
+    // old specific energy while the cells hold other material.
+    let homologous: f64 = e_old.iter().zip(&st.dm).map(|(e, m)| e * m).sum();
+    assert!(
+        (before - homologous - carried).abs()
+            > 1e3 * 64.0 * f64::EPSILON * before
+    );
 }

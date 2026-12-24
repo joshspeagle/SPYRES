@@ -323,7 +323,10 @@ impl Controller for MesaController {
         _rails: &Rails,
     ) -> StepDecision {
         let factor = if a.ratio > 0.0 {
-            (self.safety / a.ratio).powf(self.exponent)
+            <spyres_next_num::Exact as spyres_next_num::MathPolicy>::pow(
+                self.safety / a.ratio,
+                self.exponent,
+            )
         } else {
             self.max_factor
         };

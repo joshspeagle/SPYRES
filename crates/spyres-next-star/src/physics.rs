@@ -56,13 +56,14 @@ use spyres_next_engine::assembly::{AssemblyCtx, RowContributor};
 use spyres_next_engine::error::{ConfigError, EngineError, SolveError};
 use spyres_next_engine::extras::Extras;
 use spyres_next_engine::kernel::ZoneSample;
+use spyres_next_engine::mesh::MassMap;
 use spyres_next_engine::micro::{
     BatchKey, EosOut, Field, NetOut, Provider, ThermoBatch,
 };
 use spyres_next_engine::physics::{declare_hydrostatic, Physics};
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
-    Derived, LayoutBuilder, State, StructVar, VarClass,
+    Derived, LayoutBuilder, SpeciesMajor, State, StructVar, VarClass,
 };
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
@@ -479,6 +480,69 @@ impl StarStructure {
         }
     }
 
+    /// After a mass change, the start-of-step specific energy and density
+    /// of each rescaled cell from the material it holds ([`MassMap`]):
+    /// energy is the mass-weighted mean of `e` at each piece's start `rho`,
+    /// `T` (accreted material at the outer cell's) with the cell's try
+    /// composition, and specific volume the mass-weighted mean of `1/rho`.
+    fn remapped_start(
+        &mut self,
+        map: &MassMap,
+        trial: &State,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let np = map.starts.get(map.region).copied().unwrap_or(0);
+        if np == 0 {
+            return Ok(());
+        }
+        let ns = trial.x.n_species();
+        let mut b = ThermoBatch {
+            first_zone: 0,
+            ln_rho: vec![0.0; np],
+            ln_t: vec![0.0; np],
+            abar: vec![0.0; np],
+            zbar: vec![0.0; np],
+            x: SpeciesMajor::zeros(ns, np),
+        };
+        for k in 0..map.region {
+            let (abar, zbar) = abar_zbar(&trial.x, k);
+            for p in map.starts[k]..map.starts[k + 1] {
+                let j = map.pieces[p].0.unwrap_or(0);
+                b.ln_rho[p] = self.ln_rho_start[j];
+                b.ln_t[p] = self.ln_t_start[j];
+                (b.abar[p], b.zbar[p]) = (abar, zbar);
+                for s in 0..ns {
+                    b.x.set(s, p, trial.x.get(s, k));
+                }
+            }
+        }
+        let mut out = EosOut::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(trial.model_number, 2),
+            &b,
+            &mut out,
+            &mut (),
+            work,
+        )
+        .map_err(|e| EngineError::Component {
+            component: "star-structure",
+            message: format!("remapped start-of-step EOS: {e}"),
+        })?;
+        for k in 0..map.region {
+            let (mut m, mut e, mut v) = (0.0, 0.0, 0.0);
+            for p in map.starts[k]..map.starts[k + 1] {
+                let mass = map.pieces[p].1;
+                m += mass;
+                e += mass * out.e.val[p];
+                v += mass / Exact::exp(b.ln_rho[p]);
+            }
+            self.e_start[k] = e / m;
+            self.rho_start[k] = m / v;
+        }
+        Ok(())
+    }
+
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
         for v in [&self.rho_start, &self.e_start, &self.m_face] {
             if v.len() != nz {
@@ -552,7 +616,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         &mut self,
         _start: &State,
         trial: &State,
-        _products: &StepProducts,
+        products: &StepProducts,
         _dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
@@ -585,6 +649,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             message: format!("start-of-step EOS: {e}"),
         })?;
         self.e_start.clone_from(&out.e.val);
+        self.rho_start =
+            self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
+        if let Some(map) = &products.mass_map {
+            self.remapped_start(map, trial, work)?;
+        }
         self.m_face = face_masses(&trial.dm);
         Ok(())
     }
