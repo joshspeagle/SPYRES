@@ -370,6 +370,7 @@ def build_rust_extras_command(
     skip_optional: bool = True,
     respect_intervals: bool = False,
     write_profiles: bool = False,
+    save_search_tracks: bool = False,
     numerics_mode: str = "strict",
     allow_unsupported_controls: bool = False,
 ) -> list[str]:
@@ -400,6 +401,8 @@ def build_rust_extras_command(
         cmd.append("--respect-intervals")
     if write_profiles:
         cmd.append("--write-profiles")
+    if save_search_tracks:
+        cmd.append("--save-search-tracks")
     if allow_unsupported_controls:
         cmd.append("--allow-unsupported-controls")
     return cmd
@@ -1637,6 +1640,7 @@ def run_rust_extras_case(
             skip_optional=skip_optional,
             respect_intervals=respect_intervals,
             write_profiles=eff_wp,
+            save_search_tracks=(suite == "astero" and is_logs_dir),
             numerics_mode=numerics_mode,
             allow_unsupported_controls=allow_unsupported_controls,
         )

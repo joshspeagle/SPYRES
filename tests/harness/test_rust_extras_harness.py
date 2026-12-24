@@ -108,6 +108,10 @@ if out_dir:
         hist = root / "LOGS" / "history.data"
     hist.parent.mkdir(parents=True, exist_ok=True)
     hist.write_text("stub history\\n", encoding="utf-8")
+    if "--save-search-tracks" in args:
+        track = root / "tracks" / "sample_0001_history.data"
+        track.parent.mkdir(parents=True, exist_ok=True)
+        track.write_text("stub track\\n", encoding="utf-8")
 elif out_target:
     hist = pathlib.Path(out_target)
     hist.parent.mkdir(parents=True, exist_ok=True)
@@ -747,3 +751,97 @@ def test_extras_provenance_stock_and_case_table_round_trip(
         {"extras": {"language": "none", "handler": None}}
     ) == ("none", None)
     assert harness_runner._extract_extras({}) == ("", None)
+
+
+def test_build_rust_extras_command_save_search_tracks_flag(
+    tmp_path: pathlib.Path,
+) -> None:
+    cmd_default = rust_extras_runner.build_rust_extras_command(
+        tmp_path / "runner",
+        suite="astero",
+        language="rust",
+        handler="examples_extras::astero::example_astero",
+        case_dir=tmp_path / "case",
+        out_target=tmp_path / "out",
+        is_logs_dir=True,
+        report_json=tmp_path / "report.json",
+    )
+    assert "--save-search-tracks" not in cmd_default
+
+    cmd_on = rust_extras_runner.build_rust_extras_command(
+        tmp_path / "runner",
+        suite="astero",
+        language="rust",
+        handler="examples_extras::astero::example_astero",
+        case_dir=tmp_path / "case",
+        out_target=tmp_path / "out",
+        is_logs_dir=True,
+        report_json=tmp_path / "report.json",
+        save_search_tracks=True,
+    )
+    assert "--save-search-tracks" in cmd_on
+
+
+def test_run_traced_case_rust_extras_save_search_tracks_flag_and_paths(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if "spyres._rust" not in sys.modules:
+        fake_rust = types.ModuleType("spyres._rust")
+        fake_rust.get_numerics_mode = lambda: "strict"  # type: ignore[attr-defined]
+        fake_rust.set_numerics_mode = lambda _m: None  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "spyres._rust", fake_rust)
+    from spyres.testing.harness import harness_runner
+
+    handlers = {
+        "star": ["examples_extras::star::rsp_Cepheid"],
+        "binary": ["examples_extras::binary::double_bh"],
+        "astero": ["examples_extras::astero::example_astero"],
+    }
+    runner = _write_fake_runner(tmp_path, handlers=handlers)
+    log_path = tmp_path / "invocations.jsonl"
+    monkeypatch.setattr(
+        rust_extras_runner,
+        "_history_telemetry",
+        lambda _hist, _suite: (3, 0, 6, 2.0),
+    )
+
+    cases = [
+        ("astero", "example_astero", True, False, True),
+        ("astero", "example_astero", True, True, True),
+        ("astero", "example_astero", False, False, False),
+        ("star", "rsp_Cepheid", True, False, False),
+        ("binary", "double_bh", True, False, False),
+    ]
+    for idx, (suite, name, is_logs_dir, keep_artifacts, want_flag) in enumerate(
+        cases
+    ):
+        cdir = _write_case_dir(
+            tmp_path / f"c{idx}", suite, name, fortran_text=name
+        )
+        out = (
+            tmp_path / f"out_{idx}"
+            if is_logs_dir
+            else tmp_path / f"out_{idx}" / "history.data"
+        )
+        outcome = harness_runner.run_traced_case(
+            suite,
+            cdir,
+            out,
+            is_logs_dir=is_logs_dir,
+            keep_artifacts=keep_artifacts,
+            rates_cache="cold",
+            rust_extras=True,
+            rust_extras_bin=runner,
+        )
+        assert outcome.status == "ok", outcome.error_message
+        logged = json.loads(
+            log_path.read_text(encoding="utf-8").splitlines()[-1]
+        )
+        assert ("--save-search-tracks" in logged) is want_flag
+        if want_flag:
+            assert outcome.track_history_paths == (
+                out / "tracks" / "sample_0001_history.data",
+            )
+        else:
+            assert outcome.track_history_paths == ()

@@ -1061,7 +1061,7 @@ def run_binary_or_astero_via_config(
                     numerics_mode=numerics_mode,
                     allow_unsupported_controls=allow_unsupported_controls,
                     extras=extras,
-                    save_search_tracks=keep_artifacts and is_logs_dir,
+                    save_search_tracks=is_logs_dir,
                 )
             )
         extras_meta = _extras_provenance_meta(extras)

@@ -913,3 +913,108 @@ fn astero_handlers_cover_search_example_files_and_surface_checks() {
     assert_eq!(se.solar_results.len(), 8);
     assert!((se.perfect_results["a3"] - targets["target_a3"]).abs() < 1.0e-20);
 }
+
+#[test]
+fn cli_astero_search_writes_tracks_only_when_save_search_tracks_set() {
+    let mesa_root = std::env::var_os("MESA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home).join(".cache/spyres/mesa_test_inputs")
+            })
+        })
+        .expect("MESA_DIR or HOME must be set to locate astero/example_astero");
+    let case_dir = mesa_root
+        .join("astero")
+        .join("test_suite")
+        .join("example_astero");
+    assert!(
+        case_dir.is_dir(),
+        "missing astero/example_astero test input at {}",
+        case_dir.display()
+    );
+
+    let bin_exe = env!("CARGO_BIN_EXE_spyres-examples-extras");
+    let tmp = TempDirGuard::new("astero_tracks_cli");
+    let check_script = r#"
+import json, sys
+rec = json.load(open(sys.argv[1], encoding="utf-8"))
+want = sys.argv[2] == "1"
+expected = {
+    "stage": "harness",
+    "kind": "instrument",
+    "path": "save_search_tracks=true",
+}
+found = any(
+    isinstance(item, dict)
+    and item.get("stage") == expected["stage"]
+    and item.get("kind") == expected["kind"]
+    and item.get("path") == expected["path"]
+    for item in rec.get("inputs", [])
+)
+assert found is want, f"expected save_search_tracks={want}, inputs={rec.get('inputs')}"
+"#;
+
+    for (label, save_tracks) in [("without_flag", false), ("with_flag", true)] {
+        let out_dir = tmp.path.join(label);
+        let rep_path = tmp.path.join(format!("{label}_report.json"));
+        let rr_path = tmp.path.join(format!("{label}_run_record.json"));
+        let mut cmd = Command::new(bin_exe);
+        cmd.args([
+            "--suite",
+            "astero",
+            "--language",
+            "rust",
+            "--handler",
+            "examples_extras::astero::example_astero",
+            "--case-dir",
+        ])
+        .arg(&case_dir)
+        .args(["--max-steps", "2", "--skip-optional", "--output-dir"])
+        .arg(&out_dir)
+        .arg("--report-json")
+        .arg(&rep_path)
+        .arg("--run-record-path")
+        .arg(&rr_path);
+        if save_tracks {
+            cmd.arg("--save-search-tracks");
+        }
+        let output = cmd.output().expect("run spyres-examples-extras");
+        assert!(
+            output.status.success(),
+            "{label} failed ({:?}):\nstdout: {}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+
+        let track_path =
+            out_dir.join("tracks").join("sample_0001_history.data");
+        if save_tracks {
+            let meta = fs::metadata(&track_path).unwrap_or_else(|e| {
+                panic!("missing track {}: {e}", track_path.display())
+            });
+            assert!(meta.len() > 0, "empty track {}", track_path.display());
+        } else {
+            assert!(
+                !out_dir.join("tracks").exists(),
+                "unexpected tracks dir without --save-search-tracks"
+            );
+        }
+
+        let py_out = Command::new("python3")
+            .args([
+                "-c",
+                check_script,
+                &rr_path.to_string_lossy(),
+                if save_tracks { "1" } else { "0" },
+            ])
+            .output()
+            .expect("run python3 run_record assertion");
+        assert!(
+            py_out.status.success(),
+            "run_record check failed for {label}: {}",
+            String::from_utf8_lossy(&py_out.stderr)
+        );
+    }
+}

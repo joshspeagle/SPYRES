@@ -674,3 +674,78 @@ def test_via_config_photo_restart_routes_through_config_runner(
         / "harness"
         / "harness_runner.py"
     ).read_text(encoding="utf-8")
+
+
+def test_via_config_astero_sets_save_search_tracks_by_is_logs_dir(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from spyres.migrate import convert
+
+    seen: list[tuple[bool, bool, bool]] = []
+
+    def fake_trace_astero_config(
+        config_path: str,
+        out_target: str,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        cfg = pathlib.Path(config_path)
+        sha = hashlib.sha256(cfg.read_bytes()).hexdigest()
+        rec = _make_sample_record(cfg, sha)
+        out_path = pathlib.Path(out_target)
+        if kwargs.get("is_logs_dir"):
+            out_path.mkdir(parents=True, exist_ok=True)
+            (out_path / "run_record.json").write_text(
+                json.dumps(rec, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        seen.append(
+            (
+                bool(kwargs.get("is_logs_dir")),
+                bool(kwargs.get("save_search_tracks")),
+                False,
+            )
+        )
+        return {
+            "passed": True,
+            "termination_code": "max_model_number",
+            "total_steps": 1,
+            "stages": [{"model_number": 1}],
+            "run_record_json": json.dumps(rec),
+        }
+
+    fake_rust = types.SimpleNamespace(
+        trace_astero_config=fake_trace_astero_config,
+    )
+    slr = _load_stage_logs_with_fake_rust(fake_rust, monkeypatch)
+    monkeypatch.setattr(
+        convert,
+        "convert_case",
+        lambda cdir, **_kw: _stub_convert_result(
+            cdir, extras_status="none", suite="astero"
+        ),
+    )
+    case_dir = tmp_path / "astero" / "test_suite" / "example_astero"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist").write_text(
+        "&controls\n max_model_number = 1\n/\n", encoding="utf-8"
+    )
+
+    for idx, (is_logs_dir, keep_artifacts, want_save) in enumerate(
+        [(True, False, True), (True, True, True), (False, False, False)]
+    ):
+        out = (
+            tmp_path / f"out_{idx}"
+            if is_logs_dir
+            else tmp_path / f"out_{idx}" / "history.data"
+        )
+        slr.run_binary_or_astero_via_config(
+            "astero",
+            case_dir,
+            out,
+            is_logs_dir=is_logs_dir,
+            keep_artifacts=keep_artifacts,
+        )
+        got_is_logs, got_save, _ = seen[-1]
+        assert got_is_logs is is_logs_dir
+        assert got_save is want_save

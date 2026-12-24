@@ -11,6 +11,7 @@ and comparing a track with itself passes.
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 
 import numpy as np
@@ -548,3 +549,42 @@ def test_v4_runs_astero_tracks_compare_full_53_col_layout(
     )
     assert rec_fail.verdict == "fail (not bit-identical)"
     assert rec_fail.is_undeclared_failure is True
+
+
+@pytest.mark.parametrize(
+    "via_config", [False, True], ids=["direct", "via_config"]
+)
+def test_direct_and_via_config_harness_modes_write_astero_search_tracks(
+    tmp_path: pathlib.Path,
+    via_config: bool,
+) -> None:
+    """Both direct and via_config harness modes emit astero search tracks."""
+    from spyres.testing.harness import harness_runner
+
+    mesa_root = fetch.resolve_mesa_test_inputs_dir()
+    case_dir = mesa_root / "astero" / "test_suite" / "example_astero"
+    assert case_dir.is_dir(), f"missing astero/example_astero at {case_dir}"
+    out_dir = tmp_path / ("via_config" if via_config else "direct")
+    outcome = harness_runner.run_traced_case(
+        "astero",
+        case_dir,
+        out_dir,
+        max_steps=2,
+        keep_artifacts=False,
+        via_config=via_config,
+        mesa_dir=str(mesa_root),
+        extras_factory="tests.case_extras:resolve_case_extras",
+    )
+    assert outcome.status == "ok", outcome.error_message
+    assert len(outcome.track_history_paths) == 1
+    track = outcome.track_history_paths[0]
+    assert track.name == "sample_0001_history.data"
+    assert track.is_file() and track.stat().st_size > 0
+    rr = json.loads((out_dir / "run_record.json").read_text(encoding="utf-8"))
+    assert any(
+        isinstance(item, dict)
+        and item.get("stage") == "harness"
+        and item.get("kind") == "instrument"
+        and item.get("path") == "save_search_tracks=true"
+        for item in rr.get("inputs", [])
+    ), rr.get("inputs")
