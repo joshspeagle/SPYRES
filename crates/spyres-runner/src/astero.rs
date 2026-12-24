@@ -497,6 +497,30 @@ pub fn run_astero_case(
     )
 }
 
+/// Sets an unset `astero_search_controls.mesa_dir` from `MESA_DIR` and logs
+/// the write. Direct runs, config runs and the static run records share it.
+pub(crate) fn apply_mesa_dir_env_fallback(
+    frozen_ctrl: &mut FrozenAsteroControls,
+) -> Result<(), StarError> {
+    if frozen_ctrl.mesa_dir.is_none() {
+        if let Some(mesa_dir) = resolve_mesa_dir_env() {
+            override_astero_control(
+                frozen_ctrl,
+                "astero_search_controls",
+                "mesa_dir",
+                None,
+                &ProvenanceValue::String(
+                    mesa_dir.to_string_lossy().into_owned(),
+                ),
+                "runner:mesa_dir_env",
+                "MESA_DIR environment fallback",
+            )
+            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Reads a direct run's `&astero_search_controls` and applies the `MESA_DIR`
 /// fallback, as [`run_astero_config`] does for a `spyres-config/1` run. The
 /// controls are labelled with the `astero` stage, the label the config
@@ -513,22 +537,7 @@ pub(crate) fn direct_astero_search_controls(
         "astero_search_controls",
         "inlist_astero_search_controls",
     );
-    if frozen_ctrl.mesa_dir.is_none() {
-        if let Some(mesa_dir) = resolve_mesa_dir_env() {
-            override_astero_control(
-                &mut frozen_ctrl,
-                "astero_search_controls",
-                "mesa_dir",
-                None,
-                &ProvenanceValue::String(
-                    mesa_dir.to_string_lossy().into_owned(),
-                ),
-                "runner:mesa_dir_env",
-                "MESA_DIR environment fallback",
-            )
-            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
-        }
-    }
+    apply_mesa_dir_env_fallback(&mut frozen_ctrl)?;
     Ok(frozen_ctrl)
 }
 
@@ -760,22 +769,7 @@ pub fn run_astero_config(
     let bundle = load_astero_config(config_path, &staged_opts)
         .map_err(|e| StarError::InvalidInput(e.to_string()))?;
     let mut frozen_ctrl = bundle.astero_controls.clone();
-    if frozen_ctrl.mesa_dir.is_none() {
-        if let Some(mesa_dir) = resolve_mesa_dir_env() {
-            override_astero_control(
-                &mut frozen_ctrl,
-                "astero_search_controls",
-                "mesa_dir",
-                None,
-                &ProvenanceValue::String(
-                    mesa_dir.to_string_lossy().into_owned(),
-                ),
-                "runner:mesa_dir_env",
-                "MESA_DIR environment fallback",
-            )
-            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
-        }
-    }
+    apply_mesa_dir_env_fallback(&mut frozen_ctrl)?;
 
     if bundle
         .star

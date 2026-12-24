@@ -23,7 +23,8 @@ use spyres_star::inlist::config_v1::ConfigLoadOptions;
 use spyres_star::inlist::parser::InlistLoadOptions;
 
 use crate::astero::{
-    direct_astero_search_controls, ensure_entry_inlist_copied,
+    apply_mesa_dir_env_fallback, direct_astero_search_controls,
+    ensure_entry_inlist_copied,
 };
 use crate::binary::add_binary_direct_load_events;
 use crate::provenance::{ProvenanceCollector, STAR_NAMELISTS};
@@ -239,9 +240,11 @@ pub fn config_static_run_record(
         "astero" => {
             let bundle = load_astero_config(config_path, cfg_opts)
                 .map_err(|e| invalid(&e))?;
+            let mut frozen_ctrl = bundle.astero_controls.clone();
+            apply_mesa_dir_env_fallback(&mut frozen_ctrl)?;
             let mut logs = vec![(
                 String::from("astero:search_controls"),
-                bundle.astero_controls.write_log().clone(),
+                frozen_ctrl.write_log().clone(),
             )];
             logs.extend(config_stage_logs(&bundle.star, "stage_1:", None));
             prov.push_unstaged(logs);

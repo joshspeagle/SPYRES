@@ -63,12 +63,21 @@ def test_manifest_holds_all_106_cases() -> None:
     assert sum(len(mod._part(cases, f"{i}/4")) for i in range(1, 5)) == 106
 
 
+@pytest.mark.parametrize("mesa_dir_set", [True, False])
 @pytest.mark.parametrize(("suite", "part"), _PARTS)
 def test_direct_and_config_load_the_same_controls(
-    suite: str, part: str
+    suite: str,
+    part: str,
+    mesa_dir_set: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mod = _load()
     mesa_root, inputs_root = _roots(mod)
+    # Astero runs record a `MESA_DIR` fallback, so check both environments.
+    if mesa_dir_set:
+        monkeypatch.setenv("MESA_DIR", str(mesa_root))
+    else:
+        monkeypatch.delenv("MESA_DIR", raising=False)
     lookup = mod.stage_resets.mesa_defaults_lookup(mesa_root)
     cases = mod._part(mod.manifest_cases(suite), part)
     assert cases
