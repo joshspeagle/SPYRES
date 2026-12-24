@@ -1,0 +1,19 @@
+[package]
+name = "spyres-next-lum"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Prototype: luminosity carried as per-cell increments (v0.3.0 lab, #2224)"
+publish = false
+
+[dependencies]
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-num = { path = "../spyres-next-num" }
+spyres-next-capture = { path = "../spyres-next-capture" }
+spyres-next-toy = { path = "../spyres-next-toy" }
+spyres-next-lab = { path = "../spyres-next-lab" }
+
+[lints]
+workspace = true

@@ -857,6 +857,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-lum"
+version = "0.1.0"
+dependencies = [
+ "spyres-next-capture",
+ "spyres-next-engine",
+ "spyres-next-lab",
+ "spyres-next-num",
+ "spyres-next-toy",
+]
+
+[[package]]
 name = "spyres-next-num"
 version = "0.1.0"
 dependencies = [
