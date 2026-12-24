@@ -158,6 +158,7 @@ nav:
       - Experiment Ledger v1 (v0.3.0): design/experiment-ledger-v1.md
       - Lab Timing Harness v1 (v0.3.0): design/lab-timing-v1.md
       - Capture Format v1 (v0.3.0): design/capture-v1.md
+      - Toy Star v1 (v0.3.0): design/toy-star-v1.md
   - Verification:
       - Live Progress Dashboard: benchmarks/progress-dashboard.md
       - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md

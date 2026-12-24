@@ -1,0 +1,150 @@
+# Toy-star convergence note (I0.11, #2221). Not a pinned science target:
+# it lists the clocks and observables of the toy-star convergence study so
+# the drift scorer's extractor reads toy runs like any other run. The toy
+# star is not a MESA test case; `case` names the toy configuration.
+schema = "spyres-drift-target/1"
+canary = "toy_16M"
+mesa_release = "none"
+reference_bundle = "none (self-converged toy reference)"
+
+[purpose]
+summary = """
+A 16 Msun toy star (spyres-next-toy: ideal gas plus radiation, Kramers
+plus electron scattering, analytic pp/CNO/triple-alpha, Ledoux MLT, grey
+atmosphere, 8 species) evolved from its ZAMS-like start to the TAMS. The
+observables are the main-sequence clocks and the convective core, used to
+measure the observed convergence order of the baseline recipe against a
+self-converged reference."""
+sources = [
+  "docs/design/toy-star-v1.md: the toy physics, baseline algorithms and convergence study.",
+  "crates/spyres-next-toy/src/run.rs: history columns (star_age in yr, log_L, log_Teff, center_h1, mass_conv_core in Msun).",
+]
+
+[[windows]]
+id = "main"
+suite = "star"
+case = "toy_16M"
+reference_part = 1
+stage_inlist = "none"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "tams"
+pinned = []
+description = "Convergence runs stop at the first step with central h1 <= 1e-4."
+
+[[clocks]]
+name = "xc_0p5"
+window = "main"
+quantity = "center_h1"
+value = 0.5
+direction = "falling"
+interp = "linear"
+description = "Central h1 mass fraction falls through 0.5."
+
+[[clocks]]
+name = "tams"
+window = "main"
+quantity = "center_h1"
+value = 1e-4
+direction = "falling"
+interp = "log10"
+description = "Terminal-age main sequence: central h1 falls through 1e-4."
+
+[[observables]]
+name = "age_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "xc_0p5"
+units = "yr"
+floor = 6
+floor_reason = "1e-6 of the toy age at this clock: below any discretisation error studied."
+description = "Age at central h1 = 0.5."
+
+[[observables]]
+name = "log_L_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "xc_0p5"
+units = "dex (L/Lsun)"
+floor = 1e-6
+floor_reason = "1e-6 dex: below any discretisation error studied."
+description = "Luminosity at central h1 = 0.5."
+
+[[observables]]
+name = "log_Teff_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "xc_0p5"
+units = "dex (K)"
+floor = 1e-6
+floor_reason = "1e-6 dex: below any discretisation error studied."
+description = "Effective temperature at central h1 = 0.5."
+
+[[observables]]
+name = "mass_conv_core_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "mass_conv_core"
+clock = "xc_0p5"
+units = "Msun"
+floor = 1e-6
+floor_reason = "1e-6 Msun: below any discretisation error studied."
+description = "Convective-core mass (Ledoux boundary) at central h1 = 0.5."
+
+[[observables]]
+name = "age_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "tams"
+units = "yr"
+floor = 10
+floor_reason = "1e-6 of the toy TAMS age: below any discretisation error studied."
+description = "Main-sequence lifetime: age at central h1 = 1e-4."
+
+[[observables]]
+name = "log_L_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "tams"
+units = "dex (L/Lsun)"
+floor = 1e-6
+floor_reason = "1e-6 dex: below any discretisation error studied."
+description = "Luminosity at TAMS."
+
+[[observables]]
+name = "log_Teff_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "tams"
+units = "dex (K)"
+floor = 1e-6
+floor_reason = "1e-6 dex: below any discretisation error studied."
+description = "Effective temperature at TAMS."
+
+[[observables]]
+name = "max_mass_conv_core_ms"
+tier = 1
+kind = "extremum"
+window = "main"
+quantity = "mass_conv_core"
+op = "max"
+segment = ["xc_0p5", "tams"]
+units = "Msun"
+floor = 1e-6
+floor_reason = "1e-6 Msun: below any discretisation error studied."
+description = "Largest convective-core mass between central h1 = 0.5 and TAMS (row value)."

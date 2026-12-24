@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Convective mixing as a split operator: implicit diffusion of every
+//! species with the mixing-length diffusion coefficient.
+//!
+//! In mass coordinates `dX/dt = d/dm (sigma dX/dm)` with
+//! `sigma = (4 pi r^2 rho)^2 D` at each face. Backward Euler on the
+//! staggered mesh gives, for cell `k`,
+//!
+//! `dm_k (X_k - X_k^n) / dt = a_k (X_{k-1} - X_k) - a_{k+1} (X_k - X_{k+1})`,
+//! `a_k = sigma_k / dm_bar_k`, `dm_bar_k = (dm_{k-1} + dm_k) / 2`,
+//!
+//! a tridiagonal M-matrix shared by all species. The scheme conserves the
+//! mass of every species (the fluxes telescope), keeps mass fractions in
+//! `[0, 1]` and their sum at one by construction, and needs no clipping.
+//! `D` comes from [`crate::mlt::mlt`] at each interior face and is zero
+//! where the convection criterion says radiative. The coefficients are
+//! computed from the state the operator receives, with this component's
+//! own EOS and opacity kernels.
+
+use std::marker::PhantomData;
+
+use spyres_next_engine::assembly::RowContributor;
+use spyres_next_engine::budget::{ErrorSource, EstimatorTerm};
+use spyres_next_engine::error::EngineError;
+use spyres_next_engine::state::{Derived, State};
+use spyres_next_engine::transport::{Corrector, Transport, TransportMode};
+use spyres_next_engine::Component;
+use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
+
+use crate::consts::FOUR_PI;
+use crate::mlt::Convection;
+use crate::profile::FaceProfile;
+use crate::species::N_SPECIES;
+
+/// The convective-mixing transport component.
+#[derive(Debug, Clone)]
+pub struct ConvectiveMixing<P: MathPolicy> {
+    /// Mixing-length parameter (dimensionless).
+    pub conv: Convection,
+    _policy: PhantomData<P>,
+}
+
+impl<P: MathPolicy> ConvectiveMixing<P> {
+    /// Mixing with convection settings `conv`.
+    #[must_use]
+    pub fn new(conv: Convection) -> Self {
+        Self {
+            conv,
+            _policy: PhantomData,
+        }
+    }
+}
+
+impl<P: MathPolicy> Component for ConvectiveMixing<P> {
+    fn name(&self) -> &'static str {
+        "toy-convective-mixing"
+    }
+}
+
+impl<P: MathPolicy> RowContributor for ConvectiveMixing<P> {}
+
+/// Solves the implicit-diffusion system (rows below) for each right-hand
+/// side in `rhs`, in place. The matrix is a diagonally dominant M-matrix,
+/// so elimination needs no pivoting.
+fn thomas(lo: &[f64], up: &[f64], rhs: &mut [&mut [f64]]) {
+    // Rows are `-lo_k x_{k-1} + (1 + lo_k + up_k) x_k - up_k x_{k+1}` with
+    // `lo, up >= 0`. Gaussian elimination keeps the pivot as
+    // `piv_k = up_k + ex_k` with the row excess `ex_k = 1 + lo_k ex_{k-1} /
+    // piv_{k-1} > 0`, a sum of positive terms, so no cancellation occurs
+    // however large the coefficients (fully mixed regions reach
+    // `lo ~ 1e27`).
+    let n = up.len();
+    let mut c = vec![0.0; n];
+    let mut d = vec![0.0; n];
+    let mut ex_prev = 0.0;
+    let mut piv_prev = 1.0;
+    for k in 0..n {
+        let ex = 1.0 + lo[k] * (ex_prev / piv_prev);
+        let piv = up[k] + ex;
+        d[k] = 1.0 / piv;
+        c[k] = up[k] * d[k];
+        ex_prev = ex;
+        piv_prev = piv;
+    }
+    for b in rhs.iter_mut() {
+        for k in 0..n {
+            let prev = if k == 0 { 0.0 } else { lo[k] * b[k - 1] };
+            b[k] = (b[k] + prev) * d[k];
+        }
+        for k in (0..n.saturating_sub(1)).rev() {
+            b[k] += c[k] * b[k + 1];
+        }
+    }
+}
+
+impl<P: MathPolicy> Transport<P> for ConvectiveMixing<P> {
+    fn mode(&self) -> TransportMode {
+        TransportMode::Split(Corrector::None)
+    }
+
+    fn split_step(
+        &mut self,
+        state: &mut State,
+        _derived: &Derived,
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        let nz = state.n_zones();
+        let prof = FaceProfile::<P>::of(state, self.conv)?;
+        work.record(WorkEvent::ProviderZones, 2 * nz as u64);
+        let mut a = vec![0.0; nz + 1];
+        for k in 1..nz {
+            let r = P::exp(state.ln_r[k]);
+            let s = FOUR_PI * r * r * prof.rho_face[k];
+            let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
+            a[k] = s * s * prof.d_mix[k] / dm_bar;
+        }
+        if a.iter().all(|v| *v == 0.0) {
+            return Ok(());
+        }
+        let (mut lo, mut up) = (vec![0.0; nz], vec![0.0; nz]);
+        for k in 0..nz {
+            let f = dt / state.dm[k];
+            lo[k] = a[k] * f;
+            up[k] = a[k + 1] * f;
+        }
+        let mut cols: Vec<Vec<f64>> = (0..N_SPECIES)
+            .map(|s| state.x.species(s).to_vec())
+            .collect();
+        let mut views: Vec<&mut [f64]> =
+            cols.iter_mut().map(Vec::as_mut_slice).collect();
+        thomas(&lo, &up, &mut views);
+        for (s, col) in cols.iter().enumerate() {
+            if let Some(k) = col.iter().position(|v| !v.is_finite()) {
+                return Err(EngineError::Component {
+                    component: "toy-convective-mixing",
+                    message: format!("non-finite abundance at zone {k}"),
+                });
+            }
+            state.x.species_mut(s).copy_from_slice(col);
+        }
+        Ok(())
+    }
+
+    fn estimate(&self) -> EstimatorTerm {
+        EstimatorTerm::zero(ErrorSource::Lag)
+    }
+}

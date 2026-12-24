@@ -853,6 +853,7 @@ version = "0.1.0"
 dependencies = [
  "spyres-next-engine",
  "spyres-next-num",
+ "spyres-next-toy",
 ]
 
 [[package]]
@@ -860,6 +861,14 @@ name = "spyres-next-num"
 version = "0.1.0"
 dependencies = [
  "spyres-math",
+]
+
+[[package]]
+name = "spyres-next-toy"
+version = "0.1.0"
+dependencies = [
+ "spyres-next-engine",
+ "spyres-next-num",
 ]
 
 [[package]]

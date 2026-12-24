@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-next-num = { path = "../spyres-next-num" }
+spyres-next-toy = { path = "../spyres-next-toy" }
 
 [lints]
 workspace = true
