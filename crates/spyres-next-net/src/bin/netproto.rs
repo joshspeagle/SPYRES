@@ -9,7 +9,10 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use spyres_net::{eval_net_with_work, net_get, with_thread_local_work, NetGeneralInfo, Quad, NUM_RVS};
+use spyres_net::{
+    eval_net_with_work, net_get, with_thread_local_work, NetGeneralInfo, Quad,
+    NUM_RVS,
+};
 use spyres_next_net::math::{NetMath, PolyFast};
 use spyres_next_net::net::{CompiledNet, Workspace};
 use spyres_next_net::states::{load, Zone};
@@ -25,7 +28,9 @@ fn main() {
     let zones = load(&dir, &g, every, 0.0);
     let rf = vec![1.0; g.num_reactions];
     if mode == "dump" {
-        let plan = spyres_next_net::screen_plan::ScreenPlan::compile::<Exact>(&g).expect("plan");
+        let plan =
+            spyres_next_net::screen_plan::ScreenPlan::compile::<Exact>(&g)
+                .expect("plan");
         dump(plan.pairs(), &zones, &a[5]);
         return;
     }
@@ -45,12 +50,44 @@ fn main() {
     }
 }
 
-fn new_eval<P: NetMath>(cn: &CompiledNet, ws: &mut Workspace, z: &Zone, rf: &[f64]) {
-    cn.eval::<P>(ws, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar, z.ye, rf).expect("eval");
+fn new_eval<P: NetMath>(
+    cn: &CompiledNet,
+    ws: &mut Workspace,
+    z: &Zone,
+    rf: &[f64],
+) {
+    cn.eval::<P>(
+        ws, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar,
+        z.ye, rf,
+    )
+    .expect("eval");
 }
 
-fn frozen_full(g: &NetGeneralInfo, z: &Zone, rf: &[f64]) -> spyres_net::NetEvalResult {
-    net_get(g, false, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar, z.ye, 0.0, 0.0, 0.0, rf, 1.0, ScreeningMode::Chugunov).expect("net_get")
+fn frozen_full(
+    g: &NetGeneralInfo,
+    z: &Zone,
+    rf: &[f64],
+) -> spyres_net::NetEvalResult {
+    net_get(
+        g,
+        false,
+        &z.x,
+        z.t,
+        z.log_t,
+        z.rho,
+        z.log_rho,
+        z.abar,
+        z.zbar,
+        z.z2bar,
+        z.ye,
+        0.0,
+        0.0,
+        0.0,
+        rf,
+        1.0,
+        ScreeningMode::Chugunov,
+    )
+    .expect("net_get")
 }
 
 #[derive(Default)]
@@ -70,7 +107,8 @@ impl Stats {
         (n, self.v[n / 2], self.v[(n * 99) / 100], self.v[n - 1])
     }
     fn frac_gt(&self, t: f64) -> f64 {
-        self.v.iter().filter(|&&x| x > t).count() as f64 / self.v.len().max(1) as f64
+        self.v.iter().filter(|&&x| x > t).count() as f64
+            / self.v.len().max(1) as f64
     }
 }
 
@@ -83,11 +121,27 @@ fn rel(a: f64, b: f64) -> f64 {
 }
 
 #[allow(clippy::too_many_lines)]
-fn check_one<P: NetMath>(label: &str, g: &NetGeneralInfo, cn: &CompiledNet, zones: &[Zone], rf: &[f64]) -> String {
+fn check_one<P: NetMath>(
+    label: &str,
+    g: &NetGeneralInfo,
+    cn: &CompiledNet,
+    zones: &[Zone],
+    rf: &[f64],
+) -> String {
     let ni = cn.ni;
     let mut ws = cn.workspace();
-    let (mut e_eps, mut e_sp, mut e_sp_val, mut all) = (Stats::default(), Stats::default(), Stats::default(), Stats::default());
-    let (mut d_eps, mut d_sp, mut d_jac, mut d_epsx) = (Stats::default(), Stats::default(), Stats::default(), Stats::default());
+    let (mut e_eps, mut e_sp, mut e_sp_val, mut all) = (
+        Stats::default(),
+        Stats::default(),
+        Stats::default(),
+        Stats::default(),
+    );
+    let (mut d_eps, mut d_sp, mut d_jac, mut d_epsx) = (
+        Stats::default(),
+        Stats::default(),
+        Stats::default(),
+        Stats::default(),
+    );
     let mut d_tcut = Stats::default();
     let mut rs_err = Stats::default();
     let mut worst = (0.0, 0usize, 0usize, 0u64);
@@ -97,7 +151,9 @@ fn check_one<P: NetMath>(label: &str, g: &NetGeneralInfo, cn: &CompiledNet, zone
         let o = &ws.out;
         let gross = cn.gross_flux(&ws);
         // screened rates
-        for (i, (&a, &b)) in cn.screened(&ws).iter().zip(&f.rate_screened).enumerate() {
+        for (i, (&a, &b)) in
+            cn.screened(&ws).iter().zip(&f.rate_screened).enumerate()
+        {
             if b.abs() > 1e-200 {
                 let _ = i;
                 rs_err.push(rel(a, b));
@@ -128,7 +184,8 @@ fn check_one<P: NetMath>(label: &str, g: &NetGeneralInfo, cn: &CompiledNet, zone
         let jac = f.d_dxdt_dx.as_ref().unwrap();
         for i in 0..ni {
             if z.dt * dxdt[i].abs() >= 1e-12 {
-                let e = (o.dxdt[i] - dxdt[i]).abs() / gross[i].max(dxdt[i].abs());
+                let e =
+                    (o.dxdt[i] - dxdt[i]).abs() / gross[i].max(dxdt[i].abs());
                 if e > worst.0 {
                     worst = (e, i, z.k, z.model);
                 }
@@ -140,12 +197,22 @@ fn check_one<P: NetMath>(label: &str, g: &NetGeneralInfo, cn: &CompiledNet, zone
                 let st = if in_tcut { &mut d_tcut } else { &mut d_sp };
                 let gt = gross[i];
                 // derivative errors relative to the derivative of the gross flux scale
-                st.push((o.d_dxdt_dt[i] - ddt[i]).abs() / ddt[i].abs().max(1e-300).max(1e-3 * gt / z.t));
-                st.push((o.d_dxdt_drho[i] - ddr[i]).abs() / ddr[i].abs().max(1e-300).max(1e-3 * gt / z.rho));
-                let m = (0..ni).fold(0.0_f64, |m, j| m.max(jac[i * ni + j].abs()));
+                st.push(
+                    (o.d_dxdt_dt[i] - ddt[i]).abs()
+                        / ddt[i].abs().max(1e-300).max(1e-3 * gt / z.t),
+                );
+                st.push(
+                    (o.d_dxdt_drho[i] - ddr[i]).abs()
+                        / ddr[i].abs().max(1e-300).max(1e-3 * gt / z.rho),
+                );
+                let m =
+                    (0..ni).fold(0.0_f64, |m, j| m.max(jac[i * ni + j].abs()));
                 for j in 0..ni {
                     if jac[i * ni + j].abs() >= 1e-6 * m {
-                        d_jac.push(rel(o.d_dxdt_dx[i * ni + j], jac[i * ni + j]));
+                        d_jac.push(rel(
+                            o.d_dxdt_dx[i * ni + j],
+                            jac[i * ni + j],
+                        ));
                     }
                 }
             }
@@ -158,10 +225,26 @@ fn check_one<P: NetMath>(label: &str, g: &NetGeneralInfo, cn: &CompiledNet, zone
     let _ = writeln!(s, "[{label}] species |d dX/dt|/gross (cut dt|dX/dt|>=1e-12): n={n} p50={p50:.2e} p99={p99:.2e} max={mx:.2e}  worst at species {} zone {} model {}", worst.1, worst.2, worst.3);
     let (n, p50, p99, mx) = e_sp_val.summary();
     let _ = writeln!(s, "[{label}] species rel err where |dX/dt|>=1e-3 gross: n={n} p50={p50:.2e} p99={p99:.2e} max={mx:.2e}");
-    let _ = writeln!(s, "[{label}] frac > 1e-8 {:.3e}  > 1e-10 {:.3e}  > 1e-12 {:.3e}", all.frac_gt(1e-8), all.frac_gt(1e-10), all.frac_gt(1e-12));
-    for (nm, st) in [("d eps/dT,drho", &mut d_eps), ("d dXdt/dT,drho", &mut d_sp), ("jacobian", &mut d_jac), ("d eps/dX", &mut d_epsx), ("tcut-window derivs", &mut d_tcut), ("screened rates", &mut rs_err)] {
+    let _ = writeln!(
+        s,
+        "[{label}] frac > 1e-8 {:.3e}  > 1e-10 {:.3e}  > 1e-12 {:.3e}",
+        all.frac_gt(1e-8),
+        all.frac_gt(1e-10),
+        all.frac_gt(1e-12)
+    );
+    for (nm, st) in [
+        ("d eps/dT,drho", &mut d_eps),
+        ("d dXdt/dT,drho", &mut d_sp),
+        ("jacobian", &mut d_jac),
+        ("d eps/dX", &mut d_epsx),
+        ("tcut-window derivs", &mut d_tcut),
+        ("screened rates", &mut rs_err),
+    ] {
         let (n, p50, p99, mx) = st.summary();
-        let _ = writeln!(s, "[{label}] {nm}: n={n} p50={p50:.2e} p99={p99:.2e} max={mx:.2e}");
+        let _ = writeln!(
+            s,
+            "[{label}] {nm}: n={n} p50={p50:.2e} p99={p99:.2e} max={mx:.2e}"
+        );
     }
     let (_, _, _, eps_max) = e_eps.summary();
     let (_, _, _, sp_max) = e_sp.summary();
@@ -180,12 +263,25 @@ fn check_one<P: NetMath>(label: &str, g: &NetGeneralInfo, cn: &CompiledNet, zone
     s
 }
 
-fn check(g: &NetGeneralInfo, cn: &CompiledNet, cnp: &CompiledNet, zones: &[Zone], rf: &[f64]) {
+fn check(
+    g: &NetGeneralInfo,
+    cn: &CompiledNet,
+    cnp: &CompiledNet,
+    zones: &[Zone],
+    rf: &[f64],
+) {
     print!("{}", check_one::<Exact>("new-exact", g, cn, zones, rf));
     print!("{}", check_one::<PolyFast>("new-poly", g, cnp, zones, rf));
 }
 
-fn time(g: &NetGeneralInfo, cn: &CompiledNet, cnp: &CompiledNet, zones: &[Zone], rf: &[f64], passes: usize) {
+fn time(
+    g: &NetGeneralInfo,
+    cn: &CompiledNet,
+    cnp: &CompiledNet,
+    zones: &[Zone],
+    rf: &[f64],
+    passes: usize,
+) {
     let mut ws = cn.workspace();
     let mut wsp = cnp.workspace();
     let names = ["frozen", "new-exact", "new-poly", "frozen-net_get"];
@@ -200,9 +296,31 @@ fn time(g: &NetGeneralInfo, cn: &CompiledNet, cnp: &CompiledNet, zones: &[Zone],
                 sink += match arm {
                     0 => with_thread_local_work(g, |w| {
                         let mut dydt = [[Quad::ZERO; NUM_RVS]; 32];
-                        eval_net_with_work(g, w, &mut dydt[..g.num_isos], false, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar, z.ye, 0.0, 0.0, 0.0, rf, 1.0, ScreeningMode::Chugunov, g.use_3a_fl87, false)
-                            .expect("frozen")
-                            .0
+                        eval_net_with_work(
+                            g,
+                            w,
+                            &mut dydt[..g.num_isos],
+                            false,
+                            &z.x,
+                            z.t,
+                            z.log_t,
+                            z.rho,
+                            z.log_rho,
+                            z.abar,
+                            z.zbar,
+                            z.z2bar,
+                            z.ye,
+                            0.0,
+                            0.0,
+                            0.0,
+                            rf,
+                            1.0,
+                            ScreeningMode::Chugunov,
+                            g.use_3a_fl87,
+                            false,
+                        )
+                        .expect("frozen")
+                        .0
                     }),
                     1 => {
                         new_eval::<Exact>(cn, &mut ws, z, rf);
@@ -227,10 +345,16 @@ fn time(g: &NetGeneralInfo, cn: &CompiledNet, cnp: &CompiledNet, zones: &[Zone],
     for (n, tv) in names.iter().zip(&t) {
         let mut v = tv.clone();
         v.sort_by(f64::total_cmp);
-        println!("{n:15} us/zone median {:.3}  min {:.3}  max {:.3}", med(&v), v[0], v[v.len() - 1]);
+        println!(
+            "{n:15} us/zone median {:.3}  min {:.3}  max {:.3}",
+            med(&v),
+            v[0],
+            v[v.len() - 1]
+        );
     }
     for arm in [1, 2] {
-        let sp: Vec<f64> = t[0].iter().zip(&t[arm]).map(|(a, b)| a / b).collect();
+        let sp: Vec<f64> =
+            t[0].iter().zip(&t[arm]).map(|(a, b)| a / b).collect();
         let mut s = sp.clone();
         s.sort_by(f64::total_cmp);
         println!(
@@ -242,7 +366,11 @@ fn time(g: &NetGeneralInfo, cn: &CompiledNet, cnp: &CompiledNet, zones: &[Zone],
 }
 
 /// Writes (T, rho, abar, zbar, z1, z2, frozen h0 and derivs, new h0 and derivs) per zone and pair.
-fn dump(pairs: &[spyres_next_net::screen::PairConst], zones: &[Zone], out: &str) {
+fn dump(
+    pairs: &[spyres_next_net::screen::PairConst],
+    zones: &[Zone],
+    out: &str,
+) {
     use spyres_next_net::screen::{chugunov_pair, ZonePlasma};
     let mut s = String::new();
     let _ = writeln!(s, "T\trho\tabar\tzbar\tz1\tz2\th0_frozen\tdlnT_frozen\tdlnrho_frozen\th0_exact\tdlnT_exact\tdlnrho_exact\th0_poly\tdlnT_poly\tdlnrho_poly");
@@ -250,7 +378,9 @@ fn dump(pairs: &[spyres_next_net::screen::PairConst], zones: &[Zone], out: &str)
         let zp = ZonePlasma::new::<Exact>(z.t, z.rho, z.abar, z.zbar);
         let zpp = ZonePlasma::new::<PolyFast>(z.t, z.rho, z.abar, z.zbar);
         for pc in pairs {
-            let f = spyres_rates::screen_chugunov(z.t, z.rho, z.zbar, z.abar, 0.0, pc.z1, 0.0, pc.z2);
+            let f = spyres_rates::screen_chugunov(
+                z.t, z.rho, z.zbar, z.abar, 0.0, pc.z1, 0.0, pc.z2,
+            );
             let e = chugunov_pair::<Exact>(&zp, pc);
             let p = chugunov_pair::<PolyFast>(&zpp, pc);
             let h0f = spyres_math::log(f.scor);
@@ -265,7 +395,13 @@ fn dump(pairs: &[spyres_next_net::screen::PairConst], zones: &[Zone], out: &str)
 }
 
 /// Stage times of the new evaluation (PolyFast): raw tables, screening plan, whole.
-fn nstages(g: &NetGeneralInfo, cnp: &CompiledNet, zones: &[Zone], rf: &[f64], passes: usize) {
+fn nstages(
+    g: &NetGeneralInfo,
+    cnp: &CompiledNet,
+    zones: &[Zone],
+    rf: &[f64],
+    passes: usize,
+) {
     use spyres_next_net::screen_plan::ScreenPlan;
     let plan = ScreenPlan::compile::<PolyFast>(g).unwrap();
     let mut b = plan.buf();
@@ -286,13 +422,26 @@ fn nstages(g: &NetGeneralInfo, cnp: &CompiledNet, zones: &[Zone], rf: &[f64], pa
         tw.push(t0.elapsed().as_secs_f64() * 1e6 / zones.len() as f64);
         let t0 = Instant::now();
         for z in zones {
-            g.eval_raw_rates_from_tables(z.ye, z.log_t, z.t, z.rho, rf, &mut r, &mut rt, &mut rr).unwrap();
+            g.eval_raw_rates_from_tables(
+                z.ye, z.log_t, z.t, z.rho, rf, &mut r, &mut rt, &mut rr,
+            )
+            .unwrap();
             sink += r[0];
         }
         traw.push(t0.elapsed().as_secs_f64() * 1e6 / zones.len() as f64);
         let t0 = Instant::now();
         for z in zones {
-            plan.apply::<PolyFast>(&mut b, (&r, &rt, &rr), &y, z.t, z.log_t, z.rho, z.abar, z.zbar).unwrap_or(());
+            plan.apply::<PolyFast>(
+                &mut b,
+                (&r, &rt, &rr),
+                &y,
+                z.t,
+                z.log_t,
+                z.rho,
+                z.abar,
+                z.zbar,
+            )
+            .unwrap_or(());
             sink += b.rs[0];
         }
         tscr.push(t0.elapsed().as_secs_f64() * 1e6 / zones.len() as f64);
@@ -311,7 +460,11 @@ fn nstages(g: &NetGeneralInfo, cnp: &CompiledNet, zones: &[Zone], rf: &[f64], pa
 fn fd(g: &NetGeneralInfo, cn: &CompiledNet, zones: &[Zone], rf: &[f64]) {
     let mut ws = cn.workspace();
     let ni = cn.ni;
-    let lnf = |which: usize, z: &Zone, h: f64, out: &mut dyn FnMut(&Zone) -> Vec<f64>| -> Vec<f64> {
+    let lnf = |which: usize,
+               z: &Zone,
+               h: f64,
+               out: &mut dyn FnMut(&Zone) -> Vec<f64>|
+     -> Vec<f64> {
         let mut zz = z.clone();
         if which == 0 {
             let t = spyres_next_num::Exact::exp(spyres_math::log(z.t) + h);
@@ -354,7 +507,8 @@ fn fd(g: &NetGeneralInfo, cn: &CompiledNet, zones: &[Zone], rf: &[f64]) {
             if n % 10 != 0 {
                 continue;
             }
-            let f: &mut dyn FnMut(&Zone) -> Vec<f64> = if which_f == 0 { &mut newf } else { &mut frzf };
+            let f: &mut dyn FnMut(&Zone) -> Vec<f64> =
+                if which_f == 0 { &mut newf } else { &mut frzf };
             let v0 = f(z);
             if z.dt * v0[0].abs() / (z.cp * z.t) < 1e-12 {
                 continue;
@@ -402,9 +556,12 @@ fn scan(cn: &CompiledNet) {
         for lr in [0.0, 2.0, 4.0, 6.0, 8.0, 10.0] {
             let rho = Exact::pow(10.0, lr);
             let ntot = rho / (AMU * abar);
-            let tp = HBAR * (PI4 * z1 * z2 * QE * QE * ntot / (abar * AMU)).sqrt() / KERG;
+            let tp = HBAR
+                * (PI4 * z1 * z2 * QE * QE * ntot / (abar * AMU)).sqrt()
+                / KERG;
             let a_e = Exact::pow(3.0 / (PI4 * zbar * ntot), 1.0 / 3.0);
-            let zc = 0.5 * (Exact::pow(z1, 1.0 / 3.0) + Exact::pow(z2, 1.0 / 3.0));
+            let zc =
+                0.5 * (Exact::pow(z1, 1.0 / 3.0) + Exact::pow(z2, 1.0 / 3.0));
             let tk = |t: f64| {
                 let tn = t / tp;
                 if tn > 0.2 {
@@ -418,11 +575,20 @@ fn scan(cn: &CompiledNet) {
             };
             let gam0 = |t: f64| z1 * z2 * QE * QE / (a_e * zc * tk(t) * KERG);
             let fr = |t: f64| {
-                let f = spyres_rates::screen_chugunov(t, rho, zbar, abar, 0.0, z1, 0.0, z2);
-                [spyres_math::log(f.scor), f.dscor_dt / f.scor * t, f.dscor_dd / f.scor * rho]
+                let f = spyres_rates::screen_chugunov(
+                    t, rho, zbar, abar, 0.0, z1, 0.0, z2,
+                );
+                [
+                    spyres_math::log(f.scor),
+                    f.dscor_dt / f.scor * t,
+                    f.dscor_dd / f.scor * rho,
+                ]
             };
             let nw = |t: f64| {
-                let s = chugunov_pair::<Exact>(&ZonePlasma::new::<Exact>(t, rho, abar, zbar), pc);
+                let s = chugunov_pair::<Exact>(
+                    &ZonePlasma::new::<Exact>(t, rho, abar, zbar),
+                    pc,
+                );
                 [s.h0, s.dlnt, s.dlnrho]
             };
             // bisection for g(T) = target on log T in [3, 11], g monotone
@@ -448,7 +614,16 @@ fn scan(cn: &CompiledNet) {
                 ("tn=0.2", Some(0.2 * tp)),
                 ("gam=590", bis(&gam0, 590.0)),
                 ("gam=600", bis(&gam0, 600.0)),
-                ("h0=300", bis(&|t| nw(t)[0].min(299.999_999) + if nw(t)[0] >= 300.0 { 1.0 } else { 0.0 }, 300.0)),
+                (
+                    "h0=300",
+                    bis(
+                        &|t| {
+                            nw(t)[0].min(299.999_999)
+                                + if nw(t)[0] >= 300.0 { 1.0 } else { 0.0 }
+                        },
+                        300.0,
+                    ),
+                ),
             ];
             for (name, tb) in points {
                 let Some(tb) = tb else { continue };
@@ -456,16 +631,24 @@ fn scan(cn: &CompiledNet) {
                     continue;
                 }
                 let (tm, tpl) = (tb * (1.0 - 1e-10), tb * (1.0 + 1e-10));
-                for (who, f) in [("new", &nw as &dyn Fn(f64) -> [f64; 3]), ("frozen", &fr)] {
+                for (who, f) in
+                    [("new", &nw as &dyn Fn(f64) -> [f64; 3]), ("frozen", &fr)]
+                {
                     let (a, b) = (f(tm), f(tpl));
-                    let j: Vec<f64> = (0..3).map(|k| (b[k] - a[k]).abs() / a[k].abs().max(b[k].abs()).max(1e-3)).collect();
+                    let j: Vec<f64> = (0..3)
+                        .map(|k| {
+                            (b[k] - a[k]).abs()
+                                / a[k].abs().max(b[k].abs()).max(1e-3)
+                        })
+                        .collect();
                     rows.push((name, who, z1, z2, lr, j[0], j[1], j[2], a));
                 }
             }
         }
     }
     println!("branch-point jumps |f(Tb(1+1e-10)) - f(Tb(1-1e-10))| / max(|f|, 1e-3), abar 13, zbar 6.5:");
-    let mut maxj: std::collections::BTreeMap<(&str, &str), [f64; 3]> = std::collections::BTreeMap::new();
+    let mut maxj: std::collections::BTreeMap<(&str, &str), [f64; 3]> =
+        std::collections::BTreeMap::new();
     for (name, who, _z1, _z2, _lr, j0, j1, j2, _) in &rows {
         let e = maxj.entry((*name, *who)).or_insert([0.0; 3]);
         e[0] = e[0].max(*j0);
@@ -474,11 +657,17 @@ fn scan(cn: &CompiledNet) {
     }
     let mut overall: f64 = 0.0;
     for ((name, who), j) in &maxj {
-        println!("  {name:8} {who:6} h0 {:.2e}  dh0/dlnT {:.2e}  dh0/dlnrho {:.2e}", j[0], j[1], j[2]);
+        println!(
+            "  {name:8} {who:6} h0 {:.2e}  dh0/dlnT {:.2e}  dh0/dlnrho {:.2e}",
+            j[0], j[1], j[2]
+        );
         if *who == "new" && *name != "h0=300" {
             overall = overall.max(j[0]).max(j[1]).max(j[2]);
         }
     }
-    println!("  (h0=300 points found: {})", rows.iter().filter(|r| r.0 == "h0=300").count() / 2);
+    println!(
+        "  (h0=300 points found: {})",
+        rows.iter().filter(|r| r.0 == "h0=300").count() / 2
+    );
     println!("METRICS new-exact {{\"branch_jump_max\":{overall:e}}}");
 }

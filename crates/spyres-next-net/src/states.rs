@@ -48,7 +48,12 @@ pub struct Zone {
 /// # Panics
 /// On any capture or composition error (prototype harness).
 #[must_use]
-pub fn load(dir: &Path, g: &NetGeneralInfo, every: usize, ln_t_min: f64) -> Vec<Zone> {
+pub fn load(
+    dir: &Path,
+    g: &NetGeneralInfo,
+    every: usize,
+    ln_t_min: f64,
+) -> Vec<Zone> {
     let cap = Capture::open(dir).expect("capture");
     let cat = NuclideCatalog::builtin_ref();
     let mut out = Vec::new();
@@ -57,25 +62,29 @@ pub fn load(dir: &Path, g: &NetGeneralInfo, every: usize, ln_t_min: f64) -> Vec<
             continue;
         }
         let snap = cap.snapshot(s.star, s.model, s.call).expect("snapshot");
-        let (Ok(state), Ok(aux)) = (snap.state_with_age(0.0), snap.aux()) else {
+        let (Ok(state), Ok(aux)) = (snap.state_with_age(0.0), snap.aux())
+        else {
             continue; // calls without per-zone records (retries)
         };
         let names = &cap.manifest.species_names;
         // Map capture species to network order by name.
-        let map: Vec<usize> = g
-            .chem_id
-            .iter()
-            .map(|&cid| {
-                let nm = &cat.get_by_id(cid).expect("cid").name;
-                names.iter().position(|s| s == nm.trim()).unwrap_or_else(|| panic!("species {nm} not in capture"))
-            })
-            .collect();
+        let map: Vec<usize> =
+            g.chem_id
+                .iter()
+                .map(|&cid| {
+                    let nm = &cat.get_by_id(cid).expect("cid").name;
+                    names.iter().position(|s| s == nm.trim()).unwrap_or_else(
+                        || panic!("species {nm} not in capture"),
+                    )
+                })
+                .collect();
         for k in 0..state.n_zones() {
             if state.ln_t[k] < ln_t_min {
                 continue;
             }
             let x: Vec<f64> = map.iter().map(|&s| state.x.get(s, k)).collect();
-            let comp = get_composition_info(cat, &g.chem_id, &x, true).expect("comp");
+            let comp =
+                get_composition_info(cat, &g.chem_id, &x, true).expect("comp");
             out.push(Zone {
                 t: Exact::exp(state.ln_t[k]),
                 log_t: state.ln_t[k] / LN10,

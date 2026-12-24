@@ -26,6 +26,7 @@ use spyres_net::{
 
 use crate::math::NetMath;
 use crate::screen::PairConst;
+pub use crate::screen_plan::Semantics;
 use crate::screen_plan::{ScreenBuf, ScreenPlan};
 
 const IH1: usize = 2;
@@ -86,7 +87,7 @@ struct RxProg {
 /// The network definition a [`CompiledNet`] evaluates: borrowed, or shared
 /// so that the compiled network can be owned (`CompiledNet<'static>`).
 #[derive(Debug, Clone)]
-enum GRef<'g> {
+pub(crate) enum GRef<'g> {
     Borrowed(&'g NetGeneralInfo),
     Shared(std::sync::Arc<NetGeneralInfo>),
 }
@@ -112,6 +113,7 @@ pub struct CompiledNet<'g> {
     aion: Vec<f64>,
     ratio: Vec<f64>,
     plan: ScreenPlan,
+    pp: Option<(usize, usize, usize)>,
     prog: Vec<RxProg>,
     need_weak: bool,
     /// Unique screening pairs (for reporting).
@@ -186,8 +188,22 @@ impl<'g> CompiledNet<'g> {
     /// For networks outside the prototype's scope (module docs) and for the
     /// definitions on which the frozen evaluation itself stops.
     #[allow(clippy::too_many_lines)]
-    pub fn compile<P: NetMath>(g: &'g NetGeneralInfo) -> Result<Self, CompileError> {
-        Self::compile_ref::<P>(GRef::Borrowed(g))
+    pub fn compile<P: NetMath>(
+        g: &'g NetGeneralInfo,
+    ) -> Result<Self, CompileError> {
+        Self::compile_ref::<P>(GRef::Borrowed(g), Semantics::Consistent)
+    }
+
+    /// As [`CompiledNet::compile`] with the given derivative semantics
+    /// (`Semantics::Frozen` only for comparison tests).
+    ///
+    /// # Errors
+    /// As [`CompiledNet::compile`].
+    pub fn compile_with<P: NetMath>(
+        g: &'g NetGeneralInfo,
+        semantics: Semantics,
+    ) -> Result<Self, CompileError> {
+        Self::compile_ref::<P>(GRef::Borrowed(g), semantics)
     }
 
     /// Compiles a shared network definition into an owned compiled network.
@@ -197,10 +213,13 @@ impl<'g> CompiledNet<'g> {
     pub fn compile_shared<P: NetMath>(
         g: std::sync::Arc<NetGeneralInfo>,
     ) -> Result<CompiledNet<'static>, CompileError> {
-        CompiledNet::compile_ref::<P>(GRef::Shared(g))
+        CompiledNet::compile_ref::<P>(GRef::Shared(g), Semantics::Consistent)
     }
 
-    fn compile_ref<P: NetMath>(gref: GRef<'g>) -> Result<Self, CompileError> {
+    fn compile_ref<P: NetMath>(
+        gref: GRef<'g>,
+        semantics: Semantics,
+    ) -> Result<Self, CompileError> {
         let g: &NetGeneralInfo = &gref;
         if g.doing_approx21 {
             return err("approx21 networks are not compiled by the prototype");
@@ -213,7 +232,9 @@ impl<'g> CompiledNet<'g> {
         let nr = g.num_reactions;
         let mut aion = Vec::with_capacity(ni);
         for &cid in &g.chem_id {
-            let e = cat.get_by_id(cid).ok_or_else(|| CompileError(format!("cid {cid}")))?;
+            let e = cat
+                .get_by_id(cid)
+                .ok_or_else(|| CompileError(format!("cid {cid}")))?;
             aion.push(e.z_plus_n as f64);
         }
         let mut ratio = vec![0.0; ni * ni];
@@ -224,7 +245,7 @@ impl<'g> CompiledNet<'g> {
         }
         let net_iso = |cid: usize| g.net_iso.get(cid).copied().unwrap_or(0);
 
-        let plan = ScreenPlan::compile::<P>(g)?;
+        let plan = ScreenPlan::compile_with::<P>(g, semantics)?;
 
         // Reaction programs (`update_special_rates`, then `get1_derivs`).
         let prot = net_iso(IPROTON);
@@ -236,7 +257,8 @@ impl<'g> CompiledNet<'g> {
             if rx.out_num[0] == 0 || rx.name != "rn14ag_lite" {
                 continue;
             }
-            let (he4, n14, ne20) = (net_iso(IHE4), net_iso(IN14), net_iso(INE20));
+            let (he4, n14, ne20) =
+                (net_iso(IHE4), net_iso(IN14), net_iso(INE20));
             if he4 == 0 || n14 == 0 || ne20 == 0 {
                 return err("rn14ag_lite needs he4, n14, ne20");
             }
@@ -244,7 +266,10 @@ impl<'g> CompiledNet<'g> {
             prog.push(RxProg {
                 i,
                 r: Mono::new(1.0, &[n14 - 1, he4 - 1]),
-                dr: vec![(he4 - 1, Mono::new(1.0, &[n14 - 1])), (n14 - 1, Mono::new(1.0, &[he4 - 1]))],
+                dr: vec![
+                    (he4 - 1, Mono::new(1.0, &[n14 - 1])),
+                    (n14 - 1, Mono::new(1.0, &[he4 - 1])),
+                ],
                 terms: vec![(n14 - 1, -1.0), (he4 - 1, -1.5), (ne20 - 1, 1.0)],
                 q,
                 qneu,
@@ -322,25 +347,43 @@ impl<'g> CompiledNet<'g> {
             } else if n_in == 2 || n_in == 3 {
                 let (i1, i2) = (i_in[0], i_in[1]);
                 if i1 == 0 || i2 == 0 {
-                    return err(format!("{}: itab(in1) or itab(in2) = 0", rx.name));
+                    return err(format!(
+                        "{}: itab(in1) or itab(in2) = 0",
+                        rx.name
+                    ));
                 }
                 let (a, b) = (i1 - 1, i2 - 1);
                 let (cin1, cin2) = (rx.in_num[0], rx.in_num[1]);
                 if rx.rho_exp == 0 {
                     r = Mono::new(1.0, &[a]);
-                    dr = vec![(a, Mono::new(1.0, &[])), (b, Mono::new(0.0, &[]))];
+                    dr = vec![
+                        (a, Mono::new(1.0, &[])),
+                        (b, Mono::new(0.0, &[])),
+                    ];
                 } else if (cin1 == 1 && cin2 == 1) || rx.rho_exp == 1 {
                     r = Mono::new(1.0, &[a, b]);
-                    dr = vec![(b, Mono::new(1.0, &[a])), (a, Mono::new(1.0, &[b]))];
+                    dr = vec![
+                        (b, Mono::new(1.0, &[a])),
+                        (a, Mono::new(1.0, &[b])),
+                    ];
                 } else if cin1 == 2 && cin2 == 1 {
                     r = Mono::new(0.5, &[a, a, b]);
-                    dr = vec![(b, Mono::new(0.5, &[a, a])), (a, Mono::new(1.0, &[a, b]))];
+                    dr = vec![
+                        (b, Mono::new(0.5, &[a, a])),
+                        (a, Mono::new(1.0, &[a, b])),
+                    ];
                 } else if cin1 == 1 && cin2 == 2 {
                     r = Mono::new(0.5, &[a, b, b]);
-                    dr = vec![(b, Mono::new(1.0, &[a, b])), (a, Mono::new(0.5, &[b, b]))];
+                    dr = vec![
+                        (b, Mono::new(1.0, &[a, b])),
+                        (a, Mono::new(0.5, &[b, b])),
+                    ];
                 } else if cin1 == 2 && cin2 == 2 {
                     // 0.25 y1^2 y2^2: one factor too many for Mono; not in basic.net.
-                    return err(format!("{}: 2+2 inputs not in the prototype", rx.name));
+                    return err(format!(
+                        "{}: 2+2 inputs not in the prototype",
+                        rx.name
+                    ));
                 } else {
                     return err(format!("{}: invalid coefficient", rx.name));
                 }
@@ -359,7 +402,8 @@ impl<'g> CompiledNet<'g> {
             }
             dr.retain(|(_, m)| m.coef != 0.0);
             let mut weak = None;
-            let (mut q, mut qneu) = (rx.std_q, rx.std_qneu * g.reaction_neuqs_factor);
+            let (mut q, mut qneu) =
+                (rx.std_q, rx.std_qneu * g.reaction_neuqs_factor);
             if n_in == 1 && n_out == 1 {
                 let wid = g.weak_reaction_index[i];
                 if wid > 0 && g.weaklib_ids[wid - 1] > 0 {
@@ -380,7 +424,10 @@ impl<'g> CompiledNet<'g> {
                 rhs += c_out[k] * aion[i_out[k] - 1];
             }
             if f64::abs(lhs - rhs) >= 1e-6 {
-                return err(format!("{}: non-conservation of nucleons", rx.name));
+                return err(format!(
+                    "{}: non-conservation of nucleons",
+                    rx.name
+                ));
             }
             prog.push(RxProg {
                 i,
@@ -401,6 +448,7 @@ impl<'g> CompiledNet<'g> {
             nr,
             aion,
             ratio,
+            pp: plan.pp_split(),
             plan,
             prog,
             need_weak,
@@ -473,13 +521,34 @@ impl<'g> CompiledNet<'g> {
             t = RATTAB_TEMP_LO;
         }
         if let Some(w) = ws.wk.as_mut() {
-            get_weaklib_rates(g, w, t, log_t, rho, log_rho, ye, abar, zbar, z2bar, 0.0, 0.0, 0.0, 1.0, false)
-                .map_err(|e| CompileError(e.to_string()))?;
-        }
-        g.eval_raw_rates_from_tables(ye, log_t, t, rho, rate_factors, &mut ws.raw, &mut ws.raw_t, &mut ws.raw_r)
+            get_weaklib_rates(
+                g, w, t, log_t, rho, log_rho, ye, abar, zbar, z2bar, 0.0, 0.0,
+                0.0, 1.0, false,
+            )
             .map_err(|e| CompileError(e.to_string()))?;
+        }
+        g.eval_raw_rates_from_tables(
+            ye,
+            log_t,
+            t,
+            rho,
+            rate_factors,
+            &mut ws.raw,
+            &mut ws.raw_t,
+            &mut ws.raw_r,
+        )
+        .map_err(|e| CompileError(e.to_string()))?;
 
-        self.plan.apply::<P>(&mut ws.sb, (&ws.raw, &ws.raw_t, &ws.raw_r), &ws.y, t, log_t, rho, abar, zbar)?;
+        self.plan.apply::<P>(
+            &mut ws.sb,
+            (&ws.raw, &ws.raw_t, &ws.raw_r),
+            &ws.y,
+            t,
+            log_t,
+            rho,
+            abar,
+            zbar,
+        )?;
 
         // Reaction programs.
         ws.dydt.fill([0.0; 3]);
@@ -519,11 +588,21 @@ impl<'g> CompiledNet<'g> {
             let rv = [r * rs, r * rs_t, r * rs_r];
             ws.rv0[i] = rv[0];
             let qn = q - qneu;
-            let mut dk = [(0usize, 0.0); 3];
+            let mut dk = [(0usize, 0.0); 4];
             for (k, (idx, m)) in p.dr.iter().enumerate() {
                 dk[k] = (*idx, m.eval(&ws.y) * rs);
             }
-            let ndr = p.dr.len();
+            let mut ndr = p.dr.len();
+            // Y_h1 dependence of the pp-chain split (Consistent semantics).
+            if let Some((pp2, pp3, ih1)) = self.pp {
+                if i == pp2 || i == pp3 {
+                    let d = if i == pp2 { ws.sb.pp_dy } else { -ws.sb.pp_dy };
+                    if d != 0.0 && r != 0.0 {
+                        dk[ndr] = (ih1, r * d);
+                        ndr += 1;
+                    }
+                }
+            }
             for &(s, c) in &p.terms {
                 let d = &mut ws.dydt[s];
                 d[0] += c * rv[0];
@@ -552,7 +631,8 @@ impl<'g> CompiledNet<'g> {
             o.d_dxdt_drho[i] = a * ws.dydt[i][2];
             o.d_eps_nuc_dx[i] = QCONV * ws.d_eps_dy[i] / a;
             for j in 0..ni {
-                o.d_dxdt_dx[i * ni + j] = ws.jac[i * ni + j] * self.ratio[i * ni + j];
+                o.d_dxdt_dx[i * ni + j] =
+                    ws.jac[i * ni + j] * self.ratio[i * ni + j];
             }
         }
         o.eps_nuc = eps[0] * QCONV;
@@ -612,4 +692,3 @@ fn category(c: u8, name: &str) -> Result<usize, CompileError> {
     }
     Ok(c - 1)
 }
-

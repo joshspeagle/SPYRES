@@ -4,7 +4,9 @@ use std::time::Instant;
 
 use spyres_net::{
     derivs::{get_derivs, set_molar_abundances},
-    net_get, screen_net, weak_eval::get_weaklib_rates, with_thread_local_work, NetGeneralInfo, Quad, NUM_RVS,
+    net_get, screen_net,
+    weak_eval::get_weaklib_rates,
+    with_thread_local_work, NetGeneralInfo, Quad, NUM_RVS,
 };
 use spyres_next_net::states::{load, Zone};
 use spyres_rates::ScreeningMode;
@@ -19,7 +21,12 @@ fn main() {
     let g = NetGeneralInfo::from_name(net).expect("net");
     let zones = load(&dir, &g, every, ln_t_min);
     let rf = vec![1.0; g.num_reactions];
-    println!("zones={} net={} approx21={}", zones.len(), net, g.doing_approx21);
+    println!(
+        "zones={} net={} approx21={}",
+        zones.len(),
+        net,
+        g.doing_approx21
+    );
     // AUX check
     let mut worst: f64 = 0.0;
     for z in &zones {
@@ -52,18 +59,65 @@ fn main() {
     for (n, tv) in names.iter().zip(&t) {
         let mut v = tv.clone();
         v.sort_by(f64::total_cmp);
-        println!("{n:14} median {:.3} us/zone  min {:.3} max {:.3}", v[v.len() / 2], v[0], v[v.len() - 1]);
+        println!(
+            "{n:14} median {:.3} us/zone  min {:.3} max {:.3}",
+            v[v.len() / 2],
+            v[0],
+            v[v.len() - 1]
+        );
     }
 }
 
 fn full(g: &NetGeneralInfo, z: &Zone, rf: &[f64]) -> spyres_net::NetEvalResult {
-    net_get(g, false, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar, z.ye, 0.0, 0.0, 0.0, rf, 1.0, ScreeningMode::Chugunov).expect("net_get")
+    net_get(
+        g,
+        false,
+        &z.x,
+        z.t,
+        z.log_t,
+        z.rho,
+        z.log_rho,
+        z.abar,
+        z.zbar,
+        z.z2bar,
+        z.ye,
+        0.0,
+        0.0,
+        0.0,
+        rf,
+        1.0,
+        ScreeningMode::Chugunov,
+    )
+    .expect("net_get")
 }
 
 fn prep(g: &NetGeneralInfo, z: &Zone, rf: &[f64]) {
     with_thread_local_work(g, |w| {
         let mut dydt = [[Quad::ZERO; NUM_RVS]; 32];
-        spyres_net::eval_net_with_work(g, w, &mut dydt[..g.num_isos], false, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar, z.ye, 0.0, 0.0, 0.0, rf, 1.0, ScreeningMode::Chugunov, g.use_3a_fl87, false).unwrap();
+        spyres_net::eval_net_with_work(
+            g,
+            w,
+            &mut dydt[..g.num_isos],
+            false,
+            &z.x,
+            z.t,
+            z.log_t,
+            z.rho,
+            z.log_rho,
+            z.abar,
+            z.zbar,
+            z.z2bar,
+            z.ye,
+            0.0,
+            0.0,
+            0.0,
+            rf,
+            1.0,
+            ScreeningMode::Chugunov,
+            g.use_3a_fl87,
+            false,
+        )
+        .unwrap();
     });
 }
 
@@ -80,7 +134,11 @@ fn stage(g: &NetGeneralInfo, z: &Zone, rf: &[f64], arm: usize) -> f64 {
             }
             2 => {
                 if g.num_wk_reactions > 0 {
-                    get_weaklib_rates(g, w, z.t, z.log_t, z.rho, z.log_rho, z.ye, z.abar, z.zbar, z.z2bar, 0.0, 0.0, 0.0, 1.0, false).unwrap();
+                    get_weaklib_rates(
+                        g, w, z.t, z.log_t, z.rho, z.log_rho, z.ye, z.abar,
+                        z.zbar, z.z2bar, 0.0, 0.0, 0.0, 1.0, false,
+                    )
+                    .unwrap();
                 }
                 0.0
             }
@@ -90,7 +148,10 @@ fn stage(g: &NetGeneralInfo, z: &Zone, rf: &[f64], arm: usize) -> f64 {
                 let mut r = vec![0.0; n];
                 let mut rt = vec![0.0; n];
                 let mut rd = vec![0.0; n];
-                g.eval_raw_rates_from_tables(z.ye, z.log_t, z.t, z.rho, rf, &mut r, &mut rt, &mut rd).unwrap();
+                g.eval_raw_rates_from_tables(
+                    z.ye, z.log_t, z.t, z.rho, rf, &mut r, &mut rt, &mut rd,
+                )
+                .unwrap();
                 b[0] = r[0];
                 r[0]
             }
@@ -102,13 +163,45 @@ fn stage(g: &NetGeneralInfo, z: &Zone, rf: &[f64], arm: usize) -> f64 {
                 let mut s = vec![0.0; n];
                 let mut st = vec![0.0; n];
                 let mut sd = vec![0.0; n];
-                screen_net(g, &y, z.t, z.rho, z.log_t, z.log_rho, &rr, &rt, &rd, &mut s, &mut st, &mut sd, ScreeningMode::Chugunov, z.zbar, z.abar, z.z2bar).unwrap();
+                screen_net(
+                    g,
+                    &y,
+                    z.t,
+                    z.rho,
+                    z.log_t,
+                    z.log_rho,
+                    &rr,
+                    &rt,
+                    &rd,
+                    &mut s,
+                    &mut st,
+                    &mut sd,
+                    ScreeningMode::Chugunov,
+                    z.zbar,
+                    z.abar,
+                    z.z2bar,
+                )
+                .unwrap();
                 s[0]
             }
             _ => {
                 let mut dydt = [[Quad::ZERO; NUM_RVS]; 32];
                 let mut eps = [Quad::ZERO; NUM_RVS];
-                get_derivs(g, w, &mut dydt[..g.num_isos], &mut eps, z.t, z.rho, z.abar, z.zbar, rf, g.use_3a_fl87, false, false).unwrap();
+                get_derivs(
+                    g,
+                    w,
+                    &mut dydt[..g.num_isos],
+                    &mut eps,
+                    z.t,
+                    z.rho,
+                    z.abar,
+                    z.zbar,
+                    rf,
+                    g.use_3a_fl87,
+                    false,
+                    false,
+                )
+                .unwrap();
                 eps[0].to_f64()
             }
         }

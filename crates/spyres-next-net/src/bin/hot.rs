@@ -5,7 +5,10 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use spyres_net::{eval_net_with_work, screen_net, with_thread_local_work, NetGeneralInfo, Quad, NUM_RVS};
+use spyres_net::{
+    eval_net_with_work, screen_net, with_thread_local_work, NetGeneralInfo,
+    Quad, NUM_RVS,
+};
 use spyres_next_net::math::{NetMath, PolyFast};
 use spyres_next_net::screen_plan::ScreenPlan;
 use spyres_next_net::states::load;
@@ -48,15 +51,44 @@ fn main() {
     let m = g.num_reactions;
     let plan_e = ScreenPlan::compile::<Exact>(&g).expect("plan");
     let plan_p = ScreenPlan::compile::<PolyFast>(&g).expect("plan");
-    eprintln!("zones={} reactions={} screened={} unique_pairs={} approx21={}", zones.len(), m, plan_e.n_screened, plan_e.pairs().len(), g.doing_approx21);
+    eprintln!(
+        "zones={} reactions={} screened={} unique_pairs={} approx21={}",
+        zones.len(),
+        m,
+        plan_e.n_screened,
+        plan_e.pairs().len(),
+        g.doing_approx21
+    );
 
     // Inputs of the screening stage, taken from a frozen evaluation per zone.
     let frozen_eval = |z: &spyres_next_net::states::Zone| -> f64 {
         with_thread_local_work(&g, |w| {
             let mut dydt = [[Quad::ZERO; NUM_RVS]; 32];
-            eval_net_with_work(&g, w, &mut dydt[..g.num_isos], false, &z.x, z.t, z.log_t, z.rho, z.log_rho, z.abar, z.zbar, z.z2bar, z.ye, 0.0, 0.0, 0.0, &rf, 1.0, ScreeningMode::Chugunov, g.use_3a_fl87, false)
-                .expect("frozen")
-                .0
+            eval_net_with_work(
+                &g,
+                w,
+                &mut dydt[..g.num_isos],
+                false,
+                &z.x,
+                z.t,
+                z.log_t,
+                z.rho,
+                z.log_rho,
+                z.abar,
+                z.zbar,
+                z.z2bar,
+                z.ye,
+                0.0,
+                0.0,
+                0.0,
+                &rf,
+                1.0,
+                ScreeningMode::Chugunov,
+                g.use_3a_fl87,
+                false,
+            )
+            .expect("frozen")
+            .0
         })
     };
     let ins: Vec<In> = zones
@@ -85,11 +117,32 @@ fn main() {
                     frozen_rs_t: vec![0.0; m],
                     frozen_rs_r: vec![0.0; m],
                 };
-                screen_net(&g, &i.y, i.t, i.rho, i.log_t, i.log_rho, &i.raw, &i.raw_t, &i.raw_r, &mut i.frozen_rs, &mut i.frozen_rs_t, &mut i.frozen_rs_r, ScreeningMode::Chugunov, i.zbar, i.abar, i.z2bar)
-                    .expect("screen_net");
+                screen_net(
+                    &g,
+                    &i.y,
+                    i.t,
+                    i.rho,
+                    i.log_t,
+                    i.log_rho,
+                    &i.raw,
+                    &i.raw_t,
+                    &i.raw_r,
+                    &mut i.frozen_rs,
+                    &mut i.frozen_rs_t,
+                    &mut i.frozen_rs_r,
+                    ScreeningMode::Chugunov,
+                    i.zbar,
+                    i.abar,
+                    i.z2bar,
+                )
+                .expect("screen_net");
                 // The stage reproduces the frozen evaluation's own screened rates.
                 for k in 0..m {
-                    assert!(i.frozen_rs[k] == w.rate_screened[k] || g.doing_approx21, "stage mismatch");
+                    assert!(
+                        i.frozen_rs[k] == w.rate_screened[k]
+                            || g.doing_approx21,
+                        "stage mismatch"
+                    );
                 }
                 i
             })
@@ -102,17 +155,57 @@ fn main() {
         let (mut e0, mut e1, mut e2) = (0.0_f64, 0.0_f64, 0.0_f64);
         for i in &ins {
             if exact {
-                plan_e.apply::<Exact>(&mut b, (&i.raw, &i.raw_t, &i.raw_r), &i.y, i.t, i.log_t, i.rho, i.abar, i.zbar).unwrap();
+                plan_e
+                    .apply::<Exact>(
+                        &mut b,
+                        (&i.raw, &i.raw_t, &i.raw_r),
+                        &i.y,
+                        i.t,
+                        i.log_t,
+                        i.rho,
+                        i.abar,
+                        i.zbar,
+                    )
+                    .unwrap();
             } else {
-                plan_p.apply::<PolyFast>(&mut b, (&i.raw, &i.raw_t, &i.raw_r), &i.y, i.t, i.log_t, i.rho, i.abar, i.zbar).unwrap();
+                plan_p
+                    .apply::<PolyFast>(
+                        &mut b,
+                        (&i.raw, &i.raw_t, &i.raw_r),
+                        &i.y,
+                        i.t,
+                        i.log_t,
+                        i.rho,
+                        i.abar,
+                        i.zbar,
+                    )
+                    .unwrap();
             }
             for k in 0..m {
-                let r = |x: f64, y: f64, s: f64| if x == y { 0.0 } else { (x - y).abs() / s };
+                let r = |x: f64, y: f64, s: f64| {
+                    if x == y {
+                        0.0
+                    } else {
+                        (x - y).abs() / s
+                    }
+                };
                 if i.frozen_rs[k].abs() > 1e-250 {
-                    e0 = e0.max(r(b.rs[k], i.frozen_rs[k], i.frozen_rs[k].abs()));
+                    e0 = e0.max(r(
+                        b.rs[k],
+                        i.frozen_rs[k],
+                        i.frozen_rs[k].abs(),
+                    ));
                     // partials relative to the rate's own scale per ln T, ln rho
-                    e1 = e1.max(r(b.rs_t[k], i.frozen_rs_t[k], i.frozen_rs[k].abs() / i.t));
-                    e2 = e2.max(r(b.rs_r[k], i.frozen_rs_r[k], i.frozen_rs[k].abs() / i.rho));
+                    e1 = e1.max(r(
+                        b.rs_t[k],
+                        i.frozen_rs_t[k],
+                        i.frozen_rs[k].abs() / i.t,
+                    ));
+                    e2 = e2.max(r(
+                        b.rs_r[k],
+                        i.frozen_rs_r[k],
+                        i.frozen_rs[k].abs() / i.rho,
+                    ));
                 }
             }
         }
@@ -137,37 +230,88 @@ fn main() {
                     for z in &zones {
                         sink += frozen_eval(z);
                     }
-                    tf_total.push(t0.elapsed().as_secs_f64() * 1e6 / zones.len() as f64);
+                    tf_total.push(
+                        t0.elapsed().as_secs_f64() * 1e6 / zones.len() as f64,
+                    );
                 }
                 1 => {
                     let t0 = Instant::now();
                     for i in &ins {
                         for _ in 0..reps {
-                            screen_net(&g, &i.y, i.t, i.rho, i.log_t, i.log_rho, &i.raw, &i.raw_t, &i.raw_r, &mut s1, &mut s2, &mut s3, ScreeningMode::Chugunov, i.zbar, i.abar, i.z2bar).unwrap();
+                            screen_net(
+                                &g,
+                                &i.y,
+                                i.t,
+                                i.rho,
+                                i.log_t,
+                                i.log_rho,
+                                &i.raw,
+                                &i.raw_t,
+                                &i.raw_r,
+                                &mut s1,
+                                &mut s2,
+                                &mut s3,
+                                ScreeningMode::Chugunov,
+                                i.zbar,
+                                i.abar,
+                                i.z2bar,
+                            )
+                            .unwrap();
                             sink += s1[0];
                         }
                     }
-                    tf_screen.push(t0.elapsed().as_secs_f64() * 1e6 / (zones.len() * reps) as f64);
+                    tf_screen.push(
+                        t0.elapsed().as_secs_f64() * 1e6
+                            / (zones.len() * reps) as f64,
+                    );
                 }
                 2 => {
                     let t0 = Instant::now();
                     for i in &ins {
                         for _ in 0..reps {
-                            plan_e.apply::<Exact>(&mut be, (&i.raw, &i.raw_t, &i.raw_r), &i.y, i.t, i.log_t, i.rho, i.abar, i.zbar).unwrap();
+                            plan_e
+                                .apply::<Exact>(
+                                    &mut be,
+                                    (&i.raw, &i.raw_t, &i.raw_r),
+                                    &i.y,
+                                    i.t,
+                                    i.log_t,
+                                    i.rho,
+                                    i.abar,
+                                    i.zbar,
+                                )
+                                .unwrap();
                             sink += be.rs[0];
                         }
                     }
-                    te.push(t0.elapsed().as_secs_f64() * 1e6 / (zones.len() * reps) as f64);
+                    te.push(
+                        t0.elapsed().as_secs_f64() * 1e6
+                            / (zones.len() * reps) as f64,
+                    );
                 }
                 _ => {
                     let t0 = Instant::now();
                     for i in &ins {
                         for _ in 0..reps {
-                            plan_p.apply::<PolyFast>(&mut bp, (&i.raw, &i.raw_t, &i.raw_r), &i.y, i.t, i.log_t, i.rho, i.abar, i.zbar).unwrap();
+                            plan_p
+                                .apply::<PolyFast>(
+                                    &mut bp,
+                                    (&i.raw, &i.raw_t, &i.raw_r),
+                                    &i.y,
+                                    i.t,
+                                    i.log_t,
+                                    i.rho,
+                                    i.abar,
+                                    i.zbar,
+                                )
+                                .unwrap();
                             sink += bp.rs[0];
                         }
                     }
-                    tp.push(t0.elapsed().as_secs_f64() * 1e6 / (zones.len() * reps) as f64);
+                    tp.push(
+                        t0.elapsed().as_secs_f64() * 1e6
+                            / (zones.len() * reps) as f64,
+                    );
                 }
             }
         }
@@ -175,17 +319,30 @@ fn main() {
     std::hint::black_box(sink);
     let ft = med(&tf_total);
     let fs = med(&tf_screen);
-    println!("frozen whole eval   us/zone median {ft:.3} (min {:.3} max {:.3})", tf_total.iter().cloned().fold(f64::MAX, f64::min), tf_total.iter().cloned().fold(0.0, f64::max));
-    println!("frozen screen stage us/zone median {fs:.3}  share of whole {:.1}%", 100.0 * fs / ft);
+    println!(
+        "frozen whole eval   us/zone median {ft:.3} (min {:.3} max {:.3})",
+        tf_total.iter().cloned().fold(f64::MAX, f64::min),
+        tf_total.iter().cloned().fold(0.0, f64::max)
+    );
+    println!(
+        "frozen screen stage us/zone median {fs:.3}  share of whole {:.1}%",
+        100.0 * fs / ft
+    );
     for (label, tv) in [("new-exact", &te), ("new-poly", &tp)] {
         let ns = med(tv);
         // composed per pass: total - frozen screen + new screen
-        let sp: Vec<f64> = (0..passes).map(|p| tf_total[p] / (tf_total[p] - tf_screen[p] + tv[p])).collect();
+        let sp: Vec<f64> = (0..passes)
+            .map(|p| tf_total[p] / (tf_total[p] - tf_screen[p] + tv[p]))
+            .collect();
         let ssp: Vec<f64> = (0..passes).map(|p| tf_screen[p] / tv[p]).collect();
         let mut s = sp.clone();
         s.sort_by(f64::total_cmp);
         println!("{label} screen stage us/zone median {ns:.3}; stage speedup median {:.2}; composed whole speedup median {:.2} (min {:.2} max {:.2})", med(&ssp), med(&sp), s[0], s[s.len() - 1]);
-        let arm = if label == "new-exact" { "composed-a21" } else { "composed-a21" };
+        let arm = if label == "new-exact" {
+            "composed-a21"
+        } else {
+            "composed-a21"
+        };
         if label == "new-poly" {
             println!("METRICS {arm} {{\"us_per_zone_median\":{:e},\"speedup_median\":{:e},\"speedup_min\":{:e},\"speedup_max\":{:e}}}", ft - fs + ns, med(&sp), s[0], s[s.len() - 1]);
         }

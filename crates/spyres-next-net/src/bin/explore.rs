@@ -1,9 +1,14 @@
 //! Prints the reaction structure of a frozen network (exploration only).
 use spyres_net::NetGeneralInfo;
 fn main() {
-    let name = std::env::args().nth(1).unwrap_or_else(|| "basic.net".into());
+    let name = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "basic.net".into());
     let g = NetGeneralInfo::from_name(&name).expect("net");
-    println!("{} isos={} rx={} wk={} approx21={}", name, g.num_isos, g.num_reactions, g.num_wk_reactions, g.doing_approx21);
+    println!(
+        "{} isos={} rx={} wk={} approx21={}",
+        name, g.num_isos, g.num_reactions, g.num_wk_reactions, g.doing_approx21
+    );
     println!("chem_id={:?}", g.chem_id);
     for i in 0..g.num_reactions {
         let r = &g.reactions[i];
