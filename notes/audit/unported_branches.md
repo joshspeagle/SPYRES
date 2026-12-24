@@ -5,8 +5,8 @@
 
 | Metric | Count |
 | :--- | ---: |
-| Scanned Rust files | 1291 |
-| Excluded test files | 186 |
+| Scanned Rust files | 1293 |
+| Excluded test files | 187 |
 | Excluded test pattern hits | 11 |
 | Suppressed Tier-2 hits | 101 |
 | Tracked code branch hits | 61 |
