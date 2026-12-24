@@ -31,7 +31,12 @@ fn main() -> ExitCode {
         }
     };
     let mut bad = 0usize;
+    let mut scalar_only = 0usize;
     for e in &cap.manifest.snapshots {
+        if !e.quantities.iter().any(|q| q == "start_state") {
+            scalar_only += 1;
+            continue;
+        }
         let result = (|| -> Result<String, String> {
             let snap = cap
                 .snapshot(e.star, e.model, e.call)
@@ -72,7 +77,10 @@ fn main() -> ExitCode {
             }
         }
     }
-    println!("{} snapshots, {bad} failed", cap.manifest.snapshots.len());
+    println!(
+        "{} snapshots ({scalar_only} scalar-only, skipped), {bad} failed",
+        cap.manifest.snapshots.len()
+    );
     if bad == 0 {
         ExitCode::SUCCESS
     } else {
