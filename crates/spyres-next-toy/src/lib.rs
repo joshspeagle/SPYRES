@@ -41,6 +41,7 @@
 pub mod atm;
 pub mod burn;
 pub mod consts;
+pub mod couple;
 mod dense;
 pub mod dual;
 pub mod edge;

@@ -429,6 +429,8 @@ pub struct Strang2 {
     pub mix_be: bool,
     /// Probe (#2226): the sub-cell core edge carried between steps.
     pub edge: crate::edge::EdgeTracker,
+    /// Probe (#2226): counters of the coupled burn-and-mix solve.
+    pub couple: crate::couple::CoupleStats,
     regimes: Vec<BurnRegime>,
 }
 
@@ -445,6 +447,11 @@ impl Strang2 {
             },
             mix_be: false,
             edge: crate::edge::EdgeTracker::new(),
+            couple: crate::couple::CoupleStats {
+                fallbacks: 0,
+                iterations: 0,
+                clips: 0,
+            },
             regimes: Vec::new(),
         }
     }
@@ -734,6 +741,43 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
         // where convective) at the middle of the structure path: a burned
         // but unmixed composition would put a Ledoux gradient inside the
         // core and switch its convection off.
+        let couple = crate::couple::mode();
+        if couple != crate::couple::CoupleMode::Off {
+            // Probe (#2226): burn and mix as one implicit system; mixing
+            // coefficients from the start composition at mid-path.
+            let mut mid = state.clone();
+            if let Some(p) = pred {
+                for k in 0..mid.n_zones() {
+                    mid.ln_rho[k] = 0.5 * (lr0[k] + p.ln_rho[k]);
+                    mid.ln_t[k] = 0.5 * (lt0[k] + p.ln_t[k]);
+                    mid.ln_r[k] = 0.5 * (state.ln_r[k] + p.ln_r[k]);
+                    mid.lum[k] = 0.5 * (state.lum[k] + p.lum[k]);
+                }
+            }
+            let before = self.couple;
+            crate::couple::coupled_step::<P>(
+                state,
+                &mid,
+                self.conv,
+                &lr0,
+                &lt0,
+                &lr1,
+                &lt1,
+                dt,
+                couple == crate::couple::CoupleMode::Sdirk2,
+                &mut self.couple,
+                work,
+            )?;
+            self.stats.burn_fallbacks +=
+                self.couple.fallbacks - before.fallbacks;
+            self.stats.clips += self.couple.clips - before.clips;
+            work.record(
+                WorkEvent::ZoneIterations,
+                (self.couple.iterations - before.iterations)
+                    * state.n_zones() as u64,
+            );
+            return Ok(());
+        }
         if std::env::var("PTIME_STRANG").as_deref() == Ok("mbm") {
             // Probe (#2226): mix(dt/2) burn(dt) mix(dt/2), so the state at
             // the end of the step is mixed where convective. Coefficients

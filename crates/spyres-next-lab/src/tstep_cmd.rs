@@ -259,6 +259,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                             "PTIME_FIXED_DT_YR",
                             "PTIME_NO_MIX",
                             "PTIME_STRANG",
+                            "PTIME_COUPLE",
                         ]
                         .iter()
                         .filter_map(|k| {
@@ -382,7 +383,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                     for h in &r.history {
                         let _ = writeln!(
                             hs,
-                            "{} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {} {:.6e}",
+                            "{} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {} {:.6e} {:.17e}",
                             h.model_number,
                             h.star_age,
                             h.center_h1,
@@ -391,7 +392,8 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                             h.mass_conv_core,
                             h.log_cntr_t,
                             h.num_zones,
-                            h.log_dt
+                            h.log_dt,
+                            h.center_he3
                         );
                     }
                     std::fs::write(dir.join("hist.txt"), hs)
