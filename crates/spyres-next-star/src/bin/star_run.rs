@@ -59,7 +59,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(t) = target {
         cfg.varcontrol_target = t.parse()?;
     }
+    // `+noedge`: diagnostic, cells within 2 of the core edge left out of
+    // the estimates.
+    let kind = if let Some(k) = kind.strip_suffix("+noedge") {
+        spyres_next_star::diag::set_edge_exclusion(2);
+        k
+    } else {
+        kind
+    };
     cfg.time_lte = kind.ends_with("-lte");
+    // With local-error estimates the burn target is an error in mass
+    // fraction (relative above X = 1, the centre floor 0.01), like the time
+    // target; the change limit 0.02 is not an error.
+    cfg.burn_lte = cfg.time_lte;
+    if cfg.burn_lte {
+        cfg.burn_target = cfg.varcontrol_target;
+    }
     // `frozen-dt/N`: every frozen step split into N equal steps.
     let (kind, split) = kind
         .split_once('/')
@@ -74,12 +89,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "control" => {}
         _ => return Err(format!("unknown mode {mode}").into()),
     }
+    // `STAR_REIMERS_ETA` (lab): Reimers wind scaling (the inlist's
+    // `Reimers_scaling_factor`); unset: no wind.
+    if let Some(eta) = std::env::var("STAR_REIMERS_ETA")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
+        cfg.reimers_eta = eta;
+    }
     let mut start = load_start(dir, 1)?;
+    // `STAR_REFINE=N` (lab): split every starting cell into N cells.
+    if let Some(n) = std::env::var("STAR_REFINE")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        start = spyres_next_star::refine::refine(&start, n)?;
+    }
     start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
     std::fs::create_dir_all(out.join("profiles"))?;
     let mut steps_tsv = String::from(
-        "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio\teos_ms\tkap_ms\tneu_ms\tnet_ms\tcompose_ms\tresidual_ms\tjacobian_ms\tlinear_ms\n",
+        "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio\teos_ms\tkap_ms\tneu_ms\tnet_ms\tcompose_ms\tresidual_ms\tjacobian_ms\tlinear_ms\tdiagnostics\n",
     );
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
@@ -131,6 +161,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for v in rec.timers {
                 let _ = write!(steps_tsv, "\t{:.3}", v as f64 * 1e-6);
             }
+            let d: Vec<String> = spyres_next_star::diag::take()
+                .into_iter()
+                .map(|(k, v)| format!("{k}: {v}"))
+                .collect();
+            let _ = write!(steps_tsv, "\t{}", d.join("; "));
             steps_tsv.push('\n');
             eprintln!(
             "model {:4} dt {:.3e} yr  log_L {:.6} log_Teff {:.6} Xc {:.6} its {} tries {} wall {:.2} s",

@@ -9,11 +9,12 @@
 
 use std::sync::Arc;
 
+use crate::wind_mesh::WindMesh;
 use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
 use spyres_next_engine::error::ConfigError;
 use spyres_next_engine::newton::ModularNewton;
-use spyres_next_engine::noop::{AlwaysRefresh, FixedMesh, NoEvents, NoLimits};
+use spyres_next_engine::noop::{AlwaysRefresh, NoEvents, NoLimits};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
 use spyres_next_micro::{OracleEos, OracleKap, OracleNeu};
@@ -47,7 +48,7 @@ impl Recipe<Exact> for StarRecipe {
     type Opacity = OracleKap;
     type Neutrino = OracleNeu;
     type Physics = StarStructure;
-    type Mesh = FixedMesh;
+    type Mesh = WindMesh;
     type Integrator = BeVarcontrol;
     type Controller = StarController;
     type Limits = NoLimits;
@@ -84,6 +85,16 @@ pub struct StarConfig {
     /// Time error from a local-error estimate of backward Euler instead of
     /// the change measure ([`crate::time::BeVarcontrol`]).
     pub time_lte: bool,
+    /// Burn error from a local-error estimate instead of the change over
+    /// the step ([`crate::compose::Composer::lte`]).
+    pub burn_lte: bool,
+    /// Reimers (1975) wind scaling `eta`: `Mdot = 4e-13 eta (L/Lsun)
+    /// (R/Rsun) / (M/Msun)` Msun/yr, applied while `Teff` is below
+    /// `cool_wind_full_on_t` (MESA's `cool_wind_RGB_scheme = 'Reimers'` with
+    /// `Reimers_scaling_factor`). `0`: no wind.
+    pub reimers_eta: f64,
+    /// Photosphere temperature below which the cool wind is fully on (K).
+    pub cool_wind_full_on_t: f64,
     /// Largest step (yr).
     pub max_dt_yr: f64,
     /// Largest growth factor of the step.
@@ -114,6 +125,9 @@ impl StarConfig {
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,
+            burn_lte: false,
+            reimers_eta: 0.0,
+            cool_wind_full_on_t: 8.0e3,
             max_dt_yr: 1e9,
             max_growth: 1.2,
             max_tries: 12,
@@ -186,11 +200,21 @@ impl StarConfig {
             eos,
             opacity: kap,
             neutrino: OracleNeu,
-            mesh: FixedMesh,
+            mesh: WindMesh::default(),
             integrator: BeVarcontrol::new(self.time_lte),
             controller: StarController {
                 schedule: self.schedule.iter().copied().collect(),
-                fallback: MesaController::default(),
+                fallback: if self.time_lte {
+                    // First-order local error ~ dt^2; reject a step whose
+                    // error is over 4 times the tolerance.
+                    MesaController {
+                        exponent: 0.5,
+                        reject_above: 4.0,
+                        ..MesaController::default()
+                    }
+                } else {
+                    MesaController::default()
+                },
                 scheduled_taken: 0,
             },
             limits: NoLimits,
@@ -202,17 +226,18 @@ impl StarConfig {
                 TrustRegion::default(),
                 self.max_newton_iterations,
             ),
-            splitting: LieSplitting::default(),
+            splitting: LieSplitting::new(self.reimers_eta > 0.0),
             burn: SplitBurn::new(
                 self.coupled_composition,
                 self.x_floor,
                 Arc::clone(&net),
             ),
             transport: if self.coupled_composition {
-                ConvectiveMixing::coupled(
-                    self.conv,
-                    Composer::new(net, self.x_floor),
-                )
+                ConvectiveMixing::coupled(self.conv, {
+                    let mut c = Composer::new(net, self.x_floor);
+                    c.lte = self.burn_lte;
+                    c
+                })
             } else {
                 ConvectiveMixing::new(self.conv)
             },

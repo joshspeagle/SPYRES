@@ -375,6 +375,17 @@ pub struct NetOut {
     /// Jacobian `d(dY_i/dt)/dY_j` (s^-1), one `n_species x n_species`
     /// column-major block per zone, zone-major.
     pub jac: Vec<f64>,
+    /// `d(dY_i/dt)/d ln T` at fixed `ln rho` and composition
+    /// (mol g^-1 s^-1), species-major. Added for the coupled solver (#2222).
+    pub d_dydt_d_ln_t: Vec<f64>,
+    /// `d(dY_i/dt)/d ln rho` at fixed `ln T` and composition
+    /// (mol g^-1 s^-1), species-major.
+    pub d_dydt_d_ln_rho: Vec<f64>,
+    /// `d eps_nuc / d Y_j` (erg s^-1 mol^-1), species-major.
+    pub d_eps_dy: Vec<f64>,
+    /// Neutrino energy carried off by the reactions (erg g^-1 s^-1),
+    /// already subtracted from `eps_nuc`.
+    pub eps_neu_nuc: Vec<f64>,
 }
 
 impl BatchOutput for NetOut {
@@ -382,6 +393,10 @@ impl BatchOutput for NetOut {
         self.eps_nuc.resize(n);
         self.dydt.resize(self.n_species * n, 0.0);
         self.jac.resize(self.n_species * self.n_species * n, 0.0);
+        self.d_dydt_d_ln_t.resize(self.n_species * n, 0.0);
+        self.d_dydt_d_ln_rho.resize(self.n_species * n, 0.0);
+        self.d_eps_dy.resize(self.n_species * n, 0.0);
+        self.eps_neu_nuc.resize(n, 0.0);
     }
 
     fn max_rel_diff(&self, o: &Self) -> f64 {
@@ -389,6 +404,10 @@ impl BatchOutput for NetOut {
             .max_rel_diff(&o.eps_nuc)
             .max(max_rel(&self.dydt, &o.dydt))
             .max(max_rel(&self.jac, &o.jac))
+            .max(max_rel(&self.d_dydt_d_ln_t, &o.d_dydt_d_ln_t))
+            .max(max_rel(&self.d_dydt_d_ln_rho, &o.d_dydt_d_ln_rho))
+            .max(max_rel(&self.d_eps_dy, &o.d_eps_dy))
+            .max(max_rel(&self.eps_neu_nuc, &o.eps_neu_nuc))
     }
 
     fn copy_into(&self, dst: &mut Self, first: usize) {
@@ -396,6 +415,20 @@ impl BatchOutput for NetOut {
         copy_major(&self.dydt, &mut dst.dydt, self.n_species, first);
         let w = self.n_species * self.n_species;
         copy_blocks(&self.jac, &mut dst.jac, w, first);
+        copy_major(
+            &self.d_dydt_d_ln_t,
+            &mut dst.d_dydt_d_ln_t,
+            self.n_species,
+            first,
+        );
+        copy_major(
+            &self.d_dydt_d_ln_rho,
+            &mut dst.d_dydt_d_ln_rho,
+            self.n_species,
+            first,
+        );
+        copy_major(&self.d_eps_dy, &mut dst.d_eps_dy, self.n_species, first);
+        copy_blocks(&self.eps_neu_nuc, &mut dst.eps_neu_nuc, 1, first);
     }
 }
 

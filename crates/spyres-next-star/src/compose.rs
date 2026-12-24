@@ -65,11 +65,25 @@ pub struct Composer {
     /// Start states of the current and the previous step: `(age, ln rho,
     /// ln T)`, for the end-of-step prediction.
     starts: Mutex<[Option<StartState>; 2]>,
+    /// Burn error from a local-error estimate (second difference of the
+    /// `h1` and `he4` changes) instead of the change over the step.
+    pub lte: bool,
+    /// The last solve's `(age, dt, change of (h1, he4) per cell)` and the
+    /// previous accepted step's `(change, dt)`.
+    changes: Mutex<ChangeMemory>,
 }
+
+/// See [`Composer::changes`].
+type ChangeMemory = (
+    Option<(f64, f64, Vec<[f64; 2]>)>,
+    Option<(Vec<[f64; 2]>, f64)>,
+);
 
 impl Clone for Composer {
     fn clone(&self) -> Self {
-        Self::new(Arc::clone(&self.net), self.x_floor)
+        let mut c = Self::new(Arc::clone(&self.net), self.x_floor);
+        c.lte = self.lte;
+        c
     }
 }
 
@@ -89,7 +103,56 @@ impl Composer {
             ws: Mutex::new(None),
             x_floor,
             starts: Mutex::new([None, None]),
+            lte: false,
+            changes: Mutex::new((None, None)),
         }
+    }
+
+    /// Local burn error `max_k |dX_n - (h_n / h_{n-1}) dX_{n-1}| h_n / (h_n
+    /// + h_{n-1}) / max(X, floor)` over `h1` and `he4`, with the previous
+    /// accepted step's changes; `None` without one. Records this solve's
+    /// changes.
+    fn local_error(
+        &self,
+        age: f64,
+        dt: f64,
+        dx: Vec<[f64; 2]>,
+        x: &[[f64; 2]],
+    ) -> Option<(f64, usize)> {
+        let mut mem = self.changes.lock().ok()?;
+        #[allow(clippy::float_cmp)]
+        if let Some((a, h, d)) = mem.0.take() {
+            if a != age {
+                // A new step: the last solve was accepted if it ended here.
+                if ((a + h) - age).abs() <= 1e-9 * age.abs().max(1.0) {
+                    mem.1 = Some((d, h));
+                }
+            }
+        }
+        let out = mem.1.as_ref().and_then(|(dp, hp)| {
+            (dp.len() == dx.len() && *hp > 0.0).then(|| {
+                let r = dt / hp;
+                let centre = dx.len() - 1;
+                let mut best = (0.0_f64, 0);
+                for k in 0..dx.len() {
+                    if crate::diag::excluded(k) {
+                        continue;
+                    }
+                    let floor = if k == centre { self.x_floor } else { 1.0 };
+                    for s in 0..2 {
+                        let e = (dx[k][s] - r * dp[k][s]).abs() * dt
+                            / (dt + hp)
+                            / x[k][s].max(floor);
+                        if e > best.0 {
+                            best = (e, k);
+                        }
+                    }
+                }
+                best
+            })
+        });
+        mem.0 = Some((age, dt, dx));
+        out
     }
 
     /// Predicted end-of-step `(ln rho, ln T)` per cell; the start values on
@@ -293,18 +356,59 @@ impl Composer {
             if change <= 1e-13 && lambda == 1.0 {
                 let centre = nz - 1;
                 let mut burn: f64 = 0.0;
+                let mut at = (0, H1);
                 for k in 0..nz {
                     let floor = if k == centre { self.x_floor } else { 1.0 };
                     for s in [H1, HE4] {
                         let x = A[s] * y[k][s];
-                        burn = burn.max(
-                            (dt * A[s] * f_burn[k][s]).abs() / x.max(floor),
-                        );
+                        let v = (dt * A[s] * f_burn[k][s]).abs() / x.max(floor);
+                        if v > burn {
+                            burn = v;
+                            at = (k, s);
+                        }
                     }
                     for i in 0..N {
                         state.x.set(i, k, A[i] * y[k][i].max(0.0));
                     }
                 }
+                let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
+                crate::diag::set_core_edge(edge);
+                if self.lte {
+                    let dx: Vec<[f64; 2]> = (0..nz)
+                        .map(|k| {
+                            [
+                                A[H1] * (y[k][H1] - y0[k][H1]),
+                                A[HE4] * (y[k][HE4] - y0[k][HE4]),
+                            ]
+                        })
+                        .collect();
+                    let x: Vec<[f64; 2]> = (0..nz)
+                        .map(|k| [A[H1] * y[k][H1], A[HE4] * y[k][HE4]])
+                        .collect();
+                    let le = self.local_error(state.age, dt, dx, &x);
+                    if le.is_none() {
+                        crate::diag::set(
+                            "burn",
+                            "first step: no estimate".into(),
+                        );
+                        return Ok(0.0);
+                    }
+                    if let Some((e, k)) = le {
+                        crate::diag::set(
+                            "burn",
+                            format!("lte cell {k} (change measure {burn:.3e} at cell {}) core_edge_face {edge}", at.0),
+                        );
+                        return Ok(e);
+                    }
+                }
+                crate::diag::set(
+                    "burn",
+                    format!(
+                        "cell {} {} core_edge_face {edge}",
+                        at.0,
+                        if at.1 == H1 { "h1" } else { "he4" }
+                    ),
+                );
                 return Ok(burn);
             }
         }

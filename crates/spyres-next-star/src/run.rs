@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use spyres_next_capture::Capture;
 use spyres_next_engine::extras::NoExtras;
+use spyres_next_engine::mesh::MassRate;
 use spyres_next_engine::micro::{BatchKey, NetOut, Provider};
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::{Engine, StepOutcome};
@@ -349,6 +350,28 @@ fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
 /// was done so far).
 ///
 /// # Errors
+/// The Reimers (1975) wind rate at the state's surface, or `None` when the
+/// photosphere is hotter than the cool-wind threshold. Lost material takes
+/// the outer cell's composition.
+fn reimers(cfg: &StarConfig, s: &State) -> Option<MassRate> {
+    let m: f64 = s.dm.iter().sum::<f64>() + s.inner.m;
+    let r = Exact::exp(s.ln_r[0]);
+    let l = s.lum[0];
+    let teff = Exact::pow(l / (FOUR_PI * r * r * SIGMA_SB), 0.25);
+    (teff < cfg.cool_wind_full_on_t).then(|| {
+        let msun_per_yr =
+            4e-13 * cfg.reimers_eta * (l / L_SUN) * (r / R_SUN) / (m / M_SUN);
+        let n = s.x.n_species();
+        let x: Vec<f64> = (0..n).map(|i| s.x.get(i, 0)).collect();
+        let sum: f64 = x.iter().sum();
+        MassRate {
+            mdot: -msun_per_yr * M_SUN / YEAR,
+            accreted_x: x.iter().map(|v| v / sum).collect(),
+            accreted_j: 0.0,
+        }
+    })
+}
+
 /// When the engine cannot be built or the outputs fail.
 pub fn evolve<P: MathPolicy>(
     cfg: &StarConfig,
@@ -369,6 +392,9 @@ pub fn evolve<P: MathPolicy>(
     let t_run = Instant::now();
     let stop;
     loop {
+        if cfg.reimers_eta > 0.0 {
+            engine.set_mass_rate(reimers(cfg, engine.state()))?;
+        }
         let before = *engine.work();
         let t0 = Instant::now();
         let tm0 = timers::snapshot();

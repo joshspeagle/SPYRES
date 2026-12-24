@@ -54,6 +54,41 @@ pub struct BeVarcontrol {
     /// The last estimate's `(x0, x1, h)` and the previous accepted step's
     /// `(dx, h)`.
     memory: std::sync::Mutex<LteMemory>,
+    /// With `lte`, no time estimate on a step without a previous one.
+    pub first_step_free: bool,
+    /// Variable names by position in a block, for diagnostics.
+    names: std::sync::Mutex<Vec<&'static str>>,
+}
+
+impl BeVarcontrol {
+    /// Records the cell and variable of the largest contribution and the
+    /// share of the estimate outside the 5 and 20 largest contributions.
+    fn mask_edge(mut c: Vec<f64>, _len: usize, nb: usize) -> Vec<f64> {
+        let nb = nb.max(1);
+        for (r, v) in c.iter_mut().enumerate() {
+            if crate::diag::excluded(r / nb) {
+                *v = 0.0;
+            }
+        }
+        c
+    }
+
+    fn record(&self, c: &[f64]) {
+        let names = self.names.lock().map(|n| n.clone()).unwrap_or_default();
+        let nb = names.len().max(1);
+        let (top, rest5) = crate::diag::concentration(c, 5);
+        let (_, rest20) = crate::diag::concentration(c, 20);
+        crate::diag::set(
+            "time",
+            format!(
+                "cell {} {} outside_top5 {:.3} outside_top20 {:.3}",
+                top / nb,
+                names.get(top % nb).copied().unwrap_or("?"),
+                rest5,
+                rest20
+            ),
+        );
+    }
 }
 
 impl Clone for BeVarcontrol {
@@ -69,6 +104,8 @@ impl BeVarcontrol {
         Self {
             lte,
             memory: std::sync::Mutex::new((None, None)),
+            names: std::sync::Mutex::new(Vec::new()),
+            first_step_free: lte,
         }
     }
 }
@@ -98,6 +135,26 @@ impl Integrator for BeVarcontrol {
 
     fn weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
         let nb = layout.block_size();
+        if let Ok(mut names) = self.names.lock() {
+            *names = (0..nb)
+                .map(|i| {
+                    [
+                        StructVar::LnRho,
+                        StructVar::LnT,
+                        StructVar::LnR,
+                        StructVar::Lum,
+                    ]
+                    .into_iter()
+                    .find(|v| layout.offset(VarClass::Structure(*v)) == Some(i))
+                    .map_or("x", |v| match v {
+                        StructVar::LnRho => "lnRho",
+                        StructVar::LnT => "lnT",
+                        StructVar::LnR => "lnR",
+                        _ => "L",
+                    })
+                })
+                .collect();
+        }
         let lum = layout.offset(VarClass::Structure(StructVar::Lum));
         let nv = layout.n_vars();
         let l_max = lum.map_or(0.0, |o| {
@@ -154,12 +211,19 @@ impl Integrator for BeVarcontrol {
                 if let Some((dx_prev, h_prev)) = &mem.1 {
                     if dx_prev.len() == x0.len() && *h_prev > 0.0 {
                         let r = dt / h_prev;
-                        let s: f64 = (0..x0.len())
+                        let c: Vec<f64> = (0..x0.len())
                             .map(|i| {
                                 ((x1[i] - x0[i]) - r * dx_prev[i]).abs()
                                     * weights[i]
                             })
-                            .sum();
+                            .collect();
+                        let c = Self::mask_edge(
+                            c,
+                            weights.len(),
+                            self.names.lock().map(|n| n.len()).unwrap_or(1),
+                        );
+                        self.record(&c);
+                        let s: f64 = c.iter().sum();
                         #[allow(clippy::cast_precision_loss)]
                         let value = s / n as f64 * dt / (dt + h_prev);
                         return EstimatorTerm {
@@ -168,14 +232,31 @@ impl Integrator for BeVarcontrol {
                         };
                     }
                 }
+                // No previous accepted step: no information on the error
+                // (the change measure is not an error and cut the first
+                // step 16-fold); the rails bound the next step.
+                if self.first_step_free {
+                    crate::diag::set("time", "first step: no estimate".into());
+                    return EstimatorTerm {
+                        source: ErrorSource::Time,
+                        value: 0.0,
+                    };
+                }
             }
         }
-        let s: f64 = x0
+        let c: Vec<f64> = x0
             .iter()
             .zip(x1)
             .zip(weights)
             .map(|((a, b), w)| ((b - a) * w).abs())
-            .sum();
+            .collect();
+        let c = Self::mask_edge(
+            c,
+            weights.len(),
+            self.names.lock().map(|n| n.len()).unwrap_or(1),
+        );
+        self.record(&c);
+        let s: f64 = c.iter().sum();
         #[allow(clippy::cast_precision_loss)] // unknown counts stay below 2^53
         let value = s / n as f64;
         EstimatorTerm {
@@ -209,6 +290,9 @@ pub struct MesaController {
     pub min_factor: f64,
     /// Step multiplier after a failed solve.
     pub retry_factor: f64,
+    /// Exponent on `safety / ratio`: `1` for change limits, `1/2` for a
+    /// first-order method's local error (`~ dt^2`).
+    pub exponent: f64,
 }
 
 impl Default for MesaController {
@@ -219,6 +303,7 @@ impl Default for MesaController {
             max_factor: 2.0,
             min_factor: 0.2,
             retry_factor: 0.5,
+            exponent: 1.0,
         }
     }
 }
@@ -238,7 +323,7 @@ impl Controller for MesaController {
         _rails: &Rails,
     ) -> StepDecision {
         let factor = if a.ratio > 0.0 {
-            self.safety / a.ratio
+            (self.safety / a.ratio).powf(self.exponent)
         } else {
             self.max_factor
         };
@@ -352,16 +437,30 @@ impl Globalization for TrustRegion {
 /// Lie splitting: burn, then mixing, then the structure solve, each over
 /// the whole step.
 #[derive(Debug, Clone)]
-pub struct LieSplitting([SplitStage; 3]);
+pub struct LieSplitting(Vec<SplitStage>);
 
 impl Default for LieSplitting {
     fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+impl LieSplitting {
+    /// Burn, transport, structure; with `mass_change`, a mass-change stage
+    /// first (winds at the start-of-step rate).
+    #[must_use]
+    pub fn new(mass_change: bool) -> Self {
         let st = |op| SplitStage { op, fraction: 1.0 };
-        Self([
+        let mut v = Vec::with_capacity(4);
+        if mass_change {
+            v.push(st(SplitOp::MassChange));
+        }
+        v.extend([
             st(SplitOp::Burn),
             st(SplitOp::Transport),
             st(SplitOp::Structure),
-        ])
+        ]);
+        Self(v)
     }
 }
 

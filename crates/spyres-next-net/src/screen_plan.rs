@@ -85,11 +85,16 @@ impl ScreenPlan {
     /// Where the frozen stage itself stops (unknown isotopes, `n + n + A`,
     /// missing branch reactions).
     #[allow(clippy::too_many_lines)]
-    pub fn compile<P: NetMath>(g: &NetGeneralInfo) -> Result<Self, CompileError> {
+    pub fn compile<P: NetMath>(
+        g: &NetGeneralInfo,
+    ) -> Result<Self, CompileError> {
         let cat = NuclideCatalog::builtin_ref();
         let nr = g.num_reactions;
         let z_of = |cid: usize| -> Result<f64, CompileError> {
-            Ok(cat.get_by_id(cid).ok_or_else(|| CompileError(format!("cid {cid}")))?.z as f64)
+            Ok(cat
+                .get_by_id(cid)
+                .ok_or_else(|| CompileError(format!("cid {cid}")))?
+                .z as f64)
         };
         let net_iso = |cid: usize| g.net_iso.get(cid).copied().unwrap_or(0);
         // `net_screen.f90:181-190`: approx21 leaves pairs with an isotope
@@ -99,7 +104,11 @@ impl ScreenPlan {
                 && c2 > 0
                 && (net_iso(c1) == 0 || net_iso(c2) == 0)
                 && g.doing_approx21
-                && !(c1 == ICO55 || c1 == ICO57 || c2 == ICO55 || c2 == ICO57 || c2 == IH2)
+                && !(c1 == ICO55
+                    || c1 == ICO57
+                    || c2 == ICO55
+                    || c2 == ICO57
+                    || c2 == IH2)
         };
         let mut pairs: Vec<PairConst> = Vec::new();
         let mut pair_id = |z1: f64, z2: f64| -> usize {
@@ -111,15 +120,16 @@ impl ScreenPlan {
             pairs.len() - 1
         };
         // One pair call: (factor id if screened, contributes-cut flag).
-        let mut factor = |c1: usize, z1: f64, c2: usize, z2: f64| -> (Option<usize>, bool) {
-            if skip21(c1, c2) {
-                (None, false)
-            } else if z1 <= 0.0 || z2 <= 0.0 {
-                (None, true)
-            } else {
-                (Some(pair_id(z1, z2)), true)
-            }
-        };
+        let mut factor =
+            |c1: usize, z1: f64, c2: usize, z2: f64| -> (Option<usize>, bool) {
+                if skip21(c1, c2) {
+                    (None, false)
+                } else if z1 <= 0.0 || z2 <= 0.0 {
+                    (None, true)
+                } else {
+                    (Some(pair_id(z1, z2)), true)
+                }
+            };
         let mut spec = Vec::with_capacity(nr);
         let mut n_screened = 0;
         for i in 0..nr {
@@ -130,11 +140,16 @@ impl ScreenPlan {
             let s = rx.screening_isos;
             let mut fs: Vec<(Option<usize>, bool)> = Vec::new();
             let sp = if s[2] > 0 {
-                let (mut i1, mut i2, mut i3) = (s[0] as usize, s[1] as usize, s[2] as usize);
-                let (mut z1, mut z2, mut z3) = (z_of(i1)?, z_of(i2)?, z_of(i3)?);
+                let (mut i1, mut i2, mut i3) =
+                    (s[0] as usize, s[1] as usize, s[2] as usize);
+                let (mut z1, mut z2, mut z3) =
+                    (z_of(i1)?, z_of(i2)?, z_of(i3)?);
                 if z2 == 0.0 {
                     if z1 == 0.0 {
-                        return err(format!("n + n + A screening in {} leaves the rate unset", rx.name));
+                        return err(format!(
+                            "n + n + A screening in {} leaves the rate unset",
+                            rx.name
+                        ));
                     }
                     std::mem::swap(&mut i1, &mut i2);
                     std::mem::swap(&mut z1, &mut z2);
@@ -150,7 +165,12 @@ impl ScreenPlan {
                 }
                 true
             } else if s[1] > 0 {
-                fs.push(factor(s[0] as usize, z_of(s[0] as usize)?, s[1] as usize, z_of(s[1] as usize)?));
+                fs.push(factor(
+                    s[0] as usize,
+                    z_of(s[0] as usize)?,
+                    s[1] as usize,
+                    z_of(s[1] as usize)?,
+                ));
                 true
             } else {
                 false
@@ -181,8 +201,12 @@ impl ScreenPlan {
         let mut pp = None;
         let (i_pp2, i_pp3) = (rtab("r34_pp2"), rtab("r34_pp3"));
         if i_pp2 != 0 && i_pp3 != 0 {
-            let rate_ii = [rtab("r_be7_wk_li7"), rtab("rbe7ec_li7_aux")].into_iter().find(|&k| k != 0);
-            let rate_iii = [rtab("r_be7_pg_b8"), rtab("rbe7pg_b8_aux")].into_iter().find(|&k| k != 0);
+            let rate_ii = [rtab("r_be7_wk_li7"), rtab("rbe7ec_li7_aux")]
+                .into_iter()
+                .find(|&k| k != 0);
+            let rate_iii = [rtab("r_be7_pg_b8"), rtab("rbe7pg_b8_aux")]
+                .into_iter()
+                .find(|&k| k != 0);
             let (Some(rate_ii), Some(rate_iii)) = (rate_ii, rate_iii) else {
                 return err("pp split without its be7 rates");
             };
@@ -199,7 +223,12 @@ impl ScreenPlan {
             });
         }
         let mut branches = Vec::new();
-        let mut add = |start: usize, pg: usize, pa: usize, wpg: usize, wpa: usize| -> Result<(), CompileError> {
+        let mut add = |start: usize,
+                       pg: usize,
+                       pa: usize,
+                       wpg: usize,
+                       wpa: usize|
+         -> Result<(), CompileError> {
             if start == 0 || pg == 0 || pa == 0 {
                 return err("rate_for_pg_pa_branches with a missing reaction");
             }
@@ -213,16 +242,40 @@ impl ScreenPlan {
             Ok(())
         };
         if rtab("rn14_to_c12") != 0 {
-            add(rtab("rn14pg_aux"), rtab("rn15pg_aux"), rtab("rn15pa_aux"), 0, rtab("rn14_to_c12"))?;
+            add(
+                rtab("rn14pg_aux"),
+                rtab("rn15pg_aux"),
+                rtab("rn15pa_aux"),
+                0,
+                rtab("rn14_to_c12"),
+            )?;
         }
         if rtab("rn14_to_o16") != 0 {
-            add(rtab("rn14pg_aux"), rtab("rn15pg_aux"), rtab("rn15pa_aux"), rtab("rn14_to_o16"), 0)?;
+            add(
+                rtab("rn14pg_aux"),
+                rtab("rn15pg_aux"),
+                rtab("rn15pa_aux"),
+                rtab("rn14_to_o16"),
+                0,
+            )?;
         }
         if rtab("r1616ppa") != 0 {
-            add(rtab("r1616p_aux"), rtab("rp31pg_aux"), rtab("rp31pa_aux"), 0, rtab("r1616ppa"))?;
+            add(
+                rtab("r1616p_aux"),
+                rtab("rp31pg_aux"),
+                rtab("rp31pa_aux"),
+                0,
+                rtab("r1616ppa"),
+            )?;
         }
         if rtab("r1616ppg") != 0 {
-            add(rtab("r1616p_aux"), rtab("rp31pg_aux"), rtab("rp31pa_aux"), rtab("r1616ppg"), 0)?;
+            add(
+                rtab("r1616p_aux"),
+                rtab("rp31pg_aux"),
+                rtab("rp31pa_aux"),
+                rtab("r1616ppg"),
+                0,
+            )?;
         }
         let rc = RatesCatalog::builtin();
         let gid = |name: &str| rc.reaction_id_by_name(name).unwrap_or(0);
@@ -311,7 +364,8 @@ impl ScreenPlan {
                     b.rs_r[i] = rr;
                 }
                 Spec::Pairs { p, n, .. } => {
-                    let (mut sc, mut dl_t, mut dl_r) = (b.pexp[p[0]], b.ps[p[0]].dlnt, b.ps[p[0]].dlnrho);
+                    let (mut sc, mut dl_t, mut dl_r) =
+                        (b.pexp[p[0]], b.ps[p[0]].dlnt, b.ps[p[0]].dlnrho);
                     if n == 2 {
                         sc *= b.pexp[p[1]];
                         dl_t += b.ps[p[1]].dlnt;
@@ -352,7 +406,8 @@ impl ScreenPlan {
             let pa_frac = 1.0 - pg_frac;
             let dpg_t = (pa * raw_t[br.pg] - pg * raw_t[br.pa]) / (s * s);
             let dpg_r = (pa * raw_r[br.pg] - pg * raw_r[br.pa]) / (s * s);
-            let (r, rt, rr) = (b.rs[br.start], b.rs_t[br.start], b.rs_r[br.start]);
+            let (r, rt, rr) =
+                (b.rs[br.start], b.rs_t[br.start], b.rs_r[br.start]);
             if let Some(k) = br.with_pg {
                 b.rs[k] = r * pg_frac;
                 b.rs_t[k] = r * dpg_t + rt * pg_frac;
@@ -364,7 +419,9 @@ impl ScreenPlan {
                 b.rs_r[k] = -r * dpg_r + rr * pa_frac;
             }
         }
-        if self.tcut_active && (log_t < self.log_tcut_lim || log_t <= self.log_tcut_lo) {
+        if self.tcut_active
+            && (log_t < self.log_tcut_lim || log_t <= self.log_tcut_lo)
+        {
             if log_t <= self.log_tcut_lo {
                 for i in 0..self.nr {
                     if self.nonweak[i] {
@@ -379,7 +436,8 @@ impl ScreenPlan {
                 let span = self.log_tcut_lim - self.log_tcut_lo;
                 let f = (log_t - self.log_tcut_lo) / span;
                 let tf = 0.5 * (1.0 - cospi(f * f));
-                let dtf_dt = 0.5 * PI * sinpi(f * f) * 2.0 * f / (span * t * LN10);
+                let dtf_dt =
+                    0.5 * PI * sinpi(f * f) * 2.0 * f / (span * t * LN10);
                 for i in 0..self.nr {
                     if self.nonweak[i] {
                         b.rs_t[i] = tf * b.rs_t[i] + dtf_dt * b.rs[i];
@@ -396,25 +454,70 @@ impl ScreenPlan {
 const ALPHA_AP: [(&str, &str, &str, &str); 10] = [
     ("rc12ap_aux", "rn15pg_aux", "rn15pa_aux", "rc12ap_to_o16"),
     ("ro16ap_aux", "rf19pg_aux", "rf19pa_aux", "ro16ap_to_ne20"),
-    ("rne20ap_aux", "rna23pg_aux", "rna23pa_aux", "rne20ap_to_mg24"),
-    ("rmg24ap_aux", "ral27pg_aux", "ral27pa_aux", "rmg24ap_to_si28"),
+    (
+        "rne20ap_aux",
+        "rna23pg_aux",
+        "rna23pa_aux",
+        "rne20ap_to_mg24",
+    ),
+    (
+        "rmg24ap_aux",
+        "ral27pg_aux",
+        "ral27pa_aux",
+        "rmg24ap_to_si28",
+    ),
     ("rsi28ap_aux", "rp31pg_aux", "rp31pa_aux", "rsi28ap_to_s32"),
     ("rs32ap_aux", "rcl35pg_aux", "rcl35pa_aux", "rs32ap_to_ar36"),
     ("rar36ap_aux", "rk39pg_aux", "rk39pa_aux", "rar36ap_to_ca40"),
-    ("rca40ap_aux", "rsc43pg_aux", "rsc43pa_aux", "rca40ap_to_ti44"),
+    (
+        "rca40ap_aux",
+        "rsc43pg_aux",
+        "rsc43pa_aux",
+        "rca40ap_to_ti44",
+    ),
     ("rti44ap_aux", "rv47pg_aux", "rv47pa_aux", "rti44ap_to_cr48"),
-    ("rcr48ap_aux", "rmn51pg_aux", "rmn51pa_aux", "rcr48ap_to_fe52"),
+    (
+        "rcr48ap_aux",
+        "rmn51pg_aux",
+        "rmn51pa_aux",
+        "rcr48ap_to_fe52",
+    ),
 ];
 
 const ALPHA_GP: [(&str, &str, &str, &str); 10] = [
     ("ro16gp_aux", "rn15pg_aux", "rn15pa_aux", "ro16gp_to_c12"),
     ("rne20gp_aux", "rf19pg_aux", "rf19pa_aux", "rne20gp_to_o16"),
-    ("rmg24gp_aux", "rna23pg_aux", "rna23pa_aux", "rmg24gp_to_ne20"),
-    ("rsi28gp_aux", "ral27pg_aux", "ral27pa_aux", "rsi28gp_to_mg24"),
+    (
+        "rmg24gp_aux",
+        "rna23pg_aux",
+        "rna23pa_aux",
+        "rmg24gp_to_ne20",
+    ),
+    (
+        "rsi28gp_aux",
+        "ral27pg_aux",
+        "ral27pa_aux",
+        "rsi28gp_to_mg24",
+    ),
     ("rs32gp_aux", "rp31pg_aux", "rp31pa_aux", "rs32gp_to_si28"),
-    ("rar36gp_aux", "rcl35pg_aux", "rcl35pa_aux", "rar36gp_to_s32"),
+    (
+        "rar36gp_aux",
+        "rcl35pg_aux",
+        "rcl35pa_aux",
+        "rar36gp_to_s32",
+    ),
     ("rca40gp_aux", "rk39pg_aux", "rk39pa_aux", "rca40gp_to_ar36"),
-    ("rti44gp_aux", "rsc43pg_aux", "rsc43pa_aux", "rti44gp_to_ca40"),
+    (
+        "rti44gp_aux",
+        "rsc43pg_aux",
+        "rsc43pa_aux",
+        "rti44gp_to_ca40",
+    ),
     ("rcr48gp_aux", "rv47pg_aux", "rv47pa_aux", "rcr48gp_to_ti44"),
-    ("rfe52gp_aux", "rmn51pg_aux", "rmn51pa_aux", "rfe52gp_to_cr48"),
+    (
+        "rfe52gp_aux",
+        "rmn51pg_aux",
+        "rmn51pa_aux",
+        "rfe52gp_to_cr48",
+    ),
 ];

@@ -30,6 +30,7 @@ pub mod burn;
 pub mod compose;
 pub mod consts;
 mod dense;
+pub mod diag;
 pub mod dual;
 pub mod error;
 pub mod linear;
@@ -38,9 +39,11 @@ pub mod mlt;
 pub mod network;
 pub mod physics;
 pub mod recipe;
+pub mod refine;
 pub mod run;
 pub mod species;
 pub mod time;
+pub mod wind_mesh;
 
 pub use error::ToyError as StarError;
 pub use recipe::{StarConfig, StarRecipe};
@@ -49,7 +52,7 @@ pub use recipe::{StarConfig, StarRecipe};
 /// output.
 pub const MISSING: &[&str] = &[
     "mesh: no remeshing (starting mesh kept; MESA remeshes every step)",
-    "winds: none (MESA applies Reimers, eta = 0.5)",
+    "winds: Reimers when enabled (reimers_eta > 0), lost from a thick outer layer of fixed composition by rescaling its cells (wind_mesh), no mass-change term in eps_grav",
     "composition: burn and mixing coupled implicitly, then the structure (Lie split); MESA couples all in one Newton",
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split; no overshoot, no D floor (MESA defaults)",

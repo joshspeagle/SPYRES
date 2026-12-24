@@ -122,7 +122,10 @@ impl ZonePlasma {
 /// `h0` and its log-derivatives for one pair in one zone.
 #[must_use]
 #[inline]
-pub fn chugunov_pair<P: NetMath>(zp: &ZonePlasma, pc: &PairConst) -> PairScreen {
+pub fn chugunov_pair<P: NetMath>(
+    zp: &ZonePlasma,
+    pc: &PairConst,
+) -> PairScreen {
     if !zp.screened {
         return PairScreen::default();
     }
@@ -224,4 +227,3 @@ pub fn chugunov_pair<P: NetMath>(zp: &ZonePlasma, pc: &PairConst) -> PairScreen 
         dlnrho: dh * gt_r,
     }
 }
-

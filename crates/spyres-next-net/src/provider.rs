@@ -12,11 +12,9 @@
 //! definition and its rate tables (`spyres-net`, `eval_raw_rates_from_tables`)
 //! and, when the network has weak reactions, `get_weaklib_rates`.
 //!
-//! What the output leaves out, because the engine's [`NetOut`] has no
-//! field for it (an interface question, `#2220`):
-//! - `d(dY/dt)/d ln T` and `d(dY/dt)/d ln rho` (available from
-//!   [`CompiledNetwork::eval_zone`]);
-//! - the reaction neutrino loss `eps_neu_total` and the energy categories.
+//! [`NetOut`] carries `d(dY/dt)/d ln T`, `d(dY/dt)/d ln rho`, `d eps/dY`
+//! and the reaction neutrino loss (added in `#2222`); the energy categories
+//! are left out.
 //!
 //! As in the frozen network, the Jacobian is at fixed `abar` and `zbar`:
 //! the composition dependence of screening is not in it.
@@ -25,10 +23,14 @@
 
 use std::sync::Arc;
 
-use spyres_chem::{get_composition_info_from_props, NuclideCatalog, SpeciesProps};
+use spyres_chem::{
+    get_composition_info_from_props, NuclideCatalog, SpeciesProps,
+};
 use spyres_net::NetGeneralInfo;
 use spyres_next_engine::error::MicroError;
-use spyres_next_engine::micro::{BatchKey, BatchOutput, NetOut, Provider, ProviderKind, ThermoBatch};
+use spyres_next_engine::micro::{
+    BatchKey, BatchOutput, NetOut, Provider, ProviderKind, ThermoBatch,
+};
 use spyres_next_num::{Arithmetic, CostCounters, Exact, MathPolicy, WorkEvent};
 
 use crate::math::{NetMath, PolyFast};
@@ -93,7 +95,8 @@ impl CompiledNetwork {
     /// prototype does not compile (`approx21` networks, `use_3a_fl87`,
     /// reaclib kinds other than plain reactions).
     pub fn from_name(net_name: &str) -> Result<Self, CompileError> {
-        let g = NetGeneralInfo::from_name(net_name).map_err(|e| CompileError(e.to_string()))?;
+        let g = NetGeneralInfo::from_name(net_name)
+            .map_err(|e| CompileError(e.to_string()))?;
         Self::new(Arc::new(g))
     }
 
@@ -103,13 +106,16 @@ impl CompiledNetwork {
     /// As [`CompiledNetwork::from_name`].
     pub fn new(g: Arc<NetGeneralInfo>) -> Result<Self, CompileError> {
         let cat = NuclideCatalog::builtin_ref();
-        let props = SpeciesProps::from_catalog(cat, &g.chem_id).map_err(|e| CompileError(e.to_string()))?;
+        let props = SpeciesProps::from_catalog(cat, &g.chem_id)
+            .map_err(|e| CompileError(e.to_string()))?;
         let species = g
             .chem_id
             .iter()
             .enumerate()
             .map(|(i, &cid)| SpeciesInfo {
-                name: cat.get_by_id(cid).map_or_else(String::new, |n| n.name.clone()),
+                name: cat
+                    .get_by_id(cid)
+                    .map_or_else(String::new, |n| n.name.clone()),
                 a: props.a[i],
                 z: props.z[i],
             })
@@ -118,7 +124,12 @@ impl CompiledNetwork {
         // Pair constants are compiled once with correctly rounded math for
         // both policies.
         let net = CompiledNet::compile_shared::<Exact>(g)?;
-        Ok(Self { net, props, species, rate_factors })
+        Ok(Self {
+            net,
+            props,
+            species,
+            rate_factors,
+        })
     }
 
     /// The species in network order: the order of `ThermoBatch::x` rows
@@ -139,9 +150,16 @@ impl CompiledNetwork {
     ///
     /// # Errors
     /// When the length is not the number of reactions.
-    pub fn set_rate_factors(&mut self, f: Vec<f64>) -> Result<(), CompileError> {
+    pub fn set_rate_factors(
+        &mut self,
+        f: Vec<f64>,
+    ) -> Result<(), CompileError> {
         if f.len() != self.net.nr {
-            return Err(CompileError(format!("{} rate factors for {} reactions", f.len(), self.net.nr)));
+            return Err(CompileError(format!(
+                "{} rate factors for {} reactions",
+                f.len(),
+                self.net.nr
+            )));
         }
         self.rate_factors = f;
         Ok(())
@@ -163,8 +181,12 @@ impl CompiledNetwork {
         zbar: f64,
     ) -> Result<(), CompileError> {
         match P::ARITHMETIC {
-            Arithmetic::Exact => self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar),
-            Arithmetic::Fast => self.eval_with::<PolyFast>(ws, x, ln_rho, ln_t, abar, zbar),
+            Arithmetic::Exact => {
+                self.eval_with::<Exact>(ws, x, ln_rho, ln_t, abar, zbar)
+            }
+            Arithmetic::Fast => {
+                self.eval_with::<PolyFast>(ws, x, ln_rho, ln_t, abar, zbar)
+            }
         }
     }
 
@@ -281,19 +303,38 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
             }
             let (ln_rho, ln_t) = (input.ln_rho[k], input.ln_t[k]);
             if !(ln_rho.is_finite() && ln_t.is_finite()) {
-                return Err(MicroError::OutOfDomain { provider: NAME, zone: input.first_zone + k });
+                return Err(MicroError::OutOfDomain {
+                    provider: NAME,
+                    zone: input.first_zone + k,
+                });
             }
-            self.eval_ws::<P>(ws, &x, ln_rho, ln_t, input.abar[k], input.zbar[k])
-                .map_err(|e| MicroError::Oracle { provider: NAME, message: e.0 })?;
+            self.eval_ws::<P>(
+                ws,
+                &x,
+                ln_rho,
+                ln_t,
+                input.abar[k],
+                input.zbar[k],
+            )
+            .map_err(|e| MicroError::Oracle {
+                provider: NAME,
+                message: e.0,
+            })?;
             let (t, rho) = (Exact::exp(ln_t), Exact::exp(ln_rho));
             let o = &ws.out;
             out.eps_nuc.val[k] = o.eps_nuc;
             out.eps_nuc.d_ln_t[k] = o.d_eps_nuc_dt * t;
             out.eps_nuc.d_ln_rho[k] = o.d_eps_nuc_drho * rho;
+            out.eps_neu_nuc[k] = o.eps_neu_total;
+            for j in 0..ni {
+                out.d_eps_dy[j * n + k] = o.d_eps_nuc_dx[j] * self.props.a[j];
+            }
             let (dydt, jac) = self.net.molar(ws);
             let blk = &mut out.jac[k * ni * ni..(k + 1) * ni * ni];
             for i in 0..ni {
                 out.dydt[i * n + k] = dydt[i][0];
+                out.d_dydt_d_ln_t[i * n + k] = dydt[i][1] * t;
+                out.d_dydt_d_ln_rho[i * n + k] = dydt[i][2] * rho;
                 for j in 0..ni {
                     blk[j * ni + i] = jac[i * ni + j];
                 }
