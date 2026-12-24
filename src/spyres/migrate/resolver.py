@@ -373,6 +373,7 @@ class StageSpec:
     script_line: int | None = None
     fallback_model: str = ""
     fallback_checkpoint: str = ""
+    pre_copies: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -3090,6 +3091,7 @@ def resolve_case(
     all_inputs: list[dict[str, Any]] = []
 
     pending_cps: dict[str, str] = {}
+    pending_pre_copies: list[tuple[str, str]] = []
     prior_mods: dict[str, ModModelHeader] = {}
 
     spyres_cfg = load_spyres_config(cdir / "spyres.toml", base_dir=cdir)
@@ -3186,6 +3188,14 @@ def resolve_case(
     for spec in ops:
         if spec.op == "cp":
             pending_cps[spec.cp_dst] = spec.cp_src
+            is_post_stage_writeback = (
+                not skip_optional
+                and spec.optional
+                and bool(stages)
+                and stages[-1].spec.output_mod == spec.cp_src
+            )
+            if not is_post_stage_writeback:
+                pending_pre_copies.append((spec.cp_src, spec.cp_dst))
             if spec.cp_src in prior_mods:
                 prior_mods[spec.cp_dst] = prior_mods[spec.cp_src]
             else:
@@ -3224,6 +3234,9 @@ def resolve_case(
             apply_workspace_config=True,
         )
         st = res.stages[0]
+        if pending_pre_copies:
+            spec = replace(spec, pre_copies=tuple(pending_pre_copies))
+            pending_pre_copies.clear()
         # Attach actual rn stage spec (including output_mod and logs_dir).
         st = StageResolution(
             stage_id=spec.stage_id,

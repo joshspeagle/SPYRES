@@ -253,6 +253,15 @@ pub struct MultiStarsConfigV1 {
     pub stars: Vec<StarComponentConfigV1>,
 }
 
+/// One pre-stage file copy entry (`cp <src> <dst>`) executed before a stage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagePreCopyV1 {
+    /// Source path relative to the staged case directory.
+    pub src: String,
+    /// Destination path relative to the staged case directory.
+    pub dst: String,
+}
+
 /// One `[[stages]]` entry with resolved stage-local overrides.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StageConfigV1 {
@@ -262,6 +271,8 @@ pub struct StageConfigV1 {
     pub optional: bool,
     /// Fallback model when an optional stage is skipped.
     pub fallback_model: Option<String>,
+    /// Pre-stage file copies executed before running this stage.
+    pub pre_copy: Vec<StagePreCopyV1>,
     /// Handoff mode (`"fresh"`, `"saved_model"`, `"saved_photo"`).
     pub handoff: String,
     /// Input model path for `"saved_model"` handoffs.
@@ -1071,6 +1082,7 @@ fn parse_stages(
         "input_photo",
         "output_photo",
         "logs_dir",
+        "pre_copy",
         "required_termination_code",
         "inputs",
         "extras",
@@ -1145,10 +1157,15 @@ fn parse_stages(
                 );
             }
         }
+        let pre_copy = match tbl.get("pre_copy") {
+            Some(it) => parse_stage_pre_copy(&label, it)?,
+            None => Vec::new(),
+        };
         out.push(StageConfigV1 {
             name,
             optional: opt_bool(tbl, &label, "optional")?.unwrap_or(false),
             fallback_model: opt_str(tbl, &label, "fallback_model")?,
+            pre_copy,
             handoff,
             input_model: opt_str(tbl, &label, "input_model")?,
             output_model: opt_str(tbl, &label, "output_model")?,
@@ -1692,6 +1709,84 @@ fn as_i64(item: &Item, ctx: &str) -> Result<i64, ConfigV1Error> {
     })
 }
 
+fn parse_pre_copy_entry<'a, F>(
+    entry_label: &str,
+    keys: Vec<&str>,
+    get: F,
+) -> Result<StagePreCopyV1, ConfigV1Error>
+where
+    F: Fn(&str) -> Option<&'a Value>,
+{
+    for k in keys {
+        if k != "src" && k != "dst" {
+            return Err(ConfigV1Error::Validation(format!(
+                "unknown key '{k}' in '{entry_label}' (allowed: src, dst)"
+            )));
+        }
+    }
+    let read_req = |field: &str| -> Result<String, ConfigV1Error> {
+        let v = get(field).ok_or_else(|| {
+            ConfigV1Error::Validation(format!(
+                "missing required string '{entry_label}.{field}'"
+            ))
+        })?;
+        let s = v.as_str().ok_or_else(|| {
+            ConfigV1Error::Validation(format!(
+                "expected string at '{entry_label}.{field}'"
+            ))
+        })?;
+        if s.trim().is_empty() {
+            return Err(ConfigV1Error::Validation(format!(
+                "'{entry_label}.{field}' must be non-empty"
+            )));
+        }
+        Ok(s.to_owned())
+    };
+    Ok(StagePreCopyV1 {
+        src: read_req("src")?,
+        dst: read_req("dst")?,
+    })
+}
+
+fn parse_stage_pre_copy(
+    label: &str,
+    item: &Item,
+) -> Result<Vec<StagePreCopyV1>, ConfigV1Error> {
+    let ctx = format!("{label}.pre_copy");
+    match item {
+        Item::Value(Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for (idx, elem) in arr.iter().enumerate() {
+                let entry_label = format!("{ctx}[{idx}]");
+                let tbl = elem.as_inline_table().ok_or_else(|| {
+                    ConfigV1Error::Validation(format!(
+                        "expected inline table at '{entry_label}'"
+                    ))
+                })?;
+                let keys: Vec<&str> = tbl.iter().map(|(k, _)| k).collect();
+                out.push(parse_pre_copy_entry(&entry_label, keys, |k| {
+                    tbl.get(k)
+                })?);
+            }
+            Ok(out)
+        }
+        Item::ArrayOfTables(aot) => {
+            let mut out = Vec::with_capacity(aot.len());
+            for (idx, tbl) in aot.iter().enumerate() {
+                let entry_label = format!("{ctx}[{idx}]");
+                let keys: Vec<&str> = tbl.iter().map(|(k, _)| k).collect();
+                out.push(parse_pre_copy_entry(&entry_label, keys, |k| {
+                    tbl.get(k).and_then(Item::as_value)
+                })?);
+            }
+            Ok(out)
+        }
+        _ => Err(ConfigV1Error::Validation(format!(
+            "expected array of {{src, dst}} tables at '{ctx}'"
+        ))),
+    }
+}
+
 fn opt_str_vec(
     tbl: &Table,
     label: &str,
@@ -1743,5 +1838,116 @@ pub fn assignment_write_event(
         actor: Some(String::from("config_v1")),
         site_id: None,
         rolled_back: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inlist::config_intake::load_star_config;
+
+    fn write_temp_config(tag: &str, body: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "spyres_config_v1_pre_copy_{tag}_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("spyres.toml");
+        fs::write(&path, body).unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn parse_stage_pre_copy_inline_and_aot_and_load_star_config() {
+        let inline_body = r#"
+schema = "spyres-config/1"
+mesa_release = "26.4.1"
+[run]
+suite = "star"
+physics = "mesa-26.4.1"
+[[stages]]
+name = "stage_1"
+handoff = "fresh"
+pre_copy = [{ src = "standard_a.mod", dst = "a.mod" }, { src = "b.dat", dst = "c.dat" }]
+"#;
+        let (dir1, path1) = write_temp_config("inline", inline_body);
+        let cfg1 = ConfigV1::load(&path1, &ConfigLoadOptions::default())
+            .expect("inline pre_copy parses");
+        let want = vec![
+            StagePreCopyV1 {
+                src: String::from("standard_a.mod"),
+                dst: String::from("a.mod"),
+            },
+            StagePreCopyV1 {
+                src: String::from("b.dat"),
+                dst: String::from("c.dat"),
+            },
+        ];
+        assert_eq!(cfg1.stages[0].pre_copy, want);
+        let bundle = load_star_config(&path1, &ConfigLoadOptions::default())
+            .expect("load_star_config threads pre_copy");
+        assert_eq!(bundle.stages[0].pre_copy, want);
+        let _ = fs::remove_dir_all(&dir1);
+
+        let aot_body = r#"
+schema = "spyres-config/1"
+mesa_release = "26.4.1"
+[run]
+suite = "star"
+physics = "mesa-26.4.1"
+[[stages]]
+name = "stage_1"
+handoff = "fresh"
+[[stages.pre_copy]]
+src = "standard_a.mod"
+dst = "a.mod"
+"#;
+        let (dir2, path2) = write_temp_config("aot", aot_body);
+        let cfg2 = ConfigV1::load(&path2, &ConfigLoadOptions::default())
+            .expect("aot pre_copy parses");
+        assert_eq!(cfg2.stages[0].pre_copy, want[..1]);
+        let _ = fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
+    fn parse_stage_pre_copy_rejects_invalid_entries() {
+        let cases = [
+            (
+                "unknown_key",
+                r#"pre_copy = [{ src = "a.mod", dst = "b.mod", extra = "z" }]"#,
+                "unknown key 'extra'",
+            ),
+            (
+                "missing_dst",
+                r#"pre_copy = [{ src = "a.mod" }]"#,
+                "missing required string",
+            ),
+            (
+                "empty_src",
+                r#"pre_copy = [{ src = "   ", dst = "b.mod" }]"#,
+                "must be non-empty",
+            ),
+            (
+                "non_table",
+                r#"pre_copy = ["a.mod"]"#,
+                "expected inline table",
+            ),
+        ];
+        for (tag, line, needle) in cases {
+            let body = format!(
+                "schema = \"spyres-config/1\"\nmesa_release = \"26.4.1\"\n\
+                 [run]\nsuite = \"star\"\nphysics = \"mesa-26.4.1\"\n\
+                 [[stages]]\nname = \"stage_1\"\nhandoff = \"fresh\"\n{line}\n"
+            );
+            let (dir, path) = write_temp_config(tag, &body);
+            let err = ConfigV1::load(&path, &ConfigLoadOptions::default())
+                .expect_err("invalid pre_copy must fail validation");
+            assert!(
+                err.to_string().contains(needle),
+                "{tag}: expected '{needle}' in '{err}'"
+            );
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }

@@ -1159,6 +1159,7 @@ fn stage_prior_config_handoffs(
             .as_deref()
             .into_iter()
             .chain(st.fallback_model.as_deref())
+            .chain(st.pre_copy.iter().map(|c| c.dst.as_str()))
         {
             let src = out_root.join(name);
             if src.is_file() {
@@ -1166,10 +1167,16 @@ fn stage_prior_config_handoffs(
             }
         }
     }
-    if let Some(input_name) = stages[start_stage_idx].input_model.as_deref() {
-        let src = out_root.join(input_name);
+    let active = &stages[start_stage_idx];
+    for name in active
+        .input_model
+        .as_deref()
+        .into_iter()
+        .chain(active.pre_copy.iter().map(|c| c.dst.as_str()))
+    {
+        let src = out_root.join(name);
         if src.is_file() {
-            copy_file_if_different(&src, &case_dir.join(input_name))?;
+            copy_file_if_different(&src, &case_dir.join(name))?;
         }
     }
     Ok(())
@@ -1638,7 +1645,9 @@ pub fn run_star_config(
                 }
             }
         } else {
-            for stage_cfg in &bundle.stages[start_stage_idx..] {
+            for (offset, stage_cfg) in
+                bundle.stages[start_stage_idx..].iter().enumerate()
+            {
                 if stage_cfg.optional && skip_optional {
                     if let (Some(src_name), Some(dst_name)) = (
                         stage_cfg.fallback_model.as_deref(),
@@ -1646,11 +1655,32 @@ pub fn run_star_config(
                     ) {
                         let (src, dst) =
                             (case_dir.join(src_name), case_dir.join(dst_name));
-                        if src.is_file() {
-                            copy_file_if_different(&src, &dst)?;
+                        if !src.is_file() {
+                            return Err(StarError::IoError(format!(
+                                "missing fallback model '{}' for optional stage '{}' copy to '{}'",
+                                src.display(),
+                                stage_cfg.name,
+                                dst.display()
+                            )));
                         }
+                        copy_file_if_different(&src, &dst)?;
                     }
                     continue;
+                }
+                if offset != 0 || consumed_restart_photo {
+                    for cp in &stage_cfg.pre_copy {
+                        let (src, dst) =
+                            (case_dir.join(&cp.src), case_dir.join(&cp.dst));
+                        if !src.is_file() {
+                            return Err(StarError::IoError(format!(
+                                "missing pre_copy source '{}' for stage '{}' copy to '{}'",
+                                src.display(),
+                                stage_cfg.name,
+                                dst.display()
+                            )));
+                        }
+                        copy_file_if_different(&src, &dst)?;
+                    }
                 }
                 let stage_tag = format!("stage_{}", stage_counter + 1);
                 let stage = run_do_one_stage_from_config_stage_with_stage_id(
@@ -2059,6 +2089,7 @@ mod tests {
                 input_model: None,
                 output_model: Some(output.to_string()),
                 logs_dir: None,
+                pre_copy: Vec::new(),
                 bundle: dummy,
                 job: spyres_schema::provenance::FrozenControls::freeze_initial(
                     spyres_star::controls::StarJobControls::default(),
@@ -2094,48 +2125,20 @@ mod tests {
             make_stage("stage_2", false, "s2.mod"),
             make_stage("stage_3", false, "s3.mod"),
         ];
-        assert_eq!(
+        let res = |skip: bool, s: Option<&str>| {
             resolve_config_restart_stage_index(
                 &stages,
-                true,
-                None,
+                skip,
+                s,
                 Some(&out),
-                &case
+                &case,
             )
-            .unwrap(),
-            1
-        );
-        assert!(resolve_config_restart_stage_index(
-            &stages,
-            true,
-            Some("stage_1"),
-            Some(&out),
-            &case
-        )
-        .is_err());
+        };
+        assert_eq!(res(true, None).unwrap(), 1);
+        assert!(res(true, Some("stage_1")).is_err());
         fs::write(out.join("s2.mod"), b"s2").unwrap();
-        assert_eq!(
-            resolve_config_restart_stage_index(
-                &stages,
-                true,
-                None,
-                Some(&out),
-                &case
-            )
-            .unwrap(),
-            2
-        );
-        assert_eq!(
-            resolve_config_restart_stage_index(
-                &stages,
-                false,
-                Some("1"),
-                Some(&out),
-                &case
-            )
-            .unwrap(),
-            0
-        );
+        assert_eq!(res(true, None).unwrap(), 2);
+        assert_eq!(res(false, Some("1")).unwrap(), 0);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2147,5 +2150,225 @@ mod tests {
         assert!(!opts.verify_restart);
         assert_eq!(opts.load_opts, InlistLoadOptions::default());
         assert!(opts.logs_opts.output_root.is_none());
+    }
+
+    fn write_seed_mod(path: &Path) {
+        let model = spyres_star::init::zams::load_zams_model(
+            spyres_star::controls::StarControls {
+                zbase: 0.02,
+                ..spyres_star::controls::StarControls::default()
+            },
+            spyres_star::controls::StarJobControls::default(),
+        )
+        .expect("zams seed");
+        let text = spyres_star::io::model_io::write_mod_string(&model)
+            .expect("write seed mod");
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn run_star_config_executes_pre_copy_exports_dst_and_fails_when_missing() {
+        let root = scratch_dir("cfg_pre_copy");
+        let case_dir = root.join("case");
+        let out_root = root.join("out");
+        fs::create_dir_all(&case_dir).unwrap();
+        fs::create_dir_all(&out_root).unwrap();
+        write_seed_mod(&case_dir.join("standard_seed.mod"));
+        let cfg_path = case_dir.join("spyres.toml");
+        fs::write(
+            &cfg_path,
+            r#"
+schema = "spyres-config/1"
+mesa_release = "26.4.1"
+[run]
+suite = "star"
+physics = "mesa-26.4.1"
+[[stages]]
+name = "stage_1"
+handoff = "fresh"
+pre_copy = [{ src = "standard_seed.mod", dst = "seed.mod" }]
+output_model = "final.mod"
+[stages.star_job]
+load_saved_model = true
+load_model_filename = "seed.mod"
+save_model_when_terminate = true
+save_model_filename = "final.mod"
+[stages.kap]
+zbase = 0.02
+[stages.controls]
+initial_mass = 1.0
+initial_z = 0.02
+max_model_number = 1
+"#,
+        )
+        .unwrap();
+        let mut extras = DefaultStarExtras;
+        let logs_opts = StarLogsOptions {
+            output_root: Some(&out_root),
+            ..StarLogsOptions::default()
+        };
+        let (rep, _rec) = run_star_config_with_run_record(
+            &cfg_path,
+            &ConfigLoadOptions::default(),
+            true,
+            Some(1),
+            false,
+            logs_opts,
+            &mut extras,
+        )
+        .expect("pre_copy stages seed.mod and runs step 1");
+        assert!(rep.total_steps >= 1);
+        assert!(out_root.join("seed.mod").is_file());
+
+        // Missing pre_copy.src fails loudly with explicit message.
+        fs::remove_file(case_dir.join("standard_seed.mod")).unwrap();
+        let err = run_star_config_with_run_record(
+            &cfg_path,
+            &ConfigLoadOptions::default(),
+            true,
+            Some(1),
+            false,
+            StarLogsOptions::default(),
+            &mut extras,
+        )
+        .expect_err("missing pre_copy source must fail loudly");
+        assert!(err.to_string().contains("missing pre_copy source"), "{err}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn run_star_config_optional_fallback_exports_and_fails_when_missing() {
+        let root = scratch_dir("cfg_opt_fallback");
+        let case_dir = root.join("case");
+        let out_root = root.join("out");
+        fs::create_dir_all(&case_dir).unwrap();
+        fs::create_dir_all(&out_root).unwrap();
+        write_seed_mod(&case_dir.join("standard_mid.mod"));
+        let cfg_path = case_dir.join("spyres.toml");
+        fs::write(
+            &cfg_path,
+            r#"
+schema = "spyres-config/1"
+mesa_release = "26.4.1"
+[run]
+suite = "star"
+physics = "mesa-26.4.1"
+[[stages]]
+name = "stage_1"
+optional = true
+fallback_model = "standard_mid.mod"
+handoff = "fresh"
+output_model = "mid.mod"
+[[stages]]
+name = "stage_2"
+handoff = "saved_model"
+input_model = "mid.mod"
+output_model = "final.mod"
+[stages.star_job]
+load_saved_model = true
+load_model_filename = "mid.mod"
+save_model_when_terminate = true
+save_model_filename = "final.mod"
+[stages.kap]
+zbase = 0.02
+[stages.controls]
+initial_mass = 1.0
+initial_z = 0.02
+max_model_number = 1
+"#,
+        )
+        .unwrap();
+        let mut extras = DefaultStarExtras;
+        let logs_opts = StarLogsOptions {
+            output_root: Some(&out_root),
+            ..StarLogsOptions::default()
+        };
+        run_star_config_with_run_record(
+            &cfg_path,
+            &ConfigLoadOptions::default(),
+            true,
+            Some(1),
+            false,
+            logs_opts,
+            &mut extras,
+        )
+        .expect("optional fallback copies mid.mod for stage_2");
+        assert!(out_root.join("mid.mod").is_file());
+
+        fs::remove_file(case_dir.join("standard_mid.mod")).unwrap();
+        let err = run_star_config_with_run_record(
+            &cfg_path,
+            &ConfigLoadOptions::default(),
+            true,
+            Some(1),
+            false,
+            StarLogsOptions::default(),
+            &mut extras,
+        )
+        .expect_err("missing fallback model must fail loudly");
+        assert!(err.to_string().contains("missing fallback model"), "{err}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn run_star_config_single_stage_logs_dir_writes_under_custom_dir() {
+        let root = scratch_dir("cfg_logs_custom");
+        let case_dir = root.join("case");
+        let out_root = root.join("out");
+        fs::create_dir_all(&case_dir).unwrap();
+        fs::create_dir_all(&out_root).unwrap();
+        write_seed_mod(&case_dir.join("seed.mod"));
+        let cfg_path = case_dir.join("spyres.toml");
+        fs::write(
+            &cfg_path,
+            r#"
+schema = "spyres-config/1"
+mesa_release = "26.4.1"
+[run]
+suite = "star"
+physics = "mesa-26.4.1"
+[[stages]]
+name = "stage_1"
+handoff = "fresh"
+output_model = "final.mod"
+logs_dir = "LOGS_custom"
+[stages.star_job]
+load_saved_model = true
+load_model_filename = "seed.mod"
+save_model_when_terminate = true
+save_model_filename = "final.mod"
+[stages.kap]
+zbase = 0.02
+[stages.controls]
+initial_mass = 1.0
+initial_z = 0.02
+history_interval = 1
+profile_interval = 1
+max_model_number = 1
+"#,
+        )
+        .unwrap();
+        let mut extras = DefaultStarExtras;
+        let logs_opts = StarLogsOptions {
+            output_root: Some(&out_root),
+            ..StarLogsOptions::default()
+        };
+        run_star_config_with_run_record(
+            &cfg_path,
+            &ConfigLoadOptions::default(),
+            true,
+            Some(1),
+            false,
+            logs_opts,
+            &mut extras,
+        )
+        .expect("single-stage logs_dir run succeeds");
+        assert!(out_root.join("LOGS_custom").join("history.data").is_file());
+        assert!(out_root
+            .join("LOGS_custom")
+            .join("profiles.index")
+            .is_file());
+        assert!(!out_root.join("LOGS").exists());
+        let _ = fs::remove_dir_all(&root);
     }
 }

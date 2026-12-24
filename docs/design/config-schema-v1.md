@@ -193,6 +193,7 @@ mesh_delta_coeff = 0.8
    - `handoff = "fresh"` starts from stage-local `[stages.inputs]`; if stage `k` produced an `output_model` or `output_photo` and stage `k+1` resets to `handoff = "fresh"` (or omits `input_model` when `saved_model` is expected), `CFG-STAGE-002` warns loudly (or aborts under `policy.mode = "strict"`).
    - `handoff = "in_memory"` has no MESA equivalent and is **reserved for `v0.3.0`**; `spyres convert` never emits it. (In `v0.3.0`, it may pass the evolved state struct directly without a `.mod`/`.photo` round-trip.)
 4. **Optional stages (`optional = true`):** Replaces `MESA_SKIP_OPTIONAL` shell conditionals. When skipped via `--skip-optional`, `fallback_model` (or `fallback_checkpoint`) supplies the checkpoint expected by stage `k+1`.
+5. **Pre-stage copies (`pre_copy = [{ src = "...", dst = "..." }]`):** Represents `cp <src> <dst>` commands executed before a stage in `rn` (including fallback copies emitted when `MESA_SKIP_OPTIONAL=t` skips an optional stage, and unconditional copies such as `cp standard_lgTmax_9.5.mod lgTmax_9.5.mod`). Both `src` and `dst` must be non-empty strings. Post-stage optional writebacks (`cp <output_model> <fallback_model>` right after an optional stage) are not emitted as `pre_copy` on the following stage. A single-stage `rn` script that carries `logs_dir`, `optional`, or `pre_copy` is still emitted as a one-element `[[stages]]` array so those fields are preserved.
 
 ---
 

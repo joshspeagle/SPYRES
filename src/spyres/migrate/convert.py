@@ -150,6 +150,7 @@ ALLOWED_STAGE_KEYS: frozenset[str] = frozenset(
         "output_model",
         "output_photo",
         "logs_dir",
+        "pre_copy",
         "required_termination_code",
         "inputs",
         "extras",
@@ -2052,6 +2053,33 @@ def validate_config_dict(
                         f"{label}.handoff: expected one of "
                         f"{sorted(ALLOWED_HANDOFFS)}, got {handoff!r}"
                     )
+                if "pre_copy" in st:
+                    pre_copy = st["pre_copy"]
+                    if not isinstance(pre_copy, list):
+                        errors.append(
+                            f"{label}.pre_copy: must be an array of "
+                            "{src, dst} tables"
+                        )
+                    else:
+                        for cidx, entry in enumerate(pre_copy):
+                            clabel = f"{label}.pre_copy[{cidx}]"
+                            if not isinstance(entry, Mapping):
+                                errors.append(f"{clabel}: must be a TOML table")
+                                continue
+                            keys = set(entry)
+                            if keys != {"src", "dst"}:
+                                errors.append(
+                                    f"{clabel}: expected exact keys "
+                                    f"['dst', 'src'], got {sorted(keys)}"
+                                )
+                                continue
+                            for field in ("src", "dst"):
+                                val = entry.get(field)
+                                if not isinstance(val, str) or not val.strip():
+                                    errors.append(
+                                        f"{clabel}.{field}: required "
+                                        "non-empty string"
+                                    )
                 if "inputs" in st:
                     _validate_inputs_table(
                         f"{label}.inputs", st["inputs"], errors
@@ -2093,6 +2121,10 @@ def _stage_handoff_and_paths(
             meta["fallback_model"] = stage.spec.fallback_model
         if stage.spec.fallback_checkpoint:
             meta["fallback_checkpoint"] = stage.spec.fallback_checkpoint
+    if stage.spec.pre_copies:
+        meta["pre_copy"] = [
+            {"src": s, "dst": d} for s, d in stage.spec.pre_copies
+        ]
     loads_photo = stage.get("star_job", "load_saved_photo", False) is True
     loads_model = stage.get("star_job", "load_saved_model", False) is True
     if idx == 0:
@@ -2326,7 +2358,21 @@ def convert_case(
                 lines.append(f"{format_toml_key(ek)} = {format_toml_value(ev)}")
         lines.append("")
 
-    is_multi_stage = len(res.stages) > 1
+    is_multi_stars_single = (
+        len(res.stages) == 1
+        and bool(res.stages[0].components)
+        and (cdir / "inlist_multi_stars_job").is_file()
+        and resolved_suite == "star"
+    )
+    is_multi_stage = len(res.stages) > 1 or (
+        len(res.stages) == 1
+        and not is_multi_stars_single
+        and bool(
+            res.stages[0].spec.logs_dir
+            or res.stages[0].spec.optional
+            or res.stages[0].spec.pre_copies
+        )
+    )
     ordered_secs = (
         *STAR_SECTIONS,
         *BINARY_SECTIONS,
@@ -2481,7 +2527,17 @@ def convert_case(
             meta = _stage_handoff_and_paths(idx, st, prev_st)
             lines.append("[[stages]]")
             for mk, mv in meta.items():
-                lines.append(f"{format_toml_key(mk)} = {format_toml_value(mv)}")
+                if mk == "pre_copy":
+                    entries = ", ".join(
+                        f"{{ src = {format_toml_value(e['src'])}, "
+                        f"dst = {format_toml_value(e['dst'])} }}"
+                        for e in mv
+                    )
+                    lines.append(f"pre_copy = [{entries}]")
+                else:
+                    lines.append(
+                        f"{format_toml_key(mk)} = {format_toml_value(mv)}"
+                    )
             lines.append("")
             st_inputs, st_consumed = _extract_inputs_block(
                 st.resolved,
