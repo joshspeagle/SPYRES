@@ -14,7 +14,9 @@ use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::micro::{BatchKey, NetOut, Provider};
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::{Engine, StepOutcome};
-use spyres_next_micro::{nuclides, species_of_net, OracleEos, OracleKap, OracleNeu};
+use spyres_next_micro::{
+    nuclides, species_of_net, OracleEos, OracleKap, OracleNeu,
+};
 use spyres_next_net::provider::{CompiledNetwork, NetHints};
 use spyres_next_num::{CostCounters, Exact, MathPolicy, Real};
 
@@ -67,14 +69,38 @@ impl Micro {
     ///
     /// # Errors
     /// On a provider failure.
-    pub fn evaluate(&self, state: &State) -> Result<(Derived, NetOut), StarError> {
+    pub fn evaluate(
+        &self,
+        state: &State,
+    ) -> Result<(Derived, NetOut), StarError> {
         let b = thermo_batch(state);
         let key = BatchKey::new(state.model_number, 7);
         let mut w = CostCounters::default();
         let mut d = Derived::default();
-        Provider::<Exact>::eval_batch(&self.eos, key, &b, &mut d.eos, &mut (), &mut w)?;
-        Provider::<Exact>::eval_batch(&self.kap, key, &b, &mut d.kap, &mut (), &mut w)?;
-        Provider::<Exact>::eval_batch(&OracleNeu, key, &b, &mut d.neu, &mut (), &mut w)?;
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            key,
+            &b,
+            &mut d.eos,
+            &mut (),
+            &mut w,
+        )?;
+        Provider::<Exact>::eval_batch(
+            &self.kap,
+            key,
+            &b,
+            &mut d.kap,
+            &mut (),
+            &mut w,
+        )?;
+        Provider::<Exact>::eval_batch(
+            &OracleNeu,
+            key,
+            &b,
+            &mut d.neu,
+            &mut (),
+            &mut w,
+        )?;
         let mut net = NetOut::default();
         Provider::<Exact>::eval_batch(
             self.net.as_ref(),
@@ -94,7 +120,8 @@ impl Micro {
 /// # Errors
 /// When the capture cannot be read or lacks the model.
 pub fn load_start(dir: &Path, model: u64) -> Result<State, StarError> {
-    let cap = Capture::open(dir).map_err(|e| StarError::Model(e.to_string()))?;
+    let cap =
+        Capture::open(dir).map_err(|e| StarError::Model(e.to_string()))?;
     let snap = cap
         .snapshot(1, model, 1)
         .map_err(|e| StarError::Model(e.to_string()))?;
@@ -241,7 +268,10 @@ impl HistoryRow {
 
 /// Renders rows in the six-line MESA history layout.
 #[must_use]
-pub fn render_history(header: &[(&str, String)], rows: &[HistoryRow]) -> String {
+pub fn render_history(
+    header: &[(&str, String)],
+    rows: &[HistoryRow],
+) -> String {
     let w = 28;
     let mut s = String::new();
     let line = |s: &mut String, cells: &mut dyn Iterator<Item = String>| {
@@ -328,10 +358,13 @@ pub fn evolve<P: MathPolicy>(
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
 ) -> Result<RunOutput, StarError> {
     let micro = Micro::new(cfg)?;
-    let species = nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
-    let mut history = vec![HistoryRow::of(&start, start.dt, &micro, cfg.conv, 0, 0)?];
+    let species =
+        nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
+    let mut history =
+        vec![HistoryRow::of(&start, start.dt, &micro, cfg.conv, 0, 0)?];
     let comps = cfg.components(micro.eos.clone(), Arc::clone(&micro.net));
-    let mut engine = Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
+    let mut engine =
+        Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop;
@@ -343,7 +376,9 @@ pub fn evolve<P: MathPolicy>(
         let tm1 = timers::snapshot();
         let wall = t0.elapsed().as_secs_f64();
         let (dt, assessment) = match outcome {
-            Ok(StepOutcome::Accepted { dt, assessment, .. }) => (dt, assessment),
+            Ok(StepOutcome::Accepted { dt, assessment, .. }) => {
+                (dt, assessment)
+            }
             Ok(StepOutcome::Terminated { reason }) => {
                 stop = format!("terminated: {reason}");
                 break;
@@ -374,7 +409,10 @@ pub fn evolve<P: MathPolicy>(
         history.push(row);
         steps.push(rec);
         if row.center_h1 <= xc_stop {
-            stop = format!("xa_central_lower_limit: center h1 {} <= {xc_stop}", row.center_h1);
+            stop = format!(
+                "xa_central_lower_limit: center h1 {} <= {xc_stop}",
+                row.center_h1
+            );
             break;
         }
         if steps.len() as u64 >= max_steps {

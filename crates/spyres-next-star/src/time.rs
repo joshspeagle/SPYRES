@@ -26,6 +26,9 @@ use spyres_next_engine::Component;
 /// Floor of the luminosity weight, as a fraction of the largest `|L|`.
 const L_FLOOR: f64 = 1e-3;
 
+/// The last try `(x0, x1, h)` and the previous accepted step `(dx, h)`.
+type LteMemory = (Option<(Vec<f64>, Vec<f64>, f64)>, Option<(Vec<f64>, f64)>);
+
 /// Backward Euler whose time estimate follows MESA's `varcontrol`: the
 /// mean over all unknowns of the weighted absolute change over the step,
 /// with weight 1 on `ln rho`, `ln T`, `ln r` (so a change is a relative
@@ -50,7 +53,7 @@ pub struct BeVarcontrol {
     pub lte: bool,
     /// The last estimate's `(x0, x1, h)` and the previous accepted step's
     /// `(dx, h)`.
-    memory: std::sync::Mutex<(Option<(Vec<f64>, Vec<f64>, f64)>, Option<(Vec<f64>, f64)>)>,
+    memory: std::sync::Mutex<LteMemory>,
 }
 
 impl Clone for BeVarcontrol {
@@ -63,10 +66,12 @@ impl BeVarcontrol {
     /// The change measure (`lte = false`) or the local-error estimate.
     #[must_use]
     pub fn new(lte: bool) -> Self {
-        Self { lte, memory: std::sync::Mutex::new((None, None)) }
+        Self {
+            lte,
+            memory: std::sync::Mutex::new((None, None)),
+        }
     }
 }
-
 
 impl Component for BeVarcontrol {
     fn name(&self) -> &'static str {
@@ -125,12 +130,22 @@ impl Integrator for BeVarcontrol {
             if let Ok(mut mem) = self.memory.lock() {
                 let same = |a: &[f64], b: &[f64]| {
                     a.len() == b.len()
-                        && a.iter().zip(b).zip(weights).all(|((p, q), w)| *w == 0.0 || p.to_bits() == q.to_bits())
+                        && a.iter().zip(b).zip(weights).all(|((p, q), w)| {
+                            *w == 0.0 || p.to_bits() == q.to_bits()
+                        })
                 };
                 // A new step starts from the end of the last estimate's try:
                 // that try was accepted.
                 let accepted = mem.0.as_ref().and_then(|(a, b, h)| {
-                    (same(b, x0) && !same(a, x0)).then(|| (b.iter().zip(a).map(|(p, q)| p - q).collect::<Vec<_>>(), *h))
+                    (same(b, x0) && !same(a, x0)).then(|| {
+                        (
+                            b.iter()
+                                .zip(a)
+                                .map(|(p, q)| p - q)
+                                .collect::<Vec<_>>(),
+                            *h,
+                        )
+                    })
                 });
                 if let Some(acc) = accepted {
                     mem.1 = Some(acc);
@@ -140,11 +155,17 @@ impl Integrator for BeVarcontrol {
                     if dx_prev.len() == x0.len() && *h_prev > 0.0 {
                         let r = dt / h_prev;
                         let s: f64 = (0..x0.len())
-                            .map(|i| ((x1[i] - x0[i]) - r * dx_prev[i]).abs() * weights[i])
+                            .map(|i| {
+                                ((x1[i] - x0[i]) - r * dx_prev[i]).abs()
+                                    * weights[i]
+                            })
                             .sum();
                         #[allow(clippy::cast_precision_loss)]
                         let value = s / n as f64 * dt / (dt + h_prev);
-                        return EstimatorTerm { source: ErrorSource::Time, value };
+                        return EstimatorTerm {
+                            source: ErrorSource::Time,
+                            value,
+                        };
                     }
                 }
             }

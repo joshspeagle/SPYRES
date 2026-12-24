@@ -31,8 +31,9 @@ pub enum Slot {
 pub const N_SLOTS: usize = 8;
 
 /// Slot names, in slot order.
-pub const NAMES: [&str; N_SLOTS] =
-    ["eos", "kap", "neu", "net", "compose", "residual", "jacobian", "linear"];
+pub const NAMES: [&str; N_SLOTS] = [
+    "eos", "kap", "neu", "net", "compose", "residual", "jacobian", "linear",
+];
 
 static TOTALS: [AtomicU64; N_SLOTS] = [const { AtomicU64::new(0) }; N_SLOTS];
 
@@ -45,7 +46,8 @@ pub struct Guard {
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        let ns = u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let ns =
+            u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX);
         TOTALS[self.slot as usize].fetch_add(ns, Ordering::Relaxed);
     }
 }

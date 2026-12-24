@@ -2,6 +2,7 @@
 //! The frozen Rosseland-mean opacity (radiative tables plus conduction) as
 //! an engine provider.
 
+use spyres_eos::{I_ETA, I_LN_FREE_E};
 use spyres_kap::{kap_get, KapConfig};
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -36,7 +37,7 @@ impl OracleKap {
                 zbase,
                 ..KapConfig::default()
             },
-            eos_cfg: eos.cfg().clone(),
+            eos_cfg: *eos.cfg(),
             side: eos.side(),
         }
     }
@@ -97,9 +98,12 @@ impl Provider<Exact> for OracleKap {
             let (fe, eta) = if stale.get(j) == Some(&k) {
                 let r = &fresh[j];
                 j += 1;
-                use spyres_eos::{I_ETA, I_LN_FREE_E};
                 (
-                    [r.res[I_LN_FREE_E], r.d_dlnd[I_LN_FREE_E], r.d_dln_t[I_LN_FREE_E]],
+                    [
+                        r.res[I_LN_FREE_E],
+                        r.d_dlnd[I_LN_FREE_E],
+                        r.d_dln_t[I_LN_FREE_E],
+                    ],
                     [r.res[I_ETA], r.d_dlnd[I_ETA], r.d_dln_t[I_ETA]],
                 )
             } else {

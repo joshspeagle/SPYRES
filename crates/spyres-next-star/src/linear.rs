@@ -62,7 +62,9 @@ impl BlockTridiagonalSolver for BlockThomas {
         f: &mut BlockLu,
         work: &mut CostCounters,
     ) -> Result<(), LinearError> {
-        let _timer = spyres_next_micro::timers::guard(spyres_next_micro::timers::Slot::Linear);
+        let _timer = spyres_next_micro::timers::guard(
+            spyres_next_micro::timers::Slot::Linear,
+        );
         work.record(WorkEvent::Factorization, 1);
         let (nz, nv) = (m.n_zones(), m.n_vars());
         let bs = nv * nv;
@@ -117,7 +119,9 @@ impl BlockTridiagonalSolver for BlockThomas {
         rhs: &mut [f64],
         work: &mut CostCounters,
     ) -> Result<(), LinearError> {
-        let _timer = spyres_next_micro::timers::guard(spyres_next_micro::timers::Slot::Linear);
+        let _timer = spyres_next_micro::timers::guard(
+            spyres_next_micro::timers::Slot::Linear,
+        );
         work.record(WorkEvent::Solve, 1);
         let (nz, nv) = (f.n_zones, f.n_vars);
         let bs = nv * nv;

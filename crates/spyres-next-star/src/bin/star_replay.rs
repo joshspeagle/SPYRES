@@ -62,7 +62,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let aux = snap.aux()?;
     let nz = state.n_zones();
-    println!("model {model}: nz {nz}, dt {:.6e} s, age {:.6e} s", state.dt, state.age);
+    println!(
+        "model {model}: nz {nz}, dt {:.6e} s, age {:.6e} s",
+        state.dt, state.age
+    );
     let micro = Micro::new(&cfg)?;
     let (d, net) = micro.evaluate(&state)?;
     let p: Vec<f64> = d.eos.ln_p.val.iter().map(|v| Exact::exp(*v)).collect();
@@ -83,7 +86,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     stats("gradT", &gt, &aux.grad_t, 1);
     let conv_m = (1..nz).filter(|&k| vc[k] > 0.0).count();
     let conv_f = (1..nz).filter(|&k| aux.mlt_vc[k] > 0.0).count();
-    let disagree = (1..nz).filter(|&k| (vc[k] > 0.0) != (aux.mlt_vc[k] > 0.0)).count();
+    let disagree = (1..nz)
+        .filter(|&k| (vc[k] > 0.0) != (aux.mlt_vc[k] > 0.0))
+        .count();
     println!("  convective faces: mine {conv_m}, frozen {conv_f}, disagree {disagree}");
     stats("mlt_vc", &vc, &aux.mlt_vc, 1);
     // The innermost radiative/convective switch (convective core edge).
@@ -97,17 +102,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     // Residuals at the start state (trial = start) with the call's dt.
-    let mut phys = StarStructure::new(cfg.conv, micro.net.clone(), micro.eos.clone());
+    let mut phys =
+        StarStructure::new(cfg.conv, micro.net.clone(), micro.eos.clone());
     let mut w = CostCounters::default();
     Physics::<Exact>::prepare(&mut phys, &state, &d, &mut w)?;
     RowContributor::<Exact>::prepare_structure(
-        &mut phys, &state, &state, &StepProducts::default(), state.dt, &mut w,
+        &mut phys,
+        &state,
+        &state,
+        &StepProducts::default(),
+        state.dt,
+        &mut w,
     )?;
-    let rows = phys.rows_plain::<Exact, _>(&state, &d, &net, state.dt, &NoExtras)?;
+    let rows =
+        phys.rows_plain::<Exact, _>(&state, &d, &net, state.dt, &NoExtras)?;
     let layout = snap.layout(|n| n)?;
     let equ = snap.residual(&layout)?;
     let nb = layout.block_size();
-    let off = |v| layout.offset(VarClass::Structure(v)).expect("structure var");
+    let off = |v| {
+        layout
+            .offset(VarClass::Structure(v))
+            .expect("structure var")
+    };
     let names = [
         ("hydro", StructVar::LnT, 0usize),
         ("tgrad", StructVar::LnRho, 1),
@@ -128,14 +144,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 0 | 1 => -r[i],
                 3 => {
                     let s = if k == 0 { 1e-6 } else { 1.0 };
-                    -r[i] * phys.l_scale() / state.dm[k] * state.dt / d.eos.e.val[k] * s
+                    -r[i] * phys.l_scale() / state.dm[k] * state.dt
+                        / d.eos.e.val[k]
+                        * s
                 }
                 _ => r[i],
             })
             .collect();
         let fz: Vec<f64> = (0..nz).map(|k| equ[k * nb + o]).collect();
-        let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt();
-        let maxi = |x: &[f64]| x.iter().enumerate().fold((0, 0.0_f64), |a, (k, v)| if v.abs() > a.1 { (k, v.abs()) } else { a });
+        let rms = |x: &[f64]| {
+            (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt()
+        };
+        let maxi = |x: &[f64]| {
+            x.iter().enumerate().fold((0, 0.0_f64), |a, (k, v)| {
+                if v.abs() > a.1 {
+                    (k, v.abs())
+                } else {
+                    a
+                }
+            })
+        };
         let (km, vm) = maxi(&mine);
         let (kf, vf) = maxi(&fz);
         println!(
@@ -144,14 +172,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         if i == 3 {
             // Outermost zone below which the energy rows agree to 1e-6.
-            let edge = (0..nz).rev().find(|&k| (mine[k] - fz[k]).abs() > 1e-6 * fz[k].abs().max(1e-12));
-            let bad = (0..nz).filter(|&k| (mine[k] - fz[k]).abs() > 1e-6 * fz[k].abs().max(1e-12)).count();
+            let edge = (0..nz).rev().find(|&k| {
+                (mine[k] - fz[k]).abs() > 1e-6 * fz[k].abs().max(1e-12)
+            });
+            let bad = (0..nz)
+                .filter(|&k| {
+                    (mine[k] - fz[k]).abs() > 1e-6 * fz[k].abs().max(1e-12)
+                })
+                .count();
             let m = spyres_next_star::physics::face_masses(&state.dm);
             let q = edge.map_or(0.0, |k| m[k] / m[0]);
             println!("           energy rows agree to 1e-6 relative below zone {edge:?} (m/M = {q:.6}); {bad} zones differ");
         }
         for k in [1usize, 2, nz / 4, nz / 2, 3 * nz / 4, nz - 2, nz - 1] {
-            println!("           zone {k:4}: mine {:+.6e}  frozen {:+.6e}", mine[k], fz[k]);
+            println!(
+                "           zone {k:4}: mine {:+.6e}  frozen {:+.6e}",
+                mine[k], fz[k]
+            );
         }
     }
     println!("l_scale {:.6e} erg/s", phys.l_scale());
@@ -161,7 +198,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ls = spyres_next_star::consts::L_SUN;
     println!(
         "log10 sum(dm eps_nuc)/Lsun: mine {:.8} frozen-AUX {:.8}; log10 L_nu,thermal {:.4}; log10 L_surf {:.8}",
-        (lnuc / ls).log10(), (lnuc_aux / ls).log10(), (lnu / ls).log10(), (state.lum[0] / ls).log10()
+        Exact::log10(lnuc / ls), Exact::log10(lnuc_aux / ls), Exact::log10(lnu / ls), Exact::log10(state.lum[0] / ls)
     );
     Ok(())
 }

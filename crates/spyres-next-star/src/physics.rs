@@ -141,11 +141,11 @@ pub struct Cell<R> {
     pub grad_ad: R,
     /// Specific heat at constant pressure.
     pub cp: R,
-    /// chi_T / chi_rho.
+    /// `chi_T / chi_rho`.
     pub delta: R,
     /// Opacity.
     pub kap: R,
-    /// eps_nuc - eps_neu (erg g^-1 s^-1).
+    /// `eps_nuc - eps_neu` (erg g^-1 s^-1).
     pub eps: R,
     /// ln r at the outer face.
     pub ln_r: R,
@@ -344,7 +344,10 @@ pub fn face_masses(dm: &[f64]) -> Vec<f64> {
 
 /// Mean mass and charge numbers of zone `k` of `x`.
 #[must_use]
-pub fn abar_zbar(x: &spyres_next_engine::state::SpeciesMajor, k: usize) -> (f64, f64) {
+pub fn abar_zbar(
+    x: &spyres_next_engine::state::SpeciesMajor,
+    k: usize,
+) -> (f64, f64) {
     let (mut inv_a, mut z_over_a) = (0.0, 0.0);
     for s in 0..N_SPECIES {
         let xs = x.get(s, k);
@@ -417,7 +420,11 @@ impl StarStructure {
     /// Structure equations with convection settings `conv`, the network
     /// `network` and the EOS `eos` (for the start-of-step energy).
     #[must_use]
-    pub fn new(conv: Convection, network: Arc<CompiledNetwork>, eos: OracleEos) -> Self {
+    pub fn new(
+        conv: Convection,
+        network: Arc<CompiledNetwork>,
+        eos: OracleEos,
+    ) -> Self {
         Self {
             conv,
             network,

@@ -190,7 +190,8 @@ impl<P: MathPolicy> BurnIntegrator<P> for NetBurn {
             }
             let zone = b.first_zone + k;
             let (lr, lt) = (batch.ln_rho_end[k], batch.ln_t_end[k]);
-            let res = burn_zone::<P>(&self.net, ws, zn, lr, lt, &y0, batch.dt, zone)?;
+            let res =
+                burn_zone::<P>(&self.net, ws, zn, lr, lt, &y0, batch.dt, zone)?;
             for i in 0..N_SPECIES {
                 out.x_end.set(i, k, A[i] * res.y[i]);
             }

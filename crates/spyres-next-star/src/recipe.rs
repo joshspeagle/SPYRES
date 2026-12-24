@@ -21,9 +21,9 @@ use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::Exact;
 
 use crate::burn::SplitBurn;
+use crate::compose::Composer;
 use crate::consts::YEAR;
 use crate::linear::BlockThomas;
-use crate::compose::Composer;
 use crate::mixing::ConvectiveMixing;
 use crate::mlt::{Convection, Criterion};
 use crate::physics::StarStructure;
@@ -127,7 +127,10 @@ impl StarConfig {
     /// # Errors
     ///
     /// [`ConfigError::InvalidSetting`] for a target that is not positive.
-    pub fn engine_settings(&self, species: Vec<Nuclide>) -> Result<EngineSettings, ConfigError> {
+    pub fn engine_settings(
+        &self,
+        species: Vec<Nuclide>,
+    ) -> Result<EngineSettings, ConfigError> {
         for (name, v) in [
             ("varcontrol_target", self.varcontrol_target),
             ("burn_target", self.burn_target),
@@ -140,8 +143,13 @@ impl StarConfig {
                 });
             }
         }
-        let sum = self.varcontrol_target + self.burn_target + self.newton_target;
-        let growth = if self.schedule.is_empty() { self.max_growth } else { 1e6 };
+        let sum =
+            self.varcontrol_target + self.burn_target + self.newton_target;
+        let growth = if self.schedule.is_empty() {
+            self.max_growth
+        } else {
+            1e6
+        };
         Ok(EngineSettings {
             dials: SpeedPreset::Full.dials(),
             base_tolerance: sum,
@@ -170,7 +178,11 @@ impl StarConfig {
     ) -> Components<Exact, StarRecipe> {
         let kap = OracleKap::new(&eos, self.zbase);
         Components {
-            physics: StarStructure::new(self.conv, Arc::clone(&net), eos.clone()),
+            physics: StarStructure::new(
+                self.conv,
+                Arc::clone(&net),
+                eos.clone(),
+            ),
             eos,
             opacity: kap,
             neutrino: OracleNeu,
@@ -191,9 +203,16 @@ impl StarConfig {
                 self.max_newton_iterations,
             ),
             splitting: LieSplitting::default(),
-            burn: SplitBurn::new(self.coupled_composition, self.x_floor, Arc::clone(&net)),
+            burn: SplitBurn::new(
+                self.coupled_composition,
+                self.x_floor,
+                Arc::clone(&net),
+            ),
             transport: if self.coupled_composition {
-                ConvectiveMixing::coupled(self.conv, Composer::new(net, self.x_floor))
+                ConvectiveMixing::coupled(
+                    self.conv,
+                    Composer::new(net, self.x_floor),
+                )
             } else {
                 ConvectiveMixing::new(self.conv)
             },

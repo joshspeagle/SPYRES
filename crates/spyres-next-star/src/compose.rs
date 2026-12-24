@@ -47,9 +47,12 @@ use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
 use crate::dense::{lu_factor, lu_solve};
 use crate::physics::abar_zbar;
-use crate::species::{A, HE4, H1, N_SPECIES};
+use crate::species::{A, H1, HE4, N_SPECIES};
 
 const N: usize = N_SPECIES;
+
+/// `(age, ln rho, ln T)` of a step's start state.
+type StartState = (f64, Vec<f64>, Vec<f64>);
 
 /// Network state reused across steps.
 #[derive(Debug)]
@@ -61,7 +64,7 @@ pub struct Composer {
     x_floor: f64,
     /// Start states of the current and the previous step: `(age, ln rho,
     /// ln T)`, for the end-of-step prediction.
-    starts: Mutex<[Option<(f64, Vec<f64>, Vec<f64>)>; 2]>,
+    starts: Mutex<[Option<StartState>; 2]>,
 }
 
 impl Clone for Composer {
@@ -91,7 +94,11 @@ impl Composer {
 
     /// Predicted end-of-step `(ln rho, ln T)` per cell; the start values on
     /// the first step or after a change of the number of cells.
-    fn predict(&self, state: &State, dt: f64) -> Result<(Vec<f64>, Vec<f64>), EngineError> {
+    fn predict(
+        &self,
+        state: &State,
+        dt: f64,
+    ) -> Result<(Vec<f64>, Vec<f64>), EngineError> {
         let mut starts = self
             .starts
             .lock()
@@ -100,15 +107,22 @@ impl Composer {
         let same_step = starts[0].as_ref().is_some_and(|s| s.0 == state.age);
         if !same_step {
             starts[1] = starts[0].take();
-            starts[0] = Some((state.age, state.ln_rho.clone(), state.ln_t.clone()));
+            starts[0] =
+                Some((state.age, state.ln_rho.clone(), state.ln_t.clone()));
         }
         let nz = state.n_zones();
         match &starts[1] {
             Some((age, lr, lt)) if lr.len() == nz && state.age > *age => {
                 let f = dt / (state.age - age);
                 Ok((
-                    (0..nz).map(|k| state.ln_rho[k] + (state.ln_rho[k] - lr[k]) * f).collect(),
-                    (0..nz).map(|k| state.ln_t[k] + (state.ln_t[k] - lt[k]) * f).collect(),
+                    (0..nz)
+                        .map(|k| {
+                            state.ln_rho[k] + (state.ln_rho[k] - lr[k]) * f
+                        })
+                        .collect(),
+                    (0..nz)
+                        .map(|k| state.ln_t[k] + (state.ln_t[k] - lt[k]) * f)
+                        .collect(),
                 ))
             }
             _ => Ok((state.ln_rho.clone(), state.ln_t.clone())),
@@ -131,14 +145,16 @@ impl Composer {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<f64, EngineError> {
-        let _timer = spyres_next_micro::timers::guard(spyres_next_micro::timers::Slot::Compose);
+        let _timer = spyres_next_micro::timers::guard(
+            spyres_next_micro::timers::Slot::Compose,
+        );
         let nz = state.n_zones();
         let mut guard = self
             .ws
             .lock()
             .map_err(|_| err("poisoned workspace".into()))?;
-        let (ws, zn) =
-            guard.get_or_insert_with(|| (self.net.workspace(), ZoneNet::default()));
+        let (ws, zn) = guard
+            .get_or_insert_with(|| (self.net.workspace(), ZoneNet::default()));
         let (mut lo, mut up) = (vec![0.0; nz], vec![0.0; nz]);
         for k in 0..nz {
             let f = dt / state.dm[k];
@@ -167,12 +183,26 @@ impl Composer {
                 let (abar, zbar) = abar_zbar(&xs, 0);
                 self.net
                     .eval_zone::<P>(ws, &x, ln_rho[k], ln_t[k], abar, zbar, zn)
-                    .map_err(|e| err(format!("network at zone {k}: {}", e.0)))?;
+                    .map_err(|e| {
+                        err(format!("network at zone {k}: {}", e.0))
+                    })?;
                 for i in 0..N {
-                    let mix_lo = if k > 0 { lo[k] * (y[k - 1][i] - y[k][i]) } else { 0.0 };
-                    let mix_up = if k + 1 < nz { up[k] * (y[k + 1][i] - y[k][i]) } else { 0.0 };
+                    let mix_lo = if k > 0 {
+                        lo[k] * (y[k - 1][i] - y[k][i])
+                    } else {
+                        0.0
+                    };
+                    let mix_up = if k + 1 < nz {
+                        up[k] * (y[k + 1][i] - y[k][i])
+                    } else {
+                        0.0
+                    };
                     f_burn[k][i] = zn.dydt[i];
-                    r[k][i] = -(y[k][i] - y0[k][i] - dt * zn.dydt[i] - mix_lo - mix_up);
+                    r[k][i] = -(y[k][i]
+                        - y0[k][i]
+                        - dt * zn.dydt[i]
+                        - mix_lo
+                        - mix_up);
                 }
                 // Diagonal block, column-major m[j*N + i] = d r_i / d Y_j.
                 let m = &mut dinv[k];
@@ -267,7 +297,9 @@ impl Composer {
                     let floor = if k == centre { self.x_floor } else { 1.0 };
                     for s in [H1, HE4] {
                         let x = A[s] * y[k][s];
-                        burn = burn.max((dt * A[s] * f_burn[k][s]).abs() / x.max(floor));
+                        burn = burn.max(
+                            (dt * A[s] * f_burn[k][s]).abs() / x.max(floor),
+                        );
                     }
                     for i in 0..N {
                         state.x.set(i, k, A[i] * y[k][i].max(0.0));

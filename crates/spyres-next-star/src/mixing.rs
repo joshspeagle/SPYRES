@@ -50,14 +50,29 @@ pub fn face_profile<P: MathPolicy>(
 ) -> Vec<(f64, FaceOut<Plain<P>>)> {
     let nz = state.n_zones();
     let m = face_masses(&state.dm);
-    let cells = CellData { trial: state, derived, net: None };
+    let cells = CellData {
+        trial: state,
+        derived,
+        net: None,
+    };
     let mut out = Vec::with_capacity(nz);
     for k in 0..nz {
         let kk = k.max(1).min(nz - 1);
         let (o, own) = (cells.plain::<P>(kk - 1), cells.plain::<P>(kk));
-        let (_, f) = face_convection(&o, &own, state.dm[kk - 1], state.dm[kk], m[kk], conv);
-        let (wo, wi) = (state.dm[kk] / (state.dm[kk - 1] + state.dm[kk]), state.dm[kk - 1] / (state.dm[kk - 1] + state.dm[kk]));
-        let rho = wo * P::exp(state.ln_rho[kk - 1]) + wi * P::exp(state.ln_rho[kk]);
+        let (_, f) = face_convection(
+            &o,
+            &own,
+            state.dm[kk - 1],
+            state.dm[kk],
+            m[kk],
+            conv,
+        );
+        let (wo, wi) = (
+            state.dm[kk] / (state.dm[kk - 1] + state.dm[kk]),
+            state.dm[kk - 1] / (state.dm[kk - 1] + state.dm[kk]),
+        );
+        let rho =
+            wo * P::exp(state.ln_rho[kk - 1]) + wi * P::exp(state.ln_rho[kk]);
         out.push((rho, f));
     }
     out
@@ -78,13 +93,24 @@ impl ConvectiveMixing {
     /// Mixing with convection settings `conv`.
     #[must_use]
     pub const fn new(conv: Convection) -> Self {
-        Self { composer: None, last_burn: 0.0, conv }
+        Self {
+            composer: None,
+            last_burn: 0.0,
+            conv,
+        }
     }
 
     /// Mixing coupled with burning by `composer` in one implicit solve.
     #[must_use]
-    pub const fn coupled(conv: Convection, composer: crate::compose::Composer) -> Self {
-        Self { composer: Some(composer), last_burn: 0.0, conv }
+    pub const fn coupled(
+        conv: Convection,
+        composer: crate::compose::Composer,
+    ) -> Self {
+        Self {
+            composer: Some(composer),
+            last_burn: 0.0,
+            conv,
+        }
     }
 }
 
@@ -189,7 +215,10 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
 
     fn estimate(&self) -> EstimatorTerm {
         if self.composer.is_some() {
-            EstimatorTerm { source: ErrorSource::Burn, value: self.last_burn }
+            EstimatorTerm {
+                source: ErrorSource::Burn,
+                value: self.last_burn,
+            }
         } else {
             EstimatorTerm::zero(ErrorSource::Lag)
         }

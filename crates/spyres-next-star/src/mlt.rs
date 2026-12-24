@@ -131,7 +131,10 @@ pub fn mlt<R: Real>(f: &FaceIn<R>, alpha: f64) -> FaceOut<R> {
         (1.0 / HENYEY_NU, 0.5, 8.0 / HENYEY_Y, 1.0 / HENYEY_Y);
     let gw = c(ff4) / (omega * omega) + c(1.0);
     let a0 = c(3.0 / 16.0 * ff2 * ff3) / gw;
-    let a = c(4.0) * f.cp * (c(ff1) * f.p * q * f.rho).sqrt() * c(alpha)
+    let a = c(4.0)
+        * f.cp
+        * (c(ff1) * f.p * q * f.rho).sqrt()
+        * c(alpha)
         * omega
         * gw
         / (c(ff3 * A_RAD * C_LIGHT) * t3);
@@ -167,12 +170,37 @@ fn cubic_root<R: Real>(a0: R, d: R) -> R {
     let disc = f * f + c(4.0) * t * t * t;
     let f0 = if disc.val() > 0.0 { disc.sqrt() } else { f };
     let s = f + f0;
-    if s.val() <= 0.0 {
-        return c(0.0);
-    }
-    let f1 = s.pow(c(1.0 / 3.0));
     let two13 = 1.259_921_049_894_873_2_f64; // 2^(1/3)
-    (c(two13 * two13) * f1 - c(2.0 * two13) * t / f1 - c(2.0)) / (c(6.0) * a0)
+    let cardano = if s.val() > 0.0 {
+        let f1 = s.pow(c(1.0 / 3.0));
+        (c(two13 * two13) * f1 - c(2.0 * two13) * t / f1 - c(2.0))
+            / (c(6.0) * a0)
+    } else {
+        c(f64::NAN)
+    };
+    // The closed form cancels badly when `d` is small (`x ~ d`); polish
+    // with Newton's method on `g(x) = a0 x^3 + x^2 + x - d`, which is
+    // increasing and convex for `x > 0`. `min(d, (d / a0)^(1/3))` bounds the
+    // root from above, from where Newton converges monotonically.
+    let upper = if d.val() < (d / a0).pow(c(1.0 / 3.0)).val() {
+        d
+    } else {
+        (d / a0).pow(c(1.0 / 3.0))
+    };
+    let mut x = if cardano.val().is_finite()
+        && cardano.val() > 0.0
+        && cardano.val() <= upper.val()
+    {
+        cardano
+    } else {
+        upper
+    };
+    for _ in 0..6 {
+        let g = ((a0 * x + c(1.0)) * x + c(1.0)) * x - d;
+        let dg = (c(3.0) * a0 * x + c(2.0)) * x + c(1.0);
+        x = x - g / dg;
+    }
+    x
 }
 
 #[cfg(test)]
@@ -184,7 +212,8 @@ mod tests {
     fn cubic_root_solves_the_efficiency_cubic() {
         for &a0 in &[0.01, 0.3, 9.0 / 4.0, 40.0] {
             for &d in &[1e-6, 0.5, 3.0, 1e6] {
-                let x = cubic_root(Plain::<Exact>::new(a0), Plain::new(d)).val();
+                let x =
+                    cubic_root(Plain::<Exact>::new(a0), Plain::new(d)).val();
                 let r = a0 * x * x * x + x * x + x - d;
                 assert!(x > 0.0);
                 assert!(r.abs() <= 1e-9 * d.max(1.0), "a0={a0} d={d} r={r}");

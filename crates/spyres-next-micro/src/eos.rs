@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use spyres_eos::{
-    eos_dt_get_zones_with_logs, EosConfig, HelmTable, I_CHI_RHO, I_CHI_T,
-    I_CP, I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    eos_dt_get_zones_with_logs, EosConfig, HelmTable, I_CHI_RHO, I_CHI_T, I_CP,
+    I_ETA, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{

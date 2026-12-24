@@ -20,11 +20,19 @@ fn frozen_dts(dir: &Path) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(dir.join("trace/LOGS/history.data"))?;
     let lines: Vec<&str> = text.lines().collect();
     let names: Vec<&str> = lines[5].split_whitespace().collect();
-    let ia = names.iter().position(|n| *n == "star_age").ok_or("star_age")?;
+    let ia = names
+        .iter()
+        .position(|n| *n == "star_age")
+        .ok_or("star_age")?;
     let mut prev = 0.0;
     let mut out = Vec::new();
     for l in &lines[6..] {
-        let age: f64 = l.split_whitespace().nth(ia).ok_or("row")?.replace('D', "E").parse()?;
+        let age: f64 = l
+            .split_whitespace()
+            .nth(ia)
+            .ok_or("row")?
+            .replace('D', "E")
+            .parse()?;
         out.push((age - prev) * spyres_next_star::consts::YEAR);
         prev = age;
     }
@@ -45,66 +53,102 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dts = frozen_dts(dir)?;
     // `control[-lte][:target]`: own error control with the change measure
     // or the local-error estimate, and an optional time tolerance.
-    let (kind, target) = mode.split_once(':').map_or((mode, None), |(k, t)| (k, Some(t)));
+    let (kind, target) = mode
+        .split_once(':')
+        .map_or((mode, None), |(k, t)| (k, Some(t)));
     if let Some(t) = target {
         cfg.varcontrol_target = t.parse()?;
     }
-    match kind {
-        "frozen-dt" => cfg.schedule.clone_from(&dts),
+    cfg.time_lte = kind.ends_with("-lte");
+    // `frozen-dt/N`: every frozen step split into N equal steps.
+    let (kind, split) = kind
+        .split_once('/')
+        .map_or((kind, 1usize), |(k, n)| (k, n.parse().unwrap_or(1)));
+    match kind.trim_end_matches("-lte") {
+        "frozen-dt" => {
+            cfg.schedule = dts
+                .iter()
+                .flat_map(|d| std::iter::repeat_n(d / split as f64, split))
+                .collect();
+        }
         "control" => {}
-        "control-lte" => cfg.time_lte = true,
         _ => return Err(format!("unknown mode {mode}").into()),
     }
     let mut start = load_start(dir, 1)?;
-    start.dt = dts[0];
+    start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
     std::fs::create_dir_all(out.join("profiles"))?;
     let mut steps_tsv = String::from(
         "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio\teos_ms\tkap_ms\tneu_ms\tnet_ms\tcompose_ms\tresidual_ms\tjacobian_ms\tlinear_ms\n",
     );
-    let write_profile = |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
-        let m = spyres_next_star::physics::face_masses(&s.dm);
-        let mut t = String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]\n");
-        for k in 0..s.n_zones() {
-            let _ = writeln!(
+    let write_profile =
+        |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
+            let m = spyres_next_star::physics::face_masses(&s.dm);
+            let mut t = String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]\n");
+            for k in 0..s.n_zones() {
+                let _ = writeln!(
                 t,
                 "{k}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
                 m[k], s.dm[k], s.ln_r[k], s.lum[k], s.ln_t[k], s.ln_rho[k],
                 s.x.get(H1, k), s.x.get(2, k)
             );
-            t.pop();
-            for i in 0..s.x.n_species() {
-                let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
+                t.pop();
+                for i in 0..s.x.n_species() {
+                    let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
+                }
+                t.push('\n');
             }
-            t.push('\n');
-        }
-        std::fs::write(out.join(format!("profiles/profile_{}.tsv", s.model_number)), t)
-    };
+            std::fs::write(
+                out.join(format!("profiles/profile_{}.tsv", s.model_number)),
+                t,
+            )
+        };
     write_profile(&start)?;
-    let res = evolve::<Exact>(&cfg, start, xc_stop, max_steps, |row, rec, st| {
-        let _ = write_profile(st);
-        let w = &rec.work;
-        let _ = writeln!(
-            steps_tsv,
-            "{}\t{:.6e}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{:.4e}",
-            rec.model, rec.dt, rec.wall_s, w.tries, w.iterations, w.residuals,
-            w.jacobians, w.provider_zones, w.burn_substeps, rec.limiting.0, rec.limiting.1
-        );
-        steps_tsv.pop();
-        for v in rec.timers {
-            let _ = write!(steps_tsv, "\t{:.3}", v as f64 * 1e-6);
-        }
-        steps_tsv.push('\n');
-        eprintln!(
+    let res = evolve::<Exact>(
+        &cfg,
+        start,
+        xc_stop,
+        max_steps,
+        |row, rec, st| {
+            let _ = write_profile(st);
+            let w = &rec.work;
+            let _ = writeln!(
+                steps_tsv,
+                "{}\t{:.6e}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{:.4e}",
+                rec.model,
+                rec.dt,
+                rec.wall_s,
+                w.tries,
+                w.iterations,
+                w.residuals,
+                w.jacobians,
+                w.provider_zones,
+                w.burn_substeps,
+                rec.limiting.0,
+                rec.limiting.1
+            );
+            steps_tsv.pop();
+            for v in rec.timers {
+                let _ = write!(steps_tsv, "\t{:.3}", v as f64 * 1e-6);
+            }
+            steps_tsv.push('\n');
+            eprintln!(
             "model {:4} dt {:.3e} yr  log_L {:.6} log_Teff {:.6} Xc {:.6} its {} tries {} wall {:.2} s",
             row.model_number, rec.dt / spyres_next_star::consts::YEAR, row.log_l, row.log_teff,
             row.center_h1, w.iterations, w.tries, rec.wall_s
         );
-    })?;
+        },
+    )?;
     write_profile(&res.final_state)?;
     std::fs::write(
         out.join("LOGS/history.data"),
-        render_history(&[("recipe", "first-star-v0".to_owned()), ("mode", mode.to_owned())], &res.history),
+        render_history(
+            &[
+                ("recipe", "first-star-v0".to_owned()),
+                ("mode", mode.to_owned()),
+            ],
+            &res.history,
+        ),
     )?;
     std::fs::write(out.join("steps.tsv"), steps_tsv)?;
     let w = &res.work;
@@ -116,16 +160,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             *t += v;
         }
     }
-    let _ = writeln!(txt, "time in engine.step: {step_wall:.3} s over {} steps", res.steps.len());
+    let _ = writeln!(
+        txt,
+        "time in engine.step: {step_wall:.3} s over {} steps",
+        res.steps.len()
+    );
     for (name, ns) in spyres_next_micro::timers::NAMES.iter().zip(tot) {
         let s = ns as f64 * 1e-9;
-        let _ = writeln!(txt, "  {name:>9}: {s:8.3} s  {:5.1}%", 100.0 * s / step_wall);
+        let _ = writeln!(
+            txt,
+            "  {name:>9}: {s:8.3} s  {:5.1}%",
+            100.0 * s / step_wall
+        );
     }
     let _ = writeln!(txt, "  (compose includes its own network calls; eos includes start-of-step energy; nested scopes double count)");
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",
         w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);
-    let _ = writeln!(txt, "wasted tries {} iterations {}", res.wasted.tries, res.wasted.iterations);
+    let _ = writeln!(
+        txt,
+        "wasted tries {} iterations {}",
+        res.wasted.tries, res.wasted.iterations
+    );
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let _ = writeln!(txt, "math policy {:?}", Exact::ARITHMETIC);
     let _ = writeln!(txt, "missing or simplified:");
