@@ -13,6 +13,7 @@ use pyo3::types::{PyDict, PyList};
 use spyres_astero::AsteroCaseHooks;
 use spyres_binary::BinaryLogsOptions;
 use spyres_runner::{
+    config_static_run_record, direct_static_run_record,
     run_astero_config_with_run_record,
     run_astero_test_suite_case_with_case_hooks,
     run_astero_test_suite_case_with_hooks, run_binary_config_with_run_record,
@@ -869,6 +870,64 @@ pub fn trace_binary_restart<'py>(
     Ok(out)
 }
 
+/// Builds the load-time `spyres-run-record/1` of a run without evolving a
+/// star and returns it as JSON (`#2234`): `mode = "direct"` reads the case
+/// directory `path` as a direct run does (for `star`, only the `do_one`
+/// part `inlist` when given), and `mode = "config"` loads the
+/// `spyres-config/1` file `path` as a config run does.
+#[pyfunction]
+#[pyo3(signature = (
+    suite,
+    mode,
+    path,
+    inlist=None,
+    inputs_base_dir=None,
+    skip_optional=true,
+    allow_unsupported_controls=false
+))]
+pub fn static_run_record_json(
+    suite: &str,
+    mode: &str,
+    path: &str,
+    inlist: Option<&str>,
+    inputs_base_dir: Option<&str>,
+    skip_optional: bool,
+    allow_unsupported_controls: bool,
+) -> PyResult<String> {
+    let record = match mode {
+        "direct" => direct_static_run_record(
+            suite,
+            Path::new(path),
+            inlist,
+            skip_optional,
+            InlistLoadOptions {
+                allow_unsupported_controls,
+                resolution_factor: None,
+            },
+        ),
+        "config" => config_static_run_record(
+            suite,
+            Path::new(path),
+            &ConfigLoadOptions {
+                inputs_base_dir: inputs_base_dir
+                    .map(Path::new)
+                    .map(Path::to_path_buf),
+                verify_input_files: true,
+                allow_unsupported_controls,
+                resolution_factor: None,
+                audit_allow_unported_extras: false,
+            },
+        ),
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown mode '{other}' (expected direct or config)"
+            )))
+        }
+    }
+    .map_err(to_py_err)?;
+    Ok(record.to_json_pretty())
+}
+
 /// Registers incremental tracer and MESA log-reader functions on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(trace_star_case, m)?)?;
@@ -882,5 +941,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(trace_astero_case, m)?)?;
     m.add_function(wrap_pyfunction!(trace_astero_config, m)?)?;
     m.add_function(wrap_pyfunction!(mesa_read_log_file, m)?)?;
+    m.add_function(wrap_pyfunction!(static_run_record_json, m)?)?;
     Ok(())
 }
