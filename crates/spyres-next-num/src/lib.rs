@@ -26,6 +26,7 @@ pub mod consts;
 pub mod counters;
 pub mod linear;
 pub mod policy;
+pub mod poly;
 pub mod real;
 
 pub use counters::{CostCounters, WorkEvent};

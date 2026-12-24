@@ -1,0 +1,22 @@
+[package]
+name = "spyres-next-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Prototype fast screening and network kernels for the spyres engine (v0.3.0 lab, #2228)"
+publish = false
+
+[dependencies]
+spyres-next-num = { path = "../spyres-next-num" }
+spyres-next-capture = { path = "../spyres-next-capture" }
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-net = { path = "../spyres-net" }
+spyres-rates = { path = "../spyres-rates" }
+spyres-chem = { path = "../spyres-chem" }
+spyres-const = { path = "../spyres-const" }
+spyres-math = { path = "../spyres-math" }
+
+[lints]
+workspace = true
