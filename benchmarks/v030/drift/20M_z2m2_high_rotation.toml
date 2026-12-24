@@ -1,0 +1,236 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "20M_z2m2_high_rotation"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "aedf58c59b68e8dfc891c6ad9ce0214a32fa995df31573dd755eda54e1e3ed11"
+[purpose]
+summary = """
+Upstream checks the evolution of a strongly rotating 20 Msun, Z = 0.02 star
+(uniform Omega/Omega_crit = 0.75 relaxed near the ZAMS) to the end of core
+helium burning, with rotational mixing (Eddington-Sweet, shear, GSF,
+Spruit-Tayler) and Dutch winds. Rotation acts on the science through
+rotational mixing, which lengthens the main sequence and enlarges the
+helium core, and through rotationally boosted mass loss. The tier-1
+observables are the main-sequence age, helium core mass and stellar mass at
+TAMS, the surface rotation velocity at mid main sequence, and at core
+helium depletion the age, helium and carbon-oxygen core masses and the
+final stellar mass."""
+sources = [
+  "star/test_suite/20M_z2m2_high_rotation/README.rst: 'This test case checks the evolution of a strongly rotating, Omega/Omega_crit = 0.75, 20 Msun, Z=0.02 metallicity model from the pre-main sequence to the end of core helium burning.'",
+  "star/test_suite/20M_z2m2_high_rotation/README.rst: 'Part 1 (inlist_to_end_core_he_burn) loads a 20 Msun zero-age main-sequence model, relaxes a uniform new_omega_div_omega_crit = 0.75 rotation profile, and evolves the model to the end of core helium burning (mass fraction he4 < 0.0001).'",
+  "star/test_suite/20M_z2m2_high_rotation/inlist_to_end_core_he_burn: xa_central_lower_limit_species(1) = 'he4', xa_central_lower_limit(1) = 0.0001, D_SH_factor = D_SSI_factor = D_ES_factor = D_GSF_factor = D_ST_factor = 1, Dutch winds with Dutch_scaling_factor = 0.4",
+]
+notes = """
+The first 50 steps relax the rotation profile, so the rotation velocity is
+read at central h1 = 0.3, well after the relaxation. The post-main-sequence
+crossing to the red supergiant branch and core helium burning carry 293
+retries in the reference; the scores there may be dominated by the
+perturbation ensemble rather than by the ladder. The stored reference logs
+every 10th model; drift runs force history_interval = 1."""
+
+[[windows]]
+id = "main"
+suite = "star"
+case = "20M_z2m2_high_rotation"
+reference_part = 1
+stage_inlist = "inlist_to_end_core_he_burn_header"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "xa_central_lower_limit"
+pinned = ["center_he4"]
+description = "Central he4 mass fraction falls below 1e-4; upstream requires this code."
+
+[[clocks]]
+name = "xc_0p3"
+window = "main"
+quantity = "center_h1"
+value = 0.3
+direction = "falling"
+interp = "linear"
+description = "Central h1 mass fraction falls through 0.3 (mid main sequence)."
+
+[[clocks]]
+name = "tams"
+window = "main"
+quantity = "center_h1"
+value = 1e-4
+direction = "falling"
+interp = "log10"
+description = "Terminal-age main sequence: central h1 mass fraction falls through 1e-4."
+
+[[clocks]]
+name = "end"
+window = "main"
+at = "end"
+description = "Termination: central he4 mass fraction below 1e-4 (core helium depletion)."
+
+[[observables]]
+name = "age_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "tams"
+units = "yr"
+floor = 1.3e3
+floor_reason = "1e-4 of the reference TAMS age (about 1.26e7 yr)."
+description = "Main-sequence lifetime: age at central h1 = 1e-4."
+
+[[observables]]
+name = "he_core_mass_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "he_core_mass"
+clock = "tams"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Helium core mass at TAMS."
+
+[[observables]]
+name = "star_mass_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_mass"
+clock = "tams"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for masses."
+description = "Stellar mass at TAMS (mass lost to rotationally boosted winds on the main sequence)."
+
+[[observables]]
+name = "surf_avg_v_rot_at_xc_0p3"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "surf_avg_v_rot"
+clock = "xc_0p3"
+units = "km s^-1"
+floor = 0.04
+floor_reason = "1e-4 of the reference surface velocity (about 360 km/s); far below spectroscopic v sin i precision."
+description = "Surface-averaged rotation velocity at central h1 = 0.3."
+
+[[observables]]
+name = "age_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "end"
+units = "yr"
+floor = 1.3e3
+floor_reason = "1e-4 of the reference termination age (about 1.33e7 yr)."
+description = "Age at core helium depletion."
+
+[[observables]]
+name = "he_core_mass_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "he_core_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Helium core mass at core helium depletion."
+
+[[observables]]
+name = "co_core_mass_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "co_core_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Carbon-oxygen core mass at core helium depletion."
+
+[[observables]]
+name = "star_mass_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for masses."
+description = "Stellar mass at core helium depletion (total wind mass loss)."
+
+[[observables]]
+name = "surf_avg_omega_div_omega_crit_at_xc_0p3"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "surf_avg_omega_div_omega_crit"
+clock = "xc_0p3"
+units = "dimensionless"
+floor = 1e-4
+floor_reason = "1e-4 of a ratio of order unity."
+description = "Surface Omega/Omega_crit at central h1 = 0.3."
+
+[[observables]]
+name = "log_L_at_tams"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "tams"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log luminosity."
+description = "Luminosity at TAMS."
+
+[[observables]]
+name = "log_Teff_at_tams"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "tams"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Effective temperature at TAMS."
+
+[[observables]]
+name = "core_he_burning_time"
+tier = 2
+kind = "derived"
+window = "main"
+expression = "age_at_end - age_at_tams"
+units = "yr"
+floor = 70.0
+floor_reason = "1e-4 of the reference post-main-sequence duration (about 7.2e5 yr), rounded down."
+description = "Time from TAMS to core helium depletion."
+
+[[observables]]
+name = "log_Teff_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "end"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Effective temperature at core helium depletion."
+
+[[observables]]
+name = "log_total_angular_momentum_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_total_angular_momentum"
+clock = "end"
+units = "dex (g cm^2 s^-1)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Total angular momentum left at core helium depletion (winds remove angular momentum, so it is not a conservation gate)."

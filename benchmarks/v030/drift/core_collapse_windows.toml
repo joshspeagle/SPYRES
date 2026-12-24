@@ -1,0 +1,475 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "core_collapse_windows"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "d0d0ce5972f7e1e3adf081d5960d33bb9ed7bc0dc80c364bbb81ac1e6a9dcfc3"
+[purpose]
+summary = """
+Upstream evolves solar-metallicity 12 Msun and 20 Msun stars from the
+pre-main sequence to core collapse. With the optional parts skipped, the
+stored references run only the last part of each chain: from the stored
+lgTmax.mod (central log T = 9.6, near silicon burning) to iron-core infall
+at 100 km/s (fe_core_infall_limit = 1d7 cm/s). The upstream physical check
+in run_star_extras is that the iron core is heavier than 1 Msun and that
+the infall speed exceeds the limit. These windows therefore test the
+core-collapse progenitor that late burning produces: the iron and
+neutron-rich core masses, the central electron fraction and entropy at
+infall, and the timing of the last burning stages (the jump of the iron
+core when a silicon-depleted shell joins it, and the time to infall).
+Quantities set in earlier parts (helium and carbon-oxygen core masses,
+star mass, radius) do not change in these windows and are reported as
+tier 2 only, so they cannot inflate a score (drift design, example_hard
+lesson 6)."""
+sources = [
+  "star/test_suite/12M_pre_ms_to_core_collapse/README.rst: 'Part 5 (inlist_to_lgTmax) evolves the model until the core temperature reaches log T =9.60 (approximately silicon burning)' and 'Part 6 (inlist_to_cc) evolves until core collapse.'",
+  "star/test_suite/20M_pre_ms_to_core_collapse/README.rst: 'Part 6 (inlist_to_lgTmax) evolves the model until the core temperature reaches log T =9.60 (approximately silicon-shell burning)' and 'Part 7 (inlist_to_cc) evolves until core collapse.'",
+  "star/test_suite/12M_pre_ms_to_core_collapse/inlist_to_cc (and the 20M copy): fe_core_infall_limit = 1d7, required_termination_code_string = 'fe_core_infall_limit'",
+  "star/test_suite/12M_pre_ms_to_core_collapse/src/run_star_extras.f90, extras_after_evolve: testhub extra fe_core_mass; 'Bad fe_core_mass' if fe_core_mass < 1d0, else 'all values are within tolerance' if fe_core_infall > fe_core_infall_limit",
+]
+notes = """
+The iron-core jump clock uses fe_core_mass = 1.3 Msun, which lies inside
+the jump in both references (about 1.10 to 1.48 Msun for 12 Msun and 1.00
+to 1.52 Msun for 20 Msun), so the clock does not respond to the jitter of
+about one zone mass on either plateau. Compactness and the Ertl
+parameters are not history columns of these cases and are not scored
+here. Every ladder point starts from the same lgTmax.mod, so the
+measured spread is that of the window only."""
+
+[[windows]]
+id = "w12"
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+reference_part = 6
+stage_inlist = "inlist_to_cc_header"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "fe_core_infall_limit"
+pinned = ["fe_core_infall"]
+description = "Iron-core infall speed exceeds 1d7 cm/s; upstream requires this code."
+
+[[windows]]
+id = "w20"
+suite = "star"
+case = "20M_pre_ms_to_core_collapse"
+reference_part = 7
+stage_inlist = "inlist_to_cc_header"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "fe_core_infall_limit"
+pinned = ["fe_core_infall"]
+description = "Iron-core infall speed exceeds 1d7 cm/s; upstream requires this code."
+
+# ---------------------------------------------------------------- 12 Msun
+
+[[clocks]]
+name = "w12_start"
+window = "w12"
+at = "start"
+description = "First row of part 6 (central log T about 9.6)."
+
+[[clocks]]
+name = "w12_fe_jump"
+window = "w12"
+quantity = "fe_core_mass"
+value = 1.3
+direction = "rising"
+interp = "linear"
+description = "Iron-core jump: fe_core_mass rises through 1.3 Msun as a silicon-depleted shell joins the iron core."
+
+[[clocks]]
+name = "w12_end"
+window = "w12"
+at = "end"
+description = "Termination: iron-core infall faster than 100 km/s."
+
+[[observables]]
+name = "w12_fe_core_mass_at_infall"
+tier = 1
+kind = "event"
+window = "w12"
+quantity = "fe_core_mass"
+clock = "w12_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Iron-core mass at infall (upstream testhub extra fe_core_mass)."
+
+[[observables]]
+name = "w12_neutron_rich_core_mass_at_infall"
+tier = 1
+kind = "event"
+window = "w12"
+quantity = "neutron_rich_core_mass"
+clock = "w12_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Neutron-rich core mass at infall."
+
+[[observables]]
+name = "w12_center_ye_at_infall"
+tier = 1
+kind = "event"
+window = "w12"
+quantity = "center_ye"
+clock = "w12_end"
+units = "dimensionless (electrons per baryon)"
+floor = 1e-5
+floor_reason = "The Chandrasekhar mass scales as Ye^2, so dYe = 1e-5 moves it by about 4e-5 of itself (about 6e-5 Msun), below the 1e-4 Msun core-mass floor."
+description = "Central electron fraction at infall."
+
+[[observables]]
+name = "w12_center_entropy_at_infall"
+tier = 1
+kind = "event"
+window = "w12"
+quantity = "center_entropy"
+clock = "w12_end"
+units = "kB per baryon"
+floor = 1e-4
+floor_reason = "About 1e-4 of the reference central entropy (0.87 kB per baryon)."
+description = "Central specific entropy at infall."
+
+[[observables]]
+name = "w12_age_sec_at_start"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "star_age_sec"
+clock = "w12_start"
+units = "s"
+floor = 1.0
+floor_reason = "Inherited from the input model; reported for the derived durations only."
+description = "Age at the first row of the window."
+
+[[observables]]
+name = "w12_age_sec_at_fe_jump"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "star_age_sec"
+clock = "w12_fe_jump"
+units = "s"
+floor = 1.0
+floor_reason = "Absolute age; the scored quantity is the derived duration."
+description = "Age at the iron-core jump."
+
+[[observables]]
+name = "w12_age_sec_at_infall"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "star_age_sec"
+clock = "w12_end"
+units = "s"
+floor = 1.0
+floor_reason = "Absolute age; the scored quantity is the derived duration."
+description = "Age at infall."
+
+[[observables]]
+name = "w12_time_to_fe_jump"
+tier = 1
+kind = "derived"
+window = "w12"
+expression = "w12_age_sec_at_fe_jump - w12_age_sec_at_start"
+units = "s"
+floor = 6.0
+floor_reason = "1e-4 of the reference time from the window start to the iron-core jump (about 6.9e4 s), rounded down."
+description = "Time from central log T = 9.6 to the iron-core jump (end of core silicon burning)."
+
+[[observables]]
+name = "w12_time_to_infall"
+tier = 1
+kind = "derived"
+window = "w12"
+expression = "w12_age_sec_at_infall - w12_age_sec_at_start"
+units = "s"
+floor = 7.0
+floor_reason = "1e-4 of the reference window duration (about 7.8e4 s), rounded down."
+description = "Time from central log T = 9.6 to infall."
+
+[[observables]]
+name = "w12_max_log_center_T_before_jump"
+tier = 2
+kind = "extremum"
+window = "w12"
+quantity = "log_center_T"
+op = "max"
+segment = ["w12_start", "w12_fe_jump"]
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for central log temperature."
+description = "Peak central temperature before the central-temperature turnover at core silicon exhaustion (row value)."
+
+[[observables]]
+name = "w12_log_Lneu_at_infall"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "log_Lneu"
+clock = "w12_end"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Neutrino luminosity at infall."
+
+[[observables]]
+name = "w12_log_center_Rho_at_infall"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "log_center_Rho"
+clock = "w12_end"
+units = "dex (g cm^-3)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for central log density."
+description = "Central density at infall."
+
+[[observables]]
+name = "w12_he_core_mass_at_infall"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "he_core_mass"
+clock = "w12_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Inherited from earlier parts; any change in the window is a defect, never a pass."
+
+[[observables]]
+name = "w12_co_core_mass_at_infall"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "co_core_mass"
+clock = "w12_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Inherited from earlier parts; any change in the window is a defect, never a pass."
+
+[[observables]]
+name = "w12_log_rel_run_E_err_at_infall"
+tier = 2
+kind = "event"
+window = "w12"
+quantity = "log_rel_run_E_err"
+clock = "w12_end"
+units = "dex"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Cumulative relative energy error at infall (conservation gate; the start value is inherited from the input model)."
+better = "lower"
+
+# ---------------------------------------------------------------- 20 Msun
+
+[[clocks]]
+name = "w20_start"
+window = "w20"
+at = "start"
+description = "First row of part 7 (central log T about 9.6)."
+
+[[clocks]]
+name = "w20_fe_jump"
+window = "w20"
+quantity = "fe_core_mass"
+value = 1.3
+direction = "rising"
+interp = "linear"
+description = "Iron-core jump: fe_core_mass rises through 1.3 Msun as a silicon-depleted shell joins the iron core."
+
+[[clocks]]
+name = "w20_end"
+window = "w20"
+at = "end"
+description = "Termination: iron-core infall faster than 100 km/s."
+
+[[observables]]
+name = "w20_fe_core_mass_at_infall"
+tier = 1
+kind = "event"
+window = "w20"
+quantity = "fe_core_mass"
+clock = "w20_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Iron-core mass at infall (upstream testhub extra fe_core_mass)."
+
+[[observables]]
+name = "w20_neutron_rich_core_mass_at_infall"
+tier = 1
+kind = "event"
+window = "w20"
+quantity = "neutron_rich_core_mass"
+clock = "w20_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Neutron-rich core mass at infall."
+
+[[observables]]
+name = "w20_center_ye_at_infall"
+tier = 1
+kind = "event"
+window = "w20"
+quantity = "center_ye"
+clock = "w20_end"
+units = "dimensionless (electrons per baryon)"
+floor = 1e-5
+floor_reason = "The Chandrasekhar mass scales as Ye^2, so dYe = 1e-5 moves it by about 4e-5 of itself (about 6e-5 Msun), below the 1e-4 Msun core-mass floor."
+description = "Central electron fraction at infall."
+
+[[observables]]
+name = "w20_center_entropy_at_infall"
+tier = 1
+kind = "event"
+window = "w20"
+quantity = "center_entropy"
+clock = "w20_end"
+units = "kB per baryon"
+floor = 1e-4
+floor_reason = "About 1e-4 of the reference central entropy (1.02 kB per baryon)."
+description = "Central specific entropy at infall."
+
+[[observables]]
+name = "w20_age_sec_at_start"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "star_age_sec"
+clock = "w20_start"
+units = "s"
+floor = 1.0
+floor_reason = "Inherited from the input model; reported for the derived durations only."
+description = "Age at the first row of the window."
+
+[[observables]]
+name = "w20_age_sec_at_fe_jump"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "star_age_sec"
+clock = "w20_fe_jump"
+units = "s"
+floor = 1.0
+floor_reason = "Absolute age; the scored quantity is the derived duration."
+description = "Age at the iron-core jump."
+
+[[observables]]
+name = "w20_age_sec_at_infall"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "star_age_sec"
+clock = "w20_end"
+units = "s"
+floor = 1.0
+floor_reason = "Absolute age; the scored quantity is the derived duration."
+description = "Age at infall."
+
+[[observables]]
+name = "w20_time_to_fe_jump"
+tier = 1
+kind = "derived"
+window = "w20"
+expression = "w20_age_sec_at_fe_jump - w20_age_sec_at_start"
+units = "s"
+floor = 2.0
+floor_reason = "1e-4 of the reference time from the window start to the iron-core jump (about 2.1e4 s), rounded down."
+description = "Time from central log T = 9.6 to the iron-core jump (end of core silicon burning)."
+
+[[observables]]
+name = "w20_time_to_infall"
+tier = 1
+kind = "derived"
+window = "w20"
+expression = "w20_age_sec_at_infall - w20_age_sec_at_start"
+units = "s"
+floor = 2.0
+floor_reason = "1e-4 of the reference window duration (about 2.7e4 s), rounded down."
+description = "Time from central log T = 9.6 to infall."
+
+[[observables]]
+name = "w20_max_log_center_T_before_jump"
+tier = 2
+kind = "extremum"
+window = "w20"
+quantity = "log_center_T"
+op = "max"
+segment = ["w20_start", "w20_fe_jump"]
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for central log temperature."
+description = "Peak central temperature before the central-temperature turnover at core silicon exhaustion (row value)."
+
+[[observables]]
+name = "w20_log_Lneu_at_infall"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "log_Lneu"
+clock = "w20_end"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Neutrino luminosity at infall."
+
+[[observables]]
+name = "w20_log_center_Rho_at_infall"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "log_center_Rho"
+clock = "w20_end"
+units = "dex (g cm^-3)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for central log density."
+description = "Central density at infall."
+
+[[observables]]
+name = "w20_he_core_mass_at_infall"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "he_core_mass"
+clock = "w20_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Inherited from earlier parts; any change in the window is a defect, never a pass."
+
+[[observables]]
+name = "w20_co_core_mass_at_infall"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "co_core_mass"
+clock = "w20_end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Inherited from earlier parts; any change in the window is a defect, never a pass."
+
+[[observables]]
+name = "w20_log_rel_run_E_err_at_infall"
+tier = 2
+kind = "event"
+window = "w20"
+quantity = "log_rel_run_E_err"
+clock = "w20_end"
+units = "dex"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Cumulative relative energy error at infall (conservation gate; the start value is inherited from the input model)."
+better = "lower"
+
+[gates]
+conservation = ["w12_log_rel_run_E_err_at_infall", "w20_log_rel_run_E_err_at_infall"]

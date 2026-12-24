@@ -259,3 +259,21 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for tracing, log re
 - **`w5_eval_astero_seism`** (`(nz: int) -> float`): Evaluates the `w5_astero_seism` benchmark scalar digest for `nz` zones.
 - **`w5_eval_binary_rlof_batch`** (`(nz: int, parallel: bool = False) -> _ArrF64`): Evaluates the `w5_binary_rlof` benchmark profile across `nz` binary configurations (shape `(nz,)`), dispatching across the persistent 4-thread worker team when `parallel` is `True`.
 - **`w5_eval_riemann_rsp2_batch`** (`(nz: int, parallel: bool = False) -> _ArrF64`): Evaluates the `w5_riemann_rsp2` benchmark profile across `nz` zones (shape `(nz,)`), dispatching across the persistent 4-thread worker team when `parallel` is `True`.
+
+## Lab Drift Scorer (`spyres.lab.drift`, `v0.3.0`)
+
+`spyres.lab.drift` loads and pins the science-target notes of the `v0.3.0` lab, extracts their observables at physical clocks from a run directory, scores a run against the frozen-engine resolution ladder and perturbation ensemble, and writes Markdown and JSON scorecards (`#2216`). It is run as `python -m spyres.lab.drift` and is not part of the `spyres` command line. The note format and the scoring rule are described in [Science Targets and the Drift Scorer v1](../../design/drift-scorer-v1.md).
+
+::: spyres.lab.drift
+
+::: spyres.lab.drift.spec
+
+::: spyres.lab.drift.expr
+
+::: spyres.lab.drift.extract
+
+::: spyres.lab.drift.score
+
+::: spyres.lab.drift.scorecard
+
+::: spyres.lab.drift.cli

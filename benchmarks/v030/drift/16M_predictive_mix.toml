@@ -1,0 +1,199 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "16M_predictive_mix"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "7e9740c9a48425ba33615ad0b56ef832038624ab1dc1f0855851c1428002afe3"
+[purpose]
+summary = """
+Upstream re-creates the 16 Msun main-sequence evolution with predictive
+mixing at the convective-core boundary (Ledoux criterion), following
+Section 2 of the MESA IV instrument paper (Paxton et al. 2018). Its figure
+is a Kippenhahn diagram of the retreating convective core, to be compared
+with Figure 3 of that paper. The science is therefore the convective-core
+mass as a function of central hydrogen (sampled at three values of the
+central h1 clock), and its integrated consequences: the main-sequence age
+at core hydrogen depletion, the helium core mass left behind and the
+terminal luminosity."""
+sources = [
+  "star/test_suite/16M_predictive_mix/README.rst: 'This test suite example re-creates the 16-solar mass main-sequence evolution with the inclusion of predictive mixing (using the Ledoux criterion), as detailed in Section 2 of the MESA IV instrument paper (Paxton et al 2018).'",
+  "star/test_suite/16M_predictive_mix/README.rst: 'Part 2 (inlist_16M_predictive_mix) continues the evolution until core hydrogen depletion (mass fraction h1_center < 1e-6).' and 'A Kippenhahn diagram shows the evolution of a retreating convective core on the main sequence.'",
+  "star/test_suite/16M_predictive_mix/inlist_16M_predictive_mix: predictive_mix(1) = .true., predictive_zone_loc(1) = 'core', predictive_bdy_loc(1) = 'top', use_ledoux_criterion = .true., xa_central_lower_limit(1) = 1E-6 for h1, mesh_delta_coeff = 0.5",
+]
+notes = """
+The part starts from a pre-main-sequence model (central h1 = 0.7 until the
+core ignites), so the central h1 clocks are reached only on the main
+sequence. The stored reference logs every 10th model; drift runs force
+history_interval = 1."""
+
+[[windows]]
+id = "main"
+suite = "star"
+case = "16M_predictive_mix"
+reference_part = 2
+stage_inlist = "inlist_16M_predictive_mix_header"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "xa_central_lower_limit"
+pinned = ["center_h1"]
+description = "Central h1 mass fraction falls below 1e-6; upstream requires this code."
+
+[[clocks]]
+name = "xc_0p5"
+window = "main"
+quantity = "center_h1"
+value = 0.5
+direction = "falling"
+interp = "linear"
+description = "Central h1 mass fraction falls through 0.5."
+
+[[clocks]]
+name = "xc_0p2"
+window = "main"
+quantity = "center_h1"
+value = 0.2
+direction = "falling"
+interp = "linear"
+description = "Central h1 mass fraction falls through 0.2."
+
+[[clocks]]
+name = "xc_0p05"
+window = "main"
+quantity = "center_h1"
+value = 0.05
+direction = "falling"
+interp = "log10"
+description = "Central h1 mass fraction falls through 0.05."
+
+[[clocks]]
+name = "end"
+window = "main"
+at = "end"
+description = "Termination: central h1 mass fraction below 1e-6."
+
+[[observables]]
+name = "mass_conv_core_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "mass_conv_core"
+clock = "xc_0p5"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Convective-core mass at central h1 = 0.5."
+
+[[observables]]
+name = "mass_conv_core_at_xc_0p2"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "mass_conv_core"
+clock = "xc_0p2"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Convective-core mass at central h1 = 0.2."
+
+[[observables]]
+name = "mass_conv_core_at_xc_0p05"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "mass_conv_core"
+clock = "xc_0p05"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Convective-core mass at central h1 = 0.05."
+
+[[observables]]
+name = "age_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "end"
+units = "yr"
+floor = 1e3
+floor_reason = "1e-4 of the reference termination age (about 9.9e6 yr)."
+description = "Age at core hydrogen depletion (central h1 = 1e-6)."
+
+[[observables]]
+name = "he_core_mass_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "he_core_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Helium core mass at core hydrogen depletion."
+
+[[observables]]
+name = "log_L_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "end"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log luminosity."
+description = "Luminosity at core hydrogen depletion."
+
+[[observables]]
+name = "log_Teff_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "end"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Effective temperature at core hydrogen depletion."
+
+[[observables]]
+name = "age_at_xc_0p5"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "xc_0p5"
+units = "yr"
+floor = 400.0
+floor_reason = "1e-4 of the reference age at this clock (about 4.4e6 yr), rounded down."
+description = "Age at central h1 = 0.5."
+
+[[observables]]
+name = "conv_mx1_top_at_xc_0p2"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "conv_mx1_top"
+clock = "xc_0p2"
+units = "fraction of star mass"
+floor = 1e-5
+floor_reason = "1e-4 Msun expressed as a fraction of the 16 Msun star (about 6e-6), rounded up."
+description = "Top of the largest convective zone at central h1 = 0.2, as a mass fraction."
+
+[[observables]]
+name = "log_rel_run_E_err_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_rel_run_E_err"
+clock = "end"
+units = "dex"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Cumulative relative energy error at the end (conservation gate)."
+better = "lower"
+
+[gates]
+conservation = ["log_rel_run_E_err_at_end"]

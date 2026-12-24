@@ -153,6 +153,7 @@ nav:
       - Rust Extras Loading (v0.2.0): design/rust-extras-loading.md
       - Python Extras API (v0.2.0): design/python-extras-api.md
       - spyres Engine (v0.3.0): design/spyres-engine-v030.md
+      - Science Targets and Drift Scorer (v0.3.0): design/drift-scorer-v1.md
       - spyres Engine Interfaces (v0.3.0 RFC): design/spyres-engine-interfaces.md
       - Experiment Ledger v1 (v0.3.0): design/experiment-ledger-v1.md
       - Lab Timing Harness v1 (v0.3.0): design/lab-timing-v1.md

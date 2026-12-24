@@ -1,0 +1,187 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "1.5M_with_diffusion"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "8dd368c8fcc727a67345e4627cbb48551db906635f743c8416bad3e8486cc6a3"
+[purpose]
+summary = """
+Upstream checks element diffusion in a 1.5 Msun, solar-metallicity star
+evolved from the zero-age main sequence until the central hydrogen mass
+fraction falls below 0.01. Its figures show the two signatures of
+diffusion: interior abundance profiles smoothed by diffusion, and a surface
+that becomes nearly pure hydrogen as heavier elements settle inwards
+(the dip in surface 16O). The science observables are the depletion of
+surface metals at the end of the run, read from surface_c12 and
+surface_o16 in log space, the main-sequence age at the termination clock
+(settling of helium into the core shortens the main sequence), and the
+terminal position in the HR diagram."""
+sources = [
+  "star/test_suite/1.5M_with_diffusion/README.rst: 'The test checks the functionality of element diffusion. The test vehicle is a 1.5 Msun solar metallicity model.'",
+  "star/test_suite/1.5M_with_diffusion/README.rst: 'Part 2 continues the evolution until the central hydrogen mass fraction drops below 0.01 ... the surface is nearly pure hydrogen (yellow upwards spike) from heavier elements diffusing inwards (e.g., orange downwards spike in 16O).'",
+  "star/test_suite/1.5M_with_diffusion/inlist_1.5M_with_diffusion: do_element_diffusion = .true., diffusion_num_classes = 8, xa_central_lower_limit(1) = 0.01 for h1, required_termination_code_string = 'xa_central_lower_limit'",
+]
+notes = """
+surface_h1 is not in this case's history columns, so surface hydrogen is
+not scored; the surface metal abundances carry the settling signal. During
+most of the main sequence the surface metal abundances fall to about
+1e-15, a level set by numerical limits of the diffusion solve rather than
+by physics, so they are tier 2 there. Near the end the surface convection
+zone deepens and the surface values (about 1e-7 for 12C and 1e-5 for 16O
+in the reference) reflect the settled profile below it: these are tier 1.
+The stored reference logs every 10th model; drift runs force
+history_interval = 1."""
+
+[[windows]]
+id = "main"
+suite = "star"
+case = "1.5M_with_diffusion"
+reference_part = 2
+stage_inlist = "inlist_1.5M_with_diffusion_header"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "xa_central_lower_limit"
+pinned = ["center_h1"]
+description = "Central h1 mass fraction falls below 0.01; upstream requires this code."
+
+[[clocks]]
+name = "xc_0p3"
+window = "main"
+quantity = "center_h1"
+value = 0.3
+direction = "falling"
+interp = "linear"
+description = "Central h1 mass fraction falls through 0.3 (mid main sequence)."
+
+[[clocks]]
+name = "end"
+window = "main"
+at = "end"
+description = "Termination: central h1 mass fraction below 0.01."
+
+[[observables]]
+name = "age_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "end"
+units = "yr"
+floor = 2e5
+floor_reason = "1e-4 of the reference termination age (about 2.1e9 yr), rounded down to one digit."
+description = "Age at central h1 = 0.01 (the termination clock)."
+
+[[observables]]
+name = "log_surface_c12_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log10(surface_c12)"
+clock = "end"
+units = "dex (mass fraction)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity; far below spectroscopic abundance precision (about 0.01 dex)."
+description = "Surface 12C mass fraction at the end, in log10."
+
+[[observables]]
+name = "log_surface_o16_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log10(surface_o16)"
+clock = "end"
+units = "dex (mass fraction)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Surface 16O mass fraction at the end, in log10."
+
+[[observables]]
+name = "log_L_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "end"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log luminosity."
+description = "Luminosity at central h1 = 0.01."
+
+[[observables]]
+name = "log_Teff_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "end"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Effective temperature at central h1 = 0.01."
+
+[[observables]]
+name = "age_at_xc_0p3"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "xc_0p3"
+units = "yr"
+floor = 1.5e5
+floor_reason = "1e-4 of the reference age at this clock (about 1.5e9 yr)."
+description = "Age at central h1 = 0.3."
+
+[[observables]]
+name = "log_surface_o16_at_xc_0p3"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log10(surface_o16)"
+clock = "xc_0p3"
+units = "dex (mass fraction)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Surface 16O at mid main sequence; set by numerical limits once the surface is drained, so reported only."
+
+[[observables]]
+name = "he_core_mass_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "he_core_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Helium core mass at the end."
+
+[[observables]]
+name = "mass_conv_core_at_xc_0p3"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "mass_conv_core"
+clock = "xc_0p3"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Convective-core mass at central h1 = 0.3."
+
+[[observables]]
+name = "log_rel_run_E_err_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_rel_run_E_err"
+clock = "end"
+units = "dex"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Cumulative relative energy error at the end (conservation gate)."
+better = "lower"
+
+[gates]
+conservation = ["log_rel_run_E_err_at_end"]
