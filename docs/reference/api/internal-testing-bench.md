@@ -215,6 +215,24 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.lab.ledger
 
+### Frozen-engine captures (`spyres.lab.capture`)
+
+`python -m spyres.lab.capture` runs the frozen `mesa-26.4.1` engine with its existing step-dump switches over the windows of `benchmarks/v030/capture_targets.toml` and writes local snapshot directories with a `spyres-capture/1` manifest (`#2219`). The Rust crate `spyres-next-capture` loads snapshots into the new engine's state and block-tridiagonal layout. The format is described in [Capture Format v1](../../design/capture-v1.md).
+
+::: spyres.lab.capture.recipe
+
+::: spyres.lab.capture.plan
+
+::: spyres.lab.capture.runner
+
+::: spyres.lab.capture.stepdump
+
+::: spyres.lab.capture.manifest
+
+::: spyres.lab.capture.history
+
+::: spyres.lab.capture.cli
+
 ---
 
 ## Compiled Rust Extension Bridge (`spyres._rust`)

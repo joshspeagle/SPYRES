@@ -832,6 +832,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-capture"
+version = "0.1.0"
+dependencies = [
+ "spyres-next-engine",
+ "spyres-next-num",
+ "toml_edit",
+]
+
+[[package]]
 name = "spyres-next-engine"
 version = "0.1.0"
 dependencies = [

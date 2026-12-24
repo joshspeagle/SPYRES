@@ -1,0 +1,367 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The ``spyres-capture/1`` snapshot manifest (``#2219``).
+
+A manifest (``manifest.toml`` in each snapshot directory) records where a
+capture came from (case, part, frozen-engine version, the exact switches),
+which files it holds with their SHA-256, which solver calls it covers and
+which quantities each holds, and the units and zone ordering of the
+values. The format is specified in ``docs/design/capture-v1.md``; the Rust
+loader (``spyres-next-capture``) reads the same file.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import pathlib
+import tomllib
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from spyres.lab.capture import _toml
+from spyres.lab.capture.stepdump import CallSummary, DumpSummary
+
+SCHEMA = "spyres-capture/1"
+"""Schema identifier written in every manifest."""
+
+WRITER = "spyres.lab.capture 0.1.0"
+"""Program name and version recorded in ``writer``."""
+
+MANIFEST_NAME = "manifest.toml"
+"""File name of the manifest inside a snapshot directory."""
+
+FACILITIES = ("stepdump", "history", "photo", "model", "replay_tap", "log")
+"""Frozen-engine facilities a file can come from."""
+
+ROLES = ("stepdump", "history", "artifact", "engine_log")
+"""Roles of the files in a snapshot."""
+
+QUANTITIES = (
+    "start_state",
+    "micro_inputs",
+    "aux_outputs",
+    "residual_initial",
+    "solver_scalars",
+    "jacobian",
+    "burn_inputs",
+    "age",
+)
+"""Quantities a snapshot entry can hold (see the design page)."""
+
+CONVENTIONS: dict[str, str] = {
+    "zone_order": "surface-first",
+    "frozen_zone_index": "1-based, zone 1 at the surface",
+    "new_zone_index": "k = frozen zone - 1 (no reversal)",
+    "float_encoding": "IEEE-754 binary64 as 16 upper-case hex digits",
+    "variable_order": "frozen solver slot order (layout.variables)",
+    "jacobian_storage": (
+        "frozen row-major blocks: (k * nvar + i) * nvar + j, row i the "
+        "equation, column j the variable"
+    ),
+    "jacobian_scaling": "partial derivative times x_scale(j, k_var)",
+    "lower_block": "d equ(k) / d x(k-1) (frozen lblk)",
+    "upper_block": "d equ(k) / d x(k+1) (frozen ublk)",
+    "row_pairing": "equation slot i is paired with variable slot i",
+    "start_state": (
+        "solver state at the call: after remeshing and any operator-split "
+        "burn of the step, before the first Newton correction"
+    ),
+}
+"""Value conventions written into every manifest."""
+
+UNITS: dict[str, str] = {
+    "lnd": "ln(rho / (g cm^-3))",
+    "lnT": "ln(T / K)",
+    "lnR": "ln(r / cm), outer face of the cell",
+    "L": "erg s^-1, outer face of the cell",
+    "v": "cm s^-1, outer face of the cell",
+    "xa": "mass fraction",
+    "dm": "g",
+    "dt": "s",
+    "age": "s",
+    "equ": "frozen scaled residual (dimensionless)",
+    "Peos": "dyn cm^-2",
+    "opacity": "cm^2 g^-1",
+    "gradT": "1",
+    "gradr": "1",
+    "grada": "1",
+    "eps_nuc": "erg g^-1 s^-1",
+    "mlt_vc": "cm s^-1",
+    "chiRho": "1",
+    "chiT": "1",
+    "Cp": "erg g^-1 K^-1",
+}
+"""Units of the captured quantities."""
+
+
+@dataclasses.dataclass(frozen=True)
+class FileEntry:
+    """One file of a snapshot.
+
+    Attributes:
+        path: Path relative to the snapshot directory, ``/``-separated.
+        role: One of :data:`ROLES`.
+        facility: One of :data:`FACILITIES`.
+        sha256: Lowercase hex SHA-256.
+        bytes: Size in bytes.
+    """
+
+    path: str
+    role: str
+    facility: str
+    sha256: str
+    bytes: int
+
+
+def sha256_file(path: pathlib.Path) -> tuple[str, int]:
+    """SHA-256 (lowercase hex) and size of a file, read in 1 MiB chunks."""
+    h = hashlib.sha256()
+    n = 0
+    with path.open("rb") as fh:
+        while chunk := fh.read(1 << 20):
+            h.update(chunk)
+            n += len(chunk)
+    return h.hexdigest(), n
+
+
+def file_entry(
+    snapshot: pathlib.Path, rel: str, role: str, facility: str
+) -> FileEntry:
+    """Hashes ``snapshot/rel`` into a :class:`FileEntry`."""
+    digest, size = sha256_file(snapshot / rel)
+    return FileEntry(rel, role, facility, digest, size)
+
+
+def call_quantities(
+    call: CallSummary,
+    nvar: int,
+    *,
+    has_age: bool,
+    op_split_burn: bool,
+) -> tuple[list[str], list[int]]:
+    """Quantities present for one call, and its complete Jacobian iterations.
+
+    Args:
+        call: Counts from the dump scan.
+        nvar: Unknowns per zone.
+        has_age: Whether the start age is known.
+        op_split_burn: Whether the part burns operator-split before the
+            solve (then the ``STATE`` mass fractions are post-burn and are
+            not the burn's inputs).
+
+    Returns:
+        ``(quantities, jacobian_iterations)``.
+    """
+    q: list[str] = []
+    zones = call.has_zones()
+    if zones:
+        q += ["start_state", "micro_inputs", "aux_outputs", "residual_initial"]
+    if call.iterations:
+        q.append("solver_scalars")
+    jac = call.complete_jacobian_iterations(nvar) if zones else []
+    if jac:
+        q.append("jacobian")
+    if zones and not op_split_burn:
+        q.append("burn_inputs")
+    if has_age:
+        q.append("age")
+    return q, jac
+
+
+def build_manifest(
+    *,
+    created_at: str,
+    engine: Mapping[str, Any],
+    case: Mapping[str, Any],
+    request: Mapping[str, Any],
+    summary: DumpSummary,
+    files: Sequence[FileEntry],
+    ages_yr: Mapping[int, float],
+    gaps: Sequence[Mapping[str, str]],
+    seconds_per_year: float,
+    stepdump_path: str,
+    op_split_burn: bool,
+) -> dict[str, Any]:
+    """Assembles a manifest document.
+
+    Args:
+        created_at: UTC timestamp ``YYYY-MM-DDTHH:MM:SS.ffffffZ``.
+        engine: ``[engine]`` table (name, version, version_line, commit,
+            command, numerics_mode).
+        case: ``[case]`` table (suite, case, part, part_inlist,
+            skip_optional, op_split_burn, rotation).
+        request: ``[request]`` table (window, filters, environment).
+        summary: Scan of the (filtered) step dump.
+        files: Hashed files.
+        ages_yr: History ``star_age`` (yr) by model number.
+        gaps: ``{quantity, reason}`` entries for quantities not captured.
+        seconds_per_year: Conversion used for ``age_start_s``.
+        stepdump_path: Manifest path of the step dump.
+        op_split_burn: As in :func:`call_quantities`.
+
+    Returns:
+        The manifest as nested mappings, ready for :func:`dumps`.
+
+    Raises:
+        ValueError: If the dump has no ``NAMES`` record for star 1.
+    """
+    if 1 not in summary.names:
+        raise ValueError("step dump has no NAMES record for star 1")
+    names = summary.names[1]
+    nvar = len(names.variables)
+    species_names = (
+        names.variables[names.nvar_hydro :] if nvar > names.nvar_hydro else []
+    )
+    snaps: list[dict[str, Any]] = []
+    for c in summary.calls:
+        age_yr = ages_yr.get(c.model - 1)
+        quantities, jac = call_quantities(
+            c, nvar, has_age=age_yr is not None, op_split_burn=op_split_burn
+        )
+        entry: dict[str, Any] = {
+            "star": c.star,
+            "model": c.model,
+            "call": c.call,
+            "nz": c.nz,
+            "dt_s": c.dt,
+        }
+        if age_yr is not None:
+            entry["age_start_s"] = age_yr * seconds_per_year
+            entry["age_source"] = (
+                f"history star_age of model {c.model - 1} (yr) times "
+                f"{seconds_per_year!r} s/yr"
+            )
+        entry["quantities"] = quantities
+        entry["jacobian_iterations"] = jac
+        entry["file"] = stepdump_path
+        snaps.append(entry)
+    doc: dict[str, Any] = {
+        "schema": SCHEMA,
+        "writer": WRITER,
+        "created_at": created_at,
+        "engine": dict(engine),
+        "case": dict(case),
+        "request": dict(request),
+        "conventions": dict(CONVENTIONS),
+        "layout": {
+            "nvar": nvar,
+            "nvar_hydro": names.nvar_hydro,
+            "species": names.species,
+            "variables": list(names.variables),
+            "equations": list(names.equations),
+            "species_names": species_names,
+            "aux_columns": [
+                "Peos",
+                "opacity",
+                "gradT",
+                "gradr",
+                "grada",
+                "eps_nuc",
+                "mlt_vc",
+                "chiRho",
+                "chiT",
+                "Cp",
+            ],
+        },
+        "units": dict(UNITS),
+        "dump": {
+            "runs": summary.runs,
+            "done": summary.done,
+            "header": list(summary.header),
+            "models": summary.models(1),
+            "skipped_records": dict(sorted(summary.skipped.items())),
+        },
+    }
+    if not doc["dump"]["skipped_records"]:
+        del doc["dump"]["skipped_records"]
+    doc["files"] = [dataclasses.asdict(f) for f in files]
+    doc["snapshots"] = snaps
+    if gaps:
+        doc["gaps"] = [dict(g) for g in gaps]
+    return doc
+
+
+def dumps(doc: Mapping[str, Any]) -> str:
+    """Serializes a manifest document as TOML."""
+    return _toml.dumps(
+        doc,
+        header=(
+            "Frozen-engine capture snapshot (spyres-capture/1, #2219).\n"
+            "Local only: never commit snapshot directories."
+        ),
+    )
+
+
+def read_manifest(snapshot: pathlib.Path) -> dict[str, Any]:
+    """Reads and validates ``snapshot/manifest.toml``.
+
+    Args:
+        snapshot: Snapshot directory.
+
+    Returns:
+        The parsed manifest.
+
+    Raises:
+        ValueError: For a wrong schema, an unknown role, facility or
+            quantity, a path leaving the snapshot, a malformed hash, a
+            duplicate file, or a snapshot naming an unlisted step dump.
+    """
+    doc = tomllib.loads((snapshot / MANIFEST_NAME).read_text("utf-8"))
+    if doc.get("schema") != SCHEMA:
+        raise ValueError(f"schema must be {SCHEMA!r}")
+    for key in ("engine", "case", "conventions", "layout", "units"):
+        if not isinstance(doc.get(key), dict):
+            raise ValueError(f"missing table [{key}]")
+    paths: set[str] = set()
+    dumps_listed: set[str] = set()
+    for f in doc.get("files", []):
+        path = f["path"]
+        if path.startswith("/") or ".." in path.split("/"):
+            raise ValueError(f"{path}: path leaves the snapshot")
+        if path in paths:
+            raise ValueError(f"{path}: listed twice")
+        paths.add(path)
+        if f["role"] not in ROLES or f["facility"] not in FACILITIES:
+            raise ValueError(f"{path}: unknown role or facility")
+        sha = f["sha256"]
+        if len(sha) != 64 or any(ch not in "0123456789abcdef" for ch in sha):
+            raise ValueError(f"{path}: malformed sha256")
+        if f["role"] == "stepdump":
+            dumps_listed.add(path)
+    seen: set[tuple[int, int, int]] = set()
+    for s in doc.get("snapshots", []):
+        ident = (s["star"], s["model"], s["call"])
+        if ident in seen:
+            raise ValueError(f"snapshot {ident} listed twice")
+        seen.add(ident)
+        bad = [q for q in s["quantities"] if q not in QUANTITIES]
+        if bad:
+            raise ValueError(f"unknown quantities {bad}")
+        if s["file"] not in dumps_listed:
+            raise ValueError(f"snapshot {ident} names unlisted {s['file']}")
+    return doc
+
+
+def verify(snapshot: pathlib.Path) -> list[str]:
+    """Checks every listed file against its size and SHA-256.
+
+    Args:
+        snapshot: Snapshot directory.
+
+    Returns:
+        One message per missing or changed file; empty when all match.
+    """
+    doc = read_manifest(snapshot)
+    problems = []
+    for f in doc.get("files", []):
+        p = snapshot / f["path"]
+        if not p.is_file():
+            problems.append(f"{f['path']}: missing")
+            continue
+        digest, size = sha256_file(p)
+        if digest != f["sha256"] or size != f["bytes"]:
+            problems.append(
+                f"{f['path']}: sha256 {digest} ({size} bytes) differs from "
+                f"recorded {f['sha256']} ({f['bytes']} bytes)"
+            )
+    return problems

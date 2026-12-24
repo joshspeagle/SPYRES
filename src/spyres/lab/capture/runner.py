@@ -1,0 +1,356 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Execution of a planned capture run and assembly of its snapshot.
+
+:func:`execute` runs the frozen engine for one window, filters the dump,
+collects the history and requested artifacts, scans what was captured,
+writes ``manifest.toml`` and verifies every hash. :func:`assemble` does the
+part after the engine run, so a dump obtained some other way (or a
+synthetic one in tests) becomes a snapshot the same way.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import pathlib
+import subprocess
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from spyres.lab.capture import manifest as mf
+from spyres.lab.capture.history import SECONDS_PER_YEAR, read_star_ages
+from spyres.lab.capture.plan import STEPDUMP, STEPDUMP_RAW, TRACE_DIR, Run
+from spyres.lab.capture.recipe import Target, Window
+from spyres.lab.capture.stepdump import DumpSummary, filter_dump, scan
+
+ENGINE_NAME = "mesa-26.4.1"
+"""Name of the frozen engine recorded in manifests."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Outcome:
+    """Result of one capture.
+
+    Attributes:
+        snapshot_dir: The snapshot directory.
+        returncode: Engine exit status (``None`` when not run).
+        missing_models: Window models (after ``keep``) without a call.
+        incomplete_models: Models whose first call lacks per-zone records,
+            or a complete Jacobian when one was requested.
+        problems: Hash verification messages (empty when all match).
+    """
+
+    snapshot_dir: pathlib.Path
+    returncode: int | None
+    missing_models: list[int]
+    incomplete_models: list[int]
+    problems: list[str]
+
+    @property
+    def ok(self) -> bool:
+        """Whether the engine succeeded and the snapshot is complete."""
+        return (
+            self.returncode in (0, None)
+            and not self.missing_models
+            and not self.incomplete_models
+            and not self.problems
+        )
+
+
+def utc_now() -> str:
+    """UTC time as ``YYYY-MM-DDTHH:MM:SS.ffffffZ``."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def engine_version(engine_cmd: Sequence[str]) -> tuple[str, str]:
+    """Asks the engine for its version.
+
+    Args:
+        engine_cmd: Engine command words.
+
+    Returns:
+        ``(version, full line)`` from ``<engine> --version``, or
+        ``("unknown", message)`` when the command fails.
+    """
+    try:
+        res = subprocess.run(
+            [*engine_cmd, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "unknown", f"--version failed: {exc}"
+    line = res.stdout.strip().splitlines()[0] if res.stdout.strip() else ""
+    if res.returncode != 0 or not line:
+        return "unknown", f"--version exited {res.returncode}"
+    return line.split()[0], line
+
+
+def window_gaps(target: Target, window: Window) -> list[dict[str, str]]:
+    """Quantities this window cannot capture with the existing switches."""
+    gaps = [
+        {
+            "quantity": "residual_per_iteration",
+            "reason": (
+                "the step dump writes EQU only at the solver call; later "
+                "Newton iterations have scalar norms (RESID) and, with "
+                "XTRA Jacobians, blocks but no residual vector"
+            ),
+        },
+        {
+            "quantity": "micro_outputs_full",
+            "reason": (
+                "AUX holds ten derived fields; full EOS, opacity, "
+                "neutrino and rate outputs with partials are not dumped"
+            ),
+        },
+    ]
+    if not window.jacobian_zones:
+        gaps.append(
+            {
+                "quantity": "jacobian",
+                "reason": "window did not set SPYRES_STEPDUMP_XTRA_JAC_ZONES",
+            }
+        )
+    if target.op_split_burn:
+        gaps.append(
+            {
+                "quantity": "burn_inputs",
+                "reason": (
+                    "op_split_burn: STATE mass fractions are after the "
+                    "split burn; the burn's own inputs are not dumped"
+                ),
+            }
+        )
+    if target.rotation:
+        gaps.append(
+            {
+                "quantity": "omega",
+                "reason": (
+                    "angular velocity is not a solver variable and is not "
+                    "in the step dump"
+                ),
+            }
+        )
+    return gaps
+
+
+def jacobian_spec_covers(spec: str, nz: int) -> bool:
+    """Whether a ``SPYRES_STEPDUMP_XTRA_JAC_ZONES`` value covers zones
+    ``1..nz`` (so a complete Jacobian is expected).
+
+    Args:
+        spec: Comma-separated 1-based zones and ``a:b`` ranges, or ``""``.
+        nz: Zone count of the call.
+
+    Returns:
+        ``True`` when every zone ``1..nz`` is listed.
+    """
+    if not spec or nz <= 0:
+        return False
+    zones: set[int] = set()
+    for part in spec.split(","):
+        a, sep, b = part.partition(":")
+        lo = int(a)
+        hi = int(b) if sep else lo
+        zones.update(range(lo, min(hi, nz) + 1))
+    return all(z in zones for z in range(1, nz + 1))
+
+
+def _rel(base: pathlib.Path, p: pathlib.Path) -> str:
+    return p.relative_to(base).as_posix()
+
+
+def assemble(
+    snapshot: pathlib.Path,
+    target: Target,
+    window: Window,
+    *,
+    engine: Mapping[str, Any],
+    env: Mapping[str, str],
+    created_at: str,
+) -> Outcome:
+    """Turns the files in a snapshot directory into a verified snapshot.
+
+    Expects ``stepdump.raw.txt`` (the engine's dump) and the trace output
+    under ``trace/``. Writes the filtered ``stepdump.txt``, then
+    ``manifest.toml``, then re-hashes every listed file.
+
+    Args:
+        snapshot: Snapshot directory.
+        target: The target.
+        window: The window.
+        engine: ``[engine]`` table.
+        env: Step-dump variables used (recorded with the snapshot path
+            written as ``<snapshot>``).
+        created_at: Manifest timestamp.
+
+    Returns:
+        The outcome (``returncode`` is ``None``).
+
+    Raises:
+        FileNotFoundError: If the raw dump is missing.
+        ValueError: If the dump has no ``NAMES`` record.
+    """
+    raw = snapshot / STEPDUMP_RAW
+    if not raw.is_file():
+        raise FileNotFoundError(f"{raw}: the engine wrote no step dump")
+    keep = set(window.keep) if window.keep else None
+    filter_dump(
+        raw,
+        snapshot / STEPDUMP,
+        keep_model=(lambda m: m in keep) if keep else None,
+        max_jacobian_iteration=window.jacobian_iterations,
+    )
+    raw_digest, raw_size = mf.sha256_file(raw)
+    summary = scan(snapshot / STEPDUMP)
+    files = [mf.file_entry(snapshot, STEPDUMP, "stepdump", "stepdump")]
+    histories = sorted((snapshot / TRACE_DIR).rglob("history.data"))
+    ages: dict[int, float] = {}
+    for h in histories:
+        rel = _rel(snapshot, h)
+        files.append(mf.file_entry(snapshot, rel, "history", "history"))
+        ages.update(read_star_ages(h))
+    for name in window.artifacts:
+        hits = sorted((snapshot / TRACE_DIR).rglob(name))
+        for h in hits:
+            facility = "model" if name.endswith(".mod") else "photo"
+            files.append(
+                mf.file_entry(snapshot, _rel(snapshot, h), "artifact", facility)
+            )
+    log = snapshot / "engine.log"
+    if log.is_file():
+        files.append(mf.file_entry(snapshot, "engine.log", "engine_log", "log"))
+    found_artifacts = {pathlib.PurePosixPath(f.path).name for f in files}
+    missing_artifacts = [
+        a for a in window.artifacts if a not in found_artifacts
+    ]
+    wanted = list(window.keep) if window.keep else list(window.models)
+    present = set(summary.models(1))
+    missing = [m for m in wanted if m not in present]
+    nvar = len(summary.names[1].variables) if 1 in summary.names else 0
+    incomplete: list[int] = []
+    for m in wanted:
+        first = next(
+            (c for c in summary.calls if c.star == 1 and c.model == m), None
+        )
+        if first is None:
+            continue
+        if not first.has_zones() or (
+            jacobian_spec_covers(window.jacobian_zones, first.nz)
+            and not first.complete_jacobian_iterations(nvar)
+        ):
+            incomplete.append(m)
+    snapshot_s = str(snapshot)
+    request: dict[str, Any] = {
+        "window": window.label,
+        "first_model": window.first,
+        "last_model": window.last,
+        "keep": list(window.keep),
+        "occurrence": window.occurrence,
+        "every_call": window.every_call,
+        "jacobian_zones": window.jacobian_zones,
+        "jacobian_iterations": window.jacobian_iterations,
+        "artifacts": list(window.artifacts),
+        "status": window.status,
+        "raw_stepdump_sha256": raw_digest,
+        "raw_stepdump_bytes": raw_size,
+        "missing_models": missing,
+        "incomplete_models": incomplete,
+        "missing_artifacts": missing_artifacts,
+        "env": {k: v.replace(snapshot_s, "<snapshot>") for k, v in env.items()},
+    }
+    case = {
+        "suite": target.suite,
+        "case": target.case,
+        "target": target.name,
+        "part": target.part,
+        "part_inlist": target.part_inlist,
+        "skip_optional": True,
+        "op_split_burn": target.op_split_burn,
+        "rotation": target.rotation,
+    }
+    doc = mf.build_manifest(
+        created_at=created_at,
+        engine=engine,
+        case=case,
+        request=request,
+        summary=summary,
+        files=files,
+        ages_yr=ages,
+        gaps=window_gaps(target, window),
+        seconds_per_year=SECONDS_PER_YEAR,
+        stepdump_path=STEPDUMP,
+        op_split_burn=target.op_split_burn,
+    )
+    (snapshot / mf.MANIFEST_NAME).write_text(mf.dumps(doc), encoding="utf-8")
+    problems = mf.verify(snapshot)
+    return Outcome(snapshot, None, missing, incomplete, problems)
+
+
+def summarize(summary: DumpSummary) -> str:
+    """One-line description of a dump scan."""
+    models = summary.models(1)
+    span = f"{models[0]}-{models[-1]}" if models else "none"
+    return f"{len(summary.calls)} solver calls, models {span}"
+
+
+def execute(
+    run: Run,
+    *,
+    engine: Mapping[str, Any],
+    threads: int | None = None,
+    niceness: int = 0,
+    keep_raw: bool = False,
+) -> Outcome:
+    """Runs the frozen engine for one window and assembles the snapshot.
+
+    Args:
+        run: The planned run.
+        engine: ``[engine]`` table for the manifest.
+        threads: When set, ``OMP_NUM_THREADS`` and ``RAYON_NUM_THREADS``.
+        niceness: Added to the engine process's nice value.
+        keep_raw: Keep ``stepdump.raw.txt`` after filtering.
+
+    Returns:
+        The outcome.
+
+    Raises:
+        FileExistsError: If the snapshot directory exists and is not empty.
+    """
+    sdir = run.snapshot_dir
+    if sdir.exists() and any(sdir.iterdir()):
+        raise FileExistsError(f"{sdir} exists and is not empty")
+    sdir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env.update(run.env)
+    if threads is not None:
+        env["OMP_NUM_THREADS"] = str(threads)
+        env["RAYON_NUM_THREADS"] = str(threads)
+    created_at = utc_now()
+    with (sdir / "engine.log").open("w", encoding="utf-8") as log:
+        proc = subprocess.run(
+            list(run.argv),
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=False,
+            preexec_fn=(lambda: os.nice(niceness)) if niceness else None,
+        )
+    raw = sdir / STEPDUMP_RAW
+    if not raw.is_file():
+        return Outcome(sdir, proc.returncode, list(run.window.models), [], [])
+    outcome = assemble(
+        sdir,
+        run.target,
+        run.window,
+        engine=engine,
+        env=run.env,
+        created_at=created_at,
+    )
+    if not keep_raw:
+        raw.unlink()
+    return dataclasses.replace(outcome, returncode=proc.returncode)

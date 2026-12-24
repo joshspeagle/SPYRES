@@ -104,3 +104,9 @@ docs/assets/figures/mesa_papers/*/*.png
 /notes/audit/python_inventory.md
 /notes/audit/python_inventory.json
 /docs/benchmarks/coverage-map.md
+
+# Local frozen-engine capture snapshots of the v0.3.0 lab (#2219); never
+# committed.
+/.spyres-lab/
+# The synthetic capture fixture lists its trace history in its manifest.
+!/tests/fixtures/lab_capture/synthetic/trace/LOGS/

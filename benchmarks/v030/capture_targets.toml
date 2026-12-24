@@ -1,0 +1,176 @@
+# Capture targets of I0.9 (#2219): frozen-engine windows captured into local
+# spyres-capture/1 snapshots by `python -m spyres.lab.capture run`. Format and
+# conventions: docs/design/capture-v1.md. Snapshots are never committed.
+#
+# `part` is the 1-based solver stage with MESA_SKIP_OPTIONAL set, the stage
+# selection of `spyres trace` and of the stored MESA 26.4.1 reference runs;
+# it is the SPYRES_STEPDUMP_STAGE value. Every target below runs a single
+# solver stage under that selection, so `part = 1` throughout. Model numbers
+# were read from the reference histories (mesa-histories-v4); a window marked
+# `provisional` has model numbers to confirm from a first capture (see its
+# notes). A window is one engine run; `keep` filters its dump afterwards.
+# `jacobian_zones = "1:100000"` dumps every zone's Jacobian blocks.
+#
+# Approximate snapshot sizes: about 3 MB per model without Jacobians at
+# nvar 27 and 2100 zones; full Jacobians about 30 MB per Newton iteration at
+# nvar 12 and 1000 zones, about 320 MB per iteration at nvar 27 and 2100
+# zones (the engine writes every iteration; `jacobian_iterations` trims the
+# kept snapshot afterwards).
+
+schema = "spyres-capture-targets/1"
+engine = "mesa-26.4.1"
+
+[[targets]]
+name = "timing"
+suite = "star"
+case = "timing"
+part = 1
+part_inlist = "inlist_timing_header"
+nvar = 12
+consumers = ["P-LIN", "P-NEWTON"]
+
+[[targets.windows]]
+label = "steps"
+models = "1-50"
+notes = "Whole part (50 steps): start states, AUX and initial residuals."
+
+[[targets.windows]]
+label = "jacobian"
+models = "25"
+jacobian_zones = "1:100000"
+notes = "Full Jacobians of every Newton iteration of one mid-run step (P-LIN nvar 12)."
+
+[[targets]]
+name = "1.3M"
+suite = "star"
+case = "1.3M_ms_high_Z"
+part = 1
+part_inlist = "inlist_1.3M_ms_high_Z_header"
+nvar = 12
+consumers = ["P-NEWTON", "P-LIN", "P-KERN"]
+
+[[targets.windows]]
+label = "m10-200"
+models = "10-200"
+notes = "One-step replays for P-NEWTON (models 10-200 of 219)."
+
+[[targets.windows]]
+label = "jacobian-m43"
+models = "43"
+jacobian_zones = "1:100000"
+notes = "Full Jacobians at mid main sequence (center_h1 at half its start value near model 43)."
+
+[[targets]]
+name = "16M"
+suite = "star"
+case = "16M_predictive_mix"
+part = 1
+part_inlist = "inlist_16M_predictive_mix_header"
+nvar = 12
+consumers = ["P-SPLIT", "P-LIN", "P-MESH"]
+
+[[targets.windows]]
+label = "mid-ms"
+models = "280-300"
+notes = "Mid main sequence (center_h1 at half its start value near model 290; reference history every 10 models). P-SPLIT 16M control."
+
+[[targets.windows]]
+label = "tams"
+models = "387"
+artifacts = ["tams.mod"]
+notes = "Last step of the part (model 387) and the saved tams.mod written at its end."
+
+[[targets.windows]]
+label = "jacobian-m290"
+models = "290"
+jacobian_zones = "1:100000"
+notes = "Full Jacobians at mid main sequence (P-LIN nvar 12)."
+
+[[targets]]
+name = "1.5M"
+suite = "star"
+case = "1.5M_with_diffusion"
+part = 1
+part_inlist = "inlist_1.5M_with_diffusion_header"
+nvar = 12
+consumers = ["P-DIFF"]
+
+[[targets.windows]]
+label = "mid-ms"
+models = "250-290"
+notes = "About 40 steps around mid main sequence (center_h1 at half its start value near model 270) for P-DIFF."
+
+[[targets.windows]]
+label = "jacobian-m270"
+models = "270"
+jacobian_zones = "1:100000"
+optional = true
+notes = "Full Jacobians at mid main sequence."
+
+[[targets]]
+name = "20M-rotation"
+suite = "star"
+case = "20M_z2m2_high_rotation"
+part = 1
+part_inlist = "inlist_to_end_core_he_burn_header"
+nvar = 27
+rotation = true
+consumers = ["P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "retry-cluster"
+models = "455-485"
+every_call = true
+optional = true
+notes = "The reference history records 9 retries between models 461 and 470 (the largest early cluster) and 3 more by 480. every_call keeps per-zone records for each retry."
+
+[[targets.windows]]
+label = "jacobian-retry"
+models = "466"
+every_call = true
+jacobian_zones = "1:100000"
+jacobian_iterations = 2
+optional = true
+status = "provisional"
+notes = "Replace 466 with a model that shows retries in the retry-cluster capture (P-LIN nvar 27)."
+
+[[targets]]
+name = "12M-part6"
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+part = 1
+part_inlist = "inlist_to_cc_header"
+nvar = 27
+op_split_burn = true
+rotation = true
+consumers = ["P-BURN", "P-NEWTON", "P-LIN"]
+
+[[targets.windows]]
+label = "states"
+models = "2679-2898"
+keep = "2679-2688,2850-2859,2898"
+notes = "rn part 6 (to_cc; the only solver stage with MESA_SKIP_OPTIONAL). Keeps the three P-BURN states 2679, 2850, 2898 and ten steps after the first two. One run to model 2898 instead of three runs."
+
+[[targets.windows]]
+label = "jacobian-m2850"
+models = "2850"
+jacobian_zones = "1:100000"
+jacobian_iterations = 1
+optional = true
+notes = "Full Jacobian of the first Newton iteration (P-LIN nvar 27)."
+
+[[targets]]
+name = "c13"
+suite = "star"
+case = "c13_pocket"
+part = 1
+part_inlist = "inlist_c13_pocket_header"
+nvar = 22
+consumers = ["P-SPLIT", "P-KERN"]
+
+[[targets.windows]]
+label = "proton-ingestion"
+models = "110-150"
+optional = true
+status = "provisional"
+notes = "Third dredge-up after the first pulse: surface_c12 rises from model 90 to 150 in the reference history, so protons reach the C-rich intershell in this interval. Confirm the ingestion steps from profiles of a first capture."

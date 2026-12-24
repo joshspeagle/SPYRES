@@ -39,6 +39,7 @@ members = [
   "crates/spyres-next-num",
   "crates/spyres-next-lab",
   "crates/spyres-next-engine",
+  "crates/spyres-next-capture",
 ]
 
 [workspace.package]
