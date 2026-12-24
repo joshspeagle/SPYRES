@@ -31,18 +31,23 @@ use crate::timing::TimedRun;
 /// Experiment id of the `P-TIME` registration.
 pub const EXPERIMENT: &str = "p-time/second-order-steps-toy";
 
-fn registration_hash(ledger: &Ledger) -> Result<String, String> {
+fn registration_hash(
+    ledger: &Ledger,
+    experiment: &str,
+) -> Result<String, String> {
     let text = ledger.read_text().map_err(|e| e.to_string())?;
     for (_, row) in parse_lines(&text) {
         if let Ok(Row::Registration { registration, hash }) = row {
-            if registration.experiment == EXPERIMENT
+            if registration.experiment == experiment
                 && registration.hash() == hash
             {
                 return Ok(hash);
             }
         }
     }
-    Err(format!("no valid registration of {EXPERIMENT} in the ledger"))
+    Err(format!(
+        "no valid registration of {experiment} in the ledger"
+    ))
 }
 
 /// Value at `c` of the quadratic through `(xs[i], ys[i])`.
@@ -72,7 +77,8 @@ fn observables(h: &[HistoryRow]) -> Option<[f64; 7]> {
     } else {
         [i - 2, i - 1, i]
     };
-    let at = |f: &dyn Fn(&HistoryRow) -> f64, clk: &dyn Fn(&HistoryRow) -> f64,
+    let at = |f: &dyn Fn(&HistoryRow) -> f64,
+              clk: &dyn Fn(&HistoryRow) -> f64,
               ix: [usize; 3],
               c: f64| {
         quad(ix.map(|k| clk(&h[k])), ix.map(|k| f(&h[k])), c)
@@ -122,6 +128,7 @@ struct Opts {
     tols: Vec<f64>,
     frozen: bool,
     label: String,
+    experiment: String,
     arm_name: Option<String>,
     schwarzschild: bool,
 }
@@ -136,6 +143,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         tols: vec![1e-4],
         frozen: false,
         label: String::new(),
+        experiment: EXPERIMENT.to_owned(),
         arm_name: None,
         schwarzschild: false,
     };
@@ -162,6 +170,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--frozen-mesh" => o.frozen = true,
             "--schwarzschild" => o.schwarzschild = true,
             "--label" => o.label = val()?,
+            "--experiment" => o.experiment = val()?,
             "--arm-name" => o.arm_name = Some(val()?),
             _ => return Err(format!("unknown option {f}")),
         }
@@ -180,7 +189,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
 pub fn run(args: &[String]) -> Result<u8, String> {
     let o = parse(args)?;
     let ledger = Ledger::new(o.ledger.clone());
-    let hash = registration_hash(&ledger)?;
+    let hash = registration_hash(&ledger, &o.experiment)?;
     let mut toy = ToyConfig::baseline(o.mass);
     toy.stop_at_tams = true;
     if o.schwarzschild {
@@ -199,7 +208,9 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     for i in 0..n {
         for &arm in &o.arms {
             let (setting, cfg) = if arm == Arm::MesaLimits {
-                let Some(&c) = o.dt_coeffs.get(i) else { continue };
+                let Some(&c) = o.dt_coeffs.get(i) else {
+                    continue;
+                };
                 (
                     format!("dt{c}"),
                     TstepConfig {
@@ -231,6 +242,24 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 ("frozen_mesh".to_owned(), Value::Bool(o.frozen)),
                 ("label".to_owned(), Value::from(o.label.as_str())),
                 (
+                    "probe_env".to_owned(),
+                    Value::from(
+                        [
+                            "PTIME_EDGE",
+                            "PTIME_FIXED_DT_YR",
+                            "PTIME_NO_MIX",
+                            "PTIME_STRANG",
+                        ]
+                        .iter()
+                        .filter_map(|k| {
+                            std::env::var(k).ok().map(|v| format!("{k}={v}"))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .as_str(),
+                    ),
+                ),
+                (
                     "criterion".to_owned(),
                     Value::from(if o.schwarzschild {
                         "schwarzschild"
@@ -241,7 +270,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 ("threads".to_owned(), int(1)),
                 ("policy".to_owned(), Value::from("exact")),
             ]));
-            let rs = RunStart::begin(EXPERIMENT, &hash, &book, recipe);
+            let rs = RunStart::begin(&o.experiment, &hash, &book, recipe);
             ledger.start_run(&rs).map_err(|e| e.to_string())?;
             let load = loadavg();
             let mut out: Option<TstepOutput> = None;
@@ -262,9 +291,15 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                     m.insert("steps".to_owned(), int(w.steps));
                     m.insert("tries".to_owned(), int(w.tries));
                     m.insert("newton_iterations".to_owned(), int(w.iterations));
-                    m.insert("factorizations".to_owned(), int(w.factorizations));
+                    m.insert(
+                        "factorizations".to_owned(),
+                        int(w.factorizations),
+                    );
                     m.insert("solves".to_owned(), int(w.solves));
-                    m.insert("provider_zones".to_owned(), int(w.provider_zones));
+                    m.insert(
+                        "provider_zones".to_owned(),
+                        int(w.provider_zones),
+                    );
                     m.insert("burn_substeps".to_owned(), int(w.burn_substeps));
                     let obs = observables(&r.history);
                     for (j, name) in OBS.iter().enumerate() {
@@ -325,7 +360,8 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                     let _ = writeln!(js, "  \"final_zones\": {fz},");
                     if let Some(v) = obs {
                         for (j, name) in OBS.iter().enumerate() {
-                            let _ = writeln!(js, "  \"{name}\": {:.17e},", v[j]);
+                            let _ =
+                                writeln!(js, "  \"{name}\": {:.17e},", v[j]);
                         }
                     }
                     let _ = writeln!(js, "  \"frozen_mesh\": {}", o.frozen);
@@ -362,9 +398,15 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 }
                 (Err(e), _) => {
                     eprintln!("{} {setting}: failed: {e}", arm.name());
-                    let _ = std::fs::write(dir.join("error.txt"), e.to_string());
+                    let _ =
+                        std::fs::write(dir.join("error.txt"), e.to_string());
                     failures = 1;
-                    RunEnd::finish(&rs, ExitStatus::Failed, None, BTreeMap::new())
+                    RunEnd::finish(
+                        &rs,
+                        ExitStatus::Failed,
+                        None,
+                        BTreeMap::new(),
+                    )
                 }
                 (Ok(_), None) => unreachable!(),
             };

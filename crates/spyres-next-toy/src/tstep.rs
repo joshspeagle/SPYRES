@@ -267,8 +267,12 @@ impl Integrator for Stepper {
             *self.stash.borrow_mut() = None;
             return;
         }
-        let d: Vec<f64> =
-            past[0].x.iter().zip(&past[1].x).map(|(a, b)| a - b).collect();
+        let d: Vec<f64> = past[0]
+            .x
+            .iter()
+            .zip(&past[1].x)
+            .map(|(a, b)| a - b)
+            .collect();
         let h1 = past[0].dt;
         let r = dt / h1;
         for (xi, di) in x.iter_mut().zip(&d) {
@@ -423,6 +427,8 @@ pub struct Strang2 {
     pub stats: CompositionStats,
     /// Mix by backward Euler (monotone) instead of SDIRK2.
     pub mix_be: bool,
+    /// Probe (#2226): the sub-cell core edge carried between steps.
+    pub edge: crate::edge::EdgeTracker,
     regimes: Vec<BurnRegime>,
 }
 
@@ -438,6 +444,7 @@ impl Strang2 {
                 clips: 0,
             },
             mix_be: false,
+            edge: crate::edge::EdgeTracker::new(),
             regimes: Vec::new(),
         }
     }
@@ -590,11 +597,19 @@ impl Strang2 {
         &mut self,
         state: &mut State,
         coef_state: &State,
+        inner_state: &State,
         h: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
         let nz = state.n_zones();
         let prof = FaceProfile::<P>::of(coef_state, self.conv)?;
+        let edge_mode = crate::edge::mode();
+        let inner = if edge_mode == crate::edge::EdgeMode::Conv {
+            work.record(WorkEvent::ProviderZones, 2 * nz as u64);
+            Some(FaceProfile::<P>::of(inner_state, self.conv)?)
+        } else {
+            None
+        };
         work.record(WorkEvent::ProviderZones, 2 * nz as u64);
         let mut a = vec![0.0; nz + 1];
         for k in 1..nz {
@@ -603,6 +618,13 @@ impl Strang2 {
             let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
             a[k] = s * s * prof.d_mix[k] / dm_bar;
         }
+        self.edge.apply(
+            state,
+            &prof,
+            inner.as_ref().unwrap_or(&prof),
+            &mut a,
+            edge_mode,
+        );
         if a.iter().all(|v| *v == 0.0) {
             return Ok(());
         }
@@ -617,8 +639,9 @@ impl Strang2 {
         };
         if self.mix_be {
             let (lo, up) = coeffs(h);
-            let mut cols: Vec<Vec<f64>> =
-                (0..N_SPECIES).map(|s| state.x.species(s).to_vec()).collect();
+            let mut cols: Vec<Vec<f64>> = (0..N_SPECIES)
+                .map(|s| state.x.species(s).to_vec())
+                .collect();
             let mut v: Vec<&mut [f64]> =
                 cols.iter_mut().map(Vec::as_mut_slice).collect();
             thomas(&lo, &up, &mut v);
@@ -629,8 +652,9 @@ impl Strang2 {
         }
         let g = GAMMA_SDIRK2;
         let (lo, up) = coeffs(g * h);
-        let x0: Vec<Vec<f64>> =
-            (0..N_SPECIES).map(|s| state.x.species(s).to_vec()).collect();
+        let x0: Vec<Vec<f64>> = (0..N_SPECIES)
+            .map(|s| state.x.species(s).to_vec())
+            .collect();
         let mut y1 = x0.clone();
         {
             let mut v: Vec<&mut [f64]> =
@@ -710,6 +734,42 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
         // where convective) at the middle of the structure path: a burned
         // but unmixed composition would put a Ledoux gradient inside the
         // core and switch its convection off.
+        if std::env::var("PTIME_STRANG").as_deref() == Ok("mbm") {
+            // Probe (#2226): mix(dt/2) burn(dt) mix(dt/2), so the state at
+            // the end of the step is mixed where convective. Coefficients
+            // from the start state, then from the burned composition at the
+            // predicted end structure.
+            let start = state.clone();
+            if std::env::var_os("PTIME_NO_MIX").is_none() {
+                self.mix::<P>(state, &start, &start, 0.5 * dt, work)?;
+            }
+            let mixed = state.clone();
+            self.burn_half::<P>(
+                state,
+                (&lr0, &lt0),
+                (&lr1, &lt1),
+                0.0,
+                1.0,
+                dt,
+                work,
+            )?;
+            if std::env::var_os("PTIME_NO_MIX").is_none() {
+                // Ledoux coefficients from the mixed (pre-burn) composition,
+                // so burning inside the core adds no composition gradient
+                // there; the Conv edge reads the burned composition.
+                let (mut coef, mut inner) = (mixed, state.clone());
+                if let Some(p) = pred {
+                    for s in [&mut coef, &mut inner] {
+                        s.ln_rho.clone_from(&p.ln_rho);
+                        s.ln_t.clone_from(&p.ln_t);
+                        s.ln_r.clone_from(&p.ln_r);
+                        s.lum.clone_from(&p.lum);
+                    }
+                }
+                self.mix::<P>(state, &coef, &inner, 0.5 * dt, work)?;
+            }
+            return Ok(());
+        }
         let d_mode = std::env::var("PTIME_D_MODE").unwrap_or_default();
         let mut mid = state.clone();
         self.burn_half::<P>(
@@ -725,7 +785,9 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
             // Lie-like: burned (half-step) composition, start structure.
             mid = state.clone();
         }
-        if let (Some(p), false) = (pred, d_mode == "burned" || d_mode == "start") {
+        if let (Some(p), false) =
+            (pred, d_mode == "burned" || d_mode == "start")
+        {
             for k in 0..mid.n_zones() {
                 mid.ln_rho[k] = 0.5 * (lr0[k] + p.ln_rho[k]);
                 mid.ln_t[k] = 0.5 * (lt0[k] + p.ln_t[k]);
@@ -734,7 +796,14 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
             }
         }
         if std::env::var_os("PTIME_NO_MIX").is_none() {
-            self.mix::<P>(state, &mid, dt, work)?;
+            // The Conv edge reads grad_rad - grad_ad from the burned
+            // composition at the mid-path structure.
+            let mut inner = state.clone();
+            inner.ln_rho.clone_from(&mid.ln_rho);
+            inner.ln_t.clone_from(&mid.ln_t);
+            inner.ln_r.clone_from(&mid.ln_r);
+            inner.lum.clone_from(&mid.lum);
+            self.mix::<P>(state, &mid, &inner, dt, work)?;
         }
         self.burn_half::<P>(
             state,
@@ -1006,6 +1075,7 @@ fn drive<P: MathPolicy, R: Recipe<P>>(
 ) -> Result<TstepOutput, ToyError> {
     let conv = cfg.toy.conv;
     let first = engine.state().clone();
+    crate::edge::LAST_MB.with(|c| c.set(None));
     let mut history = vec![HistoryRow::of::<P>(&first, first.dt, conv)?];
     let mut prev = first;
     loop {
@@ -1023,11 +1093,8 @@ fn drive<P: MathPolicy, R: Recipe<P>>(
         if row.center_h1 <= XC_TAMS {
             let x0 = prev.x.get(H1, prev.n_zones() - 1);
             let x1 = row.center_h1;
-            let (l0, l1, lt) = (
-                P::log10(x0),
-                P::log10(x1.max(1e-300)),
-                P::log10(XC_TAMS),
-            );
+            let (l0, l1, lt) =
+                (P::log10(x0), P::log10(x1.max(1e-300)), P::log10(XC_TAMS));
             let f = if (l0 - l1).abs() > 0.0 {
                 (l0 - lt) / (l0 - l1)
             } else {

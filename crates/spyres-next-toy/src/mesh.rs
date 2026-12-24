@@ -43,7 +43,9 @@ use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::mesh::{Mesh, MeshPlan};
-use spyres_next_engine::state::{Layout, SpeciesMajor, State, StructVar, VarClass};
+use spyres_next_engine::state::{
+    Layout, SpeciesMajor, State, StructVar, VarClass,
+};
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy};
 

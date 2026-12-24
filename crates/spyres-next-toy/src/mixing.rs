@@ -36,13 +36,18 @@ use crate::species::N_SPECIES;
 pub struct ConvectiveMixing {
     /// Mixing-length parameter (dimensionless).
     pub conv: Convection,
+    /// Probe (#2226): the sub-cell core edge carried between steps.
+    pub edge: crate::edge::EdgeTracker,
 }
 
 impl ConvectiveMixing {
     /// Mixing with convection settings `conv`.
     #[must_use]
     pub const fn new(conv: Convection) -> Self {
-        Self { conv }
+        Self {
+            conv,
+            edge: crate::edge::EdgeTracker::new(),
+        }
     }
 }
 
@@ -113,6 +118,9 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
             let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
             a[k] = s * s * prof.d_mix[k] / dm_bar;
         }
+        // Probe (#2226): sub-cell core edge with instant core mixing.
+        self.edge
+            .apply(state, &prof, &prof, &mut a, crate::edge::mode());
         if a.iter().all(|v| *v == 0.0) {
             return Ok(());
         }

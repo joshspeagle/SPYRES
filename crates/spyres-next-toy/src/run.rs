@@ -127,7 +127,12 @@ impl HistoryRow {
         let r = P::exp(state.ln_r[0]);
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
         let log10 = P::log10;
-        let mcc = prof.conv_core_mass();
+        let mcc = match crate::edge::mode() {
+            crate::edge::EdgeMode::Off => prof.conv_core_mass(),
+            _ => crate::edge::LAST_MB
+                .with(std::cell::Cell::get)
+                .unwrap_or_else(|| prof.conv_core_mass()),
+        };
         Ok(Self {
             model_number: state.model_number,
             star_age: state.age / YEAR,

@@ -52,11 +52,11 @@ use spyres_next_engine::micro::{
     BatchKey, Field, NetOut, Provider, ThermoBatch,
 };
 use spyres_next_engine::physics::{declare_hydrostatic, Physics};
-use spyres_next_engine::time::StageCoefficients;
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
     Derived, LayoutBuilder, State, StructVar, VarClass,
 };
+use spyres_next_engine::time::StageCoefficients;
 use spyres_next_engine::Component;
 use spyres_next_num::{
     BlockTridiagonal, CostCounters, MathPolicy, Plain, Real,
@@ -510,8 +510,9 @@ impl ToyStructure {
             let rho = st.rho.val();
             self.pr_n.push(st.p.val() / (rho * rho));
             let l_in = if k + 1 < nz { start.lum[k + 1] } else { 0.0 };
-            self.rn
-                .push(start.lum[k] - l_in - start.dm[k] * scratch.net.eps_nuc.val[k]);
+            self.rn.push(
+                start.lum[k] - l_in - start.dm[k] * scratch.net.eps_nuc.val[k],
+            );
         }
         Ok(())
     }
@@ -692,7 +693,11 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
             derived: ctx.derived,
             net: &scratch.net,
         };
-        let ln_mu = if scratch.general { &scratch.ln_mu } else { &self.ln_mu };
+        let ln_mu = if scratch.general {
+            &scratch.ln_mu
+        } else {
+            &self.ln_mu
+        };
         for k in ctx.zones.clone() {
             let z = self.zone_const(ctx.dt, trial, k, ln_mu);
             let g = self.stage_terms(ctx, scratch, k);
@@ -728,7 +733,11 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
             derived: ctx.derived,
             net: &scratch.net,
         };
-        let ln_mu = if scratch.general { &scratch.ln_mu } else { &self.ln_mu };
+        let ln_mu = if scratch.general {
+            &scratch.ln_mu
+        } else {
+            &self.ln_mu
+        };
         for k in ctx.zones.clone() {
             let z = self.zone_const(ctx.dt, trial, k, ln_mu);
             let g = self.stage_terms(ctx, scratch, k);

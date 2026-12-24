@@ -43,6 +43,7 @@ pub mod burn;
 pub mod consts;
 mod dense;
 pub mod dual;
+pub mod edge;
 pub mod eos;
 pub mod error;
 pub mod linear;
