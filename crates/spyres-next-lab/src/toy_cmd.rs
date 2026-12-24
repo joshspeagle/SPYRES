@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use spyres_next_num::{CostCounters, Exact, Fast};
+use spyres_next_toy::time::LieSplitting;
 use spyres_next_toy::{evolve, RunOutput, ToyConfig, ToyError};
 
 use crate::json::Value;
@@ -318,6 +319,7 @@ fn run_one(
             );
             metrics
                 .insert("termination".to_owned(), Value::from(out.termination));
+
             let meta = [
                 ("wall_s", format!("{:e}", t.wall_s)),
                 ("ledger_run", format!("\"{}\"", start.run)),
@@ -326,12 +328,15 @@ fn run_one(
                 ("iterations", out.work.iterations.to_string()),
                 ("zone_iterations", out.work.zone_iterations.to_string()),
                 ("final_zones", out.final_state.n_zones().to_string()),
+                // Not a ledger metric: adding one would change the toy
+                // registration that existing ledgers hold.
+                ("split_error", format!("\"{}\"", LieSplitting::ESTIMATE)),
             ];
             out.write(dir, &meta)
                 .map_err(|e| format!("{}: {e}", dir.display()))?;
             println!(
                 "{}: {} Msun, mesh {} dt {}: {} steps, {} zones at end, t_TAMS \
-                 {:.6e} yr, wall {:.2} s ({})",
+                 {:.6e} yr, wall {:.2} s ({}); splitting error {}",
                 dir.display(),
                 cfg.mass_msun,
                 cfg.mesh.coeff,
@@ -341,6 +346,7 @@ fn run_one(
                 out.t_tams_yr,
                 t.wall_s,
                 out.termination,
+                LieSplitting::ESTIMATE,
             );
             (
                 RunEnd::finish(&start, ExitStatus::Ok, Some(t.cost()), metrics),

@@ -848,6 +848,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-eval"
+version = "0.1.0"
+dependencies = [
+ "spyres-next-engine",
+ "spyres-next-lab",
+ "spyres-next-num",
+ "spyres-next-toy",
+]
+
+[[package]]
 name = "spyres-next-lab"
 version = "0.1.0"
 dependencies = [
