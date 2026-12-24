@@ -13,7 +13,7 @@ def test_spyres_enables_jax_float64_by_default() -> None:
     """Verify that spyres enables and restores 64-bit JAX arrays."""
     sample = jnp.asarray([1.0, 2.0, 3.0])
     assert sample.dtype == jnp.float64
-    assert spyres.__version__ == "0.1.0"
+    assert spyres.__version__ == "0.2.0"
 
     jax.config.update("jax_enable_x64", False)
     assert jnp.asarray([1.0]).dtype == jnp.float32

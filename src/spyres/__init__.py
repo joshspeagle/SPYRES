@@ -44,7 +44,7 @@ def enable_float64() -> bool:
     return bool(jax.config.jax_enable_x64)
 
 
-__version__: str = "0.1.0"
+__version__: str = "0.2.0"
 _RUST_ONLY_WORKER: bool = os.environ.get("SPYRES_WORKER_RUST_ONLY") == "1"
 
 _SUBMODULES: frozenset[str] = frozenset(

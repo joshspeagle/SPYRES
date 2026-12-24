@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "spyres"
-version = "0.1.0"
+version = "0.2.0"
 description = "SPYRES (Stellar Physics in pYthon and Rust for Evolution Simulations): a port of MESA 26.4.1 to Safe Rust with a Python front end, checked against stored MESA runs."
 readme = "README.md"
 license = "GPL-3.0-or-later"
