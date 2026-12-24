@@ -396,7 +396,7 @@ impl<'g> CompiledNet<'g> {
         let n_pairs = plan.pairs().len();
         let n_screened = plan.n_screened;
         Ok(Self {
-            g: gref.clone(),
+            g: gref,
             ni,
             nr,
             aion,
