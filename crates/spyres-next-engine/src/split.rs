@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Operator splitting (prototype `P-SPLIT`).
+//!
+//! A step is a sequence of operator stages. The monolithic sequence is a
+//! single structure solve with every coupled process inside Newton; Strang
+//! splitting wraps the structure solve in two half-steps of the split
+//! operators. Correctors (SDC, coupled sets) belong to the operators that
+//! need them ([`crate::transport::Corrector`]).
+
+use crate::budget::EstimatorTerm;
+use crate::recipe::Component;
+
+/// An operator applied in one stage of a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitOp {
+    /// The implicit structure solve (with every coupled process).
+    Structure,
+    /// The split transport operator ([`crate::transport::Transport`]).
+    Transport,
+    /// The split burn operator ([`crate::burn::BurnCoupling`]).
+    Burn,
+}
+
+/// One stage of the split sequence.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplitStage {
+    /// The operator.
+    pub op: SplitOp,
+    /// Its share of the step (dimensionless, in `(0, 1]`).
+    pub fraction: f64,
+}
+
+/// The splitting scheme (prototype `P-SPLIT`: Lie, Strang, Strang with SDC,
+/// monolithic).
+///
+/// Contract: the sequence holds exactly one [`SplitOp::Structure`] stage;
+/// the fractions of each operator sum to one. `estimate` reports the
+/// splitting error of the last step ([`crate::budget::ErrorSource::Split`]).
+pub trait Splitting: Component {
+    /// The stage sequence of one step.
+    fn stages(&self) -> &[SplitStage];
+
+    /// Splitting-error estimate of the last step.
+    fn estimate(&self) -> EstimatorTerm;
+}

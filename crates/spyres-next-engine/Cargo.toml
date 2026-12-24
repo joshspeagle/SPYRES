@@ -1,0 +1,15 @@
+[package]
+name = "spyres-next-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Recipe, component interfaces and step driver of the clean-slate spyres engine (v0.3.0 lab, #2205)"
+publish = false
+
+[dependencies]
+spyres-next-num = { path = "../spyres-next-num" }
+
+[lints]
+workspace = true

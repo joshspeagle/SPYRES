@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Mixing, element diffusion and angular-momentum transport (prototypes
+//! `P-SPLIT` for mixing and `P-DIFF` for diffusion).
+//!
+//! Transport runs either inside the Newton solve (declaring composition or
+//! `omega` unknowns through [`RowContributor`]) or as a split operator with
+//! an optional corrector.
+
+use spyres_next_num::{CostCounters, MathPolicy};
+
+use crate::assembly::RowContributor;
+use crate::budget::EstimatorTerm;
+use crate::error::EngineError;
+use crate::recipe::Component;
+use crate::state::{Derived, State};
+
+/// Corrector applied to a split transport operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Corrector {
+    /// Plain splitting.
+    None,
+    /// Spectral deferred correction with the given number of sweeps.
+    Sdc(u8),
+    /// Zones flagged by the Damkohler screen are solved as one coupled set.
+    CoupledSet,
+}
+
+/// Where the transport operator runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportMode {
+    /// Inside the Newton solve.
+    InNewton,
+    /// As a split operator.
+    Split(Corrector),
+}
+
+/// The transport component of a recipe.
+///
+/// Contract: the operator conserves the mass of every species and the
+/// total angular momentum to round-off; mass fractions stay in `[0, 1]`
+/// and sum to one by construction of the scheme, not by clipping. In
+/// [`TransportMode::InNewton`] it declares its unknowns and adds rows; in
+/// [`TransportMode::Split`] the engine calls `split_step` at the stages the
+/// splitting names. `estimate` reports the lag or splitting error it
+/// introduces ([`crate::budget::ErrorSource::Lag`]).
+pub trait Transport<P: MathPolicy>: Component + RowContributor {
+    /// Where the operator runs.
+    fn mode(&self) -> TransportMode;
+
+    /// Advances `state` by `dt` (s) with coefficients from `derived`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when a transport solve fails.
+    fn split_step(
+        &mut self,
+        state: &mut State,
+        derived: &Derived,
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError>;
+
+    /// Error estimate of the last step.
+    fn estimate(&self) -> EstimatorTerm;
+}

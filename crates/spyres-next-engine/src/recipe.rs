@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The static recipe: one implementation per component, chosen at compile
+//! time.
+//!
+//! A bake-off between two methods is two recipe types that differ in one
+//! associated type; the engine, the counters and the error budget are the
+//! same code for both. A recipe is generic over the math policy, so one
+//! recipe definition yields both the `exact` and the `fast` engine.
+
+use spyres_next_num::{BlockTridiagonalSolver, MathPolicy};
+
+use crate::budget::ErrorSource;
+use crate::burn::BurnCoupling;
+use crate::dial::Fidelity;
+use crate::mesh::Mesh;
+use crate::micro::{Eos, Neutrino, Opacity, Provider};
+use crate::newton::Newton;
+use crate::physics::Physics;
+use crate::split::Splitting;
+use crate::time::{Controller, EventLocator, Integrator};
+use crate::transport::Transport;
+
+/// What every component tells the engine about itself.
+pub trait Component {
+    /// Name recorded in the run record and in errors.
+    fn name(&self) -> &'static str;
+
+    /// Highest fidelity this implementation may run at. A model
+    /// approximation returns `Reduced` or `Low`, and the engine refuses to
+    /// start when the run's fidelity is higher.
+    fn max_fidelity(&self) -> Fidelity {
+        Fidelity::Full
+    }
+
+    /// The error sources this component estimates. The engine refuses to
+    /// start when one of them has no share in the error budget.
+    fn error_sources(&self) -> &'static [ErrorSource] {
+        &[]
+    }
+}
+
+/// A recipe: the component types of one engine configuration.
+///
+/// The shared microphysics providers (EOS, opacity, neutrinos) are named
+/// here because several components read them; providers used by one
+/// component only (rates and network for burning, atmosphere for the
+/// surface, diffusion coefficients for transport) are type parameters of
+/// that component.
+pub trait Recipe<P: MathPolicy> {
+    /// Recipe name for the run record and the experiment ledger.
+    const NAME: &'static str;
+
+    /// Equation of state.
+    type Eos: Eos<P>;
+    /// Opacity.
+    type Opacity: Opacity<P>;
+    /// Neutrino losses.
+    type Neutrino: Neutrino<P>;
+    /// Structure equations.
+    type Physics: Physics<P>;
+    /// Mesh strategy.
+    type Mesh: Mesh;
+    /// Time integrator.
+    type Integrator: Integrator;
+    /// Step-size controller.
+    type Controller: Controller;
+    /// Event locator.
+    type Events: EventLocator;
+    /// Linear solver.
+    type Linear: BlockTridiagonalSolver;
+    /// Nonlinear solver.
+    type Newton: Newton<Self::Linear>;
+    /// Operator-splitting scheme.
+    type Splitting: Splitting;
+    /// Burn coupling.
+    type Burn: BurnCoupling<P>;
+    /// Transport.
+    type Transport: Transport<P>;
+}
+
+/// One value of each component type of recipe `R`.
+#[derive(Debug)]
+pub struct Components<P: MathPolicy, R: Recipe<P>> {
+    /// Equation of state.
+    pub eos: R::Eos,
+    /// Opacity.
+    pub opacity: R::Opacity,
+    /// Neutrino losses.
+    pub neutrino: R::Neutrino,
+    /// Structure equations.
+    pub physics: R::Physics,
+    /// Mesh strategy.
+    pub mesh: R::Mesh,
+    /// Time integrator.
+    pub integrator: R::Integrator,
+    /// Step-size controller.
+    pub controller: R::Controller,
+    /// Event locator.
+    pub events: R::Events,
+    /// Linear solver.
+    pub linear: R::Linear,
+    /// Nonlinear solver.
+    pub newton: R::Newton,
+    /// Operator-splitting scheme.
+    pub splitting: R::Splitting,
+    /// Burn coupling.
+    pub burn: R::Burn,
+    /// Transport.
+    pub transport: R::Transport,
+}
+
+impl<P: MathPolicy, R: Recipe<P>> Components<P, R> {
+    /// Name, highest fidelity and error sources of every component, for
+    /// validation and the run record.
+    pub fn inventory(
+        &self,
+    ) -> Vec<(&'static str, Fidelity, &'static [ErrorSource])> {
+        let c =
+            |x: &dyn Component| (x.name(), x.max_fidelity(), x.error_sources());
+        let p = |name: &'static str, f: Fidelity| (name, f, &[][..]);
+        vec![
+            p(
+                Provider::<P>::name(&self.eos),
+                Provider::<P>::max_fidelity(&self.eos),
+            ),
+            p(
+                Provider::<P>::name(&self.opacity),
+                Provider::<P>::max_fidelity(&self.opacity),
+            ),
+            p(
+                Provider::<P>::name(&self.neutrino),
+                Provider::<P>::max_fidelity(&self.neutrino),
+            ),
+            c(&self.physics),
+            c(&self.mesh),
+            c(&self.integrator),
+            c(&self.controller),
+            c(&self.events),
+            c(&self.newton),
+            c(&self.splitting),
+            c(&self.burn),
+            c(&self.transport),
+        ]
+    }
+}

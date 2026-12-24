@@ -60,6 +60,8 @@ pull request once locked in, in dependency order.
 
 The engine is generic over a **recipe** (one implementation per component), a set of user **extras**, and a **math
 policy**, all statically dispatched. Comparing two methods is a recipe change, never a rewrite.
+The component interfaces, the state layout and the data flow of one step are specified in the
+[engine interfaces RFC](spyres-engine-interfaces.md).
 
 | Component | Role |
 | :-- | :-- |

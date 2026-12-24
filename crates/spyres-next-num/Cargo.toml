@@ -9,6 +9,10 @@ description = "Numerical kernels for the clean-slate spyres engine (v0.3.0 lab, 
 publish = false
 
 [dependencies]
+# Correctly rounded elementary functions for the `Exact` math policy only
+# (round-to-nearest crlibm transcriptions, independent of the frozen
+# engine's process-wide numerics mode).
+spyres-math = { path = "../spyres-math" }
 
 [lints]
 workspace = true
