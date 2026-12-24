@@ -1,0 +1,197 @@
+# Frozen-engine capture snapshot (spyres-capture/1, #2219).
+# Local only: never commit snapshot directories.
+schema = "spyres-capture/1"
+writer = "spyres.lab.capture 0.1.0"
+created_at = "2026-12-24T00:00:00.000000Z"
+
+[engine]
+name = "mesa-26.4.1"
+version = "0.2.0"
+version_line = "0.2.0 (synthetic fixture)"
+commit = ""
+command = ["spyres"]
+numerics_mode = "strict"
+
+[case]
+suite = "star"
+case = "synthetic_case"
+target = "synthetic"
+part = 1
+part_inlist = "inlist_synthetic_header"
+skip_optional = true
+op_split_burn = false
+rotation = false
+
+[request]
+window = "m7-8"
+first_model = 7
+last_model = 8
+keep = []
+occurrence = 1
+every_call = false
+jacobian_zones = "1:100000"
+jacobian_iterations = 0
+artifacts = []
+status = "ready"
+raw_stepdump_sha256 = "5a149e7bcb92c9e73aed41077bc456393ec30b8fd7a9366c7f9275ca3727a5d6"
+raw_stepdump_bytes = 132077
+missing_models = []
+incomplete_models = []
+missing_artifacts = []
+
+[request.env]
+SPYRES_STEPDUMP = "<snapshot>/stepdump.raw.txt"
+SPYRES_STEPDUMP_FIRST = "7"
+SPYRES_STEPDUMP_STEPS = "2"
+SPYRES_STEPDUMP_STAGE = "1"
+SPYRES_STEPDUMP_OCCURRENCE = "1"
+SPYRES_STEPDUMP_NSTARS = "1"
+SPYRES_STEPDUMP_XTRA_JAC_ZONES = "1:100000"
+
+[conventions]
+zone_order = "surface-first"
+frozen_zone_index = "1-based, zone 1 at the surface"
+new_zone_index = "k = frozen zone - 1 (no reversal)"
+float_encoding = "IEEE-754 binary64 as 16 upper-case hex digits"
+variable_order = "frozen solver slot order (layout.variables)"
+jacobian_storage = "frozen row-major blocks: (k * nvar + i) * nvar + j, row i the equation, column j the variable"
+jacobian_scaling = "partial derivative times x_scale(j, k_var)"
+lower_block = "d equ(k) / d x(k-1) (frozen lblk)"
+upper_block = "d equ(k) / d x(k+1) (frozen ublk)"
+row_pairing = "equation slot i is paired with variable slot i"
+start_state = "solver state at the call: after remeshing and any operator-split burn of the step, before the first Newton correction"
+
+[layout]
+nvar = 7
+nvar_hydro = 5
+species = 2
+variables = ["lnd", "lnT", "lnR", "L", "v", "h1", "he4"]
+equations = ["dlnd_dt", "dlnE_dt", "dlnR_dt", "equL", "dv_dt", "equ_h1", "equ_he4"]
+species_names = ["h1", "he4"]
+aux_columns = [
+  "Peos",
+  "opacity",
+  "gradT",
+  "gradr",
+  "grada",
+  "eps_nuc",
+  "mlt_vc",
+  "chiRho",
+  "chiT",
+  "Cp",
+]
+
+[units]
+lnd = "ln(rho / (g cm^-3))"
+lnT = "ln(T / K)"
+lnR = "ln(r / cm), outer face of the cell"
+L = "erg s^-1, outer face of the cell"
+v = "cm s^-1, outer face of the cell"
+xa = "mass fraction"
+dm = "g"
+dt = "s"
+age = "s"
+equ = "frozen scaled residual (dimensionless)"
+Peos = "dyn cm^-2"
+opacity = "cm^2 g^-1"
+gradT = "1"
+gradr = "1"
+grada = "1"
+eps_nuc = "erg g^-1 s^-1"
+mlt_vc = "cm s^-1"
+chiRho = "1"
+chiT = "1"
+Cp = "erg g^-1 K^-1"
+
+[dump]
+runs = 1
+done = true
+header = [
+  "first_model: 7",
+  "steps_per_star: 2",
+  "expected_stars: 1",
+  "occurrence: 1",
+  "stage: 1",
+  "restarts: recorded",
+]
+models = [7, 8]
+
+[dump.skipped_records]
+"XTRA MLT_gradT" = 18
+"XTRA SCALAR_gradT_excess_alpha" = 6
+
+[[files]]
+path = "stepdump.txt"
+role = "stepdump"
+facility = "stepdump"
+sha256 = "5a149e7bcb92c9e73aed41077bc456393ec30b8fd7a9366c7f9275ca3727a5d6"
+bytes = 132077
+
+[[files]]
+path = "trace/LOGS/history.data"
+role = "history"
+facility = "history"
+sha256 = "ba57402fbb16f3b4c2192716da8c0d36ad1be597dc3377d9e76a9bf93165ab48"
+bytes = 1454
+
+[[snapshots]]
+star = 1
+model = 7
+call = 1
+nz = 3
+dt_s = 7000.0
+age_start_s = 189440272800.0
+age_source = "history star_age of model 6 (yr) times 31557600.0 s/yr"
+quantities = [
+  "start_state",
+  "micro_inputs",
+  "aux_outputs",
+  "residual_initial",
+  "solver_scalars",
+  "jacobian",
+  "burn_inputs",
+  "age",
+]
+jacobian_iterations = [1, 2]
+file = "stepdump.txt"
+
+[[snapshots]]
+star = 1
+model = 8
+call = 1
+nz = 3
+dt_s = 8000.0
+age_start_s = 221013651600.0
+age_source = "history star_age of model 7 (yr) times 31557600.0 s/yr"
+quantities = [
+  "start_state",
+  "micro_inputs",
+  "aux_outputs",
+  "residual_initial",
+  "solver_scalars",
+  "jacobian",
+  "burn_inputs",
+  "age",
+]
+jacobian_iterations = [1, 2]
+file = "stepdump.txt"
+
+[[snapshots]]
+star = 1
+model = 8
+call = 2
+nz = 0
+dt_s = 4000.0
+age_start_s = 221013651600.0
+age_source = "history star_age of model 7 (yr) times 31557600.0 s/yr"
+quantities = ["solver_scalars", "age"]
+jacobian_iterations = []
+file = "stepdump.txt"
+
+[[gaps]]
+quantity = "residual_per_iteration"
+reason = "the step dump writes EQU only at the solver call; later Newton iterations have scalar norms (RESID) and, with XTRA Jacobians, blocks but no residual vector"
+
+[[gaps]]
+quantity = "micro_outputs_full"
+reason = "AUX holds ten derived fields; full EOS, opacity, neutrino and rate outputs with partials are not dumped"

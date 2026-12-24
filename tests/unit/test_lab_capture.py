@@ -1,0 +1,325 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests of the frozen-engine capture command (``#2219``).
+
+The frozen engine cannot run in these tests; a stand-in command
+(``tests/fixtures/lab_capture/fake_engine.py``) writes synthetic dumps in
+the frozen record layout, and the committed synthetic snapshot is checked
+to be exactly what the library writes.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import shlex
+import sys
+import tomllib
+from types import ModuleType
+
+import pytest
+
+from spyres.lab.capture import _toml, cli
+from spyres.lab.capture import manifest as mf
+from spyres.lab.capture.history import SECONDS_PER_YEAR, read_star_ages
+from spyres.lab.capture.plan import (
+    CAPTURE_DIR_ENV,
+    ENGINE_CMD_ENV,
+    capture_root,
+    engine_command,
+    plan_run,
+)
+from spyres.lab.capture.recipe import (
+    Target,
+    Window,
+    load_recipe,
+    parse_models,
+)
+from spyres.lab.capture.runner import jacobian_spec_covers
+from spyres.lab.capture.stepdump import filter_dump, scan
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+FIXTURES = REPO / "tests" / "fixtures" / "lab_capture"
+RECIPE = REPO / "benchmarks" / "v030" / "capture_targets.toml"
+
+
+def _synthetic() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "lab_capture_synthetic", FIXTURES / "synthetic.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SYN = _synthetic()
+
+
+def _target(**kw: object) -> Target:
+    base: dict[str, object] = {
+        "name": "t",
+        "suite": "star",
+        "case": "some_case",
+        "part": 2,
+        "part_inlist": "inlist_x_header",
+        "nvar": 7,
+        "op_split_burn": False,
+        "rotation": False,
+        "consumers": (),
+        "windows": (),
+    }
+    base.update(kw)
+    return Target(**base)  # type: ignore[arg-type]
+
+
+def test_parse_models_expands_ranges_and_rejects_bad_items() -> None:
+    assert parse_models("10-12, 15,11") == [10, 11, 12, 15]
+    for bad in ("", "0", "5-3", "a", "3,,4"):
+        with pytest.raises(ValueError):
+            parse_models(bad)
+
+
+def test_committed_recipe_loads_and_covers_the_issue_targets() -> None:
+    targets = load_recipe(RECIPE)
+    cases = {t.case for t in targets.values()}
+    assert {
+        "timing",
+        "1.3M_ms_high_Z",
+        "16M_predictive_mix",
+        "1.5M_with_diffusion",
+        "20M_z2m2_high_rotation",
+        "12M_pre_ms_to_core_collapse",
+        "c13_pocket",
+    } <= cases
+    twelve = next(
+        t for t in targets.values() if t.case == "12M_pre_ms_to_core_collapse"
+    )
+    kept = {m for w in twelve.windows for m in (w.keep or w.models)}
+    assert {2679, 2850, 2898} <= kept
+    assert twelve.op_split_burn
+    hz = next(t for t in targets.values() if t.case == "1.3M_ms_high_Z")
+    covered = {m for w in hz.windows for m in w.models}
+    assert set(range(10, 201)) <= covered
+
+
+def test_recipe_rejects_noncontiguous_windows_and_unknown_keys(
+    tmp_path: pathlib.Path,
+) -> None:
+    head = 'schema = "spyres-capture-targets/1"\n[[targets]]\n'
+    body = (
+        'name = "a"\nsuite = "star"\ncase = "c"\npart = 1\n'
+        'part_inlist = "i"\nnvar = 12\n[[targets.windows]]\nlabel = "w"\n'
+    )
+    p = tmp_path / "r.toml"
+    p.write_text(head + body + 'models = "1-3,5"\n')
+    with pytest.raises(ValueError, match="contiguous"):
+        load_recipe(p)
+    p.write_text(head + body + 'models = "1-3"\nbogus = 1\n')
+    with pytest.raises(ValueError, match="unknown keys"):
+        load_recipe(p)
+    p.write_text(head + body + 'models = "1-3"\nkeep = "4"\n')
+    with pytest.raises(ValueError, match="outside"):
+        load_recipe(p)
+
+
+def test_plan_sets_only_existing_stepdump_switches(
+    tmp_path: pathlib.Path,
+) -> None:
+    w = Window(
+        label="w",
+        models=(10, 11, 12),
+        every_call=True,
+        jacobian_zones="1:100000",
+        artifacts=("tams.mod",),
+    )
+    run = plan_run(_target(windows=(w,)), w, tmp_path, ["eng", "--x"])
+    assert run.env == {
+        "SPYRES_STEPDUMP": str(run.snapshot_dir / "stepdump.raw.txt"),
+        "SPYRES_STEPDUMP_FIRST": "10",
+        "SPYRES_STEPDUMP_STEPS": "3",
+        "SPYRES_STEPDUMP_STAGE": "2",
+        "SPYRES_STEPDUMP_OCCURRENCE": "1",
+        "SPYRES_STEPDUMP_NSTARS": "1",
+        "SPYRES_STEPDUMP_EVERY_CALL": "1",
+        "SPYRES_STEPDUMP_XTRA_JAC_ZONES": "1:100000",
+    }
+    assert run.argv[:5] == ("eng", "--x", "trace", "star", "some_case")
+    assert "--keep-artifacts" in run.argv
+    assert run.snapshot_dir == tmp_path / "star" / "some_case" / "p2_w"
+    # Every variable named here is read by the frozen engine.
+    frozen = (REPO / "crates/spyres-star/src/io/stepdump.rs").read_text() + (
+        REPO / "crates/spyres-star/src/solver/henyey.rs"
+    ).read_text()
+    for var in run.env:
+        assert f'"{var}"' in frozen, var
+
+
+def test_engine_command_and_capture_root_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(ENGINE_CMD_ENV, raising=False)
+    monkeypatch.delenv(CAPTURE_DIR_ENV, raising=False)
+    assert engine_command(None) == ["spyres"]
+    assert capture_root(None) == pathlib.Path(".spyres-lab/captures")
+    monkeypatch.setenv(ENGINE_CMD_ENV, "/opt/py -m spyres.cli")
+    monkeypatch.setenv(CAPTURE_DIR_ENV, "/data/caps")
+    assert engine_command(None) == ["/opt/py", "-m", "spyres.cli"]
+    assert capture_root(None) == pathlib.Path("/data/caps")
+    assert engine_command("a b") == ["a", "b"]
+    assert capture_root("x") == pathlib.Path("x")
+
+
+def test_jacobian_spec_coverage() -> None:
+    assert jacobian_spec_covers("1:100000", 3)
+    assert jacobian_spec_covers("1,2:3", 3)
+    assert not jacobian_spec_covers("1:2", 3)
+    assert not jacobian_spec_covers("", 3)
+
+
+def test_toml_writer_round_trips_floats_bit_for_bit() -> None:
+    vals = [7000.0, 1e30, 1e-05, 0.1, 2.0**-1074, 189440272800.0]
+    doc: dict[str, _toml.TomlValue] = {
+        "a": {"v": vals, "s": 'q"\\\n'},
+        "t": [{"x": 1}, {"x": 2}],
+    }
+    back = tomllib.loads(_toml.dumps(doc))
+    assert back["a"]["v"] == vals
+    assert back["a"]["s"] == 'q"\\\n'
+    assert back["t"] == [{"x": 1}, {"x": 2}]
+    with pytest.raises(ValueError):
+        _toml.dumps({"x": float("nan")})
+
+
+def test_scan_counts_calls_zones_and_complete_jacobians(
+    tmp_path: pathlib.Path,
+) -> None:
+    p = tmp_path / "d.txt"
+    p.write_text("\n".join(SYN.dump_lines([7, 8], retry_model=8)) + "\n")
+    s = scan(p)
+    assert s.models(1) == [7, 8]
+    assert [(c.model, c.call, c.nz) for c in s.calls] == [
+        (7, 1, 3),
+        (8, 1, 3),
+        (8, 2, 0),
+    ]
+    assert s.calls[0].dt == 7000.0 and s.calls[2].dt == 4000.0
+    assert s.calls[0].complete_jacobian_iterations(7) == [1, 2]
+    assert s.names[1].variables == SYN.VARIABLES
+    assert s.names[1].equations == SYN.EQUATIONS
+    assert s.skipped == {
+        "XTRA SCALAR_gradT_excess_alpha": 6,
+        "XTRA MLT_gradT": 18,
+    }
+
+
+def test_filter_keeps_selected_models_and_jacobian_iterations(
+    tmp_path: pathlib.Path,
+) -> None:
+    src, dst = tmp_path / "a", tmp_path / "b"
+    src.write_text("\n".join(SYN.dump_lines([7, 8, 9])) + "\n")
+    filter_dump(src, dst, keep_model=lambda m: m != 8, max_jacobian_iteration=1)
+    s = scan(dst)
+    assert s.models(1) == [7, 9]
+    assert sorted(s.calls[0].jac_entries) == [1]
+    assert s.calls[0].iterations == {1, 2}
+    assert "NAMES" in dst.read_text()
+
+
+def test_history_ages_by_model(tmp_path: pathlib.Path) -> None:
+    p = tmp_path / "history.data"
+    p.write_text(SYN.history_text(5))
+    ages = read_star_ages(p)
+    assert ages == {m: SYN.age_yr(m) for m in range(1, 6)}
+
+
+def test_committed_synthetic_snapshot_is_what_the_library_writes(
+    tmp_path: pathlib.Path,
+) -> None:
+    out = tmp_path / "snap"
+    SYN.write_fixture(out)
+    ref = FIXTURES / "synthetic"
+    names = sorted(
+        p.relative_to(ref).as_posix() for p in ref.rglob("*") if p.is_file()
+    )
+    got = sorted(
+        p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()
+    )
+    assert got == names
+    for n in names:
+        assert (out / n).read_bytes() == (ref / n).read_bytes(), n
+
+
+def test_synthetic_manifest_round_trips_and_verifies() -> None:
+    snap = FIXTURES / "synthetic"
+    assert mf.verify(snap) == []
+    doc = mf.read_manifest(snap)
+    assert doc["layout"]["variables"] == SYN.VARIABLES
+    assert doc["conventions"]["zone_order"] == "surface-first"
+    s7 = doc["snapshots"][0]
+    assert (s7["model"], s7["call"], s7["nz"]) == (7, 1, 3)
+    assert s7["age_start_s"] == SYN.age_yr(6) * SECONDS_PER_YEAR
+    assert s7["jacobian_iterations"] == [1, 2]
+    assert "start_state" in s7["quantities"]
+    retry = doc["snapshots"][2]
+    assert (retry["call"], retry["quantities"]) == (
+        2,
+        ["solver_scalars", "age"],
+    )
+
+
+def test_verify_detects_a_changed_file(tmp_path: pathlib.Path) -> None:
+    snap = tmp_path / "s"
+    SYN.write_fixture(snap)
+    with (snap / "stepdump.txt").open("a") as fh:
+        fh.write("DONE\n")
+    problems = mf.verify(snap)
+    assert len(problems) == 1 and "stepdump.txt" in problems[0]
+    assert cli.main(["verify", str(snap)]) == 1
+
+
+def test_run_with_stand_in_engine_writes_verified_snapshots(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    recipe = tmp_path / "r.toml"
+    recipe.write_text(
+        'schema = "spyres-capture-targets/1"\n'
+        "[[targets]]\n"
+        'name = "syn"\nsuite = "star"\ncase = "syn_case"\npart = 1\n'
+        'part_inlist = "inlist_syn_header"\nnvar = 7\nrotation = true\n'
+        "[[targets.windows]]\n"
+        'label = "steps"\nmodels = "4-7"\nkeep = "4-5,7"\n'
+        'jacobian_zones = "1:100000"\njacobian_iterations = 1\n'
+        'artifacts = ["final.mod"]\n'
+        "[[targets.windows]]\n"
+        'label = "extra"\nmodels = "3"\noptional = true\n'
+    )
+    engine = f"{shlex.quote(sys.executable)} " + shlex.quote(
+        str(FIXTURES / "fake_engine.py")
+    )
+    root = tmp_path / "caps"
+    args = ["--recipe", str(recipe), "--engine-cmd", engine]
+    assert cli.main(["plan", *args, "--capture-dir", str(root)]) == 0
+    assert "SPYRES_STEPDUMP_FIRST=4" in capsys.readouterr().out
+    status = cli.main(
+        ["run", *args, "--capture-dir", str(root), "--engine-commit", "abc"]
+    )
+    assert status == 0, capsys.readouterr().out
+    snap = root / "star" / "syn_case" / "p1_steps"
+    assert not (root / "star" / "syn_case" / "p1_extra").exists()
+    assert mf.verify(snap) == []
+    doc = mf.read_manifest(snap)
+    assert doc["engine"]["version"] == "0.2.0"
+    assert doc["engine"]["commit"] == "abc"
+    assert doc["dump"]["models"] == [4, 5, 7]
+    assert {f["role"] for f in doc["files"]} == {
+        "stepdump",
+        "history",
+        "artifact",
+        "engine_log",
+    }
+    assert all(s["jacobian_iterations"] in ([1], []) for s in doc["snapshots"])
+    assert {g["quantity"] for g in doc["gaps"]} >= {"omega"}
+    assert not (snap / "stepdump.raw.txt").exists()
+    # A second run into the same snapshot directory is refused.
+    with pytest.raises(FileExistsError):
+        cli.main(["run", *args, "--capture-dir", str(root), "syn:steps"])

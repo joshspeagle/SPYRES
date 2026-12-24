@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Loader tests on synthetic captures (`#2219`).
+//!
+//! The committed snapshot `tests/fixtures/lab_capture/synthetic/` was
+//! written by the Python capture library from a dump in the frozen record
+//! layout whose values follow closed formulas of (model, zone, slot); the
+//! formulas below are the ones in `tests/fixtures/lab_capture/synthetic.py`.
+//! Every check is exact.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use spyres_next_capture::mapping::{
+    block_tridiagonal, frozen_x_scale, hot_zones, residual, state_from_zones,
+    zone_inputs, VarMap,
+};
+use spyres_next_capture::stepdump::StepDump;
+use spyres_next_capture::{Capture, CaptureError};
+use spyres_next_engine::state::{StructVar, VarClass};
+
+const NZ: usize = 3;
+const NVH: usize = 5;
+const NVAR: usize = 7;
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/lab_capture/synthetic")
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn state_value(model: u64, zone: usize, col: usize) -> f64 {
+    if col < NVH {
+        100.0 * col as f64 + zone as f64 + model as f64 / 1024.0
+    } else {
+        0.5 + zone as f64 / 64.0 + (col - NVH) as f64 / 128.0
+    }
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn equ_value(model: u64, zone: usize, i: usize) -> f64 {
+    -(zone as f64 + i as f64 / 16.0) - model as f64 / 4096.0
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn jac_value(block: usize, it: usize, zone: usize, i: usize, j: usize) -> f64 {
+    block as f64 * 10000.0
+        + it as f64 * 1000.0
+        + zone as f64 * 100.0
+        + i as f64 * 10.0
+        + j as f64
+}
+
+fn pad4(n: usize) -> usize {
+    n.next_multiple_of(4)
+}
+
+#[test]
+fn committed_fixture_verifies_and_lists_every_call() {
+    let cap = Capture::open(&fixture()).unwrap();
+    let m = &cap.manifest;
+    assert_eq!(
+        (m.suite.as_str(), m.case.as_str(), m.part),
+        ("star", "synthetic_case", 1)
+    );
+    assert_eq!(
+        (m.engine.as_str(), m.engine_version.as_str()),
+        ("mesa-26.4.1", "0.2.0")
+    );
+    assert_eq!(m.files.len(), 2);
+    let keys: Vec<_> = m
+        .snapshots
+        .iter()
+        .map(|s| (s.model, s.call, s.nz))
+        .collect();
+    assert_eq!(keys, [(7, 1, 3), (8, 1, 3), (8, 2, 0)]);
+    assert_eq!(m.species_names, ["h1", "he4"]);
+    assert!(m.snapshots[0].has("jacobian"));
+    assert_eq!(m.snapshots[0].jacobian_iterations, [1, 2]);
+}
+
+#[test]
+fn state_loads_with_exact_values_in_surface_first_order() {
+    let cap = Capture::open(&fixture()).unwrap();
+    let snap = cap.snapshot(1, 7, 1).unwrap();
+    let s = snap.state().unwrap();
+    assert_eq!(s.n_zones(), NZ);
+    let vel = s.vel.as_ref().unwrap();
+    for k in 0..NZ {
+        let z = k + 1;
+        assert_eq!(s.ln_rho[k].to_bits(), state_value(7, z, 0).to_bits());
+        assert_eq!(s.ln_t[k].to_bits(), state_value(7, z, 1).to_bits());
+        assert_eq!(s.ln_r[k].to_bits(), state_value(7, z, 2).to_bits());
+        assert_eq!(s.lum[k].to_bits(), state_value(7, z, 3).to_bits());
+        assert_eq!(vel[k].to_bits(), state_value(7, z, 4).to_bits());
+        assert_eq!(s.x.get(0, k), state_value(7, z, 5));
+        assert_eq!(s.x.get(1, k), state_value(7, z, 6));
+        #[allow(clippy::cast_precision_loss)]
+        let dm = f64::from_bits((1023 + 100) << 52) * z as f64;
+        assert_eq!(s.dm[k], dm);
+    }
+    // Species-major storage: species 0 over all zones, then species 1.
+    assert_eq!(
+        s.x.species(1),
+        [s.x.get(1, 0), s.x.get(1, 1), s.x.get(1, 2)]
+    );
+    assert!(s.omega.is_none());
+    assert_eq!(s.dt, 7000.0);
+    assert_eq!(s.model_number, 6);
+    assert_eq!(s.age, 1000.5 * 6.0 * 31_557_600.0);
+}
+
+#[test]
+fn layout_is_canonical_and_jacobian_maps_blocks_exactly() {
+    let cap = Capture::open(&fixture()).unwrap();
+    let snap = cap.snapshot(1, 7, 1).unwrap();
+    let layout = snap.layout(pad4).unwrap();
+    assert_eq!(
+        layout.classes(),
+        [
+            VarClass::Structure(StructVar::LnRho),
+            VarClass::Structure(StructVar::LnT),
+            VarClass::Structure(StructVar::LnR),
+            VarClass::Structure(StructVar::Lum),
+            VarClass::Structure(StructVar::Vel),
+            VarClass::Composition(0),
+            VarClass::Composition(1),
+        ]
+    );
+    assert_eq!(layout.block_size(), 8);
+    for it in [1, 2] {
+        let m = snap.jacobian(&layout, it).unwrap();
+        assert_eq!((m.n_zones(), m.n_vars()), (NZ, 8));
+        for k in 0..NZ {
+            for r in 0..8 {
+                for c in 0..8 {
+                    let idx = m.index(k, r, c);
+                    let (d, l, u) = if r < NVAR && c < NVAR {
+                        let z = k + 1;
+                        let at = |b| jac_value(b, it, z, r + 1, c + 1);
+                        (
+                            at(2),
+                            if k > 0 { at(1) } else { 0.0 },
+                            if k + 1 < NZ { at(3) } else { 0.0 },
+                        )
+                    } else {
+                        (if r == c { 1.0 } else { 0.0 }, 0.0, 0.0)
+                    };
+                    assert_eq!(m.diag[idx], d, "diag k={k} r={r} c={c}");
+                    assert_eq!(m.lower[idx], l, "lower k={k} r={r} c={c}");
+                    assert_eq!(m.upper[idx], u, "upper k={k} r={r} c={c}");
+                }
+            }
+        }
+    }
+    // Column-major blocks: element (row 0, column 1) of zone 0 sits at 8.
+    let m = snap.jacobian(&layout, 1).unwrap();
+    assert_eq!(m.diag[8], jac_value(2, 1, 1, 1, 2));
+    assert_eq!(m.diag[1], jac_value(2, 1, 1, 2, 1));
+}
+
+#[test]
+fn residual_and_aux_follow_the_layout() {
+    let cap = Capture::open(&fixture()).unwrap();
+    let snap = cap.snapshot(1, 8, 1).unwrap();
+    let layout = snap.layout(pad4).unwrap();
+    let f = snap.residual(&layout).unwrap();
+    assert_eq!(f.len(), NZ * 8);
+    for k in 0..NZ {
+        for r in 0..8 {
+            let want = if r < NVAR {
+                equ_value(8, k + 1, r)
+            } else {
+                0.0
+            };
+            assert_eq!(f[k * 8 + r], want);
+        }
+    }
+    let aux = snap.aux().unwrap();
+    assert_eq!(aux.p_eos, [1010.0, 1020.0, 1030.0]);
+    assert_eq!(aux.cp, [1019.0, 1029.0, 1039.0]);
+    assert_eq!(aux.eps_nuc, [1015.0, 1025.0, 1035.0]);
+}
+
+#[test]
+fn retry_call_without_zone_records_is_reported_missing() {
+    let cap = Capture::open(&fixture()).unwrap();
+    let snap = cap.snapshot(1, 8, 2).unwrap();
+    assert_eq!(snap.call.dt, 4000.0);
+    assert_eq!(snap.call.iterations.len(), 2);
+    assert!(matches!(snap.state(), Err(CaptureError::Missing(_))));
+    let layout = snap.layout(pad4).unwrap();
+    assert!(matches!(
+        snap.jacobian(&layout, 1),
+        Err(CaptureError::Missing(_))
+    ));
+    assert!(matches!(
+        cap.snapshot(1, 9, 1),
+        Err(CaptureError::Missing(_))
+    ));
+}
+
+#[test]
+fn solver_scalars_are_kept_per_iteration() {
+    let cap = Capture::open(&fixture()).unwrap();
+    let call = cap.snapshot(1, 7, 1).unwrap().call;
+    assert_eq!(call.residual_norm, 0.5);
+    let it = call.iteration(2).unwrap();
+    assert_eq!(it.corr, Some([1e-3, -2e-3]));
+    assert_eq!(it.newton, Some([1.0, 1.0, -1.0]));
+    assert_eq!(it.fold, Some(0.25));
+    assert_eq!(it.tries, [(1, [1.0, 1.0, 0.1, 0.2])]);
+    assert_eq!(it.resid, Some([1.0, 0.5, 0.75]));
+}
+
+#[test]
+fn changed_file_fails_hash_verification() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres-capture-test-{}", std::process::id()));
+    let src = fixture();
+    let files = ["manifest.toml", "stepdump.txt", "trace/LOGS/history.data"];
+    std::fs::create_dir_all(dir.join("trace/LOGS")).unwrap();
+    for rel in files {
+        std::fs::copy(src.join(rel), dir.join(rel)).unwrap();
+    }
+    assert!(Capture::open(&dir).is_ok());
+    let mut text = std::fs::read_to_string(dir.join("stepdump.txt")).unwrap();
+    text.push_str("DONE\n");
+    std::fs::write(dir.join("stepdump.txt"), text).unwrap();
+    let res = Capture::open(&dir);
+    for rel in files {
+        std::fs::remove_file(dir.join(rel)).unwrap();
+    }
+    std::fs::remove_dir(dir.join("trace/LOGS")).unwrap();
+    std::fs::remove_dir(dir.join("trace")).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+    assert!(matches!(res, Err(CaptureError::HashMismatch { .. })));
+}
+
+/// A two-zone dump of model 3 with frozen variable names `names`
+/// (five structure slots and one species); `STATE` holds `10 z + c`,
+/// `EQU` holds `-(10 z + i)` and the diagonal Jacobian block
+/// `100 z + 10 i + j` (lower: its negative, upper: plus one half).
+fn permuted_dump(names: &str) -> String {
+    let h = |x: f64| format!("{:016X}", x.to_bits());
+    let join = |v: Vec<f64>| v.into_iter().map(h).collect::<Vec<_>>().join(" ");
+    let mut s = String::from("RUN\n");
+    let _ = writeln!(s, "NAMES 1 6 5 1 2 {names}");
+    let _ = writeln!(s, "EQNAMES 1 6 e0 e1 e2 e3 e4 e5");
+    let _ = writeln!(s, "CALL 1 3 {} -1 -1", join(vec![10.0, 0.0, 0.0]));
+    for z in 1..=2 {
+        let state = (0..6).map(|c| f64::from(10 * z + c)).collect();
+        let _ = writeln!(s, "STATE 1 3 {z} {}", join(state));
+        let _ = writeln!(s, "DM 1 3 {z} {}", h(1.0));
+        let _ = writeln!(s, "AUX 1 3 {z} {}", join(vec![0.0; 10]));
+        let equ = (0..6).map(|i| f64::from(-(10 * z + i))).collect();
+        let _ = writeln!(s, "EQU 1 3 {z} {}", join(equ));
+    }
+    for z in 1..=2_i32 {
+        for j in 1..=6_i32 {
+            for i in 1..=6_i32 {
+                let v = f64::from(100 * z + 10 * i + j);
+                let mut rec = |tag: &str, x: f64| {
+                    let _ =
+                        writeln!(s, "XTRA {tag} 3 1 {i} {j} {z} {} x", h(x));
+                };
+                if z > 1 {
+                    rec("JAC_L", -v);
+                }
+                rec("JAC_D", v);
+                if z < 2 {
+                    rec("JAC_U", v + 0.5);
+                }
+            }
+        }
+    }
+    s
+}
+
+#[test]
+fn mapping_follows_names_not_positions() {
+    // Frozen slots: 0 lnT, 1 lnd, 2 L, 3 lnR, 4 v, 5 one species.
+    let dump =
+        StepDump::parse_str(&permuted_dump("lnT lnd L lnR v x1")).unwrap();
+    let names = &dump.names[&1];
+    let call = dump.call(1, 3, 1).unwrap();
+    let zones = call.zones.as_ref().unwrap();
+    let map = VarMap::from_names(names).unwrap();
+    let layout = map.layout(|n| n).unwrap();
+    // New order lnRho, lnT, lnR, Lum, Vel, X0 reads frozen 1, 0, 3, 2, 4, 5.
+    assert_eq!(map.permutation(&layout).unwrap(), [1, 0, 3, 2, 4, 5]);
+    assert_eq!(map.slots[1].equation.as_deref(), Some("e1"));
+    let st = state_from_zones(names, zones, call.dt, 0.0, 2).unwrap();
+    assert_eq!(st.ln_rho, [11.0, 21.0]);
+    assert_eq!(st.ln_t, [10.0, 20.0]);
+    assert_eq!(st.ln_r, [13.0, 23.0]);
+    assert_eq!(st.lum, [12.0, 22.0]);
+    // Frozen slot of each new position, as u32 for exact value formulas.
+    let perm: [u32; 6] = [1, 0, 3, 2, 4, 5];
+    let f = residual(&map, &layout, zones).unwrap();
+    for (k, z) in [(0_usize, 1_u32), (1, 2)] {
+        for (r, &fr) in perm.iter().enumerate() {
+            assert_eq!(f[k * 6 + r], -f64::from(10 * z + fr));
+        }
+    }
+    let jac = call.iteration(1).unwrap().jacobian.as_ref().unwrap();
+    let m = block_tridiagonal(&map, &layout, jac, 2).unwrap();
+    for (k, z) in [(0_usize, 1_u32), (1, 2)] {
+        for (r, &fr) in perm.iter().enumerate() {
+            for (c, &fc) in perm.iter().enumerate() {
+                let v = f64::from(100 * z + 10 * (fr + 1) + fc + 1);
+                let idx = m.index(k, r, c);
+                assert_eq!(m.diag[idx], v);
+                assert_eq!(m.lower[idx], if k == 1 { -v } else { 0.0 });
+                assert_eq!(m.upper[idx], if k == 0 { v + 0.5 } else { 0.0 });
+            }
+        }
+    }
+}
+
+#[test]
+fn unsupported_variables_and_malformed_records_are_errors() {
+    let dump =
+        StepDump::parse_str(&permuted_dump("lnd lnT lnR L u x1")).unwrap();
+    assert!(matches!(
+        VarMap::from_names(&dump.names[&1]),
+        Err(CaptureError::UnsupportedVariable(v)) if v == "u"
+    ));
+    let text = permuted_dump("lnd lnT lnR L v x1");
+    let swapped = text.replacen("STATE 1 3 1 ", "STATE 1 3 2 ", 1);
+    assert!(matches!(
+        StepDump::parse_str(&swapped),
+        Err(CaptureError::Parse { .. })
+    ));
+    let early = "RUN\nNAMES 1 1 1 0 1 lnd\nDM 1 3 1 3FF0000000000000\n";
+    assert!(matches!(
+        StepDump::parse_str(early),
+        Err(CaptureError::Parse { line: 3, .. })
+    ));
+    let short = text.replacen("CALL 1 3 ", "CALL 1 3 0 ", 1);
+    assert!(StepDump::parse_str(&short).is_err());
+}
+
+#[test]
+fn x_scale_hot_zones_and_zone_inputs() {
+    let dump =
+        StepDump::parse_str(&permuted_dump("lnd lnT lnR L v x1")).unwrap();
+    let names = &dump.names[&1];
+    let call = dump.call(1, 3, 1).unwrap();
+    let zones = call.zones.as_ref().unwrap();
+    let map = VarMap::from_names(names).unwrap();
+    // STATE values are 10 z + c >= 10, so every structure scale is |x| and
+    // the species scale is max(xa, xa_scale) with xa = 10 z + 5.
+    let xs = frozen_x_scale(&map, zones, 1e-5);
+    assert_eq!(
+        xs,
+        [
+            10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 20.0, 21.0, 22.0, 23.0, 24.0,
+            25.0
+        ]
+    );
+    let st = state_from_zones(names, zones, call.dt, 0.0, 2).unwrap();
+    assert_eq!(hot_zones(&st, 15.0), [1]);
+    let inp = zone_inputs(&st, vec![1]).unwrap();
+    assert_eq!(inp.ln_rho, [20.0]);
+    assert_eq!(inp.ln_t, [21.0]);
+    assert_eq!(inp.x.get(0, 0), 25.0);
+    assert_eq!(inp.dt, 10.0);
+    assert!(zone_inputs(&st, vec![2]).is_err());
+}

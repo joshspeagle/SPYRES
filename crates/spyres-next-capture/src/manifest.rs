@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The `spyres-capture/1` snapshot manifest (`docs/design/capture-v1.md`).
+//!
+//! The Python capture command writes `manifest.toml`; this module reads the
+//! fields the loader needs, checks the schema and the internal references,
+//! and verifies every listed file against its size and SHA-256. Unknown
+//! keys are allowed (they are descriptive); a missing or mistyped required
+//! key is an error.
+
+use std::path::Path;
+
+use toml_edit::{DocumentMut, Item, Table};
+
+use crate::error::CaptureError;
+use crate::sha256::hash_file;
+use crate::SCHEMA;
+
+/// Source facilities a file can come from.
+pub const FACILITIES: [&str; 6] =
+    ["stepdump", "history", "photo", "model", "replay_tap", "log"];
+
+/// Quantities a snapshot can hold.
+pub const QUANTITIES: [&str; 8] = [
+    "start_state",
+    "micro_inputs",
+    "aux_outputs",
+    "residual_initial",
+    "solver_scalars",
+    "jacobian",
+    "burn_inputs",
+    "age",
+];
+
+/// One file of the snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEntry {
+    /// Path relative to the snapshot directory (forward slashes).
+    pub path: String,
+    /// Role: `stepdump`, `history`, `artifact` or `engine_log`.
+    pub role: String,
+    /// Source facility, one of [`FACILITIES`].
+    pub facility: String,
+    /// Lowercase hexadecimal SHA-256.
+    pub sha256: String,
+    /// Size in bytes.
+    pub bytes: u64,
+}
+
+/// One captured solver call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SnapshotEntry {
+    /// Star id.
+    pub star: usize,
+    /// Model number being computed.
+    pub model: u64,
+    /// 1-based solver call within the model.
+    pub call: usize,
+    /// Zone count of the call's records (0 when none were written).
+    pub nz: usize,
+    /// Time step of the call (s).
+    pub dt_s: f64,
+    /// Age at the start of the step (s), when known.
+    pub age_start_s: Option<f64>,
+    /// Quantities present, from [`QUANTITIES`].
+    pub quantities: Vec<String>,
+    /// Iterations with Jacobian blocks.
+    pub jacobian_iterations: Vec<usize>,
+    /// Path of the step dump holding the records.
+    pub file: String,
+}
+
+impl SnapshotEntry {
+    /// Whether `quantity` is present.
+    #[must_use]
+    pub fn has(&self, quantity: &str) -> bool {
+        self.quantities.iter().any(|q| q == quantity)
+    }
+}
+
+/// The parsed manifest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Manifest {
+    /// Suite (`star`, `binary`, `astero`).
+    pub suite: String,
+    /// Case name.
+    pub case: String,
+    /// 1-based part (solver stage) of the case.
+    pub part: usize,
+    /// Frozen engine name (`mesa-26.4.1`).
+    pub engine: String,
+    /// Frozen engine version.
+    pub engine_version: String,
+    /// Zone ordering (`surface-first`).
+    pub zone_order: String,
+    /// Species names in network order, when known.
+    pub species_names: Vec<String>,
+    /// Files of the snapshot.
+    pub files: Vec<FileEntry>,
+    /// Captured solver calls.
+    pub snapshots: Vec<SnapshotEntry>,
+}
+
+fn err(msg: impl Into<String>) -> CaptureError {
+    CaptureError::Manifest(msg.into())
+}
+
+fn table<'a>(parent: &'a Table, key: &str) -> Result<&'a Table, CaptureError> {
+    parent
+        .get(key)
+        .and_then(Item::as_table)
+        .ok_or_else(|| err(format!("missing table [{key}]")))
+}
+
+fn string(t: &Table, key: &str, ctx: &str) -> Result<String, CaptureError> {
+    t.get(key)
+        .and_then(Item::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| err(format!("{ctx}.{key} must be a string")))
+}
+
+fn integer(t: &Table, key: &str, ctx: &str) -> Result<i64, CaptureError> {
+    t.get(key)
+        .and_then(Item::as_integer)
+        .ok_or_else(|| err(format!("{ctx}.{key} must be an integer")))
+}
+
+fn unsigned<T: TryFrom<i64>>(
+    t: &Table,
+    key: &str,
+    ctx: &str,
+) -> Result<T, CaptureError> {
+    T::try_from(integer(t, key, ctx)?)
+        .map_err(|_| err(format!("{ctx}.{key} out of range")))
+}
+
+fn float(t: &Table, key: &str, ctx: &str) -> Result<f64, CaptureError> {
+    t.get(key)
+        .and_then(Item::as_float)
+        .ok_or_else(|| err(format!("{ctx}.{key} must be a float")))
+}
+
+fn strings(
+    t: &Table,
+    key: &str,
+    ctx: &str,
+) -> Result<Vec<String>, CaptureError> {
+    let arr = t
+        .get(key)
+        .and_then(Item::as_array)
+        .ok_or_else(|| err(format!("{ctx}.{key} must be an array")))?;
+    arr.iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| err(format!("{ctx}.{key} holds a non-string")))
+        })
+        .collect()
+}
+
+fn integers(
+    t: &Table,
+    key: &str,
+    ctx: &str,
+) -> Result<Vec<usize>, CaptureError> {
+    let arr = t
+        .get(key)
+        .and_then(Item::as_array)
+        .ok_or_else(|| err(format!("{ctx}.{key} must be an array")))?;
+    arr.iter()
+        .map(|v| {
+            v.as_integer()
+                .and_then(|i| usize::try_from(i).ok())
+                .ok_or_else(|| err(format!("{ctx}.{key} holds a non-index")))
+        })
+        .collect()
+}
+
+impl FileEntry {
+    fn parse(t: &Table) -> Result<Self, CaptureError> {
+        let f = Self {
+            path: string(t, "path", "files")?,
+            role: string(t, "role", "files")?,
+            facility: string(t, "facility", "files")?,
+            sha256: string(t, "sha256", "files")?,
+            bytes: unsigned(t, "bytes", "files")?,
+        };
+        if !FACILITIES.contains(&f.facility.as_str()) {
+            return Err(err(format!("unknown facility {:?}", f.facility)));
+        }
+        if f.sha256.len() != 64
+            || !f
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(err(format!("{}: malformed sha256", f.path)));
+        }
+        if f.path.starts_with('/') || f.path.split('/').any(|p| p == "..") {
+            return Err(err(format!("{}: path leaves the snapshot", f.path)));
+        }
+        Ok(f)
+    }
+}
+
+impl SnapshotEntry {
+    fn parse(t: &Table) -> Result<Self, CaptureError> {
+        let ctx = "snapshots";
+        let s = Self {
+            star: unsigned(t, "star", ctx)?,
+            model: unsigned(t, "model", ctx)?,
+            call: unsigned(t, "call", ctx)?,
+            nz: unsigned(t, "nz", ctx)?,
+            dt_s: float(t, "dt_s", ctx)?,
+            age_start_s: match t.get("age_start_s") {
+                None => None,
+                Some(_) => Some(float(t, "age_start_s", ctx)?),
+            },
+            quantities: strings(t, "quantities", ctx)?,
+            jacobian_iterations: integers(t, "jacobian_iterations", ctx)?,
+            file: string(t, "file", ctx)?,
+        };
+        if let Some(q) = s
+            .quantities
+            .iter()
+            .find(|q| !QUANTITIES.contains(&q.as_str()))
+        {
+            return Err(err(format!("unknown quantity {q:?}")));
+        }
+        Ok(s)
+    }
+}
+
+impl Manifest {
+    /// Parses manifest text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Manifest`] for invalid TOML, a wrong schema,
+    /// a missing or mistyped key, an unknown facility or quantity, a
+    /// duplicate file or snapshot, or a snapshot naming an unlisted file.
+    pub fn parse(text: &str) -> Result<Self, CaptureError> {
+        let doc: DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| err(e.to_string()))?;
+        let root = doc.as_table();
+        let schema = string(root, "schema", "manifest")?;
+        if schema != SCHEMA {
+            return Err(err(format!("schema {schema:?}, expected {SCHEMA:?}")));
+        }
+        let case = table(root, "case")?;
+        let engine = table(root, "engine")?;
+        let conv = table(root, "conventions")?;
+        let layout = table(root, "layout")?;
+        let mut files = Vec::new();
+        if let Some(item) = root.get("files") {
+            let arr = item
+                .as_array_of_tables()
+                .ok_or_else(|| err("files must be an array of tables"))?;
+            for t in arr {
+                let f = FileEntry::parse(t)?;
+                if files.iter().any(|g: &FileEntry| g.path == f.path) {
+                    return Err(err(format!("{}: listed twice", f.path)));
+                }
+                files.push(f);
+            }
+        }
+        let mut snapshots = Vec::new();
+        if let Some(item) = root.get("snapshots") {
+            let arr = item
+                .as_array_of_tables()
+                .ok_or_else(|| err("snapshots must be an array of tables"))?;
+            for t in arr {
+                let s = SnapshotEntry::parse(t)?;
+                if !files
+                    .iter()
+                    .any(|f| f.path == s.file && f.role == "stepdump")
+                {
+                    return Err(err(format!(
+                        "snapshot of model {} names unlisted step dump {}",
+                        s.model, s.file
+                    )));
+                }
+                if snapshots.iter().any(|o: &SnapshotEntry| {
+                    o.star == s.star && o.model == s.model && o.call == s.call
+                }) {
+                    return Err(err(format!(
+                        "snapshot star {} model {} call {} listed twice",
+                        s.star, s.model, s.call
+                    )));
+                }
+                snapshots.push(s);
+            }
+        }
+        Ok(Self {
+            suite: string(case, "suite", "case")?,
+            case: string(case, "case", "case")?,
+            part: unsigned(case, "part", "case")?,
+            engine: string(engine, "name", "engine")?,
+            engine_version: string(engine, "version", "engine")?,
+            zone_order: string(conv, "zone_order", "conventions")?,
+            species_names: strings(layout, "species_names", "layout")?,
+            files,
+            snapshots,
+        })
+    }
+
+    /// Reads and parses `dir/manifest.toml`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Io`] when the file cannot be read, otherwise
+    /// as for [`Manifest::parse`].
+    pub fn read(dir: &Path) -> Result<Self, CaptureError> {
+        let path = dir.join("manifest.toml");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| CaptureError::Io {
+                path: path.display().to_string(),
+                message: e.to_string(),
+            })?;
+        Self::parse(&text)
+    }
+
+    /// Checks every listed file under `dir` against its size and SHA-256.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Io`] for an unreadable file and
+    /// [`CaptureError::HashMismatch`] for a changed one.
+    pub fn verify(&self, dir: &Path) -> Result<(), CaptureError> {
+        for f in &self.files {
+            let (digest, bytes) = hash_file(&dir.join(&f.path))?;
+            if digest != f.sha256 || bytes != f.bytes {
+                return Err(CaptureError::HashMismatch {
+                    path: f.path.clone(),
+                    expected: format!("{} ({} bytes)", f.sha256, f.bytes),
+                    actual: format!("{digest} ({bytes} bytes)"),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The snapshot entry of `(star, model, call)`.
+    #[must_use]
+    pub fn snapshot(
+        &self,
+        star: usize,
+        model: u64,
+        call: usize,
+    ) -> Option<&SnapshotEntry> {
+        self.snapshots
+            .iter()
+            .find(|s| s.star == star && s.model == model && s.call == call)
+    }
+}

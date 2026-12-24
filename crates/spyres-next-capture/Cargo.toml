@@ -1,0 +1,17 @@
+[package]
+name = "spyres-next-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Loader of frozen-engine captures (spyres-capture/1) into the clean-slate spyres engine's types (v0.3.0 lab, #2219)"
+publish = false
+
+[dependencies]
+spyres-next-engine = { path = "../spyres-next-engine" }
+spyres-next-num = { path = "../spyres-next-num" }
+toml_edit.workspace = true
+
+[lints]
+workspace = true
