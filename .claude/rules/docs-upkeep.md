@@ -42,7 +42,7 @@ Every Cargo crate and Python subpackage maps to specific concept explainers, use
 | `spyres-next-phys`, `spyres-next-transport` | (none) | `concepts/stellar-structure.md`, `concepts/mixing-and-rotation.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/rust-crates.md` |
 | `spyres-next-binary` | (none) | `concepts/binaries.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/rust-crates.md` |
 | `spyres-next-gpu-sys`, `spyres-next-gpu` (lab only; no release without approval) | (none yet; lab only) | (none) | (none) | `reference/api/index.md` | `design/spyres-engine-v030.md` |
-| (scorer, ladder and ledger tooling; `benchmarks/v030/`) | `lab` (tooling, not a mirror of engine functions) | `how-it-works/validation.md` | `guides/performance-and-numerics.md` | `reference/api/internal-testing-bench.md` | `design/spyres-engine-v030.md`, `benchmarks/tolerance-and-discrepancy-ledger.md` |
+| (Python lab tooling: scorer, ladder, ledger, timing, capture and profiles, not a mirror of engine functions; `benchmarks/v030/`) | `lab` | `how-it-works/validation.md` | `guides/performance-and-numerics.md` | `reference/api/internal-testing-bench.md` | `design/spyres-engine-v030.md`, `benchmarks/tolerance-and-discrepancy-ledger.md` |
 
 ---
 
