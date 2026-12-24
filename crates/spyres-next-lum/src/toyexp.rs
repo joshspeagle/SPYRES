@@ -24,6 +24,8 @@
 //! `floor-stop` arm only in the stopping test. A second, fixed-length
 //! solve of 12 iterations per arm measures the residual floor per zone
 //! (the largest scaled luminosity-row residual over iterations 6 to 12).
+// Prototype replay code of `p-lum-2224-v1`, kept as measured.
+#![allow(clippy::many_single_char_names)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -88,7 +90,7 @@ struct Problem {
     dt: f64,
 }
 
-fn refresh(
+pub(crate) fn refresh(
     state: &State,
     d: &mut Derived,
     work: &mut CostCounters,
@@ -193,7 +195,8 @@ fn solve(
     let w: Vec<f64> = (0..nz)
         .map(|k| {
             let c: f64 = if k == 0 { 1e-6 } else { 1.0 };
-            let scal = c.min(1e8 * e0[k] * p.start.dm[k] / e_int) * p.dt / e0[k];
+            let scal =
+                c.min(1e8 * e0[k] * p.start.dm[k] / e_int) * p.dt / e0[k];
             l_scale / p.start.dm[k] * scal
         })
         .collect();
@@ -238,6 +241,7 @@ fn solve(
             extras: &NoExtras,
             products: &products,
             zones: 0..nz,
+            eliminated: &[],
         };
         RowContributor::<Exact>::prepare_iterate(
             &phys,
@@ -342,7 +346,8 @@ fn solve(
             }
         }
         let fac = lin.factor(&jac, &mut work).map_err(|e| e.to_string())?;
-        lin.solve(&fac, &mut rhs, &mut work).map_err(|e| e.to_string())?;
+        lin.solve(&fac, &mut rhs, &mut work)
+            .map_err(|e| e.to_string())?;
         let mut rel = 0.0_f64;
         for k in 0..nz {
             for j in 0..nb {
@@ -456,7 +461,9 @@ pub fn cmd_toy(
     let mut recipe = BTreeMap::new();
     recipe.insert(
         "kind".to_owned(),
-        Value::from("toy-star structure solves, MESA energy-row scaling, gold2"),
+        Value::from(
+            "toy-star structure solves, MESA energy-row scaling, gold2",
+        ),
     );
     recipe.insert("mass_msun".to_owned(), fv(mass));
     recipe.insert(
@@ -509,10 +516,23 @@ pub fn cmd_toy(
             );
             rows.push(Value::Object(
                 [
-                    ("model", Value::Int(i64::try_from(p.start.model_number).unwrap_or(0))),
-                    ("nz", Value::Int(i64::try_from(p.start.n_zones()).unwrap_or(0))),
+                    (
+                        "model",
+                        Value::Int(
+                            i64::try_from(p.start.model_number).unwrap_or(0),
+                        ),
+                    ),
+                    (
+                        "nz",
+                        Value::Int(
+                            i64::try_from(p.start.n_zones()).unwrap_or(0),
+                        ),
+                    ),
                     ("dt_s", fv(p.dt)),
-                    ("gold2_iteration", Value::Int(i64::try_from(g.converged_at).unwrap_or(0))),
+                    (
+                        "gold2_iteration",
+                        Value::Int(i64::try_from(g.converged_at).unwrap_or(0)),
+                    ),
                     ("floor_max", fv(pm)),
                     ("floor_frac_le_1e9", fv(f9)),
                 ]
@@ -534,7 +554,10 @@ pub fn cmd_toy(
         m.insert("floor_max".to_owned(), fv(fmax));
         m.insert(
             "floor_median".to_owned(),
-            fv(zones_all.get(zones_all.len() / 2).copied().unwrap_or(f64::NAN)),
+            fv(zones_all
+                .get(zones_all.len() / 2)
+                .copied()
+                .unwrap_or(f64::NAN)),
         );
         m.insert("detail".to_owned(), Value::Array(rows));
         println!(

@@ -58,6 +58,10 @@ pub struct AssemblyCtx<'a, E: Extras> {
     /// rows only for zones in this range; it may read any zone (its
     /// stencil neighbours), whose state and microphysics are current.
     pub zones: Range<usize>,
+    /// This contributor's eliminated unknowns at the current iterate
+    /// ([`RowContributor::eliminated_per_zone`] per zone, zone-major; empty
+    /// when it has none).
+    pub eliminated: &'a [f64],
 }
 
 /// A component that adds unknowns and rows to the global Newton system,
@@ -90,6 +94,23 @@ pub struct AssemblyCtx<'a, E: Extras> {
 /// The defaults contribute nothing, so a component that works outside the
 /// Newton solve (a split operator, remesh-on-demand) needs no code here
 /// beyond `type Scratch = ();`.
+///
+/// **Eliminated unknowns** (`#2224`). A contributor may carry per-zone
+/// unknowns `y` that live only inside one Newton solve, each tied to the
+/// layout's unknowns by a linear link row `C_k(x, y) = g_k(x) - y_k = 0`
+/// that is eliminated by static condensation, so the matrix keeps the
+/// layout's block size. The contributor writes its rows in terms of `y`
+/// (read from [`AssemblyCtx::eliminated`]) and assembles the *condensed*
+/// Jacobian, `dF/dx + (dF/dy)(dg/dx)`. The Newton loop then calls
+/// [`init_eliminated`](RowContributor::init_eliminated) at the start of
+/// every solve (`y = g(x)`), [`condense`](RowContributor::condense) on the
+/// right-hand side before each linear solve (`rhs -= (dF/dy) C`), and
+/// [`recover`](RowContributor::recover) after the correction is limited
+/// (`y += (dg/dx) dx + s C`, with `s` the step fraction kept). Nothing is
+/// stored in [`State`]: a try, a stage, a retry and a restart all start
+/// from `y = g(x)`, and a remesh never sees `y`. The use that motivates it
+/// is luminosity carried as per-cell increments, whose energy row would
+/// otherwise be limited by the rounding of the face luminosity.
 pub trait RowContributor<P: MathPolicy> {
     /// Working storage the engine owns and passes to every residual and
     /// Jacobian call (`()` when none is needed).
@@ -172,5 +193,72 @@ pub trait RowContributor<P: MathPolicy> {
     ) -> Result<(), SolveError> {
         let _ = (ctx, x, jac, scratch, work);
         Ok(())
+    }
+
+    /// Eliminated unknowns per zone (none by default).
+    fn eliminated_per_zone(&self) -> usize {
+        0
+    }
+
+    /// Sets the eliminated unknowns `y` (length `n_zones *
+    /// eliminated_per_zone()`) from iterate `x`, so that every link row
+    /// holds: `y = g(x)`.
+    fn init_eliminated(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        y: &mut [f64],
+    ) {
+        let _ = (layout, start, x, y);
+    }
+
+    /// Condenses the link rows into the right-hand side `rhs` (which holds
+    /// `-F` on entry): `rhs -= (dF/dy) C(x, y)`, using `jac`, the matrix
+    /// that is factored for this solve.
+    fn condense(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        y: &[f64],
+        jac: &BlockTridiagonal,
+        rhs: &mut [f64],
+    ) {
+        let _ = (layout, start, x, y, jac, rhs);
+    }
+
+    /// Recovers the eliminated unknowns' correction from the applied
+    /// correction `dx` of the layout's unknowns (already limited by the
+    /// globalization, which kept `step_fraction` of the full step), at the
+    /// iterate `x` the correction was computed from: `y += (dg/dx) dx +
+    /// step_fraction C(x, y)`.
+    fn recover(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        dx: &[f64],
+        step_fraction: f64,
+        y: &mut [f64],
+    ) {
+        let _ = (layout, start, x, dx, step_fraction, y);
+    }
+
+    /// Adjusts the rounding floor of the residual rows (`floor`, computed by
+    /// the engine from the condensed Jacobian as `2^-53 sum_j |J_ij| |x_j|`)
+    /// for the columns whose dependence really runs through `y`: the share
+    /// of those entries is replaced by `2^-53 |dF/dy| |y|` and the rounding
+    /// of the contributor's own evaluation of that term.
+    fn adjust_floor(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        y: &[f64],
+        jac: &BlockTridiagonal,
+        floor: &mut [f64],
+    ) {
+        let _ = (layout, start, x, y, jac, floor);
     }
 }

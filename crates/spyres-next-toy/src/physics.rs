@@ -51,10 +51,11 @@ use spyres_next_engine::kernel::ZoneSample;
 use spyres_next_engine::micro::{
     BatchKey, Field, NetOut, Provider, ThermoBatch,
 };
+use spyres_next_engine::newton::UNIT_ROUNDOFF;
 use spyres_next_engine::physics::{declare_hydrostatic, Physics};
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{
-    Derived, LayoutBuilder, State, StructVar, VarClass,
+    Derived, Layout, LayoutBuilder, State, StructVar, VarClass,
 };
 use spyres_next_engine::Component;
 use spyres_next_num::{
@@ -210,6 +211,8 @@ struct ZoneConst {
     rho_start: f64,
     dt: f64,
     l_scale: f64,
+    /// Factor applied to the luminosity row ([`EnergyScale`]).
+    l_weight: f64,
     conv: Convection,
     ln_mu: f64,
     ln_mu_out: f64,
@@ -217,11 +220,16 @@ struct ZoneConst {
 
 /// The four residual rows of one zone, in the order
 /// (hydrostatic, temperature gradient, radius, luminosity).
+///
+/// `dl`, when given, is the zone's luminosity increment `L_k - L_{k+1}`
+/// carried as an eliminated unknown ([`LumForm::Increment`]); otherwise the
+/// row differences the face luminosities.
 fn zone_rows<R: Real, E: Extras>(
     z: &ZoneConst,
     out: Option<Cell<R>>,
     own: Cell<R>,
     inn: Option<Cell<R>>,
+    dl: Option<R>,
     extras: &E,
 ) -> [R; 4] {
     let c = R::cst;
@@ -244,8 +252,9 @@ fn zone_rows<R: Real, E: Extras>(
         lum: own.lum,
     };
     let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
-    let lumin = (own.lum - l_in - c(z.dm) * (own.eps + extra + eps_grav))
-        / c(z.l_scale);
+    let dl = dl.unwrap_or(own.lum - l_in);
+    let lumin = (dl - c(z.dm) * (own.eps + extra + eps_grav))
+        / c(z.l_scale / z.l_weight);
     let (hydro, tgrad) = match out {
         None => {
             // Grey boundary condition at the centre of cell 0.
@@ -293,6 +302,23 @@ fn zone_rows<R: Real, E: Extras>(
         }
     };
     [hydro, tgrad, radius, lumin]
+}
+
+/// Block position of `L` in `layout` (the toy always declares it).
+fn lum_offset(layout: &Layout) -> usize {
+    layout
+        .offset(VarClass::Structure(StructVar::Lum))
+        .unwrap_or(NV - 1)
+}
+
+/// Link residual `C_k = L_k - L_{k+1} - dL_k` of zone `k`.
+fn link(x: &[f64], y: &[f64], nb: usize, l: usize, k: usize) -> f64 {
+    let inner = if k + 1 < y.len() {
+        x[(k + 1) * nb + l]
+    } else {
+        0.0
+    };
+    (x[k * nb + l] - inner) - y[k]
 }
 
 /// `ln mu` of cell `k` of `state`.
@@ -373,6 +399,38 @@ pub struct ToyStructure {
     e_start: Vec<f64>,
     ln_mu: Vec<f64>,
     m_face: Vec<f64>,
+    /// How the luminosity row reads the luminosity (`#2224`).
+    pub lum_form: LumForm,
+    /// Scaling of the luminosity row (`#2224`).
+    pub energy_scale: EnergyScale,
+    /// Per try: the factor of each zone's luminosity row.
+    l_weight: Vec<f64>,
+}
+
+/// How the luminosity row reads the luminosity (`#2224`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LumForm {
+    /// `L_k - L_{k+1}` from the stored face luminosities.
+    #[default]
+    Face,
+    /// The increment `dL_k = L_k - L_{k+1}` carried as an eliminated
+    /// Newton unknown, so the row is not limited by the rounding of `L_k`.
+    Increment,
+}
+
+/// Scaling of the luminosity row (`#2224`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EnergyScale {
+    /// Divided by `L_scale`, the largest `|L|` at the start of the step.
+    #[default]
+    Unit,
+    /// MESA's energy-equation scaling (`star_utils.f90:3678-3696` at tag
+    /// `26.4.1`, `dedt_eqn_r_scale = 1d8`): the row times
+    /// `L_scale scal_k / dm_k` with `scal_k = min(c_k, 1e8 e_k^n dm_k /
+    /// E^n) dt / e_k^n`, `c_k = 1e-6` at the surface and 1 elsewhere, and
+    /// `E^n = sum_k e_k^n dm_k` (with the try's composition). A residual
+    /// test on this scaling sees the luminosity rounding as MESA does.
+    Mesa,
 }
 
 impl ToyStructure {
@@ -389,7 +447,37 @@ impl ToyStructure {
             e_start: Vec::new(),
             ln_mu: Vec::new(),
             m_face: Vec::new(),
+            lum_form: LumForm::Face,
+            energy_scale: EnergyScale::Unit,
+            l_weight: Vec::new(),
         }
+    }
+
+    /// The same equations with luminosity form `lum_form` and row scaling
+    /// `energy_scale`.
+    #[must_use]
+    pub const fn with_lum(
+        mut self,
+        lum_form: LumForm,
+        energy_scale: EnergyScale,
+    ) -> Self {
+        self.lum_form = lum_form;
+        self.energy_scale = energy_scale;
+        self
+    }
+
+    /// Derivative of zone `k`'s luminosity row with respect to its
+    /// increment, in the residual's units times the layout's row scale
+    /// (`l` is the block position of `L`); valid after
+    /// `prepare_structure`.
+    #[must_use]
+    pub fn row_per_increment(
+        &self,
+        layout: &Layout,
+        l: usize,
+        k: usize,
+    ) -> f64 {
+        self.l_weight[k] / self.l_scale * layout.row_scale(l)
     }
 
     fn network_at<P: MathPolicy>(
@@ -421,6 +509,7 @@ impl ToyStructure {
             rho_start: self.rho_start[k],
             dt: ctx_dt,
             l_scale: self.l_scale,
+            l_weight: self.l_weight[k],
             conv: self.conv,
             ln_mu: self.ln_mu[k],
             ln_mu_out: if k > 0 { self.ln_mu[k - 1] } else { 0.0 },
@@ -428,7 +517,13 @@ impl ToyStructure {
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
-        for v in [&self.rho_start, &self.e_start, &self.ln_mu, &self.m_face] {
+        for v in [
+            &self.rho_start,
+            &self.e_start,
+            &self.ln_mu,
+            &self.m_face,
+            &self.l_weight,
+        ] {
             if v.len() != nz {
                 return Err(SolveError::Shape {
                     expected: nz,
@@ -475,7 +570,7 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
         _start: &State,
         trial: &State,
         _products: &StepProducts,
-        _dt: f64,
+        dt: f64,
         _work: &mut CostCounters,
     ) -> Result<(), EngineError> {
         let nz = trial.n_zones();
@@ -495,7 +590,112 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
         self.ln_mu.clear();
         self.ln_mu.extend((0..nz).map(|k| ln_mu::<P>(trial, k)));
         self.m_face = face_masses(&trial.dm);
+        self.l_weight.clear();
+        match self.energy_scale {
+            EnergyScale::Unit => self.l_weight.resize(nz, 1.0),
+            EnergyScale::Mesa => {
+                let e_int: f64 = self
+                    .e_start
+                    .iter()
+                    .zip(&trial.dm)
+                    .map(|(e, m)| e * m)
+                    .sum();
+                self.l_weight.extend((0..nz).map(|k| {
+                    let (e, dm) = (self.e_start[k], trial.dm[k]);
+                    let c = if k == 0 { 1e-6 } else { 1.0 };
+                    let scal = (1e8 * e * dm / e_int).min(c) * dt / e;
+                    self.l_scale * scal / dm
+                }));
+            }
+        }
         Ok(())
+    }
+
+    fn eliminated_per_zone(&self) -> usize {
+        usize::from(self.lum_form == LumForm::Increment)
+    }
+
+    fn init_eliminated(
+        &self,
+        layout: &Layout,
+        _start: &State,
+        x: &[f64],
+        y: &mut [f64],
+    ) {
+        let (nb, l) = (layout.block_size(), lum_offset(layout));
+        let nz = y.len();
+        for k in 0..nz {
+            let inner = if k + 1 < nz { x[(k + 1) * nb + l] } else { 0.0 };
+            y[k] = x[k * nb + l] - inner;
+        }
+    }
+
+    fn condense(
+        &self,
+        layout: &Layout,
+        _start: &State,
+        x: &[f64],
+        y: &[f64],
+        _jac: &BlockTridiagonal,
+        rhs: &mut [f64],
+    ) {
+        let (nb, l) = (layout.block_size(), lum_offset(layout));
+        for k in 0..y.len() {
+            let a = self.row_per_increment(layout, l, k);
+            rhs[k * nb + l] -= a * link(x, y, nb, l, k);
+        }
+    }
+
+    fn recover(
+        &self,
+        layout: &Layout,
+        _start: &State,
+        x: &[f64],
+        dx: &[f64],
+        step_fraction: f64,
+        y: &mut [f64],
+    ) {
+        let (nb, l) = (layout.block_size(), lum_offset(layout));
+        let nz = y.len();
+        for k in 0..nz {
+            let c = link(x, y, nb, l, k);
+            let inner = if k + 1 < nz {
+                dx[(k + 1) * nb + l]
+            } else {
+                0.0
+            };
+            y[k] += (dx[k * nb + l] - inner) + step_fraction * c;
+        }
+    }
+
+    /// The representation floor counts `|a_k| u (|L_k| + |L_{k+1}|)` for
+    /// the luminosity row's face luminosities; with the increment carried,
+    /// the row reads `dL_k` instead, rounded once when stored and once when
+    /// the row adds it to the source terms, so that share becomes
+    /// `2 |a_k| u |dL_k|`.
+    fn adjust_floor(
+        &self,
+        layout: &Layout,
+        _start: &State,
+        x: &[f64],
+        y: &[f64],
+        _jac: &BlockTridiagonal,
+        floor: &mut [f64],
+    ) {
+        let (nb, l) = (layout.block_size(), lum_offset(layout));
+        let nz = y.len();
+        for k in 0..nz {
+            let a = self.row_per_increment(layout, l, k).abs();
+            let inner = if k + 1 < nz {
+                x[(k + 1) * nb + l].abs()
+            } else {
+                0.0
+            };
+            let face = a * UNIT_ROUNDOFF * (x[k * nb + l].abs() + inner);
+            let own = 2.0 * a * UNIT_ROUNDOFF * y[k].abs();
+            let i = k * nb + l;
+            floor[i] = (floor[i] - face).max(0.0) + own;
+        }
     }
 
     /// Evaluates the network once per iterate, for the residual and the
@@ -529,11 +729,14 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
         };
         for k in ctx.zones.clone() {
             let z = self.zone_const(ctx.dt, trial, k);
+            let dl = (!ctx.eliminated.is_empty())
+                .then(|| Plain::<P>::new(ctx.eliminated[k]));
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.plain::<P>(k - 1)),
                 cells.plain::<P>(k),
                 (k + 1 < nz).then(|| cells.plain::<P>(k + 1)),
+                dl,
                 ctx.extras,
             );
             for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
@@ -567,6 +770,9 @@ impl<P: MathPolicy> RowContributor<P> for ToyStructure {
                 (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
                 cells.dual::<P>(k, 1, o),
                 (k + 1 < nz).then(|| cells.dual::<P>(k + 1, 2, o)),
+                // The condensed Jacobian: `d(dL_k)/dx` is the derivative of
+                // `L_k - L_{k+1}`, so the face form gives it exactly.
+                None,
                 ctx.extras,
             );
             for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {

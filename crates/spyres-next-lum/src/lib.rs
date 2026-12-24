@@ -17,5 +17,6 @@
 
 pub mod capreplay;
 pub mod dd;
+pub mod engexp;
 pub mod lincost;
 pub mod toyexp;

@@ -374,6 +374,9 @@ struct RowScratch<P: MathPolicy, R: Recipe<P>> {
     /// their allocation.
     ranges: Vec<Range<usize>>,
     halos: Vec<Range<usize>>,
+    /// Eliminated unknowns of physics, transport, mesh and burn, in that
+    /// order (`#2224`); they live for one Newton solve.
+    elim: [Vec<f64>; 4],
 }
 
 impl<P: MathPolicy, R: Recipe<P>> RowScratch<P, R> {
@@ -385,6 +388,7 @@ impl<P: MathPolicy, R: Recipe<P>> RowScratch<P, R> {
             burn: Default::default(),
             ranges: Vec::new(),
             halos: Vec::new(),
+            elim: Default::default(),
         }
     }
 }
@@ -426,6 +430,7 @@ macro_rules! assembly_ctx {
             extras: $s.extras,
             products: $s.products,
             zones: $z,
+            eliminated: &[],
         }
     };
 }
@@ -456,27 +461,38 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> StageSystem<'_, P, R, E> {
         )?;
         let (nv, scaled) = (self.layout.n_vars(), self.layout.is_scaled());
         let ctx = assembly_ctx!(self, hull);
-        let rows = &mut *self.rows;
+        let RowScratch {
+            physics: s_physics,
+            transport: s_transport,
+            mesh: s_mesh,
+            burn: s_burn,
+            elim,
+            ..
+        } = &mut *self.rows;
+        let [e_physics, e_transport, e_mesh, e_burn] = &*elim;
+        let (cp, ct) = (with(&ctx, e_physics), with(&ctx, e_transport));
+        let (cm, cb) = (with(&ctx, e_mesh), with(&ctx, e_burn));
         let t = self.transport;
-        self.physics
-            .prepare_iterate(&ctx, &mut rows.physics, work)?;
+        self.physics.prepare_iterate(&cp, s_physics, work)?;
         if let Some(t) = t {
-            t.prepare_iterate(&ctx, &mut rows.transport, work)?;
+            t.prepare_iterate(&ct, s_transport, work)?;
         }
-        self.mesh.prepare_iterate(&ctx, &mut rows.mesh, work)?;
-        self.burn.prepare_iterate(&ctx, &mut rows.burn, work)?;
+        self.mesh.prepare_iterate(&cm, s_mesh, work)?;
+        self.burn.prepare_iterate(&cb, s_burn, work)?;
         for range in ranges {
             let ctx = AssemblyCtx {
                 zones: range.clone(),
                 ..ctx
             };
+            let (cp, ct) = (with(&ctx, e_physics), with(&ctx, e_transport));
+            let (cm, cb) = (with(&ctx, e_mesh), with(&ctx, e_burn));
             f[range.start * nb..range.end * nb].fill(0.0);
-            self.physics.residual(&ctx, x, f, &mut rows.physics, work)?;
+            self.physics.residual(&cp, x, f, s_physics, work)?;
             if let Some(t) = t {
-                t.residual(&ctx, x, f, &mut rows.transport, work)?;
+                t.residual(&ct, x, f, s_transport, work)?;
             }
-            self.mesh.residual(&ctx, x, f, &mut rows.mesh, work)?;
-            self.burn.residual(&ctx, x, f, &mut rows.burn, work)?;
+            self.mesh.residual(&cm, x, f, s_mesh, work)?;
+            self.burn.residual(&cb, x, f, s_burn, work)?;
             if scaled {
                 for k in range.clone() {
                     for i in 0..nv {
@@ -488,13 +504,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> StageSystem<'_, P, R, E> {
                 continue;
             };
             jac.clear_zones(range.clone());
-            self.physics
-                .jacobian(&ctx, x, jac, &mut rows.physics, work)?;
+            self.physics.jacobian(&cp, x, jac, s_physics, work)?;
             if let Some(t) = t {
-                t.jacobian(&ctx, x, jac, &mut rows.transport, work)?;
+                t.jacobian(&ct, x, jac, s_transport, work)?;
             }
-            self.mesh.jacobian(&ctx, x, jac, &mut rows.mesh, work)?;
-            self.burn.jacobian(&ctx, x, jac, &mut rows.burn, work)?;
+            self.mesh.jacobian(&cm, x, jac, s_mesh, work)?;
+            self.burn.jacobian(&cb, x, jac, s_burn, work)?;
             for k in range.clone() {
                 if scaled {
                     for i in 0..nv {
@@ -568,6 +583,177 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> NonlinearSystem
 
     fn weights(&self, x: &[f64], w: &mut [f64]) {
         self.integrator.weights(self.layout, x, w);
+    }
+
+    fn begin_solve(&mut self, x: &[f64]) {
+        let (layout, start, nz) =
+            (self.layout, self.start, self.trial.n_zones());
+        let e = &mut self.rows.elim;
+        let init = |c: &dyn ElimHooks, y: &mut Vec<f64>| {
+            y.clear();
+            y.resize(nz * c.per_zone(), 0.0);
+            if !y.is_empty() {
+                c.init(layout, start, x, y);
+            }
+        };
+        init(&Hooks::<P, _>::new(self.physics), &mut e[0]);
+        match self.transport {
+            Some(t) => init(&Hooks::<P, _>::new(t), &mut e[1]),
+            None => e[1].clear(),
+        }
+        init(&Hooks::<P, _>::new(self.mesh), &mut e[2]);
+        init(&Hooks::<P, _>::new(self.burn), &mut e[3]);
+    }
+
+    fn condense(&mut self, x: &[f64], jac: &BlockTridiagonal, rhs: &mut [f64]) {
+        let (layout, start) = (self.layout, self.start);
+        let e = &self.rows.elim;
+        let mut each = |c: &dyn ElimHooks, y: &[f64]| {
+            if !y.is_empty() {
+                c.condense(layout, start, x, y, jac, rhs);
+            }
+        };
+        each(&Hooks::<P, _>::new(self.physics), &e[0]);
+        if let Some(t) = self.transport {
+            each(&Hooks::<P, _>::new(t), &e[1]);
+        }
+        each(&Hooks::<P, _>::new(self.mesh), &e[2]);
+        each(&Hooks::<P, _>::new(self.burn), &e[3]);
+    }
+
+    fn recover(&mut self, x: &[f64], dx: &[f64], step_fraction: f64) {
+        let (layout, start) = (self.layout, self.start);
+        let e = &mut self.rows.elim;
+        let each = |c: &dyn ElimHooks, y: &mut Vec<f64>| {
+            if !y.is_empty() {
+                c.recover(layout, start, x, dx, step_fraction, y);
+            }
+        };
+        each(&Hooks::<P, _>::new(self.physics), &mut e[0]);
+        if let Some(t) = self.transport {
+            each(&Hooks::<P, _>::new(t), &mut e[1]);
+        }
+        each(&Hooks::<P, _>::new(self.mesh), &mut e[2]);
+        each(&Hooks::<P, _>::new(self.burn), &mut e[3]);
+    }
+
+    fn residual_floor(
+        &self,
+        x: &[f64],
+        jac: &BlockTridiagonal,
+        floor: &mut [f64],
+    ) {
+        crate::newton::representation_floor(self.layout, x, jac, floor);
+        let (layout, start) = (self.layout, self.start);
+        let e = &self.rows.elim;
+        let mut each = |c: &dyn ElimHooks, y: &[f64]| {
+            if !y.is_empty() {
+                c.adjust_floor(layout, start, x, y, jac, floor);
+            }
+        };
+        each(&Hooks::<P, _>::new(self.physics), &e[0]);
+        if let Some(t) = self.transport {
+            each(&Hooks::<P, _>::new(t), &e[1]);
+        }
+        each(&Hooks::<P, _>::new(self.mesh), &e[2]);
+        each(&Hooks::<P, _>::new(self.burn), &e[3]);
+    }
+}
+
+/// `c` with the eliminated unknowns `e`.
+fn with<'a, E: Extras>(
+    c: &AssemblyCtx<'a, E>,
+    e: &'a [f64],
+) -> AssemblyCtx<'a, E> {
+    AssemblyCtx {
+        eliminated: e,
+        zones: c.zones.clone(),
+        ..*c
+    }
+}
+
+/// Object-safe view of a contributor's eliminated-unknown hooks, so the
+/// four contributors of a recipe can be visited in one loop body.
+trait ElimHooks {
+    fn per_zone(&self) -> usize;
+    fn init(&self, layout: &Layout, start: &State, x: &[f64], y: &mut [f64]);
+    fn condense(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        y: &[f64],
+        jac: &BlockTridiagonal,
+        rhs: &mut [f64],
+    );
+    #[allow(clippy::too_many_arguments)]
+    fn recover(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        dx: &[f64],
+        step_fraction: f64,
+        y: &mut [f64],
+    );
+    fn adjust_floor(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        y: &[f64],
+        jac: &BlockTridiagonal,
+        floor: &mut [f64],
+    );
+}
+
+struct Hooks<'a, P, C>(&'a C, PhantomData<P>);
+
+impl<'a, P, C> Hooks<'a, P, C> {
+    const fn new(c: &'a C) -> Self {
+        Self(c, PhantomData)
+    }
+}
+
+impl<P: MathPolicy, C: RowContributor<P>> ElimHooks for Hooks<'_, P, C> {
+    fn per_zone(&self) -> usize {
+        self.0.eliminated_per_zone()
+    }
+    fn init(&self, layout: &Layout, start: &State, x: &[f64], y: &mut [f64]) {
+        self.0.init_eliminated(layout, start, x, y);
+    }
+    fn condense(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        y: &[f64],
+        jac: &BlockTridiagonal,
+        rhs: &mut [f64],
+    ) {
+        self.0.condense(layout, start, x, y, jac, rhs);
+    }
+    fn recover(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        dx: &[f64],
+        step_fraction: f64,
+        y: &mut [f64],
+    ) {
+        self.0.recover(layout, start, x, dx, step_fraction, y);
+    }
+    fn adjust_floor(
+        &self,
+        layout: &Layout,
+        start: &State,
+        x: &[f64],
+        y: &[f64],
+        jac: &BlockTridiagonal,
+        floor: &mut [f64],
+    ) {
+        self.0.adjust_floor(layout, start, x, y, jac, floor);
     }
 }
 

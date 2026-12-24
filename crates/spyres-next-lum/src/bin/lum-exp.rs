@@ -8,6 +8,12 @@
 //! lum-exp frozen  --ledger L --hash H SNAPSHOT_DIR...
 //! lum-exp toy     --ledger L --hash H --arm ARM [--mass M --every N --states N]
 //! ```
+#![allow(
+    clippy::similar_names,
+    clippy::many_single_char_names,
+    clippy::semicolon_if_nothing_returned,
+    clippy::type_complexity
+)]
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -80,12 +86,18 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--ledger" => o.ledger = PathBuf::from(val()?),
             "--hash" => o.hash = val()?,
             "--zones-out" => o.zones_out = Some(PathBuf::from(val()?)),
-            "--rounds" => o.rounds = val()?.parse().map_err(|e| format!("{e}"))?,
+            "--rounds" => {
+                o.rounds = val()?.parse().map_err(|e| format!("{e}"))?
+            }
             "--reps" => o.reps = val()?.parse().map_err(|e| format!("{e}"))?,
             "--arm" => o.arm = val()?,
             "--mass" => o.mass = val()?.parse().map_err(|e| format!("{e}"))?,
-            "--every" => o.every = val()?.parse().map_err(|e| format!("{e}"))?,
-            "--states" => o.states = val()?.parse().map_err(|e| format!("{e}"))?,
+            "--every" => {
+                o.every = val()?.parse().map_err(|e| format!("{e}"))?
+            }
+            "--states" => {
+                o.states = val()?.parse().map_err(|e| format!("{e}"))?
+            }
             s => o.dirs.push(PathBuf::from(s)),
         }
         i += if used { 2 } else { 1 };
@@ -139,7 +151,12 @@ fn cmd_capture(o: &Opts) -> Result<(), String> {
                 ("kind", "capture-replay structure-only".into()),
                 (
                     "captures",
-                    Value::Array(systems.iter().map(|s| Value::from(s.0.as_str())).collect()),
+                    Value::Array(
+                        systems
+                            .iter()
+                            .map(|s| Value::from(s.0.as_str()))
+                            .collect(),
+                    ),
                 ),
                 ("newton_iterations", Value::Int(8)),
                 ("plateau_iterations", "3..=8".into()),
@@ -147,7 +164,8 @@ fn cmd_capture(o: &Opts) -> Result<(), String> {
         );
         ledger.start_run(&start).map_err(|e| e.to_string())?;
         let mut detail = BTreeMap::new();
-        let (mut fmin, mut fbmin, mut fmax, mut omax) = (1.0_f64, 1.0_f64, 0.0_f64, 0.0_f64);
+        let (mut fmin, mut fbmin, mut fmax, mut omax) =
+            (1.0_f64, 1.0_f64, 0.0_f64, 0.0_f64);
         let mut meds = Vec::new();
         for (name, _dir, sys, exact) in &systems {
             let r = capreplay::run_arm(sys, exact, arm, 8)?;
@@ -155,7 +173,11 @@ fn cmd_capture(o: &Opts) -> Result<(), String> {
             let po: Vec<f64> = r
                 .plateau
                 .iter()
-                .map(|p| (0..NV).filter(|i| *i != sys.e).fold(0.0_f64, |a, i| a.max(p[i])))
+                .map(|p| {
+                    (0..NV)
+                        .filter(|i| *i != sys.e)
+                        .fold(0.0_f64, |a, i| a.max(p[i]))
+                })
                 .collect();
             let f9 = frac_le(&pe, 1e-9);
             let fb9 = frac_le(&r.bound, 1e-9);
@@ -216,7 +238,11 @@ fn cmd_capture(o: &Opts) -> Result<(), String> {
                         other
                     );
                 }
-                let f = dir.join(format!("{}_{}.tsv", name.replace('/', "__"), arm.name()));
+                let f = dir.join(format!(
+                    "{}_{}.tsv",
+                    name.replace('/', "__"),
+                    arm.name()
+                ));
                 std::fs::write(f, s).map_err(|e| e.to_string())?;
             }
         }
@@ -239,7 +265,10 @@ fn cmd_capture(o: &Opts) -> Result<(), String> {
 fn cmd_lincost(o: &Opts) -> Result<(), String> {
     let ledger = Ledger::new(&o.ledger);
     let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
-    let mut per_arm: BTreeMap<&str, (RunStart, BTreeMap<String, Value>, Vec<f64>)> = BTreeMap::new();
+    let mut per_arm: BTreeMap<
+        &str,
+        (RunStart, BTreeMap<String, Value>, Vec<f64>),
+    > = BTreeMap::new();
     for arm in ["baseline", "increment", "increment-block"] {
         let st = RunStart::begin(
             EXPERIMENT,
@@ -256,22 +285,38 @@ fn cmd_lincost(o: &Opts) -> Result<(), String> {
         per_arm.insert(arm, (st, BTreeMap::new(), Vec::new()));
     }
     for d in &o.dirs {
-        let cap = spyres_next_capture::Capture::open(d).map_err(|e| e.to_string())?;
+        let cap =
+            spyres_next_capture::Capture::open(d).map_err(|e| e.to_string())?;
         let entry = cap
             .manifest
             .snapshots
             .iter()
             .find(|s| !s.jacobian_iterations.is_empty())
             .ok_or("no Jacobian")?;
-        let snap = cap.snapshot(entry.star, entry.model, entry.call).map_err(|e| e.to_string())?;
+        let snap = cap
+            .snapshot(entry.star, entry.model, entry.call)
+            .map_err(|e| e.to_string())?;
         let names = snap.names;
         let zones = snap.call.zones.as_ref().ok_or("no zones")?;
-        let jac = snap.call.iteration(1).and_then(|i| i.jacobian.as_ref()).ok_or("no jac")?;
+        let jac = snap
+            .call
+            .iteration(1)
+            .and_then(|i| i.jacobian.as_ref())
+            .ok_or("no jac")?;
         let nvar = names.variables.len();
         let width = names.nvar_hydro + names.species;
-        let e = names.equations.iter().position(|q| q == "dlnE_dt").ok_or("no e")?;
-        let jl = names.variables.iter().position(|q| q == "L").ok_or("no L")?;
-        let l: Vec<f64> = (0..zones.nz).map(|k| zones.state[k * width + jl]).collect();
+        let e = names
+            .equations
+            .iter()
+            .position(|q| q == "dlnE_dt")
+            .ok_or("no e")?;
+        let jl = names
+            .variables
+            .iter()
+            .position(|q| q == "L")
+            .ok_or("no L")?;
+        let l: Vec<f64> =
+            (0..zones.nz).map(|k| zones.state[k * width + jl]).collect();
         let s4 = lincost::frozen_matrix(jac, NV, e, jl, &l, false);
         let s5 = lincost::frozen_matrix(jac, NV, e, jl, &l, true);
         let f12 = lincost::frozen_matrix(jac, nvar, e, jl, &l, false);
@@ -295,11 +340,19 @@ fn cmd_lincost(o: &Opts) -> Result<(), String> {
         println!("{name}: nz {} inverse growth s4 {:.3e} s5 {:.3e} full {:.3e} full+1 {:.3e}", zones.nz, growth[0], growth[1], growth[2], growth[3]);
         // Ratios per round against the baseline of the same block family.
         for (fam, base_i) in [("structure", 0_usize), ("full", 3)] {
-            for (arm, off) in [("baseline", 0_usize), ("increment", 1), ("increment-block", 2)] {
+            for (arm, off) in [
+                ("baseline", 0_usize),
+                ("increment", 1),
+                ("increment-block", 2),
+            ] {
                 let a = &t[base_i + off];
                 let b = &t[base_i];
-                let mut ratios: Vec<f64> =
-                    a.per_round.iter().zip(&b.per_round).map(|(x, y)| x / y).collect();
+                let mut ratios: Vec<f64> = a
+                    .per_round
+                    .iter()
+                    .zip(&b.per_round)
+                    .map(|(x, y)| x / y)
+                    .collect();
                 let mut abs = a.per_round.clone();
                 let rmed = median(&mut ratios);
                 let (rlo, rhi) = (ratios[0], ratios[ratios.len() - 1]);
@@ -363,14 +416,18 @@ fn cmd_frozen(o: &Opts) -> Result<(), String> {
         EXPERIMENT,
         &o.hash,
         "baseline",
-        obj(vec![("kind", "frozen-engine RESID records of the captures".into())]),
+        obj(vec![(
+            "kind",
+            "frozen-engine RESID records of the captures".into(),
+        )]),
     );
     ledger.start_run(&st).map_err(|e| e.to_string())?;
     let mut detail = BTreeMap::new();
     let (mut all_iters, mut all_stall, mut all_n) = (0usize, 0usize, 0usize);
     for d in &o.dirs {
         let (rec, eq_e) = capreplay::frozen_resid(&d.join("stepdump.txt"))?;
-        let (mut n, mut iters, mut stalled, mut energy_max) = (0usize, 0usize, 0usize, 0usize);
+        let (mut n, mut iters, mut stalled, mut energy_max) =
+            (0usize, 0usize, 0usize, 0usize);
         let mut first_floor = Vec::new();
         let mut last_max = Vec::new();
         for v in rec.values() {
@@ -415,7 +472,10 @@ fn cmd_frozen(o: &Opts) -> Result<(), String> {
                 ("calls", Value::Int(i64::try_from(n).unwrap_or(0))),
                 ("iters_mean", fv(mean_it)),
                 ("stalled", Value::Int(i64::try_from(stalled).unwrap_or(0))),
-                ("final_max_in_energy_row", Value::Int(i64::try_from(energy_max).unwrap_or(0))),
+                (
+                    "final_max_in_energy_row",
+                    Value::Int(i64::try_from(energy_max).unwrap_or(0)),
+                ),
                 ("median_final_max_residual", fv(mlast)),
                 ("median_first_plateau_iteration", fv(mfirst)),
             ]),
@@ -423,9 +483,15 @@ fn cmd_frozen(o: &Opts) -> Result<(), String> {
     }
     let mut m = BTreeMap::new();
     #[allow(clippy::cast_precision_loss)]
-    m.insert("iters_mean".to_owned(), fv(all_iters as f64 / all_n.max(1) as f64));
+    m.insert(
+        "iters_mean".to_owned(),
+        fv(all_iters as f64 / all_n.max(1) as f64),
+    );
     #[allow(clippy::cast_precision_loss)]
-    m.insert("stalled_frac".to_owned(), fv(all_stall as f64 / all_n.max(1) as f64));
+    m.insert(
+        "stalled_frac".to_owned(),
+        fv(all_stall as f64 / all_n.max(1) as f64),
+    );
     m.insert("detail".to_owned(), Value::Object(detail));
     ledger
         .finish_run(&RunEnd::finish(&st, ExitStatus::Ok, None, m))
@@ -443,7 +509,9 @@ fn main() {
         "capture" => cmd_capture(&o),
         "lincost" => cmd_lincost(&o),
         "frozen" => cmd_frozen(&o),
-        "toy" => toyexp::cmd_toy(&o.ledger, &o.hash, EXPERIMENT, &o.arm, o.mass, o.every, o.states),
+        "toy" => toyexp::cmd_toy(
+            &o.ledger, &o.hash, EXPERIMENT, &o.arm, o.mass, o.every, o.states,
+        ),
         c => Err(format!("unknown command {c}")),
     });
     if let Err(e) = r {

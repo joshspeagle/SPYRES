@@ -9,6 +9,12 @@
 //! increment's correction); its timing includes them. Arms are timed in
 //! alternating order, round by round, so that a load change on the shared
 //! machine hits every arm.
+// Prototype replay code of `p-lum-2224-v1`, kept as measured.
+#![allow(
+    clippy::many_single_char_names,
+    clippy::missing_panics_doc,
+    clippy::type_complexity
+)]
 
 use std::time::Instant;
 
@@ -50,12 +56,24 @@ pub fn frozen_matrix(
             let a = m.diag[ie];
             m.diag[ie] = 0.0;
             m.upper[ie] = 0.0;
-            { let ix = m.index(k, e, nv); m.diag[ix] = a; }
-            { let ix = m.index(k, nv, jl); m.diag[ix] = 1.0; }
-            if k + 1 < nz {
-                { let ix = m.index(k, nv, jl); m.upper[ix] = -xs(k + 1) / xs(k); }
+            {
+                let ix = m.index(k, e, nv);
+                m.diag[ix] = a;
             }
-            { let ix = m.index(k, nv, nv); m.diag[ix] = -1.0; }
+            {
+                let ix = m.index(k, nv, jl);
+                m.diag[ix] = 1.0;
+            }
+            if k + 1 < nz {
+                {
+                    let ix = m.index(k, nv, jl);
+                    m.upper[ix] = -xs(k + 1) / xs(k);
+                }
+            }
+            {
+                let ix = m.index(k, nv, nv);
+                m.diag[ix] = -1.0;
+            }
         }
     }
     m
@@ -80,7 +98,12 @@ struct Case<'a> {
     condense: Option<(usize, usize)>,
 }
 
-fn time_once(c: &Case<'_>, fac: &mut BlockLu, rhs0: &[f64], reps: usize) -> f64 {
+fn time_once(
+    c: &Case<'_>,
+    fac: &mut BlockLu,
+    rhs0: &[f64],
+    reps: usize,
+) -> f64 {
     let mut lin = BlockThomas;
     let mut work = CostCounters::default();
     let nz = c.m.n_zones();
@@ -94,7 +117,11 @@ fn time_once(c: &Case<'_>, fac: &mut BlockLu, rhs0: &[f64], reps: usize) -> f64 
         if let Some((e, jl)) = c.condense {
             // Link residual and condensed right-hand side.
             for k in 0..nz {
-                let lp = if k + 1 < nz { rhs[(k + 1) * n + jl] } else { 0.0 };
+                let lp = if k + 1 < nz {
+                    rhs[(k + 1) * n + jl]
+                } else {
+                    0.0
+                };
                 let link = (rhs[k * n + jl] - lp) - aux[k];
                 rhs[k * n + e] += 1e-3 * link;
                 aux[k] = link;
@@ -104,7 +131,11 @@ fn time_once(c: &Case<'_>, fac: &mut BlockLu, rhs0: &[f64], reps: usize) -> f64 
         lin.solve(fac, &mut rhs, &mut work).expect("solve");
         if let Some((_, jl)) = c.condense {
             for k in 0..nz {
-                let dn = if k + 1 < nz { rhs[(k + 1) * n + jl] } else { 0.0 };
+                let dn = if k + 1 < nz {
+                    rhs[(k + 1) * n + jl]
+                } else {
+                    0.0
+                };
                 aux[k] += (rhs[k * n + jl] - dn) + aux[k] * 1e-300;
             }
         }

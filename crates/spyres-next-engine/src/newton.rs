@@ -115,6 +115,97 @@ pub trait NonlinearSystem {
     /// Error-norm weights at `x` (one per unknown, zero on padding): the
     /// time integrator's weights, so Newton and time errors share a norm.
     fn weights(&self, x: &[f64], w: &mut [f64]);
+
+    /// Starts a solve from iterate `x`: sets every eliminated unknown from
+    /// its link row ([`crate::assembly::RowContributor::init_eliminated`]).
+    /// The default has none.
+    fn begin_solve(&mut self, x: &[f64]) {
+        let _ = x;
+    }
+
+    /// Condenses the eliminated link rows into `rhs` (`-F` on entry), with
+    /// `jac` the matrix being factored. The default has none.
+    fn condense(&mut self, x: &[f64], jac: &BlockTridiagonal, rhs: &mut [f64]) {
+        let _ = (x, jac, rhs);
+    }
+
+    /// Updates the eliminated unknowns for the correction `dx` computed at
+    /// `x` and limited to `step_fraction` of the full step. Called before
+    /// `dx` is added to `x`. The default has none.
+    fn recover(&mut self, x: &[f64], dx: &[f64], step_fraction: f64) {
+        let _ = (x, dx, step_fraction);
+    }
+
+    /// Rounding floor of each residual entry at `x` (dimensionless, in the
+    /// residual's units): the change of the row when every stored unknown
+    /// moves by its rounding error. The default is the representation
+    /// floor of `jac` ([`representation_floor`]); a system with eliminated
+    /// unknowns corrects it for them.
+    fn residual_floor(
+        &self,
+        x: &[f64],
+        jac: &BlockTridiagonal,
+        floor: &mut [f64],
+    ) {
+        representation_floor(self.layout(), x, jac, floor);
+    }
+}
+
+/// Unit roundoff of `f64`, `2^-53`.
+pub const UNIT_ROUNDOFF: f64 = 1.0 / 9_007_199_254_740_992.0;
+
+/// The representation floor of the residual: `floor_i = 2^-53 sum_j |J_ij|
+/// |x_j|` over the stencil of row `i` (the largest change of `F_i` when
+/// every unknown is rounded to the nearest `f64`, to first order). Padding
+/// rows get zero.
+pub fn representation_floor(
+    layout: &Layout,
+    x: &[f64],
+    jac: &BlockTridiagonal,
+    floor: &mut [f64],
+) {
+    let nb = layout.block_size();
+    let nv = layout.n_vars();
+    let nz = jac.n_zones();
+    floor.fill(0.0);
+    for k in 0..nz {
+        for i in 0..nv {
+            let mut s = 0.0;
+            for j in 0..nv {
+                let idx = jac.index(k, i, j);
+                s += jac.diag[idx].abs() * x[k * nb + j].abs();
+                if k > 0 {
+                    s += jac.lower[idx].abs() * x[(k - 1) * nb + j].abs();
+                }
+                if k + 1 < nz {
+                    s += jac.upper[idx].abs() * x[(k + 1) * nb + j].abs();
+                }
+            }
+            floor[k * nb + i] = UNIT_ROUNDOFF * s;
+        }
+    }
+}
+
+/// Residual sizes of one iteration, for a residual-based [`Termination`];
+/// computed only when the termination asks ([`Termination::wants_residual`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResidualRecord {
+    /// Largest `|F_i|` over the real rows, at the iterate the correction
+    /// was computed from.
+    pub max: f64,
+    /// Mean `|F_i|` over the real rows (MESA's residual norm).
+    pub mean: f64,
+    /// Zone of the largest `|F_i|`.
+    pub max_zone: usize,
+    /// Rounding floor of the row with the largest `|F_i|`.
+    pub floor_at_max: f64,
+    /// Largest `|F_i|` among the rows whose `|F_i|` exceeds twice their
+    /// rounding floor (zero when none does).
+    pub max_above_floor: f64,
+    /// Mean of `max(|F_i| - 2 floor_i, 0)` over the real rows.
+    pub mean_above_floor: f64,
+    /// Largest rounding floor of any row.
+    pub max_floor: f64,
 }
 
 /// What one Newton iteration did, for the policies.
@@ -135,6 +226,8 @@ pub struct IterationRecord {
     pub max_zone: usize,
     /// That largest weighted correction (dimensionless).
     pub max_correction: f64,
+    /// Residual sizes, when the termination asks for them.
+    pub residual: Option<ResidualRecord>,
 }
 
 /// Verdict of a termination test.
@@ -157,6 +250,12 @@ pub trait Termination {
 
     /// Estimate of the error left at termination (dimensionless).
     fn remaining_error(&self) -> f64;
+
+    /// Whether [`IterationRecord::residual`] is needed (its floor costs one
+    /// pass over the matrix per iteration). Default `false`.
+    fn wants_residual(&self) -> bool {
+        false
+    }
 }
 
 /// When the Jacobian and factorization are refreshed (prototypes `P-NEWTON`
@@ -249,6 +348,7 @@ pub struct ModularNewton<L: BlockTridiagonalSolver, T, U, G> {
     f: Vec<f64>,
     dx: Vec<f64>,
     w: Vec<f64>,
+    floor: Vec<f64>,
     jac: BlockTridiagonal,
 }
 
@@ -269,6 +369,7 @@ impl<L: BlockTridiagonalSolver, T, U, G> ModularNewton<L, T, U, G> {
             f: Vec::new(),
             dx: Vec::new(),
             w: Vec::new(),
+            floor: Vec::new(),
             jac: BlockTridiagonal::zeros(0, 0),
         }
     }
@@ -309,6 +410,55 @@ fn refactor<L: BlockTridiagonalSolver>(
         *factor = None;
         e.into()
     })
+}
+
+/// The residual sizes of `f` at `x` against the rounding floor that
+/// `system` computes into `floor` from `jac`, over the real rows.
+fn residual_record<S: NonlinearSystem>(
+    system: &S,
+    x: &[f64],
+    jac: &BlockTridiagonal,
+    f: &[f64],
+    floor: &mut Vec<f64>,
+) -> ResidualRecord {
+    floor.resize(f.len(), 0.0);
+    system.residual_floor(x, jac, floor);
+    let layout = system.layout();
+    let nb = layout.block_size().max(1);
+    let nv = layout.n_vars();
+    let mut r = ResidualRecord {
+        max: 0.0,
+        mean: 0.0,
+        max_zone: 0,
+        floor_at_max: 0.0,
+        max_above_floor: 0.0,
+        mean_above_floor: 0.0,
+        max_floor: 0.0,
+    };
+    let (mut sum, mut sum_above, mut count) = (0.0, 0.0, 0_u64);
+    for (i, (v, fl)) in f.iter().zip(floor.iter()).enumerate() {
+        if i % nb >= nv {
+            continue;
+        }
+        let a = v.abs();
+        count += 1;
+        sum += a;
+        sum_above += (a - 2.0 * fl).max(0.0);
+        if a > r.max {
+            r.max = a;
+            r.max_zone = i / nb;
+            r.floor_at_max = *fl;
+        }
+        if a > 2.0 * fl && a > r.max_above_floor {
+            r.max_above_floor = a;
+        }
+        r.max_floor = r.max_floor.max(*fl);
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let c = count.max(1) as f64;
+    r.mean = sum / c;
+    r.mean_above_floor = sum_above / c;
+    r
 }
 
 fn first_non_finite(v: &[f64], block: usize) -> Option<usize> {
@@ -357,8 +507,10 @@ where
             f,
             dx,
             w,
+            floor,
             jac,
         } = self;
+        system.begin_solve(x);
         let mut last: Option<IterationRecord> = None;
         for iteration in 1..=*max_iterations {
             work.record(WorkEvent::Iteration, 1);
@@ -387,11 +539,14 @@ where
             let held = factor.as_ref().ok_or(SolveError::NotConverged {
                 iterations: iteration,
             })?;
-            for (d, v) in dx.iter_mut().zip(f.iter()) {
-                *d = -*v;
-            }
+            let residual = termination
+                .wants_residual()
+                .then(|| residual_record(&*system, x, jac, f, floor));
+            dx.iter_mut().zip(f.iter()).for_each(|(d, v)| *d = -*v);
+            system.condense(x, jac, dx);
             linear.solve(held, dx, work)?;
             let step_fraction = globalization.limit(system.layout(), x, dx);
+            system.recover(x, dx, step_fraction);
             for (xi, di) in x.iter_mut().zip(dx.iter()) {
                 *xi += di;
             }
@@ -406,6 +561,7 @@ where
                 step_fraction,
                 max_zone,
                 max_correction,
+                residual,
             };
             match termination.check(&record, tol) {
                 Verdict::Converged => {

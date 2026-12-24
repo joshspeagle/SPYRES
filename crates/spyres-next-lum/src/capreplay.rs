@@ -27,6 +27,16 @@
 //! iterations: iteration counts here say nothing about real solves), the
 //! rounding of the non-luminosity terms of the energy row (bounded
 //! separately with `eps_nuc` from `AUX`), and the species.
+// Prototype replay code of `p-lum-2224-v1`, kept as measured.
+#![allow(
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::doc_markdown,
+    clippy::doc_lazy_continuation,
+    clippy::single_match_else,
+    clippy::map_unwrap_or,
+    clippy::match_like_matches_macro
+)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -269,12 +279,24 @@ impl System {
             let ie = m.index(k, e, jl);
             m.diag[ie] = 0.0;
             m.upper[ie] = 0.0;
-            { let ix = m.index(k, e, NV); m.diag[ix] = self.a[k] * self.xs[k][jl]; }
-            { let ix = m.index(k, NV, jl); m.diag[ix] = 1.0; }
-            if k + 1 < self.nz {
-                { let ix = m.index(k, NV, jl); m.upper[ix] = -self.xs[k + 1][jl] / self.xs[k][jl]; }
+            {
+                let ix = m.index(k, e, NV);
+                m.diag[ix] = self.a[k] * self.xs[k][jl];
             }
-            { let ix = m.index(k, NV, NV); m.diag[ix] = -1.0; }
+            {
+                let ix = m.index(k, NV, jl);
+                m.diag[ix] = 1.0;
+            }
+            if k + 1 < self.nz {
+                {
+                    let ix = m.index(k, NV, jl);
+                    m.upper[ix] = -self.xs[k + 1][jl] / self.xs[k][jl];
+                }
+            }
+            {
+                let ix = m.index(k, NV, NV);
+                m.diag[ix] = -1.0;
+            }
         }
         m
     }
@@ -285,7 +307,11 @@ impl System {
 
     /// Exact start difference `(L0_k - L0_{k+1}) / dm_k`.
     fn q0(&self, k: usize) -> Dd {
-        let lp1 = if k + 1 < self.nz { self.l_at(k + 1) } else { 0.0 };
+        let lp1 = if k + 1 < self.nz {
+            self.l_at(k + 1)
+        } else {
+            0.0
+        };
         two_diff(self.l_at(k), lp1).div_f64(self.dm[k])
     }
 
@@ -338,15 +364,27 @@ impl System {
         let mut x: Vec<[Dd; NV]> = self
             .x0
             .iter()
-            .map(|r| [Dd::from(r[0]), Dd::from(r[1]), Dd::from(r[2]), Dd::from(r[3])])
+            .map(|r| {
+                [
+                    Dd::from(r[0]),
+                    Dd::from(r[1]),
+                    Dd::from(r[2]),
+                    Dd::from(r[3]),
+                ]
+            })
             .collect();
         let mut last = f64::INFINITY;
         for _ in 0..8 {
-            let delta =
-                |k: usize, j: usize| (x[k][j] - Dd::from(self.x0[k][j])).div_f64(self.xs[k][j]);
+            let delta = |k: usize, j: usize| {
+                (x[k][j] - Dd::from(self.x0[k][j])).div_f64(self.xs[k][j])
+            };
             let q: Vec<Dd> = (0..self.nz)
                 .map(|k| {
-                    let lp1 = if k + 1 < self.nz { x[k + 1][self.jl] } else { Dd::default() };
+                    let lp1 = if k + 1 < self.nz {
+                        x[k + 1][self.jl]
+                    } else {
+                        Dd::default()
+                    };
                     (x[k][self.jl] - lp1).div_f64(self.dm[k])
                 })
                 .collect();
@@ -355,12 +393,16 @@ impl System {
                 .iter()
                 .flat_map(|r| r.iter())
                 .fold(0.0_f64, |a, v| a.max(v.to_f64().abs()));
-            let mut rhs: Vec<f64> =
-                f.iter().flat_map(|r| r.iter().map(|v| -v.to_f64())).collect();
-            lin.solve(&fac, &mut rhs, &mut work).map_err(|e| e.to_string())?;
+            let mut rhs: Vec<f64> = f
+                .iter()
+                .flat_map(|r| r.iter().map(|v| -v.to_f64()))
+                .collect();
+            lin.solve(&fac, &mut rhs, &mut work)
+                .map_err(|e| e.to_string())?;
             for k in 0..self.nz {
                 for j in 0..NV {
-                    x[k][j] = x[k][j] + two_prod(self.xs[k][j], rhs[k * NV + j]);
+                    x[k][j] =
+                        x[k][j] + two_prod(self.xs[k][j], rhs[k * NV + j]);
                 }
             }
         }
@@ -403,7 +445,13 @@ pub fn run_arm(
     let fac4 = lin.factor(&m4, &mut work).map_err(|e| e.to_string())?;
     let fac5 = lin.factor(&m5, &mut work).map_err(|e| e.to_string())?;
     let mut x = sys.x0.clone();
-    let lp1 = |x: &Vec<[f64; NV]>, k: usize| if k + 1 < nz { x[k + 1][jl] } else { 0.0 };
+    let lp1 = |x: &Vec<[f64; NV]>, k: usize| {
+        if k + 1 < nz {
+            x[k + 1][jl]
+        } else {
+            0.0
+        }
+    };
     // Increment (dL) or correction (l) store.
     let mut aux: Vec<f64> = match arm {
         Arm::Increment | Arm::IncrementBlock => {
@@ -412,15 +460,20 @@ pub fn run_arm(
         Arm::Correction => vec![0.0; nz],
         _ => Vec::new(),
     };
-    let fixed: Vec<f64> = (0..nz).map(|k| sys.x0[k][jl] - lp1(&sys.x0, k)).collect();
+    let fixed: Vec<f64> =
+        (0..nz).map(|k| sys.x0[k][jl] - lp1(&sys.x0, k)).collect();
     let mut out = ArmResult::default();
     for it in 0..=iters {
         // Energy-row quotient as the arm evaluates it.
         let q: Vec<Dd> = (0..nz)
             .map(|k| match arm {
                 Arm::Baseline => Dd::from((x[k][jl] - lp1(&x, k)) / sys.dm[k]),
-                Arm::Compensated => two_diff(x[k][jl], lp1(&x, k)).div_f64(sys.dm[k]),
-                Arm::Increment | Arm::IncrementBlock => Dd::from(aux[k] / sys.dm[k]),
+                Arm::Compensated => {
+                    two_diff(x[k][jl], lp1(&x, k)).div_f64(sys.dm[k])
+                }
+                Arm::Increment | Arm::IncrementBlock => {
+                    Dd::from(aux[k] / sys.dm[k])
+                }
                 Arm::Correction => {
                     let lnext = if k + 1 < nz { aux[k + 1] } else { 0.0 };
                     Dd::from((fixed[k] + (aux[k] - lnext)) / sys.dm[k])
@@ -428,10 +481,22 @@ pub fn run_arm(
             })
             .collect();
         let xr = &x;
-        let delta = |k: usize, j: usize| two_diff(xr[k][j], sys.x0[k][j]).div_f64(sys.xs[k][j]);
+        let delta = |k: usize, j: usize| {
+            two_diff(xr[k][j], sys.x0[k][j]).div_f64(sys.xs[k][j])
+        };
         let f = sys.residual(&delta, &q);
-        out.history
-            .push(f.iter().map(|r| [r[0].to_f64().abs(), r[1].to_f64().abs(), r[2].to_f64().abs(), r[3].to_f64().abs()]).collect());
+        out.history.push(
+            f.iter()
+                .map(|r| {
+                    [
+                        r[0].to_f64().abs(),
+                        r[1].to_f64().abs(),
+                        r[2].to_f64().abs(),
+                        r[3].to_f64().abs(),
+                    ]
+                })
+                .collect(),
+        );
         let link: Vec<f64> = match arm {
             Arm::Increment | Arm::IncrementBlock => {
                 (0..nz).map(|k| (x[k][jl] - lp1(&x, k)) - aux[k]).collect()
@@ -439,7 +504,8 @@ pub fn run_arm(
             _ => Vec::new(),
         };
         if !link.is_empty() {
-            out.link_max = (0..nz).fold(0.0_f64, |a, k| a.max((link[k] / sys.xs[k][jl]).abs()));
+            out.link_max = (0..nz)
+                .fold(0.0_f64, |a, k| a.max((link[k] / sys.xs[k][jl]).abs()));
         }
         if it == iters {
             break;
@@ -454,7 +520,8 @@ pub fn run_arm(
                     }
                     rhs[k * n + NV] = -link[k] / sys.xs[k][jl];
                 }
-                lin.solve(&fac5, &mut rhs, &mut work).map_err(|e| e.to_string())?;
+                lin.solve(&fac5, &mut rhs, &mut work)
+                    .map_err(|e| e.to_string())?;
                 for k in 0..nz {
                     for j in 0..NV {
                         x[k][j] += sys.xs[k][j] * rhs[k * n + j];
@@ -474,8 +541,10 @@ pub fn run_arm(
                         rhs[k * NV + i] = -v.to_f64();
                     }
                 }
-                lin.solve(&fac4, &mut rhs, &mut work).map_err(|e| e.to_string())?;
-                let dl: Vec<f64> = (0..nz).map(|k| sys.xs[k][jl] * rhs[k * NV + jl]).collect();
+                lin.solve(&fac4, &mut rhs, &mut work)
+                    .map_err(|e| e.to_string())?;
+                let dl: Vec<f64> =
+                    (0..nz).map(|k| sys.xs[k][jl] * rhs[k * NV + jl]).collect();
                 for k in 0..nz {
                     for j in 0..NV {
                         if j == jl && arm == Arm::Correction {
@@ -487,7 +556,8 @@ pub fn run_arm(
                 match arm {
                     Arm::Increment => {
                         for k in 0..nz {
-                            let dnext = if k + 1 < nz { dl[k + 1] } else { 0.0 };
+                            let dnext =
+                                if k + 1 < nz { dl[k + 1] } else { 0.0 };
                             aux[k] += (dl[k] - dnext) + link[k];
                         }
                     }
@@ -531,22 +601,37 @@ fn ulp(x: f64) -> f64 {
 /// and a bound on the rounding of the source terms (four roundings of
 /// the larger of `|eps_nuc|` and `|dL / dm|`).
 #[must_use]
-pub fn energy_bound(sys: &System, exact: &[[Dd; NV]], arm: Arm, k: usize) -> f64 {
+pub fn energy_bound(
+    sys: &System,
+    exact: &[[Dd; NV]],
+    arm: Arm,
+    k: usize,
+) -> f64 {
     let (e, jl) = (sys.e, sys.jl);
     let nz = sys.nz;
     let a = sys.a[k].abs();
     let lk = exact[k][jl];
-    let lp = if k + 1 < nz { exact[k + 1][jl] } else { Dd::default() };
+    let lp = if k + 1 < nz {
+        exact[k + 1][jl]
+    } else {
+        Dd::default()
+    };
     let dl = (lk - lp).to_f64();
     let lrep = match arm {
         Arm::Baseline | Arm::Compensated => {
-            a * 0.5 * (ulp(lk.to_f64()) + if k + 1 < nz { ulp(lp.to_f64()) } else { 0.0 })
+            a * 0.5
+                * (ulp(lk.to_f64())
+                    + if k + 1 < nz { ulp(lp.to_f64()) } else { 0.0 })
         }
         Arm::Increment | Arm::IncrementBlock => a * 0.5 * ulp(dl),
         Arm::Correction => {
             let l0 = |i: usize| sys.x0[i][jl];
             let lk_c = (lk - Dd::from(l0(k))).to_f64();
-            let lp_c = if k + 1 < nz { (lp - Dd::from(l0(k + 1))).to_f64() } else { 0.0 };
+            let lp_c = if k + 1 < nz {
+                (lp - Dd::from(l0(k + 1))).to_f64()
+            } else {
+                0.0
+            };
             a * 0.5 * (ulp(lk_c) + ulp(lp_c) + ulp(dl))
         }
     };
@@ -596,9 +681,21 @@ pub fn column_bounds(sys: &System, k: usize) -> [[f64; NV]; NV] {
 ///
 /// Returns a message on I/O failure.
 #[allow(clippy::type_complexity)]
-pub fn frozen_resid(path: &Path) -> Result<(BTreeMap<(u64, usize), Vec<(usize, f64, f64, usize, usize)>>, usize), String> {
+pub fn frozen_resid(
+    path: &Path,
+) -> Result<
+    (
+        BTreeMap<(u64, usize), Vec<(usize, f64, f64, usize, usize)>>,
+        usize,
+    ),
+    String,
+> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let h = |s: &str| u64::from_str_radix(s, 16).map(f64::from_bits).unwrap_or(f64::NAN);
+    let h = |s: &str| {
+        u64::from_str_radix(s, 16)
+            .map(f64::from_bits)
+            .unwrap_or(f64::NAN)
+    };
     let mut out: BTreeMap<(u64, usize), Vec<_>> = BTreeMap::new();
     let mut calls: BTreeMap<u64, usize> = BTreeMap::new();
     let mut energy_eq = 0;
@@ -606,7 +703,8 @@ pub fn frozen_resid(path: &Path) -> Result<(BTreeMap<(u64, usize), Vec<(usize, f
         let t: Vec<&str> = line.split_whitespace().collect();
         match t.first() {
             Some(&"EQNAMES") => {
-                if let Some(p) = t.iter().skip(3).position(|q| *q == "dlnE_dt") {
+                if let Some(p) = t.iter().skip(3).position(|q| *q == "dlnE_dt")
+                {
                     energy_eq = p + 1;
                 }
             }
