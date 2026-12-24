@@ -36,12 +36,12 @@ Every Cargo crate and Python subpackage maps to specific concept explainers, use
 | `spyres-gyre` | (none yet; wired through `astero` in G3, `#170`) | `concepts/asteroseismology.md` | `guides/inlists-and-models.md` | `reference/api/astero.md` | `reference/bibliography.md`, `reference/rust-crates.md` |
 | `spyres-adipls` | (wired through `astero` in A3, `#171`) | `concepts/asteroseismology.md` | `guides/inlists-and-models.md` | `reference/api/astero.md` | `reference/bibliography.md`, `reference/rust-crates.md` |
 | `spyres-stella` | (none yet; wired through no Python package yet, `#172`) | `how-it-works/architecture.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `reference/rust-crates.md` |
-| `spyres-next-num`, `spyres-next-linalg` | (none; tooling only until `v0.4.0`) | `how-it-works/spyres-engine.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/rust-crates.md` |
+| `spyres-next-num`, `spyres-next-linalg` | (none yet; tooling only until `v0.4.0`) | `how-it-works/spyres-engine.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/rust-crates.md` |
 | `spyres-next-state`, `spyres-next-engine`, `spyres-next-integrate`, `spyres-next-mesh` | (none) | `how-it-works/spyres-engine.md`, `how-it-works/solvers-and-remeshing.md` | `guides/performance-and-numerics.md`, `guides/inlists-and-models.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/defaults.md`, `reference/rust-crates.md` |
 | `spyres-next-micro`, `spyres-next-burn` | (none) | `concepts/nuclear-burning.md`, `concepts/equations-of-state.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/rust-crates.md` |
 | `spyres-next-phys`, `spyres-next-transport` | (none) | `concepts/stellar-structure.md`, `concepts/mixing-and-rotation.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/rust-crates.md` |
 | `spyres-next-binary` | (none) | `concepts/binaries.md` | `guides/performance-and-numerics.md` | `reference/api/index.md` | `design/spyres-engine-v030.md`, `reference/rust-crates.md` |
-| `spyres-next-gpu-sys`, `spyres-next-gpu` (lab only; no release without approval) | (none) | (none) | (none) | (none) | `design/spyres-engine-v030.md` |
+| `spyres-next-gpu-sys`, `spyres-next-gpu` (lab only; no release without approval) | (none yet; lab only) | (none) | (none) | `reference/api/index.md` | `design/spyres-engine-v030.md` |
 | (scorer, ladder and ledger tooling; `benchmarks/v030/`) | `lab` (tooling, not a mirror of engine functions) | `how-it-works/validation.md` | `guides/performance-and-numerics.md` | `reference/api/internal-testing-bench.md` | `design/spyres-engine-v030.md`, `benchmarks/tolerance-and-discrepancy-ledger.md` |
 
 ---
