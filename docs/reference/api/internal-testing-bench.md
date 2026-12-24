@@ -233,6 +233,18 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.lab.capture.cli
 
+### Frozen-engine profiles (`spyres.lab.profile`)
+
+`python -m spyres.lab.profile` records `samply` sampling profiles of the frozen `mesa-26.4.1` engine from outside, from the start of a run or over a model window it attaches to, symbolicates them through `samply`'s own symbol server, folds them into component buckets with the symbol-to-component map `benchmarks/v030/profile_map.toml`, and writes ledger rows (`#2215`). The buckets follow the engine's `show_times` timers. The method is described in [Lab Profiles v1](../../design/lab-profile-v1.md).
+
+::: spyres.lab.profile.samply
+
+::: spyres.lab.profile.buckets
+
+::: spyres.lab.profile.runner
+
+::: spyres.lab.profile.cli
+
 ---
 
 ## Compiled Rust Extension Bridge (`spyres._rust`)

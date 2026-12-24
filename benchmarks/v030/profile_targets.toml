@@ -1,0 +1,70 @@
+# Profile targets of I0.5 (#2215): one sampling profile of the frozen
+# mesa-26.4.1 engine per v0.3.0 canary, run by
+# `python -m spyres.lab.profile run --target <name> --out-root DIR`.
+# Format: docs/design/lab-profile-v1.md.
+#
+# A target without `max_steps` or `window` profiles the whole stage from the
+# start. `max_steps` caps every stage (a window at the start of the stage);
+# `window = [first, last]` profiles models first to last of a run that starts
+# unprofiled. Stages follow `spyres trace`: optional early stages are skipped
+# (MESA_SKIP_OPTIONAL), as in the stored MESA 26.4.1 reference runs. Model
+# numbers were read from the reference histories (mesa-histories-v4). Windows
+# keep a profiled run under about 20 minutes at one thread.
+
+schema = "spyres-profile-targets/1"
+engine = "mesa-26.4.1"
+
+[[targets]]
+name = "timing"
+suite = "star"
+case = "timing"
+phase = "whole stage: models 1-50 (inlist_timing_header)"
+
+[[targets]]
+name = "1.3M_ms_high_Z"
+suite = "star"
+case = "1.3M_ms_high_Z"
+phase = "whole stage: models 1-219, main sequence"
+
+[[targets]]
+name = "1.5M_with_diffusion"
+suite = "star"
+case = "1.5M_with_diffusion"
+phase = "whole stage: models 1-430, main sequence with element diffusion"
+
+[[targets]]
+name = "16M_predictive_mix"
+suite = "star"
+case = "16M_predictive_mix"
+phase = "whole stage: models 11-387 (the saved starting model is 10), main sequence to TAMS"
+
+[[targets]]
+name = "c13_pocket"
+suite = "star"
+case = "c13_pocket"
+max_steps = 300
+phase = "models 1-300 of 1949: interpulse hydrogen-shell burning before the thermal pulse"
+notes = "The whole stage takes over an hour at one thread; the interpulse phase (models 1 to about 1400) is most of it."
+
+[[targets]]
+name = "12M_pre_ms_to_core_collapse-part6"
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+max_steps = 40
+phase = "models 2592-2631 of 2592-2916 (inlist_to_cc): silicon burning, log central T 9.60 to 9.66"
+notes = "Harness stage 1 is rn part 6; the whole stage takes hours at one thread."
+
+[[targets]]
+name = "evolve_both_stars-rlof"
+suite = "binary"
+case = "evolve_both_stars"
+window = [600, 900]
+phase = "binary models 600-900 of 1295: approach to and onset of Roche-lobe overflow (mass transfer from model 700)"
+
+[[targets]]
+name = "20M_z2m2_high_rotation-late"
+suite = "star"
+case = "20M_z2m2_high_rotation"
+window = [2500, 2600]
+phase = "models 2500-2600 of 2744: end of core helium burning (central He4 below 0.003)"
+notes = "The engine runs unprofiled from model 1 to 2500 first."

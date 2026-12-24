@@ -1,0 +1,289 @@
+# Symbol-to-component map of I0.5 (#2215): folds samply profiles of the frozen
+# mesa-26.4.1 engine into component buckets. Format and folding rules:
+# docs/design/lab-profile-v1.md.
+#
+# A rule matches one frame by regular expressions (Python re.search) on
+# `function` (the symbolicator's name: the DWARF name of an inlined frame,
+# else the demangled symbol), `file` (normalized: crates/<crate>/src/...,
+# registry/<crate-version>/..., rustlib/...) and `lib`. A stack goes to the
+# innermost frame matched by any anchor, else by any context rule, else by any
+# fallback, else by any generic rule, else it is unbucketed. Within one frame
+# the first bucket below wins.
+#
+# Anchors are the functions that the engine's own show_times timers wrap
+# (crates/spyres-star/src/state/timing.rs, TimeBucket), so nested timed
+# regions are charged to the inner one, as upstream's update_time does. Each
+# timed function X runs its body in X_timed_body, whose name is what the
+# closure environments of its parallel loops carry, so anchors accept both.
+# `show_times` names the row of the show_times table a bucket is compared
+# with. Parallel bodies (rayon closures) are anchored by the closure
+# environment their enclosing function names, which appears in the generic
+# `call_once<..., &<path>::<function>::{closure_env#N}>` frames. Context
+# rules name untimed functions called from more than one timed region: the
+# visible anchor decides, and the context rule names the usual caller when a
+# truncated stack shows no anchor. Fallbacks attribute the remaining stacks by
+# an inner frame's crate or file; EOS calls made outside do_eos (Brunt,
+# finite-difference composition partials) are anchored to their own timer so
+# the spyres-eos fallback does not claim them.
+
+schema = "spyres-profile-map/1"
+engine = "mesa-26.4.1"
+
+# A sample is in the step loop when one of its frames matches; the steps
+# phase runs from the first such sample to the last.
+step_loop = [
+  { function = '(^|::)star_evolve_step' },
+  { function = '(^|::)binary_evolve_step' },
+]
+
+# Outermost frames of a stack the profiler unwound to its thread entry.
+roots = [
+  { lib = '^libc\.so' },
+  { lib = '^python' },
+  { lib = '^ld-linux' },
+]
+
+[[buckets]]
+name = "eos"
+show_times = "eos"
+description = "Equation of state: do_eos and the spyres-eos tables it reads."
+anchors = [
+  { function = '(^|::)do_eos(_inner)?$' },
+  { function = '::do_eos(_inner)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-eos/' },
+]
+
+[[buckets]]
+name = "neu"
+show_times = "neu_and_kap"
+description = "Neutrino losses: do_neu and spyres-neu (half of show_times neu_and_kap)."
+anchors = [
+  { function = '(^|::)do_neu(_inner)?$' },
+  { function = '::do_neu(_inner)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-neu/' },
+]
+
+[[buckets]]
+name = "kap"
+show_times = "neu_and_kap"
+description = "Opacities: eval_kap_all_cells and spyres-kap (half of show_times neu_and_kap)."
+anchors = [
+  { function = '(^|::)eval_kap_all_cells$' },
+  { function = '::eval_kap_(all_cells|for_range)::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-kap/' },
+]
+
+[[buckets]]
+name = "net"
+show_times = "net"
+description = "Nuclear network outside the operator-split burn: do_net, spyres-net, spyres-rates."
+anchors = [
+  { function = '(^|::)do_net_inner_with_raw(_timed_body)?$' },
+  { function = '::do_net_inner_with_raw(_timed_body)?::\{closure_env' },
+  { function = '::do_net[a-z_]*::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/micro/(net|rates_run|adjust_net)\.rs$' },
+  { file = '^crates/spyres-net/' },
+  { file = '^crates/spyres-rates/' },
+]
+
+[[buckets]]
+name = "burn"
+show_times = "burn"
+description = "Operator-split burn: op_split_burn_zones, including the network calls it makes."
+anchors = [
+  { function = '(^|::)op_split_burn_zones(_timed_body)?$' },
+  { function = '::op_split_burn_zones(_timed_body)?::\{closure_env' },
+]
+
+[[buckets]]
+name = "matrix"
+show_times = "matrix"
+description = "Linear solve of the Newton step: factor and solve (spyres-mtx)."
+# The inline record of solve_linear_henyey_system is missing from the
+# release build's DWARF, so the block-cyclic solver it calls anchors too.
+anchors = [
+  { function = '(^|::)solve_linear_henyey_system$' },
+  { file = '^crates/spyres-mtx/src/bcyclic/' },
+]
+fallbacks = [
+  { file = '^crates/spyres-mtx/' },
+]
+
+[[buckets]]
+name = "mlt"
+show_times = "mlt"
+description = "Convection: set_mlt_vars and spyres-turb."
+anchors = [
+  { function = '(^|::)set_mlt_vars(_timed_body)?$' },
+  { function = '::set_mlt_vars(_timed_body)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-turb/' },
+]
+
+[[buckets]]
+name = "hydro_vars"
+show_times = "hydro_vars"
+description = "set_hydro_vars outside its nested eos, neu, kap, net and mlt timers."
+anchors = [
+  { function = '(^|::)set_hydro_vars_with_skips(_timed_body)?$' },
+  { function = '::set_hydro_vars_with_skips(_timed_body)?::\{closure_env' },
+]
+# do_brunt_b is also called by do_conv_premix, whose anchor then decides.
+context = [
+  { function = '(^|::)do_brunt_[bn]2?$' },
+  { function = '::do_brunt_[bn]2?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/hydro/(vars|brunt_surf|eps_grav|rotation)\.rs$' },
+  { file = '^crates/spyres-star/src/micro/(micro|cache|eos_support|op_mono|other_hooks)\.rs$' },
+]
+
+[[buckets]]
+name = "mixing_info"
+show_times = "mixing_info"
+description = "set_mixing_info: mixing coefficients, overshoot, predictive mixing."
+anchors = [
+  { function = '(^|::)set_mixing_info_with_skip(_timed_body)?$' },
+  { function = '::set_mixing_info_with_skip(_timed_body)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/mix/(mix_info|mixing_micro|mixing_state|overshoot|predictive_mix)\.rs$' },
+  { file = '^crates/spyres-star/src/rotation/mix_info\.rs$' },
+]
+
+[[buckets]]
+name = "solve"
+show_times = "solve"
+description = "do_struct_burn_mix outside matrix and its other nested timers: Newton iterations, equations and partials."
+# fix_d_eos_dxa_partials (finite-difference EOS composition partials) is
+# called only from the equations (upstream hydro_eqns.f90:131-137).
+anchors = [
+  { function = '(^|::)do_struct_burn_mix(_timed_body)?$' },
+  { function = '::do_struct_burn_mix(_timed_body)?::\{closure_env' },
+  { function = '(^|::)fix_d_eos_dxa_partials$' },
+  { function = '::fix_d_eos_dxa_partials::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/evolve/struct_burn_mix\.rs$' },
+  { file = '^crates/spyres-star/src/solver/' },
+  { file = '^crates/spyres-star/src/hydro/(eqns|energy|momentum|cell_energy|temperature|riemann|riemann_ad|riemann_eqns|tdc_hydro|tdc_hydro_extra|work|rti|solver_support)\.rs$' },
+  { file = '^crates/spyres-atm/' },
+]
+# Automatic differentiation is shared by every component (equations, EOS,
+# convection): it decides only a stack with nothing more specific in it.
+generic = [
+  { file = '^crates/spyres-autodiff/' },
+]
+
+[[buckets]]
+name = "omega_mix"
+show_times = "omega_mix"
+description = "Angular-momentum transport solve: do_solve_omega_mix."
+anchors = [
+  { function = '(^|::)do_solve_omega_mix_with_extras(_timed_body)?$' },
+  { function = '::do_solve_omega_mix_with_extras(_timed_body)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/rotation/(omega_mix|mix|am_flux|recycled_omega)\.rs$' },
+]
+
+[[buckets]]
+name = "element_diffusion"
+show_times = "element_diffusion"
+description = "Element diffusion step."
+anchors = [
+  { function = '(^|::)do_element_diffusion_step(_timed_body)?$' },
+  { function = '::do_element_diffusion_step(_timed_body)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/diffusion/' },
+]
+
+[[buckets]]
+name = "conv_premix"
+show_times = "conv_premix"
+description = "Convective premixing."
+anchors = [
+  { function = '(^|::)do_conv_premix(_timed_body)?$' },
+  { function = '::do_conv_premix(_timed_body)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/mix/(conv_premix|premix)\.rs$' },
+]
+
+[[buckets]]
+name = "adjust_mass"
+show_times = "adjust_mass"
+description = "Mass change of the step (winds, accretion): do_adjust_mass."
+anchors = [
+  { function = '(^|::)do_adjust_mass_core(_timed_body)?$' },
+  { function = '::do_adjust_mass_core(_timed_body)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/mesh/(adjust_mass|accretion_xa|eps_mdot|mass_utils)\.rs$' },
+]
+
+[[buckets]]
+name = "remesh"
+show_times = "remesh"
+description = "Remeshing before the step."
+anchors = [
+  { function = '(^|::)remesh_star_before_step(_timed_body)?$' },
+  { function = '::remesh_star_before_step(_timed_body)?::\{closure_env' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/mesh/' },
+]
+
+[[buckets]]
+name = "io"
+show_times = "run1_star"
+description = "Output: history, profile, model and photo files, terminal lines (crates/spyres-star/src/io)."
+anchors = [
+  { file = '^crates/spyres-star/src/io/' },
+]
+
+[[buckets]]
+name = "binary"
+description = "Binary driver: orbit, mass transfer and binary timestep (spyres-binary), outside the stars' own buckets."
+anchors = [
+  { file = '^crates/spyres-binary/' },
+]
+
+[[buckets]]
+name = "step_other"
+show_times = "run1_star"
+description = "The rest of the step loop: step driver, timestep selection, winds, termination checks."
+anchors = [
+  { function = '(^|::)star_evolve_step' },
+]
+fallbacks = [
+  { file = '^crates/spyres-star/src/(evolve|winds)/' },
+  { file = '^crates/spyres-star/src/state/' },
+  { file = '^crates/spyres-chem/' },
+]
+
+[[buckets]]
+name = "python"
+show_times = "run1_star"
+description = "Python interpreter time inside the step loop (the trace driver between steps)."
+fallbacks = [
+  { lib = '^python' },
+  { lib = '^libpython' },
+]
+
+[[buckets]]
+name = "rayon_idle"
+description = "A rayon worker spinning or parking between parallel jobs (its stack holds no job)."
+fallbacks = [
+  { file = '^registry/rayon-core-' },
+]
