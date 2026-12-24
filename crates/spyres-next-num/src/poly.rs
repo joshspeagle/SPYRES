@@ -130,16 +130,60 @@ mod tests {
         assert!(worst < 1e-15, "worst {worst:e}");
     }
 
+    /// Veltkamp split (no FMA): `a = hi + lo` with 26-bit halves.
+    fn split(a: f64) -> (f64, f64) {
+        let t = 134_217_729.0 * a; // 2^27 + 1
+        let hi = t - (t - a);
+        (hi, a - hi)
+    }
+
+    /// Dekker product: `a * b = p + e` exactly.
+    fn two_prod(a: f64, b: f64) -> (f64, f64) {
+        let p = a * b;
+        let (ah, al) = split(a);
+        let (bh, bl) = split(b);
+        let e = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+        (p, e)
+    }
+
+    /// `(hi, lo) * b` in double-double (relative error ~1e-32).
+    fn dd_mul(h: f64, l: f64, b: f64) -> (f64, f64) {
+        let (p, e) = two_prod(h, b);
+        let e = e + l * b;
+        let s = p + e;
+        (s, e - (s - p))
+    }
+
+    /// Relative error of `c` as a cube root of `x`: `(c^3 - x) / (3 x)`,
+    /// with `c^3` formed in double-double, so the reference adds no
+    /// rounding at the 1e-16 level.
+    fn cbrt_err(x: f64, c: f64) -> f64 {
+        let (h, l) = two_prod(c, c);
+        let (h, l) = dd_mul(h, l, c);
+        (((h - x) + l) / (3.0 * x)).abs()
+    }
+
+    /// Relative error of `r` as `x^(-1/3)`: `(x r^3 - 1) / 3`.
+    fn rcbrt_err(x: f64, r: f64) -> f64 {
+        let (h, l) = two_prod(r, r);
+        let (h, l) = dd_mul(h, l, r);
+        let (h, l) = dd_mul(h, l, x);
+        (((h - 1.0) + l) / 3.0).abs()
+    }
+
     #[test]
-    fn roots_match_correctly_rounded_pow_within_a_few_ulp() {
-        let mut worst: f64 = 0.0;
-        let mut x = 1e-30;
-        while x < 1e30 {
-            let c = spyres_math::crlibm::pow_rn(x, 1.0 / 3.0);
-            worst = worst.max(rel(cbrt(x), c));
-            worst = worst.max(rel(rcbrt(x), 1.0 / c));
+    fn roots_are_within_1e_15_of_the_true_cube_root() {
+        let (mut wc, mut wr): (f64, f64) = (0.0, 0.0);
+        let mut x = 1e-300;
+        while x < 1e300 {
+            for k in 0..7 {
+                let xx = x * (1.0 + 0.0123 * f64::from(k));
+                wc = wc.max(cbrt_err(xx, cbrt(xx)));
+                wr = wr.max(rcbrt_err(xx, rcbrt(xx)));
+            }
             x *= 1.093_1;
         }
-        assert!(worst < 4e-15, "worst {worst:e}");
+        eprintln!("worst cbrt {wc:e}, rcbrt {wr:e}");
+        assert!(wc < 1e-15 && wr < 1e-15, "worst cbrt {wc:e}, rcbrt {wr:e}");
     }
 }
