@@ -1,0 +1,240 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "1.3M_ms_high_Z"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "80c434e3cb9e650f6c2a3f0a5a406263f6888aa9253bf4529f381c71df9953c8"
+[purpose]
+summary = """
+Upstream checks the evolution of a metal-rich low-mass star: 1.3 Msun at
+Z = 0.04 (Y = 0.32), from the zero-age main sequence through core hydrogen
+depletion until log L/Lsun = 0.7 on the subgiant branch. Its figures are
+the HR track against a precomputed OPAL track and the metal mass fraction
+profile. The science is therefore the main-sequence lifetime, the small
+convective core that a 1.3 Msun star develops at high Z (sensitive to the
+convective boundary and to resolution), the TAMS position in the HR
+diagram and helium core mass, and the subgiant state when the luminosity
+threshold is reached."""
+sources = [
+  "star/test_suite/1.3M_ms_high_Z/README.rst: 'The test checks the evolution of metal-rich low-mass stars by evolving a 1.3 Msun, metal-rich Z=0.04 model from the pre-main sequence to core hydrogen depletion.'",
+  "star/test_suite/1.3M_ms_high_Z/README.rst: 'Part 2 (inlist_1.3M_ms_high_Z) evolves the model from zams to when the luminosity reaches log10(L/Lsun) = 0.7.'",
+  "star/test_suite/1.3M_ms_high_Z/inlist_1.3M_ms_high_Z: log_L_upper_limit = 0.7, Teff_lower_limit = 4000, required_termination_code_string = 'log_L_upper_limit', initial_y = 0.32, initial_z = 0.04",
+]
+
+[[windows]]
+id = "main"
+suite = "star"
+case = "1.3M_ms_high_Z"
+reference_part = 2
+stage_inlist = "inlist_1.3M_ms_high_Z_header"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "log_L_upper_limit"
+pinned = ["log_L"]
+description = "log L/Lsun reaches 0.7 (log_L_upper_limit); upstream requires this code."
+
+[[clocks]]
+name = "xc_0p5"
+window = "main"
+quantity = "center_h1"
+value = 0.5
+direction = "falling"
+interp = "linear"
+description = "Central h1 mass fraction falls through 0.5 (early main sequence)."
+
+[[clocks]]
+name = "xc_0p05"
+window = "main"
+quantity = "center_h1"
+value = 0.05
+direction = "falling"
+interp = "log10"
+description = "Central h1 mass fraction falls through 0.05 (start of the TAMS hook)."
+
+[[clocks]]
+name = "tams"
+window = "main"
+quantity = "center_h1"
+value = 1e-4
+direction = "falling"
+interp = "log10"
+description = "Terminal-age main sequence: central h1 mass fraction falls through 1e-4."
+
+[[clocks]]
+name = "end"
+window = "main"
+at = "end"
+description = "Termination: log L/Lsun = 0.7."
+
+[[observables]]
+name = "age_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "tams"
+units = "yr"
+floor = 4e5
+floor_reason = "1e-4 of the reference TAMS age (about 3.6e9 yr), rounded up: far below observational age precision."
+description = "Main-sequence lifetime: age at central h1 = 1e-4."
+
+[[observables]]
+name = "he_core_mass_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "he_core_mass"
+clock = "tams"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Helium core mass at TAMS."
+
+[[observables]]
+name = "log_L_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "tams"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log luminosity."
+description = "Luminosity at TAMS."
+
+[[observables]]
+name = "log_Teff_at_tams"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "tams"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Effective temperature at TAMS."
+
+[[observables]]
+name = "max_mass_conv_core_ms"
+tier = 1
+kind = "extremum"
+window = "main"
+quantity = "mass_conv_core"
+op = "max"
+segment = ["xc_0p5", "tams"]
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Largest convective-core mass between central h1 = 0.5 and TAMS (row value). The segment starts at 0.5 to exclude the transient core of the starting model."
+
+[[observables]]
+name = "age_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "end"
+units = "yr"
+floor = 5e5
+floor_reason = "1e-4 of the reference termination age (about 4.6e9 yr), rounded up."
+description = "Age at the termination clock log L/Lsun = 0.7."
+
+[[observables]]
+name = "log_Teff_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "end"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Effective temperature on the subgiant branch at log L/Lsun = 0.7."
+
+[[observables]]
+name = "he_core_mass_at_end"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "he_core_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Helium core mass at log L/Lsun = 0.7."
+
+[[observables]]
+name = "log_L_at_xc_0p5"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "xc_0p5"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log luminosity."
+description = "Luminosity at central h1 = 0.5."
+
+[[observables]]
+name = "log_Teff_at_xc_0p5"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "xc_0p5"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Effective temperature at central h1 = 0.5."
+
+[[observables]]
+name = "age_at_xc_0p5"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "xc_0p5"
+units = "yr"
+floor = 1e5
+floor_reason = "1e-4 of the reference age at this clock (about 1.0e9 yr)."
+description = "Age at central h1 = 0.5."
+
+[[observables]]
+name = "max_log_Teff_hook"
+tier = 2
+kind = "extremum"
+window = "main"
+quantity = "log_Teff"
+op = "max"
+segment = ["xc_0p05", "tams"]
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature."
+description = "Hottest point of the TAMS hook (row value between central h1 = 0.05 and 1e-4)."
+
+[[observables]]
+name = "log_cntr_T_at_tams"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_cntr_T"
+clock = "tams"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for central log temperature."
+description = "Central temperature at TAMS."
+
+[[observables]]
+name = "log_R_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_R"
+clock = "end"
+units = "dex (R/Rsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log radius."
+description = "Radius at log L/Lsun = 0.7 (redundant with L and Teff)."

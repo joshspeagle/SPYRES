@@ -1,0 +1,225 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "c13_pocket"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "837c30eee74d97a9b8aad2192c1543142d9f201af393b8ae160370bb17da9dec"
+[purpose]
+summary = """
+Upstream follows a 2.0 Msun, Z = 0.01 thermally pulsing AGB star through
+one thermal-pulse cycle with third dredge-up (a re-implementation of
+Section 7.2.1 of MESA I). It checks two things: the formation of a 13C
+pocket, made when overshoot at the base of the convective envelope mixes
+protons into the 12C-rich intershell, and the surface enrichment in 12C
+from third dredge-up. Its run_star_extras measures the pocket at the end
+(peak 13C mass fraction, its mass coordinate, and the mass where
+X(13C) > 5e-3) and the change in surface 12C, and compares them with
+expected values in the inlist. Those four quantities are tier 1. The
+pulse itself is anchored by its onset (age and core mass when the helium
+luminosity first exceeds 1e4 Lsun, the extras' own pulse criterion) and by
+the dredge-up depth, the drop of the helium core mass after the pulse."""
+sources = [
+  "star/test_suite/c13_pocket/README.rst: 'The test checks the development of a pocket of 13C during the thermal pulse cycle ... Part 3 (inlist_c13_pocket) evolves over a thermal pulse cycle and checks for the formation of the 13C pocket as well as surface enhancement of 12C due to third dredge up.'",
+  "star/test_suite/c13_pocket/src/run_star_extras.f90, extras_after_evolve case(4): max_c13, mass_max_c13, pocket_mass_c13 (sum of dq where xa(c13) > 5d-3, times star_mass) and delta_surface_c12, written as testhub extras and compared with x_ctrl(1:4)",
+  "star/test_suite/c13_pocket/src/run_star_extras.f90, extras_finish_step case(4): a pulse starts when power_he_burn > 1d4 and ends when power_h_burn/power_he_burn > 10; termination 'one thermal pulse cycle complete' after one pulse",
+  "star/test_suite/c13_pocket/inlist_c13_pocket: x_ctrl(1) = 0.075 (max_c13), x_ctrl(2) = 0.580 (mass_max_c13), x_ctrl(3) = 4.0d-5 (pocket_mass_c13), x_ctrl(4) = 2.7d-4 (delta_surface_c12)",
+]
+notes = """
+Thermal pulses amplify small differences (drift design 2.6). The pulse
+onset and the dredge-up depth come before or at the first chaotic event
+and stay tier 1; the peak helium luminosity is tier 2. The three pocket
+quantities are profile quantities that this case reports only through
+testhub.yml (extra_testhub_names/vals); a run directory without those
+extras cannot be scored on them. The window is part 5 of the rn chain and
+starts from the stored lgL_3.79.mod, so quantities inherited from earlier
+parts are not scored. The stored reference logs every 10th model; drift
+runs force history_interval = 1."""
+
+[[windows]]
+id = "main"
+suite = "star"
+case = "c13_pocket"
+reference_part = 5
+stage_inlist = "inlist_c13_pocket_header"
+histories = { star = "LOGS_c13_pocket/history.data" }
+
+[windows.termination]
+class = "extras"
+code = "one thermal pulse cycle complete"
+pinned = []
+description = "run_star_extras ends the run once one pulse is over (power_h_burn/power_he_burn > 10 after a pulse with power_he_burn > 1e4 Lsun)."
+
+[[clocks]]
+name = "start"
+window = "main"
+at = "start"
+description = "First row of the part."
+
+[[clocks]]
+name = "pulse_onset"
+window = "main"
+quantity = "log_LHe"
+value = 4.0
+direction = "rising"
+interp = "linear"
+description = "Pulse onset: helium-burning luminosity rises through 1e4 Lsun (log_LHe = 4), the extras' own criterion."
+
+[[clocks]]
+name = "end"
+window = "main"
+at = "end"
+description = "Termination: the pulse cycle is complete."
+
+[[observables]]
+name = "pocket_mass_c13"
+tier = 1
+kind = "testhub"
+window = "main"
+extra = "pocket_mass_c13"
+units = "Msun"
+floor = 5e-9
+floor_reason = "1e-4 of the reference pocket mass (about 4.5e-5 Msun); the core-mass floor of 1e-4 Msun would exceed the quantity itself."
+description = "Mass of the region with X(13C) > 5e-3 at the end (upstream pocket_mass_c13)."
+
+[[observables]]
+name = "max_c13"
+tier = 1
+kind = "testhub"
+window = "main"
+extra = "max_c13"
+units = "mass fraction"
+floor = 1e-8
+floor_reason = "1e-8, the floor for absolute mass-fraction differences (drift design 2.4)."
+description = "Peak 13C mass fraction in the pocket at the end (upstream max_c13)."
+
+[[observables]]
+name = "mass_max_c13"
+tier = 1
+kind = "testhub"
+window = "main"
+extra = "mass_max_c13"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for mass coordinates of core boundaries."
+description = "Mass coordinate of the 13C peak at the end (upstream mass_max_c13)."
+
+[[observables]]
+name = "surface_c12_at_start"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "surface_c12"
+clock = "start"
+units = "mass fraction"
+floor = 1e-8
+floor_reason = "1e-8, the floor for absolute mass-fraction differences."
+description = "Surface 12C at the first row (inherited from the input model)."
+
+[[observables]]
+name = "surface_c12_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "surface_c12"
+clock = "end"
+units = "mass fraction"
+floor = 1e-8
+floor_reason = "1e-8, the floor for absolute mass-fraction differences."
+description = "Surface 12C at the end."
+
+[[observables]]
+name = "delta_surface_c12"
+tier = 1
+kind = "derived"
+window = "main"
+expression = "surface_c12_at_end - surface_c12_at_start"
+units = "mass fraction"
+floor = 1e-8
+floor_reason = "1e-8, the floor for absolute mass-fraction differences."
+description = "Change of surface 12C over the window from third dredge-up (upstream delta_surface_c12, here from the history)."
+
+[[observables]]
+name = "age_at_pulse_onset"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "pulse_onset"
+units = "yr"
+floor = 10.0
+floor_reason = "1e-4 of the reference onset age (about 1.06e5 yr since the window start), rounded down."
+description = "Time from the window start (age set to 0) to the pulse onset: the remaining interpulse time."
+
+[[observables]]
+name = "he_core_mass_at_pulse_onset"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "he_core_mass"
+clock = "pulse_onset"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Hydrogen-free core mass at the pulse onset."
+
+[[observables]]
+name = "he_core_mass_min_after_onset"
+tier = 2
+kind = "extremum"
+window = "main"
+quantity = "he_core_mass"
+op = "min"
+segment = ["pulse_onset", "end"]
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Smallest hydrogen-free core mass after the pulse onset (row value)."
+
+[[observables]]
+name = "dredge_up_mass"
+tier = 1
+kind = "derived"
+window = "main"
+expression = "he_core_mass_at_pulse_onset - he_core_mass_min_after_onset"
+units = "Msun"
+floor = 1e-7
+floor_reason = "1e-4 of the reference dredge-up depth (about 1.1e-3 Msun); the 1e-4 Msun core-mass floor would be a tenth of the quantity."
+description = "Third dredge-up depth: drop of the hydrogen-free core mass after the pulse (upstream mass_DUP of part 2)."
+
+[[observables]]
+name = "max_log_LHe_pulse"
+tier = 2
+kind = "extremum"
+window = "main"
+quantity = "log_LHe"
+op = "max"
+segment = ["pulse_onset", "end"]
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Peak helium-burning luminosity of the pulse (row value; chaotic, reported only)."
+
+[[observables]]
+name = "age_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "end"
+units = "yr"
+floor = 12.0
+floor_reason = "1e-4 of the reference termination age (about 1.25e5 yr), rounded down."
+description = "Age when the pulse cycle is complete."
+
+[[observables]]
+name = "co_core_mass_at_end"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "co_core_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Carbon-oxygen core mass at the end."

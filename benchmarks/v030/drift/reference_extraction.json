@@ -1,0 +1,1328 @@
+{
+  "schema": "spyres-drift-reference-extraction/1",
+  "generator": "scripts/lab/drift_reference_selfcheck.py",
+  "reference_bundle": "mesa-histories-v4",
+  "mesa_release": "26.4.1",
+  "n_failures": 0,
+  "failures": [],
+  "notes": {
+    "1.3M_ms_high_Z": {
+      "spec_file": "1.3M_ms_high_Z.toml",
+      "spec_sha256": "80c434e3cb9e650f6c2a3f0a5a406263f6888aa9253bf4529f381c71df9953c8",
+      "windows": {
+        "main": {
+          "case": "star/1.3M_ms_high_Z",
+          "reference_part": 2,
+          "histories": {
+            "star": "LOGS/history.data"
+          },
+          "termination_code": "log_L_upper_limit",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "age_at_tams",
+              "tier": 1,
+              "units": "yr",
+              "value": 3610684068.28098,
+              "reason": "",
+              "model_numbers": [
+                105.0,
+                106.0
+              ]
+            },
+            {
+              "name": "he_core_mass_at_tams",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.09112542282396416,
+              "reason": "",
+              "model_numbers": [
+                105.0,
+                106.0
+              ]
+            },
+            {
+              "name": "log_L_at_tams",
+              "tier": 1,
+              "units": "dex (L/Lsun)",
+              "value": 0.5906195378819906,
+              "reason": "",
+              "model_numbers": [
+                105.0,
+                106.0
+              ]
+            },
+            {
+              "name": "log_Teff_at_tams",
+              "tier": 1,
+              "units": "dex (K)",
+              "value": 3.783423453663469,
+              "reason": "",
+              "model_numbers": [
+                105.0,
+                106.0
+              ]
+            },
+            {
+              "name": "max_mass_conv_core_ms",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.09348724537048117,
+              "reason": "",
+              "model_numbers": [
+                29.0,
+                105.0
+              ]
+            },
+            {
+              "name": "age_at_end",
+              "tier": 1,
+              "units": "yr",
+              "value": 4636012816.162683,
+              "reason": "",
+              "model_numbers": [
+                219.0,
+                219.0
+              ]
+            },
+            {
+              "name": "log_Teff_at_end",
+              "tier": 1,
+              "units": "dex (K)",
+              "value": 3.6873621982187874,
+              "reason": "",
+              "model_numbers": [
+                219.0,
+                219.0
+              ]
+            },
+            {
+              "name": "he_core_mass_at_end",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.16706482669585426,
+              "reason": "",
+              "model_numbers": [
+                219.0,
+                219.0
+              ]
+            },
+            {
+              "name": "log_L_at_xc_0p5",
+              "tier": 2,
+              "units": "dex (L/Lsun)",
+              "value": 0.38421961732668936,
+              "reason": "",
+              "model_numbers": [
+                28.0,
+                29.0
+              ]
+            },
+            {
+              "name": "log_Teff_at_xc_0p5",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 3.794130873110797,
+              "reason": "",
+              "model_numbers": [
+                28.0,
+                29.0
+              ]
+            },
+            {
+              "name": "age_at_xc_0p5",
+              "tier": 2,
+              "units": "yr",
+              "value": 999238951.2848188,
+              "reason": "",
+              "model_numbers": [
+                28.0,
+                29.0
+              ]
+            },
+            {
+              "name": "max_log_Teff_hook",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 3.78543707044057,
+              "reason": "",
+              "model_numbers": [
+                66.0,
+                105.0
+              ]
+            },
+            {
+              "name": "log_cntr_T_at_tams",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 7.312369158537083,
+              "reason": "",
+              "model_numbers": [
+                105.0,
+                106.0
+              ]
+            },
+            {
+              "name": "log_R_at_end",
+              "tier": 2,
+              "units": "dex (R/Rsun)",
+              "value": 0.4981651823818124,
+              "reason": "",
+              "model_numbers": [
+                219.0,
+                219.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "1.5M_with_diffusion": {
+      "spec_file": "1.5M_with_diffusion.toml",
+      "spec_sha256": "8dd368c8fcc727a67345e4627cbb48551db906635f743c8416bad3e8486cc6a3",
+      "windows": {
+        "main": {
+          "case": "star/1.5M_with_diffusion",
+          "reference_part": 2,
+          "histories": {
+            "star": "LOGS/history.data"
+          },
+          "termination_code": "xa_central_lower_limit",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "age_at_end",
+              "tier": 1,
+              "units": "yr",
+              "value": 2115705101.604525,
+              "reason": "",
+              "model_numbers": [
+                430.0,
+                430.0
+              ]
+            },
+            {
+              "name": "log_surface_c12_at_end",
+              "tier": 1,
+              "units": "dex (mass fraction)",
+              "value": -6.880194054739694,
+              "reason": "",
+              "model_numbers": [
+                430.0,
+                430.0
+              ]
+            },
+            {
+              "name": "log_surface_o16_at_end",
+              "tier": 1,
+              "units": "dex (mass fraction)",
+              "value": -4.953845101019885,
+              "reason": "",
+              "model_numbers": [
+                430.0,
+                430.0
+              ]
+            },
+            {
+              "name": "log_L_at_end",
+              "tier": 1,
+              "units": "dex (L/Lsun)",
+              "value": 0.8504658460685358,
+              "reason": "",
+              "model_numbers": [
+                430.0,
+                430.0
+              ]
+            },
+            {
+              "name": "log_Teff_at_end",
+              "tier": 1,
+              "units": "dex (K)",
+              "value": 3.7945480780664678,
+              "reason": "",
+              "model_numbers": [
+                430.0,
+                430.0
+              ]
+            },
+            {
+              "name": "age_at_xc_0p3",
+              "tier": 2,
+              "units": "yr",
+              "value": 1483296447.4215908,
+              "reason": "",
+              "model_numbers": [
+                300.0,
+                310.0
+              ]
+            },
+            {
+              "name": "log_surface_o16_at_xc_0p3",
+              "tier": 2,
+              "units": "dex (mass fraction)",
+              "value": -15.173031914815654,
+              "reason": "",
+              "model_numbers": [
+                300.0,
+                310.0
+              ]
+            },
+            {
+              "name": "he_core_mass_at_end",
+              "tier": 2,
+              "units": "Msun",
+              "value": 0.10729989959457661,
+              "reason": "",
+              "model_numbers": [
+                430.0,
+                430.0
+              ]
+            },
+            {
+              "name": "mass_conv_core_at_xc_0p3",
+              "tier": 2,
+              "units": "Msun",
+              "value": 0.1303067395055513,
+              "reason": "",
+              "model_numbers": [
+                300.0,
+                310.0
+              ]
+            },
+            {
+              "name": "log_rel_run_E_err_at_end",
+              "tier": 2,
+              "units": "dex",
+              "value": -9.599404655871334,
+              "reason": "",
+              "model_numbers": [
+                430.0,
+                430.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "16M_predictive_mix": {
+      "spec_file": "16M_predictive_mix.toml",
+      "spec_sha256": "7e9740c9a48425ba33615ad0b56ef832038624ab1dc1f0855851c1428002afe3",
+      "windows": {
+        "main": {
+          "case": "star/16M_predictive_mix",
+          "reference_part": 2,
+          "histories": {
+            "star": "LOGS/history.data"
+          },
+          "termination_code": "xa_central_lower_limit",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "mass_conv_core_at_xc_0p5",
+              "tier": 1,
+              "units": "Msun",
+              "value": 5.294598602062915,
+              "reason": "",
+              "model_numbers": [
+                260.0,
+                270.0
+              ]
+            },
+            {
+              "name": "mass_conv_core_at_xc_0p2",
+              "tier": 1,
+              "units": "Msun",
+              "value": 3.8894898420552155,
+              "reason": "",
+              "model_numbers": [
+                300.0,
+                310.0
+              ]
+            },
+            {
+              "name": "mass_conv_core_at_xc_0p05",
+              "tier": 1,
+              "units": "Msun",
+              "value": 3.282244855937458,
+              "reason": "",
+              "model_numbers": [
+                310.0,
+                320.0
+              ]
+            },
+            {
+              "name": "age_at_end",
+              "tier": 1,
+              "units": "yr",
+              "value": 9897046.674554497,
+              "reason": "",
+              "model_numbers": [
+                387.0,
+                387.0
+              ]
+            },
+            {
+              "name": "he_core_mass_at_end",
+              "tier": 1,
+              "units": "Msun",
+              "value": 3.427600200187241,
+              "reason": "",
+              "model_numbers": [
+                387.0,
+                387.0
+              ]
+            },
+            {
+              "name": "log_L_at_end",
+              "tier": 1,
+              "units": "dex (L/Lsun)",
+              "value": 4.719499770350169,
+              "reason": "",
+              "model_numbers": [
+                387.0,
+                387.0
+              ]
+            },
+            {
+              "name": "log_Teff_at_end",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 4.440266076207425,
+              "reason": "",
+              "model_numbers": [
+                387.0,
+                387.0
+              ]
+            },
+            {
+              "name": "age_at_xc_0p5",
+              "tier": 2,
+              "units": "yr",
+              "value": 4414674.276929925,
+              "reason": "",
+              "model_numbers": [
+                260.0,
+                270.0
+              ]
+            },
+            {
+              "name": "conv_mx1_top_at_xc_0p2",
+              "tier": 2,
+              "units": "fraction of star mass",
+              "value": 0.24250759503947353,
+              "reason": "",
+              "model_numbers": [
+                300.0,
+                310.0
+              ]
+            },
+            {
+              "name": "log_rel_run_E_err_at_end",
+              "tier": 2,
+              "units": "dex",
+              "value": -9.618408779971851,
+              "reason": "",
+              "model_numbers": [
+                387.0,
+                387.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "20M_z2m2_high_rotation": {
+      "spec_file": "20M_z2m2_high_rotation.toml",
+      "spec_sha256": "aedf58c59b68e8dfc891c6ad9ce0214a32fa995df31573dd755eda54e1e3ed11",
+      "windows": {
+        "main": {
+          "case": "star/20M_z2m2_high_rotation",
+          "reference_part": 1,
+          "histories": {
+            "star": "LOGS/history.data"
+          },
+          "termination_code": "xa_central_lower_limit",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "age_at_tams",
+              "tier": 1,
+              "units": "yr",
+              "value": 12572889.686723629,
+              "reason": "",
+              "model_numbers": [
+                310.0,
+                320.0
+              ]
+            },
+            {
+              "name": "he_core_mass_at_tams",
+              "tier": 1,
+              "units": "Msun",
+              "value": 6.982304904014028,
+              "reason": "",
+              "model_numbers": [
+                310.0,
+                320.0
+              ]
+            },
+            {
+              "name": "star_mass_at_tams",
+              "tier": 1,
+              "units": "Msun",
+              "value": 19.180258778173226,
+              "reason": "",
+              "model_numbers": [
+                310.0,
+                320.0
+              ]
+            },
+            {
+              "name": "surf_avg_v_rot_at_xc_0p3",
+              "tier": 1,
+              "units": "km s^-1",
+              "value": 358.3051598838206,
+              "reason": "",
+              "model_numbers": [
+                110.0,
+                120.0
+              ]
+            },
+            {
+              "name": "age_at_end",
+              "tier": 1,
+              "units": "yr",
+              "value": 13288501.24083989,
+              "reason": "",
+              "model_numbers": [
+                2744.0,
+                2744.0
+              ]
+            },
+            {
+              "name": "he_core_mass_at_end",
+              "tier": 1,
+              "units": "Msun",
+              "value": 8.629469454703829,
+              "reason": "",
+              "model_numbers": [
+                2744.0,
+                2744.0
+              ]
+            },
+            {
+              "name": "co_core_mass_at_end",
+              "tier": 1,
+              "units": "Msun",
+              "value": 3.9875367940411928,
+              "reason": "",
+              "model_numbers": [
+                2744.0,
+                2744.0
+              ]
+            },
+            {
+              "name": "star_mass_at_end",
+              "tier": 1,
+              "units": "Msun",
+              "value": 13.137144718864214,
+              "reason": "",
+              "model_numbers": [
+                2744.0,
+                2744.0
+              ]
+            },
+            {
+              "name": "surf_avg_omega_div_omega_crit_at_xc_0p3",
+              "tier": 2,
+              "units": "dimensionless",
+              "value": 0.7721744139161764,
+              "reason": "",
+              "model_numbers": [
+                110.0,
+                120.0
+              ]
+            },
+            {
+              "name": "log_L_at_tams",
+              "tier": 2,
+              "units": "dex (L/Lsun)",
+              "value": 5.192850227275707,
+              "reason": "",
+              "model_numbers": [
+                310.0,
+                320.0
+              ]
+            },
+            {
+              "name": "log_Teff_at_tams",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 4.488034175013955,
+              "reason": "",
+              "model_numbers": [
+                310.0,
+                320.0
+              ]
+            },
+            {
+              "name": "core_he_burning_time",
+              "tier": 2,
+              "units": "yr",
+              "value": 715611.5541162603,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "log_Teff_at_end",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 3.5048368748097913,
+              "reason": "",
+              "model_numbers": [
+                2744.0,
+                2744.0
+              ]
+            },
+            {
+              "name": "log_total_angular_momentum_at_end",
+              "tier": 2,
+              "units": "dex (g cm^2 s^-1)",
+              "value": 50.999959271605725,
+              "reason": "",
+              "model_numbers": [
+                2744.0,
+                2744.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "c13_pocket": {
+      "spec_file": "c13_pocket.toml",
+      "spec_sha256": "837c30eee74d97a9b8aad2192c1543142d9f201af393b8ae160370bb17da9dec",
+      "windows": {
+        "main": {
+          "case": "star/c13_pocket",
+          "reference_part": 5,
+          "histories": {
+            "star": "LOGS_c13_pocket/history.data"
+          },
+          "termination_code": "one thermal pulse cycle complete",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "pocket_mass_c13",
+              "tier": 1,
+              "units": "Msun",
+              "value": 4.5081884399817666e-05,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "max_c13",
+              "tier": 1,
+              "units": "mass fraction",
+              "value": 0.07624278656320697,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "mass_max_c13",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.5799042171560657,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "surface_c12_at_start",
+              "tier": 2,
+              "units": "mass fraction",
+              "value": 0.0013735063199444536,
+              "reason": "",
+              "model_numbers": [
+                1.0,
+                1.0
+              ]
+            },
+            {
+              "name": "surface_c12_at_end",
+              "tier": 2,
+              "units": "mass fraction",
+              "value": 0.0019442460527830242,
+              "reason": "",
+              "model_numbers": [
+                1949.0,
+                1949.0
+              ]
+            },
+            {
+              "name": "delta_surface_c12",
+              "tier": 1,
+              "units": "mass fraction",
+              "value": 0.0005707397328385707,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "age_at_pulse_onset",
+              "tier": 1,
+              "units": "yr",
+              "value": 105998.00610269651,
+              "reason": "",
+              "model_numbers": [
+                1430.0,
+                1440.0
+              ]
+            },
+            {
+              "name": "he_core_mass_at_pulse_onset",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.5810011327352227,
+              "reason": "",
+              "model_numbers": [
+                1430.0,
+                1440.0
+              ]
+            },
+            {
+              "name": "he_core_mass_min_after_onset",
+              "tier": 2,
+              "units": "Msun",
+              "value": 0.5799210627150018,
+              "reason": "",
+              "model_numbers": [
+                1440.0,
+                1949.0
+              ]
+            },
+            {
+              "name": "dredge_up_mass",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.0010800700202209246,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "max_log_LHe_pulse",
+              "tier": 2,
+              "units": "dex (L/Lsun)",
+              "value": 7.005246047240402,
+              "reason": "",
+              "model_numbers": [
+                1440.0,
+                1949.0
+              ]
+            },
+            {
+              "name": "age_at_end",
+              "tier": 2,
+              "units": "yr",
+              "value": 125327.95367375952,
+              "reason": "",
+              "model_numbers": [
+                1949.0,
+                1949.0
+              ]
+            },
+            {
+              "name": "co_core_mass_at_end",
+              "tier": 2,
+              "units": "Msun",
+              "value": 0.5602546555020114,
+              "reason": "",
+              "model_numbers": [
+                1949.0,
+                1949.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "core_collapse_windows": {
+      "spec_file": "core_collapse_windows.toml",
+      "spec_sha256": "d0d0ce5972f7e1e3adf081d5960d33bb9ed7bc0dc80c364bbb81ac1e6a9dcfc3",
+      "windows": {
+        "w12": {
+          "case": "star/12M_pre_ms_to_core_collapse",
+          "reference_part": 6,
+          "histories": {
+            "star": "LOGS/history.data"
+          },
+          "termination_code": "fe_core_infall_limit",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "w12_fe_core_mass_at_infall",
+              "tier": 1,
+              "units": "Msun",
+              "value": 1.5258517216398058,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_neutron_rich_core_mass_at_infall",
+              "tier": 1,
+              "units": "Msun",
+              "value": 1.3945739903157341,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_center_ye_at_infall",
+              "tier": 1,
+              "units": "dimensionless (electrons per baryon)",
+              "value": 0.46223524884266975,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_center_entropy_at_infall",
+              "tier": 1,
+              "units": "kB per baryon",
+              "value": 0.8737681592619247,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_age_sec_at_start",
+              "tier": 2,
+              "units": "s",
+              "value": 679205468221440.8,
+              "reason": "",
+              "model_numbers": [
+                2592.0,
+                2592.0
+              ]
+            },
+            {
+              "name": "w12_age_sec_at_fe_jump",
+              "tier": 2,
+              "units": "s",
+              "value": 679205468289978.0,
+              "reason": "",
+              "model_numbers": [
+                2790.0,
+                2791.0
+              ]
+            },
+            {
+              "name": "w12_age_sec_at_infall",
+              "tier": 2,
+              "units": "s",
+              "value": 679205468299328.2,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_time_to_fe_jump",
+              "tier": 1,
+              "units": "s",
+              "value": 68537.25,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "w12_time_to_infall",
+              "tier": 1,
+              "units": "s",
+              "value": 77887.5,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "w12_max_log_center_T_before_jump",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 9.745247857497315,
+              "reason": "",
+              "model_numbers": [
+                2592.0,
+                2790.0
+              ]
+            },
+            {
+              "name": "w12_log_Lneu_at_infall",
+              "tier": 2,
+              "units": "dex (L/Lsun)",
+              "value": 13.738059121545723,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_log_center_Rho_at_infall",
+              "tier": 2,
+              "units": "dex (g cm^-3)",
+              "value": 9.582272246313124,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_he_core_mass_at_infall",
+              "tier": 2,
+              "units": "Msun",
+              "value": 4.588300413178213,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_co_core_mass_at_infall",
+              "tier": 2,
+              "units": "Msun",
+              "value": 2.9110539325426408,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            },
+            {
+              "name": "w12_log_rel_run_E_err_at_infall",
+              "tier": 2,
+              "units": "dex",
+              "value": -4.118418891267865,
+              "reason": "",
+              "model_numbers": [
+                2916.0,
+                2916.0
+              ]
+            }
+          ]
+        },
+        "w20": {
+          "case": "star/20M_pre_ms_to_core_collapse",
+          "reference_part": 7,
+          "histories": {
+            "star": "LOGS/history.data"
+          },
+          "termination_code": "fe_core_infall_limit",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "w20_fe_core_mass_at_infall",
+              "tier": 1,
+              "units": "Msun",
+              "value": 1.7567227547895243,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_neutron_rich_core_mass_at_infall",
+              "tier": 1,
+              "units": "Msun",
+              "value": 1.4739286774631977,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_center_ye_at_infall",
+              "tier": 1,
+              "units": "dimensionless (electrons per baryon)",
+              "value": 0.462330999269754,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_center_entropy_at_infall",
+              "tier": 1,
+              "units": "kB per baryon",
+              "value": 1.0187507690056004,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_age_sec_at_start",
+              "tier": 2,
+              "units": "s",
+              "value": 319880353555307.5,
+              "reason": "",
+              "model_numbers": [
+                2099.0,
+                2099.0
+              ]
+            },
+            {
+              "name": "w20_age_sec_at_fe_jump",
+              "tier": 2,
+              "units": "s",
+              "value": 319880353575952.06,
+              "reason": "",
+              "model_numbers": [
+                2214.0,
+                2215.0
+              ]
+            },
+            {
+              "name": "w20_age_sec_at_infall",
+              "tier": 2,
+              "units": "s",
+              "value": 319880353582453.3,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_time_to_fe_jump",
+              "tier": 1,
+              "units": "s",
+              "value": 20644.5625,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "w20_time_to_infall",
+              "tier": 1,
+              "units": "s",
+              "value": 27145.8125,
+              "reason": "",
+              "model_numbers": []
+            },
+            {
+              "name": "w20_max_log_center_T_before_jump",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 9.708622780928982,
+              "reason": "",
+              "model_numbers": [
+                2099.0,
+                2214.0
+              ]
+            },
+            {
+              "name": "w20_log_Lneu_at_infall",
+              "tier": 2,
+              "units": "dex (L/Lsun)",
+              "value": 13.984217527925765,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_log_center_Rho_at_infall",
+              "tier": 2,
+              "units": "dex (g cm^-3)",
+              "value": 9.268708779881141,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_he_core_mass_at_infall",
+              "tier": 2,
+              "units": "Msun",
+              "value": 8.098515686539173,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_co_core_mass_at_infall",
+              "tier": 2,
+              "units": "Msun",
+              "value": 5.973555095180324,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            },
+            {
+              "name": "w20_log_rel_run_E_err_at_infall",
+              "tier": 2,
+              "units": "dex",
+              "value": -4.508078669968192,
+              "reason": "",
+              "model_numbers": [
+                2383.0,
+                2383.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "evolve_both_stars": {
+      "spec_file": "evolve_both_stars.toml",
+      "spec_sha256": "2416bc8c09e47039286ce4337300297b5a2ff6eaaade750958057b52596a45d8",
+      "windows": {
+        "main": {
+          "case": "binary/evolve_both_stars",
+          "reference_part": 1,
+          "histories": {
+            "binary": "binary_history.data",
+            "star1": "LOGS1/history.data",
+            "star2": "LOGS2/history.data"
+          },
+          "termination_code": "Terminate because accretor (r-rl)/rl > accretor_overflow_terminate",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "age_at_rlof_onset",
+              "tier": 1,
+              "units": "yr",
+              "value": 53125577.2597668,
+              "reason": "",
+              "model_numbers": [
+                695.0,
+                700.0
+              ]
+            },
+            {
+              "name": "period_days_at_rlof_onset",
+              "tier": 1,
+              "units": "d",
+              "value": 0.2897605537246117,
+              "reason": "",
+              "model_numbers": [
+                695.0,
+                700.0
+              ]
+            },
+            {
+              "name": "lg_mtransfer_rate_at_donor_0p98",
+              "tier": 1,
+              "units": "dex (Msun yr^-1)",
+              "value": -7.762190769704159,
+              "reason": "",
+              "model_numbers": [
+                820.0,
+                825.0
+              ]
+            },
+            {
+              "name": "age_at_end",
+              "tier": 1,
+              "units": "yr",
+              "value": 55490786.49122759,
+              "reason": "",
+              "model_numbers": [
+                1295.0,
+                1295.0
+              ]
+            },
+            {
+              "name": "star_1_mass_at_end",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.9654412284415053,
+              "reason": "",
+              "model_numbers": [
+                1295.0,
+                1295.0
+              ]
+            },
+            {
+              "name": "period_days_at_end",
+              "tier": 1,
+              "units": "d",
+              "value": 0.26040703188200026,
+              "reason": "",
+              "model_numbers": [
+                1295.0,
+                1295.0
+              ]
+            },
+            {
+              "name": "period_days_at_age_40myr",
+              "tier": 2,
+              "units": "d",
+              "value": 0.38288776419551546,
+              "reason": "",
+              "model_numbers": [
+                90.0,
+                95.0
+              ]
+            },
+            {
+              "name": "star_2_mass_at_end",
+              "tier": 2,
+              "units": "Msun",
+              "value": 0.8345587715584922,
+              "reason": "",
+              "model_numbers": [
+                1295.0,
+                1295.0
+              ]
+            },
+            {
+              "name": "J_orb_at_end",
+              "tier": 2,
+              "units": "dex (g cm^2 s^-1)",
+              "value": 51.71953445908834,
+              "reason": "",
+              "model_numbers": [
+                1295.0,
+                1295.0
+              ]
+            },
+            {
+              "name": "max_lg_mtransfer_rate",
+              "tier": 2,
+              "units": "dex (Msun yr^-1)",
+              "value": -7.65146240777509,
+              "reason": "",
+              "model_numbers": [
+                700.0,
+                1295.0
+              ]
+            },
+            {
+              "name": "donor_log_R_at_end",
+              "tier": 2,
+              "units": "dex (R/Rsun)",
+              "value": -0.08742492255552452,
+              "reason": "",
+              "model_numbers": [
+                1295.0,
+                1295.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "timing": {
+      "spec_file": "timing.toml",
+      "spec_sha256": "1efdfa956d0f139f620731e78c9ef85bb9c226d32af6a25c2924bb665a05245c",
+      "windows": {
+        "main": {
+          "case": "star/timing",
+          "reference_part": 2,
+          "histories": {
+            "star": "LOGS/history.data"
+          },
+          "termination_code": "xa_central_lower_limit",
+          "termination_source": "case_result.json",
+          "observables": [
+            {
+              "name": "age_at_xc_0p5",
+              "tier": 1,
+              "units": "yr",
+              "value": 865094783.6294535,
+              "reason": "",
+              "model_numbers": [
+                50.0,
+                50.0
+              ]
+            },
+            {
+              "name": "log_L_at_xc_0p5",
+              "tier": 1,
+              "units": "dex (L/Lsun)",
+              "value": 0.7467385415064639,
+              "reason": "",
+              "model_numbers": [
+                50.0,
+                50.0
+              ]
+            },
+            {
+              "name": "log_Teff_at_xc_0p5",
+              "tier": 1,
+              "units": "dex (K)",
+              "value": 3.839743490298396,
+              "reason": "",
+              "model_numbers": [
+                50.0,
+                50.0
+              ]
+            },
+            {
+              "name": "mass_conv_core_at_xc_0p5",
+              "tier": 1,
+              "units": "Msun",
+              "value": 0.13221701251134718,
+              "reason": "",
+              "model_numbers": [
+                50.0,
+                50.0
+              ]
+            },
+            {
+              "name": "log_center_T_at_xc_0p5",
+              "tier": 2,
+              "units": "dex (K)",
+              "value": 7.29603494852898,
+              "reason": "",
+              "model_numbers": [
+                50.0,
+                50.0
+              ]
+            },
+            {
+              "name": "log_center_Rho_at_xc_0p5",
+              "tier": 2,
+              "units": "dex (g cm^-3)",
+              "value": 1.9765211547846837,
+              "reason": "",
+              "model_numbers": [
+                50.0,
+                50.0
+              ]
+            },
+            {
+              "name": "log_R_at_xc_0p5",
+              "tier": 2,
+              "units": "dex (R/Rsun)",
+              "value": 0.2165354510209367,
+              "reason": "",
+              "model_numbers": [
+                50.0,
+                50.0
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

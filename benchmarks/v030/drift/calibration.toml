@@ -1,0 +1,24 @@
+# Band calibration for the drift scorer (#2216). Not hash-pinned: it changes
+# once, from provisional to calibrated, when the frozen-engine ladder
+# (I0.7, #2205) gives leave-one-out exceedance rates. Every scorecard
+# records this file's SHA-256.
+schema = "spyres-drift-calibration/1"
+status = "provisional"
+
+# Band constant k: a tier-1 observable exceeds the band when z > k.
+# The design page asks for "about 2 to 3 times MESA's resolution spread".
+band_k = 2.0
+
+# Optional ceiling c: any tier-1 observable with z > c fails outright.
+# Off while provisional: with a four-point spread, c = 3 alone gives a
+# false-alarm rate of about 8 % on eight observables.
+# ceiling_k = 3.0
+
+# Largest accepted probability that an engine equivalent to another
+# resolution perturbation is reported outside band.
+target_false_alarm_rate = 0.05
+
+# Measured per-observable rates of z > k and z > c, filled when calibrated.
+# While provisional the scorer uses the Gaussian exchangeable model.
+# p_band = 0.0
+# p_ceiling = 0.0

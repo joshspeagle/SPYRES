@@ -1,0 +1,43 @@
+# Science-target pins (#2216). A pinned note is never edited;
+# check with: python -m spyres.lab.drift check-pins
+schema = "spyres-drift-pins/1"
+
+[pins."timing"]
+file = "timing.toml"
+spec_sha256 = "1efdfa956d0f139f620731e78c9ef85bb9c226d32af6a25c2924bb665a05245c"
+pinned_on = "2026-12-24"
+
+[pins."1.3M_ms_high_Z"]
+file = "1.3M_ms_high_Z.toml"
+spec_sha256 = "80c434e3cb9e650f6c2a3f0a5a406263f6888aa9253bf4529f381c71df9953c8"
+pinned_on = "2026-12-24"
+
+[pins."1.5M_with_diffusion"]
+file = "1.5M_with_diffusion.toml"
+spec_sha256 = "8dd368c8fcc727a67345e4627cbb48551db906635f743c8416bad3e8486cc6a3"
+pinned_on = "2026-12-24"
+
+[pins."16M_predictive_mix"]
+file = "16M_predictive_mix.toml"
+spec_sha256 = "7e9740c9a48425ba33615ad0b56ef832038624ab1dc1f0855851c1428002afe3"
+pinned_on = "2026-12-24"
+
+[pins."c13_pocket"]
+file = "c13_pocket.toml"
+spec_sha256 = "837c30eee74d97a9b8aad2192c1543142d9f201af393b8ae160370bb17da9dec"
+pinned_on = "2026-12-24"
+
+[pins."20M_z2m2_high_rotation"]
+file = "20M_z2m2_high_rotation.toml"
+spec_sha256 = "aedf58c59b68e8dfc891c6ad9ce0214a32fa995df31573dd755eda54e1e3ed11"
+pinned_on = "2026-12-24"
+
+[pins."core_collapse_windows"]
+file = "core_collapse_windows.toml"
+spec_sha256 = "d0d0ce5972f7e1e3adf081d5960d33bb9ed7bc0dc80c364bbb81ac1e6a9dcfc3"
+pinned_on = "2026-12-24"
+
+[pins."evolve_both_stars"]
+file = "evolve_both_stars.toml"
+spec_sha256 = "2416bc8c09e47039286ce4337300297b5a2ff6eaaade750958057b52596a45d8"
+pinned_on = "2026-12-24"

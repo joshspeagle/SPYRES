@@ -1,0 +1,234 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "evolve_both_stars"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "2416bc8c09e47039286ce4337300297b5a2ff6eaaade750958057b52596a45d8"
+[purpose]
+summary = """
+Upstream checks the simultaneous evolution of two stars with mass transfer:
+a 1.0 Msun and a 0.8 Msun zero-age main-sequence star in a 0.5 day orbit,
+evolved until the accretor also overflows its Roche lobe. Its figures are
+the orbital period and the Roche-lobe-overflow mass-transfer rate against
+model number. The science is the orbital decay before contact (angular
+momentum loss shrinks the orbit until the donor fills its Roche lobe), the
+onset of Roche-lobe overflow (age and period), the mass-transfer rate
+during the transfer phase, and the state when the accretor overflows: age,
+donor mass and period."""
+sources = [
+  "binary/test_suite/evolve_both_stars/README.rst: 'This test case checks the evolution of two stars simultaneously including mass transfer.'",
+  "binary/test_suite/evolve_both_stars/README.rst: 'loads a 1 Msun and a 0.8 Msun zero-age main-sequence models. The binary system has an initial period of 0.5 day, and is evolved until the Roche Lobe overflow indicator (R - Rlobe)/Rlobe is greater than the default 0.0 value of accretor_overflow_terminate'",
+  "binary/test_suite/evolve_both_stars/inlist_project: m1 = 1.0, m2 = 0.8, initial_period_in_days = 0.5, evolve_both_stars = .true., fr = 0.01, fr_limit = 1d-3",
+]
+notes = """
+Both stars stay on the main sequence (central h1 about 0.69 at the end),
+so no single-star clock applies; the clocks are the donor's Roche-lobe
+overflow indicator and the donor mass, both from binary_history.data, and
+the termination. Transfer is conservative in the reference
+(eff_xfer_fraction = 1), so the accretor mass is redundant with the donor
+mass and is tier 2. The stored reference logs every 5th binary model;
+drift runs force history_interval = 1."""
+
+[[windows]]
+id = "main"
+suite = "binary"
+case = "evolve_both_stars"
+reference_part = 1
+stage_inlist = "inlist"
+histories = { binary = "binary_history.data", star1 = "LOGS1/history.data", star2 = "LOGS2/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "Terminate because accretor (r-rl)/rl > accretor_overflow_terminate"
+pinned = ["rl_relative_overflow_2"]
+description = "The accretor's relative Roche-lobe overflow exceeds accretor_overflow_terminate = 0."
+
+[[clocks]]
+name = "rlof_onset"
+window = "main"
+history = "binary"
+quantity = "rl_relative_overflow_1"
+value = 0.0
+direction = "rising"
+interp = "linear"
+description = "Onset of Roche-lobe overflow: the donor's (R - R_RL)/R_RL rises through 0."
+
+[[clocks]]
+name = "donor_0p98"
+window = "main"
+history = "binary"
+quantity = "star_1_mass"
+value = 0.98
+direction = "falling"
+interp = "linear"
+after = "rlof_onset"
+description = "Donor mass falls through 0.98 Msun (0.02 Msun transferred)."
+
+[[clocks]]
+name = "age_40myr"
+window = "main"
+history = "binary"
+quantity = "age"
+value = 4.0e7
+direction = "rising"
+interp = "linear"
+description = "Fixed age 4e7 yr, during the detached orbital decay."
+
+[[clocks]]
+name = "end"
+window = "main"
+history = "binary"
+at = "end"
+description = "Termination: the accretor overflows its Roche lobe."
+
+[[clocks]]
+name = "star1_end"
+window = "main"
+history = "star1"
+at = "end"
+description = "Last row of the donor's history (the termination model)."
+
+[[observables]]
+name = "age_at_rlof_onset"
+tier = 1
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "age"
+clock = "rlof_onset"
+units = "yr"
+floor = 5e3
+floor_reason = "1e-4 of the reference onset age (about 5.3e7 yr), rounded down."
+description = "Age at the onset of Roche-lobe overflow."
+
+[[observables]]
+name = "period_days_at_rlof_onset"
+tier = 1
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "period_days"
+clock = "rlof_onset"
+units = "d"
+floor = 3e-5
+floor_reason = "1e-4 of the reference period at onset (about 0.29 d), rounded up."
+description = "Orbital period at the onset of Roche-lobe overflow."
+
+[[observables]]
+name = "lg_mtransfer_rate_at_donor_0p98"
+tier = 1
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "lg_mtransfer_rate"
+clock = "donor_0p98"
+units = "dex (Msun yr^-1)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Mass-transfer rate when 0.02 Msun has been transferred."
+
+[[observables]]
+name = "age_at_end"
+tier = 1
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "age"
+clock = "end"
+units = "yr"
+floor = 5e3
+floor_reason = "1e-4 of the reference termination age (about 5.5e7 yr), rounded down."
+description = "Age when the accretor overflows its Roche lobe."
+
+[[observables]]
+name = "star_1_mass_at_end"
+tier = 1
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "star_1_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for masses."
+description = "Donor mass at termination (1 Msun minus the transferred mass)."
+
+[[observables]]
+name = "period_days_at_end"
+tier = 1
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "period_days"
+clock = "end"
+units = "d"
+floor = 3e-5
+floor_reason = "1e-4 of the reference final period (about 0.26 d), rounded up."
+description = "Orbital period at termination."
+
+[[observables]]
+name = "period_days_at_age_40myr"
+tier = 2
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "period_days"
+clock = "age_40myr"
+units = "d"
+floor = 4e-5
+floor_reason = "1e-4 of the reference period at this age (about 0.39 d), rounded up."
+description = "Orbital period at 4e7 yr, during the detached decay driven by angular momentum loss."
+
+[[observables]]
+name = "star_2_mass_at_end"
+tier = 2
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "star_2_mass"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for masses."
+description = "Accretor mass at termination (redundant with the donor mass for conservative transfer)."
+
+[[observables]]
+name = "J_orb_at_end"
+tier = 2
+kind = "event"
+window = "main"
+history = "binary"
+quantity = "log10(J_orb)"
+clock = "end"
+units = "dex (g cm^2 s^-1)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Orbital angular momentum at termination, in log10."
+
+[[observables]]
+name = "max_lg_mtransfer_rate"
+tier = 2
+kind = "extremum"
+window = "main"
+history = "binary"
+quantity = "lg_mtransfer_rate"
+op = "max"
+segment = ["rlof_onset", "end"]
+units = "dex (Msun yr^-1)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the floor used for every logarithmic quantity."
+description = "Peak mass-transfer rate after the onset (row value)."
+
+[[observables]]
+name = "donor_log_R_at_end"
+tier = 2
+kind = "event"
+window = "main"
+history = "star1"
+quantity = "log_R"
+clock = "star1_end"
+units = "dex (R/Rsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log radius."
+description = "Donor radius at the last row of its history."

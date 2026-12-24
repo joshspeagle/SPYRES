@@ -1,0 +1,131 @@
+# Science-target note (#2216). Pinned before any spyres-engine run: never
+# edit a pinned note (python -m spyres.lab.drift check-pins).
+schema = "spyres-drift-target/1"
+canary = "timing"
+mesa_release = "26.4.1"
+reference_bundle = "mesa-histories-v4"
+spec_sha256 = "1efdfa956d0f139f620731e78c9ef85bb9c226d32af6a25c2924bb665a05245c"
+[purpose]
+summary = """
+Upstream checks MESA's counter and timing routines. The physics vehicle is
+a 1.5 Msun, Z = 0.02 star evolved from the zero-age main sequence until the
+central hydrogen mass fraction falls below 0.5. The counters and timings
+themselves are cost diagnostics, not science: the run record carries them
+and they are never scored against the band. The science content is the
+early main-sequence state of a 1.5 Msun star at a fixed central hydrogen
+clock: its age, its position in the HR diagram and the size of its
+convective core."""
+sources = [
+  "star/test_suite/timing/README.rst: 'This test checks the counter and timing routines with a 1.5 Msun, Z=0.02 metallicity model.'",
+  "star/test_suite/timing/README.rst: 'Part 2 (inlist_timing) continues the evolution until the central mass fraction of hydrogen drops below 0.5.'",
+  "star/test_suite/timing/inlist_timing: xa_central_lower_limit_species(1) = 'h1', xa_central_lower_limit(1) = 0.5; first_model_for_timing = 2",
+]
+notes = """
+The stored reference logs every 50th model (history_interval = 50), so it
+holds two rows; drift runs force history_interval = 1. Every tier-1
+observable is read at the termination clock, which does not depend on the
+history cadence."""
+
+[[windows]]
+id = "main"
+suite = "star"
+case = "timing"
+reference_part = 2
+stage_inlist = "inlist_timing_header"
+histories = { star = "LOGS/history.data" }
+
+[windows.termination]
+class = "physical_threshold"
+code = "xa_central_lower_limit"
+pinned = ["center_h1"]
+description = "Central h1 mass fraction falls below 0.5 (xa_central_lower_limit)."
+
+[[clocks]]
+name = "end"
+window = "main"
+at = "end"
+description = "Termination: central h1 mass fraction below 0.5."
+
+[[observables]]
+name = "age_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "star_age"
+clock = "end"
+units = "yr"
+floor = 9e4
+floor_reason = "1e-4 of the reference age (8.65e8 yr): far below any observational age precision; it only keeps the scale finite if the ladder spread vanishes."
+description = "Age at which the central h1 mass fraction reaches 0.5 (the termination clock)."
+
+[[observables]]
+name = "log_L_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_L"
+clock = "end"
+units = "dex (L/Lsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log luminosity (drift design 2.4); well below photometric precision."
+description = "Surface luminosity at central h1 = 0.5."
+
+[[observables]]
+name = "log_Teff_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "log_Teff"
+clock = "end"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log effective temperature (about 1.6 K at 6900 K)."
+description = "Effective temperature at central h1 = 0.5."
+
+[[observables]]
+name = "mass_conv_core_at_xc_0p5"
+tier = 1
+kind = "event"
+window = "main"
+quantity = "mass_conv_core"
+clock = "end"
+units = "Msun"
+floor = 1e-4
+floor_reason = "1e-4 Msun, the family floor for core masses."
+description = "Mass of the convective core at central h1 = 0.5."
+
+[[observables]]
+name = "log_center_T_at_xc_0p5"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_center_T"
+clock = "end"
+units = "dex (K)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for central log temperature."
+description = "Central temperature at central h1 = 0.5."
+
+[[observables]]
+name = "log_center_Rho_at_xc_0p5"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_center_Rho"
+clock = "end"
+units = "dex (g cm^-3)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for central log density."
+description = "Central density at central h1 = 0.5."
+
+[[observables]]
+name = "log_R_at_xc_0p5"
+tier = 2
+kind = "event"
+window = "main"
+quantity = "log_R"
+clock = "end"
+units = "dex (R/Rsun)"
+floor = 1e-4
+floor_reason = "1e-4 dex, the family floor for log radius."
+description = "Photospheric radius at central h1 = 0.5 (redundant with L and Teff)."
