@@ -1,0 +1,20 @@
+[package]
+name = "spyres-next-binary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Pure binary orbital, Roche-lobe, Ritter mass-transfer, angular-momentum-loss, and timestep kernels for the clean-slate spyres engine (v0.3.0 lab, #2205)"
+publish = false
+
+[dependencies]
+spyres-const = { path = "../spyres-const" }
+spyres-math = { path = "../spyres-math" }
+
+[dev-dependencies]
+# Exact oracle tests only: the frozen engine's kernels as reference.
+spyres-binary = { path = "../spyres-binary" }
+
+[lints]
+workspace = true

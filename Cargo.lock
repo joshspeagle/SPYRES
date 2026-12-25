@@ -832,6 +832,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-binary"
+version = "0.1.0"
+dependencies = [
+ "spyres-binary",
+ "spyres-const",
+ "spyres-math",
+]
+
+[[package]]
 name = "spyres-next-capture"
 version = "0.1.0"
 dependencies = [
