@@ -1,0 +1,454 @@
+# Script-generated frozen-engine resolution ladder summary.
+# Regenerate via: python -m spyres.lab.drift.ladder summarize ...
+schema = "spyres-resolution-ladder/1"
+suite = "star"
+case = "1.3M_ms_high_Z"
+window = "main"
+note_sha256 = "80c434e3cb9e650f6c2a3f0a5a406263f6888aa9253bf4529f381c71df9953c8"
+mesa_release = "26.4.1"
+frozen_engine_commit = "816e1f036607004020c7114855022171e4bb611c"
+numerics_mode = "strict"
+write_profiles = false
+shared_prestart_photo = "x009 (model 9, default mesh_delta_coeff=1.0)"
+n_meshes = 9
+
+[controls]
+history_interval = "1"
+max_model_number = "4000"
+max_timestep_factor = "1.05d0"
+time_delta_coeff = "0.25d0"
+varcontrol_target = "0.00025d0"
+
+[pinned_summary]
+age_at_tams = { n = 9, mean = 3622625511.2076426, sd = 2550282.700085529, median = 3622552575.1808777, min = 3617786711.93948, max = 3625915819.3123903 }
+he_core_mass_at_tams = { n = 9, mean = 0.09070438264676504, sd = 0.00036469977345652264, median = 0.09056532129781684, min = 0.09035170671106937, max = 0.09134444333737557 }
+log_L_at_tams = { n = 9, mean = 0.5897495805852503, sd = 0.00016484838336122874, median = 0.5897346518267862, min = 0.5894478650872497, max = 0.5899569765938278 }
+log_Teff_at_tams = { n = 9, mean = 3.7835284216292115, sd = 4.6649359513603105e-05, median = 3.7835221758000133, min = 3.7834777921617464, max = 3.7835935116876853 }
+max_mass_conv_core_ms = { n = 9, mean = 0.09345132262448488, sd = 0.00022504765106693103, median = 0.0933485920481272, min = 0.09312457536561276, max = 0.09383461274849195 }
+age_at_end = { n = 9, mean = 4646295964.97777, sd = 432608.28906360717, median = 4646358158.121458, min = 4645721176.073, max = 4646797614.9481325 }
+log_Teff_at_end = { n = 9, mean = 3.687301588172331, sd = 5.0100253729701676e-05, median = 3.68729560847426, min = 3.6872261280740424, max = 3.687377145518452 }
+he_core_mass_at_end = { n = 9, mean = 0.16657124145839416, sd = 5.5374072462407685e-05, median = 0.16655817928987873, min = 0.1665044469757653, max = 0.166702087455051 }
+log_L_at_xc_0p5 = { n = 9, mean = 0.38491877336347274, sd = 0.0003487779190863445, median = 0.3847166208107549, min = 0.3846648321026397, max = 0.3856325017247507 }
+log_Teff_at_xc_0p5 = { n = 9, mean = 3.7941314946717335, sd = 4.900994113484578e-05, median = 3.7941297825852955, min = 3.794061711785482, max = 3.7942062689290217 }
+age_at_xc_0p5 = { n = 9, mean = 1015467599.1994076, sd = 7322205.051161356, median = 1011357315.1274018, min = 1010147911.7488406, max = 1030444681.2011315 }
+max_log_Teff_hook = { n = 9, mean = 3.7852952726479816, sd = 4.08124388686844e-05, median = 3.7852958411732702, min = 3.785242468938218, max = 3.7853538101376603 }
+log_cntr_T_at_tams = { n = 9, mean = 7.313660050387434, sd = 0.00026742791382692216, median = 7.313655803332635, min = 7.313115661918057, max = 7.314023490718687 }
+log_R_at_end = { n = 9, mean = 0.49834864792431166, sd = 0.00023307824400253878, median = 0.49840598227572663, min = 0.49793797045949334, max = 0.49864362525729083 }
+
+[windowed_summary]
+age_end_yr = { n = 9, mean = 4645951053.860981, sd = 468931.46629836323, median = 4645936467.900732, min = 4645182089.928493, max = 4646523478.744478 }
+age_xh_yr = { n = 9, mean = 3608456454.9531474, sd = 2723401.9489214174, median = 3608326883.027785, min = 3603261184.210456, max = 3612000309.83247 }
+mean_log_L_ms = { n = 9, mean = 0.4103784019551794, sd = 4.075804089984247e-05, median = 0.41038658987465215, min = 0.4102996520176331, max = 0.4104373565042401 }
+mean_log_L_full = { n = 9, mean = 0.4548396094011093, sd = 7.344620244284066e-05, median = 0.4548474983663815, min = 0.45474991289201777, max = 0.4549711990330107 }
+mcc_0p5_msun = { n = 9, mean = 0.06928462643024963, sd = 0.0005999545693720414, median = 0.0690154656872817, min = 0.06885275148054602, max = 0.07063752039716459 }
+mcc_0p3_msun = { n = 9, mean = 0.09185714374488368, sd = 0.00014606075036963353, median = 0.09179652195533908, min = 0.0916783797746545, max = 0.09212452786546753 }
+mcc_0p1_msun = { n = 9, mean = 0.08872682871568066, sd = 4.043372453904102e-05, median = 0.08873541232417609, min = 0.08863692349692245, max = 0.08877961391543658 }
+he_core_mass_end_msun = { n = 9, mean = 0.16657124145839416, sd = 5.5374072462407685e-05, median = 0.16655817928987873, min = 0.1665044469757653, max = 0.166702087455051 }
+menv_end_msun = { n = 9, mean = 0.8890263244178267, sd = 0.00016820382425423872, median = 0.8890846054550163, min = 0.8887058208014461, max = 0.8892335559780116 }
+age_L0p58_yr = { n = 9, mean = 4565926849.195835, sd = 438556.86410667293, median = 4565924775.548476, min = 4565217197.572637, max = 4566440527.810358 }
+log_R_L0p58 = { n = 9, mean = 0.42464748217482445, sd = 0.0001099886947974922, median = 0.4246705668805628, min = 0.42446544664934954, max = 0.424850492065785 }
+
+[[members]]
+mesh = 0.8
+models = 945
+first_model = 10
+last_model = 945
+rows = 936
+steps = 936
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 776.0500244129944
+wait4_peak_rss_kib = 3109372
+wait4_peak_rss_gib = 2.9653282165527344
+trace_peak_rss_gb = 3.11
+last_star_age_raw = "4.6458331435029345E+009"
+last_log_L_raw = "7.0080029172270575E-001"
+last_star_age = 4645833143.502934
+last_log_L = 0.7008002917227057
+[members.pinned]
+age_at_tams = 3620926544.482318
+he_core_mass_at_tams = 0.09134444333737557
+log_L_at_tams = 0.5895781347842064
+log_Teff_at_tams = 3.7835912515458827
+max_mass_conv_core_ms = 0.09330225770639429
+age_at_end = 4645833143.502934
+log_Teff_at_end = 3.687377145518452
+he_core_mass_at_end = 0.16654918554894538
+log_L_at_xc_0p5 = 0.384687104844285
+log_Teff_at_xc_0p5 = 3.7942062689290217
+age_at_xc_0p5 = 1010147911.7488406
+max_log_Teff_hook = 3.7853479872846183
+log_cntr_T_at_tams = 7.31345796748389
+log_R_at_end = 0.49829901568894586
+[members.windowed]
+age_end_yr = 4645370171.333562
+age_xh_yr = 3606571654.7591805
+mean_log_L_ms = 0.41037183463699667
+mean_log_L_full = 0.4549131603449682
+mcc_0p5_msun = 0.06885275148054602
+mcc_0p3_msun = 0.09196428176579453
+mcc_0p1_msun = 0.08871918683688014
+he_core_mass_end_msun = 0.16654918554894538
+menv_end_msun = 0.8888993819478557
+age_L0p58_yr = 4565380977.335356
+log_R_L0p58 = 0.42446544664934954
+
+[[members]]
+mesh = 0.85
+models = 945
+first_model = 10
+last_model = 945
+rows = 936
+steps = 936
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 678.7547367829975
+wait4_peak_rss_kib = 3117552
+wait4_peak_rss_gib = 2.9731292724609375
+trace_peak_rss_gb = 3.1
+last_star_age_raw = "4.6457451616651182E+009"
+last_log_L_raw = "7.0003705627649526E-001"
+last_star_age = 4645745161.665118
+last_log_L = 0.7000370562764953
+[members.pinned]
+age_at_tams = 3622552575.1808777
+he_core_mass_at_tams = 0.0903722392890889
+log_L_at_tams = 0.5897113047186154
+log_Teff_at_tams = 3.783554297950575
+max_mass_conv_core_ms = 0.09353531773566309
+age_at_end = 4645745161.665118
+log_Teff_at_end = 3.6873668592716253
+he_core_mass_at_end = 0.16654918554894255
+log_L_at_xc_0p5 = 0.3847702198400948
+log_Teff_at_xc_0p5 = 3.7941747008211135
+age_at_xc_0p5 = 1011994682.6362259
+max_log_Teff_hook = 3.7853183728823083
+log_cntr_T_at_tams = 7.313655803332635
+log_R_at_end = 0.49793797045949334
+[members.windowed]
+age_end_yr = 4645723530.802509
+age_xh_yr = 3608326883.027785
+mean_log_L_ms = 0.41039657284078523
+mean_log_L_full = 0.4548474983663815
+mcc_0p5_msun = 0.06905795168441492
+mcc_0p3_msun = 0.09174700402025789
+mcc_0p1_msun = 0.08874804460423434
+he_core_mass_end_msun = 0.16654918554894255
+menv_end_msun = 0.8890114301585365
+age_L0p58_yr = 4565696339.484186
+log_R_L0p58 = 0.424560154689995
+
+[[members]]
+mesh = 0.9
+models = 946
+first_model = 10
+last_model = 946
+rows = 937
+steps = 937
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 583.1935094749933
+wait4_peak_rss_kib = 3109704
+wait4_peak_rss_gib = 2.9656448364257812
+trace_peak_rss_gb = 3.11
+last_star_age_raw = "4.6457211760730000E+009"
+last_log_L_raw = "7.0092558275082706E-001"
+last_star_age = 4645721176.073
+last_log_L = 0.7009255827508271
+[members.pinned]
+age_at_tams = 3617786711.93948
+he_core_mass_at_tams = 0.09038718197075059
+log_L_at_tams = 0.5894478650872497
+log_Teff_at_tams = 3.7835935116876853
+max_mass_conv_core_ms = 0.09312457536561276
+age_at_end = 4645721176.073
+log_Teff_at_end = 3.687314915950437
+he_core_mass_at_end = 0.16660255113278138
+log_L_at_xc_0p5 = 0.38467230124327173
+log_Teff_at_xc_0p5 = 3.7941680539761165
+age_at_xc_0p5 = 1010376619.5992678
+max_log_Teff_hook = 3.7853538101376603
+log_cntr_T_at_tams = 7.313115661918057
+log_R_at_end = 0.4984861203390363
+[members.windowed]
+age_end_yr = 4645182089.928493
+age_xh_yr = 3603261184.210456
+mean_log_L_ms = 0.4102996520176331
+mean_log_L_full = 0.4549711990330107
+mcc_0p5_msun = 0.06887250574830148
+mcc_0p3_msun = 0.0917464858930487
+mcc_0p1_msun = 0.08863692349692245
+he_core_mass_end_msun = 0.16660255113278138
+menv_end_msun = 0.8887058208014461
+age_L0p58_yr = 4565217197.572637
+log_R_L0p58 = 0.42456616313224294
+
+[[members]]
+mesh = 0.95
+models = 947
+first_model = 10
+last_model = 947
+rows = 938
+steps = 938
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 578.9993579519942
+wait4_peak_rss_kib = 3109396
+wait4_peak_rss_gib = 2.965351104736328
+trace_peak_rss_gb = 3.11
+last_star_age_raw = "4.6463581581214581E+009"
+last_log_L_raw = "7.0088990875630686E-001"
+last_star_age = 4646358158.121458
+last_log_L = 0.7008899087563069
+[members.pinned]
+age_at_tams = 3621705603.858818
+he_core_mass_at_tams = 0.09056532129781684
+log_L_at_tams = 0.5897244684994253
+log_Teff_at_tams = 3.783556033331284
+max_mass_conv_core_ms = 0.09329764238566841
+age_at_end = 4646358158.121458
+log_Teff_at_end = 3.6872851512610376
+he_core_mass_at_end = 0.16655817928987873
+log_L_at_xc_0p5 = 0.3847166208107549
+log_Teff_at_xc_0p5 = 3.794156679727667
+age_at_xc_0p5 = 1011357315.1274018
+max_log_Teff_hook = 3.785313620024512
+log_cntr_T_at_tams = 7.31363157105561
+log_R_at_end = 0.4985278127205744
+[members.windowed]
+age_end_yr = 4645844593.130129
+age_xh_yr = 3607509140.3473053
+mean_log_L_ms = 0.41035925200462564
+mean_log_L_full = 0.4548686782643072
+mcc_0p5_msun = 0.06894111368348721
+mcc_0p3_msun = 0.09196417122531288
+mcc_0p1_msun = 0.08870362314086805
+he_core_mass_end_msun = 0.16655817928987873
+menv_end_msun = 0.888882572549764
+age_L0p58_yr = 4565820354.130164
+log_R_L0p58 = 0.42462644516819614
+
+[[members]]
+mesh = 1.0
+models = 940
+first_model = 10
+last_model = 940
+rows = 931
+steps = 931
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 560.2657299370039
+wait4_peak_rss_kib = 3119400
+wait4_peak_rss_gib = 2.9748916625976562
+trace_peak_rss_gb = 3.02
+last_star_age_raw = "4.6467976149481325E+009"
+last_log_L_raw = "7.0068807671950084E-001"
+last_star_age = 4646797614.9481325
+last_log_L = 0.7006880767195008
+[members.pinned]
+age_at_tams = 3625873447.621932
+he_core_mass_at_tams = 0.09117682354475032
+log_L_at_tams = 0.5899156956932793
+log_Teff_at_tams = 3.7834831575375003
+max_mass_conv_core_ms = 0.09383461274849195
+age_at_end = 4646797614.9481325
+log_Teff_at_end = 3.68729560847426
+he_core_mass_at_end = 0.16657117024900572
+log_L_at_xc_0p5 = 0.3846648321026397
+log_Teff_at_xc_0p5 = 3.7941297825852955
+age_at_xc_0p5 = 1010414820.0110928
+max_log_Teff_hook = 3.785254739147287
+log_cntr_T_at_tams = 7.31394814634826
+log_R_at_end = 0.49840598227572663
+[members.windowed]
+age_end_yr = 4646398967.84032
+age_xh_yr = 3611888283.042807
+mean_log_L_ms = 0.41041843572263
+mean_log_L_full = 0.4547528469510556
+mcc_0p5_msun = 0.06886900602747574
+mcc_0p3_msun = 0.09175699971466066
+mcc_0p1_msun = 0.08877961391543658
+he_core_mass_end_msun = 0.16657117024900572
+menv_end_msun = 0.8891338966110548
+age_L0p58_yr = 4566358370.236765
+log_R_L0p58 = 0.42469692115781205
+
+[[members]]
+mesh = 1.05
+models = 946
+first_model = 10
+last_model = 946
+rows = 937
+steps = 937
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 823.9874341300019
+wait4_peak_rss_kib = 3117424
+wait4_peak_rss_gib = 2.9730072021484375
+trace_peak_rss_gb = 3.12
+last_star_age_raw = "4.6462898652653580E+009"
+last_log_L_raw = "7.0011461084965987E-001"
+last_star_age = 4646289865.265358
+last_log_L = 0.7001146108496599
+[members.pinned]
+age_at_tams = 3623890322.014968
+he_core_mass_at_tams = 0.0905086141745244
+log_L_at_tams = 0.5897346518267862
+log_Teff_at_tams = 3.7834889455420777
+max_mass_conv_core_ms = 0.09367785703085484
+age_at_end = 4646289865.265358
+log_Teff_at_end = 3.687314548678434
+he_core_mass_at_end = 0.1665591785944269
+log_L_at_xc_0p5 = 0.38469874879638744
+log_Teff_at_xc_0p5 = 3.7941212518409695
+age_at_xc_0p5 = 1011125112.6556921
+max_log_Teff_hook = 3.78526198007337
+log_cntr_T_at_tams = 7.313639837397673
+log_R_at_end = 0.4980813689324585
+[members.windowed]
+age_end_yr = 4646223239.274048
+age_xh_yr = 3609680169.9974813
+mean_log_L_ms = 0.41039015197628
+mean_log_L_full = 0.45478933105353414
+mcc_0p5_msun = 0.0690154656872817
+mcc_0p3_msun = 0.09179652195533908
+mcc_0p1_msun = 0.08874056374925426
+he_core_mass_end_msun = 0.1665591785944269
+menv_end_msun = 0.8890846054550163
+age_L0p58_yr = 4566175204.159776
+log_R_L0p58 = 0.4246870372446895
+
+[[members]]
+mesh = 1.12
+models = 948
+first_model = 10
+last_model = 948
+rows = 939
+steps = 939
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 534.8737012600031
+wait4_peak_rss_kib = 3117792
+wait4_peak_rss_gib = 2.973358154296875
+trace_peak_rss_gb = 3.12
+last_star_age_raw = "4.6467031810526896E+009"
+last_log_L_raw = "7.0030896425628653E-001"
+last_star_age = 4646703181.05269
+last_log_L = 0.7003089642562865
+[members.pinned]
+age_at_tams = 3625915819.3123903
+he_core_mass_at_tams = 0.09073585946642412
+log_L_at_tams = 0.5899569765938278
+log_Teff_at_tams = 3.7834777921617464
+max_mass_conv_core_ms = 0.09360467814820757
+age_at_end = 4646703181.05269
+log_Teff_at_end = 3.6872931235092667
+he_core_mass_at_end = 0.1665044469757653
+log_L_at_xc_0p5 = 0.3852128424543319
+log_Teff_at_xc_0p5 = 3.794084592053036
+age_at_xc_0p5 = 1021588479.0089481
+max_log_Teff_hook = 3.785242468938218
+log_cntr_T_at_tams = 7.314023490718687
+log_R_at_end = 0.49822139597410703
+[members.windowed]
+age_end_yr = 4646523478.744478
+age_xh_yr = 3612000309.83247
+mean_log_L_ms = 0.4104373565042401
+mean_log_L_full = 0.45474991289201777
+mcc_0p5_msun = 0.06965675406122557
+mcc_0p3_msun = 0.0916783797746545
+mcc_0p1_msun = 0.08875639508894143
+he_core_mass_end_msun = 0.1665044469757653
+menv_end_msun = 0.8891707316186246
+age_L0p58_yr = 4566440527.810358
+log_R_L0p58 = 0.4246705668805628
+
+[[members]]
+mesh = 1.18
+models = 943
+first_model = 10
+last_model = 943
+rows = 934
+steps = 934
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 551.2506100540049
+wait4_peak_rss_kib = 3109488
+wait4_peak_rss_gib = 2.9654388427734375
+trace_peak_rss_gb = 3.11
+last_star_age_raw = "4.6464782726807690E+009"
+last_log_L_raw = "7.0094418003928638E-001"
+last_star_age = 4646478272.680769
+last_log_L = 0.7009441800392864
+[members.pinned]
+age_at_tams = 3621522996.046607
+he_core_mass_at_tams = 0.09089725402908536
+log_L_at_tams = 0.5897744857835198
+log_Teff_at_tams = 3.7835221758000133
+max_mass_conv_core_ms = 0.09333637045134387
+age_at_end = 4646478272.680769
+log_Teff_at_end = 3.6872408128134246
+he_core_mass_at_end = 0.166702087455051
+log_L_at_xc_0p5 = 0.38521378845473825
+log_Teff_at_xc_0p5 = 3.7940804103268966
+age_at_xc_0p5 = 1021758770.8060671
+max_log_Teff_hook = 3.7852958411732702
+log_cntr_T_at_tams = 7.313671995891167
+log_R_at_end = 0.49864362525729083
+[members.windowed]
+age_end_yr = 4645936467.900732
+age_xh_yr = 3607424514.357228
+mean_log_L_ms = 0.41034577201877165
+mean_log_L_full = 0.4548574520741658
+mcc_0p5_msun = 0.06965856910234938
+mcc_0p3_msun = 0.09212452786546753
+mcc_0p1_msun = 0.08872169528441244
+he_core_mass_end_msun = 0.166702087455051
+menv_end_msun = 0.8891149246401321
+age_L0p58_yr = 4565924775.548476
+log_R_L0p58 = 0.4247041125847868
+
+[[members]]
+mesh = 1.25
+models = 948
+first_model = 10
+last_model = 948
+rows = 939
+steps = 939
+retries = 0
+termination_code = "log_L_upper_limit"
+wall_s = 452.8870320249989
+wait4_peak_rss_kib = 3118020
+wait4_peak_rss_gib = 2.9735755920410156
+trace_peak_rss_gb = 3.12
+last_star_age_raw = "4.6467371114904671E+009"
+last_log_L_raw = "7.0066726990952100E-001"
+last_star_age = 4646737111.490467
+last_log_L = 0.700667269909521
+[members.pinned]
+age_at_tams = 3623455580.411392
+he_core_mass_at_tams = 0.09035170671106937
+log_L_at_tams = 0.5899026422803425
+log_Teff_at_tams = 3.783488629106138
+max_mass_conv_core_ms = 0.0933485920481272
+age_at_end = 4646737111.490467
+log_Teff_at_end = 3.6872261280740424
+he_core_mass_at_end = 0.16654518833075047
+log_L_at_xc_0p5 = 0.3856325017247507
+log_Teff_at_xc_0p5 = 3.794061711785482
+age_at_xc_0p5 = 1030444681.2011315
+max_log_Teff_hook = 3.7852686341705946
+log_cntr_T_at_tams = 7.313795979340935
+log_R_at_end = 0.49853453967117195
+[members.windowed]
+age_end_yr = 4646356945.794558
+age_xh_yr = 3609445955.0036135
+mean_log_L_ms = 0.41038658987465215
+mean_log_L_full = 0.45480640563054303
+mcc_0p5_msun = 0.07063752039716459
+mcc_0p3_msun = 0.09193592148941745
+mcc_0p1_msun = 0.08873541232417609
+he_core_mass_end_msun = 0.16654518833075047
+menv_end_msun = 0.8892335559780116
+age_L0p58_yr = 4566327896.484795
+log_R_L0p58 = 0.424850492065785
