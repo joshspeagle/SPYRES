@@ -163,6 +163,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_ladder_overlay.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/unit/test_cli_cov3.py"
 language = "python"
 module = "tooling"
