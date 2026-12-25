@@ -448,3 +448,176 @@ def test_provenance_diff_and_unrecorded_write_fail(
         "extras.language" in m
         for m in json.loads(out3.read_text(encoding="utf-8"))["mismatches"]
     )
+
+
+def _ev(kind: str, value: Any, **extra: Any) -> dict[str, Any]:
+    return {"kind": kind, "value": value, "stage_id": "stage_1", **extra}
+
+
+def _direct_provenance() -> dict[str, Any]:
+    """A direct-mode map: superseded inlist writes, a stage reset, a runtime
+    write and the ``__freeze_initial__`` marker."""
+    return {
+        "controls.max_model_number": {
+            "effective_value": 6000,
+            "history": [
+                _ev("InlistAssignment", 1000, file="inlist_zams", line=36),
+                _ev(
+                    "MesaInternalWrite",
+                    1234,
+                    model_number=3,
+                    site_id="relax:max_model_number",
+                ),
+                _ev("InlistAssignment", 6000, stage_id="stage_3", line=35),
+            ],
+        },
+        "controls.mesh_delta_coeff": {
+            "effective_value": 1.0,
+            "history": [
+                _ev("InlistAssignment", 0.8, line=12),
+                _ev("InlistAssignment", 0.5, line=40),
+                _ev("MesaDefault", 1.0, stage_id="stage_3", line=5817),
+            ],
+        },
+        "controls.__freeze_initial__": {
+            "effective_value": "inlist_15M_dynamo_header",
+            "history": [_ev("StageDefault", "inlist_15M_dynamo_header")],
+        },
+    }
+
+
+def _config_provenance() -> dict[str, Any]:
+    """The same run through ``--via-config``: one ``StageDefault`` per key,
+    config stage labels, and an extra converted default."""
+    return {
+        "controls.max_model_number": {
+            "effective_value": 6000,
+            "history": [
+                _ev("StageDefault", 1000, stage_id="zams", file="spyres.toml"),
+                _ev(
+                    "MesaInternalWrite",
+                    1234,
+                    model_number=3,
+                    site_id="relax:max_model_number",
+                ),
+                _ev("InlistAssignment", 6000, stage_id="final"),
+            ],
+        },
+        "controls.mesh_delta_coeff": {
+            "effective_value": 1,
+            "history": [
+                _ev("StageDefault", 0.5, stage_id="zams"),
+                _ev("MesaDefault", 1, stage_id="stage_3"),
+            ],
+        },
+        "star_job.history_columns_file": {
+            "effective_value": "history_columns.list",
+            "history": [_ev("InlistAssignment", "history_columns.list")],
+        },
+        "controls.__freeze_initial__": {
+            "effective_value": "spyres.toml:stage_3",
+            "history": [_ev("StageDefault", "spyres.toml:stage_3")],
+        },
+    }
+
+
+def _mismatches(
+    direct: dict[str, Any], other: dict[str, Any], *, via_config: bool = True
+) -> list[str]:
+    mod = _load_module()
+    result: list[str] = mod._provenance_mismatches(
+        mod._provenance_view(direct),
+        mod._provenance_view(other),
+        other_is_via_config=via_config,
+    )
+    return result
+
+
+def test_provenance_ignores_static_load_shape_and_freeze_marker() -> None:
+    # Different load-event kinds, counts, sources, stage labels and a
+    # config-only static key, but equal effective values and runtime events.
+    assert _mismatches(_direct_provenance(), _config_provenance()) == []
+
+
+def test_provenance_stale_effective_value_fails() -> None:
+    # The #2234 failure: a direct record without stage-3 load events keeps
+    # the stage-1 runtime value.
+    stale = _direct_provenance()
+    entry = stale["controls.max_model_number"]
+    entry["history"] = entry["history"][:2]
+    entry["effective_value"] = 1234
+    assert _mismatches(stale, _config_provenance()) == [
+        "controls.max_model_number"
+    ]
+
+
+def test_provenance_bool_never_equals_number() -> None:
+    direct = {"controls.flag": {"effective_value": True, "history": []}}
+    other = {"controls.flag": {"effective_value": 1, "history": []}}
+    assert _mismatches(direct, other) == ["controls.flag"]
+
+
+def test_provenance_runtime_event_difference_fails() -> None:
+    other = _config_provenance()
+    other["controls.max_model_number"]["history"][1]["model_number"] = 4
+    assert _mismatches(_direct_provenance(), other) == [
+        "controls.max_model_number"
+    ]
+
+
+def test_provenance_one_sided_keys() -> None:
+    direct = _direct_provenance()
+    other = _config_provenance()
+    # A control direct mode records is required in the other mode.
+    del other["controls.mesh_delta_coeff"]
+    assert _mismatches(direct, other) == ["controls.mesh_delta_coeff"]
+    # A static-only extra key is allowed only for via_config.
+    assert _mismatches(direct, _config_provenance(), via_config=False) == [
+        "star_job.history_columns_file"
+    ]
+    # An extra key with runtime events always fails.
+    other = _config_provenance()
+    other["controls.dt_extra"] = {
+        "effective_value": 2.0,
+        "history": [_ev("ExtrasHook", 2.0, model_number=7)],
+    }
+    assert _mismatches(direct, other) == ["controls.dt_extra"]
+
+
+def test_provenance_converter_consumed_keys_are_named_and_via_config_only() -> (
+    None
+):
+    mod = _load_module()
+    assert mod.CONVERTER_CONSUMED_KEYS == frozenset(
+        {"binary_job.inlist_names(1)", "binary_job.inlist_names(2)"}
+    )
+    direct = _direct_provenance()
+    direct["binary_job.inlist_names(1)"] = {
+        "effective_value": "inlist1",
+        "history": [_ev("InlistAssignment", "inlist1")],
+    }
+    direct["binary_job.inlist_names(3)"] = {
+        "effective_value": "inlist3",
+        "history": [_ev("InlistAssignment", "inlist3")],
+    }
+    # Only the named slots are exempt, and only against via_config.
+    assert _mismatches(direct, _config_provenance()) == [
+        "binary_job.inlist_names(3)"
+    ]
+    other = _config_provenance()
+    del other["star_job.history_columns_file"]
+    assert _mismatches(direct, other, via_config=False) == [
+        "binary_job.inlist_names(1)",
+        "binary_job.inlist_names(3)",
+    ]
+
+
+def test_provenance_runtime_stage_label_must_match() -> None:
+    # Runtime events are compared with their stage label, so a mode that
+    # labels the same write differently fails (#2234 astero search
+    # controls, now labelled `astero` in both modes).
+    other = _config_provenance()
+    other["controls.max_model_number"]["history"][1]["stage_id"] = "astero"
+    assert _mismatches(_direct_provenance(), other) == [
+        "controls.max_model_number"
+    ]

@@ -30,7 +30,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from spyres import _rust
-from spyres.testing.harness import config_stage, run_record_gate
+from spyres.testing.harness import config_stage, run_record_gate, stage_resets
 
 _STAGE_LABEL_RE = re.compile(r"[^A-Za-z0-9._-]")
 _LOG_DIR_RE = re.compile(
@@ -960,7 +960,10 @@ def run_star_case_with_stage_logs(
             copy_generated_nets(staged_dir, pre_nets, out_target)
 
     if stage_run_records:
-        merged_rr = run_record_gate.merge_stage_run_records(stage_run_records)
+        merged_rr = run_record_gate.merge_stage_run_records(
+            stage_run_records,
+            defaults_lookup=stage_resets.mesa_defaults_lookup(mesa_dir),
+        )
         run_record_path.write_text(
             json.dumps(merged_rr, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",

@@ -22,7 +22,8 @@ use spyres_star::inlist::parser::InlistLoadOptions;
 
 use crate::inlist_env::apply_runner_inlist_env;
 use crate::provenance::{
-    build_config_run_record, build_suite_run_record, maybe_write_run_record,
+    build_config_run_record, maybe_write_run_record, ProvenanceCollector,
+    STAR_NAMELISTS,
 };
 use crate::staging::TempCaseStaging;
 use crate::star::{stage_cold_run_nets, ColdNetsOutputGuard};
@@ -200,9 +201,77 @@ pub fn run_binary_suite_case(
         extras,
     )?;
     cold_nets_guard.flush()?;
-    let run_record = build_suite_run_record("binary", case_name, &logs);
+    let mut logs = logs;
+    let mut provenance = ProvenanceCollector::new(case_dir);
+    add_binary_direct_load_events(
+        &mut provenance,
+        case_dir,
+        inlist_opts,
+        &mut logs,
+    );
+    provenance.push_unstaged(logs);
+    let run_record = provenance.finish_suite("binary", case_name);
     maybe_write_run_record(logs_opts.output_root, &run_record)?;
     Ok((report, run_record))
+}
+
+/// Adds the inlist load events of a direct binary run (`#2234`): the
+/// `&binary_job` and `&binary_controls` reads of the entry inlist onto the
+/// binary log, and each star's inlist onto its `donor:` / `accretor:` logs,
+/// matching the logs a `spyres-config/1` binary run records.
+pub(crate) fn add_binary_direct_load_events(
+    provenance: &mut ProvenanceCollector,
+    case_dir: &Path,
+    inlist_opts: InlistLoadOptions,
+    logs: &mut [(String, spyres_schema::provenance::ControlWriteLog)],
+) {
+    // `BinaryInlistControls::from_case_dir_with_options` picks the same entry.
+    let entry = if case_dir.join("inlist").is_file() {
+        "inlist"
+    } else {
+        "inlist_project"
+    };
+    if let Some((_, log)) = logs
+        .iter_mut()
+        .find(|(label, _)| label == "binary:controls")
+    {
+        provenance.add_inlist_load_events_onto(
+            "binary",
+            case_dir,
+            entry,
+            &["binary_job", "binary_controls"],
+            log,
+        );
+    }
+    let bctrl = match BinaryInlistControls::from_case_dir_with_options(
+        case_dir,
+        inlist_opts,
+    ) {
+        Ok(b) => b,
+        Err(e) => {
+            provenance.record_error(
+                "CFG-ERR-PROV-002",
+                "binary",
+                format!("cannot read the binary star inlist names: {e}"),
+            );
+            return;
+        }
+    };
+    for (prefix, inlist) in [
+        ("donor:", &bctrl.inlist_names[0]),
+        ("accretor:", &bctrl.inlist_names[1]),
+    ] {
+        if logs.iter().any(|(label, _)| label.starts_with(prefix)) {
+            provenance.add_inlist_load_events(
+                "stage_1",
+                case_dir,
+                inlist,
+                &STAR_NAMELISTS,
+                prefix,
+                logs,
+            );
+        }
+    }
 }
 
 /// Executes a coupled binary run natively from a `spyres-config/1` TOML file

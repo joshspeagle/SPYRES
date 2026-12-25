@@ -33,11 +33,13 @@ use spyres_star::state::model::StarModel;
 
 use crate::inlist_env::{apply_runner_inlist_env, resolve_mesa_dir_env};
 use crate::provenance::{
-    build_config_run_record, build_suite_run_record, collect_star_model_logs,
-    maybe_write_run_record,
+    build_config_run_record, collect_star_model_logs, maybe_write_run_record,
+    ProvenanceCollector, STAR_NAMELISTS,
 };
 use crate::staging::TempCaseStaging;
-use crate::star::{run_star_case, ColdNetsOutputGuard, StarRunOptions};
+use crate::star::{
+    run_star_case_with_unstaged_logs, ColdNetsOutputGuard, StarRunOptions,
+};
 use spyres_schema::run_record::{RunRecord, RunRecordInput};
 use spyres_utils::sha256::compute_sha256_bytes;
 
@@ -59,7 +61,9 @@ fn record_harness_tracks_instrument(
     record.config_digest_sha256 = compute_sha256_bytes(canonical.as_bytes());
 }
 
-fn ensure_entry_inlist_copied(staged_dir: &Path) -> Result<(), StarError> {
+pub(crate) fn ensure_entry_inlist_copied(
+    staged_dir: &Path,
+) -> Result<(), StarError> {
     let inlist_dst = staged_dir.join("inlist");
     if !inlist_dst.exists() && staged_dir.join("rn").is_file() {
         if let Some(first_inlist) = parse_rn_stages(staged_dir, true)?
@@ -452,11 +456,21 @@ pub fn run_astero_case(
         inlist_opts,
     )?;
     if first_bundle.job.astero_just_call_my_extras_check_model {
+        // `run_star_astero` reads the search controls and runs
+        // `init_obs_data` before it checks
+        // `astero_just_call_my_extras_check_model`
+        // (`astero/private/astero_run_support.f90:147-153, 172-174`), as
+        // `run_astero_config` does; the run record keeps those writes.
+        let mut frozen_ctrl = direct_astero_search_controls(
+            staging.staged_dir.as_path(),
+            inlist_opts,
+        )?;
+        init_obs_controls_for_bundle(&first_bundle, &mut frozen_ctrl)?;
         drop(staging);
         let mut default_extras = spyres_star::DefaultStarExtras;
         let ex: &mut dyn StarExtras =
             star_extras.unwrap_or(&mut default_extras);
-        return run_star_case(
+        return run_star_case_with_unstaged_logs(
             orig_case_dir,
             StarRunOptions {
                 skip_optional,
@@ -466,6 +480,10 @@ pub fn run_astero_case(
                 load_opts: inlist_opts,
             },
             ex,
+            vec![(
+                String::from("astero:search_controls"),
+                frozen_ctrl.write_log().clone(),
+            )],
         );
     }
     run_astero_search_case_with_run_record(
@@ -477,6 +495,50 @@ pub fn run_astero_case(
         inlist_opts,
         set_param,
     )
+}
+
+/// Sets an unset `astero_search_controls.mesa_dir` from `MESA_DIR` and logs
+/// the write. Direct runs, config runs and the static run records share it.
+pub(crate) fn apply_mesa_dir_env_fallback(
+    frozen_ctrl: &mut FrozenAsteroControls,
+) -> Result<(), StarError> {
+    if frozen_ctrl.mesa_dir.is_none() {
+        if let Some(mesa_dir) = resolve_mesa_dir_env() {
+            override_astero_control(
+                frozen_ctrl,
+                "astero_search_controls",
+                "mesa_dir",
+                None,
+                &ProvenanceValue::String(
+                    mesa_dir.to_string_lossy().into_owned(),
+                ),
+                "runner:mesa_dir_env",
+                "MESA_DIR environment fallback",
+            )
+            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads a direct run's `&astero_search_controls` and applies the `MESA_DIR`
+/// fallback, as [`run_astero_config`] does for a `spyres-config/1` run. The
+/// controls are labelled with the `astero` stage, the label the config
+/// intake gives them, so both modes record the same events (`#2234`).
+pub(crate) fn direct_astero_search_controls(
+    case_dir: &Path,
+    inlist_opts: InlistLoadOptions,
+) -> Result<FrozenAsteroControls, StarError> {
+    let ctrl =
+        parse_astero_search_controls_with_options(case_dir, inlist_opts)?;
+    let mut frozen_ctrl = FrozenAsteroControls::freeze_initial(
+        ctrl,
+        "astero",
+        "astero_search_controls",
+        "inlist_astero_search_controls",
+    );
+    apply_mesa_dir_env_fallback(&mut frozen_ctrl)?;
+    Ok(frozen_ctrl)
 }
 
 pub(crate) fn run_astero_search_case_with_run_record(
@@ -492,30 +554,7 @@ pub(crate) fn run_astero_search_case_with_run_record(
     let case_dir = staging.staged_dir.as_path();
     let _rates_run =
         spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
-    let ctrl =
-        parse_astero_search_controls_with_options(case_dir, inlist_opts)?;
-    let mut frozen_ctrl = FrozenAsteroControls::freeze_initial(
-        ctrl,
-        "stage_1",
-        "astero_search_controls",
-        "inlist_astero_search_controls",
-    );
-    if frozen_ctrl.mesa_dir.is_none() {
-        if let Some(mesa_dir) = resolve_mesa_dir_env() {
-            override_astero_control(
-                &mut frozen_ctrl,
-                "astero_search_controls",
-                "mesa_dir",
-                None,
-                &ProvenanceValue::String(
-                    mesa_dir.to_string_lossy().into_owned(),
-                ),
-                "runner:mesa_dir_env",
-                "MESA_DIR environment fallback",
-            )
-            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
-        }
-    }
+    let frozen_ctrl = direct_astero_search_controls(case_dir, inlist_opts)?;
 
     let pre_snapshot = if logs_opts.output_root.is_some() {
         Some(snapshot_staged_files(case_dir)?)
@@ -558,15 +597,12 @@ pub(crate) fn run_astero_search_case_with_run_record(
         )?;
         photo_restart_verified = c1 == c2;
     }
-    let mut logs = vec![(
-        String::from("astero:search_controls"),
-        search_rep
-            .astero_write_log
-            .clone()
-            .unwrap_or_else(|| frozen_ctrl.write_log().clone()),
-    )];
-    logs.extend(collect_star_model_logs("stage_1", last_mod));
-    let mut run_record = build_suite_run_record("astero", case_name, &logs);
+    let search_log = search_rep
+        .astero_write_log
+        .clone()
+        .unwrap_or_else(|| frozen_ctrl.write_log().clone());
+    let mut run_record =
+        direct_astero_run_record(case_dir, case_name, search_log, last_mod);
     record_harness_tracks_instrument(
         &mut run_record,
         logs_opts.save_search_tracks,
@@ -583,6 +619,31 @@ pub(crate) fn run_astero_search_case_with_run_record(
         photo_restart_verified,
     )?;
     Ok((report, run_record))
+}
+
+/// The run record of a direct astero search: the search controls log, then
+/// the last star's logs with its `&star_job`, `&controls`, `&eos` and `&kap`
+/// inlist load events (`#2234`). The search controls keep their single
+/// baseline event.
+fn direct_astero_run_record(
+    case_dir: &Path,
+    case_name: &str,
+    search_log: ControlWriteLog,
+    last_mod: &StarModel,
+) -> RunRecord {
+    let mut logs = vec![(String::from("astero:search_controls"), search_log)];
+    logs.extend(collect_star_model_logs("stage_1", last_mod));
+    let mut provenance = ProvenanceCollector::new(case_dir);
+    provenance.add_inlist_load_events(
+        "stage_1",
+        case_dir,
+        "inlist",
+        &STAR_NAMELISTS,
+        "stage_1:",
+        &mut logs,
+    );
+    provenance.push_unstaged(logs);
+    provenance.finish_suite("astero", case_name)
 }
 
 fn prepend_config_stage_logs_onto_collected(
@@ -708,22 +769,7 @@ pub fn run_astero_config(
     let bundle = load_astero_config(config_path, &staged_opts)
         .map_err(|e| StarError::InvalidInput(e.to_string()))?;
     let mut frozen_ctrl = bundle.astero_controls.clone();
-    if frozen_ctrl.mesa_dir.is_none() {
-        if let Some(mesa_dir) = resolve_mesa_dir_env() {
-            override_astero_control(
-                &mut frozen_ctrl,
-                "astero_search_controls",
-                "mesa_dir",
-                None,
-                &ProvenanceValue::String(
-                    mesa_dir.to_string_lossy().into_owned(),
-                ),
-                "runner:mesa_dir_env",
-                "MESA_DIR environment fallback",
-            )
-            .map_err(|e| StarError::InvalidInput(e.to_string()))?;
-        }
-    }
+    apply_mesa_dir_env_fallback(&mut frozen_ctrl)?;
 
     if bundle
         .star

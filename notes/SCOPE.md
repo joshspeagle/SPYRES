@@ -3,7 +3,8 @@
 What SPYRES ports, in what order, and what the first release requires.
 Decided by the project lead on 2026-11-16. Rules that go with this file are in
 issue #145; work is tracked in issue #140 (`v0.1.0`), issue #1809 (`v0.2.0`),
-and deferred issues #169 and #727.
+issue #2205 (`v0.3.0`, departures under #2206), and deferred issues #169 and
+#727.
 
 ## Principles
 
@@ -18,18 +19,25 @@ and deferred issues #169 and #727.
    MESA bundles (GYRE, ADIPLS, STELLA) and a replacement for its plotting.
    The goal is a single package that can reproduce every test case in the
    MESA test suites with no other code at run time.
-3. **Parity first, no option flags.** Until the v0.3.0 unpin (#804), SPYRES
-   reproduces the reference exactly, including its bugs. An upstream bug, or a clear
-   improvement over upstream, is recorded as a deferred issue under the
-   post-parity backlog (#169) and is not implemented. The only run-level
-   switch is the numerics mode (#165).
+3. **Parity first, no option flags, for the `mesa-26.4.1` engine.** The
+   engine as it stands at the v0.2.0 tag reproduces the reference exactly,
+   including its bugs, and keeps doing so permanently as the `mesa-26.4.1`
+   physics setting (#804). An upstream bug, or a clear improvement over
+   upstream, is recorded as a deferred issue under the post-parity backlog
+   (#169) and is never implemented in that engine; from v0.3.0 it may be
+   implemented in the `spyres` engine as an approved departure, and the
+   deferred issue stays open. That engine's only run-level switch is the
+   numerics mode (#165).
 4. **Port what the next test cases need.** Order is derived from the test
    suites, using the per-case report of unsupported controls and features
    (#147), and not from what is easiest to port.
 5. **Numerics.** One source of physics in Rust with two modes. Strict mode
    is the default, is bit-identical on all hardware, and is the only mode
    judged against MESA. Fast mode uses platform arithmetic and is validated
-   against strict mode (#165).
+   against strict mode (#165). The `spyres` engine has the same two modes;
+   its strict mode is bit-identical across machines from the time its
+   crates graduate to `main`, and it is judged against science targets, not
+   bit-identity (see v0.3.0).
 6. **Languages.** Rust is canonical. Python is the front end. JAX is a
    derived layer for derivatives and batching, validated against Rust strict
    mode, and never an oracle. JAX twins of the `star`, `binary` and `astero`
@@ -136,6 +144,7 @@ plotting revamp belongs to v0.4.0 (`#804`).
 | The 32 upstream development cases (`star/dev_cases_*`) | Confirmed for after v0.1.0 (#145) |
 | Upstream bugs and enhancements | Deferred, recorded under #169 and its continuation trackers (#727) |
 | Migration map, setup converter and extras tooling | v0.2.0 (`#804`, `#1809`) |
+| The `spyres` engine and its speed preset | v0.3.0 (`#804`, `#2205`); optional `spyres-preview` in a v0.2.x release |
 | Python mirrors of Rust functions | v0.4.0 (`#804`) |
 | JAX re-derivation of the engines | v0.5.0 (`#804`) |
 | Full plotting revamp beyond the upstream panels | v0.4.0 (`#804`) |
@@ -149,27 +158,93 @@ Each later release has one focus (`#804`):
 | Release | Focus |
 | :-- | :-- |
 | v0.2.0 | Migration contract, before any departure from upstream. (1) A searchable map from every MESA 26.4.1 control, history and profile column, hook and routine to its SPYRES counterpart in Rust and Python, with the evidence for each entry and, from then on, every difference. (2) A converter from a MESA setup (inlists and their nested includes, column lists, model and photo files, run commands) into a versioned intermediate configuration schema, with a report that gives every input item exactly one status: mapped exactly, mapped with a stated transform, not applicable, unsupported (an error naming its issue), or deprecated upstream. (3) For `run_star_extras.f90` and `run_binary_extras.f90`: a list of the hooks used and the `s%` fields read and written, each mapped to its SPYRES hook or accessor, and generated Rust and Python skeletons; nothing is translated silently. Acceptance includes converting every test-suite case and reproducing its results exactly. From v0.2.0 on, every change updates the map and the converter in the same pull request. |
-| v0.3.0 | Unpin from MESA, with the frozen `mesa-26.4.1` engine kept selectable beside the improved `spyres` engine (see Run settings): simplify the package, review the code, and improve Rust performance. Departures from upstream are tracked in the map, and kept only when the project lead approves them. The glibc emulation of `#198` is removed and the recycled-buffer exception of `#83` is revisited. |
-| v0.4.0 | Python front end: a modular interface for MESA-style experiments from a notebook or script that reads and writes the v0.2.0 configuration schema, full plotting and inspection, and documentation. |
-| v0.5.0 | JAX: vectorization and automatic differentiation over the engine. |
+| v0.3.0 | A clean-slate `spyres` engine beside the frozen `mesa-26.4.1` engine, running everything ported by v0.2.0 within its science targets and faster at equal accuracy (see v0.3.0 below). Departures from upstream are tracked in the map and kept only when the project lead approves them. In the `spyres` engine only, the glibc emulation of `#198` and the recycled-buffer exception of `#83` are not reproduced; both stay in the `mesa-26.4.1` engine, whose bit-identity depends on them. |
+| v0.4.0 | Python front end: a modular Python/PyO3 interface for MESA-style experiments from a notebook or script that reads and writes the configuration schema, the public API, UI/UX, full plotting and inspection, and documentation. |
+| v0.5.0 | JAX: vectorization and automatic differentiation across the codebase. |
+
+## v0.3.0
+
+Decided by the project lead on 2026-12-24 (#804, #2205). The design and
+evaluation method are in
+[`docs/design/spyres-engine-v030.md`](../docs/design/spyres-engine-v030.md).
+
+**Two engines.** The `mesa-26.4.1` engine is the physics and numerics crates
+as of the v0.2.0 tag, frozen: they change only by crash and build fixes that
+pass every v0.1.0 and v0.2.0 gate, and the engine is measured from outside
+only. The shared crates (Python bridge, runner, schema, testing, benchmarks)
+keep changing while the frozen engine's gates hold. The `spyres` engine is
+written clean-slate (new data layout and methods) on a long-lived lab branch
+and uses the frozen tables and leaf physics only as callable oracles and
+fallbacks.
+
+**Coverage.** Everything ported by v0.2.0 (`star`, `binary`, `astero`, GYRE,
+ADIPLS, STELLA, all 106 test-suite cases) runs in the `spyres` engine at
+`full` fidelity within its science targets, or outside them only under a
+departure the project lead has approved. Declared failures do not count
+toward coverage. The 32 `star/dev_cases_*` are out of scope for v0.3.0
+because v0.2.0 did not port them.
+
+**Accuracy.** Each case is scored on tier-1 observables chosen from what its
+upstream test is for. The baseline band is about 2 to 3 times MESA 26.4.1's
+own resolution spread, measured on the frozen engine and confirmed against
+Fortran MESA 26.4.1 at a few off-default resolutions. Any departure beyond
+the band is justified with evidence and approved by the project lead in
+per-phase batches.
+
+**Speed.** The target is a median speedup of at least 10x over the canary
+set at `full` fidelity, measured as cost at equal accuracy against the
+frozen engine's resolution ladder on the same machine with fixed threads,
+with the frozen engine in `exact` arithmetic and the `spyres` engine at its
+release default. Gains from changing what a control means are reported
+separately and not counted.
+
+**Coarse runs, confidence and robustness.** Coarse runs are a deliverable:
+each canary has a coarse card (cost and band at accuracy 2, 4 and 8), coarse
+runs report a per-phase confidence estimate whose low-confidence flags
+catch the phases that leave the band, and the completion rate over
+perturbed inlists and held-out cases is no worse than the frozen engine's.
+
+**Canaries.** Work is judged first on a canary set of increasing difficulty:
+`star/timing`, `star/1.3M_ms_high_Z`, `star/1.5M_with_diffusion`,
+`star/16M_predictive_mix`, `star/c13_pocket`, `star/20M_z2m2_high_rotation`,
+late-burning windows of the core-collapse cases, and
+`binary/evolve_both_stars`, plus a rotating held-out set of other cases.
+
+**Departures.** Every behaviour that differs from MESA 26.4.1 is recorded in
+the migration map with its evidence and approved by the project lead in
+per-phase batches. Temporary experiment flags exist during development
+only; none is live at a release tag.
+
+**Optional v0.2.x preview.** Before v0.3.0, a v0.2.x release may ship the
+`spyres` engine on the canary cases as the opt-in physics setting
+`spyres-preview`. The default stays `mesa-26.4.1` until v0.3.0.
 
 ## Run settings from v0.3.0
 
-From v0.3.0 every run has three settings, shown to the user and recorded in
-every output together with the reason for any automatic choice
-(`#804`):
+From v0.3.0 every run has three settings, plus a speed preset for the
+`spyres` engine, shown to the user and recorded in every output together
+with the reason for any automatic choice (`#804`, `#2207`):
 
 | Setting | Choices | Default before v0.3.0 | Default from v0.3.0 |
 | :-- | :-- | :-- | :-- |
-| Physics | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash and build fixes only; a later MESA release becomes a new frozen version); or `spyres`, the improved engine | `mesa-26.4.1` (the only one) | `spyres` |
+| Physics | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash and build fixes only; a later MESA release becomes a new frozen version); or `spyres`, the new engine (`spyres-preview` in an optional v0.2.x) | `mesa-26.4.1` (the only one) | `spyres` |
 | Arithmetic | `exact` (correctly rounded, bit-identical on all machines; the `v0.3.0` name for today's `strict` mode, neither renamed yet) or `fast` (platform arithmetic, validated against `exact` within tolerances stated for each release) | `exact` (`strict` today) | `fast` |
 | Backend | `rust`, `jax`, or `auto` | `rust` | `auto` |
+| Speed preset (`spyres` engine) | `full`, `balanced`, `fast`, `sketch`; each maps to an accuracy and a fidelity value, both recorded and settable separately by experts | not available | `full` |
 
 `auto` never changes the physics. It chooses JAX only when the configuration
 benefits (derivatives or batches of models) and JAX supports every feature
 the configuration uses, and Rust otherwise. Continuous integration,
 regression baselines and bug reports use `exact` (`strict` today;
 `--numerics-mode strict|fast`).
+
+The speed preset sets two dials. Accuracy (`0.5`, `1`, `2`, `4`, `8`) scales
+the engine's error tolerances and resolution; every effect of it is a
+numerical error that shrinks as the value falls. Fidelity (`full`, then
+lower levels) chooses the physical model: at `full` the physics is the full
+model of the configuration, and approximations such as reduced, adaptive or
+QSE/NSE networks exist only below it. Giving the `mesa-26.4.1` engine a
+non-default preset, accuracy or fidelity is an error.
 
 ## Changing this file
 

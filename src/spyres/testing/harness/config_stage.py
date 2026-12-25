@@ -167,11 +167,20 @@ def _update_sidecar_digest(provenance_toml: str, digest_hex: str) -> str:
 def _resolve_convert_mesa_dir(
     mesa_dir: pathlib.Path | str | None,
 ) -> pathlib.Path | None:
-    if mesa_dir is None:
-        return None
-    raw = str(mesa_dir).strip()
+    """MESA root the converter reads ``.defaults`` from.
+
+    Without an explicit root this falls back to ``MESA_DIR`` and then to the
+    cached MESA test inputs, the root the direct runners and the merge
+    resets use (``#2234``). Without it the converter loses array and default
+    information and names controls differently from a direct run, so a
+    local ``--via-config`` run would differ from a CI run that sets
+    ``MESA_DIR``.
+    """
+    raw = "" if mesa_dir is None else str(mesa_dir).strip()
     if not raw:
-        return None
+        from spyres.testing.harness import stage_resets
+
+        return stage_resets.discover_defaults_root()
     return pathlib.Path(raw).expanduser().resolve()
 
 
