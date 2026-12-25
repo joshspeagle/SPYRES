@@ -216,6 +216,8 @@ pub struct StarMesh {
     /// Count of remeshes, shared with the components that keep per-cell
     /// memory between steps ([`crate::compose::Composer::mesh_generation`]).
     pub generation: Arc<AtomicU64>,
+    /// Counts of energy-solve groups accepted at the resolution limit.
+    pub safeguards: crate::safeguards::Safeguards,
     /// Which faces mixed in the last step, shared by the mixing (lab).
     pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
     /// MESA's merge rules and composition floor (lab probe): no merge where
@@ -256,6 +258,7 @@ impl StarMesh {
             old_state: None,
             stats: RemeshStats::default(),
             generation: Arc::new(AtomicU64::new(0)),
+            safeguards: crate::safeguards::Safeguards::default(),
             mixed_faces: None,
             mesa_merge_rules: false,
             once: false,
@@ -987,6 +990,82 @@ impl StarMesh {
         Ok((worst, all.get(all.len() / 2).copied().unwrap_or(f64::NAN)))
     }
 
+    /// The smallest energy residual (erg) the solve can reach for the
+    /// group of `n` cells starting at cell `first` (batch index `j` in
+    /// `b`), with `de = sum dm de/dlnT` (erg).
+    ///
+    /// Two floors add up. (i) `ln T` is a double: the group's `ln T`
+    /// moves in steps of one unit in the last place, `u = ulp(ln T)`, so
+    /// the group energy moves in steps of `de u` and Newton can land no
+    /// closer than half a step. (ii) The equation of state returns `e`
+    /// with its own rounding, larger than one ulp of `e` because the
+    /// tables are interpolated through many operations; it is measured
+    /// here, at this cell, as the largest departure of the group energy
+    /// from a straight line through 33 evaluations at `ln T + i u`, `i` in
+    /// `-16..=16`, where the true energy is linear to far below
+    /// rounding. The limit is twice the sum, the factor two because 33
+    /// samples underestimate the largest rounding error.
+    fn energy_resolution(
+        &self,
+        out: &State,
+        b: &ThermoBatch,
+        j: usize,
+        first: usize,
+        n: usize,
+        de: f64,
+    ) -> Result<f64, EngineError> {
+        const HALF: i32 = 16;
+        let ulp = |x: f64| f64::from_bits(x.abs().to_bits() + 1) - x.abs();
+        let ns = out.x.n_species();
+        let pts = (2 * HALF + 1) as usize;
+        let mut p = ThermoBatch {
+            first_zone: first,
+            ln_rho: Vec::with_capacity(pts * n),
+            ln_t: Vec::with_capacity(pts * n),
+            abar: Vec::with_capacity(pts * n),
+            zbar: Vec::with_capacity(pts * n),
+            x: SpeciesMajor::zeros(ns, pts * n),
+        };
+        let mut u_max: f64 = 0.0;
+        for i in -HALF..=HALF {
+            for c in 0..n {
+                let lt = b.ln_t[j + c];
+                let u = ulp(lt);
+                u_max = u_max.max(u);
+                let q = p.ln_t.len();
+                p.ln_rho.push(b.ln_rho[j + c]);
+                p.ln_t.push(lt + f64::from(i) * u);
+                p.abar.push(b.abar[j + c]);
+                p.zbar.push(b.zbar[j + c]);
+                for sp in 0..ns {
+                    p.x.set(sp, q, b.x.get(sp, j + c));
+                }
+            }
+        }
+        let eos = self
+            .eos_batch(BatchKey::new(out.model_number, PLAN_CHUNK + 300), &p)?;
+        let e: Vec<f64> = (0..pts)
+            .map(|i| {
+                (0..n)
+                    .map(|c| out.dm[first + c] * eos.e.val[i * n + c])
+                    .sum::<f64>()
+            })
+            .collect();
+        // Least-squares line in i (the abscissae are symmetric about 0).
+        let mean = e.iter().sum::<f64>() / f64::from(2 * HALF + 1);
+        let (mut sxy, mut sxx) = (0.0, 0.0);
+        for (i, v) in (-HALF..=HALF).zip(&e) {
+            sxy += f64::from(i) * (v - mean);
+            sxx += f64::from(i * i);
+        }
+        let slope = sxy / sxx;
+        let noise = (-HALF..=HALF)
+            .zip(&e)
+            .map(|(i, v)| (v - mean - slope * f64::from(i)).abs())
+            .fold(0.0_f64, f64::max);
+        Ok(2.0 * (noise + 0.5 * de.abs() * u_max))
+    }
+
     fn solve_energy(
         &self,
         out: &mut State,
@@ -1015,6 +1094,7 @@ impl StarMesh {
             b.zbar.push(z);
         }
         let mut done = vec![false; groups.len()];
+        let mut prev = vec![f64::INFINITY; groups.len()];
         for iter in 0..30_u32 {
             let eos = self.eos_batch(
                 BatchKey::new(out.model_number, PLAN_CHUNK + 1 + iter),
@@ -1029,7 +1109,40 @@ impl StarMesh {
                     de += out.dm[first + i] * eos.e.d_ln_t[j + i];
                 }
                 let r = e - target;
-                if r.abs() <= self.controls.energy_tol * target.abs() {
+                if iter >= 25 && std::env::var("STAR_REMESH_DEBUG").is_ok() {
+                    eprintln!(
+                        "energy-solve: iter {iter} group at {first} n {n} rel {:.3e} de {de:.3e} lnT {:.6}",
+                        r / target,
+                        b.ln_t[j]
+                    );
+                }
+                // From iteration 20 on, a group whose residual no longer
+                // halves has stalled (`#2222`: one cell near hydrogen
+                // exhaustion alternates at +-1.4e-13 relative against the
+                // 1e-13 tolerance). It is accepted only when the residual
+                // is within what the equation of state can resolve at
+                // that cell ([`Self::energy_resolution`]); otherwise the
+                // solve fails as before. Lab choice, counted.
+                let mut stalled = false;
+                if is_stalled(iter, r, prev[g]) {
+                    let limit =
+                        self.energy_resolution(out, &b, j, first, n, de)?;
+                    if within_resolution(r, limit) {
+                        stalled = true;
+                        let rel = (r / target).abs();
+                        let of = r.abs() / limit;
+                        self.safeguards.record(|t| {
+                            t.energy_stalls += 1;
+                            t.energy_stall_max_rel =
+                                t.energy_stall_max_rel.max(rel);
+                            t.energy_stall_max_of_limit =
+                                t.energy_stall_max_of_limit.max(of);
+                        });
+                    }
+                }
+                prev[g] = r.abs();
+                if r.abs() <= self.controls.energy_tol * target.abs() || stalled
+                {
                     done[g] = true;
                 } else {
                     done[g] = false;
@@ -1054,8 +1167,49 @@ impl StarMesh {
             }
         }
         let left = done.iter().filter(|d| !**d).count();
+        let first_left = groups
+            .iter()
+            .zip(&done)
+            .find(|(_, d)| !**d)
+            .map(|(g, _)| (g.0, g.1));
         Err(err(format!(
-            "energy solve did not converge in {left} groups"
+            "energy solve did not converge in {left} groups (first: cell, cells {first_left:?} of {})",
+            out.n_zones()
         )))
+    }
+}
+
+/// From iteration 20 on, a residual `r` that is no longer at most half the
+/// previous one `prev` has stalled ([`StarMesh::solve_energy`]).
+fn is_stalled(iter: u32, r: f64, prev: f64) -> bool {
+    iter >= 20 && r.abs() > 0.5 * prev
+}
+
+/// A stalled residual is accepted only within the resolution limit of the
+/// equation of state ([`StarMesh::energy_resolution`]).
+fn within_resolution(r: f64, limit: f64) -> bool {
+    limit.is_finite() && r.abs() <= limit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_stalled, within_resolution};
+
+    #[test]
+    fn a_group_stuck_well_above_the_resolution_limit_is_not_accepted() {
+        // A group energy of 1e45 erg stuck at 1e-3 relative, not falling,
+        // against a resolution limit of 1e-13 relative: stalled, but not
+        // accepted, so the solve runs out of iterations and fails.
+        let e = 1e45;
+        let (r, limit) = (1e-3 * e, 1e-13 * e);
+        assert!(is_stalled(25, r, r));
+        assert!(!within_resolution(r, limit));
+        assert!(!within_resolution(-r, limit));
+        // Within the limit it is accepted; before iteration 20, or while
+        // the residual still halves, it is not called stalled.
+        assert!(within_resolution(0.9 * limit, limit));
+        assert!(!is_stalled(19, r, r));
+        assert!(!is_stalled(25, 0.4 * r, r));
+        assert!(!within_resolution(0.0, f64::NAN));
     }
 }

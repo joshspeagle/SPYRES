@@ -149,6 +149,9 @@ pub struct StarConfig {
     pub keep_first_pass_d: bool,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
+    /// Counts of the lab safeguards, shared by every component built from
+    /// this configuration ([`crate::safeguards`]).
+    pub safeguards: crate::safeguards::Safeguards,
     /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
     pub record_budget: bool,
     /// Splitting error target (mass fraction, relative above the burn
@@ -164,6 +167,9 @@ pub struct StarConfig {
     pub max_tries: u32,
     /// Newton iterations per solve before the try fails.
     pub max_newton_iterations: u32,
+    /// Stop when log10(L / Lsun) reaches this (MESA's `log_L_upper_limit`;
+    /// infinite: never).
+    pub log_l_upper_limit: f64,
     /// Steps to take from a schedule first (s), e.g. the frozen run's.
     pub schedule: Vec<f64>,
     /// Starting guess of the structure solve (`#2225`).
@@ -238,6 +244,7 @@ impl StarConfig {
             passes: 2,
             keep_first_pass_d: false,
             face_log: None,
+            safeguards: crate::safeguards::Safeguards::default(),
             record_budget: false,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
@@ -245,6 +252,7 @@ impl StarConfig {
             max_growth: 1.2,
             max_tries: 12,
             max_newton_iterations: 25,
+            log_l_upper_limit: f64::INFINITY,
             schedule: Vec::new(),
             guess: Guess::Start,
             cache_target: 0.0,
@@ -333,8 +341,10 @@ impl StarConfig {
         mesh.once = self.remesh_once;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
         mesh.controls.split_parent_state = self.mesh_split_parent;
+        mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
+        composer.safeguards = self.safeguards.clone();
         composer.lte = self.burn_lte;
         composer.stop = self.compose_stop;
         composer.corrector = self.corrector && self.coupled_composition;

@@ -43,6 +43,7 @@ pub mod recipe;
 pub mod refine;
 pub mod remesh;
 pub mod run;
+pub mod safeguards;
 pub mod snap;
 pub mod species;
 pub mod time;
@@ -60,6 +61,6 @@ pub const MISSING: &[&str] = &[
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split; no overshoot, no D floor (MESA defaults)",
     "surface: grey Eddington at the centre of cell 0; MESA applies T_tau at the face plus a half-cell correction",
-    "energy: cell-centred P dV; no eps_grav composition term",
+    "energy: cell-centred P dV (the start-energy source is written on its own line)",
     "network: 8-species basic.net only (species constants fixed in species.rs)",
 ];
