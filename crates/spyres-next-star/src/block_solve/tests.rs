@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use spyres_next_micro::pool::Pool;
 
-use super::{solve, solve_with, BlockFailure, BlockSystem, Kernel, Settings};
+use super::{
+    solve, solve_with, BlockFailure, BlockSystem, DecayBlock, Kernel, Settings,
+};
 use crate::dense::{lu_factor_n, lu_solve_n};
 
 /// A system of `nz` zones: unmixed zones `0..40`, a mixed chain `40..140`,
@@ -328,13 +330,32 @@ fn quiet_zones_are_counted_and_give_the_same_bits_at_1_2_4_threads() {
             &sys,
             &Settings {
                 force_dyn: true,
-                ..set
+                ..set.clone()
             },
             None,
         )
         .unwrap();
         assert_eq!(bits(&serial.d), bits(&fixed_dyn.d), "n {n}");
+        // One-ended elimination solves the same system.
+        let one = solve_with(
+            &sys,
+            &Settings {
+                two_ended: false,
+                ..set
+            },
+            None,
+        )
+        .unwrap();
+        let diff = max_diff(&serial.d, &one.d);
+        assert!(diff < 1e-12, "n {n}: one- and two-ended differ by {diff:e}");
     }
+}
+
+fn max_diff(a: &[f64], b: &[f64]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
 }
 
 /// Matrix-vector product of the full system.
@@ -439,4 +460,137 @@ fn nan_in_the_lower_half_of_a_chain_is_reported_at_that_zone() {
     for e in run_all(&sys) {
         assert_eq!(e.unwrap_err(), BlockFailure::NonFinite(125));
     }
+}
+
+/// Decay species of the 22-species tests and their exact block
+/// `C = I - dt Lambda` for a chain a -> b -> c with mass conserved
+/// (columns sum to 1), `dt lambda` far from small.
+fn decay_22() -> DecayBlock {
+    let (l1, l2) = (5.0, 0.4);
+    DecayBlock {
+        species: vec![19, 20, 21],
+        block: vec![1.0 + l1, -l1, 0.0, 0.0, 1.0 + l2, -l2, 0.0, 0.0, 1.0],
+    }
+}
+
+/// Planted quiet zones (as [`plant_quiet`]) whose blocks are exactly
+/// `I` with the decay block on its species, plus off-decay entries with
+/// row and column sums at most `rho`.
+#[allow(clippy::cast_precision_loss)]
+fn plant_decay(sys: &mut BlockSystem, dec: &DecayBlock, rho: f64) -> usize {
+    let n = sys.n;
+    let a = dec.species.len();
+    let mut count = 0;
+    let mut s: u64 = 0x2468_ace1;
+    let mut next = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    for k in 0..sys.n_zones() {
+        if !(k < 60 || (120..140).contains(&k) || (200..260).contains(&k)) {
+            continue;
+        }
+        count += 1;
+        let blk = &mut sys.b[k * n * n..(k + 1) * n * n];
+        for j in 0..n {
+            for i in 0..n {
+                let e = rho / n as f64 * (2.0 * next() - 1.0);
+                blk[j * n + i] = if i == j { 1.0 + e } else { e };
+            }
+        }
+        for (v, &j) in dec.species.iter().enumerate() {
+            for (u, &i) in dec.species.iter().enumerate() {
+                blk[j * n + i] = dec.block[v * a + u];
+            }
+        }
+    }
+    count
+}
+
+fn decay_settings(delta: f64) -> Settings {
+    Settings {
+        decay: Some(decay_22()),
+        ..quiet_settings(delta)
+    }
+}
+
+#[test]
+fn decay_block_zones_are_solved_exactly_when_nothing_else_is_dropped() {
+    let mut sys = system(22, 300, 0xdeca_0001);
+    let planted = plant_decay(&mut sys, &decay_22(), 0.0);
+    let sys = Arc::new(sys);
+    let full = solve(&sys, Kernel::Lu, None).unwrap();
+    let q = solve_with(&sys, &decay_settings(1e-2), None).unwrap();
+    assert_eq!(q.quiet_zones, planted);
+    let diff = max_diff(&full, &q.d);
+    assert!(
+        diff < 1e-12,
+        "decay path differs from the full solve by {diff:e}"
+    );
+    // Without the decay block none of these zones is quiet.
+    let plain = solve_with(&sys, &quiet_settings(1e-2), None).unwrap();
+    assert_eq!(plain.quiet_zones, 0);
+}
+
+#[test]
+fn a_decay_entry_one_ulp_off_sends_its_zone_to_the_dense_path() {
+    let n = 22;
+    let mut sys = system(n, 300, 0xdeca_0002);
+    let planted = plant_decay(&mut sys, &decay_22(), 0.0);
+    // Zone 130 (quiet chain end): the co56 <- ni56 entry one ULP off.
+    let at = 130 * n * n + 19 * n + 20;
+    sys.b[at] = f64::from_bits(sys.b[at].to_bits() + 1);
+    let sys = Arc::new(sys);
+    let q = solve_with(&sys, &decay_settings(1e-2), None).unwrap();
+    assert_eq!(q.quiet_zones, planted - 1);
+    let full = solve(&sys, Kernel::Lu, None).unwrap();
+    assert!(max_diff(&full, &q.d) < 1e-12);
+}
+
+#[test]
+fn decay_path_gives_the_same_bits_at_1_2_4_threads_and_contracts_by_delta() {
+    let delta = 1e-2;
+    let mut sys = system(22, 700, 0xdeca_0003);
+    plant_decay(&mut sys, &decay_22(), 0.9 * delta);
+    let set = decay_settings(delta);
+    let arc = Arc::new(sys.clone());
+    let serial = solve_with(&arc, &set, None).unwrap();
+    for t in [1, 2, 4] {
+        let par = solve_with(&arc, &set, Some(&Pool::new(t))).unwrap();
+        assert_eq!(bits(&serial.d), bits(&par.d), "{t} threads");
+    }
+    let exact = solve(&arc, Kernel::Lu, None).unwrap();
+    let mut d = vec![0.0; exact.len()];
+    let e0 = max_diff(&d, &exact);
+    let mut e_prev = e0;
+    for it in 0..3 {
+        let ad = apply(&sys, &d);
+        let res: Vec<f64> = sys.r.iter().zip(&ad).map(|(r, a)| r - a).collect();
+        let step = BlockSystem {
+            r: res,
+            ..sys.clone()
+        };
+        let c = solve_with(&Arc::new(step), &set, None).unwrap();
+        for (v, s) in d.iter_mut().zip(&c.d) {
+            *v += s;
+        }
+        let e = max_diff(&d, &exact);
+        assert!(
+            e <= delta * e_prev || e < 1e-15,
+            "iteration {it}: {e:e} after {e_prev:e}"
+        );
+        e_prev = e;
+    }
+}
+
+#[test]
+fn with_a_decay_block_a_zone_within_delta_everywhere_is_still_quiet() {
+    // Blocks I + E with row sums of |E| below delta, decay part not C.
+    let mut sys = system(22, 300, 0xdeca_0004);
+    let planted = plant_quiet(&mut sys, 0.9e-2, 0x41);
+    let n_planted = planted.iter().filter(|q| **q).count();
+    let q = solve_with(&Arc::new(sys), &decay_settings(1e-2), None).unwrap();
+    assert_eq!(q.quiet_zones, n_planted);
 }

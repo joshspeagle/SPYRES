@@ -36,6 +36,20 @@
 //! ones in between, so both halves start with a scalar run. A zone above
 //! `delta`, or with a non-finite entry, always takes the dense path.
 //!
+//! **Decay block.** Rates that do not depend on temperature or density
+//! (the beta decays ni56 -> co56 -> fe56 of the 22-species networks) keep
+//! `B_k - I` from being small in every zone. The caller may give the
+//! species `A` of such a block and its exact entries `C` (the `A x A` part
+//! of `B_k` it expects, the same in every zone). A zone is then quiet when
+//! its `A x A` part equals `C` bit for bit, checked zone by zone, and the
+//! rest of `B_k - I` is within `delta` in both the row and the column sums
+//! (the column form holds for a mass-conserving decay block; `#2228`
+//! design notes). Its block becomes `I` outside `A` and `C` on `A x A`,
+//! exactly; a zone whose decay part differs takes the dense path, unless
+//! all of `B_k - I` is within `delta`, which makes it quiet as `I`. The
+//! eliminated block keeps that form: a scalar outside `A` and a small
+//! dense block on `A`, `O(N + |A|^3)` per zone.
+//!
 //! **Order of failures.** All forward eliminations are checked before any
 //! meeting or back substitution, and in both phases the first failing
 //! pack in zone order is reported, with the zone that failed; within a
@@ -46,7 +60,8 @@ use std::sync::Arc;
 use spyres_next_micro::pool::{map_chunks, Pool};
 
 use super::{
-    coupled, lu_factor, lu_solve, BlockFailure, BlockSystem, Dim, PACK_ZONES,
+    coupled, lu_factor, lu_solve, BlockFailure, BlockSystem, DecayBlock, Dim,
+    Dyn, PACK_ZONES,
 };
 
 /// One half of a segment.
@@ -63,15 +78,76 @@ struct Half {
     pack: usize,
 }
 
+/// The decay species of a solve (empty without a decay block).
+#[derive(Debug, Clone, Default)]
+struct Dec {
+    /// Species of the block, in order.
+    idx: Vec<usize>,
+    /// Whether each species is in the block.
+    in_a: Vec<bool>,
+    /// The exact block `C` (`a x a`, column-major).
+    c: Vec<f64>,
+    /// The `a x a` identity (the decay part of a zone quiet without it).
+    eye: Vec<f64>,
+}
+
+/// How a zone's reaction block enters the solve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Quiet {
+    /// In full.
+    Dense,
+    /// As `I` (all of `B_k - I` within `delta`).
+    Identity,
+    /// As `I` with the decay block `C` (decay part equal to `C`, the rest
+    /// within `delta`).
+    Decay,
+}
+
+impl Dec {
+    fn new(n: usize, d: Option<&DecayBlock>) -> Self {
+        let Some(d) = d else {
+            return Dec {
+                idx: Vec::new(),
+                in_a: vec![false; n],
+                c: Vec::new(),
+                eye: Vec::new(),
+            };
+        };
+        let mut in_a = vec![false; n];
+        for &i in &d.species {
+            in_a[i] = true;
+        }
+        let a = d.species.len();
+        let mut eye = vec![0.0; a * a];
+        for u in 0..a {
+            eye[u * a + u] = 1.0;
+        }
+        Dec {
+            idx: d.species.clone(),
+            in_a,
+            c: d.block.clone(),
+            eye,
+        }
+    }
+
+    fn a(&self) -> usize {
+        self.idx.len()
+    }
+}
+
 /// Forward results of one pack (whole halves, contiguous zones), by zone
-/// `k` at `q = k - lo`.
+/// `k` at `q = k - lo`. A structured zone has `X_k = xs I` outside the
+/// decay species and the small block `g` on them; a dense zone has `x`.
 struct PackOut {
     lo: usize,
-    /// `X_k` is `xs[q] I` (scalar) rather than `x[q]` (dense).
-    scalar: Vec<bool>,
+    structured: Vec<bool>,
     xs: Vec<f64>,
-    /// `1 / (x_k + out_k)` for scalar zones.
+    /// `1 / (xs + out_k)` for structured zones.
     sinv: Vec<f64>,
+    /// Small block on the decay species, and the LU of `g + out_k I`.
+    g: Vec<f64>,
+    gf: Vec<f64>,
+    gpiv: Vec<usize>,
     x: Vec<f64>,
     /// LU of `X_k + out_k I` (not formed at the meeting zone).
     f: Vec<f64>,
@@ -80,13 +156,16 @@ struct PackOut {
 }
 
 impl PackOut {
-    fn new(n: usize, lo: usize, len: usize) -> Self {
+    fn new(n: usize, a: usize, lo: usize, len: usize) -> Self {
         let nn = n * n;
         PackOut {
             lo,
-            scalar: vec![false; len],
+            structured: vec![false; len],
             xs: vec![0.0; len],
             sinv: vec![0.0; len],
+            g: vec![0.0; len * a * a],
+            gf: vec![0.0; len * a * a],
+            gpiv: vec![0; len * a],
             x: vec![0.0; len * nn],
             f: vec![0.0; len * nn],
             piv: vec![0; len * n],
@@ -103,10 +182,15 @@ struct Scratch {
     e: Vec<f64>,
     t: Vec<f64>,
     piv: Vec<usize>,
+    /// Small-block contribution and work vector.
+    sacc: Vec<f64>,
+    se: Vec<f64>,
+    sm: Vec<f64>,
+    spiv: Vec<usize>,
 }
 
 impl Scratch {
-    fn new(n: usize) -> Self {
+    fn new(n: usize, a: usize) -> Self {
         Scratch {
             acc: vec![0.0; n * n],
             cm: vec![0.0; n * n],
@@ -114,8 +198,23 @@ impl Scratch {
             e: vec![0.0; n],
             t: vec![0.0; n],
             piv: vec![0; n],
+            sacc: vec![0.0; a * a],
+            se: vec![0.0; a],
+            sm: vec![0.0; a * a],
+            spiv: vec![0; a],
         }
     }
+}
+
+/// What the zone eliminated before contributes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum From {
+    /// Nothing (first zone of a half).
+    Nothing,
+    /// A scalar outside the decay species and `w.sacc` on them.
+    Structured(f64),
+    /// The dense `w.acc`.
+    Dense,
 }
 
 /// The coupling into zone `k` from the zone eliminated before it, and the
@@ -130,27 +229,51 @@ fn couplings(sys: &BlockSystem, top: bool, k: usize) -> (f64, f64) {
 }
 
 /// The contribution of a finished zone `kp` with coupling `c`: writes
-/// `c (X_kp + out I)^{-1} r'_kp` into `w.racc`, and either returns the
-/// scalar `c x/(x + out)` (scalar `kp`) or writes the dense
-/// `c (X_kp + out I)^{-1} X_kp` into `w.acc` and returns `None`.
+/// `c (X_kp + out I)^{-1} r'_kp` into `w.racc`, and `c (X_kp + out I)^{-1}
+/// X_kp` into `w.sacc` and the returned scalar (structured `kp`) or into
+/// `w.acc` (dense `kp`).
 #[inline]
 fn contribution<D: Dim>(
     d: D,
+    dec: &Dec,
     o: &PackOut,
     kp: usize,
     c: f64,
     w: &mut Scratch,
-) -> Option<f64> {
+) -> From {
     let n = d.n();
     let nn = n * n;
     let q = kp - o.lo;
     let rp = &o.r[q * n..(q + 1) * n];
-    if o.scalar[q] {
+    if o.structured[q] {
         let g = o.sinv[q];
         for i in 0..n {
             w.racc[i] = c * (g * rp[i]);
         }
-        return Some(c * (o.xs[q] * g));
+        let a = dec.a();
+        if a > 0 {
+            let sd = Dyn(a);
+            let (gf, gp) = (
+                &o.gf[q * a * a..(q + 1) * a * a],
+                &o.gpiv[q * a..(q + 1) * a],
+            );
+            let gq = &o.g[q * a * a..(q + 1) * a * a];
+            for (u, &i) in dec.idx.iter().enumerate() {
+                w.se[u] = rp[i];
+            }
+            lu_solve(sd, gf, gp, &mut w.se);
+            for (u, &i) in dec.idx.iter().enumerate() {
+                w.racc[i] = c * w.se[u];
+            }
+            for v in 0..a {
+                w.se.copy_from_slice(&gq[v * a..(v + 1) * a]);
+                lu_solve(sd, gf, gp, &mut w.se);
+                for u in 0..a {
+                    w.sacc[v * a + u] = c * w.se[u];
+                }
+            }
+        }
+        return From::Structured(c * (o.xs[q] * g));
     }
     let (fp, pp) = (&o.f[q * nn..(q + 1) * nn], &o.piv[q * n..(q + 1) * n]);
     let xp = &o.x[q * nn..(q + 1) * nn];
@@ -166,35 +289,65 @@ fn contribution<D: Dim>(
     for i in 0..n {
         w.racc[i] = c * w.e[i];
     }
-    None
+    From::Dense
+}
+
+/// Writes the dense form of the quiet block `M_k` (`I`, with `small` on
+/// the decay species) into `x`.
+fn quiet_block(n: usize, dec: &Dec, small: &[f64], x: &mut [f64]) {
+    x.fill(0.0);
+    for i in 0..n {
+        x[i * n + i] = 1.0;
+    }
+    let a = dec.a();
+    for (v, &j) in dec.idx.iter().enumerate() {
+        for (u, &i) in dec.idx.iter().enumerate() {
+            x[j * n + i] = small[v * a + u];
+        }
+    }
+}
+
+/// Adds a structured contribution (scalar `s` outside the decay species,
+/// `sacc` on them) to a dense block.
+fn add_structured(n: usize, dec: &Dec, s: f64, sacc: &[f64], x: &mut [f64]) {
+    let a = dec.a();
+    for i in 0..n {
+        if !dec.in_a[i] {
+            x[i * n + i] += s;
+        }
+    }
+    for (v, &j) in dec.idx.iter().enumerate() {
+        for (u, &i) in dec.idx.iter().enumerate() {
+            x[j * n + i] += sacc[v * a + u];
+        }
+    }
 }
 
 /// Forward elimination of one half into its pack's storage.
+#[allow(clippy::too_many_lines)]
 fn eliminate<D: Dim>(
     d: D,
     sys: &BlockSystem,
-    quiet: &[bool],
+    quiet: &[Quiet],
+    dec: &Dec,
     h: Half,
     o: &mut PackOut,
     w: &mut Scratch,
 ) -> Result<(), BlockFailure> {
     let n = d.n();
     let nn = n * n;
+    let a = dec.a();
     let len = h.hi + 1 - h.lo;
     for step in 0..len {
         let k = if h.top { h.lo + step } else { h.hi - step };
         let q = k - o.lo;
         let (c_in, c_out) = couplings(sys, h.top, k);
-        // Contribution of the zone before (none, scalar or dense).
-        let (from_scalar, from_dense) = if step == 0 {
+        let from = if step == 0 {
             w.racc.fill(0.0);
-            (0.0, false)
+            From::Nothing
         } else {
             let kp = if h.top { k - 1 } else { k + 1 };
-            match contribution(d, o, kp, c_in, w) {
-                Some(s) => (s, false),
-                None => (0.0, true),
-            }
+            contribution(d, dec, o, kp, c_in, w)
         };
         {
             let rk = &mut o.r[q * n..(q + 1) * n];
@@ -202,38 +355,57 @@ fn eliminate<D: Dim>(
                 rk[i] = sys.r[k * n + i] + w.racc[i];
             }
         }
-        let scalar = quiet[k] && !from_dense;
-        o.scalar[q] = scalar;
-        if scalar {
-            o.xs[q] = 1.0 + from_scalar;
+        let small = match quiet[k] {
+            Quiet::Decay => &dec.c[..],
+            _ => &dec.eye[..],
+        };
+        let structured = quiet[k] != Quiet::Dense && from != From::Dense;
+        o.structured[q] = structured;
+        if structured {
+            let gk = &mut o.g[q * a * a..(q + 1) * a * a];
+            gk.copy_from_slice(small);
+            o.xs[q] = 1.0;
+            if let From::Structured(s) = from {
+                o.xs[q] += s;
+                for (v, sv) in gk.iter_mut().zip(&w.sacc) {
+                    *v += sv;
+                }
+            }
         } else {
             let xk = &mut o.x[q * nn..(q + 1) * nn];
-            if quiet[k] {
-                xk.fill(0.0);
-                for i in 0..n {
-                    xk[i * n + i] = 1.0;
-                }
-            } else {
+            if quiet[k] == Quiet::Dense {
                 xk.copy_from_slice(&sys.b[k * nn..(k + 1) * nn]);
-            }
-            if from_dense {
-                for (v, a) in xk.iter_mut().zip(&w.acc) {
-                    *v += a;
-                }
             } else {
-                for i in 0..n {
-                    xk[i * n + i] += from_scalar;
+                quiet_block(n, dec, small, xk);
+            }
+            match from {
+                From::Dense => {
+                    for (v, ac) in xk.iter_mut().zip(&w.acc) {
+                        *v += ac;
+                    }
                 }
+                From::Structured(s) => add_structured(n, dec, s, &w.sacc, xk),
+                From::Nothing => {}
             }
         }
         let meet = h.top && k == h.hi;
         if !meet {
-            if scalar {
+            if structured {
                 let den = o.xs[q] + c_out;
                 if den == 0.0 || !den.is_finite() {
                     return Err(BlockFailure::Singular(k));
                 }
                 o.sinv[q] = 1.0 / den;
+                if a > 0 {
+                    let gf = &mut o.gf[q * a * a..(q + 1) * a * a];
+                    gf.copy_from_slice(&o.g[q * a * a..(q + 1) * a * a]);
+                    for u in 0..a {
+                        gf[u * a + u] += c_out;
+                    }
+                    lu_factor(Dyn(a), gf, &mut w.spiv)
+                        .map_err(|()| BlockFailure::Singular(k))?;
+                    o.gpiv[q * a..(q + 1) * a].copy_from_slice(&w.spiv);
+                }
             } else {
                 let (x, f) = (
                     &o.x[q * nn..(q + 1) * nn],
@@ -248,8 +420,12 @@ fn eliminate<D: Dim>(
                 o.piv[q * n..(q + 1) * n].copy_from_slice(&w.piv);
             }
         }
-        let bad = if scalar {
+        let bad = if structured {
             !(o.xs[q].is_finite() && o.sinv[q].is_finite())
+                || o.g[q * a * a..(q + 1) * a * a]
+                    .iter()
+                    .chain(&o.gf[q * a * a..(q + 1) * a * a])
+                    .any(|v| !v.is_finite())
         } else {
             o.x[q * nn..(q + 1) * nn]
                 .iter()
@@ -265,9 +441,11 @@ fn eliminate<D: Dim>(
 
 /// `d_p` at the meeting zone of the segment whose top half is `top`,
 /// written into `dp`.
+#[allow(clippy::too_many_arguments)]
 fn meet<D: Dim>(
     d: D,
     sys: &BlockSystem,
+    dec: &Dec,
     outs: &[PackOut],
     halves: &[Half],
     top: usize,
@@ -276,47 +454,76 @@ fn meet<D: Dim>(
 ) -> Result<(), BlockFailure> {
     let n = d.n();
     let nn = n * n;
+    let a = dec.a();
     let h = halves[top];
     let o = &outs[h.pack];
     let p = h.hi;
     let q = p - o.lo;
-    // below: None (no lower half), Some(Some(s)) scalar, Some(None) dense.
-    let below = h.other.map(|bi| {
-        let ob = &outs[halves[bi].pack];
-        contribution(d, ob, p + 1, sys.up[p], w)
-    });
+    let below = match h.other {
+        Some(bi) => {
+            contribution(d, dec, &outs[halves[bi].pack], p + 1, sys.up[p], w)
+        }
+        None => From::Nothing,
+    };
     for i in 0..n {
-        dp[i] = o.r[q * n + i] + if below.is_some() { w.racc[i] } else { 0.0 };
+        dp[i] = o.r[q * n + i]
+            + if below == From::Nothing {
+                0.0
+            } else {
+                w.racc[i]
+            };
     }
-    if o.scalar[q] && !matches!(below, Some(None)) {
-        let c = o.xs[q] + below.flatten().unwrap_or(0.0);
+    if o.structured[q] && below != From::Dense {
+        let s_b = if let From::Structured(s) = below {
+            s
+        } else {
+            0.0
+        };
+        let c = o.xs[q] + s_b;
         if c == 0.0 || !c.is_finite() {
             return Err(BlockFailure::Singular(p));
         }
-        for v in dp.iter_mut() {
-            *v /= c;
+        for i in 0..n {
+            if !dec.in_a[i] {
+                dp[i] /= c;
+            }
+        }
+        if a > 0 {
+            w.sm.copy_from_slice(&o.g[q * a * a..(q + 1) * a * a]);
+            if matches!(below, From::Structured(_)) {
+                for (v, sv) in w.sm.iter_mut().zip(&w.sacc) {
+                    *v += sv;
+                }
+            }
+            lu_factor(Dyn(a), &mut w.sm, &mut w.spiv)
+                .map_err(|()| BlockFailure::Singular(p))?;
+            for (u, &i) in dec.idx.iter().enumerate() {
+                w.se[u] = dp[i];
+            }
+            lu_solve(Dyn(a), &w.sm, &w.spiv, &mut w.se);
+            for (u, &i) in dec.idx.iter().enumerate() {
+                dp[i] = w.se[u];
+            }
         }
     } else {
-        if o.scalar[q] {
+        if o.structured[q] {
             w.cm.fill(0.0);
-            for i in 0..n {
-                w.cm[i * n + i] = o.xs[q];
-            }
+            let (xs, g) = (o.xs[q], o.g[q * a * a..(q + 1) * a * a].to_vec());
+            add_structured(n, dec, xs, &g, &mut w.cm);
         } else {
             w.cm.copy_from_slice(&o.x[q * nn..(q + 1) * nn]);
         }
         match below {
-            Some(None) => {
-                for (v, a) in w.cm.iter_mut().zip(&w.acc) {
-                    *v += a;
+            From::Dense => {
+                for (v, ac) in w.cm.iter_mut().zip(&w.acc) {
+                    *v += ac;
                 }
             }
-            Some(Some(s)) => {
-                for i in 0..n {
-                    w.cm[i * n + i] += s;
-                }
+            From::Structured(s) => {
+                let sacc = w.sacc.clone();
+                add_structured(n, dec, s, &sacc, &mut w.cm);
             }
-            None => {}
+            From::Nothing => {}
         }
         lu_factor(d, &mut w.cm, &mut w.piv)
             .map_err(|()| BlockFailure::Singular(p))?;
@@ -330,8 +537,10 @@ fn meet<D: Dim>(
 
 /// Back substitution of one half outward from its meeting zone, writing
 /// zones `h.lo..=h.hi` of `x` (zone `x0` at offset 0); `dp` is `d_p`.
+#[allow(clippy::too_many_arguments)]
 fn back<D: Dim>(
     d: D,
+    dec: &Dec,
     o: &PackOut,
     h: Half,
     dp: &[f64],
@@ -341,7 +550,7 @@ fn back<D: Dim>(
 ) -> Result<(), BlockFailure> {
     let n = d.n();
     let nn = n * n;
-    // `next` is the solution of the zone toward the meeting zone.
+    let a = dec.a();
     let (count, mut prev) = if h.top {
         let p = h.hi;
         x[(p - x0) * n..(p - x0 + 1) * n].copy_from_slice(dp);
@@ -358,10 +567,30 @@ fn back<D: Dim>(
             &x[(prev - x0) * n..(prev - x0 + 1) * n]
         };
         let rq = &o.r[q * n..(q + 1) * n];
-        if o.scalar[q] {
+        if o.structured[q] {
             let (xs, g) = (o.xs[q], o.sinv[q]);
             for i in 0..n {
                 w.e[i] = next[i] + (rq[i] - xs * next[i]) * g;
+            }
+            if a > 0 {
+                let gq = &o.g[q * a * a..(q + 1) * a * a];
+                for (u, &i) in dec.idx.iter().enumerate() {
+                    w.se[u] = rq[i];
+                }
+                for (v, &j) in dec.idx.iter().enumerate() {
+                    for u in 0..a {
+                        w.se[u] -= gq[v * a + u] * next[j];
+                    }
+                }
+                lu_solve(
+                    Dyn(a),
+                    &o.gf[q * a * a..(q + 1) * a * a],
+                    &o.gpiv[q * a..(q + 1) * a],
+                    &mut w.se,
+                );
+                for (u, &i) in dec.idx.iter().enumerate() {
+                    w.e[i] = next[i] + w.se[u];
+                }
             }
         } else {
             let xq = &o.x[q * nn..(q + 1) * nn];
@@ -394,7 +623,7 @@ fn back<D: Dim>(
 /// halves, in zone order, at least [`PACK_ZONES`] zones per pack).
 fn plan(
     sys: &BlockSystem,
-    quiet: &[bool],
+    quiet: &[Quiet],
     split: bool,
 ) -> (Vec<Half>, Vec<std::ops::Range<usize>>) {
     let nz = sys.n_zones();
@@ -406,8 +635,8 @@ fn plan(
         }
         let (a, b) = (start, k - 1);
         start = k;
-        let first = (a..=b).find(|&z| !quiet[z]);
-        let last = (a..=b).rev().find(|&z| !quiet[z]);
+        let first = (a..=b).find(|&z| quiet[z] == Quiet::Dense);
+        let last = (a..=b).rev().find(|&z| quiet[z] == Quiet::Dense);
         let p = match (first, last) {
             (Some(f), Some(l)) if split => f + (l - f) / 2,
             _ => b,
@@ -448,34 +677,99 @@ fn plan(
     (halves, packs)
 }
 
-/// Zones whose reaction block is within `delta` of the identity in the
-/// row-sum norm (all `false` without a threshold).
+/// How each zone enters the solve under `delta` (all [`Quiet::Dense`]
+/// without a threshold): [`Quiet::Identity`] when the row sums of
+/// `|B_k - I|` are within `delta`; otherwise, with a decay block,
+/// [`Quiet::Decay`] when the `A x A` part equals `C` bit for bit and the
+/// rest of `|B_k - I|` is within `delta` in the row and the column sums.
 pub(super) fn quiet_zones<D: Dim>(
     d: D,
-    sys: &BlockSystem,
+    sys: &Arc<BlockSystem>,
     delta: Option<f64>,
-) -> Vec<bool> {
+    decay: Option<&DecayBlock>,
+    pool: Option<&Pool>,
+) -> Vec<Quiet> {
     let n = d.n();
-    let nn = n * n;
     let nz = sys.n_zones();
     let Some(delta) = delta else {
-        return vec![false; nz];
+        return vec![Quiet::Dense; nz];
     };
-    (0..nz)
-        .map(|k| {
-            let b = &sys.b[k * nn..(k + 1) * nn];
-            let mut rho: f64 = 0.0;
-            for i in 0..n {
-                let mut s = 0.0;
-                for j in 0..n {
-                    let v = b[j * n + i] - if i == j { 1.0 } else { 0.0 };
-                    s += v.abs();
-                }
-                rho = if s > rho || s.is_nan() { s } else { rho };
+    let dec = Arc::new(Dec::new(n, decay));
+    let chunks = nz.div_ceil(QUIET_CHUNK);
+    let run = {
+        let (s2, d2) = (Arc::clone(sys), Arc::clone(&dec));
+        move |c: usize| -> Vec<Quiet> {
+            let mut sums = vec![0.0; 3 * n];
+            (c * QUIET_CHUNK..((c + 1) * QUIET_CHUNK).min(nz))
+                .map(|k| {
+                    classify(
+                        n,
+                        &s2.b[k * n * n..(k + 1) * n * n],
+                        &d2,
+                        delta,
+                        &mut sums,
+                    )
+                })
+                .collect()
+        }
+    };
+    let parts: Vec<Vec<Quiet>> = match pool {
+        Some(pool) if chunks > 1 => map_chunks(pool, chunks, run),
+        _ => (0..chunks).map(run).collect(),
+    };
+    parts.into_iter().flatten().collect()
+}
+
+/// Zones per task of the quiet test.
+const QUIET_CHUNK: usize = 256;
+
+/// The kind of one zone's block `b` (see [`quiet_zones`]); `sums` holds
+/// `3 n` work values.
+fn classify(
+    n: usize,
+    b: &[f64],
+    dec: &Dec,
+    delta: f64,
+    sums: &mut [f64],
+) -> Quiet {
+    let a = dec.a();
+    // A burning zone has a diagonal entry beyond delta outside the decay
+    // part (a species it destroys): leave at the first one, before any
+    // sums (the off-diagonal part is mostly zeros).
+    if (0..n).any(|i| !dec.in_a[i] && (b[i * n + i] - 1.0).abs() > delta) {
+        return Quiet::Dense;
+    }
+    sums.fill(0.0);
+    let (rows, rest) = sums.split_at_mut(n);
+    let (rows_out, cols_out) = rest.split_at_mut(n);
+    for j in 0..n {
+        for i in 0..n {
+            let v = (b[j * n + i] - if i == j { 1.0 } else { 0.0 }).abs();
+            rows[i] += v;
+            if !(dec.in_a[i] && dec.in_a[j]) {
+                rows_out[i] += v;
+                cols_out[j] += v;
             }
-            rho <= delta
-        })
-        .collect()
+        }
+    }
+    let ok = |s: &f64| *s <= delta;
+    if rows.iter().all(ok) {
+        return Quiet::Identity;
+    }
+    if a == 0 || !(rows_out.iter().all(ok) && cols_out.iter().all(ok)) {
+        return Quiet::Dense;
+    }
+    let equal = dec.idx.iter().enumerate().all(|(v, &j)| {
+        dec.idx
+            .iter()
+            .enumerate()
+            .all(|(u, &i)| b[j * n + i].to_bits() == dec.c[v * a + u].to_bits())
+    });
+    if equal {
+        Quiet::Decay
+    } else {
+        Quiet::Dense
+    }
 }
 
 /// The two-ended LU solve; returns the solution and the number of quiet
@@ -484,30 +778,34 @@ pub(super) fn solve<D: Dim>(
     d: D,
     sys: &Arc<BlockSystem>,
     delta: Option<f64>,
+    decay: Option<&DecayBlock>,
     split: bool,
     pool: Option<&Pool>,
 ) -> Result<(Vec<f64>, usize), BlockFailure> {
     let n = d.n();
-    let quiet = quiet_zones(d, sys, delta);
-    let n_quiet = quiet.iter().filter(|q| **q).count();
+    let quiet = quiet_zones(d, sys, delta, decay, pool);
+    let n_quiet = quiet.iter().filter(|q| **q != Quiet::Dense).count();
     let (halves, packs) = plan(sys, &quiet, split);
+    let dec = Arc::new(Dec::new(n, decay));
+    let a = dec.a();
     let (halves, packs, quiet) =
         (Arc::new(halves), Arc::new(packs), Arc::new(quiet));
     // Phase 1: forward elimination of every half, pack by pack.
     let fwd = {
-        let (s2, h2, p2, q2) = (
+        let (s2, h2, p2, q2, d2) = (
             Arc::clone(sys),
             Arc::clone(&halves),
             Arc::clone(&packs),
             Arc::clone(&quiet),
+            Arc::clone(&dec),
         );
         move |c: usize| -> Result<PackOut, BlockFailure> {
             let range = p2[c].clone();
             let lo = h2[range.start].lo;
-            let mut o = PackOut::new(n, lo, h2[range.end - 1].hi + 1 - lo);
-            let mut w = Scratch::new(n);
+            let mut o = PackOut::new(n, a, lo, h2[range.end - 1].hi + 1 - lo);
+            let mut w = Scratch::new(n, a);
             for i in range {
-                eliminate(d, &s2, &q2, h2[i], &mut o, &mut w)?;
+                eliminate(d, &s2, &q2, &d2, h2[i], &mut o, &mut w)?;
             }
             Ok(o)
         }
@@ -523,27 +821,28 @@ pub(super) fn solve<D: Dim>(
     let outs = Arc::new(outs);
     // Phase 2: meeting zones and back substitution, pack by pack.
     let bwd = {
-        let (s2, h2, p2, o2) = (
+        let (s2, h2, p2, o2, d2) = (
             Arc::clone(sys),
             Arc::clone(&halves),
             Arc::clone(&packs),
             Arc::clone(&outs),
+            Arc::clone(&dec),
         );
         move |c: usize| -> Result<Vec<f64>, BlockFailure> {
             let range = p2[c].clone();
             let x0 = h2[range.start].lo;
             let mut x = vec![0.0; (h2[range.end - 1].hi + 1 - x0) * n];
-            let mut w = Scratch::new(n);
+            let mut w = Scratch::new(n, a);
             let mut dp = vec![0.0; n];
             let mut have: Option<usize> = None;
             for i in range {
                 let h = h2[i];
                 let top = if h.top { i } else { h.other.unwrap_or(i) };
                 if have != Some(top) {
-                    meet(d, &s2, &o2, &h2, top, &mut dp, &mut w)?;
+                    meet(d, &s2, &d2, &o2, &h2, top, &mut dp, &mut w)?;
                     have = Some(top);
                 }
-                back(d, &o2[h.pack], h, &dp, &mut x, x0, &mut w)?;
+                back(d, &d2, &o2[h.pack], h, &dp, &mut x, x0, &mut w)?;
             }
             Ok(x)
         }

@@ -383,8 +383,20 @@ fn solve_inverse<D: Dim>(
     backward(d, &outs, nz)
 }
 
+/// A block of rates that do not depend on temperature or density (beta
+/// decays), the same in every zone of one solve.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecayBlock {
+    /// Species of the block (distinct, each `< n`).
+    pub species: Vec<usize>,
+    /// The `species x species` part of `B_k = I - dt J_k` that a zone with
+    /// only these rates has, column-major; a zone is quiet only when its
+    /// part equals this bit for bit.
+    pub block: Vec<f64>,
+}
+
 /// How to solve.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     /// The kernel.
     pub kernel: Kernel,
@@ -398,6 +410,8 @@ pub struct Settings {
     /// [`Kernel::Lu`]: eliminate each segment from both ends (default);
     /// `false` eliminates from the top only (measurements).
     pub two_ended: bool,
+    /// A decay block kept exactly in quiet zones (with `quiet` only).
+    pub decay: Option<DecayBlock>,
 }
 
 impl Settings {
@@ -409,6 +423,7 @@ impl Settings {
             quiet: None,
             force_dyn: false,
             two_ended: true,
+            decay: None,
         }
     }
 }
@@ -434,8 +449,14 @@ fn dispatch<D: Dim>(
             quiet_zones: 0,
         }),
         Kernel::Lu => {
-            let (x, q) =
-                two_ended::solve(d, sys, set.quiet, set.two_ended, pool)?;
+            let (x, q) = two_ended::solve(
+                d,
+                sys,
+                set.quiet,
+                set.decay.as_ref(),
+                set.two_ended,
+                pool,
+            )?;
             Ok(Solution {
                 d: x,
                 quiet_zones: q,
@@ -474,6 +495,16 @@ pub fn solve_with(
         set.quiet.is_none() || set.kernel == Kernel::Lu,
         "quiet zones need the LU kernel"
     );
+    if let Some(dec) = &set.decay {
+        let a = dec.species.len();
+        let mut seen = vec![false; n];
+        assert!(
+            set.quiet.is_some()
+                && dec.block.len() == a * a
+                && dec.species.iter().all(|&i| i < n && !std::mem::replace(&mut seen[i], true)),
+            "decay block needs a quiet threshold, distinct species < n and an a x a block"
+        );
+    }
     if set.force_dyn {
         return dispatch(Dyn(n), sys, set, pool);
     }
