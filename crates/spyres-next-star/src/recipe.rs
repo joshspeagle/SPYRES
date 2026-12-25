@@ -204,6 +204,15 @@ pub struct StarConfig {
     /// default on, `#2225`). An independent check of the solve; timing
     /// comparisons may turn it off in every arm.
     pub energy_check: bool,
+    /// How the history row and the energy check get the accepted state's
+    /// microphysics ([`crate::rowmicro::RowMicro`], default the engine's
+    /// held values shifted to first order, with a guard and a rotating
+    /// fresh sample, `#2225`).
+    pub row_micro: crate::rowmicro::RowMicro,
+    /// Lab fault injection: factor on the structure stage's nuclear heating
+    /// and its partials (`1`, none, by default), so tests can show that the
+    /// checks catch a stage that disagrees with the others.
+    pub structure_eps_nuc_factor: f64,
     /// Which opacity the run evaluates ([`KapSource`], default the fast
     /// provider; the frozen one only when chosen, `#2225`).
     pub opacity: KapSource,
@@ -303,6 +312,8 @@ impl StarConfig {
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_check: true,
+            row_micro: crate::rowmicro::RowMicro::default(),
+            structure_eps_nuc_factor: 1.0,
             opacity: KapSource::Fast,
         }
     }
@@ -433,6 +444,7 @@ impl StarConfig {
                 s.surface_half_cell = self.surface_half_cell;
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
+                s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s
             },
             eos,

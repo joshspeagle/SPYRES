@@ -30,6 +30,7 @@ use crate::mixing::face_profile;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, thermo_batch};
 use crate::recipe::{StarConfig, StarRecipe};
+use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
 use crate::species::{H1, HE4, NAMES};
 
 /// The microphysics of the recipe, for outputs and replay checks.
@@ -121,26 +122,51 @@ impl Micro {
         map: Option<&MassMap>,
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
+        self.energy_balance_with(prev, d_prev, cur, cur_eval, map, dt, true)
+    }
+
+    /// [`Micro::energy_balance_of`], with `trial` choosing whether the
+    /// first balance (the energy at `prev`'s density and temperature with
+    /// `cur`'s composition, one EOS batch) is evaluated; without it that
+    /// balance is `NaN` and the conservative one needs no evaluation.
+    ///
+    /// # Errors
+    /// On a provider failure.
+    #[allow(clippy::too_many_arguments)]
+    pub fn energy_balance_with(
+        &self,
+        prev: &State,
+        d_prev: &Derived,
+        cur: &State,
+        cur_eval: &(Derived, NetOut),
+        map: Option<&MassMap>,
+        dt: f64,
+        trial: bool,
+    ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
-        let mut b = thermo_batch(cur);
-        b.ln_rho.clone_from(&prev.ln_rho);
-        b.ln_t.clone_from(&prev.ln_t);
-        let mut e0 = EosOut::default();
-        Provider::<Exact>::eval_batch(
-            &self.eos,
-            BatchKey::new(cur.model_number, 8),
-            &b,
-            &mut e0,
-            &mut (),
-            &mut CostCounters::default(),
-        )?;
-        let mut e_a = e0.e.val.clone();
+        let mut e_a = if trial {
+            let mut b = thermo_batch(cur);
+            b.ln_rho.clone_from(&prev.ln_rho);
+            b.ln_t.clone_from(&prev.ln_t);
+            let mut e0 = EosOut::default();
+            Provider::<Exact>::eval_batch(
+                &self.eos,
+                BatchKey::new(cur.model_number, 8),
+                &b,
+                &mut e0,
+                &mut (),
+                &mut CostCounters::default(),
+            )?;
+            e0.e.val
+        } else {
+            vec![f64::NAN; cur.n_zones()]
+        };
         let mut e_c = d_prev.eos.e.val.clone();
         let mut rho0: Vec<f64> =
             prev.ln_rho.iter().map(|v| Exact::exp(*v)).collect();
         if let Some(map) = map {
             self.mapped_start(
-                prev, cur, map, d_prev, &mut e_a, &mut e_c, &mut rho0,
+                prev, cur, map, d_prev, trial, &mut e_a, &mut e_c, &mut rho0,
             )?;
         }
         let (mut sources, mut sources_c) = (0.0, 0.0);
@@ -165,6 +191,7 @@ impl Micro {
     ///
     /// # Errors
     /// On a provider failure.
+    #[allow(clippy::too_many_arguments)]
     pub fn energy_balance_kept(
         &self,
         kept: Option<&(State, (Derived, NetOut))>,
@@ -173,6 +200,7 @@ impl Micro {
         cur_eval: &(Derived, NetOut),
         map: Option<&MassMap>,
         dt: f64,
+        trial: bool,
     ) -> Result<(f64, f64, f64), StarError> {
         let Some(prev) = prev.filter(|p| p.n_zones() == cur.n_zones()) else {
             return Ok(not_measured(cur));
@@ -185,7 +213,7 @@ impl Micro {
                 &fresh.0
             }
         };
-        self.energy_balance_of(prev, d_prev, cur, cur_eval, map, dt)
+        self.energy_balance_with(prev, d_prev, cur, cur_eval, map, dt, trial)
     }
 
     /// Start-of-step energies and density of the cells a mass change
@@ -202,6 +230,7 @@ impl Micro {
         cur: &State,
         map: &MassMap,
         d_prev: &Derived,
+        trial: bool,
         e_a: &mut [f64],
         e_c: &mut [f64],
         rho0: &mut [f64],
@@ -232,14 +261,18 @@ impl Micro {
             }
         }
         let mut out = EosOut::default();
-        Provider::<Exact>::eval_batch(
-            &self.eos,
-            BatchKey::new(cur.model_number, 9),
-            &b,
-            &mut out,
-            &mut (),
-            &mut CostCounters::default(),
-        )?;
+        if trial {
+            Provider::<Exact>::eval_batch(
+                &self.eos,
+                BatchKey::new(cur.model_number, 9),
+                &b,
+                &mut out,
+                &mut (),
+                &mut CostCounters::default(),
+            )?;
+        } else {
+            out.e.val = vec![f64::NAN; np];
+        }
         for k in 0..map.region {
             let (mut m, mut ea, mut ec, mut v) = (0.0, 0.0, 0.0, 0.0);
             for p in map.starts[k]..map.starts[k + 1] {
@@ -268,15 +301,28 @@ impl Micro {
         // On the star's thread pool, in chunks of zones each evaluated on
         // its own, so the result does not depend on the thread count
         // (`#2225`).
+        self.evaluate_batch(&thermo_batch(state), state.model_number)
+    }
+
+    /// [`Micro::evaluate`] of the zones in batch `b`, for model `model`.
+    /// Each zone is evaluated on its own, so a zone's values do not depend
+    /// on which other zones the batch holds.
+    ///
+    /// # Errors
+    /// On a provider failure.
+    pub fn evaluate_batch(
+        &self,
+        b: &ThermoBatch,
+        model: u64,
+    ) -> Result<(Derived, NetOut), StarError> {
         use spyres_next_micro::chunked::{eval_chunked, DEFAULT_CHUNK};
-        let b = thermo_batch(state);
-        let key = BatchKey::new(state.model_number, 7);
+        let key = BatchKey::new(model, 7);
         let mut w = CostCounters::default();
         let mut d = Derived::default();
         Provider::<Exact>::eval_batch(
             &self.eos,
             key,
-            &b,
+            b,
             &mut d.eos,
             &mut (),
             &mut w,
@@ -284,7 +330,7 @@ impl Micro {
         eval_chunked::<Exact, _>(
             &Arc::new(self.kap.clone()),
             key,
-            &b,
+            b,
             &mut d.kap,
             &mut Vec::new(),
             &mut w,
@@ -293,7 +339,7 @@ impl Micro {
         eval_chunked::<Exact, _>(
             &Arc::new(OracleNeu),
             key,
-            &b,
+            b,
             &mut d.neu,
             &mut Vec::new(),
             &mut w,
@@ -303,7 +349,7 @@ impl Micro {
         eval_chunked::<Exact, _>(
             &self.net,
             key,
-            &b,
+            b,
             &mut net,
             &mut Vec::new(),
             &mut w,
@@ -557,6 +603,9 @@ pub struct StepRecord {
     /// Energy balance of the step, `(error, conservative, L_surf)` (erg
     /// s^-1, [`Micro::energy_balance`]).
     pub energy: Option<(f64, f64, f64)>,
+    /// Row microphysics: wall time (s) and what the shift did (`None` for a
+    /// fresh evaluation, [`crate::rowmicro`]).
+    pub row: (f64, Option<ShiftStats>),
 }
 
 /// What a run produced.
@@ -660,6 +709,43 @@ fn not_measured(cur: &State) -> (f64, f64, f64) {
     (f64::NAN, f64::NAN, cur.lum[0])
 }
 
+/// The row microphysics of the engine's accepted state
+/// ([`crate::rowmicro`]) and, with the energy check, the step's balance
+/// from them, both into `rec`; `prev` is the step's start state when it is
+/// on the same mesh, `kept` the last state with its row microphysics.
+fn measure(
+    micro: &Micro,
+    cfg: &StarConfig,
+    engine: &StarEngine,
+    kept: Option<&(State, (Derived, NetOut))>,
+    prev: Option<&State>,
+    step: u64,
+    rec: &mut StepRecord,
+) -> Result<(Derived, NetOut), StarError> {
+    let t = Instant::now();
+    let (eval, shift) = row_micro(
+        micro,
+        cfg.row_micro,
+        engine.state(),
+        engine.derived(),
+        engine.physics_scratch().network(),
+        step,
+    )?;
+    rec.row = (t.elapsed().as_secs_f64(), shift);
+    if cfg.energy_check {
+        rec.energy = Some(micro.energy_balance_kept(
+            kept,
+            prev,
+            engine.state(),
+            &eval,
+            engine.products().mass_map.as_ref(),
+            rec.dt,
+            cfg.row_micro == RowMicro::Fresh,
+        )?);
+    }
+    Ok(eval)
+}
+
 /// The engine of [`evolve`].
 type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 
@@ -735,21 +821,18 @@ pub fn evolve<P: MathPolicy>(
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
             energy: None,
+            row: (0.0, None),
         };
-        let cur_eval = micro.evaluate(engine.state())?;
-        if cfg.energy_check {
-            rec.energy = Some(
-                micro.energy_balance_kept(
-                    kept.as_ref(),
-                    (mesh_generation.load(Ordering::Acquire) == generation)
-                        .then_some(&prev),
-                    engine.state(),
-                    &cur_eval,
-                    engine.products().mass_map.as_ref(),
-                    dt,
-                )?,
-            );
-        }
+        let same_mesh = mesh_generation.load(Ordering::Acquire) == generation;
+        let cur_eval = measure(
+            &micro,
+            cfg,
+            &engine,
+            kept.as_ref(),
+            same_mesh.then_some(&prev),
+            steps.len() as u64,
+            &mut rec,
+        )?;
         let row = HistoryRow::of_evaluated(
             engine.state(),
             dt,

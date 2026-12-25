@@ -519,6 +519,16 @@ pub struct StructureScratch {
     hints: Vec<NetHints>,
 }
 
+impl StructureScratch {
+    /// Inputs and output of the last network evaluation (the last Newton
+    /// iterate of the last try), for drivers that carry them to the
+    /// accepted state ([`crate::rowmicro`]).
+    #[must_use]
+    pub const fn network(&self) -> (&ThermoBatch, &NetOut) {
+        (&self.batch, &self.net)
+    }
+}
+
 impl Clone for StructureScratch {
     fn clone(&self) -> Self {
         Self {
@@ -562,6 +572,9 @@ pub struct StarStructure {
     /// acceptance (kept in the private `budget` memory).
     pub record_budget: bool,
     budget: BudgetMemory,
+    /// Lab fault injection: factor on the network's nuclear heating and its
+    /// partials in these equations only (`1`, none, by default).
+    pub eps_nuc_factor: f64,
 }
 
 /// Start-of-step quantities for the energy budget (lab).
@@ -614,6 +627,7 @@ impl StarStructure {
             budget: BudgetMemory::default(),
             held_start_energy: true,
             e_held: Vec::new(),
+            eps_nuc_factor: 1.0,
         }
     }
 
@@ -634,6 +648,14 @@ impl StarStructure {
             work,
             spyres_next_micro::chunked::DEFAULT_CHUNK,
         )?;
+        #[allow(clippy::float_cmp)] // exactly 1 means no fault planted
+        if self.eps_nuc_factor != 1.0 {
+            let f = &mut scratch.net.eps_nuc;
+            for v in f.val.iter_mut().chain(&mut f.d_ln_rho).chain(&mut f.d_ln_t)
+            {
+                *v *= self.eps_nuc_factor;
+            }
+        }
         Ok(())
     }
 

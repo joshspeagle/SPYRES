@@ -206,6 +206,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
     // unset keeps the default (on).
     cfg.energy_check = flag("STAR_ENERGY", cfg.energy_check)?;
+    // `STAR_ROW=fresh|shifted`, `STAR_ROW_LIMIT=<l>`, `STAR_ROW_STRIDE=<n>`
+    // (lab, `#2225`): row and energy-check microphysics by a fresh
+    // evaluation, or the engine's held values shifted to first order
+    // (default) with the guard limit and the sample stride.
+    match std::env::var("STAR_ROW").as_deref() {
+        Err(_) | Ok("shifted") => {}
+        Ok("fresh") => cfg.row_micro = spyres_next_star::rowmicro::RowMicro::Fresh,
+        Ok(v) => return Err(format!("STAR_ROW={v}: use fresh or shifted").into()),
+    }
+    if let spyres_next_star::rowmicro::RowMicro::Shifted { limit, stride } =
+        &mut cfg.row_micro
+    {
+        if let Some(l) = num("STAR_ROW_LIMIT") {
+            *limit = l;
+        }
+        if let Some(n) = num("STAR_ROW_STRIDE") {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            {
+                *stride = n as usize;
+            }
+        }
+    }
+    // `STAR_FAULT_EPS=<f>` (lab): plant a fault, the structure stage's
+    // nuclear heating times `f`.
+    if let Some(f) = num("STAR_FAULT_EPS") {
+        cfg.structure_eps_nuc_factor = f;
+    }
     // `STAR_KAP=fast|frozen` (lab, `#2225`): the opacity; unset keeps the
     // default (fast); the frozen one is used only when asked for.
     match std::env::var("STAR_KAP").as_deref() {
@@ -337,7 +364,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for name in spyres_next_micro::timers::NAMES {
         let _ = write!(steps_tsv, "\t{name}_ms");
     }
-    steps_tsv.push_str("\tdiagnostics\n");
+    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tdiagnostics\n");
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             let m = spyres_next_star::physics::face_masses(&s.dm);
@@ -404,6 +431,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for v in rec.timers {
                 let _ = write!(steps_tsv, "\t{:.3}", v as f64 * 1e-6);
             }
+            let sh = rec.row.1.unwrap_or_default();
+            let _ = write!(
+                steps_tsv,
+                "\t{:.3}\t{}\t{}\t{:.3e}\t{:.3e}",
+                rec.row.0 * 1e3,
+                sh.guarded,
+                sh.sampled,
+                sh.sample_eps,
+                sh.sample_micro
+            );
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
                 .map(|(k, v)| format!("{k}: {v}"))
@@ -482,7 +519,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // the sums and counted.
     let mut unmeasured = 0_usize;
     for (r, e) in res.steps.iter().filter_map(|r| r.energy.map(|e| (r, e))) {
-        if e.0.is_nan() || e.1.is_nan() {
+        // The first balance is `NaN` on every step of a shifted row (it
+        // needs an EOS batch, `#2225`); the conservative one only across a
+        // remesh.
+        if e.1.is_nan() {
             unmeasured += 1;
             continue;
         }
@@ -492,10 +532,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         c_abs += r.dt * e.1.abs();
         e_rad += r.dt * e.2;
     }
-    if cfg.energy_check {
+    // Row microphysics (`#2225`): zones the guard evaluated afresh, the
+    // sample's largest disagreement and the time spent.
+    {
+        let rows: Vec<_> = res.steps.iter().filter_map(|r| r.row.1).collect();
+        let row_s: f64 = res.steps.iter().map(|r| r.row.0).sum();
         let _ = writeln!(
             txt,
-            "energy error / energy radiated: signed {:.3e} absolute {:.3e}",
+            "row microphysics: {:?}; {:.3} ms per step",
+            cfg.row_micro,
+            1e3 * row_s / res.steps.len().max(1) as f64
+        );
+        if !rows.is_empty() {
+            let guarded: usize = rows.iter().map(|r| r.guarded).sum();
+            let sampled: usize = rows.iter().map(|r| r.sampled).sum();
+            let worst_eps = rows.iter().map(|r| r.sample_eps).fold(0.0, f64::max);
+            let worst_micro =
+                rows.iter().map(|r| r.sample_micro).fold(0.0, f64::max);
+            let _ = writeln!(
+                txt,
+                "row shift: {guarded} zones evaluated afresh by the guard over {} steps ({zone_steps} zone-steps); {sampled} sampled; largest sample disagreement: eps_nuc (dm-weighted) {worst_eps:.3e}, e/ln P/kap {worst_micro:.3e}",
+                rows.len()
+            );
+        }
+    }
+    if cfg.energy_check {
+        // Totals every 10 steps and at the end, in energy.tsv.
+        let mut t = String::from("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\n");
+        let (mut cs, mut ca, mut es, mut ea, mut er, mut un) =
+            (0.0, 0.0, 0.0, 0.0, 0.0, 0_usize);
+        for (i, r) in res.steps.iter().enumerate() {
+            if let Some(e) = r.energy {
+                if e.1.is_nan() {
+                    un += 1;
+                } else {
+                    cs += r.dt * e.1;
+                    ca += r.dt * e.1.abs();
+                    es += r.dt * e.0;
+                    ea += r.dt * e.0.abs();
+                    er += r.dt * e.2;
+                }
+            }
+            if (i + 1) % 10 == 0 || i + 1 == res.steps.len() {
+                let _ = writeln!(
+                    t,
+                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}",
+                    r.model,
+                    cs / er,
+                    ca / er,
+                    es / er,
+                    ea / er
+                );
+            }
+        }
+        std::fs::write(out.join("energy.tsv"), t)?;
+        let _ = writeln!(
+            txt,
+            "energy error / energy radiated (NaN unless STAR_ROW=fresh): signed {:.3e} absolute {:.3e}",
             e_sum / e_rad,
             e_abs / e_rad
         );

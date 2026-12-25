@@ -1020,6 +1020,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &self.derived
     }
 
+    /// The physics row contributor's scratch as the last solve left it
+    /// (its last iterate), for drivers that read what the solve evaluated.
+    #[must_use]
+    pub const fn physics_scratch(
+        &self,
+    ) -> &<R::Physics as RowContributor<P>>::Scratch {
+        &self.rows.physics
+    }
+
     /// Work counters so far.
     pub const fn work(&self) -> &CostCounters {
         &self.work

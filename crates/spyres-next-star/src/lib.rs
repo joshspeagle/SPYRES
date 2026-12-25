@@ -42,6 +42,7 @@ pub mod physics;
 pub mod recipe;
 pub mod refine;
 pub mod remesh;
+pub mod rowmicro;
 pub mod run;
 pub mod safeguards;
 pub mod snap;
