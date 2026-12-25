@@ -107,6 +107,35 @@ pub struct MeshControls {
     /// step the mesh cannot resolve refines one level per step and not at
     /// once, `mesh_plan.f90:round_off_xq`).
     pub max_subcells: usize,
+    /// Lab (`#2225`), off by default: after the plan, split the planned
+    /// cells until no new cell exceeds `max_ratio` times a neighbour, as
+    /// MESA's `smooth_new_points` does (`mesh_plan.f90:526-600`). Ours
+    /// otherwise applies the ratio to the targets only, so cells settle at
+    /// up to `split_above` times their target and neighbours can differ by
+    /// more. A cell splits into equal parts (the fewest that meet the
+    /// ratio), not by repeated halving; a merge that would break the
+    /// ratio is cancelled; protected cells, and all cells when splits are
+    /// off, keep their size. Like MESA's (which does not call
+    /// `round_off_xq` there), these splits are not limited by
+    /// `max_subcells`, so a sudden jump is refined at once and not one
+    /// level per step. Of MESA's refusals (`okay_to_split1`,
+    /// `mesh_plan.f90:465-522`) only the lower bound on the cell,
+    /// `max(min_dq_for_split, 2 min_dq)`, is applied
+    /// ([`MeshControls::min_dq_for_split`], [`MeshControls::min_dq`]);
+    /// the sound-crossing (`mesh_min_dr_div_cs`), `dRstar`
+    /// (`mesh_min_dr_div_dRstar`) and `mesh_min_dlnR` limits are not, nor
+    /// is MESA's other split test there, a new cell above `max_dq`.
+    /// Refused splits are counted ([`RemeshStats::ratio_refused`]). Needs
+    /// `max_ratio >= sqrt(2)`, an error otherwise (see
+    /// [`StarMesh::smooth_ratio`]).
+    pub ratio_splits: bool,
+    /// MESA's `min_dq_for_split` (`controls.defaults:5888`, default
+    /// `1e-14`): with [`MeshControls::ratio_splits`], no cell below
+    /// `max(min_dq_for_split, 2 min_dq)` of the star is split.
+    pub min_dq_for_split: f64,
+    /// MESA's `min_dq` (`controls.defaults:5879`, default `1e-14`); see
+    /// [`MeshControls::min_dq_for_split`].
+    pub min_dq: f64,
     /// Lab probe: splits allowed.
     pub allow_split: bool,
     /// Lab probe: merges allowed.
@@ -349,6 +378,9 @@ impl Default for MeshControls {
             max_subcells: 2,
             boundary_dq: 0.0,
             boundary_width: 3.0,
+            ratio_splits: false,
+            min_dq_for_split: 1e-14,
+            min_dq: 1e-14,
             allow_split: true,
             allow_merge: true,
             split_parent_state: true,
@@ -396,6 +428,10 @@ pub struct RemeshStats {
     pub splits: u64,
     /// Merges made, in total.
     pub merges: u64,
+    /// Splits (or cancelled merges) the ratio rule wanted and refused, in
+    /// total ([`MeshControls::ratio_splits`]): the cell below MESA's lower
+    /// bound.
+    pub ratio_refused: u64,
 }
 
 /// The star's mesh: remeshing by MESA's mesh functions, and winds through
@@ -915,6 +951,107 @@ impl StarMesh {
     }
 }
 
+impl StarMesh {
+    /// Splits planned cells until no new cell exceeds
+    /// [`MeshControls::max_ratio`] times a neighbour
+    /// ([`MeshControls::ratio_splits`], after MESA's `smooth_new_points`,
+    /// `mesh_plan.f90:526-600`), cancelling merges that break the ratio.
+    /// Sweeps outward-in until nothing changes.
+    ///
+    /// A cell is split into the fewest equal parts at most `max_ratio`
+    /// times its smaller neighbour `nb`; a part is then above
+    /// `max_ratio / 2` times `nb`, so `nb` is at most `2 / max_ratio`
+    /// times the part and needs no split for it when `max_ratio >=
+    /// sqrt(2)`. Below that a split can call for another next to it, so
+    /// the rule refuses such ratios, and it stops with an error after
+    /// [`RATIO_SWEEPS`] sweeps rather than leave the ratio broken.
+    ///
+    /// # Errors
+    ///
+    /// `max_ratio` below `sqrt(2)`, or the sweeps not settling.
+    fn smooth_ratio(
+        &mut self,
+        state: &State,
+        ops: &mut Vec<CellOp>,
+    ) -> Result<(), EngineError> {
+        let c = &self.controls;
+        if c.max_ratio * c.max_ratio < 2.0 {
+            return Err(err(format!(
+                "ratio_splits needs max_ratio >= sqrt(2), not {}",
+                c.max_ratio
+            )));
+        }
+        let nz = state.n_zones();
+        let mass: f64 = state.dm.iter().sum();
+        let smallest = c.min_dq_for_split.max(2.0 * c.min_dq) * mass;
+        let free = |k: usize| k >= c.protect_outer && k + c.protect_inner < nz;
+        let size = |op: &CellOp| -> f64 {
+            match *op {
+                CellOp::Keep(k) => state.dm[k],
+                #[allow(clippy::cast_precision_loss)]
+                CellOp::Split(k, n) => state.dm[k] / n as f64,
+                CellOp::Merge(k, n) => state.dm[k..k + n].iter().sum(),
+            }
+        };
+        let mut refused = 0;
+        for _ in 0..RATIO_SWEEPS {
+            let mut changed = false;
+            let mut i = 0;
+            while i < ops.len() {
+                let below = (i + 1 < ops.len()).then(|| size(&ops[i + 1]));
+                let above = (i > 0).then(|| size(&ops[i - 1]));
+                let nb = match (above, below) {
+                    (Some(a), Some(b)) => a.min(b),
+                    (Some(a), None) => a,
+                    (None, Some(b)) => b,
+                    (None, None) => break,
+                };
+                let limit = c.max_ratio * nb;
+                let s = size(&ops[i]);
+                if s > limit {
+                    match ops[i] {
+                        _ if s < smallest => {
+                            refused += 1;
+                        }
+                        CellOp::Keep(k) | CellOp::Split(k, _)
+                            if c.allow_split && free(k) =>
+                        {
+                            let n_now = match ops[i] {
+                                CellOp::Split(_, n) => n,
+                                _ => 1,
+                            };
+                            #[allow(
+                                clippy::cast_possible_truncation,
+                                clippy::cast_sign_loss
+                            )]
+                            let n = (state.dm[k] / limit).ceil() as usize;
+                            ops[i] = CellOp::Split(k, n.max(n_now + 1));
+                            changed = true;
+                        }
+                        CellOp::Merge(k, n) => {
+                            ops.splice(i..=i, (k..k + n).map(CellOp::Keep));
+                            changed = true;
+                        }
+                        _ => {}
+                    }
+                }
+                i += 1;
+            }
+            if !changed {
+                self.stats.ratio_refused += refused;
+                return Ok(());
+            }
+            refused = 0;
+        }
+        Err(err(format!(
+            "ratio_splits: the sweeps did not settle in {RATIO_SWEEPS}"
+        )))
+    }
+}
+
+/// Most sweeps of [`StarMesh::smooth_ratio`] before it reports an error.
+const RATIO_SWEEPS: usize = 64;
+
 /// Network warm starts of the plan's evaluation; a clone starts cold.
 #[derive(Debug, Default)]
 struct WarmStart(Vec<NetHints>);
@@ -1051,7 +1188,10 @@ impl StarMesh {
             (ln_p, Some(e), eps, cats)
         };
         let t = self.targets(state, &ln_p, &eps, &cats);
-        let ops = self.plan_ops(state, &t);
+        let mut ops = self.plan_ops(state, &t);
+        if self.controls.ratio_splits {
+            self.smooth_ratio(state, &mut ops)?;
+        }
         if ops.iter().all(|o| matches!(o, CellOp::Keep(_))) {
             return Ok(None);
         }
@@ -1260,9 +1400,10 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         let out = self.plan_inner(state);
         if debug && self.enabled {
             eprintln!(
-                "remesh-plan: model {} {:.3} ms",
+                "remesh-plan: model {} {:.3} ms, ratio splits refused {}",
                 state.model_number,
-                t0.elapsed().as_secs_f64() * 1e3
+                t0.elapsed().as_secs_f64() * 1e3,
+                self.stats.ratio_refused
             );
         }
         out
@@ -1990,8 +2131,8 @@ impl StarMesh {
         for k in 1..nz {
             let r = Exact::exp(s.ln_r[k]);
             let dm_bar = 0.5 * (s.dm[k - 1] + s.dm[k]);
-            let want = G * m[k] * dm_bar
-                / (4.0 * crate::consts::PI * r * r * r * r);
+            let want =
+                G * m[k] * dm_bar / (4.0 * crate::consts::PI * r * r * r * r);
             let res = ((Exact::exp(lnp[k]) - Exact::exp(lnp[k - 1])) / want
                 - 1.0)
                 .abs();

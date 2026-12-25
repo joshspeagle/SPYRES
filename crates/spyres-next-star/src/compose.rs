@@ -2660,8 +2660,9 @@ mod tests {
             .iter()
             .map(|&n| (f(n) - reference).abs())
             .collect();
-        let log2 =
-            |r: f64| <Exact as MathPolicy>::ln(r) / spyres_next_num::consts::LN_2;
+        let log2 = |r: f64| {
+            <Exact as MathPolicy>::ln(r) / spyres_next_num::consts::LN_2
+        };
         (log2(e[0] / e[1]), log2(e[1] / e[2]))
     }
 

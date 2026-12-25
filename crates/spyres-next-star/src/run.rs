@@ -1480,6 +1480,15 @@ pub fn evolve<P: MathPolicy>(
 ) -> Result<RunOutput, StarError> {
     let micro = Micro::new(cfg)?;
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
+    let mut start = start;
+    // MESA clips the loaded model's next step to `max_years_for_timestep`
+    // (`init.f90:1052-1053`); later steps take it in the controller. The
+    // start's history row keeps the step that made it.
+    if cfg.mesa_controls.max_years_for_timestep > 0.0 {
+        start.dt = start
+            .dt
+            .min(YEAR * cfg.mesa_controls.max_years_for_timestep);
+    }
     let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
     if mesh.core.is_some() {

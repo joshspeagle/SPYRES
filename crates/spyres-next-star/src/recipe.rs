@@ -229,6 +229,9 @@ pub struct StarConfig {
     /// specific volume and specific internal energy
     /// ([`crate::remesh::MeshControls::split_slopes`]).
     pub mesh_split_slopes: bool,
+    /// Lab: after the plan, split cells until neighbours differ by at most
+    /// the largest ratio ([`crate::remesh::MeshControls::ratio_splits`]).
+    pub mesh_ratio_splits: bool,
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
     pub passes: usize,
@@ -456,6 +459,7 @@ impl StarConfig {
             mesh_max_rel_delta_ie: 0.05,
             mesh_split_linear_x: false,
             mesh_split_slopes: false,
+            mesh_ratio_splits: false,
             passes: 2,
             keep_first_pass_d: true,
             bdf2_burn: false,
@@ -783,6 +787,7 @@ impl StarConfig {
         }
         mesh.controls.split_linear_x = self.mesh_split_linear_x;
         mesh.controls.split_slopes = self.mesh_split_slopes;
+        mesh.controls.ratio_splits = self.mesh_ratio_splits;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let composer = self.composer(&net, &mesh.generation);
@@ -943,6 +948,7 @@ impl StarConfig {
             mesh_max_rel_delta_ie,
             mesh_split_linear_x,
             mesh_split_slopes,
+            mesh_ratio_splits,
             passes,
             keep_first_pass_d,
             bdf2_burn,
@@ -1041,6 +1047,7 @@ impl StarConfig {
             ("mesh_max_rel_delta_ie", d(mesh_max_rel_delta_ie)),
             ("mesh_split_linear_x", d(mesh_split_linear_x)),
             ("mesh_split_slopes", d(mesh_split_slopes)),
+            ("mesh_ratio_splits", d(mesh_ratio_splits)),
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),

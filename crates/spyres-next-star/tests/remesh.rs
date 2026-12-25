@@ -1338,3 +1338,103 @@ fn a_split_with_slopes_closes_its_total_energy_when_one_child_alone_would_hit_th
         );
     }
 }
+
+/// Largest ratio of neighbouring cell masses where the larger cell is one
+/// the remesher may split (protected cells keep their size), with its
+/// place.
+fn worst_free_ratio(
+    s: &State,
+    protect_outer: usize,
+    protect_inner: usize,
+) -> (f64, usize) {
+    let nz = s.n_zones();
+    let free = |k: usize| k >= protect_outer && k + protect_inner < nz;
+    (0..nz - 1)
+        .filter_map(|k| {
+            let (a, b) = (s.dm[k], s.dm[k + 1]);
+            let big = if a >= b { k } else { k + 1 };
+            free(big).then(|| (a.max(b) / a.min(b), k))
+        })
+        .fold((0.0, 0), |w, v| if v.0 > w.0 { v } else { w })
+}
+
+/// MESA's `smooth_new_points` (`mesh_plan.f90:526-600`, `#2225`): with
+/// `ratio_splits` a coarse remesh of a fine mesh leaves no free cell more
+/// than `max_ratio` times a neighbour, and conserves mass, species and
+/// internal energy; without it the same remesh leaves larger jumps.
+#[test]
+fn ratio_splits_keep_neighbouring_cells_within_the_largest_ratio_only_when_asked(
+) {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    assert!(!mesh.controls.ratio_splits, "off is the default");
+    let (po, pi) = (mesh.controls.protect_outer, mesh.controls.protect_inner);
+    let check_eos = OracleEos::new(micro.eos.chem_id().to_vec());
+    let fine = remesh(&mut mesh, &start, 0.2).expect("a fine mesh splits");
+    // A ratio below the default's 2.5, so that the plan of the toy model
+    // breaks it (with 2.5 its worst neighbours differ by 2.3).
+    mesh.controls.max_ratio = 1.5;
+    let coarse = remesh(&mut mesh, &fine, 5.0).expect("a coarse mesh merges");
+    let (off, at) = worst_free_ratio(&coarse, po, pi);
+    assert!(
+        off > mesh.controls.max_ratio,
+        "off: worst ratio {off} at {at}, not a test"
+    );
+
+    mesh.controls.ratio_splits = true;
+    let smooth = remesh(&mut mesh, &fine, 5.0).expect("a coarse mesh merges");
+    let (on, at) = worst_free_ratio(&smooth, po, pi);
+    assert!(
+        on <= mesh.controls.max_ratio * (1.0 + 1e-12),
+        "on: worst ratio {on} at cell {at} (off: {off})"
+    );
+    assert!(smooth.n_zones() > coarse.n_zones());
+    check_conserved(&check_eos, &micro.net.species, &fine, &smooth, po);
+}
+
+/// The ratio rule's limits (`#2225`): below `sqrt(2)` a split can call for
+/// another next to it, so the plan is an error that names the ratio; and
+/// MESA's lower bound on a split cell (`okay_to_split1`,
+/// `mesh_plan.f90:474`) refuses every split when set above the cells, the
+/// refusals are counted, and the plan is then the plan without the rule.
+#[test]
+fn ratio_splits_refuse_a_ratio_below_root_two_and_cells_below_the_lower_bound()
+{
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    let fine = remesh(&mut mesh, &start, 0.2).expect("a fine mesh splits");
+    mesh.controls.max_ratio = 1.5;
+    let off = remesh(&mut mesh, &fine, 5.0).expect("a coarse mesh merges");
+
+    mesh.controls.ratio_splits = true;
+    mesh.controls.min_dq_for_split = 1.0;
+    let before = mesh.stats.ratio_refused;
+    let refused = remesh(&mut mesh, &fine, 5.0).expect("a coarse mesh merges");
+    assert!(mesh.stats.ratio_refused > before, "no split was refused");
+    assert_eq!(refused.dm, off.dm, "a refused rule changes nothing");
+
+    mesh.controls.min_dq_for_split = 1e-14;
+    mesh.controls.max_ratio = 1.3;
+    let budget =
+        ErrorBudget::new(1e-4, Accuracy::One, &[(ErrorSource::Newton, 1.0)])
+            .expect("budget");
+    let e = <StarMesh as Mesh<Exact>>::plan(&mut mesh, &fine, &budget)
+        .expect_err("a ratio below sqrt(2) is refused");
+    assert!(e.to_string().contains("sqrt(2)"), "{e}");
+}

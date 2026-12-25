@@ -672,6 +672,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .word("STAR_SPLIT_STATE", &["parent", "slopes"])?
         .as_deref()
         == Some("slopes");
+    // `STAR_MESH_RATIO=1` (lab, `#2225`): after the plan, split cells
+    // until neighbours differ by at most `mesh_max_allowed_ratio`, as MESA's
+    // `smooth_new_points` does.
+    cfg.mesh_ratio_splits = env.flag("STAR_MESH_RATIO", false)?;
     let ops = env.word("STAR_MESH_OPS", &["split", "merge", "both"])?;
     cfg.mesh_ops = (
         ops.as_deref() != Some("merge"),
@@ -1459,6 +1463,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_DELTA", Form::Real),
     ("STAR_MESH_MESA", Form::Words(&["0", "1", "merge"])),
     ("STAR_MESH_MIN_XA", Form::Real),
+    ("STAR_MESH_RATIO", Form::Flag),
     ("STAR_MESH_OPS", Form::Words(&["split", "merge", "both"])),
     ("STAR_MIN_D_MIX", Form::Real),
     ("STAR_NEWTON", Form::Real),
