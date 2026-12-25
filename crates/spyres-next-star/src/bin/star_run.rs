@@ -354,6 +354,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(n) = env.num::<usize>("STAR_PROTECT_OUTER")? {
         cfg.mesh_protect_outer = n;
     }
+    // `STAR_OVERSHOOT=<set>[,<set>...]` (`#2225`, P3a), each set
+    // `<scheme>:<zone_type>:<zone_loc>:<bdy_loc>:<f>:<f0>[:<D0>:<Delta0>]`
+    // as MESA's `overshoot_*(j)` (e.g. `exponential:any:any:any:0.014:0.004`),
+    // the first matching set used at each boundary; the other overshoot
+    // controls keep MESA's defaults.
+    if let Some(v) = env.raw("STAR_OVERSHOOT") {
+        cfg.overshoot.sets = v
+            .split(',')
+            .map(parse_overshoot_set)
+            .collect::<Result<_, _>>()?;
+        cfg.overshoot.check()?;
+    }
     // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
     if let Some(c) = num("STAR_MESH_MIN_XA")? {
         cfg.mesh_min_dq_for_xa = c;
@@ -1024,6 +1036,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_NEWTON", Form::Real),
     ("STAR_NEWTON_DEBUG", Form::Text),
     ("STAR_ONE", Form::Flag),
+    ("STAR_OVERSHOOT", Form::Text),
     ("STAR_PASSES", Form::Count),
     ("STAR_PREDICT", Form::Flag),
     ("STAR_PROTECT_OUTER", Form::Count),
@@ -1045,6 +1058,60 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_VETO", Form::Real),
     ("STAR_WIND_REMAP", Form::Words(&["legacy", "engine"])),
 ];
+
+/// One `STAR_OVERSHOOT` set (see where `main` reads it).
+fn parse_overshoot_set(
+    v: &str,
+) -> Result<spyres_next_star::overshoot::OvershootSet, String> {
+    use spyres_next_star::overshoot::{BdyLoc, OvershootSet, Scheme, ZoneLoc, ZoneType};
+    let bad = || {
+        format!(
+            "STAR_OVERSHOOT set {v}: use <scheme>:<zone_type>:<zone_loc>:<bdy_loc>:<f>:<f0>[:<D0>:<Delta0>]"
+        )
+    };
+    let w: Vec<&str> = v.split(':').collect();
+    if w.len() != 6 && w.len() != 8 {
+        return Err(bad());
+    }
+    let num = |s: &str| -> Result<f64, String> {
+        s.parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .ok_or_else(bad)
+    };
+    Ok(OvershootSet {
+        scheme: match w[0] {
+            "exponential" => Scheme::Exponential,
+            "step" => Scheme::Step,
+            "none" => Scheme::None,
+            _ => return Err(bad()),
+        },
+        zone_type: match w[1] {
+            "burn_H" => ZoneType::BurnH,
+            "burn_He" => ZoneType::BurnHe,
+            "burn_Z" => ZoneType::BurnZ,
+            "nonburn" => ZoneType::Nonburn,
+            "any" => ZoneType::Any,
+            _ => return Err(bad()),
+        },
+        zone_loc: match w[2] {
+            "core" => ZoneLoc::Core,
+            "shell" => ZoneLoc::Shell,
+            "any" => ZoneLoc::Any,
+            _ => return Err(bad()),
+        },
+        bdy_loc: match w[3] {
+            "bottom" => BdyLoc::Bottom,
+            "top" => BdyLoc::Top,
+            "any" => BdyLoc::Any,
+            _ => return Err(bad()),
+        },
+        f: num(w[4])?,
+        f0: num(w[5])?,
+        d0: if w.len() == 8 { num(w[6])? } else { 0.0 },
+        delta0: if w.len() == 8 { num(w[7])? } else { 1.0 },
+    })
+}
 
 /// The form of a `STAR_*` value.
 #[derive(Clone, Copy)]

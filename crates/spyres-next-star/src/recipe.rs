@@ -141,6 +141,9 @@ pub struct StarConfig {
     /// Lab probe (`#2222`): remove mixing singletons as MESA does
     /// ([`crate::mixing::ConvectiveMixing::remove_singletons`]).
     pub remove_singletons: bool,
+    /// MESA's overshooting (`#2225`, P3a; no sets, MESA's default: none)
+    /// ([`crate::mixing::ConvectiveMixing::overshoot`]).
+    pub overshoot: crate::overshoot::Overshoot,
     /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
     pub remesh_once: bool,
     /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
@@ -324,6 +327,7 @@ impl StarConfig {
             mesh_protect_outer: crate::remesh::MeshControls::default()
                 .protect_outer,
             remove_singletons: false,
+            overshoot: crate::overshoot::Overshoot::default(),
             remesh_once: false,
             mesh_mesa_merge_only: false,
             mesh_ops: (true, true),
@@ -628,6 +632,8 @@ impl StarConfig {
                     ConvectiveMixing::new(self.conv)
                 };
                 t.remove_singletons = self.remove_singletons;
+                t.overshoot.clone_from(&self.overshoot);
+                t.charges = crate::species::Z.to_vec();
                 t.keep_first_pass_d = self.keep_first_pass_d && self.corrector;
                 t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
@@ -672,6 +678,7 @@ impl StarConfig {
             mesh_boundary_dq,
             mesh_protect_outer,
             remove_singletons,
+            overshoot,
             remesh_once,
             mesh_mesa_merge_only,
             mesh_ops,
@@ -745,6 +752,7 @@ impl StarConfig {
             ("mesh_boundary_dq", d(mesh_boundary_dq)),
             ("mesh_protect_outer", d(mesh_protect_outer)),
             ("remove_singletons", d(remove_singletons)),
+            ("overshoot", d(overshoot)),
             ("remesh_once", d(remesh_once)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
             ("mesh_ops_split_merge", d(mesh_ops)),

@@ -171,7 +171,7 @@ fn semiconvection_matches_the_frozen_routine_bit_for_bit() {
                         _ => {
                             kept[usize::from(
                                 option == Semiconvection::Langer85,
-                            )] += 1
+                            )] += 1;
                         }
                     }
                 }

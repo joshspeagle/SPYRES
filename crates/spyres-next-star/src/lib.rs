@@ -16,6 +16,7 @@
 //! | [`mlt`] | Henyey mixing-length theory, Schwarzschild or Ledoux criterion | kernel | new |
 //! | [`physics`] | Lagrangian hydrostatic structure rows, total-energy form | `Physics`, `RowContributor` | new |
 //! | [`burn`], [`mixing`] | split burning and convective mixing (no `D` floor by default) | `BurnCoupling`, `Transport` | new |
+//! | [`mixinfo`], [`overshoot`] | MESA's convective boundaries and exponential or step overshooting (off by default) | in [`mixing`] | new; boundaries and overshoot checked against the frozen routines |
 //! | mesh | none: the starting mesh is kept (`FixedMesh`) | `Mesh` | **missing** |
 //! | [`time`] | backward Euler, MESA-like varcontrol controller or a dt schedule, Newton policies, Lie splitting | `Integrator`, `Controller`, ... | new |
 //! | winds | none | - | **missing** (MESA runs Reimers, about 1e-12 Msun/yr here) |
@@ -38,9 +39,11 @@ pub mod error;
 pub mod ledoux;
 pub mod linear;
 pub mod mesa_limits;
+pub mod mixinfo;
 pub mod mixing;
 pub mod mlt;
 pub mod network;
+pub mod overshoot;
 pub mod physics;
 pub mod recipe;
 pub mod refine;
@@ -63,7 +66,7 @@ pub use recipe::{StarConfig, StarRecipe};
 pub const MISSING: &[&str] = &[
     "composition: burn and mixing coupled implicitly, then the structure (Lie split); MESA couples all in one Newton",
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
-    "mixing: diffusion D = D_MLT implicit, split; no overshoot, no D floor (MESA defaults)",
+    "mixing: diffusion D = D_MLT implicit, split; no D floor (MESA's default)",
     "energy: cell-centred P dV (the start-energy source is written on its own line)",
     "network: 8-species basic.net only (species constants fixed in species.rs)",
     "stops: only xa_central_lower_limit (h1), log_L_upper_limit and the step count; Teff_lower_limit, Lnuc_div_L_zams_limit, stop_near_zams and MESA's other stop conditions are not implemented",
@@ -114,11 +117,19 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
         ),
     };
     out.push(format!(
-        "convection: Henyey MLT, {criterion} (MESA's default MLT_option is TDC); {}",
+        "convection: Henyey MLT, {criterion} (MESA's default MLT_option is TDC); {}; {}",
         if cfg.remove_singletons {
             "mixing singletons removed as in MESA, MESA's other glitch removal not done"
         } else {
             "no mixing-glitch removal (MESA removes singletons and other glitches by default)"
+        },
+        if cfg.overshoot.is_on() {
+            format!(
+                "MESA's overshooting with {} parameter set(s) (no overshoot_brunt_B_max, no mass ramp; boundaries found without the glitch removal)",
+                cfg.overshoot.sets.len()
+            )
+        } else {
+            "no overshooting (MESA's default)".to_owned()
         }
     ));
     out.extend(MISSING.iter().map(|m| (*m).to_owned()));

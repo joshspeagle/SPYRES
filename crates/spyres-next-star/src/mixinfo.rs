@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! MESA's mixing information on a per-face table (`#2225`, P3a).
+//!
+//! MESA turns the mixing-length results of each face into the diffusion
+//! coefficients of the composition solve in `set_mixing_info`
+//! (`star/private/mix_info.f90:48-387`): it removes mixing glitches
+//! (`remove_mixing_glitches = .true.` by default), extends an envelope
+//! convection zone to the surface below `T_mix_limit`, locates the
+//! convective boundaries, adds predictive mixing and overshooting there,
+//! and applies the floors of `set_min_D_mix`. This module holds the table
+//! ([`MixTable`]) and the location of the convective boundaries, each a
+//! transcription of MESA's routine in its order of operations; the
+//! overshooting is in [`crate::overshoot`]. The glitch removal and the
+//! floors come in a later change, and predictive mixing (P3b) will be one
+//! more stage between the two boundary searches.
+//!
+//! Indices are MESA's minus one: cell `k` and its outer face `k`, the
+//! surface first; face `nz - 1` is the outer face of the central cell.
+//! Faces with MESA's `cdc == 0` are unmixed; `cdc = (4 pi r^2 rho_f)^2 D`
+//! (g^2 s^-1).
+
+use crate::mlt::MixClass;
+
+/// The mixing state of every face and the cell data the stages read.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MixTable {
+    // Per face, written by the stages.
+    /// Diffusion coefficient `D_mix` (cm^2 s^-1).
+    pub d: Vec<f64>,
+    /// `cdc` (g^2 s^-1).
+    pub cdc: Vec<f64>,
+    /// Convective velocity `conv_vel` (cm s^-1).
+    pub conv_vel: Vec<f64>,
+    /// Mixing type `mixing_type`.
+    pub class: Vec<MixClass>,
+    /// Fraction of cell `k`'s `dq` above the convective boundary inside
+    /// it (`cz_bdy_dq`).
+    pub cz_bdy_dq: Vec<f64>,
+    // Per face, from the mixing-length results.
+    /// Radiative gradient `gradr`.
+    pub gradr: Vec<f64>,
+    /// Ledoux gradient `gradL` (`grada_face + gradL_composition_term`).
+    pub grad_l: Vec<f64>,
+    /// Adiabatic gradient at the face `grada_face`.
+    pub grada: Vec<f64>,
+    /// Pressure scale height `scale_height` (cm).
+    pub scale_height: Vec<f64>,
+    /// Mixing length `mlt_mixing_length` (cm).
+    pub mixing_length: Vec<f64>,
+    /// Mixing-length parameter `alpha_mlt`.
+    pub alpha_mlt: Vec<f64>,
+    // Per cell or face, the structure.
+    /// Radius of face `k` (cm).
+    pub r: Vec<f64>,
+    /// Cell density (g cm^-3).
+    pub rho: Vec<f64>,
+    /// Cell `ln T`.
+    pub ln_t: Vec<f64>,
+    /// Cell EOS pressure (dyn cm^-2).
+    pub peos: Vec<f64>,
+    /// Cell `ln P_eos`.
+    pub ln_peos: Vec<f64>,
+    /// Cell `ln rho`.
+    pub ln_d: Vec<f64>,
+    /// Gravity at face `k`, `G m / r^2` (cm s^-2).
+    pub grav: Vec<f64>,
+    /// `q` of face `k` (mass fraction of `xmstar` inside it).
+    pub q: Vec<f64>,
+    /// Cell `dq`.
+    pub dq: Vec<f64>,
+    /// Mass inside face `k` (g).
+    pub m: Vec<f64>,
+    /// Cell hydrogen mass fraction.
+    pub x: Vec<f64>,
+    /// Cell helium mass fraction.
+    pub y: Vec<f64>,
+    // Scalars.
+    /// Gravitational constant (cgs).
+    pub cgrav: f64,
+    /// Mass below the inner boundary `M_center` (g).
+    pub m_center: f64,
+    /// Mass above the inner boundary `xmstar` (g).
+    pub xmstar: f64,
+    /// Radius of the inner boundary `R_center` (cm).
+    pub r_center: f64,
+    /// `mixing_length_alpha`.
+    pub mixing_length_alpha: f64,
+}
+
+/// MESA's convective boundaries (`conv_bdy_*`, `top_conv_bdy`,
+/// `burn_*_conv_region`), innermost first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ConvBoundaries {
+    /// `conv_bdy_loc`: the face index of each boundary (0-based; MESA's
+    /// minus one).
+    pub loc: Vec<usize>,
+    /// `conv_bdy_q`.
+    pub q: Vec<f64>,
+    /// `top_conv_bdy`.
+    pub top: Vec<bool>,
+    /// `burn_h_conv_region`.
+    pub burn_h: Vec<bool>,
+    /// `burn_he_conv_region`.
+    pub burn_he: Vec<bool>,
+    /// `burn_z_conv_region`.
+    pub burn_z: Vec<bool>,
+}
+
+impl ConvBoundaries {
+    /// Number of boundaries (`num_conv_boundaries`).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.loc.len()
+    }
+
+    /// Whether there are none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.loc.is_empty()
+    }
+
+    fn push_bottom(&mut self, loc: usize, q: f64) {
+        self.loc.push(loc);
+        self.q.push(q);
+        self.top.push(false);
+        self.burn_h.push(false);
+        self.burn_he.push(false);
+        self.burn_z.push(false);
+    }
+}
+
+/// Burning classes of convection zones (`burn_*_mix_region_logT`,
+/// `max_Y_for_burn_z_mix_region`, `max_X_for_burn_he_mix_region`, MESA's
+/// defaults `star/defaults/controls.defaults:2840-2859`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BurnRegions {
+    /// `burn_z_mix_region_logT`.
+    pub z_log_t: f64,
+    /// `burn_he_mix_region_logT`.
+    pub he_log_t: f64,
+    /// `burn_h_mix_region_logT`.
+    pub h_log_t: f64,
+    /// `max_Y_for_burn_z_mix_region`.
+    pub max_y_for_z: f64,
+    /// `max_X_for_burn_he_mix_region`.
+    pub max_x_for_he: f64,
+}
+
+impl Default for BurnRegions {
+    fn default() -> Self {
+        Self {
+            z_log_t: 8.7,
+            he_log_t: 7.7,
+            h_log_t: 6.7,
+            max_y_for_z: 1e-4,
+            max_x_for_he: 1e-4,
+        }
+    }
+}
+
+impl MixTable {
+    /// Number of cells.
+    #[must_use]
+    pub fn nz(&self) -> usize {
+        self.dq.len()
+    }
+
+    /// `set_cz_boundary_info` (`star/private/mix_info.f90:428-469`): the
+    /// position of each convective or semiconvective boundary inside the
+    /// cell above it, from the zero of `gradL - gradr` (or `grada -
+    /// gradr`) between the two faces.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the zero falls outside the cell (MESA's
+    /// `mesa_error`, `mix_info.f90:458-464`).
+    pub fn set_cz_boundary_info(&mut self) -> Result<(), String> {
+        let nz = self.nz();
+        self.cz_bdy_dq = vec![0.0; nz];
+        for k in 1..nz {
+            let (mt1, mt2) = (self.class[k - 1], self.class[k]);
+            if mt1 == mt2 {
+                continue;
+            }
+            let (dg0, dg1) =
+                if mt2 == MixClass::Convective || mt1 == MixClass::Convective {
+                    (
+                        self.grad_l[k - 1] - self.gradr[k - 1],
+                        self.grad_l[k] - self.gradr[k],
+                    )
+                } else if mt2 == MixClass::Semiconvective
+                    || mt1 == MixClass::Semiconvective
+                {
+                    (
+                        self.grada[k - 1] - self.gradr[k - 1],
+                        self.grada[k] - self.gradr[k],
+                    )
+                } else {
+                    continue;
+                };
+            if dg0 * dg1 >= 0.0 {
+                continue;
+            }
+            let v = find0(0.0, dg0, self.dq[k - 1], dg1);
+            if !(0.0..=self.dq[k - 1]).contains(&v) {
+                return Err(format!(
+                    "bad cz_bdy_dq {v} in cell {k} of dq {}",
+                    self.dq[k - 1]
+                ));
+            }
+            self.cz_bdy_dq[k - 1] = v;
+        }
+        Ok(())
+    }
+
+    /// `locate_convection_boundaries` (`star/private/mix_info.f90:532-
+    /// 788`) with MESA's default `prune_bad_cz_min_Hp_height = 0` (no
+    /// pruning; there is no setting for it here), so the burning rates
+    /// values), so the burning rates it would read are not needed.
+    #[must_use]
+    pub fn locate_convection_boundaries(
+        &self,
+        burn: &BurnRegions,
+    ) -> ConvBoundaries {
+        let nz = self.nz();
+        let mut b = ConvBoundaries::default();
+        let mut in_region = self.class[nz - 1] == MixClass::Convective;
+        let mut k_bot = nz - 1;
+        for k in (1..nz - 1).rev() {
+            if in_region {
+                if self.class[k] != MixClass::Convective {
+                    self.end_of_convective_region(&mut b, k, k_bot, burn);
+                    in_region = false;
+                }
+            } else if self.class[k] == MixClass::Convective {
+                k_bot = k + 1;
+                b.push_bottom(k_bot, self.q[k] - self.cz_bdy_dq[k]);
+                in_region = true;
+            }
+        }
+        if in_region {
+            self.end_of_convective_region(&mut b, 0, k_bot, burn);
+        }
+        b
+    }
+
+    fn end_of_convective_region(
+        &self,
+        b: &mut ConvBoundaries,
+        k: usize,
+        k_bot: usize,
+        burn: &BurnRegions,
+    ) {
+        let nz = self.nz();
+        let mut max_log_t = -1e99;
+        let mut max_x = 0.0;
+        let mut max_y = 0.0;
+        for kk in k..=(k_bot + 1).min(nz - 1) {
+            let lt = self.t_log10(kk);
+            if lt > max_log_t {
+                max_log_t = lt;
+            }
+            if self.x[kk] > max_x {
+                max_x = self.x[kk];
+            }
+            if self.y[kk] > max_y {
+                max_y = self.y[kk];
+            }
+        }
+        b.loc.push(k);
+        b.q.push(if k == 0 {
+            1.0
+        } else {
+            self.q[k] - self.cz_bdy_dq[k]
+        });
+        b.top.push(true);
+        b.burn_h.push(false);
+        b.burn_he.push(false);
+        b.burn_z.push(false);
+        let i = b.len() - 1;
+        let mark = |v: &mut Vec<bool>| {
+            v[i] = true;
+            if i > 0 {
+                v[i - 1] = true;
+            }
+        };
+        if max_log_t > burn.z_log_t && max_y < burn.max_y_for_z {
+            mark(&mut b.burn_z);
+        } else if max_log_t > burn.he_log_t && max_x < burn.max_x_for_he {
+            mark(&mut b.burn_he);
+        } else if max_log_t > burn.h_log_t {
+            mark(&mut b.burn_h);
+        }
+    }
+
+    /// MESA's `lnT(k)/ln10` (`const_def.f90:54`).
+    fn t_log10(&self, k: usize) -> f64 {
+        self.ln_t[k] / 2.302_585_092_994_045_5
+    }
+}
+
+/// MESA's `find0(xx1, yy1, xx2, yy2)` (`num/public/num_lib.f90:517-
+/// 534`): the zero of the line through `(xx1, yy1)` and `(xx2, yy2)`,
+/// held between `xx1` and `xx2` when `yy1` and `yy2` differ in sign.
+#[allow(clippy::manual_midpoint, clippy::float_cmp)]
+#[must_use]
+pub fn find0(xx1: f64, yy1: f64, xx2: f64, yy2: f64) -> f64 {
+    let a = (xx1 * yy2) - (xx2 * yy1);
+    let b = yy2 - yy1;
+    let mut x = if (a.abs() >= b.abs() * 1e99
+        && ((yy1 >= 0.0 && yy2 <= 0.0) || (yy1 <= 0.0 && yy2 >= 0.0)))
+        || b == 0.0
+    {
+        0.5 * (xx1 + xx2)
+    } else {
+        a / b
+    };
+    if yy1 * yy2 <= 0.0 {
+        let hi = if xx1 > xx2 { xx1 } else { xx2 };
+        let lo = if xx1 < xx2 { xx1 } else { xx2 };
+        if x > hi {
+            x = hi;
+        }
+        if x < lo {
+            x = lo;
+        }
+    }
+    x
+}
+
+/// `two_piece_linear_coeffs` (`num/public/num_lib.f90:580-613`) for
+/// `x0 < x1 < x2`.
+///
+/// # Errors
+///
+/// Returns a message when the abscissae do not increase.
+pub fn two_piece_linear_coeffs(
+    x: f64,
+    x0: f64,
+    x1: f64,
+    x2: f64,
+) -> Result<[f64; 3], String> {
+    let clip = |v: f64| {
+        // `min(1d0, max(0d0, v))`.
+        let v = if v > 0.0 { v } else { 0.0 };
+        if v < 1.0 {
+            v
+        } else {
+            1.0
+        }
+    };
+    if !(x0 < x1 && x1 < x2) {
+        return Err("two_piece_linear_coeffs: abscissae not increasing".into());
+    }
+    Ok(if x <= x0 {
+        [1.0, 0.0, 0.0]
+    } else if x >= x2 {
+        [0.0, 0.0, 1.0]
+    } else if x <= x1 {
+        let a1 = clip((x - x0) / (x1 - x0));
+        [1.0 - a1, a1, 0.0]
+    } else {
+        let a2 = clip((x - x1) / (x2 - x1));
+        [0.0, 1.0 - a2, a2]
+    })
+}

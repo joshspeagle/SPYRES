@@ -34,7 +34,9 @@ use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
 use crate::consts::{FOUR_PI, G};
 use crate::ledoux::{FaceTerms, Smoothing};
+use crate::mixinfo::{BurnRegions, MixTable};
 use crate::mlt::{Convection, Criterion, FaceOut, MixClass};
+use crate::overshoot::Overshoot;
 use crate::physics::{face_masses, face_mixing, Cell, CellData};
 use crate::species::N_SPECIES;
 use spyres_next_eos::FastEos;
@@ -369,6 +371,12 @@ pub struct ConvectiveMixing {
     /// Why the Ledoux composition term could not be built, if it could
     /// not; the mixing reports it when it refuses the step.
     pub ledoux_unavailable: Option<String>,
+    /// MESA's overshooting at the convective boundaries (`#2225`, P3a;
+    /// no sets, MESA's default: none, and the plain path).
+    pub overshoot: Overshoot,
+    /// Nuclear charge `Z` of each species, in state order, for the
+    /// hydrogen and helium fractions of the burning classes.
+    pub charges: Vec<f64>,
 }
 
 /// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
@@ -453,6 +461,21 @@ impl ConvectiveMixing {
             face_log: None,
             ledoux: None,
             ledoux_unavailable: None,
+            overshoot: Overshoot {
+                sets: Vec::new(),
+                d_min: 1e-2,
+                min_q: 0.0,
+                limit_hp_by_zone: true,
+                overshoot_alpha: -1.0,
+                burn: BurnRegions {
+                    z_log_t: 8.7,
+                    he_log_t: 7.7,
+                    h_log_t: 6.7,
+                    max_y_for_z: 1e-4,
+                    max_x_for_he: 1e-4,
+                },
+            },
+            charges: Vec::new(),
         }
     }
 
@@ -474,8 +497,151 @@ impl ConvectiveMixing {
             face_log: None,
             ledoux: None,
             ledoux_unavailable: None,
+            overshoot: Overshoot {
+                sets: Vec::new(),
+                d_min: 1e-2,
+                min_q: 0.0,
+                limit_hp_by_zone: true,
+                overshoot_alpha: -1.0,
+                burn: BurnRegions {
+                    z_log_t: 8.7,
+                    he_log_t: 7.7,
+                    h_log_t: 6.7,
+                    max_y_for_z: 1e-4,
+                    max_x_for_he: 1e-4,
+                },
+            },
+            charges: Vec::new(),
         }
     }
+}
+
+fn mix_error(message: String) -> EngineError {
+    EngineError::Component {
+        component: "star-convective-mixing",
+        message,
+    }
+}
+
+impl ConvectiveMixing {
+    /// The mixing table after MESA's overshooting (`set_mixing_info`,
+    /// `star/private/mix_info.f90:186-221`, without the glitch removal,
+    /// predictive mixing and floors): the convective boundaries of the
+    /// face profile `prof`, then `add_overshooting` there.
+    fn overshoot_table<P: MathPolicy>(
+        &self,
+        state: &State,
+        derived: &Derived,
+        prof: &[FaceMix<P>],
+        glc: &[f64],
+    ) -> Result<MixTable, EngineError> {
+        self.overshoot.check().map_err(mix_error)?;
+        if self.charges.len() != state.x.n_species() {
+            return Err(mix_error(format!(
+                "overshooting needs the charge of each of the {} species ({} given)",
+                state.x.n_species(),
+                self.charges.len()
+            )));
+        }
+        let mut t = mix_table::<P>(
+            state,
+            derived,
+            prof,
+            glc,
+            self.conv.alpha,
+            &self.charges,
+        );
+        t.set_cz_boundary_info().map_err(mix_error)?;
+        let b = t.locate_convection_boundaries(&self.overshoot.burn);
+        crate::overshoot::add_overshooting::<P>(&mut t, &b, &self.overshoot)
+            .map_err(mix_error)?;
+        Ok(t)
+    }
+}
+
+/// MESA's mixing table of `state` (`#2225`, P3a): the face profile `prof`
+/// (from [`face_profile_with`]) with the composition term `glc` (empty:
+/// zero), the mixing-length parameter `alpha` and the nuclear charge of
+/// each species `charges` (state order; `X` and `Y` sum the species of
+/// charge 1 and 2 as MESA's `basic_composition_info` does,
+/// `chem/public/chem_lib.f90:204-218`). `cdc = D (4 pi r^2 rho_face)^2`
+/// with the face density of the profile, so a table no stage changes
+/// gives the plain path's coefficients bit for bit.
+#[must_use]
+pub fn mix_table<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    prof: &[FaceMix<P>],
+    glc: &[f64],
+    alpha: f64,
+    charges: &[f64],
+) -> MixTable {
+    let nz = state.n_zones();
+    let m = face_masses(&state.dm);
+    let xmstar = m[0];
+    let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
+    let rho: Vec<f64> = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
+    let ga = &derived.eos.grad_ad.val;
+    // The face `grad_ad` of the mixing-length kernel
+    // ([`crate::physics::face_mixing`]); face 1 stands in for 0.
+    let grada: Vec<f64> = (0..nz)
+        .map(|k| {
+            let kk = k.max(1).min(nz - 1);
+            let (dmo, dmi) = (state.dm[kk - 1], state.dm[kk]);
+            dmi / (dmo + dmi) * ga[kk - 1] + dmo / (dmo + dmi) * ga[kk]
+        })
+        .collect();
+    let sum_charge = |z: f64| -> Vec<f64> {
+        (0..nz)
+            .map(|k| {
+                let mut v = 0.0;
+                for (sp, zz) in charges.iter().enumerate() {
+                    #[allow(clippy::float_cmp)]
+                    if *zz == z {
+                        v += state.x.get(sp, k);
+                    }
+                }
+                v
+            })
+            .collect()
+    };
+    let mut t = MixTable {
+        d: prof.iter().map(|p| p.1.d_mix.val()).collect(),
+        cdc: vec![0.0; nz],
+        conv_vel: prof.iter().map(|p| p.1.v_c.val()).collect(),
+        class: prof.iter().map(|p| p.2).collect(),
+        cz_bdy_dq: vec![0.0; nz],
+        gradr: prof.iter().map(|p| p.1.grad_rad.val()).collect(),
+        grad_l: (0..nz)
+            .map(|k| grada[k] + glc.get(k).copied().unwrap_or(0.0))
+            .collect(),
+        grada,
+        scale_height: prof.iter().map(|p| p.1.h_p.val()).collect(),
+        mixing_length: prof.iter().map(|p| alpha * p.1.h_p.val()).collect(),
+        alpha_mlt: vec![alpha; nz],
+        grav: (0..nz).map(|k| G * m[k] / (r[k] * r[k])).collect(),
+        q: m.iter().map(|v| v / xmstar).collect(),
+        dq: state.dm.iter().map(|v| v / xmstar).collect(),
+        r,
+        rho,
+        ln_t: state.ln_t.clone(),
+        peos: derived.eos.ln_p.val.iter().map(|v| P::exp(*v)).collect(),
+        ln_peos: derived.eos.ln_p.val.clone(),
+        ln_d: state.ln_rho.clone(),
+        m,
+        x: sum_charge(1.0),
+        y: sum_charge(2.0),
+        cgrav: G,
+        m_center: 0.0,
+        xmstar,
+        r_center: 0.0,
+        mixing_length_alpha: alpha,
+    };
+    for k in 0..nz {
+        let f = FOUR_PI * t.r[k] * t.r[k] * prof[k].0;
+        t.cdc[k] = f * f * t.d[k];
+    }
+    t
 }
 
 impl Component for ConvectiveMixing {
@@ -595,12 +761,20 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         let prof = face_profile_with::<P>(state, derived, self.conv, &glc);
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
-        for k in 1..nz {
-            let r = P::exp(state.ln_r[k]);
-            let s = FOUR_PI * r * r * prof[k].0;
-            let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
-            let d = prof[k].1.d_mix.val().max(MIN_D_MIX);
-            a[k] = s * s * d / dm_bar;
+        if self.overshoot.is_on() {
+            let t = self.overshoot_table::<P>(state, derived, &prof, &glc)?;
+            for k in 1..nz {
+                let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
+                a[k] = t.cdc[k] / dm_bar;
+            }
+        } else {
+            for k in 1..nz {
+                let r = P::exp(state.ln_r[k]);
+                let s = FOUR_PI * r * r * prof[k].0;
+                let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
+                let d = prof[k].1.d_mix.val().max(MIN_D_MIX);
+                a[k] = s * s * d / dm_bar;
+            }
         }
         if self.remove_singletons {
             remove_singletons(&mut a, &state.dm);
