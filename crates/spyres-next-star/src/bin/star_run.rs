@@ -134,6 +134,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         start = spyres_next_star::refine::refine(&start, n)?;
     }
+    // `STAR_BAND=lo,hi,dm` (lab, Msun): split the starting cells that
+    // overlap mass coordinates [lo, hi] into cells of at most dm.
+    if let Ok(v) = std::env::var("STAR_BAND") {
+        let b: Vec<f64> =
+            v.split(',').map(str::parse).collect::<Result<_, _>>()?;
+        let msun = spyres_next_star::consts::M_SUN;
+        start = spyres_next_star::refine::refine_band(
+            &start,
+            b[0] * msun,
+            b[1] * msun,
+            b[2] * msun,
+        )?;
+    }
     start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
     std::fs::create_dir_all(out.join("profiles"))?;

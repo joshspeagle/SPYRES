@@ -24,7 +24,55 @@ use crate::StarError;
 /// # Errors
 /// `n == 0`, or a state with velocities, rotation or extra fields.
 pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
-    if n == 0
+    refine_cells(state, &vec![n; state.n_zones()])
+}
+
+/// `state` with the cells whose mass range overlaps `[m_lo, m_hi]` (g,
+/// mass coordinate from the centre) split into cells of at most `dm_max`
+/// (g); other cells unchanged. A static band for resolution probes, with
+/// no grading at its ends.
+///
+/// # Errors
+/// `dm_max <= 0`, or a state [`refine`] rejects.
+pub fn refine_band(
+    state: &State,
+    m_lo: f64,
+    m_hi: f64,
+    dm_max: f64,
+) -> Result<State, StarError> {
+    if dm_max.is_nan() || dm_max <= 0.0 {
+        return Err(StarError::Model("refine_band: dm_max > 0".into()));
+    }
+    let mf = face_masses(&state.dm);
+    let n: Vec<usize> = (0..state.n_zones())
+        .map(|k| {
+            let (top, bot) = (mf[k], mf[k] - state.dm[k]);
+            if top > m_lo && bot < m_hi {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss
+                )]
+                let n = (state.dm[k] / dm_max).ceil() as usize;
+                n.max(1)
+            } else {
+                1
+            }
+        })
+        .collect();
+    refine_cells(state, &n)
+}
+
+/// `state` with cell `k` split into `n[k]` cells of equal mass.
+///
+/// # Errors
+/// A zero count, a count vector of the wrong length, or a state with
+/// velocities, rotation or extra fields.
+pub fn refine_cells(
+    state: &State,
+    counts: &[usize],
+) -> Result<State, StarError> {
+    if counts.len() != state.n_zones()
+        || counts.contains(&0)
         || state.vel.is_some()
         || state.j_rot.is_some()
         || !state.fields.is_empty()
@@ -48,7 +96,7 @@ pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
         let f = (m - mc[k]) / (mc[k - 1] - mc[k]);
         v[k] + f * (v[k - 1] - v[k])
     };
-    let nn = nz * n;
+    let nn: usize = counts.iter().sum();
     let mut out = State {
         dm: Vec::with_capacity(nn),
         ln_rho: Vec::with_capacity(nn),
@@ -65,6 +113,7 @@ pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
         fields: Vec::new(),
     };
     for k in 0..nz {
+        let n = counts[k];
         let (r_out, l_out) = (Exact::exp(state.ln_r[k]), state.lum[k]);
         let (r_in, l_in) = if k + 1 < nz {
             (Exact::exp(state.ln_r[k + 1]), state.lum[k + 1])
@@ -86,7 +135,7 @@ pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
             out.ln_rho.push(centre(&state.ln_rho, m));
             out.ln_t.push(centre(&state.ln_t, m));
             for s in 0..state.x.n_species() {
-                out.x.set(s, k * n + j, state.x.get(s, k));
+                out.x.set(s, out.dm.len() - 1, state.x.get(s, k));
             }
         }
     }
