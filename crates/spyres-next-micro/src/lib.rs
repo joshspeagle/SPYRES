@@ -34,7 +34,7 @@ mod eos;
 mod kap;
 mod neu;
 pub mod pool;
-pub mod timers;
+pub use spyres_next_engine::timers;
 
 use spyres_next_engine::Nuclide;
 

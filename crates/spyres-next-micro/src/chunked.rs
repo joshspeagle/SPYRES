@@ -220,6 +220,11 @@ where
         work: &mut CostCounters,
     ) -> Result<(), MicroError> {
         input.check(self.inner.name())?;
+        let _wall = crate::timers::guard(if self.inner.name().contains("kap") {
+            crate::timers::Slot::KapWall
+        } else {
+            crate::timers::Slot::NeuWall
+        });
         eval_chunked::<P, Q>(
             &self.inner,
             key,

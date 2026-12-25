@@ -127,6 +127,7 @@ use crate::time::{
     Controller, EventLocator, Integrator, LimitVerdict, PastStep, Rails,
     StageCoefficients, StepDecision, TimestepLimits,
 };
+use crate::timers::{self, Slot};
 use crate::transport::{Carried, Transport, TransportMode};
 
 /// Mass and charge numbers of one species, in state order.
@@ -1413,6 +1414,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
         }
         self.remesh_if_needed()?;
+        let _prep = timers::guard(Slot::StepPrepare);
         let c = &mut self.components;
         c.physics.prepare(
             self.state.current(),
@@ -1780,12 +1782,24 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     fn remesh_if_needed(&mut self) -> Result<(), EngineError> {
         self.remap_term = None;
         self.remesh_start = None;
+        let _whole = timers::guard(Slot::StepRemesh);
         let c = &mut self.components;
-        if let Some(plan) = c.mesh.plan(self.state.current(), &self.budget)? {
-            let old = self.state.current().clone();
+        let planned = {
+            let _t = timers::guard(Slot::RemeshPlan);
+            c.mesh.plan(self.state.current(), &self.budget)?
+        };
+        if let Some(plan) = planned {
+            let old = {
+                let _t = timers::guard(Slot::RemeshCopy);
+                self.state.current().clone()
+            };
             let (cur, trial) = self.state.split();
-            let term = c.mesh.remap(&plan, cur, trial, &mut self.work)?;
+            let term = {
+                let _t = timers::guard(Slot::RemeshRemap);
+                c.mesh.remap(&plan, cur, trial, &mut self.work)?
+            };
             trial.validate()?;
+            let carry_timer = timers::guard(Slot::RemeshCarry);
             // The transport's own start states go through the same
             // reconstruction as the state (`#2225`).
             {
@@ -1831,6 +1845,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 }
                 None => self.past.clear(),
             }
+            drop(carry_timer);
+            let refresh_timer = timers::guard(Slot::RemeshRefresh);
             let moved = match self.remesh_refresh {
                 RemeshRefresh::Full => None,
                 _ => c.mesh.moved_cells(),
@@ -1840,8 +1856,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 Some(map) => self.refresh_moved(&map)?,
                 None => self.refresh_current()?,
             }
+            drop(refresh_timer);
             self.for_each_component(|c| c.on_remesh());
             self.remap_term = Some(term);
+            let _t = timers::guard(Slot::RemeshCopy);
             self.remesh_start =
                 Some((self.state.current().clone(), self.derived.clone()));
         }
@@ -1887,6 +1905,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             let h = stage.fraction * dt;
             match stage.op {
                 SplitOp::Transport => {
+                    let _t = timers::guard(Slot::StepTransport);
                     if self.components.transport.reads_derived() {
                         self.ensure_trial_derived()?;
                     }
@@ -1919,6 +1938,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     self.check_products()?;
                 }
                 SplitOp::MassChange => {
+                    let _t = timers::guard(Slot::StepMass);
                     let (_, trial) = self.state.split();
                     let rate = self
                         .mass_rate
@@ -1944,6 +1964,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     }
                 }
                 SplitOp::Structure => {
+                    let _t = timers::guard(Slot::StepStructure);
                     self.structure_solve(h, &mut terms)?;
                     if self.components.transport.mode()
                         == TransportMode::InNewton
@@ -1956,6 +1977,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 }
             }
         }
+        let _end = timers::guard(Slot::StepTryEnd);
         let c = &self.components;
         terms.extend([
             c.splitting.estimate(),
@@ -2099,6 +2121,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         plan: &mut StepPlan,
         terms: &[EstimatorTerm],
     ) -> Result<TryVerdict, EngineError> {
+        let _t = timers::guard(Slot::StepAssess);
         let dt = plan.dt;
         let watch = &mut plan.watch;
         let c = &mut self.components;
@@ -2213,6 +2236,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         plan: StepPlan,
         acceptance: Acceptance,
     ) -> Result<StepOutcome, EngineError> {
+        let _t = timers::guard(Slot::StepCommit);
         let Acceptance {
             next_dt,
             basis,

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Process-wide wall-clock timers by component, for cost breakdowns in lab
 //! runs. Timers add the elapsed nanoseconds of a scope when its guard drops;
-//! nested scopes count in both. Totals are shared by every thread.
+//! nested scopes count in both. Totals are shared by every thread. Lives in
+//! the engine so that engine phases can be timed; `spyres_next_micro`
+//! re-exports it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -33,10 +35,45 @@ pub enum Slot {
     ComposeLinear,
     /// Composition solve: number of network calls (a count, not ns).
     ComposeCalls,
+    /// Opacity batches, wall time of the chunked call (the `Kap` slot sums
+    /// the chunks over threads).
+    KapWall,
+    /// Neutrino batches, wall time of the chunked call.
+    NeuWall,
+    /// Engine: the whole remesh of a step (plan, remap, carry, refresh and
+    /// copies), when the mesh asks for one.
+    StepRemesh,
+    /// Remesh: the plan (its microphysics, targets and cell operations).
+    RemeshPlan,
+    /// Remesh: the remap of the state (reconstruction and energy solve).
+    RemeshRemap,
+    /// Remesh: the energy solve inside the remap.
+    RemeshEnergy,
+    /// Remesh: carrying the transport's start states and the predictor
+    /// history through the remap.
+    RemeshCarry,
+    /// Remesh: the shared microphysics refreshed for the new cells.
+    RemeshRefresh,
+    /// Remesh: copies of the state and the shared microphysics.
+    RemeshCopy,
+    /// Engine: the per-step preparation of physics and burn.
+    StepPrepare,
+    /// Engine: the transport stage of a try (with the composition solve).
+    StepTransport,
+    /// Engine: the mass-change stage of a try.
+    StepMass,
+    /// Engine: the structure stage of a try.
+    StepStructure,
+    /// Engine: the end of a try (estimates, trial microphysics).
+    StepTryEnd,
+    /// Engine: assessing a finished try (controller and limits).
+    StepAssess,
+    /// Engine: committing an accepted try.
+    StepCommit,
 }
 
 /// Number of slots.
-pub const N_SLOTS: usize = 12;
+pub const N_SLOTS: usize = 28;
 
 /// Slot names, in slot order.
 pub const NAMES: [&str; N_SLOTS] = [
@@ -52,6 +89,22 @@ pub const NAMES: [&str; N_SLOTS] = [
     "c_netcall",
     "c_linear",
     "c_calls",
+    "kap_wall",
+    "neu_wall",
+    "s_remesh",
+    "r_plan",
+    "r_remap",
+    "r_energy",
+    "r_carry",
+    "r_refresh",
+    "r_copy",
+    "s_prepare",
+    "s_transport",
+    "s_mass",
+    "s_structure",
+    "s_tryend",
+    "s_assess",
+    "s_commit",
 ];
 
 /// Adds `v` to `slot` (for count slots).

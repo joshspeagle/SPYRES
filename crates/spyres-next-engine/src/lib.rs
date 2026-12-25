@@ -52,6 +52,7 @@ pub mod recipe;
 pub mod split;
 pub mod state;
 pub mod time;
+pub mod timers;
 pub mod transport;
 
 pub use engine::{Engine, EngineSettings, Nuclide, RemeshRefresh, StepOutcome};

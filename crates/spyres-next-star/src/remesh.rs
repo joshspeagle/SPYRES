@@ -712,7 +712,12 @@ impl StarMesh {
                         .collect();
                     (g.ln_p, g.e, g.eps_nuc, cells)
                 }
-                _ => (vec![0.0; nz], vec![0.0; nz], vec![0.0; nz], (0..nz).collect()),
+                _ => (
+                    vec![0.0; nz],
+                    vec![0.0; nz],
+                    vec![0.0; nz],
+                    (0..nz).collect(),
+                ),
             };
         self.plan_cells.0 += (nz - cells.len()) as u64;
         self.plan_cells.1 += cells.len() as u64;
@@ -789,7 +794,12 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         }
         let (mut out, groups) = self.reconstruct(from, plan.dm.len())?;
         let reconstructed = out.ln_t.clone();
-        self.solve_energy(&mut out, &groups)?;
+        {
+            let _t = spyres_next_micro::timers::guard(
+                spyres_next_micro::timers::Slot::RemeshEnergy,
+            );
+            self.solve_energy(&mut out, &groups)?;
+        }
         if self.merged_ln_t_fault != 0.0 {
             // The first cell of the heaviest group (split or merged)
             // takes the fault, so that it does not land in an outer cell
@@ -1275,11 +1285,12 @@ impl StarMesh {
         }
         for step in 0..128_u32 {
             let mid: Vec<f64> =
-                lo.1.iter().zip(&hi.1).map(|(a, c)| a + 0.5 * (c - a)).collect();
-            let adjacent = mid
-                .iter()
-                .zip(lo.1.iter().zip(&hi.1))
-                .all(|(m, (a, c))| {
+                lo.1.iter()
+                    .zip(&hi.1)
+                    .map(|(a, c)| a + 0.5 * (c - a))
+                    .collect();
+            let adjacent =
+                mid.iter().zip(lo.1.iter().zip(&hi.1)).all(|(m, (a, c))| {
                     m.to_bits() == a.to_bits() || m.to_bits() == c.to_bits()
                 });
             if adjacent {
@@ -1502,9 +1513,14 @@ impl StarMesh {
         for (g, &(first, n, target)) in groups.iter().enumerate() {
             if !done[g] {
                 if let (Some(lo), Some(hi)) = (&below[g], &above[g]) {
-                    if let Some((t, rb, jump)) =
-                        self.bisect_energy(out, &b, j, (first, n, target), lo, hi)?
-                    {
+                    if let Some((t, rb, jump)) = self.bisect_energy(
+                        out,
+                        &b,
+                        j,
+                        (first, n, target),
+                        lo,
+                        hi,
+                    )? {
                         b.ln_t[j..j + n].copy_from_slice(&t);
                         done[g] = true;
                         let (rel, jrel) =
