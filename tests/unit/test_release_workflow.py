@@ -87,6 +87,7 @@ def test_release_workflow_jobs_platforms_and_trusted_publishing() -> None:
         for j in campaign_jobs.values()
     )
     assert "scripts/ci/release_campaign_gate.py" in gate_runs
+    assert "scripts/ci/check_freeze.py" in gate_runs
     gate_script = (
         REPO_ROOT / "scripts" / "ci" / "release_campaign_gate.py"
     ).read_text("utf-8")

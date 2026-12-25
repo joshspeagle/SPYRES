@@ -49,6 +49,7 @@ jobs:
       rust: ${{ steps.select.outputs.rust }}
       python: ${{ steps.select.outputs.python }}
       engine_runs: ${{ steps.select.outputs.engine_runs }}
+      frozen_gates: ${{ steps.select.outputs.frozen_gates }}
       stella_xstella6: ${{ steps.select.outputs.stella_xstella6 }}
     steps:
       - name: Checkout repository
@@ -65,7 +66,7 @@ jobs:
             : > changed.txt
           fi
           cat changed.txt
-          python3 scripts/ci/select_jobs.py --event "${{ github.event_name }}" --head-ref "${{ github.head_ref }}" --paths-file changed.txt | tee -a "$GITHUB_OUTPUT"
+          python3 scripts/ci/select_jobs.py --event "${{ github.event_name }}" --head-ref "${{ github.head_ref }}" --tier "${{ inputs.tier || 't0' }}" --paths-file changed.txt | tee -a "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" != "pull_request" ] \
             || [[ "${{ github.head_ref }}" == train-* ]] \
             || [ ! -s changed.txt ] \
@@ -247,6 +248,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Fetch origin/main for migration-map ratchet checks
         run: |
@@ -254,6 +257,8 @@ jobs:
             git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
           git cat-file -e 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1^{commit} 2>/dev/null || \
             git fetch --no-tags --depth=1 origin 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1
+          git rev-parse --verify --quiet refs/tags/v0.2.0 >/dev/null || \
+            git fetch --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0
 
       - name: Set up SPYRES (debug + JAX cache)
         uses: ./.github/actions/setup-spyres
@@ -421,9 +426,28 @@ jobs:
 
       - name: Run Ruff formatter, linter, and Mypy strict type checker
         run: |
-          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/check_no_crate_case_names.py scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/ci/check_map_impact.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
-          ruff check src tests scripts/docs scripts/dashboard scripts/audit/check_no_crate_case_names.py scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/ci/check_map_impact.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
-          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/check_no_crate_case_names.py scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/ci/check_map_impact.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/check_no_crate_case_names.py scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/ci/check_freeze.py scripts/ci/check_map_impact.py scripts/ci/select_jobs.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+          ruff check src tests scripts/docs scripts/dashboard scripts/audit/check_no_crate_case_names.py scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/ci/check_freeze.py scripts/ci/check_map_impact.py scripts/ci/select_jobs.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/check_no_crate_case_names.py scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/ci/check_freeze.py scripts/ci/check_map_impact.py scripts/ci/select_jobs.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+
+      - name: Verify frozen-engine freeze guard and crate governance
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HAS_FROZEN_FIX_LABEL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'frozen-fix') }}
+        run: |
+          git rev-parse --verify --quiet v0.2.0^{commit} >/dev/null || \
+            git fetch --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0
+          ARGS=(--base-tag v0.2.0 --no-worktree)
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git rev-parse --verify --quiet "origin/${BASE_REF}" >/dev/null || \
+              git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            ARGS+=(--base-ref "origin/${BASE_REF}")
+            if [ "$HAS_FROZEN_FIX_LABEL" = "true" ]; then
+              ARGS+=(--allow-frozen-fix)
+            fi
+          fi
+          python3 scripts/ci/check_freeze.py "${ARGS[@]}"
 
       - name: Verify bijective known-gaps, Level-2 module hex, and T0 window manifest gates
         run: |
@@ -629,7 +653,7 @@ jobs:
         # runs dispatched with tier t1; the nightly campaign checks it
         # uncapped on main. Other pushes compare 1 and 4 threads on Linux
         # only.
-        os: ${{ fromJSON((startsWith(github.head_ref, 'train-') || inputs.tier == 't1') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((needs.changes.outputs.frozen_gates == 'true' || startsWith(github.head_ref, 'train-') || inputs.tier == 't1') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -704,8 +728,11 @@ jobs:
 
   strict-cross-machine-gate:
     name: Strict x86_64 vs aarch64 Bit-Identity Gate
-    needs: strict-determinism
-    if: startsWith(github.head_ref, 'train-') || inputs.tier == 't1'
+    needs: [changes, strict-determinism]
+    if: >-
+      needs.changes.outputs.frozen_gates == 'true' ||
+      startsWith(github.head_ref, 'train-') ||
+      inputs.tier == 't1'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -733,7 +760,9 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.engine_runs == 'true' &&
-      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+      (needs.changes.outputs.frozen_gates == 'true' ||
+      startsWith(github.head_ref, 'train-') ||
+      inputs.tier == 't1')
     runs-on: macos-latest
     # #1606: run all spyres-star release oracle suites on Apple Silicon in a
     # dedicated job so strict-determinism keeps >= 45m headroom.
@@ -766,6 +795,7 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.stella_xstella6 == 'true' ||
+      needs.changes.outputs.frozen_gates == 'true' ||
       startsWith(github.head_ref, 'train-') ||
       inputs.tier == 't1'
     runs-on: macos-latest
@@ -813,7 +843,9 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.engine_runs == 'true' &&
-      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+      (needs.changes.outputs.frozen_gates == 'true' ||
+      startsWith(github.head_ref, 'train-') ||
+      inputs.tier == 't1')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -1004,7 +1036,9 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.engine_runs == 'true' &&
-      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+      (needs.changes.outputs.frozen_gates == 'true' ||
+      startsWith(github.head_ref, 'train-') ||
+      inputs.tier == 't1')
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -1076,7 +1110,9 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.engine_runs == 'true' &&
-      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+      (needs.changes.outputs.frozen_gates == 'true' ||
+      startsWith(github.head_ref, 'train-') ||
+      inputs.tier == 't1')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

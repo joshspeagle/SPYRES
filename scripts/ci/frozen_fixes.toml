@@ -1,0 +1,10 @@
+# Registered merged `frozen-fix` commits modifying frozen `mesa-26.4.1` crate
+# sources after the `v0.2.0` tag (`#2209`, release gate R8).
+#
+# Every entry must correspond to a crash or build fix PR carrying the
+# `frozen-fix` label that passed all frozen-engine gates. `file_sha256` maps
+# each modified frozen repository-relative path to its post-fix lowercase
+# SHA-256 hex digest, or `"deleted"` if removed.
+schema = "spyres-frozen-fixes/1"
+base_tag = "v0.2.0"
+fixes = []
