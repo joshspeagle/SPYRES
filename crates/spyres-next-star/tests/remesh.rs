@@ -292,3 +292,127 @@ fn an_unreachable_energy_tolerance_is_met_only_at_the_eos_resolution_limit() {
     assert!(t.energy_stall_max_of_limit <= 1.0, "{t:?}");
     assert!(t.energy_stall_max_rel < 1e-12, "{t:?}");
 }
+
+/// Mixed flags per face (`nz + 1`, centre and surface unmixed) for a
+/// central mixed region reaching the mass `m_b` (g) from the centre.
+fn flags_inside(s: &State, m_b: f64) -> Vec<bool> {
+    let mf = spyres_next_star::physics::face_masses(&s.dm);
+    let nz = s.n_zones();
+    (0..=nz).map(|k| k > 0 && k < nz && mf[k] < m_b).collect()
+}
+
+/// Remeshes `s` up to eight times with the flags of a mixed region
+/// reaching `m_b`, returning the final state.
+fn refine_at_boundary(mesh: &mut StarMesh, s: &State, m_b: f64) -> State {
+    let faces = Arc::new(std::sync::Mutex::new(Vec::new()));
+    mesh.mixed_faces = Some(Arc::clone(&faces));
+    let mut cur = s.clone();
+    for _ in 0..8 {
+        *faces.lock().expect("flags") = flags_inside(&cur, m_b);
+        match remesh(mesh, &cur, 1.0) {
+            Some(next) => cur = next,
+            None => break,
+        }
+    }
+    cur
+}
+
+#[test]
+fn cells_within_the_boundary_zone_are_refined_to_the_boundary_cell_size() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let total: f64 = start.dm.iter().sum();
+    let m_b = 0.15 * total;
+    let largest_in_zone = |s: &State, cap: f64, width: f64| -> f64 {
+        let mf = spyres_next_star::physics::face_masses(&s.dm);
+        let (a, b) = (m_b - width * cap, m_b + width * cap);
+        (0..s.n_zones())
+            .filter(|&k| mf[k] - s.dm[k] < b && mf[k] > a)
+            .map(|k| s.dm[k])
+            .fold(0.0_f64, f64::max)
+    };
+    let new_mesh = || {
+        StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        )
+    };
+    let dq = 1e-3;
+    let mut mesh = new_mesh();
+    mesh.controls.boundary_dq = dq;
+    let (split, width) =
+        (mesh.controls.split_above, mesh.controls.boundary_width);
+    let refined = refine_at_boundary(&mut mesh, &start, m_b);
+    let cap = dq * refined.dm.iter().sum::<f64>();
+    assert!(
+        largest_in_zone(&refined, cap, width) <= split * cap,
+        "largest cell in the zone {:e} g, cap {cap:e} g",
+        largest_in_zone(&refined, cap, width)
+    );
+    // Without the cap the same zone keeps a cell above that size.
+    let mut plain = new_mesh();
+    let unrefined = refine_at_boundary(&mut plain, &start, m_b);
+    assert!(largest_in_zone(&unrefined, cap, width) > split * cap);
+}
+
+#[test]
+fn a_carried_vector_agrees_with_the_remapped_state_in_cells_the_energy_solve_moved(
+) {
+    // The predictor's history is carried onto the new mesh by the same
+    // reconstruction as the state. In merged cells the state's ln T is
+    // then moved by the energy solve; the carried copy of the state's own
+    // vector must land on the remapped state there too (to rounding), or
+    // the prediction after a remesh disagrees with the start state.
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    // Merge cells of the start model itself: cells that came from one
+    // split would merge back exactly and need no solve. (Without the
+    // carried shift, ln T differs here by up to 3.5e-4.)
+    let fine = start;
+    let coarse = remesh(&mut mesh, &fine, 5.0).expect("a coarse mesh merges");
+    assert!(coarse.n_zones() < fine.n_zones());
+    let mut b = LayoutBuilder::default();
+    for v in [
+        StructVar::LnRho,
+        StructVar::LnT,
+        StructVar::LnR,
+        StructVar::Lum,
+    ] {
+        b.push(VarClass::Structure(v)).expect("class");
+    }
+    let layout = b.build(|n| n);
+    let mut x = vec![0.0; fine.n_zones() * layout.block_size()];
+    layout.gather(&fine, &mut x).expect("gather");
+    let plan = spyres_next_engine::mesh::MeshPlan {
+        dm: coarse.dm.clone(),
+    };
+    let carried =
+        <StarMesh as Mesh<Exact>>::remap_vector(&mesh, &plan, &layout, &x)
+            .expect("carried vector");
+    let mut y = vec![0.0; coarse.n_zones() * layout.block_size()];
+    layout.gather(&coarse, &mut y).expect("gather");
+    let ulp = |v: f64| f64::from_bits(v.abs().to_bits() + 1) - v.abs();
+    for k in 0..coarse.n_zones() {
+        for i in 0..4 {
+            let j = k * layout.block_size() + i;
+            assert!(
+                (carried[j] - y[j]).abs() <= 2.0 * ulp(y[j]),
+                "zone {k} var {i}: carried {} remapped {}",
+                carried[j],
+                y[j]
+            );
+        }
+    }
+}

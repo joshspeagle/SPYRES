@@ -130,6 +130,8 @@ pub struct StarConfig {
     /// Lab probe (`#2222`): the remesher's merge rules and composition
     /// floor as MESA's ([`crate::remesh::StarMesh::mesa_merge_rules`]).
     pub mesh_mesa_merge: bool,
+    /// Lab (`#2222`): [`crate::remesh::MeshControls::boundary_dq`]; 0 off.
+    pub mesh_boundary_dq: f64,
     /// Lab probe (`#2222`): remove mixing singletons as MESA does
     /// ([`crate::mixing::ConvectiveMixing::remove_singletons`]).
     pub remove_singletons: bool,
@@ -271,6 +273,7 @@ impl StarConfig {
             mesh_delta_coeff: 1.0,
             mesh_min_dq_for_xa: 1e-6,
             mesh_mesa_merge: false,
+            mesh_boundary_dq: 0.0,
             remove_singletons: false,
             remesh_once: false,
             mesh_mesa_merge_only: false,
@@ -398,7 +401,9 @@ impl StarConfig {
         );
         mesh.controls.delta_coeff = self.mesh_delta_coeff;
         mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
-        let faces = (self.remesh && self.mesh_mesa_merge)
+        mesh.controls.boundary_dq = self.mesh_boundary_dq;
+        let faces = (self.remesh
+            && (self.mesh_mesa_merge || self.mesh_boundary_dq > 0.0))
             .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
         mesh.mixed_faces.clone_from(&faces);
         mesh.mesa_merge_rules = self.mesh_mesa_merge;

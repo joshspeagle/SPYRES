@@ -80,6 +80,18 @@ pub struct MeshControls {
     pub max_dq: f64,
     /// Largest ratio of neighbouring targets (`mesh_max_allowed_ratio`).
     pub max_ratio: f64,
+    /// Lab (`#2222`), not in MESA: largest cell mass, as a fraction of
+    /// the star, within `boundary_width` such cells of a mixing boundary
+    /// (a face where the last step's mixed flag changes); 0, the default,
+    /// turns it off. Beyond that zone the targets grade up by `max_ratio`.
+    /// MESA resolves the same edges through its own mesh functions; ours
+    /// left the cells just outside a core edge 3 to 7 times larger than
+    /// MESA's, so a layer that joined the core brought a whole coarse cell
+    /// with it (1.3 Msun main sequence, `#2222`). `1.15e-4` matches MESA's
+    /// cells there.
+    pub boundary_dq: f64,
+    /// Half-width of the refined zone, in cells of `boundary_dq`.
+    pub boundary_width: f64,
     /// Split a cell whose mass exceeds this multiple of its target.
     pub split_above: f64,
     /// Most cells one cell is split into per remesh (`max_num_subcells`,
@@ -149,6 +161,8 @@ impl Default for MeshControls {
             max_ratio: 2.5,
             split_above: 1.5,
             max_subcells: 2,
+            boundary_dq: 0.0,
+            boundary_width: 3.0,
             allow_split: true,
             allow_merge: true,
             split_parent_state: true,
@@ -211,6 +225,11 @@ pub struct StarMesh {
     old_dm: Vec<f64>,
     old_e: Vec<f64>,
     old_state: Option<State>,
+    /// The energy solve's change of `ln T` per new cell in the last remap
+    /// (solved minus reconstructed; zero outside the solved groups),
+    /// applied to carried vectors so that they agree with the remapped
+    /// state ([`Mesh::remap_vector`], `#2222`).
+    last_ln_t_shift: Vec<f64>,
     /// Totals since the start.
     pub stats: RemeshStats,
     /// Count of remeshes, shared with the components that keep per-cell
@@ -256,6 +275,7 @@ impl StarMesh {
             old_dm: Vec::new(),
             old_e: Vec::new(),
             old_state: None,
+            last_ln_t_shift: Vec::new(),
             stats: RemeshStats::default(),
             generation: Arc::new(AtomicU64::new(0)),
             safeguards: crate::safeguards::Safeguards::default(),
@@ -390,6 +410,25 @@ impl StarMesh {
                 tk
             })
             .collect();
+        if c.boundary_dq > 0.0 {
+            if let Some(f) = &mixed {
+                let cap = c.boundary_dq * mass;
+                let w = c.boundary_width * cap;
+                // Face k is the top of cell k, at mf[k] from the centre;
+                // the flag changes across cell k when faces k and k + 1
+                // differ.
+                let zones: Vec<(f64, f64)> = (1..nz - 1)
+                    .filter(|&k| f[k] != f[k + 1])
+                    .map(|k| (mf[k] - w, mf[k] + w))
+                    .collect();
+                for k in 0..nz {
+                    let (lo, hi) = (mf[k] - state.dm[k], mf[k]);
+                    if zones.iter().any(|&(a, b)| lo < b && hi > a) {
+                        t[k] = t[k].min(cap);
+                    }
+                }
+            }
+        }
         for k in 1..nz {
             t[k] = t[k].min(c.max_ratio * t[k - 1]);
         }
@@ -601,7 +640,14 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             return Err(err("remap without a matching plan".into()));
         }
         let (mut out, groups) = self.reconstruct(from, plan.dm.len())?;
+        let reconstructed = out.ln_t.clone();
         self.solve_energy(&mut out, &groups)?;
+        self.last_ln_t_shift = out
+            .ln_t
+            .iter()
+            .zip(&reconstructed)
+            .map(|(a, b)| a - b)
+            .collect();
         let (eg0, eg1) = (grav_energy(from), grav_energy(&out));
         let value = ((eg1 - eg0) / eg0).abs();
         if std::env::var("STAR_REMESH_DEBUG").is_ok() {
@@ -668,7 +714,8 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
     }
 
     /// The carried vector (a past Newton solution) on the new mesh by the
-    /// same reconstruction as the state, without the energy solve.
+    /// same reconstruction as the state, with the last remap's energy-solve
+    /// change of `ln T` added in the solved cells.
     fn remap_vector(
         &self,
         plan: &MeshPlan,
@@ -677,7 +724,17 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
     ) -> Option<Vec<f64>> {
         let mut old = self.old_state.clone()?;
         layout.scatter(from, &mut old).ok()?;
-        let (new, _) = self.reconstruct(&old, plan.dm.len()).ok()?;
+        let (mut new, _) = self.reconstruct(&old, plan.dm.len()).ok()?;
+        // The remapped state's cells in solved groups had their `ln T`
+        // moved by the energy solve; move the carried vector's by the same
+        // amount, so that past and present agree in those cells to first
+        // order (an energy solve per carried vector would be exact, at an
+        // EOS batch each).
+        if self.last_ln_t_shift.len() == new.n_zones() {
+            for (t, d) in new.ln_t.iter_mut().zip(&self.last_ln_t_shift) {
+                *t += d;
+            }
+        }
         let mut out = vec![0.0; plan.dm.len() * layout.block_size()];
         layout.gather(&new, &mut out).ok()?;
         Some(out)

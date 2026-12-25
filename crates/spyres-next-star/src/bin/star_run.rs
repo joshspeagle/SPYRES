@@ -248,6 +248,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     cfg.keep_first_pass_d = on("STAR_KEEP_D");
+    // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
+    // of this fraction of the star's mass (`MeshControls::boundary_dq`).
+    if let Some(v) = std::env::var("STAR_EDGE_DQ")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
+        cfg.mesh_boundary_dq = v;
+    }
     // `STAR_LOG_L_UPPER=<v>`: MESA's `log_L_upper_limit`.
     if let Some(v) = std::env::var("STAR_LOG_L_UPPER")
         .ok()
