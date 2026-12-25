@@ -1567,11 +1567,10 @@ impl StarMesh {
                     }
                 }
                 CellOp::Split(k, n) => {
-                    let slopes = if self.controls.split_linear_x {
-                        linear_x_slopes(from, k)
-                    } else {
-                        None
-                    };
+                    let linear = self
+                        .controls
+                        .split_linear_x
+                        .then(|| linear_composition(&from.dm, &from.x, k));
                     let (r_out, l_out) =
                         (Exact::exp(from.ln_r[k]), from.lum[k]);
                     let (r_in, l_in) = if k + 1 < nz {
@@ -1602,10 +1601,11 @@ impl StarMesh {
                             out.ln_t.push(centre(&from.ln_t, m));
                         }
                         for s in 0..ns {
-                            let dx = slopes
-                                .as_ref()
-                                .map_or(0.0, |c1| c1[s] * (m - mc[k]));
-                            out.x.set(s, first + j, from.x.get(s, k) + dx);
+                            let v = linear.as_ref().map_or_else(
+                                || from.x.get(s, k),
+                                |(c0, c1)| c0[s] + c1[s] * (m - mc[k]),
+                            );
+                            out.x.set(s, first + j, v);
                         }
                     }
                     groups.push((first, n, from.dm[k] * self.old_e[k]));
@@ -2149,25 +2149,40 @@ fn within_resolution(r: f64, limit: f64) -> bool {
     limit.is_finite() && r.abs() <= limit
 }
 
-/// Slopes `d X_s / d m` (g^-1) of cell `k`'s mass fractions as MESA
-/// remaps them (`mesh_adjust.f90:255-287`, `get1_lpp` linear branch at
-/// `:1720-1807`): the mean of the slopes to the neighbouring centres,
-/// zero at an extremum or at the first and last cell, the smaller slope
-/// where the mean would leave the neighbours' range at a face; then the
-/// largest (or, if the slopes sum negative, the smallest) set to minus the
-/// sum of the others so the children still sum to one, and all zero if a
-/// child face would leave `[0, 1]`. `None` when every slope is zero.
-fn linear_x_slopes(from: &State, k: usize) -> Option<Vec<f64>> {
-    let nz = from.n_zones();
-    let ns = from.x.n_species();
-    if k == 0 || k + 1 >= nz {
-        return None;
-    }
-    let dm = &from.dm;
+/// MESA's linear reconstruction of cell `k`'s mass fractions for the
+/// remap (`mesh_adjust.f90:255-287` with `get1_lpp`, linear branch,
+/// `:1720-1807`), as `(c0, c1)`: species `s` at mass coordinate `m` (g,
+/// from the centre) of the cell is `c0[s] + c1[s] (m - m_c)`, `m_c` the
+/// cell's centre. `c0` is the cell's mass fractions over their sum. Each
+/// slope `c1[s]` (g^-1) is the mean of the slopes to the neighbouring
+/// centres, zero at an extremum and in the first and last cell, and the
+/// smaller of the two where the mean would leave the neighbours' range at
+/// a face; then the largest slope (the smallest, if they do not sum
+/// positive) is
+/// set to minus the sum of the others, so the reconstruction sums to one,
+/// and every slope is zero if a face value would leave `[0, 1]`.
+///
+/// `dm` (g, length `nz`) and `x` (`ns` by `nz`) are the old mesh's cells,
+/// surface first. Only `x` enters the slopes, so any composition field on
+/// the old mesh (the previous step's, for a multistep burn) is
+/// reconstructed from its own slopes. MESA's slopes are in `dq`; slopes in
+/// `dm` give the same reconstruction up to rounding.
+#[must_use]
+pub fn linear_composition(
+    dm: &[f64],
+    x: &SpeciesMajor,
+    k: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let nz = dm.len();
+    let ns = x.n_species();
+    let sum_x: f64 = (0..ns).map(|j| x.get(j, k)).sum();
+    let c0: Vec<f64> = (0..ns).map(|j| x.get(j, k) / sum_x).collect();
     let mut c1 = vec![0.0; ns];
+    if k == 0 || k + 1 >= nz {
+        return (c0, c1);
+    }
     for (j, c) in c1.iter_mut().enumerate() {
-        let (vm, v0, vp) =
-            (from.x.get(j, k - 1), from.x.get(j, k), from.x.get(j, k + 1));
+        let (vm, v0, vp) = (x.get(j, k - 1), x.get(j, k), x.get(j, k + 1));
         let sm1 = (vm - v0) / ((dm[k - 1] + dm[k]) / 2.0);
         let s00 = (v0 - vp) / ((dm[k] + dm[k + 1]) / 2.0);
         if sm1 * s00 <= 0.0 {
@@ -2181,6 +2196,7 @@ fn linear_x_slopes(from: &State, k: usize) -> Option<Vec<f64>> {
         }
         *c = b;
     }
+    // Fortran's maxloc and minloc: the first extreme entry.
     let sum: f64 = c1.iter().sum();
     let pick = if sum > 0.0 {
         c1.iter()
@@ -2193,14 +2209,14 @@ fn linear_x_slopes(from: &State, k: usize) -> Option<Vec<f64>> {
     };
     c1[pick] = 0.0;
     c1[pick] = -c1.iter().sum::<f64>();
-    for (j, c) in c1.iter().enumerate() {
-        let d = c.abs() * dm[k] / 2.0;
-        let x = from.x.get(j, k);
-        if x + d > 1.0 || x - d < 0.0 {
-            return None;
+    for j in 0..ns {
+        let d = c1[j].abs() * dm[k] / 2.0;
+        if c0[j] + d > 1.0 || c0[j] - d < 0.0 {
+            c1.iter_mut().for_each(|v| *v = 0.0);
+            break;
         }
     }
-    c1.iter().any(|v| *v != 0.0).then_some(c1)
+    (c0, c1)
 }
 
 #[cfg(test)]

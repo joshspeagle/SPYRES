@@ -14,11 +14,13 @@ use spyres_next_engine::budget::{ErrorBudget, ErrorSource};
 use spyres_next_engine::dial::Accuracy;
 use spyres_next_engine::mesh::Mesh;
 use spyres_next_engine::micro::{BatchKey, EosOut, Provider};
-use spyres_next_engine::state::{LayoutBuilder, State, StructVar, VarClass};
+use spyres_next_engine::state::{
+    LayoutBuilder, SpeciesMajor, State, StructVar, VarClass,
+};
 use spyres_next_micro::OracleEos;
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
 use spyres_next_star::physics::thermo_batch;
-use spyres_next_star::remesh::StarMesh;
+use spyres_next_star::remesh::{linear_composition, StarMesh};
 use spyres_next_star::run::Micro;
 use spyres_next_star::species::Species;
 use spyres_next_star::wind_mesh::WindMesh;
@@ -712,8 +714,10 @@ fn with_composition_ramp(
 /// (`mesh_adjust.f90:255-287` with `get1_lpp`, `:1720-1807`, `#2225`):
 /// with `split_linear_x` the children of a cell inside a composition
 /// ramp carry `h1` that falls inwards and averages, mass weighted, to
-/// the parent's; by default every child copies the parent's mass
-/// fractions, so faces between children have no composition gradient.
+/// the parent's, stay in `[0, 1]` and sum to one, and the star keeps the
+/// mass of every species to round-off; by default every child copies the
+/// parent's mass fractions, so faces between children have no
+/// composition gradient.
 #[test]
 fn split_cells_in_a_composition_ramp_follow_its_slope_only_when_asked() {
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
@@ -779,4 +783,157 @@ fn split_cells_in_a_composition_ramp_follow_its_slope_only_when_asked() {
             assert!((sum - 1.0).abs() < 1e-14, "child {j}: sum X = {sum}");
         }
     }
+    for j in 0..linear.n_zones() {
+        for s in 0..linear.x.n_species() {
+            let v = linear.x.get(s, j);
+            assert!((0.0..=1.0).contains(&v), "cell {j} species {s}: {v}");
+        }
+    }
+    let total: f64 = ramped.dm.iter().sum();
+    let species_mass = |st: &State, s: usize| -> f64 {
+        (0..st.n_zones()).map(|k| st.dm[k] * st.x.get(s, k)).sum()
+    };
+    for s in 0..ramped.x.n_species() {
+        let (before, after) =
+            (species_mass(&ramped, s), species_mass(&linear, s));
+        assert!(
+            (after - before).abs() <= 1e-13 * before.abs() + 1e-16 * total,
+            "species {s}: mass {before:e} g before, {after:e} g after"
+        );
+    }
+}
+
+/// Mass fractions `rows[s][k]` of three cells as a [`SpeciesMajor`].
+fn three_cells(rows: &[[f64; 3]]) -> SpeciesMajor {
+    let mut x = SpeciesMajor::zeros(rows.len(), 3);
+    for (s, r) in rows.iter().enumerate() {
+        for (k, v) in r.iter().enumerate() {
+            x.set(s, k, *v);
+        }
+    }
+    x
+}
+
+/// `get1_lpp`'s linear branch by hand (`mesh_adjust.f90:1720-1807`) on
+/// three cells of unit mass. Species 0, `0.6, 0.3, 0.25`: slopes 0.3 and
+/// 0.05 to the neighbours, mean 0.175, whose inner face value 0.2125
+/// leaves `[0.25, 0.3]`, so the smaller slope 0.05; species 1 mirrors it
+/// with -0.05; species 2, `0.3, 0.2, 0.2`, has a zero slope on one side
+/// (an extremum by `sm1 s00 <= 0`), so 0. The slopes sum to zero, the
+/// smallest (species 1) becomes minus the others, and `c0` is the cell.
+/// The values are those of the same operations in IEEE double.
+#[test]
+fn the_linear_reconstruction_takes_the_smaller_slope_where_the_mean_leaves_a_face(
+) {
+    let x = three_cells(&[[0.6, 0.3, 0.25], [0.1, 0.5, 0.55], [0.3, 0.2, 0.2]]);
+    let (c0, c1) = linear_composition(&[1.0; 3], &x, 1);
+    assert_eq!(c0, vec![0.3, 0.5, 0.2]);
+    assert_eq!(
+        c1,
+        vec![0.049_999_999_999_999_99, -0.049_999_999_999_999_99, 0.0]
+    );
+    // Where the mean stays inside both faces it is kept: a linear
+    // profile's own slope.
+    let x = three_cells(&[[0.6, 0.4, 0.2], [0.4, 0.6, 0.8]]);
+    let (_, c1) = linear_composition(&[1.0; 3], &x, 1);
+    assert_eq!(
+        c1,
+        vec![0.199_999_999_999_999_98, -0.199_999_999_999_999_98]
+    );
+}
+
+/// The first and last cells, and a cell at an extremum of every species,
+/// take the cell's mass fractions unchanged (`get1_lpp`'s `set_const`).
+#[test]
+fn the_end_cells_and_an_extremum_keep_the_cell_unchanged() {
+    let x = three_cells(&[[0.6, 0.4, 0.2], [0.4, 0.6, 0.8]]);
+    for k in [0, 2] {
+        let (c0, c1) = linear_composition(&[1.0; 3], &x, k);
+        assert_eq!(c0, vec![x.get(0, k), x.get(1, k)], "cell {k}");
+        assert_eq!(c1, vec![0.0, 0.0], "cell {k}");
+    }
+    let x = three_cells(&[[0.6, 0.7, 0.2], [0.4, 0.3, 0.8]]);
+    let (c0, c1) = linear_composition(&[1.0; 3], &x, 1);
+    assert_eq!(c0, vec![0.7, 0.3]);
+    assert_eq!(c1, vec![0.0, 0.0]);
+}
+
+/// MESA's last guard (`mesh_adjust.f90:278-286`): species 0, `0.3,
+/// 0.003, 0.001`, takes its smaller slope 0.002; four species fall at
+/// 0.0019 each; the last two sit at extrema. The slopes sum positive, so
+/// the largest (species 0) becomes minus the others, -0.0076, whose face
+/// value `0.003 - 0.0038` is negative, and every slope is set to zero.
+#[test]
+fn a_slope_that_would_take_a_face_below_zero_zeroes_every_slope() {
+    let r = [0.1019, 0.1, 0.0981];
+    let x = three_cells(&[
+        [0.30, 0.003, 0.001],
+        r,
+        r,
+        r,
+        r,
+        [0.1, 0.497, 0.2],
+        [0.1924, 0.1, 0.4066],
+    ]);
+    let (c0, c1) = linear_composition(&[1.0; 3], &x, 1);
+    assert_eq!(c1, vec![0.0; 7]);
+    assert_eq!(c0, vec![0.003, 0.1, 0.1, 0.1, 0.1, 0.497, 0.1]);
+}
+
+/// A composition linear in mass across cells of unequal mass is
+/// reproduced at the centres of `n` equal children of a cell, for `n`
+/// from 2 to 5, to rounding.
+#[test]
+fn a_linear_profile_is_reproduced_in_every_child() {
+    let dm = [2.0, 1.0, 3.0];
+    let face = [0.0, 2.0, 3.0, 6.0];
+    let centre = |k: usize| 0.5 * (face[k] + face[k + 1]);
+    // Mass measured from the surface here; X(h) = 0.7 - 0.05 h.
+    let h1 = |h: f64| 0.7 - 0.05 * h;
+    let x = three_cells(&[
+        [h1(centre(0)), h1(centre(1)), h1(centre(2))],
+        [
+            1.0 - h1(centre(0)),
+            1.0 - h1(centre(1)),
+            1.0 - h1(centre(2)),
+        ],
+    ]);
+    let (c0, c1) = linear_composition(&dm, &x, 1);
+    for n in 2..=5_u32 {
+        for j in 0..n {
+            // Mass coordinate from the centre: m - m_c = -(h - h_c).
+            let h = face[1] + (f64::from(j) + 0.5) * dm[1] / f64::from(n);
+            let dm_c = -(h - centre(1));
+            let v0 = c0[0] + c1[0] * dm_c;
+            let v1 = c0[1] + c1[1] * dm_c;
+            assert!((v0 - h1(h)).abs() < 4e-16, "n {n} child {j}: {v0}");
+            assert!((v0 + v1 - 1.0).abs() < 4e-16, "n {n} child {j}");
+        }
+    }
+}
+
+/// A trace species next to zero (`1e-10, 1e-12, 0`): the mean slope
+/// would take the inner face below zero, so `get1_lpp` takes the smaller
+/// slope and the children of a split stay in `[0, 1]`.
+#[test]
+fn a_trace_species_near_zero_stays_in_zero_one() {
+    let x = three_cells(&[
+        [0.7, 0.6, 0.5],
+        [0.3 - 1e-10, 0.4 - 1e-12, 0.5],
+        [1e-10, 1e-12, 0.0],
+    ]);
+    let (c0, c1) = linear_composition(&[1.0; 3], &x, 1);
+    for n in 2..=4_u32 {
+        for j in 0..n {
+            let dm_c = 0.5 - (f64::from(j) + 0.5) / f64::from(n);
+            for s in 0..3 {
+                let v = c0[s] + c1[s] * dm_c;
+                assert!(
+                    (0.0..=1.0).contains(&v),
+                    "n {n} child {j} species {s}: {v}"
+                );
+            }
+        }
+    }
+    assert!(c1[2] > 0.0 && c1[2] <= 1e-12, "trace slope {}", c1[2]);
 }
