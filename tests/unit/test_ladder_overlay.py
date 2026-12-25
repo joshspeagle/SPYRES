@@ -711,6 +711,7 @@ def test_plan_and_workflow_plumb_allow_max_model_number() -> None:
 
     doc = _load_yaml(WORKFLOW_PATH)
     triggers = doc.get("on", doc.get(True))
+    assert isinstance(triggers, dict)
     assert (
         triggers["workflow_dispatch"]["inputs"]["allow_max_model_number"][
             "default"
