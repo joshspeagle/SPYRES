@@ -312,7 +312,8 @@ fn run_batch(eos: &FastEos, b: &ThermoBatch) -> EosOut {
 }
 
 #[test]
-fn provider_output_is_bit_identical_for_one_two_four_and_eight_threads_on_table_blend_skye_and_frozen_zones() {
+fn provider_output_is_bit_identical_for_one_two_four_and_eight_threads_on_table_blend_skye_and_frozen_zones(
+) {
     let ids = chem_ids();
     let grid = grid_batch();
     let eos = FastEos::new(ids).unwrap();

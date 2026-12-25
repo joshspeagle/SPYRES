@@ -329,8 +329,19 @@ impl FastEos {
         Some(z)
     }
 
-    /// Zones `start..end` of `input`, in order.
-    fn eval_range(
+    /// Zones `start..end` of `input`, in order, on the calling thread: the
+    /// per-chunk unit of [`FastEos::eval_zones`], public so that a caller
+    /// can run chunks on its own thread pool. Each zone is evaluated on its
+    /// own, so any split into chunks gives the same results.
+    ///
+    /// # Errors
+    ///
+    /// As [`FastEos::eval_zone`].
+    ///
+    /// # Panics
+    ///
+    /// When `start..end` is not within `input`.
+    pub fn eval_range(
         &self,
         input: &ThermoBatch,
         start: usize,

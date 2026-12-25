@@ -3,7 +3,7 @@
 //! bit-identical inputs, and of its partials against finite differences
 //! (#2225, registered mark items 2 and 3).
 //!
-//! Usage: eoscheck <capture_dir> <every> <fd_every>
+//! Usage: `eoscheck <capture_dir> <every> <fd_every>`
 use std::path::PathBuf;
 
 use spyres_eos::EosConfig;

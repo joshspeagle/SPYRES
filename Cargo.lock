@@ -863,6 +863,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-next-kap"
+version = "0.1.0"
+dependencies = [
+ "spyres-autodiff",
+ "spyres-chem",
+ "spyres-const",
+ "spyres-eos",
+ "spyres-kap",
+ "spyres-math",
+ "spyres-next-engine",
+ "spyres-next-eos",
+ "spyres-next-num",
+]
+
+[[package]]
 name = "spyres-next-lab"
 version = "0.1.0"
 dependencies = [

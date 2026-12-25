@@ -2,7 +2,7 @@
 //! Profile of the frozen `eosDT` blend by component and blend region on
 //! captured states (#2225, probe).
 //!
-//! Usage: eosprof <capture_dir> <every> <passes>
+//! Usage: `eosprof <capture_dir> <every> <passes>`
 //! Run with RAYON_NUM_THREADS=1.
 use std::collections::BTreeMap;
 use std::path::PathBuf;

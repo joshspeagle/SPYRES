@@ -2,7 +2,7 @@
 //! Registered timing: frozen adapter path (F) against the new provider (N),
 //! alternated, one thread (#2225, REPORT.md section 3).
 //!
-//! Usage: RAYON_NUM_THREADS=1 eostime <capture_dir> <every> <pairs>
+//! Usage: `RAYON_NUM_THREADS=1 eostime <capture_dir> <every> <pairs>`
 use std::path::PathBuf;
 use std::time::Instant;
 

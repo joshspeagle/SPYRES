@@ -1,6 +1,6 @@
 #![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
 //! Breakdown of the frozen Skye evaluation on captured Skye zones (#2225, probe).
-//! Usage: skyeprof <capture_dir> <every> <passes>
+//! Usage: `skyeprof <capture_dir> <every> <passes>`
 use std::path::PathBuf;
 use std::time::Instant;
 
