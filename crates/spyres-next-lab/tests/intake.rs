@@ -700,3 +700,48 @@ fn burning_gradient_factors_of_the_mesh_are_taken_by_category() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn the_case_network_from_change_net_or_change_initial_net_is_honoured_with_its_cache_setting(
+) {
+    use spyres_next_star::recipe::{
+        BASIC_NET_COMPOSITION_SENSITIVITY, SENSITIVITY_NET,
+    };
+    let net_case = |tag: &str, job: &str| {
+        Scratch::new(
+            tag,
+            &[(
+                "head",
+                &format!(
+                    "&star_job\n{job}/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n"
+                ),
+            )],
+        )
+    };
+    for switch in ["change_net", "change_initial_net"] {
+        let s = net_case(
+            switch,
+            &format!(
+                "  {switch} = .true.\n  new_net_name = 'approx21_cr60_plus_co56.net'\n"
+            ),
+        );
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        let refused = c.report.refused_keys();
+        assert!(!refused.contains(switch), "{switch}: {refused:?}");
+        assert!(!refused.contains("new_net_name"), "{refused:?}");
+        assert_eq!(c.config.net_name, "approx21_cr60_plus_co56.net");
+        // No composition-cache sensitivity was measured for this network.
+        assert_eq!(c.config.cache_composition_sensitivity, 0.0);
+    }
+    // Back to basic.net, the measured sensitivity returns with it.
+    let s = net_case(
+        "basicnet",
+        "  change_initial_net = .true.\n  new_net_name = 'basic.net'\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.net_name, SENSITIVITY_NET);
+    assert_eq!(
+        c.config.cache_composition_sensitivity,
+        BASIC_NET_COMPOSITION_SENSITIVITY
+    );
+}

@@ -510,6 +510,19 @@ impl StarConfig {
         }
     }
 
+    /// Sets the network and the composition sensitivity that goes with
+    /// it, as [`StarConfig::new`] does: the measured value for
+    /// [`SENSITIVITY_NET`], off (`0`) for a network where none was
+    /// measured.
+    pub fn set_network(&mut self, net_name: &str) {
+        net_name.clone_into(&mut self.net_name);
+        self.cache_composition_sensitivity = if net_name == SENSITIVITY_NET {
+            BASIC_NET_COMPOSITION_SENSITIVITY
+        } else {
+            0.0
+        };
+    }
+
     /// The composition sensitivity to hand the engine
     /// ([`StarConfig::cache_composition_sensitivity`]).
     ///

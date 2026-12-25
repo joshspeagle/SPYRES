@@ -400,9 +400,20 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "star_mass_min_limit"),
     ("controls", "star_mass_max_limit"),
     ("star_job", "change_net"),
+    ("star_job", "change_initial_net"),
     ("star_job", "new_net_name"),
     ("kap", "zbase"),
 ];
+
+/// The network the case asks for with `change_net` or
+/// `change_initial_net` (`new_net_name`), if either is set. Both act at the
+/// start in MESA (`star/job/run_star_support.f90`), before the state the
+/// capture records, so the capture is already in that network.
+fn case_net(values: &dyn Values) -> Option<String> {
+    let set = |n: &str| flag(values.get("star_job", n, 1)) == Some(true);
+    (set("change_net") || set("change_initial_net"))
+        .then(|| text(values.get("star_job", "new_net_name", 1)))
+}
 
 /// The convection criterion and the mixing of stable faces
 /// (`use_Ledoux_criterion` and the controls that act with it), set in
@@ -691,11 +702,7 @@ const PREDICTIVE: &[&str] = &[
 fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
     // The species are the case's network's (`#2228`), as the net words
     // name it; the start model's otherwise.
-    let net = if flag(values.get("star_job", "change_net", 1)) == Some(true) {
-        text(values.get("star_job", "new_net_name", 1))
-    } else {
-        cfg.net_name.clone()
-    };
+    let net = case_net(values).unwrap_or_else(|| cfg.net_name.clone());
     match read_predictive(values, &net).and_then(|p| p.check().map(|()| p)) {
         Ok(settings) => {
             let n = settings.sets.len();
@@ -809,18 +816,13 @@ pub fn classify(
     }
     if group == "star_job" {
         return match name {
-            "change_net" | "new_net_name" => {
-                if flag(v.get(group, "change_net", 1)) == Some(true) {
-                    let net = text(v.get(group, "new_net_name", 1));
-                    if net == "basic.net" {
-                        cfg.net_name = net;
-                        Some(Class::Honoured("network basic.net".to_owned()))
-                    } else {
-                        Some(refused(
-                            "new_net_name",
-                            "only basic.net (N species is P1)",
-                        ))
-                    }
+            "change_net" | "change_initial_net" | "new_net_name" => {
+                if let Some(net) = case_net(v) {
+                    // The species count and names are checked against the
+                    // composition solve's sizes and the capture when the
+                    // run builds its microphysics (`#2228`).
+                    cfg.set_network(&net);
+                    Some(Class::Honoured(format!("network {net}")))
                 } else {
                     Some(Class::Borrowed(
                         "the start model's network (basic.net, checked on the start state)"
