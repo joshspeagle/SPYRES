@@ -455,6 +455,12 @@ fn remap_mass(
         acc_x.fill(0.0);
         acc_f.fill(0.0);
         let mut mid_seg = column[idx];
+        // Whether every piece of the cell has the composition of the first
+        // bit for bit: then the cell keeps it exactly instead of the
+        // rounded mean, so a remap within uniform material leaves the
+        // microphysics inputs unchanged (`#2225`).
+        let first_seg = column[idx];
+        let mut uniform = true;
         while need > 0.0 {
             let last = idx + 1 == column.len();
             let ov = if last { need } else { need.min(left) };
@@ -463,6 +469,10 @@ fn remap_mass(
                 mid_seg = seg;
             }
             cell_pieces[k].push((seg.cell, ov));
+            uniform = uniform
+                && (0..ns).all(|s| {
+                    x_of(seg, s).to_bits() == x_of(first_seg, s).to_bits()
+                });
             for (s, a) in acc_x.iter_mut().enumerate() {
                 *a += x_of(seg, s) * ov;
             }
@@ -487,7 +497,12 @@ fn remap_mass(
         };
         state.dm[k] = need_total;
         for (s, a) in acc_x.iter().enumerate() {
-            state.x.set(s, k, a / need_total);
+            let v = if uniform {
+                x_of(first_seg, s)
+            } else {
+                a / need_total
+            };
+            state.x.set(s, k, v);
         }
         if let Some(j) = state.j_rot.as_mut() {
             j[k] = acc_j / need_total;
