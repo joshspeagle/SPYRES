@@ -88,7 +88,9 @@ pub struct StarConfig {
     /// Target of the largest change of the H and He-4 mass fractions per
     /// step (relative in the centre cell, absolute elsewhere).
     pub burn_target: f64,
-    /// Newton remaining-error tolerance.
+    /// Newton remaining-error tolerance (default `1e-4`: no run of the
+    /// 10-point grid moved by more than `1e-7` dex in mean log L against
+    /// `1e-6`, `#2225`).
     pub newton_target: f64,
     /// Floor of the relative abundance change (mass fraction).
     pub x_floor: f64,
@@ -125,7 +127,8 @@ pub struct StarConfig {
     /// (`#2225`); `0` evaluates every zone afresh.
     pub cache_target: f64,
     /// Largest mass-fraction correction at which the composition solve
-    /// stops ([`crate::compose::Composer::stop`], default `1e-13`).
+    /// stops ([`crate::compose::Composer::stop`], default `1e-5`; the error
+    /// left after a correction `c` is about `c^2`, `#2225`).
     pub compose_stop: f64,
 }
 
@@ -143,7 +146,7 @@ impl StarConfig {
             },
             varcontrol_target: 1e-3,
             burn_target: 0.02,
-            newton_target: 1e-6,
+            newton_target: 1e-4,
             x_floor: 0.01,
             coupled_composition: true,
             time_lte: false,
@@ -157,7 +160,7 @@ impl StarConfig {
             schedule: Vec::new(),
             guess: Guess::Start,
             cache_target: 0.0,
-            compose_stop: 1e-13,
+            compose_stop: 1e-5,
         }
     }
 

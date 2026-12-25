@@ -121,6 +121,43 @@ impl Component for BeVarcontrol {
         "backward-euler-varcontrol"
     }
 
+    /// The local-error memory: a tag then the last estimate's `x0`, `x1`
+    /// and `h`; a tag then the previous accepted step's `dx` and `h`
+    /// ([`crate::snap`] encoding). Both are absent without `lte`.
+    fn snapshot(&self) -> Vec<f64> {
+        let (last, prev) = self
+            .memory
+            .lock()
+            .map_or_else(|_| Default::default(), |m| m.clone());
+        let mut w = crate::snap::Writer::default();
+        w.tag(last.is_some());
+        if let Some((x0, x1, h)) = &last {
+            w.vec(x0).vec(x1).num(*h);
+        }
+        w.tag(prev.is_some());
+        if let Some((dx, h)) = &prev {
+            w.vec(dx).num(*h);
+        }
+        w.0
+    }
+
+    fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let mut r = crate::snap::Reader::new(data);
+        let last = if r.tag()? {
+            Some((r.vec()?, r.vec()?, r.num()?))
+        } else {
+            None
+        };
+        let prev = if r.tag()? {
+            Some((r.vec()?, r.num()?))
+        } else {
+            None
+        };
+        r.finish()?;
+        *self.memory.lock().map_err(|_| "poisoned memory")? = (last, prev);
+        Ok(())
+    }
+
     fn error_sources(&self) -> &'static [ErrorSource] {
         &[ErrorSource::Time]
     }
@@ -565,6 +602,26 @@ pub struct StarController {
 impl Component for StarController {
     fn name(&self) -> &'static str {
         "star-controller (schedule, then error control)"
+    }
+
+    /// The schedule position: steps taken from the schedule, then the
+    /// steps still to take ([`crate::snap`] encoding).
+    fn snapshot(&self) -> Vec<f64> {
+        let mut w = crate::snap::Writer::default();
+        let rest: Vec<f64> = self.schedule.iter().copied().collect();
+        #[allow(clippy::cast_possible_truncation)]
+        w.count(self.scheduled_taken as usize).vec(&rest);
+        w.0
+    }
+
+    fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let mut r = crate::snap::Reader::new(data);
+        let taken = r.count()? as u64;
+        let rest = r.vec()?;
+        r.finish()?;
+        self.scheduled_taken = taken;
+        self.schedule = rest.into();
+        Ok(())
     }
 }
 

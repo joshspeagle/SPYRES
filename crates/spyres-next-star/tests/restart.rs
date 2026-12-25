@@ -11,16 +11,16 @@
 //! and the final states must be bit-identical, and the same as a run that
 //! never took a snapshot.
 //!
-//! It needs a captured start state: set `SPYRES_STAR_START` to a capture
-//! directory of a `basic.net` case (for example the `timing` case's
-//! `p1_steps`). Ignored by default for that reason.
+//! The start state is built in the test from the toy's ZAMS model, so no
+//! capture is needed; set `SPYRES_STAR_START` to a capture directory to run
+//! the same tests from a captured model ([`start_state`]).
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::mesh::MassRate;
-use spyres_next_engine::state::Derived;
+use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
@@ -28,12 +28,13 @@ use spyres_next_star::consts::{M_SUN, YEAR};
 use spyres_next_star::recipe::Guess;
 use spyres_next_star::run::{load_start, Micro};
 use spyres_next_star::{StarConfig, StarRecipe};
+use spyres_next_toy::model::zams_model;
+use spyres_next_toy::recipe::ToyConfig;
 
 type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 
-fn engine(cfg: &StarConfig, micro: &Micro, dir: &Path) -> StarEngine {
-    let mut start = load_start(dir, 1).expect("start state");
-    start.dt = 4.8e4 * YEAR;
+fn engine(cfg: &StarConfig, micro: &Micro, start: &State) -> StarEngine {
+    let start = start.clone();
     let species = nuclides(&species_of_net(&cfg.net_name).expect("species"));
     let mut e = Engine::new(
         cfg.components(micro.eos.clone(), Arc::clone(&micro.net)),
@@ -54,9 +55,21 @@ fn engine(cfg: &StarConfig, micro: &Micro, dir: &Path) -> StarEngine {
     e
 }
 
-fn step(e: &mut StarEngine) {
+/// One accepted step; returns its step sizes and budget assessment, in
+/// full precision, for comparing runs.
+fn step(e: &mut StarEngine) -> String {
     match e.step().expect("step") {
-        StepOutcome::Accepted { .. } => {}
+        StepOutcome::Accepted {
+            dt,
+            next_dt,
+            assessment,
+        } => format!(
+            "dt {:x} next {:x} {:?} {:?}",
+            dt.to_bits(),
+            next_dt.to_bits(),
+            assessment.limiting,
+            assessment.ratios.map(f64::to_bits)
+        ),
         StepOutcome::Terminated { reason } => panic!("terminated: {reason}"),
     }
 }
@@ -69,41 +82,24 @@ fn held(d: &Derived) -> String {
     )
 }
 
-#[test]
-#[ignore = "needs SPYRES_STAR_START, a captured basic.net start state (#2225)"]
-fn restore_with_kept_zones_continues_bit_identically_on_the_real_star() {
-    let dir = std::env::var("SPYRES_STAR_START")
-        .expect("SPYRES_STAR_START: a capture directory");
-    let dir = Path::new(&dir);
-    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
-    cfg.reimers_eta = 0.5; // a mass-change stage; the rate is set above
-                           // Diagnostic overrides: SPYRES_STAR_RESTART=plain|pred|cache.
-    match std::env::var("SPYRES_STAR_RESTART").as_deref() {
-        Ok("plain") => {}
-        Ok("pred") => cfg.guess = Guess::Predict,
-        Ok("cache") => cfg.cache_target = 1e-6,
-        Ok("uncoupled") => cfg.coupled_composition = false,
-        Ok("uncoupled-both") => {
-            cfg.coupled_composition = false;
-            cfg.guess = Guess::Predict;
-            cfg.cache_target = 1e-6;
-        }
-        _ => {
-            cfg.guess = Guess::Predict;
-            cfg.cache_target = 1e-6;
-        }
-    }
-    let micro = Micro::new(&cfg).expect("microphysics");
+/// Runs `before + after` steps without a snapshot, and `before` steps,
+/// a snapshot and `after` steps, then restores the snapshot into a fresh
+/// engine and runs `after` steps: the held data after the restore, the
+/// step sizes and budget ratios of every later step, and the final states
+/// must be bit-identical to the run that took the snapshot, and that run
+/// the same as the one that took none.
+fn check_restart(cfg: &StarConfig) {
+    let start = start_state();
+    let micro = Micro::new(cfg).expect("microphysics");
     let (before, after) = (6, 5);
 
-    let mut plain = engine(&cfg, &micro, dir);
-    for _ in 0..before + after {
-        step(&mut plain);
-    }
+    let mut plain = engine(cfg, &micro, start);
+    let steps_plain: Vec<String> =
+        (0..before + after).map(|_| step(&mut plain)).collect();
 
-    let mut a = engine(&cfg, &micro, dir);
+    let mut a = engine(cfg, &micro, start);
     for _ in 0..before {
-        step(&mut a);
+        let _ = step(&mut a);
     }
     let snap = a.snapshot();
     assert!(
@@ -111,27 +107,108 @@ fn restore_with_kept_zones_continues_bit_identically_on_the_real_star() {
         "no kept zones at the snapshot"
     );
     let held_a = held(a.derived());
-    for _ in 0..after {
-        step(&mut a);
-    }
+    let steps_a: Vec<String> = (0..after).map(|_| step(&mut a)).collect();
 
-    let mut b = engine(&cfg, &micro, dir);
+    let mut b = engine(cfg, &micro, start);
     b.restore(&snap).expect("restore");
     assert_eq!(held(b.derived()), held_a, "restored held data differ");
-    for _ in 0..after {
-        step(&mut b);
-    }
+    let steps_b: Vec<String> = (0..after).map(|_| step(&mut b)).collect();
+    assert_eq!(steps_b, steps_a, "restored steps or estimates differ");
 
     let (sa, sb, sp) = (a.state(), b.state(), plain.state());
     assert_eq!(diff(sa, sb), "", "restored run differs");
     assert_eq!(diff(sa, sp), "", "snapshot changed the run");
+    assert_eq!(
+        steps_plain[before..],
+        steps_a[..],
+        "snapshot changed the steps"
+    );
+}
+
+/// The start state of every test, with a first step of `4.8e4` yr: the
+/// captured model 1 of `SPYRES_STAR_START` when set (a `basic.net` case,
+/// for example the `timing` case's `p1_steps`); otherwise a small model
+/// built here, which needs no capture: the toy's relaxed 1.5 Msun ZAMS
+/// model ([`zams_model`], the toy's EOS, opacity and network, same eight
+/// species as `basic.net`) at a coarser mesh, taken through one `1e6` yr
+/// step of this star (no wind) so it holds this star's microphysics.
+fn start_state() -> &'static State {
+    static START: OnceLock<State> = OnceLock::new();
+    START.get_or_init(|| {
+        let mut start = match std::env::var("SPYRES_STAR_START") {
+            Ok(dir) => load_start(Path::new(&dir), 1).expect("capture"),
+            Err(_) => {
+                let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+                let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+                s.dt = 1e6 * YEAR;
+                let cfg = default_config();
+                let micro = Micro::new(&cfg).expect("microphysics");
+                let mut e = engine(&cfg, &micro, &s);
+                e.set_mass_rate(None).expect("no wind");
+                let _ = step(&mut e);
+                e.state().clone()
+            }
+        };
+        start.dt = 4.8e4 * YEAR;
+        start
+    })
+}
+
+/// The recipe's defaults (burning and mixing in one solve), with a wind so
+/// the mass-change stage runs (its rate is set in [`engine`]).
+fn default_config() -> StarConfig {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.reimers_eta = 0.5;
+    cfg
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_recipe_defaults() {
+    // Reads the composer's start states of the last step (end-of-step
+    // rate extrapolation).
+    check_restart(&default_config());
+}
+
+#[test]
+fn restore_with_kept_zones_continues_bit_identically_on_the_real_star() {
+    let mut cfg = default_config();
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-6;
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_local_error_estimates() {
+    // Reads the integrator's and the composer's previous accepted changes.
+    let mut cfg = default_config();
+    cfg.time_lte = true;
+    cfg.burn_lte = true;
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_on_a_step_schedule() {
+    // Reads the controller's position in the schedule: a restored engine
+    // built with the whole schedule must not start it again.
+    let mut cfg = default_config();
+    cfg.schedule = [1.0, 1.3, 0.8, 1.5, 0.9, 1.2, 1.1, 0.7, 1.4, 1.0, 1.25]
+        .iter()
+        .map(|f| f * 4.8e4 * YEAR)
+        .collect();
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_split_composition() {
+    let mut cfg = default_config();
+    cfg.coupled_composition = false;
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-6;
+    check_restart(&cfg);
 }
 
 /// Fields of two states that differ, with the largest difference.
-fn diff(
-    a: &spyres_next_engine::state::State,
-    b: &spyres_next_engine::state::State,
-) -> String {
+fn diff(a: &State, b: &State) -> String {
     let mut out = String::new();
     let mut cmp = |name: &str, x: &[f64], y: &[f64]| {
         let m = x

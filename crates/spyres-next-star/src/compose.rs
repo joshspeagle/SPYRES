@@ -47,6 +47,7 @@ use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
 use crate::dense::{lu_factor, lu_solve};
 use crate::physics::abar_zbar;
+use crate::snap::{Reader, Writer};
 use crate::species::{A, H1, HE4, N_SPECIES};
 
 const N: usize = N_SPECIES;
@@ -111,6 +112,68 @@ impl Composer {
             stop: 1e-13,
             changes: Mutex::new((None, None)),
         }
+    }
+
+    /// Memory carried between steps, for a restart snapshot: the two start
+    /// states (each a tag then `age`, `ln rho`, `ln T`) and the change
+    /// memory (a tag then `age`, `dt` and the changes of the last solve; a
+    /// tag then the changes and `dt` of the previous accepted step), in the
+    /// encoding of [`crate::snap`].
+    #[must_use]
+    pub fn snapshot(&self) -> Vec<f64> {
+        let mut w = Writer::default();
+        let starts = self
+            .starts
+            .lock()
+            .map_or_else(|_| Default::default(), |s| s.clone());
+        for s in &starts {
+            w.tag(s.is_some());
+            if let Some((age, lr, lt)) = s {
+                w.num(*age).vec(lr).vec(lt);
+            }
+        }
+        let (last, prev) = self
+            .changes
+            .lock()
+            .map_or_else(|_| Default::default(), |c| c.clone());
+        w.tag(last.is_some());
+        if let Some((age, dt, d)) = &last {
+            w.num(*age).num(*dt).pairs(d);
+        }
+        w.tag(prev.is_some());
+        if let Some((d, dt)) = &prev {
+            w.pairs(d).num(*dt);
+        }
+        w.0
+    }
+
+    /// Restores what [`Composer::snapshot`] returned.
+    ///
+    /// # Errors
+    /// When `data` is not such a snapshot.
+    pub fn restore(&self, data: &[f64]) -> Result<(), String> {
+        let mut r = Reader::new(data);
+        let mut starts: [Option<StartState>; 2] = [None, None];
+        for s in &mut starts {
+            if r.tag()? {
+                *s = Some((r.num()?, r.vec()?, r.vec()?));
+            }
+        }
+        let last = if r.tag()? {
+            Some((r.num()?, r.num()?, r.pairs()?))
+        } else {
+            None
+        };
+        let prev = if r.tag()? {
+            Some((r.pairs()?, r.num()?))
+        } else {
+            None
+        };
+        r.finish()?;
+        *self.starts.lock().map_err(|_| "poisoned start states")? = starts;
+        *self.changes.lock().map_err(|_| "poisoned change memory")? =
+            (last, prev);
+        Ok(())
     }
 
     /// Local burn error `max_k |dX_n - (h_n / h_{n-1}) dX_{n-1}| h_n / (h_n

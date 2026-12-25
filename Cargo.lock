@@ -910,6 +910,7 @@ dependencies = [
  "spyres-next-micro",
  "spyres-next-net",
  "spyres-next-num",
+ "spyres-next-toy",
 ]
 
 [[package]]

@@ -118,6 +118,22 @@ impl Component for ConvectiveMixing {
     fn name(&self) -> &'static str {
         "star-convective-mixing"
     }
+
+    /// The composer's memory ([`crate::compose::Composer::snapshot`]);
+    /// empty without a composer.
+    fn snapshot(&self) -> Vec<f64> {
+        self.composer
+            .as_ref()
+            .map_or_else(Vec::new, crate::compose::Composer::snapshot)
+    }
+
+    fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        match &self.composer {
+            Some(c) => c.restore(data),
+            None if data.is_empty() => Ok(()),
+            None => Err("mixing without a composer keeps no snapshot".into()),
+        }
+    }
 }
 
 impl<P: MathPolicy> RowContributor<P> for ConvectiveMixing {

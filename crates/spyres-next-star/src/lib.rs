@@ -20,6 +20,7 @@
 //! | [`time`] | backward Euler, MESA-like varcontrol controller or a dt schedule, Newton policies, Lie splitting | `Integrator`, `Controller`, ... | new |
 //! | winds | none | - | **missing** (MESA runs Reimers, about 1e-12 Msun/yr here) |
 //! | [`run`] | evolution from a captured start state, history output | | |
+//! | [`snap`] | plain-number encoding of component memory for restart snapshots | `Component::snapshot` | new |
 
 #![forbid(unsafe_code)]
 #![allow(clippy::many_single_char_names)]
@@ -41,6 +42,7 @@ pub mod physics;
 pub mod recipe;
 pub mod refine;
 pub mod run;
+pub mod snap;
 pub mod species;
 pub mod time;
 pub mod wind_mesh;
