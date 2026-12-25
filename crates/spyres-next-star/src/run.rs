@@ -79,7 +79,8 @@ impl Micro {
     /// by name ([`Species::new`]), or has a number of species the
     /// composition solve is not compiled for ([`crate::compose::SIZES`]).
     pub fn new(cfg: &StarConfig) -> Result<Self, StarError> {
-        let net = StarNetwork::from_name(&cfg.net_name).map_err(|e| {
+        let net = StarNetwork::from_name_with(&cfg.net_name, cfg.a21_balance)
+            .map_err(|e| {
             StarError::Model(format!("network {}: {e}", cfg.net_name))
         })?;
         let n = net.species.n();

@@ -94,15 +94,13 @@ fn coupled_step_on_18_species_agb_net_burns_h1_at_its_own_index() {
 
 #[test]
 fn coupled_step_on_22_species_approx21_cr60_burns_h1_at_its_own_index() {
-    // Weak mixing (`a dt / dm = 1e-9`): under the strong mixing of the
-    // 18-species case the approx21 Newton iteration contracts by only
-    // about 0.95 per iteration near 1e-12 and stops at its 40-iteration
-    // cap (`#2228`); a single unmixed cell converges in four iterations.
+    // The strong mixing of the 18-species case; it converges with the
+    // he3(a,g) flux counted once in the He4 equation (the default, `#526`).
     coupled_step_burns_hydrogen_found_by_name(
         "approx21_cr60_plus_co56.net",
         22,
-        1e10,
-        1e11,
+        1e20,
+        3e13,
     );
 }
 

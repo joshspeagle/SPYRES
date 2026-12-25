@@ -9,7 +9,7 @@ use spyres_net::{
     eval_net_with_work, with_thread_local_work, NetGeneralInfo, NetWorkOutputs,
     NUM_RVS,
 };
-use spyres_next_net::a21::Semantics;
+use spyres_next_net::a21::{A21Balance, Semantics};
 use spyres_next_net::a21net::{A21Net, A21Ws};
 use spyres_next_net::math::{NetMath, PolyFast};
 use spyres_next_net::states::{load, Zone};
@@ -158,10 +158,18 @@ fn main() {
     let rf = vec![1.0; g.num_reactions];
     let ns = g.num_isos;
     frozen(&g, &zones[0], &rf); // sets the approx21 positions
-    let ne =
-        A21Net::compile_with::<Exact>(&g, Semantics::Frozen).expect("compile");
-    let np = A21Net::compile_with::<PolyFast>(&g, Semantics::Frozen)
-        .expect("compile");
+    let ne = A21Net::compile_with::<Exact>(
+        &g,
+        Semantics::Frozen,
+        A21Balance::AsMesa,
+    )
+    .expect("compile");
+    let np = A21Net::compile_with::<PolyFast>(
+        &g,
+        Semantics::Frozen,
+        A21Balance::AsMesa,
+    )
+    .expect("compile");
     let nc = A21Net::compile::<PolyFast>(&g).expect("compile");
     let mut ws = ne.workspace();
     eprintln!("zones={} fluxes={}", zones.len(), ne.prog.nflux);

@@ -11,7 +11,7 @@ use spyres_net::approx21_dydt::approx21_dydt;
 use spyres_net::{
     eval_net_with_work, with_thread_local_work, NetGeneralInfo, NUM_RVS,
 };
-use spyres_next_net::a21::{A21Program, A21Rates, Semantics};
+use spyres_next_net::a21::{A21Balance, A21Program, A21Rates, Semantics};
 use spyres_next_net::states::load;
 use spyres_rates::ScreeningMode;
 
@@ -164,7 +164,7 @@ fn main() {
         })
         .collect();
     let idx = (*g.approx21_positions.read().unwrap()).unwrap();
-    let prog = A21Program::compile(&g).expect("compile");
+    let prog = A21Program::compile(&g, A21Balance::AsMesa).expect("compile");
     let cat = spyres_chem::NuclideCatalog::builtin_ref();
     let aion: Vec<f64> = g.chem_id[..ns]
         .iter()

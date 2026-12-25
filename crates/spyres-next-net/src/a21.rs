@@ -20,6 +20,14 @@
 //! `factor * d rate`; with `Frozen` it has none, as in MESA's derivative
 //! pass, where the factor is set to zero (`net/private/net_approx21.f90:
 //! 951-954`).
+//!
+//! Balance (#526): MESA `26.4.1` adds the `he3(a,g)` flux to the He4
+//! equation twice (`net/private/net_approx21.f90:1105, 1110-1113`: `a2`
+//! of the PP-chain block stays live into the CNO block), so each reaction
+//! makes two He4 from one He3 and one H1 and four baryons appear. With
+//! [`A21Balance::Conserving`] (the default) the flux is counted once; with
+//! [`A21Balance::AsMesa`] twice, for comparisons with the frozen engine.
+//! The energy follows the same fluxes (`Q_f` from the same `nu_if`).
 
 use std::collections::HashMap;
 
@@ -30,9 +38,31 @@ use spyres_net::approx21_dydt::eval_fe56ec_fake_factor;
 use spyres_net::NetGeneralInfo;
 
 use crate::a21_trace::trace_dydt;
-use crate::a21sym::{Fac, S};
+use crate::a21sym::{m3, Fac, S};
 use crate::net::CompileError;
 pub use crate::screen_plan::Semantics;
+
+/// How the He4 equation counts the `he3(a,g)` flux (#526).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum A21Balance {
+    /// Twice, as MESA `26.4.1` (`net/private/net_approx21.f90:1105,
+    /// 1110-1113`): for comparisons with the frozen engine.
+    AsMesa,
+    /// Once: every flux conserves baryon number.
+    #[default]
+    Conserving,
+}
+
+impl A21Balance {
+    /// The setting's name as printed in run records.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AsMesa => "as-mesa",
+            Self::Conserving => "conserving",
+        }
+    }
+}
 
 /// Factor encoding in the flat program: rate `r` as `r`, `1 - rate(r)` as
 /// `ONE_MINUS | r`, the fake factor as `FAKE`.
@@ -103,11 +133,15 @@ pub struct A21Rates<'a> {
 }
 
 impl A21Program {
-    /// Traces and compiles the network's `approx21` right-hand side.
+    /// Traces and compiles the network's `approx21` right-hand side, with
+    /// the He4 equation balanced as `balance` says.
     ///
     /// # Errors
     /// When the network is not an `approx21` network.
-    pub fn compile(g: &NetGeneralInfo) -> Result<Self, CompileError> {
+    pub fn compile(
+        g: &NetGeneralInfo,
+        balance: A21Balance,
+    ) -> Result<Self, CompileError> {
         if !g.doing_approx21 {
             return Err(CompileError("not an approx21 network".into()));
         }
@@ -138,6 +172,14 @@ impl A21Program {
             0.0,
             &mut terms,
         );
+        if balance == A21Balance::Conserving {
+            // Cancel the second count: the merged coefficient is 2 - 1.
+            terms[idx.ihe4].push(-m3(
+                ysym[idx.ihe3],
+                ysym[idx.ihe4],
+                rsym[idx.irhe3ag],
+            ));
+        }
         let mut key_of: HashMap<(Vec<usize>, Vec<Fac>), usize> = HashMap::new();
         let mut keys: Vec<(Vec<usize>, Vec<Fac>)> = Vec::new();
         let mut nus: Vec<Vec<(usize, f64)>> = Vec::new();
@@ -244,6 +286,91 @@ impl A21Program {
             deps_dy: vec![0.0; self.ns],
             ..A21Out::default()
         }
+    }
+
+    /// Term-by-term balance of the quantity `a` (for example the mass
+    /// number) over all states: every flux's `sum_i nu_if a_i phi_f`, with
+    /// `1 - rate(k)` factors expanded and each rate `g` of `complements`
+    /// (pairs `(g, k)` with `rate(g) = 1 - rate(k)`) replaced by
+    /// `1 - rate(k)`, collected by abundance monomial and rate product.
+    /// Returns per collected product its coefficient, the sum of the
+    /// absolute values that formed it, and a label (`y[j]`, `r[k]`,
+    /// `fake`). A balanced network has every coefficient at rounding.
+    #[must_use]
+    pub fn balance_terms(
+        &self,
+        a: &[f64],
+        complements: &[(usize, usize)],
+    ) -> Vec<(f64, f64, String)> {
+        // A term: coefficient, rate indices (u32::MAX for the fake factor).
+        type Term = (f64, Vec<u32>);
+        let mut acc: HashMap<(Vec<u32>, Vec<u32>), (f64, f64)> = HashMap::new();
+        for f in 0..self.nflux {
+            let nus = self.nu_off[f] as usize..self.nu_off[f + 1] as usize;
+            let c0: f64 =
+                nus.map(|k| self.nu_c[k] * a[self.nu_sp[k] as usize]).sum();
+            let ys = self.y_idx
+                [self.y_off[f] as usize..self.y_off[f + 1] as usize]
+                .to_vec();
+            let mut terms: Vec<Term> = vec![(c0, Vec::new())];
+            for &c in
+                &self.f_code[self.f_off[f] as usize..self.f_off[f + 1] as usize]
+            {
+                let (k, minus) = if c == FAKE {
+                    (FAKE, false)
+                } else if c & ONE_MINUS != 0 {
+                    (c & !ONE_MINUS, true)
+                } else {
+                    (c, false)
+                };
+                let (k, minus) = match complements
+                    .iter()
+                    .find(|p| u32::try_from(p.0).ok() == Some(k))
+                {
+                    Some(&(_, kk)) if !minus => {
+                        (u32::try_from(kk).unwrap(), true)
+                    }
+                    _ => (k, minus),
+                };
+                let mut next = Vec::with_capacity(terms.len() * 2);
+                for (cf, rs) in terms {
+                    if minus {
+                        next.push((cf, rs.clone()));
+                        let mut r2 = rs;
+                        r2.push(k);
+                        next.push((-cf, r2));
+                    } else {
+                        let mut r2 = rs;
+                        r2.push(k);
+                        next.push((cf, r2));
+                    }
+                }
+                terms = next;
+            }
+            for (cf, mut rs) in terms {
+                rs.sort_unstable();
+                let e = acc.entry((ys.clone(), rs)).or_insert((0.0, 0.0));
+                e.0 += cf;
+                e.1 += cf.abs();
+            }
+        }
+        let mut out: Vec<(f64, f64, String)> = acc
+            .into_iter()
+            .map(|((ys, rs), (c, ab))| {
+                let mut parts: Vec<String> =
+                    ys.iter().map(|j| format!("y[{j}]")).collect();
+                parts.extend(rs.iter().map(|&k| {
+                    if k == FAKE {
+                        "fake".to_string()
+                    } else {
+                        format!("r[{k}]")
+                    }
+                }));
+                (c, ab, parts.join("*"))
+            })
+            .collect();
+        out.sort_by(|x, y| x.2.cmp(&y.2));
+        out
     }
 
     /// Value, `T` and `rho` derivative and `Y` partials of factor code `c`.

@@ -321,6 +321,10 @@ pub struct StarConfig {
     /// by default; BDF2 (a departure, with the total-energy form) under
     /// measurement.
     pub time_scheme: crate::physics::TimeScheme,
+    /// How an `approx21` network's He4 equation counts `he3(a,g)` (`#526`):
+    /// once by default (every reaction conserves baryon number); twice as
+    /// MESA `26.4.1` only when chosen. Other networks ignore it.
+    pub a21_balance: spyres_next_net::a21::A21Balance,
     /// LAB (arm B): MESA's default timestep limits as the step rule
     /// ([`crate::mesa_limits`]); our estimates only veto and report.
     pub mesa_limits: bool,
@@ -441,6 +445,7 @@ impl StarConfig {
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
             time_scheme: crate::physics::TimeScheme::BackwardEuler,
+            a21_balance: spyres_next_net::a21::A21Balance::Conserving,
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
@@ -895,6 +900,7 @@ impl StarConfig {
             start_energy,
             energy_form,
             time_scheme,
+            a21_balance,
             mesa_limits,
             mesa_controls,
             veto,
@@ -986,6 +992,7 @@ impl StarConfig {
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
             ("time_scheme", d(time_scheme)),
+            ("a21_balance", a21_balance.name().to_owned()),
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),
             ("veto", d(veto)),

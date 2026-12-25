@@ -38,6 +38,7 @@ use spyres_next_engine::micro::{
 };
 use spyres_next_num::{Arithmetic, CostCounters, Exact, MathPolicy, WorkEvent};
 
+use crate::a21::A21Balance;
 use crate::a21net::{A21Net, A21Ws};
 use crate::math::{NetMath, PolyFast};
 use crate::net::{CompileError, CompiledNet, Semantics, Workspace};
@@ -144,14 +145,26 @@ impl CompiledNetwork {
     /// prototype does not compile (`use_3a_fl87` outside `approx21`,
     /// reaclib kinds other than plain reactions).
     pub fn from_name(net_name: &str) -> Result<Self, CompileError> {
+        Self::from_name_with(net_name, A21Balance::default())
+    }
+
+    /// As [`CompiledNetwork::from_name`], with the He4 balance of an
+    /// `approx21` network (#526; ignored by other networks).
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::from_name`].
+    pub fn from_name_with(
+        net_name: &str,
+        balance: A21Balance,
+    ) -> Result<Self, CompileError> {
         // The derived image when there is one (`crate::store`), else the
         // frozen definition.
         if let Some(im) = crate::store::image(net_name) {
-            return Self::new(Arc::clone(&im.g));
+            return Self::new_with(Arc::clone(&im.g), balance);
         }
         let g = NetGeneralInfo::from_name(net_name)
             .map_err(|e| CompileError(e.to_string()))?;
-        Self::new(Arc::new(g))
+        Self::new_with(Arc::new(g), balance)
     }
 
     /// Compiles a loaded network definition.
@@ -159,6 +172,18 @@ impl CompiledNetwork {
     /// # Errors
     /// As [`CompiledNetwork::from_name`].
     pub fn new(g: Arc<NetGeneralInfo>) -> Result<Self, CompileError> {
+        Self::new_with(g, A21Balance::default())
+    }
+
+    /// As [`CompiledNetwork::new`], with the He4 balance of an `approx21`
+    /// network (#526; ignored by other networks).
+    ///
+    /// # Errors
+    /// As [`CompiledNetwork::from_name`].
+    pub fn new_with(
+        g: Arc<NetGeneralInfo>,
+        balance: A21Balance,
+    ) -> Result<Self, CompileError> {
         let cat = NuclideCatalog::builtin_ref();
         let props = SpeciesProps::from_catalog(cat, &g.chem_id)
             .map_err(|e| CompileError(e.to_string()))?;
@@ -182,6 +207,7 @@ impl CompiledNetwork {
             Kind::Approx21(Box::new(A21Net::compile_shared::<Exact>(
                 g,
                 Semantics::Consistent,
+                balance,
             )?))
         } else {
             Kind::General(Box::new(CompiledNet::compile_shared::<Exact>(g)?))
@@ -219,6 +245,16 @@ impl CompiledNetwork {
     #[must_use]
     pub fn is_approx21(&self) -> bool {
         matches!(self.net, Kind::Approx21(_))
+    }
+
+    /// The He4 balance of an `approx21` network (#526); `None` for other
+    /// networks.
+    #[must_use]
+    pub fn a21_balance(&self) -> Option<A21Balance> {
+        match &self.net {
+            Kind::Approx21(n) => Some(n.balance()),
+            Kind::General(_) => None,
+        }
     }
 
     /// Sets per-reaction rate multipliers (MESA `rate_factors`), in the

@@ -467,7 +467,6 @@ const CHECKS: &[(usize, Check)] = &[
 /// `_max`, `drop_only`.
 type LgX = (f64, f64, f64, f64, bool);
 
-/// MESA's default limits as a rail cap (lab `#2226`).
 /// The centre-abundance limits with the species each needs in the
 /// network: MESA returns from the check when any of them is absent
 /// (`net_iso(...) == 0`, `timestep.f90:1528-1867`). The checks below keep
@@ -506,6 +505,7 @@ pub fn skipped_for_species(
         .collect()
 }
 
+/// MESA's default limits as a rail cap (lab `#2226`).
 #[derive(Debug, Clone)]
 pub struct MesaLimits {
     /// Off: no caps (the recipe default).

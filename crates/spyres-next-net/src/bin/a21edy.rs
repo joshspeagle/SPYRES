@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use spyres_const::{AVO, CLIGHT};
 use spyres_math::Quad;
 use spyres_net::NetGeneralInfo;
-use spyres_next_net::a21::A21Program;
+use spyres_next_net::a21::{A21Balance, A21Program};
 use spyres_next_net::a21net::{A21Net, A21Ws};
 use spyres_next_net::math::{NetMath, PolyFast};
 use spyres_next_net::states::{load, Zone};
@@ -128,7 +128,7 @@ fn main() {
     let zones = load(&PathBuf::from(&a[1]), &g, every, 0.0);
     let rf = vec![1.0; g.num_reactions];
     let n = A21Net::compile::<Exact>(&g).unwrap();
-    let prog = A21Program::compile(&g).unwrap();
+    let prog = A21Program::compile(&g, A21Balance::Conserving).unwrap();
     let ns = g.num_isos;
     let cat = spyres_chem::NuclideCatalog::builtin_ref();
     let aion: Vec<f64> = g

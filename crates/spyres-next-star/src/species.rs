@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_engine::Nuclide;
+use spyres_next_net::a21::A21Balance;
 use spyres_next_net::provider::CompiledNetwork;
 
 /// Species of a network, in state order.
@@ -226,7 +227,22 @@ impl StarNetwork {
     /// # Errors
     /// When the network cannot be compiled, or as [`StarNetwork::new`].
     pub fn from_name(net_name: &str) -> Result<Self, String> {
-        Self::new(CompiledNetwork::from_name(net_name).map_err(|e| e.0)?)
+        Self::from_name_with(net_name, A21Balance::default())
+    }
+
+    /// As [`StarNetwork::from_name`], with the He4 balance of an `approx21`
+    /// network (`#526`; other networks ignore it).
+    ///
+    /// # Errors
+    /// As [`StarNetwork::from_name`].
+    pub fn from_name_with(
+        net_name: &str,
+        balance: A21Balance,
+    ) -> Result<Self, String> {
+        Self::new(
+            CompiledNetwork::from_name_with(net_name, balance)
+                .map_err(|e| e.0)?,
+        )
     }
 }
 

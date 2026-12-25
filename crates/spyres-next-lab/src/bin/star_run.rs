@@ -13,6 +13,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use spyres_next_net::a21::A21Balance;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::response::ResponseCorrector;
@@ -319,6 +320,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(_) => {
             cfg.time_scheme = spyres_next_star::physics::TimeScheme::Bdf2;
         }
+        None => {}
+    }
+    // `STAR_A21_BALANCE=as-mesa|conserving` (lab, `#526`): an `approx21`
+    // network's He4 equation counts `he3(a,g)` twice as MESA, or once
+    // (the default; every reaction conserves baryon number).
+    match env
+        .word("STAR_A21_BALANCE", &["as-mesa", "conserving"])?
+        .as_deref()
+    {
+        Some("as-mesa") => cfg.a21_balance = A21Balance::AsMesa,
+        Some(_) => cfg.a21_balance = A21Balance::Conserving,
         None => {}
     }
     if let Some(c) = num("STAR_CACHE")? {
@@ -1311,6 +1323,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// switch cannot be ignored silently. `Text` values (paths, debug
 /// switches) are checked where they are used.
 const KNOWN_ENV: &[(&str, Form)] = &[
+    ("STAR_A21_BALANCE", Form::Words(&["as-mesa", "conserving"])),
     ("STAR_ALLOW_MISSING", Form::Text),
     ("STAR_BUDGET", Form::Flag),
     ("STAR_CACHE", Form::Real),
@@ -1454,6 +1467,7 @@ enum Form {
 /// `STAR_*` variables that override a case's physics: in a case run each
 /// must be named in `STAR_ALLOW_MISSING`.
 const CASE_OVERRIDES: &[&str] = &[
+    "STAR_A21_BALANCE",
     "STAR_ENERGY_FORM",
     "STAR_TIME_SCHEME",
     "STAR_GLITCHES",

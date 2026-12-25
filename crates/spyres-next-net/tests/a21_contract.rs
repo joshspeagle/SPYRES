@@ -18,12 +18,14 @@
 //! largest of the analytic value, the difference, and the gross flux of
 //! the output (divided by `X_j` for composition derivatives).
 use spyres_chem::{get_composition_info, NuclideCatalog};
+use spyres_const::QCONV;
 use spyres_math::Quad;
+use spyres_net::approx21::Approx21Indices;
 use spyres_net::{
     eval_net_with_work, with_thread_local_work, NetGeneralInfo, NetWorkOutputs,
     NUM_RVS,
 };
-use spyres_next_net::a21::Semantics;
+use spyres_next_net::a21::{A21Balance, A21Program, Semantics};
 use spyres_next_net::a21net::{A21Net, A21Ws};
 use spyres_next_net::math::PolyFast;
 use spyres_next_num::{Exact, MathPolicy};
@@ -248,7 +250,12 @@ fn maxabs(v: &[f64]) -> f64 {
 #[test]
 fn composed_matches_frozen_within_rounding_of_the_gross_flux() {
     let (g, rf) = setup();
-    let n = A21Net::compile_with::<PolyFast>(&g, Semantics::Frozen).unwrap();
+    let n = A21Net::compile_with::<PolyFast>(
+        &g,
+        Semantics::Frozen,
+        A21Balance::AsMesa,
+    )
+    .unwrap();
     let mut ws = n.workspace();
     let ns = g.num_isos;
     let mut worst = [0.0_f64; 6];
@@ -305,8 +312,12 @@ fn categories_match_frozen_relative_to_the_largest_category() {
     // MESA's eps_nuc_categories (pp, cno, tri_alpha, ...), which the
     // star's history and its burning-gradient mesh factors read.
     let (info, rf) = setup();
-    let net =
-        A21Net::compile_with::<PolyFast>(&info, Semantics::Frozen).unwrap();
+    let net = A21Net::compile_with::<PolyFast>(
+        &info,
+        Semantics::Frozen,
+        A21Balance::AsMesa,
+    )
+    .unwrap();
     let mut ws = net.workspace();
     let mut worst = 0.0_f64;
     for state in states(&info) {
@@ -589,4 +600,144 @@ fn provider_fills_netout_from_the_composed_approx21_under_exact_policy() {
 #[test]
 fn provider_fills_netout_from_the_composed_approx21_under_fast_policy() {
     provider_run::<spyres_next_num::Fast>();
+}
+
+/// Mass numbers of the network's species.
+#[allow(clippy::cast_precision_loss)]
+fn mass_numbers(g: &NetGeneralInfo) -> Vec<f64> {
+    let cat = NuclideCatalog::builtin_ref();
+    g.chem_id
+        .iter()
+        .map(|&c| cat.get_by_id(c).unwrap().z_plus_n as f64)
+        .collect()
+}
+
+#[test]
+fn every_approx21_flux_conserves_mass_number_once_he3_ag_is_counted_once() {
+    // Term by term over all states (#526): sum_i nu_if A_i phi_f collected
+    // by abundance monomial and rate product, with `1 - rate` factors
+    // expanded and the N15 (p,g) fraction written as 1 - (p,a) fraction
+    // (`net/private/net_approx21.f90:235`). As MESA the he3(a,g) product
+    // alone is left, four baryons per reaction; conserving, nothing is
+    // left beyond the rounding of the merged coefficients.
+    let (g, _) = setup();
+    let a = mass_numbers(&g);
+    let idx = Approx21Indices::try_from_net(&g).unwrap();
+    let left = |b: A21Balance| -> Vec<(f64, String)> {
+        A21Program::compile(&g, b)
+            .unwrap()
+            .balance_terms(&a, &[(idx.ifg, idx.ifa)])
+            .into_iter()
+            .filter(|(c, ab, _)| c.abs() > 8.0 * f64::EPSILON * ab)
+            .map(|(c, _, l)| (c, l))
+            .collect()
+    };
+    let he3ag = format!("y[{}]*y[{}]*r[{}]", idx.ihe3, idx.ihe4, idx.irhe3ag);
+    assert_eq!(left(A21Balance::AsMesa), vec![(4.0, he3ag)], "as MESA");
+    assert_eq!(left(A21Balance::Conserving), vec![], "conserving");
+}
+
+#[test]
+fn approx21_mass_number_rate_vanishes_to_rounding_on_a_grid_of_states() {
+    // sum_i A_i dY_i/dt = sum_i dX_i/dt and its X_j derivatives (column
+    // sums of the Jacobian, times X_j), normalised by the gross species
+    // flux; as MESA the he3(a,g) leak shows in hydrogen-burning states.
+    let (g, rf) = setup();
+    let ns = g.num_isos;
+    let ln10 = core::f64::consts::LN_10;
+    let qsum = |v: &mut dyn Iterator<Item = f64>| {
+        v.fold(Quad::ZERO, |q, x| q + Quad::from_f64(x)).to_f64()
+    };
+    for b in [A21Balance::Conserving, A21Balance::AsMesa] {
+        let n = A21Net::compile_with::<PolyFast>(&g, Semantics::Consistent, b)
+            .unwrap();
+        let mut ws = n.workspace();
+        let mut worst = [0.0_f64; 2];
+        for s in states(&g) {
+            for dlt in [-0.3, -0.15, 0.0, 0.15, 0.3] {
+                for dlr in [-1.0, 0.0, 1.0] {
+                    let (lt, lr) = (s.lt + dlt, s.lr + dlr);
+                    eval(&n, &mut ws, &s, &s.x, lt * ln10, lr * ln10, &rf);
+                    let (gsp, _) = n.gross(&ws, Exact::exp(lt * ln10));
+                    let gross = gsp.iter().sum::<f64>().max(f64::MIN_POSITIVE);
+                    let val = qsum(&mut ws.dxdt.iter().copied()).abs() / gross;
+                    let jac = (0..ns)
+                        .map(|j| {
+                            let c = qsum(
+                                &mut (0..ns).map(|i| ws.d_dxdt_dx[i * ns + j]),
+                            );
+                            (c * s.x[j]).abs() / gross
+                        })
+                        .fold(0.0, f64::max);
+                    worst[0] = worst[0].max(val);
+                    worst[1] = worst[1].max(jac);
+                    if b == A21Balance::Conserving {
+                        assert!(
+                            val < 1e-14 && jac < 1e-14,
+                            "{} (log T {lt:.2}, log rho {lr:.2}): sum dX/dt {val:e}, column sum {jac:e} of gross",
+                            s.name
+                        );
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "{}: worst |sum dX/dt| {:.1e}, worst |column sum| X_j {:.1e} of gross",
+            b.name(),
+            worst[0],
+            worst[1]
+        );
+        if b == A21Balance::AsMesa {
+            assert!(worst[0] > 1e-8, "as MESA the leak shows: {:e}", worst[0]);
+        }
+    }
+}
+
+#[test]
+fn approx21_energy_is_the_mass_excess_change_of_the_abundance_rates() {
+    // eps_nuc + eps_neu = -N_A sum_i Delta_i dY_i/dt with the catalogue
+    // mass excesses, summed in Quad; normalised by the gross energy. The
+    // corrected He4 rate and the energy come from the same fluxes.
+    let (info, rf) = setup();
+    let cat = NuclideCatalog::builtin_ref();
+    let mass = mass_numbers(&info);
+    let dm: Vec<f64> = info
+        .chem_id
+        .iter()
+        .map(|&c| cat.get_mass_excess(c).unwrap())
+        .collect();
+    let mut shift = 0.0_f64;
+    for bal in [A21Balance::Conserving, A21Balance::AsMesa] {
+        let net =
+            A21Net::compile_with::<PolyFast>(&info, Semantics::Consistent, bal)
+                .unwrap();
+        let mut ws = net.workspace();
+        for st in states(&info) {
+            eval_at(&net, &mut ws, &st, &rf);
+            let (_, ge) = net.gross(&ws, Exact::pow(10.0, st.lt));
+            let mut q = Quad::ZERO;
+            for i in 0..info.num_isos {
+                q += Quad::from_f64(dm[i])
+                    * Quad::from_f64(ws.dxdt[i] / mass[i]);
+            }
+            let want = (-q * Quad::from_f64(QCONV)).to_f64();
+            let got = ws.eps_nuc + ws.eps_neu;
+            let rel = (got - want).abs() / ge.max(f64::MIN_POSITIVE);
+            assert!(
+                rel < 1e-14,
+                "{} {}: eps {got:e} vs {want:e} ({rel:e} of gross)",
+                bal.name(),
+                st.name
+            );
+            if bal == A21Balance::Conserving && st.name == "cool H burning" {
+                shift = ws.eps_nuc;
+            } else if bal == A21Balance::AsMesa && st.name == "cool H burning" {
+                eprintln!(
+                    "cool H burning: eps_nuc as MESA {:e}, conserving {shift:e} (relative change {:.1e})",
+                    ws.eps_nuc,
+                    (shift - ws.eps_nuc).abs() / ws.eps_nuc.abs()
+                );
+            }
+        }
+    }
 }

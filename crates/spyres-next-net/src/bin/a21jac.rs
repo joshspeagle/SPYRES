@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use spyres_net::NetGeneralInfo;
-use spyres_next_net::a21::Semantics;
+use spyres_next_net::a21::{A21Balance, Semantics};
 use spyres_next_net::a21net::A21Net;
 use spyres_next_net::states::load;
 use spyres_next_num::Exact;
@@ -17,7 +17,12 @@ fn main() {
     let zones = load(&PathBuf::from(&a[1]), &g, 1, 0.0);
     let rf = vec![1.0; g.num_reactions];
     let nc = A21Net::compile::<Exact>(&g).unwrap();
-    let nf = A21Net::compile_with::<Exact>(&g, Semantics::Frozen).unwrap();
+    let nf = A21Net::compile_with::<Exact>(
+        &g,
+        Semantics::Frozen,
+        A21Balance::AsMesa,
+    )
+    .unwrap();
     let (mut wc, mut wf) = (nc.workspace(), nf.workspace());
     let ns = g.num_isos;
     // model -> [cool max (value, k, logT) x 4, hot max x 4]

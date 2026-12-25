@@ -47,7 +47,7 @@ use spyres_net::approx21_rates::{
 use spyres_net::approx21_special::approx21_special_reactions;
 use spyres_net::{NetGeneralInfo, RATTAB_TEMP_LO, RATTAB_TLO};
 
-use crate::a21::{A21Out, A21Program, A21Rates, Semantics};
+use crate::a21::{A21Balance, A21Out, A21Program, A21Rates, Semantics};
 use crate::math::NetMath;
 use crate::net::{CompileError, GRef};
 use crate::screen_plan::{ScreenBuf, ScreenPlan};
@@ -67,6 +67,7 @@ pub struct A21Net<'g> {
     nr: usize,
     conv_eps_3a: f64,
     sem: Semantics,
+    balance: A21Balance,
     neu: Vec<NeuTerm>,
 }
 
@@ -146,19 +147,24 @@ impl<'g> A21Net<'g> {
     pub fn compile<P: NetMath>(
         g: &'g NetGeneralInfo,
     ) -> Result<Self, CompileError> {
-        Self::compile_with::<P>(g, Semantics::Consistent)
+        Self::compile_with::<P>(
+            g,
+            Semantics::Consistent,
+            A21Balance::Conserving,
+        )
     }
 
-    /// As [`A21Net::compile`] with the given semantics (`Frozen` only for
-    /// comparison tests).
+    /// As [`A21Net::compile`] with the given semantics and He4 balance
+    /// (`Frozen` and `AsMesa` only for comparison tests).
     ///
     /// # Errors
     /// As [`A21Net::compile`].
     pub fn compile_with<P: NetMath>(
         g: &'g NetGeneralInfo,
         sem: Semantics,
+        balance: A21Balance,
     ) -> Result<Self, CompileError> {
-        Self::compile_ref::<P>(GRef::Borrowed(g), sem)
+        Self::compile_ref::<P>(GRef::Borrowed(g), sem, balance)
     }
 
     /// Compiles a shared network definition into an owned `A21Net`.
@@ -168,16 +174,18 @@ impl<'g> A21Net<'g> {
     pub fn compile_shared<P: NetMath>(
         g: std::sync::Arc<NetGeneralInfo>,
         sem: Semantics,
+        balance: A21Balance,
     ) -> Result<A21Net<'static>, CompileError> {
-        A21Net::compile_ref::<P>(GRef::Shared(g), sem)
+        A21Net::compile_ref::<P>(GRef::Shared(g), sem, balance)
     }
 
     fn compile_ref<P: NetMath>(
         gref: GRef<'g>,
         sem: Semantics,
+        balance: A21Balance,
     ) -> Result<Self, CompileError> {
         let g: &NetGeneralInfo = &gref;
-        let prog = A21Program::compile(g)?;
+        let prog = A21Program::compile(g, balance)?;
         let idx = Approx21Indices::try_from_net(g)
             .map_err(|e| CompileError(e.to_string()))?;
         let plan = ScreenPlan::compile_with::<P>(g, sem)?;
@@ -245,8 +253,15 @@ impl<'g> A21Net<'g> {
             nr,
             conv_eps_3a,
             sem,
+            balance,
             neu,
         })
+    }
+
+    /// How the He4 equation counts `he3(a,g)` (#526).
+    #[must_use]
+    pub fn balance(&self) -> A21Balance {
+        self.balance
     }
 
     /// Fresh buffers.
