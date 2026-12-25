@@ -24,7 +24,7 @@ fn main() {
             xs.set(s, k, z.x[s]);
         }
     }
-    let ln10 = core::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let b = ThermoBatch {
         first_zone: 0,
         ln_rho: zones.iter().map(|z| z.log_rho * ln10).collect(),

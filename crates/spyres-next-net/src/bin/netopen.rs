@@ -1,4 +1,8 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2228 lab), not library code
+#![allow(
+    clippy::cast_lossless,
+    clippy::cast_precision_loss,
+    clippy::many_single_char_names
+)]
 //! `netopen <net> frozen|image`: sets up one network the way the star does
 //! and evaluates it on a grid of hot and dense states, so that an outside
 //! file-open watcher sees every file the set-up and the weak-rate
@@ -30,9 +34,15 @@ fn main() {
         for j in 0..24 {
             let lt = 6.0 + 0.12 * i as f64;
             let lr = -2.0 + 0.5 * j as f64;
-            let ln10 = std::f64::consts::LN_10;
+            let ln10 = spyres_const::LN10;
             match c.eval_zone::<Exact>(
-                &mut w, &x, lr * ln10, lt * ln10, comp.abar, comp.zbar, &mut o,
+                &mut w,
+                &x,
+                lr * ln10,
+                lt * ln10,
+                comp.abar,
+                comp.zbar,
+                &mut o,
             ) {
                 Ok(()) => ok += 1,
                 Err(_) => err += 1,

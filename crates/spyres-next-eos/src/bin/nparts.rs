@@ -1,4 +1,12 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_lossless,
+    clippy::cast_precision_loss,
+    clippy::doc_markdown,
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::type_complexity
+)]
 //! Cost of the new provider's parts on table-route zones (#2225, probe).
 use spyres_chem::composition::{get_composition_info_from_props, SpeciesProps};
 use spyres_chem::NuclideCatalog;

@@ -1,4 +1,8 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2228 lab)
+#![allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::map_unwrap_or,
+    clippy::uninlined_format_args
+)]
 //! Lab probe: which bundled networks the compiled prototype takes.
 fn main() {
     let mut names: Vec<&String> =

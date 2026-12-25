@@ -27,8 +27,8 @@ fn main() {
         buf.extend_from_slice(&v.to_bits().to_le_bytes())
     };
     for z in &zones {
-        let ln_t = z.log_t * core::f64::consts::LN_10;
-        let ln_rho = z.log_rho * core::f64::consts::LN_10;
+        let ln_t = z.log_t * spyres_const::LN10;
+        let ln_rho = z.log_rho * spyres_const::LN10;
         net.eval_zone::<Exact>(
             &mut ws, &z.x, ln_rho, ln_t, z.abar, z.zbar, &mut zn,
         )
@@ -60,14 +60,9 @@ fn main() {
             let n = zs.len();
             let mut b = ThermoBatch::default();
             b.first_zone = c * chunk;
-            b.ln_rho = zs
-                .iter()
-                .map(|z| z.log_rho * core::f64::consts::LN_10)
-                .collect();
-            b.ln_t = zs
-                .iter()
-                .map(|z| z.log_t * core::f64::consts::LN_10)
-                .collect();
+            b.ln_rho =
+                zs.iter().map(|z| z.log_rho * spyres_const::LN10).collect();
+            b.ln_t = zs.iter().map(|z| z.log_t * spyres_const::LN10).collect();
             b.abar = zs.iter().map(|z| z.abar).collect();
             b.zbar = zs.iter().map(|z| z.zbar).collect();
             let mut x = SpeciesMajor::zeros(ni, n);

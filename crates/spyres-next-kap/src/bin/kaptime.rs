@@ -1,4 +1,9 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::many_single_char_names,
+    clippy::semicolon_if_nothing_returned,
+    clippy::too_many_lines
+)]
 //! Registered timing: frozen `kap_get` per zone (F) against the new provider
 //! (N), alternated (#2225, REPORT.md section 8). Each captured call is one
 //! batch; with more than one thread both arms run in rayon chunks of 64.
@@ -32,7 +37,7 @@ fn main() {
     }
     let eos = FastEos::new(chem_id.clone()).unwrap();
     let fk = FastKap::new(&cfg, &chem_id).unwrap();
-    let ln10 = std::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let inp: Vec<(Vec<f64>, Thermo)> = zones
         .iter()
         .enumerate()

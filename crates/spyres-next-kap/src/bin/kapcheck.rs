@@ -1,4 +1,8 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 //! The new opacity against the frozen `kap_get` on every zone of a capture
 //! (#2225, probe). Usage: `kapcheck <capture dir> <every> <zbase> [a09] [exact] [fd]`
 use spyres_kap::{kap_get, KapCoOption, KapConfig, KapLowTOption, KapOption};
@@ -6,6 +10,7 @@ use spyres_next_eos::fast::opacity_inputs;
 use spyres_next_eos::zones::load;
 use spyres_next_eos::FastEos;
 use spyres_next_kap::fast::{FastKap, Routes, Thermo};
+use spyres_next_num::{Exact, MathPolicy};
 use std::path::PathBuf;
 
 fn main() {
@@ -31,7 +36,7 @@ fn main() {
     .unwrap();
     let mut mark = [0.0f64; 3];
     let mut mark_at = [(0usize, 0.0f64, 0.0f64); 3];
-    let ln10 = std::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let mut routes = Routes::default();
     let (mut n, mut ident, mut both_err, mut err_mismatch) =
         (0u64, 0u64, 0u64, 0u64);
@@ -132,7 +137,7 @@ fn fd_check(
     eos: &FastEos,
     fk: &FastKap,
 ) {
-    let ln10 = std::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let h = 1e-6;
     let t1 = &spyres_kap::loader::kap_tables()
         .unwrap()
@@ -159,14 +164,14 @@ fn fd_check(
             if new {
                 let mut ro = Routes::default();
                 let o = fk.eval(&z.x, &th, &mut ro).ok()?;
-                Some((o.kap.ln(), ro.direct == 1))
+                Some((Exact::ln(o.kap), ro.direct == 1))
             } else {
                 let o = kap_get(
                     cfg, chem_id, &z.x, th.log_rho, th.log_t, fe[0], fe[1],
                     fe[2], eta[0], eta[1], eta[2],
                 )
                 .ok()?;
-                Some((o.kap.ln(), false))
+                Some((Exact::ln(o.kap), false))
             }
         };
         let r = eos.eval_zone(z.ln_rho, z.ln_t, &z.x, i).unwrap();

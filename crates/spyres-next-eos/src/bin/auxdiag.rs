@@ -1,4 +1,11 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names,
+    clippy::useless_vec
+)]
 //! Where fresh frozen EOS values differ from the captured AUX (#2225, probe).
 use std::path::PathBuf;
 
@@ -65,9 +72,9 @@ fn main() {
         let t2: Vec<f64> = lnt.iter().map(|&v| spyres_math::exp(v)).collect();
         let r2: Vec<f64> = lnr.iter().map(|&v| spyres_math::exp(v)).collect();
         let lt2: Vec<f64> =
-            lnt.iter().map(|&v| v / core::f64::consts::LN_10).collect();
+            lnt.iter().map(|&v| v / spyres_const::LN10).collect();
         let lr2: Vec<f64> =
-            lnr.iter().map(|&v| v / core::f64::consts::LN_10).collect();
+            lnr.iter().map(|&v| v / spyres_const::LN10).collect();
         let r3 = eos_dt_get_zones_with_logs(
             ht, &r2, &lr2, &t2, &lt2, &chem_id, &xa, &cfg,
         )

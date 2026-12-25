@@ -1,4 +1,9 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::items_after_statements,
+    clippy::many_single_char_names,
+    clippy::similar_names
+)]
 //! Breakdown of the frozen Skye evaluation on captured Skye zones (#2225, probe).
 //! Usage: `skyeprof <capture_dir> <every> <passes>`
 use std::path::PathBuf;
@@ -12,6 +17,7 @@ use spyres_eos::{
     nonideal_corrections, EosConfig, EosEvalOutput, HelmTable,
 };
 use spyres_next_eos::zones::load;
+use spyres_next_num::{Exact, MathPolicy};
 
 fn time(n: usize, passes: usize, mut f: impl FnMut(usize) -> f64) -> f64 {
     let mut v = Vec::new();
@@ -183,11 +189,9 @@ fn main() {
     let rs_of = |s: &Z| {
         let (t, d) = td(s);
         let xne = compute_xne(d, 1.0 / s.abar, s.zbar);
-        let dens = xne * (0.529_177_210_903e-8_f64).powi(3);
-        (
-            t,
-            (3.0 / ((4.0 * core::f64::consts::PI) * dens)).powf(1.0 / 3.0),
-        )
+        let a0 = 0.529_177_210_903e-8_f64;
+        let dens = xne * (a0 * a0 * a0);
+        (t, (3.0 / ((4.0 * spyres_const::PI) * dens)).powf(1.0 / 3.0))
     };
     let mut nliq_extrap = 0usize;
     let mut nsol_extrap = 0usize;
@@ -197,8 +201,9 @@ fn main() {
         for k in 0..s.ya.len() {
             if s.ya[k] > 1e-7 && s.az[k] != 0.0 {
                 ncalls += 1;
-                let z53 = s.az[k].powf(5.0 / 3.0);
-                let gami = z53 * 4.803_204_712_570_263e-10_f64.powi(2)
+                let z53 = Exact::pow(s.az[k], 5.0 / 3.0);
+                let qe = 4.803_204_712_570_263e-10_f64;
+                let gami = z53 * (qe * qe)
                     / (0.529_177_210_903e-8 * 1.380_649e-16 * t.val * rs.val);
                 if gami >= sc.skye_max_gamma_for_liquid {
                     nliq_extrap += 1;

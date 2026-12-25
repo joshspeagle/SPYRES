@@ -1,4 +1,3 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2228 lab), not library code
 //! Network image checks (#2228, set-up time).
 //!
 //! `netstore <capture>[,<capture>...] <net>...`: for each network, loads (or builds) its
@@ -37,7 +36,10 @@ fn bits(z: &ZoneNet) -> Vec<u64> {
 
 /// Zones of a capture with its compositions mapped by name to `g`
 /// (species the capture lacks get X = 1e-10): (x, ln rho, ln T, model, k).
-fn zones_for(dir: &Path, g: &NetGeneralInfo) -> Vec<(Vec<f64>, f64, f64, u64, usize)> {
+fn zones_for(
+    dir: &Path,
+    g: &NetGeneralInfo,
+) -> Vec<(Vec<f64>, f64, f64, u64, usize)> {
     let cap = spyres_next_capture::Capture::open(dir).expect("capture");
     let cat = NuclideCatalog::builtin_ref();
     let names = &cap.manifest.species_names;
@@ -52,7 +54,9 @@ fn zones_for(dir: &Path, g: &NetGeneralInfo) -> Vec<(Vec<f64>, f64, f64, u64, us
     let mut out = Vec::new();
     for s in &cap.manifest.snapshots {
         let snap = cap.snapshot(s.star, s.model, s.call).expect("snapshot");
-        let Ok(state) = snap.state_with_age(0.0) else { continue };
+        let Ok(state) = snap.state_with_age(0.0) else {
+            continue;
+        };
         for k in 0..state.n_zones() {
             let x = map
                 .iter()
@@ -91,7 +95,7 @@ fn main() {
         for d in &cap_dirs {
             zones.extend(zones_for(Path::new(d), g));
         }
-        let ln10 = std::f64::consts::LN_10;
+        let ln10 = spyres_const::LN10;
         let hot = zones
             .iter()
             .filter(|z| z.2 / ln10 > 7.0 && z.1 / ln10 > 1.0)
@@ -147,7 +151,10 @@ fn main() {
                 }
             }
         }
-        let ok = same_def && same + errs_same == n && net_img.uses_image() && !net_frz.uses_image();
+        let ok = same_def
+            && same + errs_same == n
+            && net_img.uses_image()
+            && !net_frz.uses_image();
         all_ok &= ok;
         println!(
             "{net}: image in {t_img:.3} s ({}); definition equal to a fresh frozen build: {same_def}; \

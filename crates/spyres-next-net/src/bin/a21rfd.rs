@@ -48,7 +48,7 @@ fn main() {
     });
     let n = A21Net::compile::<PolyFast>(&g).unwrap();
     let mut ws = n.workspace();
-    let ln10 = core::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let mut ev = |dlt: f64, dlr: f64| {
         let (l1, l2) = (lt * ln10 + dlt, lr * ln10 + dlr);
         n.eval::<PolyFast>(

@@ -1,4 +1,10 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::doc_markdown,
+    clippy::many_single_char_names,
+    clippy::similar_names
+)]
 //! Profile of the frozen `eosDT` blend by component and blend region on
 //! captured states (#2225, probe).
 //!
@@ -182,13 +188,11 @@ fn main() {
             zones.iter().map(|z| Exact::exp(z.ln_rho)).collect();
         let lr: Vec<f64> = zones
             .iter()
-            .map(|z| z.ln_rho / core::f64::consts::LN_10)
+            .map(|z| z.ln_rho / spyres_const::LN10)
             .collect();
         let t: Vec<f64> = zones.iter().map(|z| Exact::exp(z.ln_t)).collect();
-        let lt: Vec<f64> = zones
-            .iter()
-            .map(|z| z.ln_t / core::f64::consts::LN_10)
-            .collect();
+        let lt: Vec<f64> =
+            zones.iter().map(|z| z.ln_t / spyres_const::LN10).collect();
         let xa: Vec<f64> =
             zones.iter().flat_map(|z| z.x.iter().copied()).collect();
         let r = eos_dt_get_zones_with_logs(

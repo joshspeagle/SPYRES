@@ -1,4 +1,8 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 //! Where the new opacity spends its time on direct-route zones (#2225, probe).
 //! Usage: `kapparts <capture dir> <every> <zbase>`
 use spyres_chem::{
@@ -43,7 +47,7 @@ fn main() {
         SpeciesProps::from_catalog(NuclideCatalog::builtin_ref(), &chem_id)
             .unwrap();
     let cond = Conduction::new().unwrap();
-    let ln10 = std::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let mut zs = Vec::new();
     for (i, z) in zones.iter().enumerate() {
         let r = eos.eval_zone(z.ln_rho, z.ln_t, &z.x, i).unwrap();

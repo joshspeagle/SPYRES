@@ -1,4 +1,4 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(clippy::cast_precision_loss, clippy::default_trait_access)]
 //! Where the Skye-blend zones sit, and their cost (#2225, probe).
 use spyres_next_eos::zones::load;
 use spyres_next_eos::{FastEos, Route};

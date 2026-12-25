@@ -1,4 +1,12 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::explicit_iter_loop,
+    clippy::redundant_closure_for_method_calls,
+    clippy::too_many_lines
+)]
 //! Setup cost of the EOS tables (#2225, probe): which 4D slices a capture
 //! needs, how much of each slice its zones touch, and where one slice's load
 //! time goes. Usage: `eosload <capture dir> <every> [stem]`
@@ -59,7 +67,7 @@ fn main() {
                 0.0,
             ));
             e.0 += 1;
-            let lt = z.ln_t / std::f64::consts::LN_10;
+            let lt = z.ln_t / spyres_const::LN10;
             e.2 = e.2.min(lt);
             e.3 = e.3.max(lt);
             let after =
@@ -106,8 +114,8 @@ fn main() {
                     *slices.entry((iz, ix)).or_default() += 1;
                 }
             }
-            let lr = z.ln_rho / std::f64::consts::LN_10;
-            let lt = z.ln_t / std::f64::consts::LN_10;
+            let lr = z.ln_rho / spyres_const::LN10;
+            let lt = z.ln_t / spyres_const::LN10;
             let lq = lr - 2.0 * lt + 12.0;
             let iq = ((lq - qmin) / dq).floor() as i64;
             let jt = ((lt - tmin) / dt).floor() as i64;

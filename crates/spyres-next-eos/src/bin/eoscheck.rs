@@ -1,4 +1,12 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::float_cmp,
+    clippy::many_single_char_names,
+    clippy::neg_cmp_op_on_partial_ord,
+    clippy::similar_names
+)]
 //! Accuracy check of the new EOS against fresh frozen evaluations at
 //! bit-identical inputs, and of its partials against finite differences
 //! (#2225, registered mark items 2 and 3).

@@ -1,4 +1,8 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::many_single_char_names,
+    clippy::map_unwrap_or
+)]
 //! Tile store checks (#2225, setup time).
 //!
 //! `eosstore verify`: builds or opens the store of every `FreeEOS` slice,

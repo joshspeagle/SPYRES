@@ -1,4 +1,7 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::many_single_char_names,
+    clippy::redundant_closure_for_method_calls
+)]
 //! Why zones leave the table route (#2225, probe).
 use spyres_chem::composition::{get_composition_info_from_props, SpeciesProps};
 use spyres_chem::NuclideCatalog;

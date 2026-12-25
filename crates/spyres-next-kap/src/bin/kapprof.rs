@@ -1,4 +1,12 @@
-#![allow(clippy::all, clippy::pedantic)] // probe binary (#2225 lab), not library code
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::float_cmp,
+    clippy::items_after_statements,
+    clippy::semicolon_if_nothing_returned,
+    clippy::too_many_lines
+)]
 //! Where the frozen opacity spends its time, per zone (#2225, probe).
 //! Usage: `kapprof <capture dir> <every> [zbase] [a09]`
 use spyres_chem::composition::get_composition_info;
@@ -44,7 +52,7 @@ fn main() {
     }
     let eos = FastEos::new(chem_id.clone()).unwrap();
     let cat = NuclideCatalog::builtin_ref();
-    let ln10 = std::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     struct Z {
         lr: f64,
         lt: f64,
