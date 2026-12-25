@@ -268,6 +268,11 @@ pub struct StarMesh {
     /// What the last remap did, for a driver's balance of the remap
     /// ([`RemapRecord`]); written by each remap, taken by the driver.
     pub remap_record: Arc<Mutex<Option<RemapRecord>>>,
+    /// The cell masses and specific energies of the state the last remap
+    /// started from ([`OldEnergy`]), for the structure's BDF2 history
+    /// ([`crate::physics::TimeScheme::Bdf2`]); written by each remap and
+    /// read, not taken.
+    pub old_energy: Arc<Mutex<Option<OldEnergy>>>,
     /// Lab fault injection: added to `ln T` of the first cell of the
     /// heaviest split or merged group after the energy solve (`0`,
     /// none, by default), so tests can show that the balance of the remap
@@ -353,6 +358,20 @@ impl IterateRaw {
     }
 }
 
+/// The state a remap started from, as the structure's BDF2 history needs
+/// it (`#2225`).
+#[derive(Debug, Clone, Default)]
+pub struct OldEnergy {
+    /// Cell masses (g), surface first.
+    pub dm: Vec<f64>,
+    /// Specific energy per cell (erg g^-1) of the cells the remap split
+    /// or merged (the plan's `old_e`); `NaN` in kept cells.
+    pub e: Vec<f64>,
+    /// For each new cell, the old cell it keeps bit for bit (`None` for
+    /// split and merged cells): a kept cell's energy is the new state's.
+    pub moved: Vec<Option<usize>>,
+}
+
 /// What a remap did (`#2225`): enough, with the old and the remapped
 /// state, to balance energy, mass and species over the cells it changed.
 #[derive(Debug, Clone, Default)]
@@ -419,6 +438,7 @@ impl StarMesh {
             mesa_floor: true,
             plan_inputs: Arc::new(Mutex::new(None)),
             remap_record: Arc::new(Mutex::new(None)),
+            old_energy: Arc::new(Mutex::new(None)),
             merged_ln_t_fault: 0.0,
             plan_e_fault: 0.0,
             plan_cells: (0, 0),
@@ -1019,6 +1039,13 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             );
         }
         *to = out;
+        if let Ok(mut r) = self.old_energy.lock() {
+            *r = Some(OldEnergy {
+                dm: self.old_dm.clone(),
+                e: self.old_e.clone(),
+                moved: self.moved_map(),
+            });
+        }
         if let Ok(mut r) = self.remap_record.lock() {
             *r = Some(RemapRecord {
                 old_e: self.old_e.clone(),

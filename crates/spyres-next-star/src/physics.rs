@@ -110,6 +110,37 @@ pub enum EnergyForm {
     TotalEnergy,
 }
 
+/// Time discretisation of the energy equation's `e`, `pe` and work terms
+/// (`#2225`, a departure from MESA `26.4.1`, which uses backward Euler).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TimeScheme {
+    /// Backward Euler: `D[y] = (y - y^n) / dt` (MESA).
+    #[default]
+    BackwardEuler,
+    /// Variable-step BDF2 in [`EnergyForm::TotalEnergy`] with the held
+    /// start energy: `D[y] = (a (y - y^n) - b (y^n - y^{n-1})) / dt`,
+    /// `a = (1 + 2w) / (1 + w)`, `b = w^2 / (1 + w)`, `w = dt / dt_prev`,
+    /// for `e`, `pe` and the face displacement in the work flux; the
+    /// sources and `L` stay at the end of the step. The previous step's
+    /// changes are held per cell (`e^n - e^{n-1}`, carried through a
+    /// remesh as a conserved quantity) and per face (`r^{n-1}` at the same
+    /// mass coordinate). Backward Euler on the first step, after a
+    /// rejected try for the rest of the step, when `w` exceeds
+    /// [`BDF2_MAX_RATIO`], and when the history cannot be placed on the
+    /// mesh. Second order in the step.
+    Bdf2,
+}
+
+/// Largest step ratio `dt / dt_prev` at which [`TimeScheme::Bdf2`] is
+/// used (variable-step BDF2 is zero-stable below `1 + sqrt 2`).
+pub const BDF2_MAX_RATIO: f64 = 1.5;
+
+/// The BDF2 weights `(a, b)` of step ratio `w = dt / dt_prev`.
+#[must_use]
+pub fn bdf2_weights(w: f64) -> (f64, f64) {
+    ((1.0 + 2.0 * w) / (1.0 + w), w * w / (1.0 + w))
+}
+
 /// Unknowns per zone of the structure-only layout.
 pub const NV: usize = 4;
 /// Partials of the stencil dual: three zones of [`NV`] unknowns.
@@ -466,6 +497,21 @@ struct TotalConst {
     r_start: f64,
     r_start_in: f64,
     dt: f64,
+    /// [`TimeScheme::Bdf2`] constants (`None`: backward Euler).
+    bdf: Option<BdfZone>,
+}
+
+/// One zone's [`TimeScheme::Bdf2`] constants: the weights, the held change
+/// of the cell's specific energy over the previous step (erg g^-1) and the
+/// previous-step radii of its faces at the same mass coordinates (cm; the
+/// inner one 0 at the centre).
+#[derive(Clone, Copy, Debug)]
+struct BdfZone {
+    a: f64,
+    b: f64,
+    de: f64,
+    r_prev: f64,
+    r_prev_in: f64,
 }
 
 /// The four residual rows of one zone, in the order
@@ -492,7 +538,13 @@ fn zone_rows<R: Real, E: Extras>(
     // Luminosity.
     let l_in = inn.map_or(c(0.0), |i| i.lum);
     let eps_grav = if let Some(t) = &z.total {
-        (c(z.e_start) - own.e) / c(z.dt)
+        let de_dt = match &t.bdf {
+            None => (c(z.e_start) - own.e) / c(z.dt),
+            Some(b) => {
+                (c(b.b * b.de) - c(b.a) * (own.e - c(z.e_start))) / c(z.dt)
+            }
+        };
+        de_dt
             - total_energy_terms(
                 t,
                 out.map(|o| o.ln_p),
@@ -554,6 +606,9 @@ fn total_energy_terms<R: Real>(
     ln_r: R,
     inn: Option<(R, R)>,
 ) -> R {
+    if let Some(b) = &z.bdf {
+        return total_energy_terms_bdf(z, b, ln_p_out, ln_p, ln_r, inn);
+    }
     let c = R::cst;
     let p = ln_p.exp();
     let r = ln_r.exp();
@@ -580,6 +635,51 @@ fn total_energy_terms<R: Real>(
     dpe / c(z.dt) + (w_out - w_in) / c(z.dm)
 }
 
+/// [`total_energy_terms`] under [`TimeScheme::Bdf2`]: the face
+/// displacement `a (r - r^n) - b (r^n - r^{n-1})` in the work flux and
+/// `a (pe - pe^n) - b (pe^n - pe^{n-1})` for the potential energy, each
+/// potential difference written as `G m dr / (2 r r')` per face.
+fn total_energy_terms_bdf<R: Real>(
+    z: &TotalConst,
+    b: &BdfZone,
+    ln_p_out: Option<R>,
+    ln_p: R,
+    ln_r: R,
+    inn: Option<(R, R)>,
+) -> R {
+    let c = R::cst;
+    let p = ln_p.exp();
+    let r = ln_r.exp();
+    let face = |m: f64, r: R, rs: f64, rp: f64| -> (R, R) {
+        // (displacement a dr - b dr_prev (cm), a dpe - b dpe_prev (erg g^-1)).
+        let dr = r - c(rs);
+        let dr_prev = rs - rp;
+        let disp = c(b.a) * dr - c(b.b * dr_prev);
+        let dpe = c(b.a * 0.5 * G * m) * dr / (r * c(rs))
+            - c(b.b * 0.5 * G * m * dr_prev / (rs * rp));
+        (disp, dpe)
+    };
+    let (disp, mut dpe) = face(z.m_face, r, z.r_start, b.r_prev);
+    let p_face = match ln_p_out {
+        None => p,
+        Some(lp) => {
+            let alfa = z.dm_out / (z.dm_out + z.dm);
+            c(alfa) * p + c(1.0 - alfa) * lp.exp()
+        }
+    };
+    let w_out = p_face * c(FOUR_PI) * r * r * disp / c(z.dt);
+    let mut w_in = c(0.0);
+    if let Some((lp_in, lr_in)) = inn {
+        let r_in = lr_in.exp();
+        let (disp_in, dpe_in) = face(z.m_in, r_in, z.r_start_in, b.r_prev_in);
+        let alfa = z.dm / (z.dm + z.dm_in);
+        let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
+        w_in = p_face_in * c(FOUR_PI) * r_in * r_in * disp_in / c(z.dt);
+        dpe = dpe + dpe_in;
+    }
+    dpe / c(z.dt) + (w_out - w_in) / c(z.dm)
+}
+
 /// The surface work rate `W_0 = P_0 4 pi r_0^2 (r_0 - r_0^n) / dt`
 /// (erg s^-1) of [`EnergyForm::TotalEnergy`]: the outer cell's pressure
 /// `p0` (dyn cm^-2), radius `r0` and start radius `r0_start` (cm).
@@ -588,10 +688,63 @@ pub fn surface_work(p0: f64, r0: f64, r0_start: f64, dt: f64) -> f64 {
     p0 * FOUR_PI * r0 * r0 * (r0 - r0_start) / dt
 }
 
+/// [`surface_work`] under [`TimeScheme::Bdf2`] with weights `a`, `b` and
+/// the surface's previous-step radius `r0_prev` (cm).
+#[must_use]
+pub fn surface_work_bdf2(
+    p0: f64,
+    r0: f64,
+    r0_start: f64,
+    dt: f64,
+    (a, b, r0_prev): (f64, f64, f64),
+) -> f64 {
+    p0 * FOUR_PI * r0 * r0 * (a * (r0 - r0_start) - b * (r0_start - r0_prev))
+        / dt
+}
+
+/// The [`TimeScheme::Bdf2`] constants of one try (or of an accepted step,
+/// for energy checks outside the solve): the weights `a`, `b`, the held
+/// change of each cell's specific energy over the previous step, `e^n -
+/// e^{n-1}` (erg g^-1), and the previous-step radius of each face at its
+/// mass coordinate (cm), all on the try's mesh.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bdf2Terms {
+    /// Weight of `y - y^n`.
+    pub a: f64,
+    /// Weight of `y^n - y^{n-1}`.
+    pub b: f64,
+    /// `e^n - e^{n-1}` per cell (erg g^-1).
+    pub de: Vec<f64>,
+    /// `r^{n-1}` per face (cm).
+    pub r_prev: Vec<f64>,
+}
+
+impl Bdf2Terms {
+    /// The held energy change of the previous step over the try's cells,
+    /// `sum_k dm_k (de_k + pe_k^n - pe_k^{n-1})` (erg), with the start radii
+    /// `r_start` (cm) of the same faces: the `b` term of the star's total
+    /// energy.
+    #[must_use]
+    pub fn held_change(&self, dm: &[f64], r_start: &[f64]) -> f64 {
+        let m = face_masses(dm);
+        let nz = dm.len();
+        let mut e = 0.0;
+        for k in 0..nz {
+            e += dm[k] * self.de[k];
+            // pe^n - pe^{n-1} of the faces, weighted as in `grav_energy`.
+            let dm_bar = 0.5 * (if k > 0 { dm[k - 1] } else { 0.0 } + dm[k]);
+            let (rs, rp) = (r_start[k], self.r_prev[k]);
+            e += dm_bar * G * m[k] * (rs - rp) / (rs * rp);
+        }
+        e
+    }
+}
+
 /// Per-zone `dpe/dt + (W_k - W_{k+1})/dm_k` of [`EnergyForm::TotalEnergy`]
 /// (erg g^-1 s^-1) for an end state with `dm`, `ln_r`, `ln_p` and face
 /// start radii `r_start` (cm, the same mass coordinates), over `dt` (s):
-/// the terms the structure rows use, for energy checks outside the solve.
+/// the terms the structure rows use, for energy checks outside the solve;
+/// with `bdf`, those of [`TimeScheme::Bdf2`].
 #[must_use]
 pub fn total_energy_rates(
     dm: &[f64],
@@ -599,12 +752,13 @@ pub fn total_energy_rates(
     ln_p: &[f64],
     r_start: &[f64],
     dt: f64,
+    bdf: Option<&Bdf2Terms>,
 ) -> Vec<f64> {
     let nz = dm.len();
     let m = face_masses(dm);
     (0..nz)
         .map(|k| {
-            let z = total_zone(k, dm, &m, r_start, dt);
+            let z = total_zone(k, dm, &m, r_start, dt, bdf);
             total_energy_terms::<Plain<Exact>>(
                 &z,
                 (k > 0).then(|| Plain::new(ln_p[k - 1])),
@@ -627,9 +781,17 @@ fn total_zone(
     m: &[f64],
     r_start: &[f64],
     dt: f64,
+    bdf: Option<&Bdf2Terms>,
 ) -> TotalConst {
     let nz = dm.len();
     TotalConst {
+        bdf: bdf.map(|t| BdfZone {
+            a: t.a,
+            b: t.b,
+            de: t.de[k],
+            r_prev: t.r_prev[k],
+            r_prev_in: if k + 1 < nz { t.r_prev[k + 1] } else { 0.0 },
+        }),
         dm: dm[k],
         dm_out: if k > 0 { dm[k - 1] } else { 0.0 },
         dm_in: if k + 1 < nz { dm[k + 1] } else { 0.0 },
@@ -639,6 +801,46 @@ fn total_zone(
         r_start_in: if k + 1 < nz { r_start[k + 1] } else { 0.0 },
         dt,
     }
+}
+
+/// A per-mass quantity `q` of cells with face masses `m_old` (g, surface
+/// first, mass inside each cell's outer face) averaged over the cells of
+/// face masses `m_new`: the integral of the piecewise-constant `q` over
+/// each new cell's mass range, divided by its mass, with the mass measured
+/// from the centre. Conserves `sum dm q` where the meshes span the same
+/// mass; a split cell's parts take its value and a merged cell the
+/// mass-weighted mean. Material above the old surface takes the surface
+/// cell's value.
+#[must_use]
+pub fn remap_conserved(m_old: &[f64], q: &[f64], m_new: &[f64]) -> Vec<f64> {
+    let n = m_old.len();
+    // Cumulative integral from the centre at each old face, centre first.
+    let inner =
+        |m: &[f64], k: usize| if k + 1 < m.len() { m[k + 1] } else { 0.0 };
+    let mut c = vec![0.0; n + 1]; // c[j]: integral up to face j counted from the centre
+    let mut faces = vec![0.0; n + 1];
+    for j in 0..n {
+        let k = n - 1 - j;
+        faces[j + 1] = m_old[k];
+        c[j + 1] = c[j] + q[k] * (m_old[k] - inner(m_old, k));
+    }
+    let cum = |x: f64| -> f64 {
+        if x >= faces[n] {
+            return c[n] + q[0] * (x - faces[n]);
+        }
+        if x <= 0.0 {
+            return 0.0;
+        }
+        let j = faces.partition_point(|&f| f <= x).max(1);
+        let f = (x - faces[j - 1]) / (faces[j] - faces[j - 1]);
+        c[j - 1] + f * (c[j] - c[j - 1])
+    };
+    (0..m_new.len())
+        .map(|k| {
+            let (hi, lo) = (m_new[k], inner(m_new, k));
+            (cum(hi) - cum(lo)) / (hi - lo)
+        })
+        .collect()
 }
 
 /// Start radii (cm) at the faces of a state with face masses `m` from a
@@ -827,6 +1029,75 @@ pub struct StarStructure {
     ln_r_start: Vec<f64>,
     m_face_start: Vec<f64>,
     r_start: Vec<f64>,
+    /// Time discretisation of the energy equation.
+    pub time_scheme: TimeScheme,
+    /// Lab fault injection: factor `1 + bdf_history_fault` on the held
+    /// energy changes carried through a remesh (`0`, none).
+    pub bdf_history_fault: f64,
+    /// With [`TimeScheme::Bdf2`] and remeshing, the remesher's record of
+    /// the state it remapped ([`crate::remesh::StarMesh::old_energy`]).
+    pub old_energy:
+        Option<Arc<std::sync::Mutex<Option<crate::remesh::OldEnergy>>>>,
+    /// With [`TimeScheme::Bdf2`], the accepted try's scheme, written at
+    /// acceptance for the driver's energy check.
+    pub bdf_record: Option<Arc<std::sync::Mutex<Option<Bdf2Record>>>>,
+    /// What the last accepted step leaves for the next ([`Bdf2Carry`]).
+    bdf_carry: Option<Bdf2Carry>,
+    /// This step's history on the start mesh: `e^n - e^{n-1}` per cell,
+    /// `r^{n-1}` per face, the face masses and the previous step (s).
+    bdf_step: Option<Bdf2Step>,
+    /// This try's constants (`None`: backward Euler) and why not BDF2.
+    bdf_try: Option<Bdf2Terms>,
+    bdf_reason: &'static str,
+    bdf_step_reason: &'static str,
+    /// A remesh came before this step; a try of this step was rejected.
+    bdf_events: Bdf2Events,
+    /// The try's step (s).
+    dt_try: f64,
+}
+
+/// What an accepted step leaves for the next under [`TimeScheme::Bdf2`],
+/// on its end mesh: the start energies the rows used (erg g^-1), the start
+/// radii of the faces (cm), the face masses (g) and the step (s).
+#[derive(Debug, Clone, PartialEq)]
+struct Bdf2Carry {
+    e_start: Vec<f64>,
+    r_start: Vec<f64>,
+    m_face: Vec<f64>,
+    dt: f64,
+}
+
+/// One step's [`TimeScheme::Bdf2`] history on its start mesh.
+#[derive(Debug, Clone, PartialEq)]
+struct Bdf2Step {
+    /// `e^n - e^{n-1}` per cell (erg g^-1).
+    de: Vec<f64>,
+    /// `r^{n-1}` per face (cm).
+    r_prev: Vec<f64>,
+    /// Face masses (g).
+    m_face: Vec<f64>,
+    /// The previous step (s).
+    dt_prev: f64,
+}
+
+/// What happened since the last step's start that ends the BDF2 history:
+/// a remesh (the history is carried through it) or a rejected try (the
+/// rest of the step takes backward Euler).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Bdf2Events {
+    remeshed: bool,
+    rejected: bool,
+}
+
+/// The scheme of an accepted step: its BDF2 constants (`None`: backward
+/// Euler) and, for backward Euler, why (`first step`, `rejected try`,
+/// `step ratio`, `no history on this mesh`, `off`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bdf2Record {
+    /// The step's constants on its mesh.
+    pub terms: Option<Bdf2Terms>,
+    /// Why backward Euler (empty under BDF2).
+    pub reason: &'static str,
 }
 
 /// Start-of-step quantities for the energy budget (lab).
@@ -890,6 +1161,17 @@ impl StarStructure {
             ln_r_start: Vec::new(),
             m_face_start: Vec::new(),
             r_start: Vec::new(),
+            time_scheme: TimeScheme::BackwardEuler,
+            bdf_history_fault: 0.0,
+            old_energy: None,
+            bdf_record: None,
+            bdf_carry: None,
+            bdf_step: None,
+            bdf_try: None,
+            bdf_reason: "off",
+            bdf_step_reason: "off",
+            bdf_events: Bdf2Events::default(),
+            dt_try: 0.0,
         }
     }
 
@@ -955,7 +1237,14 @@ impl StarStructure {
             e_start: self.e_start[k],
             rho_start: self.rho_start[k],
             total: (self.energy_form == EnergyForm::TotalEnergy).then(|| {
-                total_zone(k, &trial.dm, &self.m_face, &self.r_start, ctx_dt)
+                total_zone(
+                    k,
+                    &trial.dm,
+                    &self.m_face,
+                    &self.r_start,
+                    ctx_dt,
+                    self.bdf_try.as_ref(),
+                )
             }),
             dt: ctx_dt,
             l_scale: self.l_scale,
@@ -1079,6 +1368,126 @@ impl StarStructure {
         }
     }
 
+    /// [`TimeScheme::Bdf2`]: the previous step's changes placed on this
+    /// step's start mesh (face masses `m_face_start`): `e^n - e^{n-1}` per
+    /// cell from the accepted state's energy (the held one without a
+    /// remesh, the remesher's record of the remapped state after one) less
+    /// the start energy that step's rows used, carried through a remesh as
+    /// a conserved quantity; `r^{n-1}` per face at the same mass
+    /// coordinate; the face masses; the previous step. `Err` names why
+    /// there is none (backward Euler).
+    fn bdf_history(&self) -> Result<Bdf2Step, &'static str> {
+        let c = self.bdf_carry.as_ref().ok_or("first step")?;
+        let m_now = &self.m_face_start;
+        if !self.bdf_events.remeshed {
+            if *m_now != c.m_face || self.e_held.len() != c.e_start.len() {
+                return Err("no history on this mesh");
+            }
+            let de = self
+                .e_held
+                .iter()
+                .zip(&c.e_start)
+                .map(|(a, b)| a - b)
+                .collect();
+            return Ok(Bdf2Step {
+                de,
+                r_prev: c.r_start.clone(),
+                m_face: m_now.clone(),
+                dt_prev: c.dt,
+            });
+        }
+        let slot = self.old_energy.as_ref().ok_or("no history on this mesh")?;
+        let g = slot.lock().map_err(|_| "no history on this mesh")?;
+        let old = g.as_ref().ok_or("no history on this mesh")?;
+        if face_masses(&old.dm) != c.m_face || old.e.len() != c.e_start.len() {
+            return Err("no history on this mesh");
+        }
+        // Kept cells hold the accepted state's material bit for bit, so
+        // their energy is this state's; the remesher evaluated the others.
+        let mut e_old = old.e.clone();
+        for (i, k) in old.moved.iter().enumerate() {
+            if let (Some(k), Some(e)) = (k, self.e_held.get(i)) {
+                if let Some(v) = e_old.get_mut(*k) {
+                    *v = *e;
+                }
+            }
+        }
+        if e_old.iter().any(|v| !v.is_finite()) {
+            return Err("no history on this mesh");
+        }
+        let de_old: Vec<f64> =
+            e_old.iter().zip(&c.e_start).map(|(a, b)| a - b).collect();
+        let mut de = remap_conserved(&c.m_face, &de_old, m_now);
+        #[allow(clippy::float_cmp)] // exactly 0 means no fault planted
+        if self.bdf_history_fault != 0.0 {
+            for v in &mut de {
+                *v *= 1.0 + self.bdf_history_fault;
+            }
+        }
+        let ln_rp: Vec<f64> = c.r_start.iter().map(|r| Exact::ln(*r)).collect();
+        let rp = start_radii(m_now, &c.m_face, &ln_rp);
+        Ok(Bdf2Step {
+            de,
+            r_prev: rp,
+            m_face: m_now.clone(),
+            dt_prev: c.dt,
+        })
+    }
+
+    /// The try's [`TimeScheme::Bdf2`] constants from this step's history,
+    /// on the try's mesh (a mass change carries `de` with the material, as
+    /// the start energy, and `r^{n-1}` to the try's face masses), or
+    /// backward Euler with the reason.
+    fn set_bdf_try(&mut self, products: &StepProducts, dt: f64) {
+        self.bdf_try = None;
+        if self.time_scheme != TimeScheme::Bdf2 {
+            self.bdf_reason = "off";
+            return;
+        }
+        let Some(Bdf2Step {
+            de,
+            r_prev: rp,
+            m_face: m_step,
+            dt_prev,
+        }) = &self.bdf_step
+        else {
+            self.bdf_reason = self.bdf_step_reason;
+            return;
+        };
+        if self.bdf_events.rejected {
+            self.bdf_reason = "rejected try";
+            return;
+        }
+        let w = dt / dt_prev;
+        if w.is_nan() || w > BDF2_MAX_RATIO {
+            self.bdf_reason = "step ratio";
+            return;
+        }
+        let (a, b) = bdf2_weights(w);
+        let mut de = de.clone();
+        if let Some(map) = &products.mass_map {
+            let held = de.clone();
+            for k in 0..map.region {
+                let (mut m, mut e) = (0.0, 0.0);
+                for &(cell, mass) in
+                    &map.pieces[map.starts[k]..map.starts[k + 1]]
+                {
+                    m += mass;
+                    e += mass * held[cell.unwrap_or(0)];
+                }
+                de[k] = e / m;
+            }
+        }
+        let r_prev = if self.m_face == *m_step {
+            rp.clone()
+        } else {
+            let ln_rp: Vec<f64> = rp.iter().map(|r| Exact::ln(*r)).collect();
+            start_radii(&self.m_face, m_step, &ln_rp)
+        };
+        self.bdf_try = Some(Bdf2Terms { a, b, de, r_prev });
+        self.bdf_reason = "";
+    }
+
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
         let r_start = if self.energy_form == EnergyForm::TotalEnergy {
             &self.r_start
@@ -1151,6 +1560,68 @@ impl Component for StarStructure {
                 crate::diag::set("energy", s);
             }
         }
+        if self.time_scheme == TimeScheme::Bdf2 {
+            if let Some(slot) = &self.bdf_record {
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(Bdf2Record {
+                        terms: self.bdf_try.clone(),
+                        reason: self.bdf_reason,
+                    });
+                }
+            }
+            self.bdf_carry =
+                (self.m_face == face_masses(&accepted.dm)).then(|| Bdf2Carry {
+                    e_start: self.e_start.clone(),
+                    r_start: self.r_start.clone(),
+                    m_face: self.m_face.clone(),
+                    dt: self.dt_try,
+                });
+        }
+    }
+
+    fn on_remesh(&mut self) {
+        self.bdf_events.remeshed = true;
+    }
+
+    fn on_reject(&mut self) {
+        self.bdf_events.rejected = true;
+    }
+
+    fn snapshot(&self) -> Vec<f64> {
+        // [n, dt, e_start (n), r_start (n), m_face (n)] or empty.
+        let Some(c) = &self.bdf_carry else {
+            return Vec::new();
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let mut v = vec![c.m_face.len() as f64, c.dt];
+        v.extend(&c.e_start);
+        v.extend(&c.r_start);
+        v.extend(&c.m_face);
+        v
+    }
+
+    fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        if data.is_empty() {
+            self.bdf_carry = None;
+            return Ok(());
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let n = data[0] as usize;
+        if data.len() != 2 + 3 * n {
+            return Err(format!(
+                "star-structure snapshot of {} numbers for {n} zones",
+                data.len()
+            ));
+        }
+        let part = |i: usize| data[2 + i * n..2 + (i + 1) * n].to_vec();
+        self.bdf_carry = Some(Bdf2Carry {
+            e_start: part(0),
+            r_start: part(1),
+            m_face: part(2),
+            dt: data[1],
+        });
+        self.bdf_events.remeshed = false;
+        Ok(())
     }
 }
 
@@ -1241,6 +1712,15 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 })?,
         };
         self.m_face = face_masses(&trial.dm);
+        self.dt_try = dt;
+        if self.time_scheme == TimeScheme::Bdf2
+            && self.energy_form != EnergyForm::TotalEnergy
+        {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: "BDF2 needs the total-energy form".into(),
+            });
+        }
         if self.energy_form == EnergyForm::TotalEnergy {
             self.r_start =
                 start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
@@ -1259,7 +1739,16 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             if let Some(map) = &products.mass_map {
                 self.remapped_held_start(map);
             }
+            self.set_bdf_try(products, dt);
             return Ok(());
+        }
+        if self.time_scheme == TimeScheme::Bdf2 {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message:
+                    "BDF2 needs the held start energy and the total-energy form"
+                        .into(),
+            });
         }
         // Start-of-step energy at the start density and temperature with
         // the try's composition: one EOS batch.
@@ -1505,6 +1994,19 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 }
             }
         }
+        if self.time_scheme == TimeScheme::Bdf2 {
+            match self.bdf_history() {
+                Ok(h) => {
+                    self.bdf_step = Some(h);
+                    self.bdf_step_reason = "";
+                }
+                Err(why) => {
+                    self.bdf_step = None;
+                    self.bdf_step_reason = why;
+                }
+            }
+        }
+        self.bdf_events = Bdf2Events::default();
         let l_max = state.lum.iter().fold(0.0_f64, |a, l| a.max(l.abs()));
         self.l_scale = l_max.max(1e-6 * L_SUN);
         if self.record_budget {
@@ -1551,7 +2053,7 @@ mod energy_form_tests {
         let (dm, ln_r, ln_r0, ln_p) = toy(n);
         let dt = 3e9;
         let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
-        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt);
+        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, None);
         let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
         // Potential energy as a state function, MESA's cell form.
         let m = face_masses(&dm);
@@ -1585,7 +2087,7 @@ mod energy_form_tests {
         let dt = 3e9;
         // Interior, surface and centre zones.
         for k in [2usize, 0, 5] {
-            let t = total_zone(k, &dm, &m, &r0, dt);
+            let t = total_zone(k, &dm, &m, &r0, dt, None);
             let x = [
                 if k > 0 { ln_p[k - 1] } else { 0.0 },
                 ln_p[k],
@@ -1624,6 +2126,174 @@ mod energy_form_tests {
                 );
             }
         }
+    }
+
+    /// BDF2 constants for the toy: weights of `omega = 0.8`, a held
+    /// energy change per cell and previous radii outside the start radii.
+    fn toy_bdf(dm: &[f64], r0: &[f64]) -> Bdf2Terms {
+        let (a, b) = bdf2_weights(0.8);
+        let mut de = vec![1e12; dm.len()];
+        let mut f = 1.0;
+        for v in &mut de {
+            *v *= f;
+            f += 0.1;
+        }
+        let steps = [0.0, 1e-4, 2e-4];
+        Bdf2Terms {
+            a,
+            b,
+            de,
+            r_prev: r0
+                .iter()
+                .enumerate()
+                .map(|(k, r)| r * (1.0 + 0.008 + steps[k % 3]))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn the_bdf2_total_energy_terms_telescope_to_the_weighted_changes_of_potential_energy_plus_the_surface_work(
+    ) {
+        let n = 40;
+        let (dm, ln_r, ln_r0, ln_p) = toy(n);
+        let dt = 3e9;
+        let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
+        let t = toy_bdf(&dm, &r0);
+        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt, Some(&t));
+        let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
+        let m = face_masses(&dm);
+        let pe = |r: &[f64]| -> f64 {
+            (0..n)
+                .map(|k| {
+                    let inner =
+                        if k + 1 < n { m[k + 1] / r[k + 1] } else { 0.0 };
+                    -0.5 * G * dm[k] * (m[k] / r[k] + inner)
+                })
+                .sum()
+        };
+        let r: Vec<f64> = ln_r.iter().map(|v| Exact::exp(*v)).collect();
+        let w0 = surface_work_bdf2(
+            Exact::exp(ln_p[0]),
+            r[0],
+            r0[0],
+            dt,
+            (t.a, t.b, t.r_prev[0]),
+        );
+        let rhs = (t.a * (pe(&r) - pe(&r0)) - t.b * (pe(&r0) - pe(&t.r_prev)))
+            / dt
+            + w0;
+        let scale: f64 = (0..n).map(|k| (dm[k] * rates[k]).abs()).sum::<f64>();
+        assert!(
+            (lhs - rhs).abs() < 1e-12 * scale,
+            "sum {lhs:e} vs weighted dPE/dt + W0 {rhs:e} (scale {scale:e})"
+        );
+        // The held change is the internal plus potential energy change of
+        // the previous step on these cells.
+        let held = t.held_change(&dm, &r0);
+        let want: f64 = (0..n).map(|k| dm[k] * t.de[k]).sum::<f64>() + pe(&r0)
+            - pe(&t.r_prev);
+        assert!(
+            (held - want).abs() < 1e-12 * want.abs(),
+            "held {held:e} vs {want:e}"
+        );
+    }
+
+    #[test]
+    fn the_bdf2_total_energy_partials_match_central_differences() {
+        let (dm, ln_r, ln_r0, ln_p) = toy(6);
+        let m = face_masses(&dm);
+        let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
+        let bdf = toy_bdf(&dm, &r0);
+        let dt = 3e9;
+        for k in [2usize, 0, 5] {
+            let t = total_zone(k, &dm, &m, &r0, dt, Some(&bdf));
+            let x = [
+                if k > 0 { ln_p[k - 1] } else { 0.0 },
+                ln_p[k],
+                ln_r[k],
+                if k + 1 < 6 { ln_p[k + 1] } else { 0.0 },
+                if k + 1 < 6 { ln_r[k + 1] } else { 0.0 },
+            ];
+            let f = |x: [f64; 5]| -> f64 {
+                total_energy_terms::<Plain<Exact>>(
+                    &t,
+                    (k > 0).then(|| Plain::new(x[0])),
+                    Plain::new(x[1]),
+                    Plain::new(x[2]),
+                    (k + 1 < 6).then(|| (Plain::new(x[3]), Plain::new(x[4]))),
+                )
+                .val()
+            };
+            let d = total_energy_terms::<D5>(
+                &t,
+                (k > 0).then(|| D5::var(x[0], 0)),
+                D5::var(x[1], 1),
+                D5::var(x[2], 2),
+                (k + 1 < 6).then(|| (D5::var(x[3], 3), D5::var(x[4], 4))),
+            );
+            for i in 0..5 {
+                let h = 1e-6;
+                let (mut a, mut b) = (x, x);
+                a[i] += h;
+                b[i] -= h;
+                let fd = (f(a) - f(b)) / (2.0 * h);
+                let s = d.d[i].abs().max(fd.abs()).max(1e-30 * f(x).abs());
+                assert!(
+                    (d.d[i] - fd).abs() <= 1e-6 * s,
+                    "zone {k} variable {i}: dual {:e} fd {fd:e}",
+                    d.d[i]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_bdf2_difference_is_exact_for_quadratics_on_uneven_steps() {
+        // y = c0 + c1 t + c2 t^2 at t_{n-1} = 0, t_n = h0, t_{n+1} = h0 + h:
+        // the BDF2 difference is y'(t_{n+1}) to round-off for any ratio.
+        let (c0, c1, c2) = (3.0, -1.7, 0.45);
+        let y = |t: f64| c0 + c1 * t + c2 * t * t;
+        for (h0, h) in [(1.0, 1.0), (1.0, 1.5), (2.0, 0.7), (0.3, 0.33)] {
+            let (a, b) = bdf2_weights(h / h0);
+            let t1 = h0 + h;
+            let d = (a * (y(t1) - y(h0)) - b * (y(h0) - y(0.0))) / h;
+            let want = c1 + 2.0 * c2 * t1;
+            assert!(
+                (d - want).abs() < 1e-13 * want.abs().max(1.0),
+                "steps {h0} {h}: {d} vs {want}"
+            );
+        }
+        assert_eq!(bdf2_weights(0.0), (1.0, 0.0), "omega 0 is backward Euler");
+    }
+
+    #[test]
+    fn the_conservative_remap_keeps_the_integral_splits_copy_and_merges_average(
+    ) {
+        let dm_old = [2.0, 1.0, 3.0, 0.5, 1.5];
+        let q = [1.0, -2.0, 4.0, 7.0, 0.25];
+        let m_old = face_masses(&dm_old);
+        // Cell 1 split in halves, cells 3 and 4 merged.
+        let dm_new = [2.0, 0.5, 0.5, 3.0, 2.0];
+        let m_new = face_masses(&dm_new);
+        let got = remap_conserved(&m_old, &q, &m_new);
+        let total = |dm: &[f64], q: &[f64]| -> f64 {
+            dm.iter().zip(q).map(|(a, b)| a * b).sum()
+        };
+        let (t0, t1) = (total(&dm_old, &q), total(&dm_new, &got));
+        assert!((t0 - t1).abs() < 1e-14 * t0.abs(), "{t0} vs {t1}");
+        assert_eq!(got[0], q[0]);
+        assert_eq!(got[1], q[1]);
+        assert_eq!(got[2], q[1]);
+        assert_eq!(got[3], q[2]);
+        let merged = (0.5 * 7.0 + 1.5 * 0.25) / 2.0;
+        assert!((got[4] - merged).abs() < 1e-15, "{} vs {merged}", got[4]);
+        // A mesh shifted against the old one (no shared faces) still
+        // conserves the integral.
+        let dm_shift = [1.3, 2.2, 0.9, 2.6, 1.0];
+        let m_shift = face_masses(&dm_shift);
+        let g = remap_conserved(&m_old, &q, &m_shift);
+        let t2 = total(&dm_shift, &g);
+        assert!((t0 - t2).abs() < 1e-14 * t0.abs(), "{t0} vs {t2}");
     }
 
     #[test]

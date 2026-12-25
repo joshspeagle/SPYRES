@@ -289,6 +289,11 @@ pub struct StarConfig {
     /// Lab fault injection: the remesh plan's `e` of every cell times
     /// `1 + plan_e_fault` (`0`, none, by default).
     pub plan_e_fault: f64,
+    /// Lab fault injection (`#2225`): factor `1 + bdf_history_fault` on
+    /// the held energy changes that [`crate::physics::TimeScheme::Bdf2`]
+    /// carries through a remesh (`0`, none, by default), for the test of
+    /// the run's energy ledger.
+    pub bdf_history_fault: f64,
     /// What the engine does with the shared microphysics after a remesh
     /// ([`spyres_next_engine::RemeshRefresh`], default moving the cells the
     /// remesh kept when they were evaluated at their state).
@@ -303,6 +308,11 @@ pub struct StarConfig {
     /// ([`crate::physics::EnergyForm`], `#2225`): local pressure work by
     /// default; MESA's `dedt` total-energy form under measurement.
     pub energy_form: crate::physics::EnergyForm,
+    /// Time discretisation of the energy equation
+    /// ([`crate::physics::TimeScheme`], `#2225`): backward Euler as MESA
+    /// by default; BDF2 (a departure, with the total-energy form) under
+    /// measurement.
+    pub time_scheme: crate::physics::TimeScheme,
     /// LAB (arm B): MESA's default timestep limits as the step rule
     /// ([`crate::mesa_limits`]); our estimates only veto and report.
     pub mesa_limits: bool,
@@ -420,11 +430,13 @@ impl StarConfig {
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
             energy_form: crate::physics::EnergyForm::LocalWork,
+            time_scheme: crate::physics::TimeScheme::BackwardEuler,
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
             remap_ln_t_fault: 0.0,
             plan_e_fault: 0.0,
+            bdf_history_fault: 0.0,
             remesh_refresh: spyres_next_engine::RemeshRefresh::Exact,
             opacity: KapSource::Fast,
             mesa_limits: false,
@@ -706,6 +718,13 @@ impl StarConfig {
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.energy_form = self.energy_form;
+                s.time_scheme = self.time_scheme;
+                s.bdf_history_fault = self.bdf_history_fault;
+                if self.time_scheme == crate::physics::TimeScheme::Bdf2 {
+                    s.old_energy =
+                        self.remesh.then(|| Arc::clone(&mesh.old_energy));
+                    s.bdf_record = Some(Arc::new(std::sync::Mutex::new(None)));
+                }
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
                 s.burn_record.clone_from(&composer.burn_record);
@@ -844,10 +863,12 @@ impl StarConfig {
             structure_eps_nuc_factor,
             remap_ln_t_fault,
             plan_e_fault,
+            bdf_history_fault,
             remesh_refresh,
             opacity,
             start_energy,
             energy_form,
+            time_scheme,
             mesa_limits,
             mesa_controls,
             veto,
@@ -931,10 +952,12 @@ impl StarConfig {
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
             ("remap_ln_t_fault", d(remap_ln_t_fault)),
             ("plan_e_fault", d(plan_e_fault)),
+            ("bdf_history_fault", d(bdf_history_fault)),
             ("remesh_refresh", d(remesh_refresh)),
             ("opacity", d(opacity)),
             ("start_energy", d(start_energy)),
             ("energy_form", d(energy_form)),
+            ("time_scheme", d(time_scheme)),
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),
             ("veto", d(veto)),

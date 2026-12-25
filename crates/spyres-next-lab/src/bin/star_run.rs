@@ -284,6 +284,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => {}
     }
+    // `STAR_TIME_SCHEME=be|bdf2` (lab, `#2225`): the energy equation's
+    // time discretisation, backward Euler (MESA) or variable-step BDF2 (a
+    // departure; needs the total-energy form); unset keeps the case's.
+    match env.word("STAR_TIME_SCHEME", &["be", "bdf2"])?.as_deref() {
+        Some("be") => {
+            cfg.time_scheme =
+                spyres_next_star::physics::TimeScheme::BackwardEuler;
+        }
+        Some(_) => {
+            cfg.time_scheme = spyres_next_star::physics::TimeScheme::Bdf2;
+        }
+        None => {}
+    }
     if let Some(c) = num("STAR_CACHE")? {
         cfg.cache_target = c;
     }
@@ -1005,6 +1018,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         std::fs::write(out.join("energy.tsv"), t)?;
+        // Ledger of the kept material's total energy (total-energy form):
+        // the sum over steps of the change from the fluxes and from the
+        // states, over the energy radiated.
+        let (mut lp, mut la, mut ld, mut nl) = (0.0, 0.0, 0.0, 0_usize);
+        let (mut lr, mut prev_l) = (0.0, 0.0);
+        for r in &res.steps {
+            if let Some(l) = r.ledger {
+                lp += l.pred;
+                la += l.actual;
+                ld += (l.pred - l.actual).abs();
+                // The recurrence: the previous step's own ledger value.
+                let ln = (l.flux_dt + l.b * prev_l) / l.a;
+                lr += ln;
+                prev_l = ln;
+                nl += 1;
+            } else {
+                prev_l = 0.0;
+            }
+        }
+        if nl > 0 {
+            let _ = writeln!(
+                txt,
+                "energy ledger over {nl} steps / energy radiated: from the states {:.6e}; from the fluxes with the held changes {:.6e} (difference {:.3e}, sum of |step differences| {:.3e}); by the recurrence {:.6e} (difference {:.3e})",
+                la / er,
+                lp / er,
+                (lp - la) / er,
+                ld / er,
+                lr / er,
+                (lr - la) / er
+            );
+        }
+        if cfg.time_scheme == spyres_next_star::physics::TimeScheme::Bdf2 {
+            let mut why: Vec<(&str, usize)> = Vec::new();
+            for r in &res.steps {
+                let k = r.scheme.unwrap_or("no record");
+                match why.iter_mut().find(|(n, _)| *n == k) {
+                    Some(e) => e.1 += 1,
+                    None => why.push((k, 1)),
+                }
+            }
+            let _ = writeln!(txt, "time scheme by step: {why:?}");
+        }
         let _ = writeln!(
             txt,
             "energy error / energy radiated (NaN unless STAR_ROW=fresh): signed {:.3e} absolute {:.3e}",
@@ -1244,6 +1299,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_ENERGY", Form::Flag),
     ("STAR_E_START", Form::Words(&["trial", "held"])),
     ("STAR_ENERGY_FORM", Form::Words(&["local", "total"])),
+    ("STAR_TIME_SCHEME", Form::Words(&["be", "bdf2"])),
     ("STAR_FACE_LOG", Form::Flag),
     ("STAR_FAULT_EPS", Form::Real),
     ("STAR_FAULT_PLAN_E", Form::Real),
@@ -1371,6 +1427,7 @@ enum Form {
 /// must be named in `STAR_ALLOW_MISSING`.
 const CASE_OVERRIDES: &[&str] = &[
     "STAR_ENERGY_FORM",
+    "STAR_TIME_SCHEME",
     "STAR_GLITCHES",
     "STAR_LEDOUX",
     "STAR_LOG_L_UPPER",

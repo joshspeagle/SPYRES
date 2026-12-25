@@ -217,6 +217,28 @@ fn restore_continues_bit_identically_with_local_error_estimates() {
     check_restart(&cfg);
 }
 
+#[test]
+fn restore_continues_bit_identically_under_bdf2() {
+    // Reads the held energy change and radii of the previous step: the
+    // restored engine takes BDF2 on its first step, not backward Euler.
+    let mut cfg = default_config();
+    cfg.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
+    cfg.time_scheme = spyres_next_star::physics::TimeScheme::Bdf2;
+    check_restart(&cfg);
+    // Not vacuous: the same steps under backward Euler end elsewhere.
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let mut be_cfg = cfg.clone();
+    be_cfg.time_scheme = spyres_next_star::physics::TimeScheme::BackwardEuler;
+    let (mut x, mut y) = (
+        engine(&cfg, &micro, start_state()),
+        engine(&be_cfg, &micro, start_state()),
+    );
+    for _ in 0..4 {
+        let _ = (step(&mut x), step(&mut y));
+    }
+    assert_ne!(diff(x.state(), y.state()), "", "BDF2 changed nothing");
+}
+
 /// Step sizes of the schedule tests, in units of the first step.
 const SCHEDULE: [f64; 11] =
     [1.0, 1.3, 0.8, 1.5, 0.9, 1.2, 1.1, 0.7, 1.4, 1.0, 1.25];

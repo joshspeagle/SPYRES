@@ -161,13 +161,24 @@ impl Micro {
         map: Option<&MassMap>,
         dt: f64,
     ) -> Result<(f64, f64, f64), StarError> {
-        self.energy_balance_with(prev, d_prev, cur, cur_eval, map, dt, true)
+        self.energy_balance_with(
+            prev, d_prev, cur, cur_eval, map, dt, true, None, &mut None,
+        )
     }
 
     /// [`Micro::energy_balance_of`], with `trial` choosing whether the
     /// first balance (the energy at `prev`'s density and temperature with
     /// `cur`'s composition, one EOS batch) is evaluated; without it that
     /// balance is `NaN` and the conservative one needs no evaluation.
+    /// With `bdf` (the step's [`crate::physics::TimeScheme::Bdf2`]
+    /// constants), the balances are those of BDF2. In the total-energy
+    /// form, `ledger` receives the step's change of the total energy of the
+    /// material kept over the step `(from the fluxes, from the states)`
+    /// (erg): `[dt (sum dm eps - L_0 + W_0) + b H] / a` with the held
+    /// change `H` ([`crate::physics::Bdf2Terms::held_change`]; `a = 1`,
+    /// `b = 0` under backward Euler), and `E(cur)` less the start state's
+    /// energy of the kept material at the start radii. The two agree to
+    /// the solve's residual.
     ///
     /// # Errors
     /// On a provider failure.
@@ -181,6 +192,8 @@ impl Micro {
         map: Option<&MassMap>,
         dt: f64,
         trial: bool,
+        bdf: Option<&crate::physics::Bdf2Terms>,
+        ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
         let mut e_a = if trial {
@@ -210,23 +223,27 @@ impl Micro {
         }
         // MESA's `dedt` form: the potential and work-flux terms per zone,
         // with the start radii at the same mass coordinates.
-        let total = (self.energy_form
-            == crate::physics::EnergyForm::TotalEnergy)
-            .then(|| {
-                let r0 = crate::physics::start_radii(
-                    &crate::physics::face_masses(&cur.dm),
-                    &crate::physics::face_masses(&prev.dm),
-                    &prev.ln_r,
-                );
-                crate::physics::total_energy_rates(
-                    &cur.dm,
-                    &cur.ln_r,
-                    &d.eos.ln_p.val,
-                    &r0,
-                    dt,
-                )
-            });
-        let (mut sources, mut sources_c) = (0.0, 0.0);
+        let total_form =
+            self.energy_form == crate::physics::EnergyForm::TotalEnergy;
+        let r0 = total_form.then(|| {
+            crate::physics::start_radii(
+                &crate::physics::face_masses(&cur.dm),
+                &crate::physics::face_masses(&prev.dm),
+                &prev.ln_r,
+            )
+        });
+        let total = r0.as_ref().map(|r0| {
+            crate::physics::total_energy_rates(
+                &cur.dm,
+                &cur.ln_r,
+                &d.eos.ln_p.val,
+                r0,
+                dt,
+                bdf,
+            )
+        });
+        let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
+        let (mut sources, mut sources_c, mut lsrc) = (0.0, 0.0, 0.0);
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
             let p = Exact::exp(d.eos.ln_p.val[k]);
@@ -235,10 +252,22 @@ impl Micro {
                 None => p * (1.0 / rho - 1.0 / rho0[k]) / dt,
             };
             let eps = net.eps_nuc.val[k] - d.neu.eps_neu.val[k];
-            let eps_grav = (e_a[k] - d.eos.e.val[k]) / dt - work;
-            let eps_grav_c = (e_c[k] - d.eos.e.val[k]) / dt - work;
+            let (eps_grav, eps_grav_c) = match bdf {
+                None => (
+                    (e_a[k] - d.eos.e.val[k]) / dt - work,
+                    (e_c[k] - d.eos.e.val[k]) / dt - work,
+                ),
+                Some(t) => (
+                    (b * t.de[k] - a * (d.eos.e.val[k] - e_a[k])) / dt - work,
+                    (b * t.de[k] - a * (d.eos.e.val[k] - e_c[k])) / dt - work,
+                ),
+            };
             sources += cur.dm[k] * (eps + eps_grav);
             sources_c += cur.dm[k] * (eps + eps_grav_c);
+            lsrc += cur.dm[k] * eps;
+        }
+        if let Some(r0) = &r0 {
+            *ledger = Some(step_ledger(cur, d, &e_c, r0, dt, lsrc, bdf));
         }
         Ok((cur.lum[0] - sources, cur.lum[0] - sources_c, cur.lum[0]))
     }
@@ -261,6 +290,8 @@ impl Micro {
         map: Option<&MassMap>,
         dt: f64,
         trial: bool,
+        bdf: Option<&crate::physics::Bdf2Terms>,
+        ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let Some(prev) = prev.filter(|p| p.n_zones() == cur.n_zones()) else {
             return Ok(not_measured(cur));
@@ -273,7 +304,9 @@ impl Micro {
                 &fresh.0
             }
         };
-        self.energy_balance_with(prev, d_prev, cur, cur_eval, map, dt, trial)
+        self.energy_balance_with(
+            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, ledger,
+        )
     }
 
     /// Start-of-step energies and density of the cells a mass change
@@ -682,6 +715,86 @@ pub struct StepRecord {
     /// Balance of the remap the step began with, if any
     /// ([`RemapBalance`]).
     pub remap: Option<RemapBalance>,
+    /// In the total-energy form with the energy check, the step's change
+    /// of the kept material's total energy ([`Ledger`]).
+    pub ledger: Option<Ledger>,
+    /// Under [`crate::physics::TimeScheme::Bdf2`], the step's scheme:
+    /// `bdf2`, or why backward Euler ([`crate::physics::Bdf2Record`]).
+    pub scheme: Option<&'static str>,
+}
+
+/// The step's [`Ledger`] in the total-energy form: the state `cur` with its
+/// EOS `d`, the kept material's start energy `e_c` (erg g^-1) and start
+/// radii `r0` (cm), the step `dt` (s) and the nuclear and neutrino
+/// sources `lsrc` (erg s^-1).
+fn step_ledger(
+    cur: &State,
+    d: &Derived,
+    e_c: &[f64],
+    r0: &[f64],
+    dt: f64,
+    lsrc: f64,
+    bdf: Option<&crate::physics::Bdf2Terms>,
+) -> Ledger {
+    let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
+    let p0 = Exact::exp(d.eos.ln_p.val[0]);
+    let r_0 = Exact::exp(cur.ln_r[0]);
+    let w0 = match bdf {
+        None => crate::physics::surface_work(p0, r_0, r0[0], dt),
+        Some(t) => crate::physics::surface_work_bdf2(
+            p0,
+            r_0,
+            r0[0],
+            dt,
+            (a, b, t.r_prev[0]),
+        ),
+    };
+    let held = bdf.map_or(0.0, |t| t.held_change(&cur.dm, r0));
+    let flux_dt = dt * (lsrc - cur.lum[0] + w0);
+    let ln_r0: Vec<f64> = r0.iter().map(|r| Exact::ln(*r)).collect();
+    let e_end: f64 = cur
+        .dm
+        .iter()
+        .zip(&d.eos.e.val)
+        .map(|(m, e)| m * e)
+        .sum::<f64>()
+        + crate::physics::grav_energy(&cur.dm, &cur.ln_r);
+    let e_kept: f64 = cur.dm.iter().zip(e_c).map(|(m, e)| m * e).sum::<f64>()
+        + crate::physics::grav_energy(&cur.dm, &ln_r0);
+    Ledger {
+        pred: (flux_dt + b * held) / a,
+        actual: e_end - e_kept,
+        flux_dt,
+        held,
+        a,
+        b,
+    }
+}
+
+/// One step's energy ledger in the total-energy form (erg): the change of
+/// the total energy of the material kept over the step from the fluxes,
+/// `pred = (flux_dt + b held) / a`, and from the states, `actual`; the
+/// fluxes `flux_dt = dt (sum dm eps - L_0 + W_0)`, the held change of the
+/// previous step on this step's cells `held`
+/// ([`crate::physics::Bdf2Terms::held_change`]) and the weights (`1`, `0`
+/// under backward Euler). A run's ledger follows the recurrence
+/// `L_n = (flux_dt + b L_{n-1}) / a` with the previous step's own value in
+/// place of `held`, so a held change that a remesh did not carry
+/// conservatively shows as a gap between `sum L_n` and `sum actual`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ledger {
+    /// Change from the fluxes with the held change (erg).
+    pub pred: f64,
+    /// Change from the states (erg).
+    pub actual: f64,
+    /// `dt (sum dm eps - L_0 + W_0)` (erg).
+    pub flux_dt: f64,
+    /// Held change of the previous step on this step's cells (erg).
+    pub held: f64,
+    /// BDF2 weights (`1`, `0` under backward Euler).
+    pub a: f64,
+    /// See `a`.
+    pub b: f64,
 }
 
 /// What a run produced.
@@ -821,6 +934,7 @@ fn not_measured(cur: &State) -> (f64, f64, f64) {
 /// ([`crate::rowmicro`]) and, with the energy check, the step's balance
 /// from them, both into `rec`; `prev` is the step's start state when it is
 /// on the same mesh, `kept` the last state with its row microphysics.
+#[allow(clippy::too_many_arguments)]
 fn measure(
     micro: &Micro,
     cfg: &StarConfig,
@@ -829,6 +943,7 @@ fn measure(
     start: Start<'_>,
     step: u64,
     rec: &mut StepRecord,
+    scheme: Option<&crate::physics::Bdf2Record>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
     let (eval, shift, exact) = row_micro(
@@ -855,6 +970,8 @@ fn measure(
         .map(|(dm, e)| dm * e)
         .sum::<f64>()
         + crate::physics::grav_energy(&cur.dm, &cur.ln_r);
+    let bdf = scheme.and_then(|r| r.terms.as_ref());
+    let mut ledger = None;
     rec.energy = Some(match (start, engine.remeshed_start()) {
         (Start::Same(prev), _) => micro.energy_balance_kept(
             kept,
@@ -864,6 +981,8 @@ fn measure(
             map,
             rec.dt,
             trial,
+            bdf,
+            &mut ledger,
         )?,
         // The step began from the remapped state: its balance starts
         // there, with the microphysics the engine held for it.
@@ -878,11 +997,21 @@ fn measure(
             if let Some(r) = record {
                 rec.remap = remap_balance(micro, old, &r, s1, &d1.eos.e.val)?;
             }
-            micro
-                .energy_balance_with(s1, &d1, cur, &eval, map, rec.dt, trial)?
+            micro.energy_balance_with(
+                s1,
+                &d1,
+                cur,
+                &eval,
+                map,
+                rec.dt,
+                trial,
+                bdf,
+                &mut ledger,
+            )?
         }
         (Start::Remeshed { .. }, None) => not_measured(cur),
     });
+    rec.ledger = ledger;
     Ok((eval, exact))
 }
 
@@ -1104,6 +1233,8 @@ struct MeshHandles {
     plan: Option<PlanSlot>,
     /// With remeshing, the record of the last remap.
     remap: Option<Arc<std::sync::Mutex<Option<RemapRecord>>>>,
+    /// Under BDF2, the structure's record of the accepted try's scheme.
+    bdf: Option<Arc<std::sync::Mutex<Option<crate::physics::Bdf2Record>>>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -1131,6 +1262,7 @@ fn star_engine(
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
         remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
+        bdf: comps.physics.bdf_record.clone(),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -1209,7 +1341,20 @@ pub fn evolve<P: MathPolicy>(
             total_energy: f64::NAN,
             row: (0.0, None),
             remap: None,
+            ledger: None,
+            scheme: None,
         };
+        let scheme = mesh
+            .bdf
+            .as_ref()
+            .and_then(|s| s.lock().ok().and_then(|g| g.clone()));
+        rec.scheme = scheme.as_ref().map(|s| {
+            if s.terms.is_some() {
+                "bdf2"
+            } else {
+                s.reason
+            }
+        });
         let start = if mesh_generation.load(Ordering::Acquire) == generation {
             Start::Same(&prev)
         } else {
@@ -1226,6 +1371,7 @@ pub fn evolve<P: MathPolicy>(
             start,
             steps.len() as u64,
             &mut rec,
+            scheme.as_ref(),
         )?;
         if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
