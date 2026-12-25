@@ -338,7 +338,8 @@ pub fn skye_liquid(
 #[allow(
     clippy::too_many_arguments,
     clippy::type_complexity,
-    clippy::similar_names
+    clippy::similar_names,
+    clippy::too_many_lines
 )]
 fn nonideal_liquid(
     ay: &[f64],

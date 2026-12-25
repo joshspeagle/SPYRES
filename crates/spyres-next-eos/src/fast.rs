@@ -388,8 +388,15 @@ pub const CHUNK: usize = 64;
 
 fn fields_mut(o: &mut EosOut) -> [&mut Field; 9] {
     [
-        &mut o.ln_p, &mut o.e, &mut o.s, &mut o.grad_ad, &mut o.cp,
-        &mut o.gamma1, &mut o.chi_rho, &mut o.chi_t, &mut o.delta,
+        &mut o.ln_p,
+        &mut o.e,
+        &mut o.s,
+        &mut o.grad_ad,
+        &mut o.cp,
+        &mut o.gamma1,
+        &mut o.chi_rho,
+        &mut o.chi_t,
+        &mut o.delta,
     ]
 }
 
@@ -503,7 +510,9 @@ impl Provider<Exact> for FastEos {
             .collect();
         for part in parts {
             let (start, local) = part?;
-            for (dst, src) in fields_mut(out).into_iter().zip(fields_mut(&mut { local })) {
+            for (dst, src) in
+                fields_mut(out).into_iter().zip(fields_mut(&mut { local }))
+            {
                 let len = src.val.len();
                 dst.val[start..start + len].copy_from_slice(&src.val);
                 dst.d_ln_rho[start..start + len].copy_from_slice(&src.d_ln_rho);

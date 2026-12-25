@@ -296,3 +296,55 @@ fn non_default_skye_phase_controls_send_every_zone_to_the_frozen_cascade_bit_ide
         }
     }
 }
+
+fn run_batch(eos: &FastEos, b: &ThermoBatch) -> EosOut {
+    let mut o = EosOut::default();
+    o.resize(b.len());
+    eos.eval_batch(
+        BatchKey::default(),
+        b,
+        &mut o,
+        &mut (),
+        &mut CostCounters::default(),
+    )
+    .unwrap();
+    o
+}
+
+#[test]
+fn provider_output_is_bit_identical_for_one_two_four_and_eight_threads_on_table_blend_skye_and_frozen_zones() {
+    let ids = chem_ids();
+    let grid = grid_batch();
+    let eos = FastEos::new(ids).unwrap();
+    let (wd_ids, wd) = white_dwarf_batch();
+    let wd_eos = FastEos::new(wd_ids).unwrap();
+    let pool = |t: usize| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(t)
+            .build()
+            .unwrap()
+    };
+    let one = pool(1);
+    let base =
+        one.install(|| (run_batch(&eos, &grid), run_batch(&wd_eos, &wd)));
+    for t in [2, 4, 8] {
+        let got = pool(t)
+            .install(|| (run_batch(&eos, &grid), run_batch(&wd_eos, &wd)));
+        for (a, b) in [(&base.0, &got.0), (&base.1, &got.1)] {
+            for (fa, fb) in fields(a).iter().zip(fields(b)) {
+                for (x, y) in [
+                    (&fa.val, &fb.val),
+                    (&fa.d_ln_rho, &fb.d_ln_rho),
+                    (&fa.d_ln_t, &fb.d_ln_t),
+                ] {
+                    assert!(
+                        x.iter()
+                            .zip(y.iter())
+                            .all(|(p, q)| p.to_bits() == q.to_bits()),
+                        "{t} threads differ from one"
+                    );
+                }
+            }
+        }
+    }
+}
