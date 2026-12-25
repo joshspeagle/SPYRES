@@ -64,6 +64,13 @@ pub trait Extras {
         None
     }
 
+    /// Whether [`Extras::extra_heat`] can return a value. `false` promises
+    /// it always returns `None`, so the rows can be assembled without the
+    /// extras, on the thread pool (`#2225`).
+    fn has_extra_heat(&self) -> bool {
+        true
+    }
+
     /// Called once before each step.
     fn start_step(&mut self, view: &StepView<'_>) -> HookAction {
         let _ = view;
@@ -86,4 +93,8 @@ pub trait Extras {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoExtras;
 
-impl Extras for NoExtras {}
+impl Extras for NoExtras {
+    fn has_extra_heat(&self) -> bool {
+        false
+    }
+}

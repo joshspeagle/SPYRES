@@ -54,7 +54,7 @@ use std::sync::Arc;
 
 use spyres_next_engine::assembly::{AssemblyCtx, RowContributor};
 use spyres_next_engine::error::{ConfigError, EngineError, SolveError};
-use spyres_next_engine::extras::Extras;
+use spyres_next_engine::extras::{Extras, NoExtras};
 use spyres_next_engine::kernel::ZoneSample;
 use spyres_next_engine::mesh::MassMap;
 use spyres_next_engine::micro::{
@@ -226,6 +226,126 @@ impl CellData<'_> {
             lum: D12::var(self.trial.lum[k], s * NV + o.l),
         }
     }
+
+    /// Cell `k`'s row inputs, owned.
+    fn packed(&self, k: usize) -> CellIn {
+        let d = self.derived;
+        let f = |f: &Field| [f.val[k], f.d_ln_rho[k], f.d_ln_t[k]];
+        let (e, er, et) = self.eps(k);
+        CellIn {
+            ln_rho: self.trial.ln_rho[k],
+            ln_t: self.trial.ln_t[k],
+            ln_r: self.trial.ln_r[k],
+            lum: self.trial.lum[k],
+            f: [
+                f(&d.eos.ln_p),
+                f(&d.eos.e),
+                f(&d.eos.grad_ad),
+                f(&d.eos.cp),
+                f(&d.eos.delta),
+                f(&d.kap.kap),
+                [e, er, et],
+            ],
+        }
+    }
+}
+
+/// One cell's row inputs, owned so pool tasks can hold them (`#2225`):
+/// the unknowns, and value, `d/d ln rho` and `d/d ln T` of ln P, e,
+/// `grad_ad`, cp, delta, kap and `eps_nuc - eps_neu`, in that order.
+#[derive(Debug, Clone, Copy)]
+struct CellIn {
+    ln_rho: f64,
+    ln_t: f64,
+    ln_r: f64,
+    lum: f64,
+    f: [[f64; 3]; 7],
+}
+
+impl CellIn {
+    /// As plain values.
+    fn plain<P: MathPolicy>(&self) -> Cell<Plain<P>> {
+        let v = |i: usize| Plain::new(self.f[i][0]);
+        Cell {
+            ln_rho: Plain::new(self.ln_rho),
+            ln_t: Plain::new(self.ln_t),
+            ln_p: v(0),
+            e: v(1),
+            grad_ad: v(2),
+            cp: v(3),
+            delta: v(4),
+            kap: v(5),
+            eps: v(6),
+            ln_r: Plain::new(self.ln_r),
+            lum: Plain::new(self.lum),
+        }
+    }
+
+    /// At stencil position `s`, with partials in the stencil slots.
+    fn dual<P: MathPolicy>(&self, s: usize, o: Offsets) -> Cell<D12<P>> {
+        let (sr, st) = (s * NV + o.rho, s * NV + o.t);
+        let lift = |i: usize| {
+            let [v, dr, dt] = self.f[i];
+            D12::<P>::with_partials(v, &[sr, st], &[dr, dt])
+        };
+        Cell {
+            ln_rho: D12::var(self.ln_rho, sr),
+            ln_t: D12::var(self.ln_t, st),
+            ln_p: lift(0),
+            e: lift(1),
+            grad_ad: lift(2),
+            cp: lift(3),
+            delta: lift(4),
+            kap: lift(5),
+            eps: lift(6),
+            ln_r: D12::var(self.ln_r, s * NV + o.r),
+            lum: D12::var(self.lum, s * NV + o.l),
+        }
+    }
+}
+
+/// Zones per pool task of the row assembly (`#2225`).
+const ROW_CHUNK: usize = 64;
+
+/// `row(z, out, own, inn)` of every zone in `zones` (of `nz`), on the
+/// pool in tasks of [`ROW_CHUNK`] zones, returned per task in zone order;
+/// every zone is computed on its own, so the result is the same for any
+/// thread count (`#2225`).
+fn rows_on_pool<T, F>(
+    zones: std::ops::Range<usize>,
+    nz: usize,
+    consts: Vec<ZoneConst>,
+    cells: Vec<CellIn>,
+    row: F,
+) -> Vec<Vec<T>>
+where
+    T: Send + 'static,
+    F: Fn(&ZoneConst, Option<&CellIn>, &CellIn, Option<&CellIn>) -> T
+        + Send
+        + Sync
+        + 'static,
+{
+    let lo = zones.start;
+    let c0 = lo.saturating_sub(1);
+    let n = zones.len();
+    spyres_next_micro::pool::map_chunks(
+        spyres_next_micro::pool::global(),
+        n.div_ceil(ROW_CHUNK),
+        move |c| {
+            (c * ROW_CHUNK..((c + 1) * ROW_CHUNK).min(n))
+                .map(|i| {
+                    let k = lo + i;
+                    let cell = |k: usize| &cells[k - c0];
+                    row(
+                        &consts[i],
+                        (k > 0).then(|| cell(k - 1)),
+                        cell(k),
+                        (k + 1 < nz).then(|| cell(k + 1)),
+                    )
+                })
+                .collect::<Vec<T>>()
+        },
+    )
 }
 
 /// Convection at face `k >= 1` between cells `out` (`k - 1`) and `own`
@@ -259,6 +379,7 @@ pub fn face_convection<R: Real>(
 }
 
 /// Constants of one zone's rows.
+#[derive(Clone, Copy)]
 struct ZoneConst {
     k: usize,
     dm: f64,
@@ -275,6 +396,11 @@ struct ZoneConst {
 
 /// The four residual rows of one zone, in the order
 /// (hydrostatic, temperature gradient, radius, luminosity).
+// Inlined at every call site: with the pool path a second call site for
+// the same instantiation stopped the compiler inlining it and cost 5 to 8%
+// on one thread (`#2225`).
+#[allow(clippy::inline_always)]
+#[inline(always)]
 fn zone_rows<R: Real, E: Extras>(
     z: &ZoneConst,
     out: Option<Cell<R>>,
@@ -525,6 +651,32 @@ impl StarStructure {
             conv: self.conv,
             surface_half_cell: self.surface_half_cell,
         }
+    }
+
+    /// The owned row inputs of `ctx.zones` for [`rows_on_pool`], or `None`
+    /// when the rows stay on the calling thread: a pool of one thread, a
+    /// range of at most one task, or extras that heat (`#2225`).
+    fn pool_inputs<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        cells: &CellData<'_>,
+    ) -> Option<(Vec<ZoneConst>, Vec<CellIn>)> {
+        let zones = ctx.zones.clone();
+        if spyres_next_micro::pool::global().threads() < 2
+            || zones.len() <= ROW_CHUNK
+            || ctx.extras.has_extra_heat()
+        {
+            return None;
+        }
+        let nz = ctx.trial.n_zones();
+        let consts = zones
+            .clone()
+            .map(|k| self.zone_const(ctx.dt, ctx.trial, k))
+            .collect();
+        let packed = (zones.start.saturating_sub(1)..(zones.end + 1).min(nz))
+            .map(|k| cells.packed(k))
+            .collect();
+        Some((consts, packed))
     }
 
     /// After a mass change, the start-of-step specific energy and density
@@ -829,6 +981,30 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
+        if let Some((consts, packed)) = self.pool_inputs(ctx, &cells) {
+            let rows = rows_on_pool(
+                ctx.zones.clone(),
+                nz,
+                consts,
+                packed,
+                |z, out, own, inn| {
+                    zone_rows(
+                        z,
+                        out.map(CellIn::plain::<P>),
+                        own.plain::<P>(),
+                        inn.map(CellIn::plain::<P>),
+                        &NoExtras,
+                    )
+                    .map(Real::val)
+                },
+            );
+            for (k, rows) in ctx.zones.clone().zip(rows.iter().flatten()) {
+                for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
+                    f[k * NV + pos] += r;
+                }
+            }
+            return Ok(());
+        }
         for k in ctx.zones.clone() {
             let z = self.zone_const(ctx.dt, trial, k);
             let rows = zone_rows(
@@ -863,6 +1039,28 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
+        if let Some((consts, packed)) = self.pool_inputs(ctx, &cells) {
+            let rows = rows_on_pool(
+                ctx.zones.clone(),
+                nz,
+                consts,
+                packed,
+                move |z, out, own, inn| {
+                    zone_rows(
+                        z,
+                        out.map(|c| c.dual::<P>(0, o)),
+                        own.dual::<P>(1, o),
+                        inn.map(|c| c.dual::<P>(2, o)),
+                        &NoExtras,
+                    )
+                    .map(|r| r.d)
+                },
+            );
+            for (k, rows) in ctx.zones.clone().zip(rows.iter().flatten()) {
+                add_jacobian_rows(jac, k, o, rows);
+            }
+            return Ok(());
+        }
         for k in ctx.zones.clone() {
             let z = self.zone_const(ctx.dt, trial, k);
             let rows = zone_rows(
@@ -888,6 +1086,31 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             }
         }
         Ok(())
+    }
+}
+
+/// Adds zone `k`'s row partials `rows` (rows in the order of
+/// [`zone_rows`], partials in stencil slots) to `jac`; zero partials are
+/// skipped, as on the serial path of [`RowContributor::jacobian`].
+fn add_jacobian_rows(
+    jac: &mut BlockTridiagonal,
+    k: usize,
+    o: Offsets,
+    rows: &[[f64; NS]; 4],
+) {
+    for (pos, r) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
+        for (s, d) in r.iter().enumerate() {
+            if *d == 0.0 {
+                continue;
+            }
+            let (zone, col) = (s / NV, s % NV);
+            let idx = jac.index(k, pos, col);
+            match zone {
+                0 => jac.lower[idx] += d,
+                1 => jac.diag[idx] += d,
+                _ => jac.upper[idx] += d,
+            }
+        }
     }
 }
 
