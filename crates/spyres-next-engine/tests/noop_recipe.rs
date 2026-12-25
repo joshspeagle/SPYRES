@@ -2163,7 +2163,11 @@ fn a_dirty_zone_policy_evaluates_fewer_zones_and_records_the_largest_correction(
 }
 
 #[test]
-fn a_held_factorization_survives_a_remesh_that_keeps_the_zone_count() {
+fn a_held_factorization_is_dropped_by_every_remesh_also_at_an_equal_zone_count(
+) {
+    // A remesh that keeps the count still moves zones (a split and a merge
+    // shift the zones between them by one index), so the factorization is
+    // refreshed after each one; this mesh remeshes before every step.
     let newton = ModularNewton::new(OneIteration, KeepFactor, FullStep, 10);
     let mut e = parts(
         Noop::<EosOut>::default(),
@@ -2178,7 +2182,7 @@ fn a_held_factorization_survives_a_remesh_that_keeps_the_zone_count() {
     for _ in 0..3 {
         assert_eq!(accepted_dt(e.step().unwrap()), DT);
     }
-    assert_eq!(e.work().factorizations, 1);
+    assert_eq!(e.work().factorizations, 3);
 }
 
 // ------------------------------------------------ third round (#2220)

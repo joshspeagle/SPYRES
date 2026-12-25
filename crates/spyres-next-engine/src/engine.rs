@@ -1567,12 +1567,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             let (cur, trial) = self.state.split();
             let term = c.mesh.remap(&plan, cur, trial, &mut self.work)?;
             trial.validate()?;
-            // A held factorization survives a remesh that keeps the zone
-            // count: the Newton solver treats it as a chord Jacobian and
-            // refreshes it when the iteration stops contracting.
-            if trial.n_zones() != cur.n_zones() {
-                c.newton.invalidate();
-            }
+            // The held factorization belongs to the old zones, also when
+            // the count is unchanged: after a split and a merge the zones
+            // between them sit one index further on (`#2222`).
+            c.newton.invalidate();
             let carried: Option<Vec<Vec<f64>>> = self
                 .past
                 .iter()
