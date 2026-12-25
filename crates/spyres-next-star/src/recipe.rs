@@ -292,6 +292,10 @@ pub struct StarConfig {
     /// Where the energy equation's start-of-step energy comes from
     /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
+    /// Work and gravitational terms of the energy equation
+    /// ([`crate::physics::EnergyForm`], `#2225`): local pressure work by
+    /// default; MESA's `dedt` total-energy form under measurement.
+    pub energy_form: crate::physics::EnergyForm,
     /// LAB (arm B): MESA's default timestep limits as the step rule
     /// ([`crate::mesa_limits`]); our estimates only veto and report.
     pub mesa_limits: bool,
@@ -407,6 +411,7 @@ impl StarConfig {
             },
             compose_stop: 1e-5,
             start_energy: StartEnergy::Held,
+            energy_form: crate::physics::EnergyForm::LocalWork,
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
@@ -659,6 +664,7 @@ impl StarConfig {
                 s.surface_half_cell = self.surface_half_cell;
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
+                s.energy_form = self.energy_form;
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
                 s.burn_record.clone_from(&composer.burn_record);
@@ -798,6 +804,7 @@ impl StarConfig {
             remesh_refresh,
             opacity,
             start_energy,
+            energy_form,
             mesa_limits,
             mesa_controls,
             veto,
@@ -883,6 +890,7 @@ impl StarConfig {
             ("remesh_refresh", d(remesh_refresh)),
             ("opacity", d(opacity)),
             ("start_energy", d(start_energy)),
+            ("energy_form", d(energy_form)),
             ("mesa_limits", d(mesa_limits)),
             ("mesa_controls", d(mesa_controls)),
             ("veto", d(veto)),

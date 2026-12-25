@@ -266,6 +266,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
         }
     }
+    // `STAR_ENERGY_FORM=local|total` (lab, `#2225`): the energy
+    // equation's work term as each cell's pressure work (`local`) or as
+    // MESA's `dedt` total-energy form (`total`); unset keeps the case's.
+    match env.word("STAR_ENERGY_FORM", &["local", "total"])?.as_deref() {
+        Some("local") => {
+            cfg.energy_form = spyres_next_star::physics::EnergyForm::LocalWork;
+        }
+        Some(_) => {
+            cfg.energy_form =
+                spyres_next_star::physics::EnergyForm::TotalEnergy;
+        }
+        None => {}
+    }
     if let Some(c) = num("STAR_CACHE")? {
         cfg.cache_target = c;
     }
@@ -1179,6 +1192,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_EDGE_DQ", Form::Real),
     ("STAR_ENERGY", Form::Flag),
     ("STAR_E_START", Form::Words(&["trial", "held"])),
+    ("STAR_ENERGY_FORM", Form::Words(&["local", "total"])),
     ("STAR_FACE_LOG", Form::Flag),
     ("STAR_FAULT_EPS", Form::Real),
     ("STAR_FAULT_PLAN_E", Form::Real),
@@ -1303,6 +1317,7 @@ enum Form {
 /// `STAR_*` variables that override a case's physics: in a case run each
 /// must be named in `STAR_ALLOW_MISSING`.
 const CASE_OVERRIDES: &[&str] = &[
+    "STAR_ENERGY_FORM",
     "STAR_GLITCHES",
     "STAR_LEDOUX",
     "STAR_LOG_L_UPPER",

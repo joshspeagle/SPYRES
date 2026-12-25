@@ -45,7 +45,10 @@ pub struct Micro {
     pub net: Arc<CompiledNetwork>,
     /// Under the Ledoux criterion: the EOS of the composition term and
     /// its smoothing, for the convection columns of the history rows.
-    pub ledoux: Option<(Arc<spyres_next_eos::FastEos>, crate::ledoux::Smoothing)>,
+    pub ledoux:
+        Option<(Arc<spyres_next_eos::FastEos>, crate::ledoux::Smoothing)>,
+    /// The structure equations' energy form, for the energy balance.
+    pub energy_form: crate::physics::EnergyForm,
 }
 
 impl Micro {
@@ -102,6 +105,7 @@ impl Micro {
             kap,
             net: Arc::new(net),
             ledoux,
+            energy_form: cfg.energy_form,
         })
     }
 
@@ -204,11 +208,32 @@ impl Micro {
                 prev, cur, map, d_prev, trial, &mut e_a, &mut e_c, &mut rho0,
             )?;
         }
+        // MESA's `dedt` form: the potential and work-flux terms per zone,
+        // with the start radii at the same mass coordinates.
+        let total = (self.energy_form
+            == crate::physics::EnergyForm::TotalEnergy)
+            .then(|| {
+                let r0 = crate::physics::start_radii(
+                    &crate::physics::face_masses(&cur.dm),
+                    &crate::physics::face_masses(&prev.dm),
+                    &prev.ln_r,
+                );
+                crate::physics::total_energy_rates(
+                    &cur.dm,
+                    &cur.ln_r,
+                    &d.eos.ln_p.val,
+                    &r0,
+                    dt,
+                )
+            });
         let (mut sources, mut sources_c) = (0.0, 0.0);
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
             let p = Exact::exp(d.eos.ln_p.val[k]);
-            let work = p * (1.0 / rho - 1.0 / rho0[k]) / dt;
+            let work = match &total {
+                Some(t) => t[k],
+                None => p * (1.0 / rho - 1.0 / rho0[k]) / dt,
+            };
             let eps = net.eps_nuc.val[k] - d.neu.eps_neu.val[k];
             let eps_grav = (e_a[k] - d.eos.e.val[k]) / dt - work;
             let eps_grav_c = (e_c[k] - d.eos.e.val[k]) / dt - work;
@@ -497,7 +522,9 @@ impl HistoryRow {
     ) -> Result<Self, StarError> {
         let eval = micro.evaluate(state)?;
         let glc = micro.composition_term(state, &eval.0)?;
-        Ok(Self::of_evaluated(state, dt, &eval, conv, &glc, iters, retries))
+        Ok(Self::of_evaluated(
+            state, dt, &eval, conv, &glc, iters, retries,
+        ))
     }
 
     /// [`HistoryRow::of`] from a fresh evaluation of `state` already made
@@ -851,7 +878,8 @@ fn measure(
             if let Some(r) = record {
                 rec.remap = remap_balance(micro, old, &r, s1, &d1.eos.e.val)?;
             }
-            micro.energy_balance_with(s1, &d1, cur, &eval, map, rec.dt, trial)?
+            micro
+                .energy_balance_with(s1, &d1, cur, &eval, map, rec.dt, trial)?
         }
         (Start::Remeshed { .. }, None) => not_measured(cur),
     });
@@ -993,7 +1021,8 @@ fn hand_to_plan(
 ) {
     let (d, net) = eval;
     let inputs = PlanInputs {
-        exact: exact.map_or_else(|| vec![true; state.n_zones()], <[bool]>::to_vec),
+        exact: exact
+            .map_or_else(|| vec![true; state.n_zones()], <[bool]>::to_vec),
         ln_rho: state.ln_rho.clone(),
         ln_t: state.ln_t.clone(),
         x: state.x.clone(),
@@ -1225,7 +1254,8 @@ pub fn evolve<P: MathPolicy>(
             not_reached = Some(g.clone());
             break;
         }
-        if let Some(why) = stop_reason(&row, cfg, xc_stop, steps.len(), max_steps)
+        if let Some(why) =
+            stop_reason(&row, cfg, xc_stop, steps.len(), max_steps)
         {
             stop = why;
             break;

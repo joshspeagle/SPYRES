@@ -16,7 +16,11 @@
 //!   the backward-Euler `eps_grav = -(e_k - e_k^n) / dt - P_k (1/rho_k -
 //!   1/rho_k^n) / dt`, where `e_k^n = e(rho_k^n, T_k^n, X_k)` is the
 //!   start-of-step energy re-evaluated with the composition after the split
-//!   burn and mixing, so a split composition jump does not enter `eps_grav`;
+//!   burn and mixing, so a split composition jump does not enter `eps_grav`
+//!   ([`EnergyForm::LocalWork`], the default); or MESA `26.4.1`'s `dedt`
+//!   form ([`EnergyForm::TotalEnergy`]), `eps_grav = -(e_k - e_k^n) / dt -
+//!   dpe_k / dt - (W_k - W_{k+1}) / dm_k`, with the change of the cell's
+//!   specific potential energy and the work flux `W` through its faces;
 //! - **hydrostatic** (`ln rho`), for `k >= 1`, `dP/dm = -G m / (4 pi r^4)`
 //!   across the face: `(P_{k-1} - P_k + dP_hse) / P_face` with
 //!   `dP_hse = G m_k dm_bar / (4 pi r_k^4)` and `dm_bar = (dm_{k-1} + dm_k)
@@ -78,6 +82,33 @@ use crate::consts::{FOUR_PI, G, L_SUN};
 use crate::dual::Dual;
 use crate::mlt::{mlt_criterion, Convection, FaceIn, FaceOut, MixClass};
 use crate::species::{A, N_SPECIES, Z};
+
+/// Form of the work and gravitational terms of the energy equation
+/// (`#2225`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EnergyForm {
+    /// `eps_grav = -(e - e^n)/dt - P_k (1/rho_k - 1/rho_k^n)/dt`, the
+    /// pressure work of each cell at the end of the step. Backward Euler
+    /// in the work: over a step in which `ln P` changes by `d`, the
+    /// compression heating is too large by about `d/2` of the work
+    /// (measured 7% on a contracting pre-main-sequence step).
+    #[default]
+    LocalWork,
+    /// MESA `26.4.1`'s `dedt` form (`star/private/hydro_energy.f90:102-112`,
+    /// `energy_eqn_option = 'dedt'`, no velocity): `de/dt + dpe/dt +
+    /// (W_k - W_{k+1})/dm_k`, with the cell's specific potential energy
+    /// `pe_k = -G (m_k / r_k + m_{k+1} / r_{k+1}) / 2`
+    /// (`star_utils.f90:2232`, `cell_specific_PE_qp`) and the work flux
+    /// through face `k`, `W_k = P_face,k 4 pi r_k^2 (r_k - r_k^n) / dt`
+    /// (`hydro_energy.f90:614`, `eval1_work`, and `:790`), `P_face` the
+    /// mass-weighted mean of the two cells' end-of-step pressures (the
+    /// outer cell's own at the surface). The work telescopes, so the
+    /// change of internal plus gravitational energy over the star equals
+    /// `dt (sum dm eps - L_surf - W_0)` exactly. `dpe` is written as a
+    /// difference, `G m (r - r^n) / (r r^n)` per face, so it needs no
+    /// extended precision.
+    TotalEnergy,
+}
 
 /// Unknowns per zone of the structure-only layout.
 pub const NV: usize = 4;
@@ -409,6 +440,8 @@ struct ZoneConst {
     mass: f64,
     e_start: f64,
     rho_start: f64,
+    /// The constants of [`EnergyForm::TotalEnergy`] (`None`: local work).
+    total: Option<TotalConst>,
     dt: f64,
     l_scale: f64,
     conv: Convection,
@@ -416,6 +449,23 @@ struct ZoneConst {
     /// face (0 without one).
     glc: f64,
     surface_half_cell: bool,
+}
+
+/// Constants of one zone's [`EnergyForm::TotalEnergy`] terms: its mass and
+/// its neighbours' (`dm_out` 0 at the surface, `dm_in` 0 at the centre),
+/// the masses inside its faces `k` and `k + 1` (g), the start radii of
+/// those faces at the same mass coordinates (cm; 0 at the centre) and the
+/// step (s).
+#[derive(Clone, Copy, Debug)]
+struct TotalConst {
+    dm: f64,
+    dm_out: f64,
+    dm_in: f64,
+    m_face: f64,
+    m_in: f64,
+    r_start: f64,
+    r_start_in: f64,
+    dt: f64,
 }
 
 /// The four residual rows of one zone, in the order
@@ -441,8 +491,19 @@ fn zone_rows<R: Real, E: Extras>(
         own.ln_r - c(1.0 / 3.0) * (r3_in + c(3.0 * z.dm / FOUR_PI) / rho).ln();
     // Luminosity.
     let l_in = inn.map_or(c(0.0), |i| i.lum);
-    let eps_grav = (c(z.e_start) - own.e) / c(z.dt)
-        - p * (c(1.0) / rho - c(1.0 / z.rho_start)) / c(z.dt);
+    let eps_grav = if let Some(t) = &z.total {
+        (c(z.e_start) - own.e) / c(z.dt)
+            - total_energy_terms(
+                t,
+                out.map(|o| o.ln_p),
+                own.ln_p,
+                own.ln_r,
+                inn.map(|i| (i.ln_p, i.ln_r)),
+            )
+    } else {
+        (c(z.e_start) - own.e) / c(z.dt)
+            - p * (c(1.0) / rho - c(1.0 / z.rho_start)) / c(z.dt)
+    };
     let sample = ZoneSample {
         k: z.k,
         dm: z.dm,
@@ -479,6 +540,146 @@ fn zone_rows<R: Real, E: Extras>(
         }
     };
     [hydro, tgrad, radius, lumin]
+}
+
+/// [`EnergyForm::TotalEnergy`]: `dpe_k/dt + (W_k - W_{k+1})/dm_k`
+/// (erg g^-1 s^-1) of zone `z` from the end-of-step `ln P` of the outer
+/// neighbour (none at the surface), the zone and the inner neighbour, and
+/// the zone's and inner neighbour's outer-face `ln r` (none at the centre,
+/// where `r = 0`: no work and no potential term).
+fn total_energy_terms<R: Real>(
+    z: &TotalConst,
+    ln_p_out: Option<R>,
+    ln_p: R,
+    ln_r: R,
+    inn: Option<(R, R)>,
+) -> R {
+    let c = R::cst;
+    let p = ln_p.exp();
+    let r = ln_r.exp();
+    // Face k (outer face of the zone).
+    let dr = r - c(z.r_start);
+    let p_face = match ln_p_out {
+        None => p,
+        Some(lp) => {
+            let alfa = z.dm_out / (z.dm_out + z.dm);
+            c(alfa) * p + c(1.0 - alfa) * lp.exp()
+        }
+    };
+    let w_out = p_face * c(FOUR_PI) * r * r * dr / c(z.dt);
+    let mut dpe = c(0.5 * G * z.m_face) * dr / (r * c(z.r_start));
+    let mut w_in = c(0.0);
+    if let Some((lp_in, lr_in)) = inn {
+        let r_in = lr_in.exp();
+        let dr_in = r_in - c(z.r_start_in);
+        let alfa = z.dm / (z.dm + z.dm_in);
+        let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
+        w_in = p_face_in * c(FOUR_PI) * r_in * r_in * dr_in / c(z.dt);
+        dpe = dpe + c(0.5 * G * z.m_in) * dr_in / (r_in * c(z.r_start_in));
+    }
+    dpe / c(z.dt) + (w_out - w_in) / c(z.dm)
+}
+
+/// The surface work rate `W_0 = P_0 4 pi r_0^2 (r_0 - r_0^n) / dt`
+/// (erg s^-1) of [`EnergyForm::TotalEnergy`]: the outer cell's pressure
+/// `p0` (dyn cm^-2), radius `r0` and start radius `r0_start` (cm).
+#[must_use]
+pub fn surface_work(p0: f64, r0: f64, r0_start: f64, dt: f64) -> f64 {
+    p0 * FOUR_PI * r0 * r0 * (r0 - r0_start) / dt
+}
+
+/// Per-zone `dpe/dt + (W_k - W_{k+1})/dm_k` of [`EnergyForm::TotalEnergy`]
+/// (erg g^-1 s^-1) for an end state with `dm`, `ln_r`, `ln_p` and face
+/// start radii `r_start` (cm, the same mass coordinates), over `dt` (s):
+/// the terms the structure rows use, for energy checks outside the solve.
+#[must_use]
+pub fn total_energy_rates(
+    dm: &[f64],
+    ln_r: &[f64],
+    ln_p: &[f64],
+    r_start: &[f64],
+    dt: f64,
+) -> Vec<f64> {
+    let nz = dm.len();
+    let m = face_masses(dm);
+    (0..nz)
+        .map(|k| {
+            let z = total_zone(k, dm, &m, r_start, dt);
+            total_energy_terms::<Plain<Exact>>(
+                &z,
+                (k > 0).then(|| Plain::new(ln_p[k - 1])),
+                Plain::new(ln_p[k]),
+                Plain::new(ln_r[k]),
+                (k + 1 < nz).then(|| {
+                    (Plain::new(ln_p[k + 1]), Plain::new(ln_r[k + 1]))
+                }),
+            )
+            .val()
+        })
+        .collect()
+}
+
+/// The [`TotalConst`] of zone `k` of a mesh with masses `dm`, face masses
+/// `m` and face start radii `r_start`, over `dt`.
+fn total_zone(
+    k: usize,
+    dm: &[f64],
+    m: &[f64],
+    r_start: &[f64],
+    dt: f64,
+) -> TotalConst {
+    let nz = dm.len();
+    TotalConst {
+        dm: dm[k],
+        dm_out: if k > 0 { dm[k - 1] } else { 0.0 },
+        dm_in: if k + 1 < nz { dm[k + 1] } else { 0.0 },
+        m_face: m[k],
+        m_in: if k + 1 < nz { m[k + 1] } else { 0.0 },
+        r_start: r_start[k],
+        r_start_in: if k + 1 < nz { r_start[k + 1] } else { 0.0 },
+        dt,
+    }
+}
+
+/// Start radii (cm) at the faces of a state with face masses `m` from a
+/// start state with face masses `m_start` and face `ln r` `ln_r_start`:
+/// the start state's own radii when the masses are the same, else `r^3`
+/// interpolated linearly in mass (the start surface's radius above the
+/// start mass).
+#[must_use]
+pub fn start_radii(m: &[f64], m_start: &[f64], ln_r_start: &[f64]) -> Vec<f64> {
+    let r0: Vec<f64> = ln_r_start.iter().map(|v| Exact::exp(*v)).collect();
+    if m.len() == m_start.len()
+        && m.iter()
+            .zip(m_start)
+            .all(|(a, b)| a.to_bits() == b.to_bits())
+    {
+        return r0;
+    }
+    let n0 = m_start.len();
+    m.iter()
+        .map(|&mk| {
+            if mk >= m_start[0] {
+                return r0[0];
+            }
+            // Faces run outward-in: m_start decreases with the index; the
+            // centre (m = 0, r = 0) closes the table.
+            let j = m_start.partition_point(|&x| x > mk);
+            let (m_hi, r_hi) = (m_start[j - 1], r0[j - 1]);
+            let (m_lo, r_lo) = if j < n0 {
+                (m_start[j], r0[j])
+            } else {
+                (0.0, 0.0)
+            };
+            if mk.to_bits() == m_hi.to_bits() {
+                return r_hi;
+            }
+            let f = (mk - m_lo) / (m_hi - m_lo);
+            let r3 = r_lo * r_lo * r_lo
+                + f * (r_hi * r_hi * r_hi - r_lo * r_lo * r_lo);
+            Exact::pow(r3, 1.0 / 3.0)
+        })
+        .collect()
 }
 
 /// Mass inside each face (g), summed from the centre with compensation.
@@ -619,6 +820,13 @@ pub struct StarStructure {
         Option<Arc<std::sync::Mutex<Option<crate::remesh::IterateRaw>>>>,
     /// The composition term held for this try's solve (empty: zero).
     glc: Vec<f64>,
+    /// Form of the energy equation's work and gravitational terms.
+    pub energy_form: EnergyForm,
+    /// Face `ln r` and face masses of the step's start state, and (per try)
+    /// the start radius at each trial face's mass coordinate (cm).
+    ln_r_start: Vec<f64>,
+    m_face_start: Vec<f64>,
+    r_start: Vec<f64>,
 }
 
 /// Start-of-step quantities for the energy budget (lab).
@@ -678,6 +886,10 @@ impl StarStructure {
             face_terms: None,
             plan_iterate: None,
             glc: Vec::new(),
+            energy_form: EnergyForm::LocalWork,
+            ln_r_start: Vec::new(),
+            m_face_start: Vec::new(),
+            r_start: Vec::new(),
         }
     }
 
@@ -742,6 +954,9 @@ impl StarStructure {
             mass: self.m_face[0],
             e_start: self.e_start[k],
             rho_start: self.rho_start[k],
+            total: (self.energy_form == EnergyForm::TotalEnergy).then(|| {
+                total_zone(k, &trial.dm, &self.m_face, &self.r_start, ctx_dt)
+            }),
             dt: ctx_dt,
             l_scale: self.l_scale,
             conv: self.conv,
@@ -865,7 +1080,12 @@ impl StarStructure {
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
-        for v in [&self.rho_start, &self.e_start, &self.m_face] {
+        let r_start = if self.energy_form == EnergyForm::TotalEnergy {
+            &self.r_start
+        } else {
+            &self.m_face
+        };
+        for v in [&self.rho_start, &self.e_start, &self.m_face, r_start] {
             if v.len() != nz {
                 return Err(SolveError::Shape {
                     expected: nz,
@@ -1021,6 +1241,10 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 })?,
         };
         self.m_face = face_masses(&trial.dm);
+        if self.energy_form == EnergyForm::TotalEnergy {
+            self.r_start =
+                start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
+        }
         self.rho_start =
             self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
         if self.record_budget {
@@ -1265,6 +1489,8 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.ln_rho_start.clone_from(&state.ln_rho);
         self.ln_t_start.clone_from(&state.ln_t);
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
+        self.ln_r_start.clone_from(&state.ln_r);
+        self.m_face_start = face_masses(&state.dm);
         if self.held_start_energy {
             // Data a cache kept were evaluated at `kept_inputs`, not at the
             // state: carry the energy to the state's `ln rho`, `ln T` to
@@ -1287,5 +1513,131 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             self.budget.radius = Exact::exp(state.ln_r[0]);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod energy_form_tests {
+    use super::*;
+
+    type D5 = Dual<Exact, 5>;
+
+    /// A contracting toy mesh: `n` cells, masses, face `ln r` at the end
+    /// and start of a step, end-of-step `ln P`.
+    fn toy(n: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+        let dm: Vec<f64> = (0..n)
+            .map(|k| {
+                1e31 * (1.0 + 0.3 * ((k % 3) as f64) - 0.1 * ((k % 5) as f64))
+            })
+            .collect();
+        let m = face_masses(&dm);
+        let ln_r0: Vec<f64> = m
+            .iter()
+            .map(|mk| Exact::ln(7e11 * Exact::pow(mk / m[0], 1.0 / 3.0)))
+            .collect();
+        let ln_r: Vec<f64> = ln_r0
+            .iter()
+            .enumerate()
+            .map(|(k, v)| v - 0.01 - 1e-4 * ((k % 7) as f64))
+            .collect();
+        let ln_p: Vec<f64> = (0..n).map(|k| 10.0 + 0.2 * k as f64).collect();
+        (dm, ln_r, ln_r0, ln_p)
+    }
+
+    #[test]
+    fn the_total_energy_terms_telescope_to_the_change_of_potential_energy_plus_the_surface_work(
+    ) {
+        let n = 40;
+        let (dm, ln_r, ln_r0, ln_p) = toy(n);
+        let dt = 3e9;
+        let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
+        let rates = total_energy_rates(&dm, &ln_r, &ln_p, &r0, dt);
+        let lhs: f64 = (0..n).map(|k| dm[k] * rates[k]).sum();
+        // Potential energy as a state function, MESA's cell form.
+        let m = face_masses(&dm);
+        let pe = |lr: &[f64]| -> f64 {
+            (0..n)
+                .map(|k| {
+                    let inner = if k + 1 < n {
+                        m[k + 1] / Exact::exp(lr[k + 1])
+                    } else {
+                        0.0
+                    };
+                    -0.5 * G * dm[k] * (m[k] / Exact::exp(lr[k]) + inner)
+                })
+                .sum()
+        };
+        let w0 =
+            surface_work(Exact::exp(ln_p[0]), Exact::exp(ln_r[0]), r0[0], dt);
+        let rhs = (pe(&ln_r) - pe(&ln_r0)) / dt + w0;
+        let scale: f64 = (0..n).map(|k| (dm[k] * rates[k]).abs()).sum::<f64>();
+        assert!(
+            (lhs - rhs).abs() < 1e-12 * scale,
+            "sum {lhs:e} vs dPE/dt + W0 {rhs:e} (scale {scale:e})"
+        );
+    }
+
+    #[test]
+    fn the_total_energy_partials_match_central_differences() {
+        let (dm, ln_r, ln_r0, ln_p) = toy(6);
+        let m = face_masses(&dm);
+        let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
+        let dt = 3e9;
+        // Interior, surface and centre zones.
+        for k in [2usize, 0, 5] {
+            let t = total_zone(k, &dm, &m, &r0, dt);
+            let x = [
+                if k > 0 { ln_p[k - 1] } else { 0.0 },
+                ln_p[k],
+                ln_r[k],
+                if k + 1 < 6 { ln_p[k + 1] } else { 0.0 },
+                if k + 1 < 6 { ln_r[k + 1] } else { 0.0 },
+            ];
+            let f = |x: [f64; 5]| -> f64 {
+                total_energy_terms::<Plain<Exact>>(
+                    &t,
+                    (k > 0).then(|| Plain::new(x[0])),
+                    Plain::new(x[1]),
+                    Plain::new(x[2]),
+                    (k + 1 < 6).then(|| (Plain::new(x[3]), Plain::new(x[4]))),
+                )
+                .val()
+            };
+            let d = total_energy_terms::<D5>(
+                &t,
+                (k > 0).then(|| D5::var(x[0], 0)),
+                D5::var(x[1], 1),
+                D5::var(x[2], 2),
+                (k + 1 < 6).then(|| (D5::var(x[3], 3), D5::var(x[4], 4))),
+            );
+            for i in 0..5 {
+                let h = 1e-6;
+                let (mut a, mut b) = (x, x);
+                a[i] += h;
+                b[i] -= h;
+                let fd = (f(a) - f(b)) / (2.0 * h);
+                let s = d.d[i].abs().max(fd.abs()).max(1e-30 * f(x).abs());
+                assert!(
+                    (d.d[i] - fd).abs() <= 1e-6 * s,
+                    "zone {k} variable {i}: dual {:e} fd {fd:e}",
+                    d.d[i]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_start_radii_are_the_start_states_own_when_the_masses_agree_and_interpolate_in_r_cubed_when_not(
+    ) {
+        let (dm, _, ln_r0, _) = toy(10);
+        let m = face_masses(&dm);
+        let r0: Vec<f64> = ln_r0.iter().map(|v| Exact::exp(*v)).collect();
+        assert_eq!(start_radii(&m, &m, &ln_r0), r0);
+        // A face halfway (in mass) between faces 3 and 4: r^3 midway.
+        let mid = 0.5 * (m[3] + m[4]);
+        let got = start_radii(&[mid], &m, &ln_r0)[0];
+        let cube = |r: f64| r * r * r;
+        let want = Exact::pow(0.5 * (cube(r0[3]) + cube(r0[4])), 1.0 / 3.0);
+        assert!((got / want - 1.0).abs() < 1e-14, "{got} vs {want}");
     }
 }
