@@ -224,6 +224,24 @@ jobs:
           install-python-pkg: "false"
           rust-cache-key: llvm-cov-${{ matrix.id }}
 
+      # `spyres-stella` compares with stored MESA outputs that the default
+      # data fetch leaves out (#172); same steps as in ci.yml.
+      - name: Cache STELLA reference bundle (rest)
+        if: matrix.id == 'rest'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres-stella
+          key: spyres-mesa-stella-${{ hashFiles('src/spyres/data/bundle_hashes/mesa_stella.sha256.tsv') }}
+
+      - name: Fetch STELLA reference bundle (rest)
+        if: matrix.id == 'rest'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          python3 src/spyres/data/fetch.py fetch --bundle mesa_stella --dest "$HOME/.cache/spyres-stella"
+          echo "SPYRES_STELLA_BUNDLE=$HOME/.cache/spyres-stella/mesa_stella" >> "$GITHUB_ENV"
+
       - name: Add llvm-tools-preview
         run: rustup component add llvm-tools-preview
 
