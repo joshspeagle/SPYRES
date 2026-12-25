@@ -163,7 +163,8 @@ fn star_get_field_returns_value_for_readable_rows_and_declared_error_otherwise()
 }
 
 /// Known frozen-accessor type/rank departures relative to MESA `26.4.1` `.inc`
-/// declarations (`#2245`). Do not add entries without citing the `.inc` line.
+/// declarations (tracked in `#2255`; `#2245`). Do not add entries without
+/// citing the `.inc` line and an open issue.
 const KNOWN_TYPE_SHAPE_DEPARTURES: [&str; 12] = [
     "star:d_eps_grav_dx",
     "star:diffusion_d_self",

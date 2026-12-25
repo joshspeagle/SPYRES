@@ -154,7 +154,7 @@ fn binary_get_field_returns_value_for_readable_rows_and_declared_error_otherwise
 }
 
 /// Known frozen-accessor type departures relative to MESA `26.4.1`
-/// `binary/public/binary_data.inc` (`#2245`).
+/// `binary/public/binary_data.inc` (tracked in `#2255`; `#2245`).
 const KNOWN_BINARY_TYPE_DEPARTURES: [&str; 2] = [
     "binary:ce_b_initial_model_number",
     "binary:ce_initial_model_number",
