@@ -198,6 +198,10 @@ pub struct StarConfig {
     /// Stop when log10(L / Lsun) reaches this (MESA's `log_L_upper_limit`;
     /// infinite: never).
     pub log_l_upper_limit: f64,
+    /// Missing features the case asks for that act only after a condition
+    /// on the history row; the run stops with an error when one is met
+    /// (`#2225`; empty: none).
+    pub not_reached: Vec<crate::not_reached::NotReached>,
     /// Steps to take from a schedule first (s), e.g. the frozen run's.
     pub schedule: Vec<f64>,
     /// Starting guess of the structure solve (`#2225`).
@@ -350,6 +354,7 @@ impl StarConfig {
             max_tries: 12,
             max_newton_iterations: 25,
             log_l_upper_limit: f64::INFINITY,
+            not_reached: Vec::new(),
             schedule: Vec::new(),
             guess: Guess::PredictOneIteration,
             cache_target: 1e-4,
@@ -699,6 +704,7 @@ impl StarConfig {
             max_tries,
             max_newton_iterations,
             log_l_upper_limit,
+            not_reached,
             schedule,
             guess,
             cache_target,
@@ -772,6 +778,7 @@ impl StarConfig {
             ("max_tries", d(max_tries)),
             ("max_newton_iterations", d(max_newton_iterations)),
             ("log_l_upper_limit", d(log_l_upper_limit)),
+            ("not_reached", d(not_reached)),
             ("schedule", sched),
             ("guess", d(guess)),
             ("cache_target", d(cache_target)),

@@ -72,7 +72,7 @@ use spyres_next_engine::Component;
 use spyres_next_num::{Exact, MathPolicy};
 
 pub use controls::{
-    LimitClaim, LimitClass, LimitEntry, MesaLimitControls, MAX_DX,
+    LimitClaim, LimitClass, LimitEntry, MesaLimitControls, MesaValue, MAX_DX,
 };
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, SIGMA_SB, YEAR};

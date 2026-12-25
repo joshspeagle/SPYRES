@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Case intake (`#2225`): the classes of the controls of real MESA
+//! `26.4.1` cases, read from the test-inputs bundle, and the reader's
+//! refusals on small inlists written here.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use spyres_next_lab::intake::{read, CaseConfig, NAMED};
+use spyres_next_star::not_reached::Reach;
+
+fn inputs() -> PathBuf {
+    spyres_utils::resolve_mesa_test_inputs_dir()
+}
+
+fn header(case: &str, file: &str) -> PathBuf {
+    inputs().join("star/test_suite").join(case).join(file)
+}
+
+fn keys(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// What `timing` asks for that the engine does not do today (the
+/// allowance names, `#2225`). A change here is a change in what the
+/// engine does, and says which.
+const TIMING_MISSING: &[&str] = &[
+    "atm_option",
+    "eps_mdot_factor",
+    "hot_wind_full_on_t",
+    "max_center_cell_dq",
+    "max_surface_cell_dq",
+    "mesh_delta_coeff_factor_smooth_iters",
+    "mesh_delta_coeff_for_hight",
+    "mesh_dlog_3alf_dlogp_extra",
+    "mesh_dlog_burn_ar_dlogp_extra",
+    "mesh_dlog_burn_c_dlogp_extra",
+    "mesh_dlog_burn_ca_dlogp_extra",
+    "mesh_dlog_burn_cr_dlogp_extra",
+    "mesh_dlog_burn_fe_dlogp_extra",
+    "mesh_dlog_burn_mg_dlogp_extra",
+    "mesh_dlog_burn_n_dlogp_extra",
+    "mesh_dlog_burn_na_dlogp_extra",
+    "mesh_dlog_burn_ne_dlogp_extra",
+    "mesh_dlog_burn_o_dlogp_extra",
+    "mesh_dlog_burn_s_dlogp_extra",
+    "mesh_dlog_burn_si_dlogp_extra",
+    "mesh_dlog_burn_ti_dlogp_extra",
+    "mesh_dlog_cc_dlogp_extra",
+    "mesh_dlog_cno_dlogp_extra",
+    "mesh_dlog_co_dlogp_extra",
+    "mesh_dlog_oo_dlogp_extra",
+    "mesh_dlog_other_dlogp_extra",
+    "mesh_dlog_pnhe4_dlogp_extra",
+    "mesh_dlog_pp_dlogp_extra",
+];
+
+/// The burning-gradient factors at MESA's default 0.25 (all but photo).
+fn burn_factors() -> Vec<&'static str> {
+    TIMING_MISSING
+        .iter()
+        .copied()
+        .filter(|k| k.starts_with("mesh_dlog_"))
+        .collect()
+}
+
+#[test]
+fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
+    let h = header("timing", "inlist_timing_header");
+    let c = CaseConfig::read(&h, &inputs()).unwrap();
+    assert_eq!(c.report.refused_keys(), keys(TIMING_MISSING));
+    let e = CaseConfig::from_inlists(&h, &inputs(), &[])
+        .unwrap_err()
+        .to_string();
+    for k in TIMING_MISSING {
+        assert!(e.contains(&format!("[{k}]")), "{k}: {e}");
+    }
+}
+
+#[test]
+fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
+    let h = header("timing", "inlist_timing_header");
+    // MESA's spelling is accepted for the allowance names.
+    let mut allow: Vec<String> =
+        TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
+    allow[1] = "EPS_MDOT_FACTOR".to_owned();
+    let c = CaseConfig::from_inlists(&h, &inputs(), &allow).unwrap();
+    let cfg = &c.config;
+    assert_eq!(cfg.conv.alpha, 1.89);
+    assert_eq!(cfg.zbase, 0.02);
+    assert_eq!(cfg.reimers_eta, 0.5);
+    assert!(cfg.remesh && !cfg.remesh_once);
+    assert!(cfg.remove_singletons);
+    assert!(cfg.mesa_limits);
+    assert_eq!(cfg.mesa_controls.max_years_for_timestep, 1e9);
+    assert_eq!(c.stops.max_model_number, Some(500));
+    assert_eq!(c.stops.xc_h1_stop, Some(0.5));
+    assert!(c
+        .report
+        .summary()
+        .contains("allowed missing &controls atm_option"));
+    // The AGB wind is not reached: the run carries MESA's switch test.
+    assert_eq!(cfg.not_reached.len(), 1);
+    assert_eq!(cfg.not_reached[0].control, "cool_wind_agb_scheme");
+    assert_eq!(
+        cfg.not_reached[0].reach,
+        Reach::CenterH1He4Below {
+            h1: 0.01,
+            he4: 1e-4
+        }
+    );
+    // A pattern is not a name.
+    let mut pattern: Vec<String> = allow
+        .iter()
+        .filter(|a| !a.starts_with("mesh_dlog_"))
+        .cloned()
+        .collect();
+    pattern.push("mesh_dlog_*".to_owned());
+    assert!(CaseConfig::from_inlists(&h, &inputs(), &pattern).is_err());
+    // A name that nothing refuses is an error.
+    allow.push("mlt_option".to_owned());
+    let e = CaseConfig::from_inlists(&h, &inputs(), &allow)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("mlt_option: nothing in the case is refused"),
+        "{e}"
+    );
+}
+
+#[test]
+fn the_mesa_defaults_of_one_point_three_msun_count() {
+    // 1.3M sets neither MLT_option nor a wind: MESA's default TDC is
+    // refused, and with no wind the wind blend and eps_mdot are not.
+    let c = CaseConfig::read(
+        &header("1.3M_ms_high_Z", "inlist_1.3M_ms_high_Z_header"),
+        &inputs(),
+    )
+    .unwrap();
+    let mut want = vec![
+        "atm_option",
+        "max_abs_rel_run_e_err",
+        "max_center_cell_dq",
+        "max_surface_cell_dq",
+        "mesh_delta_coeff_factor_smooth_iters",
+        "mesh_delta_coeff_for_hight",
+        "mlt_option",
+    ];
+    want.extend(burn_factors());
+    assert_eq!(c.report.refused_keys(), keys(&want));
+    // Its Teff stop is not reached on the main sequence.
+    assert_eq!(c.config.not_reached.len(), 1);
+    assert_eq!(c.config.not_reached[0].control, "teff_lower_limit");
+    assert_eq!(c.config.conv.alpha, 2.0);
+    assert_eq!(c.config.zbase, 0.04);
+    assert_eq!(c.config.reimers_eta, 0.0);
+    assert_eq!(c.config.log_l_upper_limit, 0.7);
+    assert_eq!(c.stops.xc_h1_stop, None);
+}
+
+#[test]
+fn every_name_the_rules_look_up_is_a_member_of_its_group() {
+    let types = read::member_types();
+    for (g, n) in NAMED {
+        assert!(
+            types.contains_key(&((*g).to_owned(), (*n).to_owned())),
+            "&{g} {n}"
+        );
+    }
+}
+
+/// A scratch case directory with the given files; removed on drop.
+struct Scratch(PathBuf, Vec<&'static str>);
+
+impl Scratch {
+    fn new(tag: &str, files: &[(&'static str, &str)]) -> Self {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_intake_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (f, text) in files {
+            std::fs::write(dir.join(f), text).unwrap();
+        }
+        Self(dir, files.iter().map(|f| f.0).collect())
+    }
+    fn path(&self, f: &str) -> PathBuf {
+        self.0.join(f)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for f in &self.1 {
+            let _ = std::fs::remove_file(self.0.join(f));
+        }
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+fn read_controls(dir: &Path) -> Result<Vec<read::Entry>, String> {
+    read::read_group(&dir.join("head"), "controls", &read::member_types())
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn extra_inlists_follow_mesa_s_order_with_flags_held_between_files() {
+    // head names extras 1 and 2; reading extra 1 (a) clears nothing of
+    // slot 2, so a's own loop reads b; b is then not read a second time.
+    let s = Scratch::new(
+        "order",
+        &[
+            (
+                "head",
+                "&controls\n  read_extra_controls_inlist(1) = .true.\n  \
+                 extra_controls_inlist_name(1) = 'a'\n  \
+                 read_extra_controls_inlist(2) = .true.\n  \
+                 extra_controls_inlist_name(2) = 'b'\n  mesh_delta_coeff = 1.0\n/\n",
+            ),
+            ("a", "&controls\n  mesh_delta_coeff = 0.5\n/\n"),
+            ("b", "&controls\n  mesh_delta_coeff = 0.25\n/\n"),
+        ],
+    );
+    let got = read_controls(&s.0).unwrap();
+    let files: Vec<String> = got
+        .iter()
+        .filter(|e| e.name == "mesh_delta_coeff")
+        .map(|e| e.file.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(files, ["head", "a", "b"]);
+}
+
+#[test]
+fn the_reader_refuses_unknown_names_wrong_types_and_subscripted_scalars() {
+    for (body, want) in [
+        ("  mesh_delta_coeffs = 1.0\n", "not a member of &controls"),
+        (
+            "  max_model_number = 1.5\n",
+            "wrong type, the control is Integer",
+        ),
+        (
+            "  mesh_delta_coeff = .true.\n",
+            "wrong type, the control is Real",
+        ),
+        ("  mesh_delta_coeff(1) = 1.0\n", "not an array"),
+        ("  MLT_option = 4\n", "wrong type, the control is Character"),
+    ] {
+        let s =
+            Scratch::new("bad", &[("head", &format!("&controls\n{body}/\n"))]);
+        let e = read_controls(&s.0).unwrap_err();
+        assert!(e.contains(want), "{body}: {e}");
+    }
+    // More than one value on a scalar, as a list or a repeat count.
+    for body in [
+        "  mesh_delta_coeff = 1.0, 2.0\n",
+        "  mesh_delta_coeff = 2*1.0\n",
+    ] {
+        let s =
+            Scratch::new("list", &[("head", &format!("&controls\n{body}/\n"))]);
+        let e = read_controls(&s.0).unwrap_err();
+        assert!(e.contains("more than one value"), "{body}: {e}");
+    }
+    // An integer is a valid real, as in Fortran.
+    let s = Scratch::new(
+        "int",
+        &[("head", "&controls\n  mesh_delta_coeff = 1\n/\n")],
+    );
+    read_controls(&s.0).unwrap();
+    // A file without the group's namelist is an error, as in MESA.
+    let s = Scratch::new("none", &[("head", "&kap\n/\n")]);
+    assert!(read_controls(&s.0)
+        .unwrap_err()
+        .contains("no &controls namelist"));
+    let _ = s.path("head");
+}
+
+#[test]
+fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
+    let c = CaseConfig::read(
+        &header("16M_predictive_mix", "inlist_16M_predictive_mix_header"),
+        &inputs(),
+    )
+    .unwrap();
+    assert!(matches!(
+        c.config.conv.criterion,
+        spyres_next_star::mlt::Criterion::Ledoux(_)
+    ));
+    let refused = c.report.refused_keys();
+    for k in [
+        "use_ledoux_criterion",
+        "num_cells_for_smooth_gradl_composition_term",
+        "threshold_for_smooth_gradl_composition_term",
+    ] {
+        assert!(!refused.contains(k), "{k}: {refused:?}");
+    }
+    // Predictive mixing is not in the engine yet (P3b).
+    assert!(refused.contains("predictive_mix"), "{refused:?}");
+}
+
+#[test]
+fn lists_repeat_counts_and_sections_set_every_element_they_name() {
+    // `xa_function_weight` is an array of reals (`num_xa_function`).
+    let s = Scratch::new(
+        "arrays",
+        &[(
+            "head",
+            "&controls\n  xa_function_weight = 1.0, 2.0, 3.0\n  \
+             xa_function_param(4:5) = 0.5, 0.25\n  \
+             xa_function_species(2:4) = 3*'he4'\n/\n",
+        )],
+    );
+    let got = read_controls(&s.0).unwrap();
+    let elems = |n: &str| -> Vec<(Option<usize>, String)> {
+        got.iter()
+            .filter(|e| e.name == n)
+            .map(|e| (e.subscript, format!("{:?}", e.value)))
+            .collect()
+    };
+    assert_eq!(
+        elems("xa_function_weight"),
+        [
+            (Some(1), "Float(1.0)".to_owned()),
+            (Some(2), "Float(2.0)".to_owned()),
+            (Some(3), "Float(3.0)".to_owned()),
+        ]
+    );
+    assert_eq!(
+        elems("xa_function_param"),
+        [
+            (Some(4), "Float(0.5)".to_owned()),
+            (Some(5), "Float(0.25)".to_owned()),
+        ]
+    );
+    assert_eq!(elems("xa_function_species").len(), 3);
+    // One value without a subscript sets element 1.
+    let s = Scratch::new(
+        "one",
+        &[("head", "&controls\n  xa_function_weight = 7.0\n/\n")],
+    );
+    let got = read_controls(&s.0).unwrap();
+    assert_eq!(got[0].subscript, None);
+    let eff = read::Effective::new(&got);
+    let w = &eff.set[&("controls".to_owned(), "xa_function_weight".to_owned())];
+    assert_eq!(w.keys().copied().collect::<Vec<_>>(), [1]);
+}

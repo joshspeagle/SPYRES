@@ -894,8 +894,14 @@ name = "spyres-next-lab"
 version = "0.1.0"
 dependencies = [
  "spyres-next-engine",
+ "spyres-next-eos",
+ "spyres-next-micro",
+ "spyres-next-net",
  "spyres-next-num",
+ "spyres-next-star",
  "spyres-next-toy",
+ "spyres-schema",
+ "spyres-utils",
 ]
 
 [[package]]

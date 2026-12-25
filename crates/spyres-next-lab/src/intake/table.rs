@@ -1,0 +1,697 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The class of every control of a case (`#2225`): what the engine does
+//! with it, and the settings it sets. Controls not named here are judged
+//! by the generic rule of [`super::CaseConfig`]: inert at MESA's default,
+//! refused away from it.
+
+use spyres_schema::ControlValue;
+
+use super::Class;
+use spyres_next_star::not_reached::Reach;
+use spyres_next_star::recipe::StarConfig;
+
+/// What the case asks for that the run takes from it besides
+/// [`StarConfig`]: the stop conditions `star_run` applies.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CaseStops {
+    /// `max_model_number` (`None`: no limit).
+    pub max_model_number: Option<u64>,
+    /// `xa_central_lower_limit(1)` for `h1` (`None`: off).
+    pub xc_h1_stop: Option<f64>,
+}
+
+/// Effective values of the case, by group and name, defaults included.
+pub trait Values {
+    /// Element `k` (1 for a scalar) of a member, defaults included.
+    fn get(&self, group: &str, name: &str, k: usize) -> Option<ControlValue>;
+    /// Whether the value of element `k` is MESA's default.
+    fn at_default(&self, group: &str, name: &str, k: usize) -> bool;
+    /// Elements of an array the case sets.
+    fn set_elements(&self, group: &str, name: &str) -> Vec<usize>;
+}
+
+fn real(v: Option<ControlValue>) -> Option<f64> {
+    #[allow(clippy::cast_precision_loss)]
+    match v? {
+        ControlValue::Float(x) => Some(x),
+        ControlValue::Integer(i) => Some(i as f64),
+        _ => None,
+    }
+}
+
+fn flag(v: Option<ControlValue>) -> Option<bool> {
+    match v? {
+        ControlValue::Logical(b) => Some(b),
+        _ => None,
+    }
+}
+
+fn text(v: Option<ControlValue>) -> String {
+    match v {
+        Some(ControlValue::String(s)) => s.trim().to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn refused(key: &str, why: &str) -> Class {
+    Class::Refused {
+        key: key.to_owned(),
+        why: why.to_owned(),
+    }
+}
+
+/// Output, terminal and diagnostic controls of `&controls` and `&star_job`,
+/// by prefix: they change what is written, not the run.
+const INERT_PREFIXES: &[&str] = &[
+    "history_",
+    "profile_",
+    "photo_",
+    "terminal_",
+    "write_",
+    "trace_history_",
+    "num_trace_history_values",
+    "log_directory",
+    "star_history",
+    "max_num_profile_models",
+    "do_history_file",
+    "report_",
+    "show_",
+    "save_",
+    "pgstar",
+    "first_model_for_timing",
+    "required_termination_code_string",
+    "filename_for_profile_when_terminate",
+    "warn_when_",
+    "echo_",
+    "pause_",
+    "read_extra_",
+    "extra_",
+];
+
+/// `&star_job` controls that act only when the start model is built or
+/// loaded, before the capture the run starts from.
+const START_ONLY: &[&str] = &[
+    "load_saved_model",
+    "load_model_filename",
+    "set_initial_model_number",
+    "initial_model_number",
+    "set_initial_age",
+    "initial_age",
+    "set_initial_cumulative_energy_error",
+    "new_cumulative_energy_error",
+    "create_pre_main_sequence_model",
+    "set_initial_dt",
+    "years_for_initial_dt",
+    "seconds_for_initial_dt",
+];
+
+/// MESA's mass-fraction limits (`xa_limits.rs`), applied at their defaults.
+const XA_LIMITS: &[&str] = &[
+    "min_xa_hard_limit",
+    "min_xa_hard_limit_for_hight",
+    "logt_max_for_min_xa_hard_limit",
+    "logt_min_for_min_xa_hard_limit_for_hight",
+    "sum_xa_hard_limit",
+    "sum_xa_hard_limit_for_hight",
+    "logt_max_for_sum_xa_hard_limit",
+    "logt_min_for_sum_xa_hard_limit_for_hight",
+    "corr_coeff_limit",
+    "xa_clip_limit",
+];
+
+/// Stop conditions MESA checks that the run does not (`#2225`, P11), and
+/// that the history row cannot test: refused when set.
+const STOPS_NOT_IMPLEMENTED: &[&str] = &[
+    "lnuc_div_l_zams_limit",
+    "stop_near_zams",
+    "max_abs_rel_run_e_err",
+    "center_degeneracy_limit",
+    "gamma_center_limit",
+    "xa_central_upper_limit",
+    "xa_surface_lower_limit",
+    "xa_surface_upper_limit",
+    "xa_average_lower_limit",
+    "xa_average_upper_limit",
+    "he_core_mass_limit",
+    "co_core_mass_limit",
+    "fe_core_mass_limit",
+    "power_he_burn_upper_limit",
+    "power_nuc_burn_upper_limit",
+];
+
+/// MESA's test of a stop control's value (`None`: off at this value).
+type StopTest = fn(f64) -> Option<Reach>;
+
+/// Stop conditions the run does not apply but the history row can test
+/// (`do_one_utils.f90`): *not reached* while the condition does not hold,
+/// with MESA's test of the value (`None`: the value switches it off).
+const STOPS_NOT_REACHED: &[(&str, StopTest)] = &[
+    ("teff_lower_limit", |v| Some(Reach::TeffAtMost(v))),
+    ("teff_upper_limit", |v| Some(Reach::TeffAtLeast(v))),
+    ("log_teff_lower_limit", |v| Some(Reach::LogTeffAtMost(v))),
+    ("log_teff_upper_limit", |v| Some(Reach::LogTeffAtLeast(v))),
+    ("log_l_lower_limit", |v| Some(Reach::LogLAtMost(v))),
+    ("max_age", |v| (v > 0.0).then_some(Reach::AgeAtLeast(v))),
+    ("star_mass_min_limit", |v| {
+        (v > 0.0).then_some(Reach::MassAtMost(v))
+    }),
+    ("star_mass_max_limit", |v| {
+        (v > 0.0).then_some(Reach::MassAtLeast(v))
+    }),
+];
+
+/// MESA's burning-gradient factors of the mesh (`mesh_dlog_<cat>_dlogP_extra`,
+/// `adjust_mesh_support.f90:125-148`), one per category.
+const BURN_FACTORS: &[&str] = &[
+    "mesh_dlog_pp_dlogp_extra",
+    "mesh_dlog_cno_dlogp_extra",
+    "mesh_dlog_3alf_dlogp_extra",
+    "mesh_dlog_burn_c_dlogp_extra",
+    "mesh_dlog_burn_n_dlogp_extra",
+    "mesh_dlog_burn_o_dlogp_extra",
+    "mesh_dlog_burn_ne_dlogp_extra",
+    "mesh_dlog_burn_na_dlogp_extra",
+    "mesh_dlog_burn_mg_dlogp_extra",
+    "mesh_dlog_burn_si_dlogp_extra",
+    "mesh_dlog_burn_s_dlogp_extra",
+    "mesh_dlog_burn_ar_dlogp_extra",
+    "mesh_dlog_burn_ca_dlogp_extra",
+    "mesh_dlog_burn_ti_dlogp_extra",
+    "mesh_dlog_burn_cr_dlogp_extra",
+    "mesh_dlog_burn_fe_dlogp_extra",
+    "mesh_dlog_cc_dlogp_extra",
+    "mesh_dlog_co_dlogp_extra",
+    "mesh_dlog_oo_dlogp_extra",
+    "mesh_dlog_pnhe4_dlogp_extra",
+    "mesh_dlog_photo_dlogp_extra",
+    "mesh_dlog_other_dlogp_extra",
+];
+
+/// Controls the engine does not read that are inactive at MESA's default
+/// for a stated reason, by prefix. A control at its default that no
+/// prefix covers is *not looked at yet*.
+const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
+    ("use_other_", "a user hook, off at its default"),
+    ("x_ctrl", "read only by run_star_extras"),
+    ("x_integer_ctrl", "read only by run_star_extras"),
+    ("x_logical_ctrl", "read only by run_star_extras"),
+    ("x_character_ctrl", "read only by run_star_extras"),
+];
+
+/// The reason a control at its default is inactive, if the table has one.
+#[must_use]
+pub fn at_default_reason(name: &str) -> Option<&'static str> {
+    AT_DEFAULT_REASONS
+        .iter()
+        .find(|(p, _)| name.starts_with(p))
+        .map(|(_, why)| *why)
+}
+
+/// Every name the rules below look up, so that a test can check each is a
+/// member of its group (a misspelt name would never match).
+pub const NAMED: &[(&str, &str)] = &[
+    ("controls", "energy_eqn_option"),
+    ("controls", "mixing_length_alpha"),
+    ("controls", "mlt_option"),
+    ("controls", "henyey_mlt_nu_param"),
+    ("controls", "henyey_mlt_y_param"),
+    ("controls", "use_ledoux_criterion"),
+    ("controls", "num_cells_for_smooth_gradl_composition_term"),
+    ("controls", "threshold_for_smooth_gradl_composition_term"),
+    ("controls", "alpha_semiconvection"),
+    ("controls", "semiconvection_option"),
+    ("controls", "thermohaline_coeff"),
+    ("controls", "thermohaline_option"),
+    ("controls", "remove_small_d_limit"),
+    ("controls", "remove_mixing_glitches"),
+    ("controls", "okay_to_remove_mixing_singleton"),
+    ("controls", "okay_to_remesh"),
+    ("controls", "mesh_delta_coeff"),
+    ("controls", "min_dq_for_xa_convective"),
+    ("controls", "max_dq"),
+    ("controls", "mesh_max_allowed_ratio"),
+    ("controls", "p_function_weight"),
+    ("controls", "t_function1_weight"),
+    ("controls", "xa_function_species"),
+    ("controls", "xa_function_weight"),
+    ("controls", "xa_function_param"),
+    ("controls", "mesh_ok_to_merge"),
+    ("controls", "max_center_cell_dq"),
+    ("controls", "max_surface_cell_dq"),
+    ("controls", "mesh_delta_coeff_for_hight"),
+    ("controls", "mesh_delta_coeff_factor_smooth_iters"),
+    ("controls", "sig_term_limit"),
+    ("controls", "max_model_number"),
+    ("controls", "log_l_upper_limit"),
+    ("controls", "xa_central_lower_limit_species"),
+    ("controls", "xa_central_lower_limit"),
+    ("controls", "cool_wind_rgb_scheme"),
+    ("controls", "cool_wind_agb_scheme"),
+    ("controls", "rgb_to_agb_wind_switch"),
+    ("controls", "reimers_scaling_factor"),
+    ("controls", "blocker_scaling_factor"),
+    ("controls", "hot_wind_scheme"),
+    ("controls", "cool_wind_full_on_t"),
+    ("controls", "hot_wind_full_on_t"),
+    ("controls", "eps_mdot_factor"),
+    ("controls", "atm_option"),
+    ("controls", "atm_t_tau_relation"),
+    ("controls", "atm_t_tau_opacity"),
+    ("controls", "use_gold_tolerances"),
+    ("controls", "use_gold2_tolerances"),
+    ("controls", "initial_mass"),
+    ("controls", "initial_z"),
+    ("controls", "initial_y"),
+    ("controls", "initial_he3"),
+    ("controls", "teff_lower_limit"),
+    ("controls", "teff_upper_limit"),
+    ("controls", "log_teff_lower_limit"),
+    ("controls", "log_teff_upper_limit"),
+    ("controls", "log_l_lower_limit"),
+    ("controls", "max_age"),
+    ("controls", "star_mass_min_limit"),
+    ("controls", "star_mass_max_limit"),
+    ("star_job", "change_net"),
+    ("star_job", "new_net_name"),
+    ("kap", "zbase"),
+];
+
+/// The convection criterion and the mixing of stable faces
+/// (`use_Ledoux_criterion` and the controls that act with it), set in
+/// `cfg` from all of them at once, with the class of `name`.
+fn ledoux(name: &str, v: &dyn Values, cfg: &mut StarConfig) -> Option<Class> {
+    use spyres_next_star::mlt::{Criterion, LedouxMlt, Semiconvection};
+    let g = "controls";
+    let get = |n: &str| v.get(g, n, 1);
+    let on = flag(get("use_ledoux_criterion"))?;
+    let alpha_sc = real(get("alpha_semiconvection"))?;
+    let th_coeff = real(get("thermohaline_coeff"))?;
+    let semi = match text(get("semiconvection_option")).as_str() {
+        "Langer_85 mixing; gradT = gradr" => Some(Semiconvection::GradTIsGradr),
+        "Langer_85" => Some(Semiconvection::Langer85),
+        _ => None,
+    };
+    let kippenhahn = text(get("thermohaline_option")) == "Kippenhahn";
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let cells = real(get("num_cells_for_smooth_gradl_composition_term"))?
+        .max(0.0) as usize;
+    let threshold = real(get("threshold_for_smooth_gradl_composition_term"))?;
+    let small_d = real(get("remove_small_d_limit"))?;
+    if on {
+        cfg.ledoux_smoothing = spyres_next_star::ledoux::Smoothing {
+            num_cells: cells,
+            threshold,
+        };
+        cfg.conv.criterion = Criterion::Ledoux(LedouxMlt {
+            alpha_semiconvection: alpha_sc,
+            semiconvection: semi.unwrap_or_default(),
+            thermohaline_coeff: th_coeff,
+            remove_small_d_limit: small_d,
+        });
+    } else {
+        cfg.conv.criterion = Criterion::Schwarzschild;
+    }
+    Some(match name {
+        "use_ledoux_criterion" => Class::Honoured(
+            if on {
+                "Ledoux criterion with MESA's composition term"
+            } else {
+                "Schwarzschild criterion"
+            }
+            .to_owned(),
+        ),
+        "num_cells_for_smooth_gradl_composition_term"
+        | "threshold_for_smooth_gradl_composition_term" => {
+            Class::Honoured(if on {
+                format!("composition term smoothed over {cells} cells where |B| >= {threshold}")
+            } else {
+                "read with use_Ledoux_criterion only".to_owned()
+            })
+        }
+        "semiconvection_option" if semi.is_none() => refused(
+            name,
+            "only 'Langer_85 mixing; gradT = gradr' and 'Langer_85'",
+        ),
+        "thermohaline_option" if !kippenhahn => {
+            refused(name, "only 'Kippenhahn'")
+        }
+        "alpha_semiconvection" | "semiconvection_option"
+            if !on && alpha_sc > 0.0 =>
+        {
+            refused(
+                "alpha_semiconvection",
+                "semiconvection only with the Ledoux criterion",
+            )
+        }
+        "thermohaline_coeff" | "thermohaline_option"
+            if !on && th_coeff > 0.0 =>
+        {
+            refused(
+                "thermohaline_coeff",
+                "thermohaline mixing only with the Ledoux criterion",
+            )
+        }
+        "remove_small_d_limit" if !on => Class::Shortcut(
+            "applied by the engine under the Ledoux criterion only".to_owned(),
+        ),
+        _ => Class::Honoured(if on {
+            "with the Ledoux criterion".to_owned()
+        } else {
+            "inactive under the Schwarzschild criterion".to_owned()
+        }),
+    })
+}
+
+/// The class of `group`/`name` when a rule names it, setting what it
+/// sets in `cfg` and `stops`; `None` leaves it to the generic rule.
+#[allow(clippy::too_many_lines)]
+pub fn classify(
+    group: &str,
+    name: &str,
+    v: &dyn Values,
+    cfg: &mut StarConfig,
+    stops: &mut CaseStops,
+) -> Option<Class> {
+    let get = |n: &str| v.get(group, n, 1);
+    let at_default = |n: &str| v.at_default(group, n, 1);
+    if INERT_PREFIXES.iter().any(|p| name.starts_with(p))
+        && group != "kap"
+        && group != "eos"
+    {
+        return Some(Class::Inert("output, terminal or include control"));
+    }
+    if group == "kap" || group == "eos" {
+        if group == "kap" && name == "zbase" {
+            let z = real(get(name)).unwrap_or(-1.0);
+            if z < 0.0 {
+                return Some(refused(
+                    name,
+                    "Zbase unset: Type 2 opacities need it",
+                ));
+            }
+            cfg.zbase = z;
+            return Some(Class::Honoured(format!(
+                "Zbase {z} of the opacities"
+            )));
+        }
+        if name.starts_with("read_extra_") || name.starts_with("extra_") {
+            return Some(Class::Inert("include control"));
+        }
+        return at_default(name).then(|| {
+            Class::Borrowed(format!(
+                "frozen {} at MESA's default",
+                if group == "kap" { "opacities" } else { "EOS" }
+            ))
+        });
+    }
+    if group == "star_job" {
+        return match name {
+            "change_net" | "new_net_name" => {
+                if flag(v.get(group, "change_net", 1)) == Some(true) {
+                    let net = text(v.get(group, "new_net_name", 1));
+                    if net == "basic.net" {
+                        cfg.net_name = net;
+                        Some(Class::Honoured("network basic.net".to_owned()))
+                    } else {
+                        Some(refused(
+                            "new_net_name",
+                            "only basic.net (N species is P1)",
+                        ))
+                    }
+                } else {
+                    Some(Class::Borrowed(
+                        "the start model's network (basic.net, checked on the start state)"
+                            .to_owned(),
+                    ))
+                }
+            }
+            n if START_ONLY.contains(&n) || n.starts_with("pre_ms_") => {
+                Some(Class::Borrowed(
+                    "start state: the frozen engine's capture of this case"
+                        .to_owned(),
+                ))
+            }
+            _ => at_default(name).then(|| {
+                Class::Borrowed(
+                    "at MESA's default (frozen data and start state)"
+                        .to_owned(),
+                )
+            }),
+        };
+    }
+    // &controls.
+    let winds = !text(v.get(group, "cool_wind_rgb_scheme", 1)).is_empty()
+        || !text(v.get(group, "cool_wind_agb_scheme", 1)).is_empty()
+        || !text(v.get(group, "hot_wind_scheme", 1)).is_empty();
+    let remesh = flag(v.get(group, "okay_to_remesh", 1)) != Some(false);
+    let class = match name {
+        "energy_eqn_option" => {
+            if text(get(name)) == "dedt" {
+                cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+                Class::Honoured("dedt form (start energy held)".to_owned())
+            } else {
+                refused(name, "only the dedt energy equation")
+            }
+        }
+        "mixing_length_alpha" => {
+            let a = real(get(name))?;
+            cfg.conv.alpha = a;
+            Class::Honoured(format!("alpha {a}"))
+        }
+        "mlt_option" => {
+            if text(get(name)) == "Henyey" {
+                Class::Honoured("Henyey MLT".to_owned())
+            } else {
+                refused(name, "only Henyey MLT (TDC is P4)")
+            }
+        }
+        "henyey_mlt_nu_param" => {
+            if real(get(name)) == Some(spyres_next_star::mlt::HENYEY_NU) {
+                Class::Honoured("nu = 8".to_owned())
+            } else {
+                refused(name, "the engine's Henyey MLT has nu = 8")
+            }
+        }
+        "henyey_mlt_y_param" => {
+            if at_default(name) {
+                Class::Shortcut(
+                    "the engine uses y = 1/3; MESA's default is 0.33333333 (relative difference 1e-8)"
+                        .to_owned(),
+                )
+            } else {
+                refused(name, "the engine's Henyey MLT has y = 1/3")
+            }
+        }
+        "use_ledoux_criterion"
+        | "num_cells_for_smooth_gradl_composition_term"
+        | "threshold_for_smooth_gradl_composition_term"
+        | "alpha_semiconvection"
+        | "semiconvection_option"
+        | "thermohaline_coeff"
+        | "thermohaline_option"
+        | "remove_small_d_limit" => ledoux(name, v, cfg)?,
+        "remove_mixing_glitches" | "okay_to_remove_mixing_singleton" => {
+            let rg = flag(v.get(group, "remove_mixing_glitches", 1)) == Some(true);
+            let ok = flag(v.get(group, "okay_to_remove_mixing_singleton", 1)) == Some(true);
+            cfg.remove_singletons = rg;
+            if !rg {
+                Class::Honoured("no glitch removal".to_owned())
+            } else if ok {
+                Class::Honoured(
+                    "mixing singletons removed (mix_info.f90:999-1076); the other glitch removals are inactive at their controls"
+                        .to_owned(),
+                )
+            } else {
+                refused(
+                    "okay_to_remove_mixing_singleton",
+                    "the engine removes mixed singletons as well as unmixed ones",
+                )
+            }
+        }
+        "okay_to_remesh" => {
+            cfg.remesh = remesh;
+            cfg.remesh_once = false;
+            Class::Honoured(if remesh { "remesh every step" } else { "no remeshing" }.to_owned())
+        }
+        "mesh_delta_coeff" => {
+            let c = real(get(name))?;
+            cfg.mesh_delta_coeff = c;
+            Class::Honoured(format!("mesh_delta_coeff {c}"))
+        }
+        "min_dq_for_xa_convective" => {
+            let c = real(get(name))?;
+            cfg.mesh_min_dq_for_xa = c;
+            Class::Honoured(format!("composition floor {c} in mixed cells"))
+        }
+        "mesh_ok_to_merge" => {
+            cfg.mesh_ops.1 = flag(get(name)) != Some(false);
+            Class::Honoured("merges as set".to_owned())
+        }
+        "max_dq" | "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight"
+        | "xa_function_species" | "xa_function_weight" | "xa_function_param" => {
+            if v.set_elements(group, name).iter().all(|k| v.at_default(group, name, *k))
+                && at_default(name)
+            {
+                Class::Honoured("the remesher's value (MESA's default)".to_owned())
+            } else {
+                refused(name, "the remesher holds MESA's default")
+            }
+        }
+        "max_center_cell_dq" | "max_surface_cell_dq" if remesh => refused(
+            name,
+            "MESA's centre and surface cell limits; the remesher leaves the inner and outer cells alone",
+        ),
+        "mesh_delta_coeff_for_hight" if remesh => refused(
+            name,
+            "MESA's delta above log T 9.5 (logT_max_for_standard_mesh_delta_coeff); not in the remesher",
+        ),
+        n if remesh && BURN_FACTORS.contains(&n) => {
+            // A factor in (0, 1) reduces delta where that category's
+            // burning dominates and is steep (`adjust_mesh_support.f90:224`).
+            if real(get(n)).is_some_and(|f| f > 0.0 && f < 1.0) {
+                refused(
+                    n,
+                    "MESA reduces delta in steep burning gradients; not in the remesher",
+                )
+            } else {
+                Class::Honoured("factor outside (0, 1): no reduction".to_owned())
+            }
+        }
+        "mesh_delta_coeff_factor_smooth_iters" if remesh => {
+            if real(get(name)).is_some_and(|i| i > 0.0) {
+                refused(
+                    name,
+                    "MESA smooths its local factors of delta; not in the remesher",
+                )
+            } else {
+                Class::Honoured("no smoothing".to_owned())
+            }
+        }
+        "sig_term_limit" => {
+            let s = real(get(name))?;
+            cfg.sig_term_limit = s;
+            Class::Honoured(format!("mixing coefficient cap {s:e}"))
+        }
+        "max_model_number" => {
+            let n = real(get(name))?;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            {
+                stops.max_model_number = (n >= 0.0).then_some(n as u64);
+            }
+            Class::Honoured("stop at this model number".to_owned())
+        }
+        "log_l_upper_limit" => {
+            let l = real(get(name))?;
+            cfg.log_l_upper_limit = l;
+            Class::Honoured("stop above this log L".to_owned())
+        }
+        "xa_central_lower_limit_species" | "xa_central_lower_limit" => {
+            let sp = "xa_central_lower_limit_species";
+            let mut elems = v.set_elements(group, sp);
+            elems.extend(v.set_elements(group, "xa_central_lower_limit"));
+            elems.sort_unstable();
+            elems.dedup();
+            let used: Vec<usize> = elems
+                .into_iter()
+                .filter(|k| !text(v.get(group, sp, *k)).is_empty())
+                .collect();
+            match used.as_slice() {
+                [] => Class::Honoured("off".to_owned()),
+                [1] if text(v.get(group, sp, 1)) == "h1" => {
+                    stops.xc_h1_stop = real(v.get(group, "xa_central_lower_limit", 1));
+                    Class::Honoured("stop at central h1".to_owned())
+                }
+                _ => refused(sp, "only xa_central_lower_limit(1) for h1"),
+            }
+        }
+        "cool_wind_rgb_scheme" | "reimers_scaling_factor" => {
+            match text(v.get(group, "cool_wind_rgb_scheme", 1)).as_str() {
+                "" => {
+                    cfg.reimers_eta = 0.0;
+                    Class::Honoured("no RGB wind".to_owned())
+                }
+                "Reimers" => {
+                    cfg.reimers_eta = real(v.get(group, "reimers_scaling_factor", 1))?;
+                    Class::Honoured(format!("Reimers wind, eta {}", cfg.reimers_eta))
+                }
+                _ => refused("cool_wind_rgb_scheme", "only the Reimers RGB wind (P7)"),
+            }
+        }
+        "cool_wind_agb_scheme" | "rgb_to_agb_wind_switch" | "blocker_scaling_factor" => {
+            if text(v.get(group, "cool_wind_agb_scheme", 1)).is_empty() {
+                Class::Honoured("no AGB wind".to_owned())
+            } else {
+                Class::NotReached {
+                    key: "cool_wind_agb_scheme".to_owned(),
+                    why: "no AGB wind (P7)".to_owned(),
+                    reach: Reach::CenterH1He4Below {
+                        h1: 0.01,
+                        he4: real(v.get(group, "rgb_to_agb_wind_switch", 1))?,
+                    },
+                }
+            }
+        }
+        "hot_wind_scheme" => {
+            if text(get(name)).is_empty() {
+                Class::Honoured("no hot wind".to_owned())
+            } else {
+                refused(name, "no hot wind (P7)")
+            }
+        }
+        "cool_wind_full_on_t" => {
+            let t = real(get(name))?;
+            cfg.cool_wind_full_on_t = t;
+            Class::Honoured(format!("cool wind below Teff {t}"))
+        }
+        "hot_wind_full_on_t" if winds => refused(
+            name,
+            "MESA blends the cool wind down between cool_wind_full_on_T and hot_wind_full_on_T; the engine stops it at cool_wind_full_on_T",
+        ),
+        "eps_mdot_factor" if winds => {
+            if real(get(name)) == Some(0.0) {
+                Class::Honoured("no mass-change energy term".to_owned())
+            } else {
+                refused(name, "the energy term of mass change (eps_mdot) is not implemented")
+            }
+        }
+        "atm_option" | "atm_t_tau_relation" | "atm_t_tau_opacity" => refused(
+            "atm_option",
+            "grey Eddington T(tau) at the centre of the outer cell (or at tau = 2/3), not MESA's atmosphere at the face with its half-cell correction",
+        ),
+        "use_gold_tolerances" | "use_gold2_tolerances" => Class::Shortcut(
+            "solver tolerances: the engine's own convergence test (newton_target)".to_owned(),
+        ),
+        "initial_mass" | "initial_z" | "initial_y" | "initial_he3" => Class::Borrowed(
+            "start state: the frozen engine's capture of this case".to_owned(),
+        ),
+        n if XA_LIMITS.contains(&n) => {
+            if at_default(n) {
+                Class::Honoured("MESA's mass-fraction limits (xa_limits)".to_owned())
+            } else {
+                refused(n, "the composition solve holds MESA's default")
+            }
+        }
+        n if STOPS_NOT_REACHED.iter().any(|(m, _)| *m == n) => {
+            if at_default(n) {
+                return Some(Class::AtDefault("a stop condition, off at its default"));
+            }
+            let test = STOPS_NOT_REACHED.iter().find(|(m, _)| *m == n)?.1;
+            match test(real(get(n))?) {
+                Some(reach) => Class::NotReached {
+                    key: n.to_owned(),
+                    why: "stop condition not implemented (P11)".to_owned(),
+                    reach,
+                },
+                None => Class::Honoured("off at this value".to_owned()),
+            }
+        }
+        n if STOPS_NOT_IMPLEMENTED.contains(&n) => {
+            if v.set_elements(group, n).iter().all(|k| v.at_default(group, n, *k)) {
+                return Some(Class::AtDefault("a stop condition, off at its default"));
+            }
+            refused(n, "stop condition not implemented (P11)")
+        }
+        _ => return None,
+    };
+    Some(class)
+}

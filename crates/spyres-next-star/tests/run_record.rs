@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The run record (review A3, `#2225`): every setting of a run is written
-//! with its name, the list of what a run leaves out follows its settings,
-//! and `star_run` refuses a `STAR_*` variable it cannot read.
-
-use std::process::Command;
+//! with its name, and the list of what a run leaves out follows its
+//! settings (`star_run`'s refusals are tested in `spyres-next-lab`).
 
 use spyres_next_star::StarConfig;
 
@@ -57,39 +55,23 @@ fn the_missing_list_says_whether_this_run_has_winds_and_remeshing() {
     assert!(!has(&c, "no remeshing in this run"));
     assert!(has(&c, "MESA's timestep limits as transcribed"));
     assert!(has(&c, "Teff_lower_limit"));
-}
-
-/// `star_run` with the given `STAR_*` variables (and no others) and
-/// arguments that would fail later; returns its error text.
-fn refusal(vars: &[(&str, &str)], mode: &str) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
-    for (k, _) in std::env::vars() {
-        if k.starts_with("STAR_") {
-            cmd.env_remove(k);
-        }
-    }
-    cmd.envs(vars.iter().copied()).args([
-        "/nonexistent-capture",
-        "/nonexistent-out",
-        mode,
-        "1",
-    ]);
-    let out = cmd.output().expect("star_run runs");
-    assert!(!out.status.success(), "{vars:?} {mode} was accepted");
-    String::from_utf8_lossy(&out.stderr).into_owned()
-}
-
-#[test]
-fn star_run_refuses_an_unreadable_or_unknown_star_variable() {
-    let f = "frozen-dt";
-    assert!(refusal(&[("STAR_REMESH", "yes")], f).contains("STAR_REMESH=yes"));
-    assert!(refusal(&[("STAR_REIMERS_ETA", "0.5x")], f)
-        .contains("STAR_REIMERS_ETA=0.5x"));
-    assert!(refusal(&[("STAR_EDGE_MODE", "a")], f)
-        .contains("STAR_EDGE_MODE: unknown STAR_ variable"));
-    assert!(refusal(&[("STAR_LOG_L_UPPER", "nan")], f)
-        .contains("STAR_LOG_L_UPPER: NaN"));
-    // A valid environment fails later, on the missing capture.
-    let late = refusal(&[("STAR_REMESH", "1")], f);
-    assert!(!late.contains("STAR_"), "{late}");
+    // Every MESA limit left out by decision is in the list, and only those.
+    let not_applied = c
+        .mesa_controls
+        .entries()
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.class,
+                spyres_next_star::mesa_limits::LimitClass::NotApplied(_)
+            )
+        })
+        .count();
+    let listed = spyres_next_star::missing(&c)
+        .iter()
+        .filter(|m| m.contains("MESA limit not applied"))
+        .count();
+    assert_eq!(listed, not_applied);
+    c.mesa_limits = false;
+    assert!(!has(&c, "MESA limit not applied"));
 }

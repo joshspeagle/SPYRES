@@ -14,6 +14,20 @@
 
 use spyres_next_engine::error::ConfigError;
 
+/// A typed namelist value as a case's reader gives it: the Fortran kinds
+/// of a `&controls` member (`#2225`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MesaValue {
+    /// `logical`.
+    Logical(bool),
+    /// `integer`.
+    Integer(i64),
+    /// `real(dp)`.
+    Real(f64),
+    /// `character`.
+    Text(String),
+}
+
 /// `max_dX_limit_ctrls` (`star_data/public/star_data_def.inc:388`).
 pub const MAX_DX: usize = 100;
 
@@ -61,37 +75,56 @@ enum Index {
 }
 
 trait Control {
-    fn assign(&mut self, index: Index, value: &str) -> Result<(), String>;
+    fn assign(&mut self, index: Index, value: &MesaValue)
+        -> Result<(), String>;
     fn show(&self, name: &'static str, out: &mut Vec<(String, String)>);
 }
 
-fn parse_real(v: &str) -> Result<f64, String> {
-    v.to_ascii_lowercase()
-        .replace('d', "e")
-        .parse()
-        .map_err(|_| "not a real".to_string())
-}
+/// MESA's integer timestep controls, held here as `f64`
+/// (`star_data/private/star_controls.inc` at tag 26.4.1): a real value
+/// for one of them is refused, as Fortran's namelist read refuses it.
+const INTEGER_CONTROLS: &[&str] = &[
+    "retry_hold",
+    "solver_iters_timestep_limit",
+    "gold_solver_iters_timestep_limit",
+    "burn_steps_limit",
+    "burn_steps_hard_limit",
+    "diffusion_steps_limit",
+    "diffusion_steps_hard_limit",
+    "diffusion_iters_limit",
+    "diffusion_iters_hard_limit",
+];
 
-fn parse_flag(v: &str) -> Result<bool, String> {
-    match v.to_ascii_lowercase().as_str() {
-        ".true." | "t" | ".t." | "true" => Ok(true),
-        ".false." | "f" | ".f." | "false" => Ok(false),
-        _ => Err("not a logical".to_string()),
+/// A real control's value: a real, or an integer as Fortran accepts it.
+#[allow(clippy::cast_precision_loss)]
+fn parse_real(v: &MesaValue) -> Result<f64, String> {
+    match v {
+        MesaValue::Real(x) => Ok(*x),
+        MesaValue::Integer(i) => Ok(*i as f64),
+        other => Err(format!("not a real: {other:?}")),
     }
 }
 
-fn parse_string(v: &str) -> Result<String, String> {
-    let t = v.trim();
-    let unq = t
-        .strip_prefix('\'')
-        .and_then(|s| s.strip_suffix('\''))
-        .or_else(|| t.strip_prefix('"').and_then(|s| s.strip_suffix('"')));
-    unq.map(|s| s.trim().to_string())
-        .ok_or_else(|| "not a quoted string".to_string())
+fn parse_flag(v: &MesaValue) -> Result<bool, String> {
+    match v {
+        MesaValue::Logical(b) => Ok(*b),
+        other => Err(format!("not a logical: {other:?}")),
+    }
+}
+
+fn parse_string(v: &MesaValue) -> Result<String, String> {
+    match v {
+        MesaValue::Text(s) => Ok(s.trim().to_string()),
+        other => Err(format!("not a string: {other:?}")),
+    }
 }
 
 impl Control for f64 {
-    fn assign(&mut self, index: Index, value: &str) -> Result<(), String> {
+    fn assign(
+        &mut self,
+        index: Index,
+        value: &MesaValue,
+    ) -> Result<(), String> {
         if index != Index::Scalar {
             return Err("not an array".to_string());
         }
@@ -104,7 +137,11 @@ impl Control for f64 {
 }
 
 impl Control for bool {
-    fn assign(&mut self, index: Index, value: &str) -> Result<(), String> {
+    fn assign(
+        &mut self,
+        index: Index,
+        value: &MesaValue,
+    ) -> Result<(), String> {
         if index != Index::Scalar {
             return Err("not an array".to_string());
         }
@@ -116,17 +153,21 @@ impl Control for bool {
     }
 }
 
+/// Sets elements `lo..=hi` (1-based) of an array control. An
+/// unsubscripted assignment sets element 1, as gfortran's namelist read
+/// does for a single value.
 fn assign_range<T>(
     a: &mut [T],
     index: Index,
-    value: &str,
-    parse: impl Fn(&str) -> Result<T, String>,
+    value: &MesaValue,
+    parse: impl Fn(&MesaValue) -> Result<T, String>,
 ) -> Result<(), String>
 where
     T: Clone,
 {
-    let Index::Range(lo, hi) = index else {
-        return Err("an array: give an index".to_string());
+    let (lo, hi) = match index {
+        Index::Scalar => (1, 1),
+        Index::Range(lo, hi) => (lo, hi),
     };
     if lo == 0 || hi > a.len() || lo > hi {
         return Err(format!("index outside 1..{}", a.len()));
@@ -155,7 +196,11 @@ fn show_array<T: PartialEq>(
 }
 
 impl Control for [f64; MAX_DX] {
-    fn assign(&mut self, index: Index, value: &str) -> Result<(), String> {
+    fn assign(
+        &mut self,
+        index: Index,
+        value: &MesaValue,
+    ) -> Result<(), String> {
         assign_range(self, index, value, parse_real)
     }
     fn show(&self, name: &'static str, out: &mut Vec<(String, String)>) {
@@ -164,7 +209,11 @@ impl Control for [f64; MAX_DX] {
 }
 
 impl Control for [bool; MAX_DX] {
-    fn assign(&mut self, index: Index, value: &str) -> Result<(), String> {
+    fn assign(
+        &mut self,
+        index: Index,
+        value: &MesaValue,
+    ) -> Result<(), String> {
         assign_range(self, index, value, parse_flag)
     }
     fn show(&self, name: &'static str, out: &mut Vec<(String, String)>) {
@@ -173,7 +222,11 @@ impl Control for [bool; MAX_DX] {
 }
 
 impl Control for Vec<String> {
-    fn assign(&mut self, index: Index, value: &str) -> Result<(), String> {
+    fn assign(
+        &mut self,
+        index: Index,
+        value: &MesaValue,
+    ) -> Result<(), String> {
         assign_range(self, index, value, parse_string)
     }
     fn show(&self, name: &'static str, out: &mut Vec<(String, String)>) {
@@ -204,7 +257,7 @@ macro_rules! controls {
                 &mut self,
                 name: &str,
                 index: Index,
-                value: &str,
+                value: &MesaValue,
             ) -> Option<Result<(), String>> {
                 match name {
                     $( stringify!($field) => {
@@ -444,6 +497,7 @@ controls! {
 
 /// Splits `name(i)`, `name(i:j)`, `name(i:)` and `name(:)` (array length
 /// `MAX_DX`) into the name and the 1-based range.
+#[cfg(test)]
 fn split_index(name: &str) -> Result<(String, Index), String> {
     let Some((base, rest)) = name.split_once('(') else {
         return Ok((name.to_string(), Index::Scalar));
@@ -466,6 +520,27 @@ fn split_index(name: &str) -> Result<(String, Index), String> {
         (i, i)
     };
     Ok((base.trim().to_string(), Index::Range(lo, hi)))
+}
+
+/// A Fortran literal as a typed value (tests): a logical, a quoted
+/// string, an integer, or a real (`d` or `e` exponent).
+#[cfg(test)]
+fn literal_value(t: &str) -> Option<MesaValue> {
+    let l = t.to_ascii_lowercase();
+    match l.as_str() {
+        ".true." | ".t." | "t" => return Some(MesaValue::Logical(true)),
+        ".false." | ".f." | "f" => return Some(MesaValue::Logical(false)),
+        _ => {}
+    }
+    for q in ['\'', '"'] {
+        if let Some(inner) = t.strip_prefix(q).and_then(|r| r.strip_suffix(q)) {
+            return Some(MesaValue::Text(inner.to_string()));
+        }
+    }
+    if let Ok(i) = l.parse::<i64>() {
+        return Some(MesaValue::Integer(i));
+    }
+    l.replace('d', "e").parse().ok().map(MesaValue::Real)
 }
 
 /// Controls whose quantity the engine lacks, with the test that they are
@@ -693,30 +768,69 @@ impl MesaLimitControls {
             .collect()
     }
 
-    /// Applies one `&controls` entry `name = value` from a case's inlist:
-    /// `name` as written (any case, array index kept, e.g.
-    /// `dX_div_X_limit(1)` or `dX_limit(3:)`), `value` the Fortran literal
-    /// (`1d-3`, `.true.`, `'h1'`; a trailing comma is dropped).
+    /// Applies one `&controls` entry from a case's inlist: `name` in any
+    /// case, `element` the 1-based element of an array control as the
+    /// namelist reader resolved it (`None` for a scalar, or element 1 of
+    /// an array), and the typed value.
     ///
     /// # Errors
     ///
-    /// [`ConfigError::InvalidSetting`] for an unreadable value or index of
-    /// a timestep control.
+    /// [`ConfigError::InvalidSetting`] for a timestep control given a
+    /// value of the wrong type (a real for an integer control included), a
+    /// subscript on a scalar, or an index outside the array.
     pub fn set(
         &mut self,
         name: &str,
-        value: &str,
+        element: Option<usize>,
+        value: &MesaValue,
     ) -> Result<LimitClaim, ConfigError> {
-        let lower = name.trim().to_ascii_lowercase();
-        let v = value.trim().trim_end_matches(',').trim();
+        let base = name.trim().to_ascii_lowercase();
         let bad = |why: String| ConfigError::InvalidSetting {
             name: "mesa_timestep_limits",
-            value: format!("{lower} = {value}: {why}"),
+            value: match element {
+                Some(i) => format!("{base}({i}) = {value:?}: {why}"),
+                None => format!("{base} = {value:?}: {why}"),
+            },
         };
-        let (base, index) = split_index(&lower).map_err(bad)?;
-        match self.assign(&base, index, v) {
+        let index = element.map_or(Index::Scalar, |k| Index::Range(k, k));
+        // Every name in INTEGER_CONTROLS is a field (checked by a test).
+        if INTEGER_CONTROLS.contains(&base.as_str())
+            && matches!(value, MesaValue::Real(_))
+        {
+            return Err(bad("an integer control".to_string()));
+        }
+        match self.assign(&base, index, value) {
             None => Ok(LimitClaim::NotMine),
             Some(r) => r.map(|()| LimitClaim::Taken).map_err(bad),
+        }
+    }
+
+    /// Test helper: `name` as written in an inlist (index or range kept,
+    /// e.g. `dX_limit(3:)`) and a Fortran literal (a trailing comma is
+    /// dropped), applied element by element through [`Self::set`].
+    #[cfg(test)]
+    pub(crate) fn set_text(
+        &mut self,
+        name: &str,
+        literal: &str,
+    ) -> Result<LimitClaim, ConfigError> {
+        let lower = name.trim().to_ascii_lowercase();
+        let bad = |why: String| ConfigError::InvalidSetting {
+            name: "mesa_timestep_limits",
+            value: format!("{lower} = {literal}: {why}"),
+        };
+        let v = literal_value(literal.trim().trim_end_matches(',').trim())
+            .ok_or_else(|| bad("unreadable literal".to_string()))?;
+        let (base, index) = split_index(&lower).map_err(bad)?;
+        match index {
+            Index::Scalar => self.set(&base, None, &v),
+            Index::Range(lo, hi) => {
+                let mut claim = LimitClaim::NotMine;
+                for k in lo..=hi {
+                    claim = self.set(&base, Some(k), &v)?;
+                }
+                Ok(claim)
+            }
         }
     }
 
@@ -818,37 +932,89 @@ mod tests {
     fn set_takes_reals_flags_strings_and_array_ranges() {
         let mut c = MesaLimitControls::default();
         assert_eq!(
-            c.set("delta_XHe_cntr_limit", "0.02d0,"),
+            c.set_text("delta_XHe_cntr_limit", "0.02d0,"),
             Ok(LimitClaim::Taken)
         );
         assert_eq!(c.delta_xhe_cntr_limit, 0.02);
-        c.set("use_dt_low_pass_controller", ".false.").unwrap();
+        c.set_text("use_dt_low_pass_controller", ".false.").unwrap();
         assert!(!c.use_dt_low_pass_controller);
-        c.set("dX_limit_species(3)", "'c12'").unwrap();
+        c.set_text("dX_limit_species(3)", "'c12'").unwrap();
         assert_eq!(c.dx_limit_species[2], "c12");
-        c.set("dX_div_X_limit(3:)", "0.5d0").unwrap();
+        c.set_text("dX_div_X_limit(3:)", "0.5d0").unwrap();
         assert_eq!(c.dx_div_x_limit[2], 0.5);
         assert_eq!(c.dx_div_x_limit[MAX_DX - 1], 0.5);
         assert_eq!(c.dx_div_x_limit[1], 0.9);
-        c.set("dX_decreases_only(:)", ".false.").unwrap();
+        c.set_text("dX_decreases_only(:)", ".false.").unwrap();
         assert!(c.dx_decreases_only.iter().all(|b| !b));
     }
 
     #[test]
     fn set_returns_not_mine_for_other_controls_and_refuses_bad_values() {
         let mut c = MesaLimitControls::default();
-        assert_eq!(c.set("mesh_delta_coeff", "0.5"), Ok(LimitClaim::NotMine));
-        // min_xa_hard_limit belongs to the mass-fraction limits.
         assert_eq!(
-            c.set("min_xa_hard_limit", "-1d-4"),
+            c.set_text("mesh_delta_coeff", "0.5"),
             Ok(LimitClaim::NotMine)
         );
-        assert!(c.set("delta_lgTeff_limit", "abc").is_err());
-        assert!(c.set("dX_div_X_limit", "0.5").is_err());
-        assert!(c.set("dX_div_X_limit(0)", "0.5").is_err());
-        assert!(c.set("dX_div_X_limit(101)", "0.5").is_err());
-        assert!(c.set("delta_lgTeff_limit(1)", "0.5").is_err());
-        assert!(c.set("dX_limit_species(1)", "h1").is_err());
+        // min_xa_hard_limit belongs to the mass-fraction limits.
+        assert_eq!(
+            c.set_text("min_xa_hard_limit", "-1d-4"),
+            Ok(LimitClaim::NotMine)
+        );
+        assert!(c.set_text("delta_lgTeff_limit", "abc").is_err());
+        // Unsubscripted, an array control sets element 1, as gfortran.
+        c.set_text("dX_div_X_limit", "0.5").unwrap();
+        assert_eq!(c.dx_div_x_limit[0], 0.5);
+        assert_eq!(c.dx_div_x_limit[1], 0.9);
+        assert!(c.set_text("dX_div_X_limit(0)", "0.5").is_err());
+        assert!(c.set_text("dX_div_X_limit(101)", "0.5").is_err());
+        assert!(c.set_text("delta_lgTeff_limit(1)", "0.5").is_err());
+        assert!(c.set_text("dX_limit_species(1)", "h1").is_err());
+    }
+
+    #[test]
+    fn set_refuses_a_value_of_the_wrong_type_and_a_subscript_on_a_scalar() {
+        let mut c = MesaLimitControls::default();
+        let f = |x: f64| MesaValue::Real(x);
+        let msg =
+            |r: Result<LimitClaim, ConfigError>| r.unwrap_err().to_string();
+        // A logical, a string or a real where they do not belong.
+        assert!(msg(c.set(
+            "delta_lgTeff_limit",
+            None,
+            &MesaValue::Logical(true)
+        ))
+        .contains("not a real"));
+        assert!(msg(c.set(
+            "use_dt_low_pass_controller",
+            None,
+            &MesaValue::Integer(1)
+        ))
+        .contains("not a logical"));
+        assert!(msg(c.set("dX_limit_species", Some(3), &f(1.0)))
+            .contains("not a string"));
+        assert!(msg(c.set("solver_iters_timestep_limit", None, &f(7.0)))
+            .contains("an integer control"));
+        // An integer is a valid real, as in Fortran.
+        c.set("delta_lgTeff_limit", None, &MesaValue::Integer(1))
+            .unwrap();
+        assert_eq!(c.delta_lgteff_limit, 1.0);
+        c.set("solver_iters_timestep_limit", None, &MesaValue::Integer(9))
+            .unwrap();
+        assert_eq!(c.solver_iters_timestep_limit, 9.0);
+        // A subscript on a scalar, and an element outside the array.
+        assert!(msg(c.set("delta_lgTeff_limit", Some(1), &f(0.5)))
+            .contains("not an array"));
+        assert!(msg(c.set("dX_div_X_limit", Some(0), &f(0.5)))
+            .contains("index outside"));
+        // Every integer control is a field of this table.
+        let names: Vec<String> = MesaLimitControls::default()
+            .values()
+            .into_iter()
+            .map(|v| v.0)
+            .collect();
+        for n in INTEGER_CONTROLS {
+            assert!(names.iter().any(|k| k == n), "{n}");
+        }
     }
 
     #[test]
@@ -857,31 +1023,31 @@ mod tests {
         c.finish().unwrap();
         // delta_lgRho_limit is transcribed; delta_lgP_limit is not, but
         // with its gate at 1d99 it checks no cell.
-        c.set("delta_lgP_limit", "0.1").unwrap();
+        c.set_text("delta_lgP_limit", "0.1").unwrap();
         c.finish().unwrap();
-        c.set("delta_lgP_limit_min_lgP", "5").unwrap();
+        c.set_text("delta_lgP_limit_min_lgP", "5").unwrap();
         let e = c.finish().unwrap_err().to_string();
         assert!(
             e.contains("delta_lgp_limit") && e.contains("pressure"),
             "{e}"
         );
         let mut c = MesaLimitControls::default();
-        c.set("delta_lgL_nuc_limit", "0.1").unwrap();
+        c.set_text("delta_lgL_nuc_limit", "0.1").unwrap();
         assert!(c
             .finish()
             .unwrap_err()
             .to_string()
             .contains("power_nuc_burn"));
-        c.set("delta_lgL_nuc_limit", "-1").unwrap();
+        c.set_text("delta_lgL_nuc_limit", "-1").unwrap();
         c.finish().unwrap();
-        c.set("varcontrol_target", "1d-5").unwrap();
+        c.set_text("varcontrol_target", "1d-5").unwrap();
         assert!(c.finish().is_err());
     }
 
     #[test]
     fn entries_list_defaults_with_classes() {
         let mut c = MesaLimitControls::default();
-        c.set("delta_lgP_limit_min_lgP", "5").unwrap();
+        c.set_text("delta_lgP_limit_min_lgP", "5").unwrap();
         let e = c.entries();
         let get = |n: &str| e.iter().find(|x| x.name == n).unwrap().class;
         assert_eq!(get("delta_lgteff_limit"), LimitClass::Honoured);
@@ -1123,7 +1289,11 @@ mod tests {
         let defaults = MesaLimitControls::default().values();
         for n in TIMESTEP_F90_CONTROLS {
             if OTHER_READERS.contains(n) {
-                assert_eq!(c.set(n, "1").unwrap(), LimitClaim::NotMine, "{n}");
+                assert_eq!(
+                    c.set(n, None, &MesaValue::Integer(1)).unwrap(),
+                    LimitClaim::NotMine,
+                    "{n}"
+                );
                 continue;
             }
             // Setting the shown default (an array's first shown element)
@@ -1133,7 +1303,21 @@ mod tests {
                 .iter()
                 .find(|(k, _)| k == n || k.starts_with(&arr))
                 .unwrap_or_else(|| panic!("{n} has no default shown"));
-            let claim = c.set(key, v);
+            let base = key.split('(').next().unwrap_or(key);
+            let typed = if INTEGER_CONTROLS.contains(&base) {
+                #[allow(clippy::cast_possible_truncation)]
+                MesaValue::Integer(v.parse::<f64>().unwrap() as i64)
+            } else if v == "true" || v == "false" {
+                MesaValue::Logical(v == "true")
+            } else if let Some(t) = v.strip_prefix('\'') {
+                MesaValue::Text(t.trim_end_matches('\'').to_string())
+            } else {
+                MesaValue::Real(v.parse().unwrap())
+            };
+            let sub = key.split_once('(').map(|(_, r)| {
+                r.trim_end_matches(')').parse::<usize>().unwrap()
+            });
+            let claim = c.set(base, sub, &typed);
             assert!(
                 matches!(claim, Ok(LimitClaim::Taken)),
                 "{key} = {v}: {claim:?}"
@@ -1146,7 +1330,7 @@ mod tests {
     fn untranscribed_thresholds_are_refused_away_from_their_defaults() {
         for n in AT_DEFAULT_ONLY {
             let mut c = MesaLimitControls::default();
-            c.set(n, "0.123").unwrap();
+            c.set_text(n, "0.123").unwrap();
             let e = c.finish().expect_err(n);
             assert!(e.to_string().contains(n), "{e}");
         }

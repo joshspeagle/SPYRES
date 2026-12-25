@@ -12,6 +12,14 @@ publish = false
 spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-next-num = { path = "../spyres-next-num" }
 spyres-next-toy = { path = "../spyres-next-toy" }
+# `star_run` and the case intake (`#2225`): the star, its microphysics, and
+# the namelist reader of the migration contract.
+spyres-next-star = { path = "../spyres-next-star" }
+spyres-next-micro = { path = "../spyres-next-micro" }
+spyres-next-eos = { path = "../spyres-next-eos" }
+spyres-next-net = { path = "../spyres-next-net" }
+spyres-schema = { path = "../spyres-schema" }
+spyres-utils = { path = "../spyres-utils" }
 
 [lints]
 workspace = true

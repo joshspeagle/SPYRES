@@ -60,12 +60,80 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = Path::new(&a[1]);
     let out = Path::new(&a[2]);
     let mode = a[3].as_str();
-    let max_steps: u64 = a[4].parse()?;
-    let xc_stop: f64 = a.get(5).map_or(Ok(0.5), |s| s.parse())?;
-    let net = a.get(6).map_or("basic.net", String::as_str);
-    let zbase: f64 = a.get(7).map_or(Ok(0.02), |s| s.parse())?;
-    let alpha: f64 = a.get(8).map_or(Ok(1.89), |s| s.parse())?;
-    let mut cfg = StarConfig::new(net, zbase, alpha);
+    let arg_max_steps: u64 = a[4].parse()?;
+    // `STAR_INLISTS=<header inlist>` (`#2225`, L-v030-case-physics): the
+    // run takes its physics, step rule and stop conditions from the case,
+    // with MESA's defaults from the test-inputs bundle (or `MESA_DIR`).
+    // Everything the engine does not do stops the run unless named in
+    // `STAR_ALLOW_MISSING=<name,...>`: full control names (no patterns),
+    // or a `STAR_*` variable that overrides case physics.
+    let allow: Vec<String> = env
+        .raw("STAR_ALLOW_MISSING")
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let inlists = env.raw("STAR_INLISTS");
+    let case = match &inlists {
+        None => {
+            if !allow.is_empty() {
+                return Err(
+                    "STAR_ALLOW_MISSING acts only with STAR_INLISTS".into()
+                );
+            }
+            None
+        }
+        Some(header) => {
+            if a.len() > 5 {
+                return Err("with STAR_INLISTS, xc_stop, net, zbase and alpha come from the case: give only <snapshot dir> <out dir> <mode> <max steps>".into());
+            }
+            let controls: Vec<String> = allow
+                .iter()
+                .filter(|n| !n.starts_with("STAR_"))
+                .cloned()
+                .collect();
+            Some(spyres_next_lab::intake::CaseConfig::from_inlists(
+                Path::new(header),
+                &spyres_utils::resolve_mesa_test_inputs_dir(),
+                &controls,
+            )?)
+        }
+    };
+    // In a case run, a `STAR_*` variable that overrides the case's physics
+    // stops the run unless allowed by name.
+    if case.is_some() {
+        for k in CASE_OVERRIDES {
+            if env.vars.contains_key(*k) && !allow.iter().any(|n| n == k) {
+                return Err(format!(
+                    "{k} overrides the case's physics: name it in STAR_ALLOW_MISSING to run anyway"
+                )
+                .into());
+            }
+        }
+        for n in allow.iter().filter(|n| n.starts_with("STAR_")) {
+            if !CASE_OVERRIDES.contains(&n.as_str())
+                || !env.vars.contains_key(n)
+            {
+                return Err(format!(
+                    "STAR_ALLOW_MISSING names {n}, which is not a case override set in this run"
+                )
+                .into());
+            }
+        }
+    }
+    let (mut cfg, xc_stop) = match &case {
+        Some(c) => (c.config.clone(), c.stops.xc_h1_stop.unwrap_or(-1.0)),
+        None => {
+            let xc_stop: f64 = a.get(5).map_or(Ok(0.5), |s| s.parse())?;
+            let net = a.get(6).map_or("basic.net", String::as_str);
+            let zbase: f64 = a.get(7).map_or(Ok(0.02), |s| s.parse())?;
+            let alpha: f64 = a.get(8).map_or(Ok(1.89), |s| s.parse())?;
+            (StarConfig::new(net, zbase, alpha), xc_stop)
+        }
+    };
     // The capture's first model (`# first_model:` in its step dump; 1 when
     // absent): the run starts from its snapshot and the frozen schedule
     // from its step.
@@ -78,6 +146,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         })
         .unwrap_or(1);
+    // MESA stops once the model number reaches `max_model_number`.
+    let max_steps = match case.as_ref().and_then(|c| c.stops.max_model_number) {
+        Some(m) => arg_max_steps.min(m.saturating_sub(first_model)),
+        None => arg_max_steps,
+    };
     let dts: Vec<f64> = frozen_dts(&env, dir)?
         .into_iter()
         .skip(usize::try_from(first_model - 1)?)
@@ -87,6 +160,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (kind, target) = mode
         .split_once(':')
         .map_or((mode, None), |(k, t)| (k, Some(t)));
+    if case.is_some() && (target.is_some() || kind.contains("-lte")) {
+        return Err(format!(
+            "mode {mode}: a case run takes its step rule from the case (control or frozen-dt[/N])"
+        )
+        .into());
+    }
     if let Some(t) = target {
         cfg.varcontrol_target = t.parse()?;
     }
@@ -256,8 +335,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_COMPOSE_AUDIT=1`: audit every composition stop (lab).
     cfg.compose_quiet_rule =
         flag("STAR_COMPOSE_QUIET_RULE", cfg.compose_quiet_rule)?;
-    cfg.compose_audit =
-        flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
+    cfg.compose_audit = flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
     if let Some(d) = num("STAR_FAULT_REMAP_T")? {
@@ -284,9 +362,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_REMESH=1` (lab): remesh every step ([`StarMesh`]).
     // `STAR_REMESH=once` (lab): remesh at the first step only. `0`: off,
     // the default.
-    let remesh = env.word("STAR_REMESH", &["0", "1", "once"])?;
-    cfg.remesh = matches!(remesh.as_deref(), Some("1" | "once"));
-    cfg.remesh_once = remesh.as_deref() == Some("once");
+    if let Some(remesh) = env.word("STAR_REMESH", &["0", "1", "once"])? {
+        cfg.remesh = matches!(remesh.as_str(), "1" | "once");
+        cfg.remesh_once = remesh == "once";
+    }
     // `STAR_MESH_DELTA=<c>` (lab): the remesher's `mesh_delta_coeff`.
     if let Some(c) = num("STAR_MESH_DELTA")? {
         cfg.mesh_delta_coeff = c;
@@ -295,7 +374,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mesh_mesa = env.word("STAR_MESH_MESA", &["0", "1", "merge"])?;
     cfg.mesh_mesa_merge = matches!(mesh_mesa.as_deref(), Some("1" | "merge"));
     cfg.mesh_mesa_merge_only = mesh_mesa.as_deref() == Some("merge");
-    cfg.remove_singletons = on("STAR_SINGLETONS")?;
+    if env.vars.contains_key("STAR_SINGLETONS") {
+        cfg.remove_singletons = on("STAR_SINGLETONS")?;
+    }
     // `STAR_LEDOUX=<cells>:<threshold>` (`#2225`, P3a): the Ledoux
     // criterion with MESA's composition term, smoothed over `cells` cells
     // where `|B| >= threshold` (MESA's defaults: `3:0`).
@@ -323,13 +404,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let semi = env.raw("STAR_SEMICONVECTION");
     let thermo = num("STAR_THERMOHALINE")?;
     if semi.is_some() || thermo.is_some() {
-        let spyres_next_star::mlt::Criterion::Ledoux(mut led) = cfg.conv.criterion
+        let spyres_next_star::mlt::Criterion::Ledoux(mut led) =
+            cfg.conv.criterion
         else {
-            return Err("STAR_SEMICONVECTION and STAR_THERMOHALINE need STAR_LEDOUX".into());
+            return Err(
+                "STAR_SEMICONVECTION and STAR_THERMOHALINE need STAR_LEDOUX"
+                    .into(),
+            );
         };
         if let Some(v) = semi {
-            let bad = || format!("STAR_SEMICONVECTION={v}: use <alpha_sc>[:langer85]");
-            let (a, opt) = v.split_once(':').map_or((v.as_str(), None), |(a, o)| (a, Some(o)));
+            let bad = || {
+                format!("STAR_SEMICONVECTION={v}: use <alpha_sc>[:langer85]")
+            };
+            let (a, opt) = v
+                .split_once(':')
+                .map_or((v.as_str(), None), |(a, o)| (a, Some(o)));
             let alpha: f64 = a.parse().map_err(|_| bad())?;
             if !(alpha >= 0.0 && alpha.is_finite()) {
                 return Err(bad().into());
@@ -337,13 +426,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             led.alpha_semiconvection = alpha;
             led.semiconvection = match opt {
                 None => spyres_next_star::mlt::Semiconvection::GradTIsGradr,
-                Some("langer85") => spyres_next_star::mlt::Semiconvection::Langer85,
+                Some("langer85") => {
+                    spyres_next_star::mlt::Semiconvection::Langer85
+                }
                 Some(_) => return Err(bad().into()),
             };
         }
         if let Some(c) = thermo {
             if !(c >= 0.0 && c.is_finite()) {
-                return Err(format!("STAR_THERMOHALINE={c}: use a coefficient >= 0").into());
+                return Err(format!(
+                    "STAR_THERMOHALINE={c}: use a coefficient >= 0"
+                )
+                .into());
             }
             led.thermohaline_coeff = c;
         }
@@ -372,30 +466,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
     cfg.record_budget = on("STAR_BUDGET")?;
-    // `STAR_MESA_LIMITS=1` (lab, `#2226`): MESA's timestep limits as the
-    // step rule, read from the `&controls` entries of the inlists in
-    // `STAR_INLISTS` (comma-separated paths; a case's header inlist is
-    // enough, its extra controls inlists are followed); `STAR_MESA_COEFF` and
-    // `STAR_MESA_GROWTH` override `time_delta_coeff` and
-    // `max_timestep_factor` (lab arm C).
-    cfg.mesa_limits = on("STAR_MESA_LIMITS")?;
-    let inlists = env.raw("STAR_INLISTS");
-    if let Some(list) = &inlists {
-        for path in list.split(',').filter(|p| !p.is_empty()) {
-            for (name, value) in read_controls(Path::new(path))? {
-                if name.eq_ignore_ascii_case("sig_term_limit") {
-                    cfg.sig_term_limit = value
-                        .trim()
-                        .trim_end_matches(',')
-                        .to_ascii_lowercase()
-                        .replace('d', "e")
-                        .parse()
-                        .map_err(|_| format!("sig_term_limit = {value}"))?;
-                    continue;
-                }
-                cfg.mesa_controls.set(&name, &value)?;
-            }
-        }
+    // `STAR_MESA_LIMITS=1` (lab, `#2226`): MESA's timestep limits at their
+    // defaults as the step rule, without a case (a case run takes them
+    // from its inlists); `STAR_MESA_COEFF` and `STAR_MESA_GROWTH` override
+    // `time_delta_coeff` and `max_timestep_factor` (lab arm C).
+    if env.vars.contains_key("STAR_MESA_LIMITS") {
+        cfg.mesa_limits = on("STAR_MESA_LIMITS")?;
     }
     // `STAR_SIG_TERM_LIMIT=<v>` (lab): MESA's `sig_term_limit` (default
     // 1e13; 1e99 leaves the coefficients uncapped as before `#2225`).
@@ -404,10 +480,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mesa_coeff = num("STAR_MESA_COEFF")?;
     let mesa_growth = num("STAR_MESA_GROWTH")?;
-    if !cfg.mesa_limits
-        && (mesa_coeff.is_some() || mesa_growth.is_some() || inlists.is_some())
-    {
-        return Err("STAR_INLISTS, STAR_MESA_COEFF and STAR_MESA_GROWTH act only with STAR_MESA_LIMITS=1".into());
+    if !cfg.mesa_limits && (mesa_coeff.is_some() || mesa_growth.is_some()) {
+        return Err("STAR_MESA_COEFF and STAR_MESA_GROWTH act only with MESA's limits (a case run or STAR_MESA_LIMITS=1)".into());
     }
     if let Some(c) = mesa_coeff {
         cfg.mesa_controls.time_delta_coeff = c;
@@ -576,6 +650,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "inlists_read".into(),
             inlists.clone().unwrap_or_else(|| "none".into()),
         ),
+        (
+            "allowed_missing".into(),
+            if allow.is_empty() {
+                "none".into()
+            } else {
+                allow.join(",")
+            },
+        ),
     ];
     record.extend(cfg.settings().into_iter().map(|(k, v)| (k.to_owned(), v)));
     let header: Vec<(String, String)> = record
@@ -589,7 +671,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (k.clone(), v)
         })
         .collect();
-    let mut preamble = String::from("settings:\n");
+    let mut preamble = String::new();
+    if let Some(c) = &case {
+        preamble.push_str(&c.report.summary());
+        let star_allowed: Vec<&str> = allow
+            .iter()
+            .filter(|n| n.starts_with("STAR_"))
+            .map(String::as_str)
+            .collect();
+        if !star_allowed.is_empty() {
+            let _ = writeln!(
+                preamble,
+                "case physics overridden by STAR_ variables (allowed): {}",
+                star_allowed.join(", ")
+            );
+        }
+        if kind.starts_with("frozen-dt") {
+            let _ = writeln!(
+                preamble,
+                "case step rule not followed: diagnostic mode {mode} (the capture's steps, not MESA's limits)"
+            );
+        }
+        std::fs::create_dir_all(out)?;
+        std::fs::write(out.join("intake.txt"), c.report.full())?;
+    }
+    preamble.push_str("settings:\n");
     for (k, v) in &record {
         let _ = writeln!(preamble, "  {k} = {v}");
     }
@@ -825,12 +931,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let remaps: Vec<_> = res.steps.iter().filter_map(|r| r.remap).collect();
         if !remaps.is_empty() {
-            let sum = |f: &dyn Fn(&spyres_next_star::run::RemapBalance) -> f64| {
-                remaps.iter().map(f).sum::<f64>()
-            };
-            let max = |f: &dyn Fn(&spyres_next_star::run::RemapBalance) -> f64| {
-                remaps.iter().map(|b| f(b).abs()).fold(0.0_f64, f64::max)
-            };
+            let sum =
+                |f: &dyn Fn(&spyres_next_star::run::RemapBalance) -> f64| {
+                    remaps.iter().map(f).sum::<f64>()
+                };
+            let max =
+                |f: &dyn Fn(&spyres_next_star::run::RemapBalance) -> f64| {
+                    remaps.iter().map(|b| f(b).abs()).fold(0.0_f64, f64::max)
+                };
             let _ = writeln!(
                 txt,
                 "energy error of the remaps / energy radiated over {} remaps: signed {:.3e} absolute {:.3e} (internal {:.3e}, of it the plan's energy target {:.3e} and absolute internal {:.3e}; gravitational {:.3e}); largest per remap {:.3e}; mass change per remap at most {:.3e}, species {:.3e} of the star's mass",
@@ -994,6 +1102,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
+    // A missing feature whose condition was met (case intake, `#2225`):
+    // the outputs up to that step are written, and the run fails.
+    if let Some(g) = &res.not_reached {
+        return Err(format!(
+            "the case reaches {} ({:?}): {}; the run stops here",
+            g.control, g.reach, g.lacks
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -1003,6 +1120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// switch cannot be ignored silently. `Text` values (paths, debug
 /// switches) are checked where they are used.
 const KNOWN_ENV: &[(&str, Form)] = &[
+    ("STAR_ALLOW_MISSING", Form::Text),
     ("STAR_BUDGET", Form::Flag),
     ("STAR_CACHE", Form::Real),
     ("STAR_CACHE_COMP", Form::Real),
@@ -1044,7 +1162,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_REIMERS_ETA", Form::Real),
     ("STAR_REMESH", Form::Words(&["0", "1", "once"])),
     ("STAR_REMESH_DEBUG", Form::Text),
-    ("STAR_REMESH_REFRESH", Form::Words(&["full", "exact", "held"])),
+    (
+        "STAR_REMESH_REFRESH",
+        Form::Words(&["full", "exact", "held"]),
+    ),
     ("STAR_ROW", Form::Words(&["fresh", "shifted"])),
     ("STAR_ROW_LIMIT", Form::Real),
     ("STAR_ROW_STRIDE", Form::Count),
@@ -1063,7 +1184,9 @@ const KNOWN_ENV: &[(&str, Form)] = &[
 fn parse_overshoot_set(
     v: &str,
 ) -> Result<spyres_next_star::overshoot::OvershootSet, String> {
-    use spyres_next_star::overshoot::{BdyLoc, OvershootSet, Scheme, ZoneLoc, ZoneType};
+    use spyres_next_star::overshoot::{
+        BdyLoc, OvershootSet, Scheme, ZoneLoc, ZoneType,
+    };
     let bad = || {
         format!(
             "STAR_OVERSHOOT set {v}: use <scheme>:<zone_type>:<zone_loc>:<bdy_loc>:<f>:<f0>[:<D0>:<Delta0>]"
@@ -1127,6 +1250,26 @@ enum Form {
     /// Any text.
     Text,
 }
+
+/// `STAR_*` variables that override a case's physics: in a case run each
+/// must be named in `STAR_ALLOW_MISSING`.
+const CASE_OVERRIDES: &[&str] = &[
+    "STAR_LEDOUX",
+    "STAR_LOG_L_UPPER",
+    "STAR_MESA_COEFF",
+    "STAR_MESA_GROWTH",
+    "STAR_MESA_LIMITS",
+    "STAR_MESH_DELTA",
+    "STAR_MESH_MIN_XA",
+    "STAR_MESH_OPS",
+    "STAR_OVERSHOOT",
+    "STAR_REIMERS_ETA",
+    "STAR_REMESH",
+    "STAR_SEMICONVECTION",
+    "STAR_SIG_TERM_LIMIT",
+    "STAR_SINGLETONS",
+    "STAR_THERMOHALINE",
+];
 
 /// The run's `STAR_*` environment, read strictly: an unknown name or a
 /// value that does not parse is an error naming the variable.
@@ -1226,219 +1369,17 @@ impl Env {
     }
 }
 
-/// The `&controls` entries of the inlist at `path` and of the extra
-/// controls inlists it names (`read_extra_controls_inlist(i)` with
-/// `extra_controls_inlist_name(i)`, read after it as MESA does, relative to
-/// its directory). Lab reader, strict: every line inside `&controls` must be
-/// blank, a comment, or one `name = value` or `name(i) = value` with a
-/// single value; arrays, several assignments on a line, repeat counts and
-/// continuation lines are errors, never skipped.
-fn read_controls(path: &Path) -> Result<Vec<(String, String)>, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut out = controls_entries(&text)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut extra: Vec<(String, bool, Option<String>)> = Vec::new();
-    for (n, v) in &out {
-        let n = n.to_ascii_lowercase();
-        for (key, is_flag) in [
-            ("read_extra_controls_inlist(", true),
-            ("extra_controls_inlist_name(", false),
-        ] {
-            if let Some(i) =
-                n.strip_prefix(key).and_then(|r| r.strip_suffix(')'))
-            {
-                let slot = match extra.iter().position(|e| e.0 == i) {
-                    Some(k) => k,
-                    None => {
-                        extra.push((i.to_string(), false, None));
-                        extra.len() - 1
-                    }
-                };
-                if is_flag {
-                    extra[slot].1 = v.eq_ignore_ascii_case(".true.");
-                } else {
-                    extra[slot].2 =
-                        Some(v.trim_matches(['\'', '"']).to_string());
-                }
-            }
-        }
-    }
-    extra.sort_by(|a, b| a.0.cmp(&b.0));
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    for (i, on, name) in extra {
-        if !on {
-            continue;
-        }
-        let name = name.ok_or_else(|| {
-            format!(
-                "{}: read_extra_controls_inlist({i}) without a name",
-                path.display()
-            )
-        })?;
-        out.extend(read_controls(&dir.join(name))?);
-    }
-    Ok(out)
-}
-
-/// The `name = value` entries of the `&controls` namelist of an inlist
-/// text (see [`read_controls`] for what is refused).
-fn controls_entries(text: &str) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::new();
-    let mut inside = false;
-    for (ln, raw) in text.lines().enumerate() {
-        // Drop a comment outside quotes.
-        let mut quote: Option<char> = None;
-        let mut cut = raw.len();
-        for (i, ch) in raw.char_indices() {
-            match (quote, ch) {
-                (None, '\'' | '"') => quote = Some(ch),
-                (Some(q), c) if c == q => quote = None,
-                (None, '!') => {
-                    cut = i;
-                    break;
-                }
-                _ => {}
-            }
-        }
-        let line = raw[..cut].trim();
-        let bad = |why: &str| format!("line {}: {why}: {raw}", ln + 1);
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix('&') {
-            inside = rest.trim() == "controls";
-            if !inside && rest.starts_with("controls") {
-                return Err(bad("text after &controls"));
-            }
-            continue;
-        }
-        if !inside || line.is_empty() {
-            continue;
-        }
-        if line == "/" || lower == "&end" {
-            inside = false;
-            continue;
-        }
-        if line.ends_with('/') {
-            return Err(bad("assignment on the closing line"));
-        }
-        let parts: Vec<&str> = line.splitn(2, '=').collect();
-        if parts.len() != 2 {
-            return Err(bad("not a `name = value` line (continuation?)"));
-        }
-        let (name, value) = (parts[0].trim(), parts[1].trim());
-        let quoted = value.len() >= 2
-            && ((value.starts_with('\'') && value.ends_with('\''))
-                || (value.starts_with('"') && value.ends_with('"')));
-        let name_ok = {
-            let (base, sub) = match name.split_once('(') {
-                Some((b, r)) => (b, Some(r)),
-                None => (name, None),
-            };
-            !base.is_empty()
-                && base.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                && sub.map_or(true, |r| {
-                    r.strip_suffix(')').is_some_and(|i| {
-                        !i.is_empty() && i.chars().all(|c| c.is_ascii_digit())
-                    })
-                })
-        };
-        if !name_ok {
-            return Err(bad("array section or malformed name"));
-        }
-        if !quoted
-            && (value.is_empty()
-                || value.contains([',', '*', ' ', '=', '\'', '"']))
-        {
-            return Err(bad("not a single value (array, repeat count or several assignments)"));
-        }
-        out.push((name.to_string(), value.to_string()));
-    }
-    Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{controls_entries, read_controls};
-
-    #[test]
-    fn single_assignments_are_read_inside_controls_only() {
-        let t = "&star_job\n x = 1\n/\n&controls\n  ! note\n  delta_XHe_cntr_limit = 0.02d0 ! why\n  \
-                 x_ctrl(2) = 3\n  name = 'a!b'\n/ ! end\n";
-        let got = controls_entries(t).unwrap();
-        let want = [
-            ("delta_XHe_cntr_limit", "0.02d0"),
-            ("x_ctrl(2)", "3"),
-            ("name", "'a!b'"),
-        ];
-        assert_eq!(got.len(), 3);
-        for ((n, v), (wn, wv)) in got.iter().zip(want) {
-            assert_eq!((n.as_str(), v.as_str()), (wn, wv));
-        }
-    }
-
-    #[test]
-    fn arrays_several_assignments_and_continuations_are_errors() {
-        for body in [
-            "dX_div_X_limit = 0.9, 0.8",
-            "dX_div_X_limit(1:2) = 0.9",
-            "a = 1  b = 2",
-            "a = 2*0.5",
-            "a = 1\n  2",
-            "a = 1 /",
-        ] {
-            let t = format!("&controls\n  {body}\n/\n");
-            assert!(controls_entries(&t).is_err(), "{body}");
-        }
-    }
-
-    #[test]
-    fn extra_controls_inlists_are_read_after_the_header() {
-        let dir = std::env::temp_dir()
-            .join(format!("star_run_inlist_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("head"),
-            "&controls\n  read_extra_controls_inlist(1) = .true.\n  \
-             extra_controls_inlist_name(1) = 'part'\n  varcontrol_target = 1d-3\n/\n",
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("part"),
-            "&controls\n  varcontrol_target = 1d-4\n/\n",
-        )
-        .unwrap();
-        let got = read_controls(&dir.join("head")).unwrap();
-        let last = got
-            .iter()
-            .rev()
-            .find(|(n, _)| n == "varcontrol_target")
-            .unwrap();
-        assert_eq!(last.1, "1d-4");
-        std::fs::remove_file(dir.join("head")).unwrap();
-        std::fs::remove_file(dir.join("part")).unwrap();
-        std::fs::remove_dir(&dir).unwrap();
-    }
-}
-
-/// The MESA limits' run-record lines (`#2226`): every control left out by
-/// decision, with its value and reason, and MESA's relative energy error
-/// beside its limits, reported and not applied.
+/// The MESA limits' run-record line (`#2226`): MESA's relative energy
+/// error beside its limits, reported and not applied (the limits left out
+/// by decision are in the missing list).
 fn write_mesa_limits(
     txt: &mut String,
     cfg: &StarConfig,
     steps: &[spyres_next_star::run::StepRecord],
 ) {
-    use spyres_next_star::mesa_limits::LimitClass;
+    // The limits not applied are listed with everything else this run
+    // lacks, by `spyres_next_star::missing`.
     let c = &cfg.mesa_controls;
-    for e in c.entries() {
-        if let LimitClass::NotApplied(why) = e.class {
-            let _ = writeln!(
-                txt,
-                "mesa limits: not applied: {} = {} ({why})",
-                e.name, e.value
-            );
-        }
-    }
     // rel_E_err = |error_in_energy_conservation / total_energy_end|
     // (timestep.f90:2032), with the step's conservative energy error
     // (erg s^-1) times dt, after acceptance.

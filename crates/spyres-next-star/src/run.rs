@@ -672,6 +672,9 @@ pub struct RunOutput {
     pub retries: spyres_next_engine::engine::RetryCounts,
     /// Why the run stopped.
     pub stop: String,
+    /// The missing feature whose condition stopped the run
+    /// ([`crate::not_reached`]); the run did not finish what the case asks.
+    pub not_reached: Option<crate::not_reached::NotReached>,
     /// Final state.
     pub final_state: State,
     /// Wall time of the evolution (s).
@@ -1121,6 +1124,7 @@ pub fn evolve<P: MathPolicy>(
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop;
+    let mut not_reached = None;
     loop {
         if cfg.reimers_eta > 0.0 {
             engine.set_mass_rate(reimers(cfg, engine.state()))?;
@@ -1203,6 +1207,14 @@ pub fn evolve<P: MathPolicy>(
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
+        if let Some(g) = cfg.not_reached.iter().find(|g| g.met(&row)) {
+            stop = format!(
+                "not reached: {} acts from here ({:?}); {}",
+                g.control, g.reach, g.lacks
+            );
+            not_reached = Some(g.clone());
+            break;
+        }
         if let Some(why) = stop_reason(&row, cfg, xc_stop, steps.len(), max_steps)
         {
             stop = why;
@@ -1216,6 +1228,7 @@ pub fn evolve<P: MathPolicy>(
         wasted: *engine.wasted_work(),
         retries: *engine.retries(),
         stop,
+        not_reached,
         final_state: engine.state().clone(),
         wall_s: t_run.elapsed().as_secs_f64(),
         moved_cells: engine.moved_cells(),

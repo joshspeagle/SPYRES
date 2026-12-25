@@ -44,6 +44,7 @@ pub mod mixing;
 pub mod mlt;
 pub mod network;
 pub mod overshoot;
+pub mod not_reached;
 pub mod physics;
 pub mod recipe;
 pub mod refine;
@@ -101,6 +102,26 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
             cfg.varcontrol_target
         )
     });
+    for g in &cfg.not_reached {
+        // A missing feature the case turns on later (`#2225`).
+        out.push(format!(
+            "not reached: {} ({}); the run stops with an error once {:?}",
+            g.control, g.lacks, g.reach
+        ));
+    }
+    if cfg.mesa_limits {
+        // MESA's limits that this run leaves out by decision (`#2226`),
+        // with the value the run's controls set; the one list of what is
+        // not applied.
+        for e in cfg.mesa_controls.entries() {
+            if let crate::mesa_limits::LimitClass::NotApplied(why) = e.class {
+                out.push(format!(
+                    "timestep: MESA limit not applied: {} = {} ({why})",
+                    e.name, e.value
+                ));
+            }
+        }
+    }
     out.push(if cfg.surface_half_cell {
         "surface: grey Eddington at the centre of cell 0; MESA applies T_tau at the face plus a half-cell correction".to_owned()
     } else {

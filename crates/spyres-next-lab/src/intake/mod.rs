@@ -1,0 +1,552 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Case intake (`#2225`, decision L-v030-case-physics): the settings of a
+//! lab run of a MESA `26.4.1` case come from the case's own inlists.
+//!
+//! [`CaseConfig::read`] reads the `&star_job`, `&controls`, `&kap` and
+//! `&eos` namelists of the header inlist and the extra inlists it names,
+//! in MESA's order, refusing a name that is not a member, a value of the
+//! wrong type and a subscript on a scalar. Every member of the four groups
+//! then gets a class, defaults included:
+//!
+//! - *honoured*: the engine does what MESA does with this value;
+//! - *borrowed*: taken from the frozen engine (start state, tables);
+//! - *shortcut*: a recorded simplification, accepted without allowance;
+//! - *inert*: output, terminal and include controls;
+//! - *at default*: not read by the engine, and at a MESA default that
+//!   turns nothing on, for a reason the table records;
+//! - *not looked at yet*: not read by the engine and at MESA's default,
+//!   with no reason recorded yet (counted in the run record, listed in
+//!   `intake.txt`);
+//! - *not reached*: a feature the engine lacks that MESA turns on only
+//!   after a condition the history row can test (the AGB wind, a stop
+//!   condition); the run starts and stops with an error when it holds;
+//! - *refused*: the case asks for something the engine does not do. MESA
+//!   defaults count: a default that turns physics on (`MLT_option =
+//!   'TDC'`, the wind blend, MESA's mesh refinements) is refused while the
+//!   engine lacks it.
+//!
+//! [`CaseConfig::from_inlists`] stops on every refusal not named in the
+//! allowance list (`STAR_ALLOW_MISSING` in `star_run`: full control
+//! names, no patterns), and on an allowed name that nothing refuses. `&pgstar` is not read (plotting only).
+
+pub mod read;
+mod table;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use spyres_next_engine::error::ConfigError;
+use spyres_schema::ControlValue;
+
+pub use table::{CaseStops, NAMED};
+
+use read::{Defaults, Effective, Entry, FType};
+use spyres_next_star::mesa_limits::{LimitClass, MesaLimitControls, MesaValue};
+use spyres_next_star::not_reached::{NotReached, Reach};
+use spyres_next_star::recipe::StarConfig;
+
+/// How the run treats one control.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Class {
+    /// The engine does what MESA does with this value.
+    Honoured(String),
+    /// Taken from the frozen engine.
+    Borrowed(String),
+    /// A recorded simplification, accepted without allowance.
+    Shortcut(String),
+    /// Output, terminal or include control.
+    Inert(&'static str),
+    /// Not read by the engine; at a MESA default that turns nothing on,
+    /// for the reason given.
+    AtDefault(&'static str),
+    /// Not read by the engine and at MESA's default, with no reason in
+    /// the table yet: counted and listed, not judged.
+    NotLookedAt,
+    /// A feature the engine lacks that MESA turns on only once `reach`
+    /// holds: the run may start and stops with an error when it holds.
+    NotReached {
+        /// The control that asks for it.
+        key: String,
+        /// What is missing.
+        why: String,
+        /// When MESA turns it on.
+        reach: Reach,
+    },
+    /// The case asks for what the engine does not do. `key` is the
+    /// control whose full name allows it.
+    Refused {
+        /// Allowance name.
+        key: String,
+        /// What is missing.
+        why: String,
+    },
+}
+
+impl Class {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Honoured(_) => "honoured",
+            Self::Borrowed(_) => "borrowed",
+            Self::Shortcut(_) => "shortcut",
+            Self::Inert(_) => "inert",
+            Self::AtDefault(_) => "at default",
+            Self::NotLookedAt => "not looked at yet",
+            Self::NotReached { .. } => "not reached",
+            Self::Refused { .. } => "refused",
+        }
+    }
+
+    fn note(&self) -> String {
+        match self {
+            Self::Honoured(s) | Self::Borrowed(s) | Self::Shortcut(s) => {
+                s.clone()
+            }
+            Self::Inert(s) | Self::AtDefault(s) => (*s).to_owned(),
+            Self::NotLookedAt => {
+                "not read by the engine; no reason recorded yet".to_owned()
+            }
+            Self::NotReached { why, reach, .. } => {
+                format!("{why}; the run stops with an error once {reach:?}")
+            }
+            Self::Refused { key, why } => format!("{why} [allow: {key}]"),
+        }
+    }
+}
+
+/// One control in the run record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// Namelist group.
+    pub group: &'static str,
+    /// Member, lower case, with `(k)` for an array element.
+    pub name: String,
+    /// The effective value.
+    pub value: String,
+    /// `default` or `file:line`.
+    pub source: String,
+    /// The class.
+    pub class: Class,
+}
+
+/// The intake's account of a case.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    /// The header inlist.
+    pub header: PathBuf,
+    /// Every control of the four groups.
+    pub lines: Vec<Line>,
+    /// The allowance names this run used.
+    pub allowed: Vec<String>,
+}
+
+impl Report {
+    /// The allowance names of every refusal, sorted.
+    #[must_use]
+    pub fn refused_keys(&self) -> BTreeSet<String> {
+        self.lines
+            .iter()
+            .filter_map(|l| match &l.class {
+                Class::Refused { key, .. } => Some(key.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The lines of the run record's head: allowances, refusals, shortcuts
+    /// and every value the case sets.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut s = String::new();
+        let _ = writeln!(s, "case: {}", self.header.display());
+        let _ = writeln!(
+            s,
+            "case controls allowed missing (STAR_ALLOW_MISSING): {}",
+            if self.allowed.is_empty() {
+                "none".to_owned()
+            } else {
+                self.allowed.join(", ")
+            }
+        );
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for l in &self.lines {
+            *counts.entry(l.class.label()).or_default() += 1;
+        }
+        let _ = writeln!(
+            s,
+            "case controls by class: {}",
+            counts
+                .iter()
+                .map(|(k, n)| format!("{k} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        for l in &self.lines {
+            let show =
+                matches!(l.class, Class::Refused { .. } | Class::Shortcut(_))
+                    || l.source != "default";
+            if show {
+                let label = match &l.class {
+                    Class::Refused { key, .. }
+                        if self.allowed.contains(key) =>
+                    {
+                        "allowed missing"
+                    }
+                    c => c.label(),
+                };
+                let _ = writeln!(
+                    s,
+                    "  {} &{} {} = {} ({}): {}",
+                    label,
+                    l.group,
+                    l.name,
+                    l.value,
+                    l.source,
+                    l.class.note()
+                );
+            }
+        }
+        s
+    }
+
+    /// Every control, one per line, for `intake.txt`.
+    #[must_use]
+    pub fn full(&self) -> String {
+        let mut s = String::new();
+        for l in &self.lines {
+            let _ = writeln!(
+                s,
+                "{}\t&{}\t{}\t{}\t{}\t{}",
+                l.class.label(),
+                l.group,
+                l.name,
+                l.value,
+                l.source,
+                l.class.note()
+            );
+        }
+        s
+    }
+}
+
+/// Values of a case: what it sets, over MESA's defaults.
+struct CaseValues<'a> {
+    eff: &'a Effective,
+    defaults: &'a Defaults,
+}
+
+impl table::Values for CaseValues<'_> {
+    fn get(&self, group: &str, name: &str, k: usize) -> Option<ControlValue> {
+        self.eff
+            .set
+            .get(&(group.to_owned(), name.to_owned()))
+            .and_then(|m| m.get(&k))
+            .map(|e| e.value.clone())
+            .or_else(|| self.defaults.value(group, name, k))
+    }
+
+    fn at_default(&self, group: &str, name: &str, k: usize) -> bool {
+        match (
+            self.get(group, name, k),
+            self.defaults.value(group, name, k),
+        ) {
+            (Some(a), Some(b)) => read::same(&a, &b),
+            // No default line: MESA's reader leaves the value it was
+            // initialised to; only an unset member counts as default.
+            (_, None) => !self
+                .eff
+                .set
+                .get(&(group.to_owned(), name.to_owned()))
+                .is_some_and(|m| m.contains_key(&k)),
+            (None, Some(_)) => true,
+        }
+    }
+
+    fn set_elements(&self, group: &str, name: &str) -> Vec<usize> {
+        self.eff
+            .set
+            .get(&(group.to_owned(), name.to_owned()))
+            .map_or_else(Vec::new, |m| m.keys().copied().collect())
+    }
+}
+
+/// The library's typed value of a namelist value.
+fn typed(v: &ControlValue) -> MesaValue {
+    match v {
+        ControlValue::Logical(b) => MesaValue::Logical(*b),
+        ControlValue::Integer(i) => MesaValue::Integer(*i),
+        ControlValue::Float(x) => MesaValue::Real(*x),
+        ControlValue::String(s) => MesaValue::Text(s.clone()),
+    }
+}
+
+fn show(v: &ControlValue) -> String {
+    match v {
+        ControlValue::Logical(b) => {
+            if *b { ".true." } else { ".false." }.to_owned()
+        }
+        ControlValue::Integer(i) => i.to_string(),
+        ControlValue::Float(x) => format!("{x:e}"),
+        ControlValue::String(s) => format!("'{}'", s.trim_end()),
+    }
+}
+
+/// A case read from its inlists.
+#[derive(Debug, Clone)]
+pub struct CaseConfig {
+    /// The run's settings, from the case.
+    pub config: StarConfig,
+    /// Stop conditions besides [`StarConfig`].
+    pub stops: CaseStops,
+    /// Every control with its class.
+    pub report: Report,
+}
+
+impl CaseConfig {
+    /// Reads the case whose header inlist is `header`, with MESA's
+    /// defaults from `mesa_dir` (a MESA directory or the test-inputs
+    /// bundle), and classes every control. Refusals are in the report;
+    /// nothing is judged here.
+    ///
+    /// # Errors
+    ///
+    /// An unreadable inlist or defaults file, a name that is not a member,
+    /// a value of the wrong type, a subscript on a scalar or outside its
+    /// array, or an entry the MESA limits refuse to read.
+    pub fn read(header: &Path, mesa_dir: &Path) -> Result<Self, ConfigError> {
+        let types = read::member_types();
+        let defaults = Defaults::load(mesa_dir)?;
+        let mut entries: Vec<Entry> = Vec::new();
+        for g in read::GROUPS {
+            entries.extend(read::read_group(header, g, &types)?);
+        }
+        let eff = Effective::new(&entries);
+        let values = CaseValues {
+            eff: &eff,
+            defaults: &defaults,
+        };
+        // The MESA limits read their `&controls` entries in order.
+        let mut limits = MesaLimitControls::default();
+        for e in entries.iter().filter(|e| e.group == "controls") {
+            limits.set(&e.name, e.subscript, &typed(&e.value))?;
+        }
+        let owned: BTreeSet<String> = MesaLimitControls::default()
+            .entries()
+            .into_iter()
+            .map(|l| l.name.split('(').next().unwrap_or(&l.name).to_owned())
+            .collect();
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let mut stops = CaseStops::default();
+        let mut lines = Vec::new();
+        // Classes first (they set the configuration), lines in group order.
+        let mut members: Vec<(&String, &String, FType, usize)> = types
+            .iter()
+            .map(|((g, n), (t, r))| (g, n, *t, *r))
+            .collect();
+        let order = |g: &str| read::GROUPS.iter().position(|x| *x == g);
+        members.sort_by(|a, b| (order(a.0), a.1).cmp(&(order(b.0), b.1)));
+        for (g, n, _, rank) in members {
+            let group = read::GROUPS[order(g).unwrap_or(0)];
+            if group == "controls" && owned.contains(n.as_str()) {
+                continue;
+            }
+            let class =
+                table::classify(group, n, &values, &mut cfg, &mut stops);
+            let mut elems = if rank == 0 {
+                vec![1]
+            } else {
+                values_set(&values, group, n)
+            };
+            if elems.is_empty() {
+                elems.push(1);
+            }
+            for k in elems {
+                let value = table::Values::get(&values, group, n, k);
+                let entry = eff
+                    .set
+                    .get(&(group.to_owned(), n.clone()))
+                    .and_then(|m| m.get(&k));
+                let class = class.clone().unwrap_or_else(|| {
+                    if table::Values::at_default(&values, group, n, k) {
+                        table::at_default_reason(n)
+                            .map_or(Class::NotLookedAt, Class::AtDefault)
+                    } else {
+                        Class::Refused {
+                            key: n.clone(),
+                            why: "set by the case; the engine does not read it"
+                                .to_owned(),
+                        }
+                    }
+                });
+                lines.push(Line {
+                    group,
+                    name: if rank == 0 {
+                        n.clone()
+                    } else {
+                        format!("{n}({k})")
+                    },
+                    value: value
+                        .as_ref()
+                        .map_or_else(|| "(unset)".to_owned(), show),
+                    source: entry
+                        .map_or_else(|| "default".to_owned(), read::source),
+                    class,
+                });
+            }
+        }
+        limit_lines(&limits, &eff, &owned, &mut lines);
+        // One run-time test per control that asks for a feature not yet
+        // reached.
+        for l in &lines {
+            if let Class::NotReached { key, why, reach } = &l.class {
+                if !cfg.not_reached.iter().any(|g| g.control == *key) {
+                    cfg.not_reached.push(NotReached {
+                        control: key.clone(),
+                        reach: *reach,
+                        lacks: why.clone(),
+                    });
+                }
+            }
+        }
+        cfg.mesa_limits = true;
+        cfg.mesa_controls = limits;
+        Ok(Self {
+            config: cfg,
+            stops,
+            report: Report {
+                header: header.to_owned(),
+                lines,
+                allowed: Vec::new(),
+            },
+        })
+    }
+
+    /// [`Self::read`], then stops on every refusal whose name is not in
+    /// `allow`, and on a name in `allow` that nothing refuses.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`]; [`ConfigError::InvalidSetting`] listing every
+    /// refusal not allowed, or every allowance that matches no refusal.
+    pub fn from_inlists(
+        header: &Path,
+        mesa_dir: &Path,
+        allow: &[String],
+    ) -> Result<Self, ConfigError> {
+        let mut case = Self::read(header, mesa_dir)?;
+        // Control names as MESA writes them (any case) or as reported.
+        let allow: Vec<String> =
+            allow.iter().map(|a| a.to_ascii_lowercase()).collect();
+        let allow = allow.as_slice();
+        let keys = case.report.refused_keys();
+        let stale: Vec<&String> =
+            allow.iter().filter(|a| !keys.contains(*a)).collect();
+        if !stale.is_empty() {
+            return Err(ConfigError::InvalidSetting {
+                name: "STAR_ALLOW_MISSING",
+                value: format!(
+                    "{}: nothing in the case is refused under these names",
+                    stale
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            });
+        }
+        let missing: Vec<String> = case
+            .report
+            .lines
+            .iter()
+            .filter_map(|l| match &l.class {
+                Class::Refused { key, why } if !allow.contains(key) => {
+                    Some(format!(
+                        "&{} {} = {} [{key}]: {why}",
+                        l.group, l.name, l.value
+                    ))
+                }
+                _ => None,
+            })
+            .collect();
+        if !missing.is_empty() {
+            return Err(ConfigError::InvalidSetting {
+                name: "case_inlists",
+                value: format!(
+                    "the case asks for what the engine does not do (name each in STAR_ALLOW_MISSING to run anyway): {}",
+                    missing.join("; ")
+                ),
+            });
+        }
+        case.report.allowed = allow.to_vec();
+        Ok(case)
+    }
+}
+
+fn values_set(v: &CaseValues<'_>, group: &str, name: &str) -> Vec<usize> {
+    table::Values::set_elements(v, group, name)
+}
+
+/// The lines of the MESA limits' controls, with their own classes, and a
+/// refusal of the combination when [`MesaLimitControls::finish`] refuses
+/// it for a reason no line carries.
+fn limit_lines(
+    limits: &MesaLimitControls,
+    eff: &Effective,
+    owned: &BTreeSet<String>,
+    lines: &mut Vec<Line>,
+) {
+    // The MESA limits' own classes.
+    let finish = limits.finish();
+    for l in limits.entries() {
+        let base = l.name.split('(').next().unwrap_or(&l.name).to_owned();
+        let k = l
+            .name
+            .split_once('(')
+            .and_then(|(_, r)| r.trim_end_matches(')').parse::<usize>().ok())
+            .unwrap_or(1);
+        let entry = eff
+            .set
+            .get(&("controls".to_owned(), base.clone()))
+            .and_then(|m| m.get(&k));
+        let class = match l.class {
+            LimitClass::Honoured => {
+                Class::Honoured("MESA timestep limit".to_owned())
+            }
+            LimitClass::Off => {
+                Class::Honoured("MESA timestep limit, off".to_owned())
+            }
+            LimitClass::NotApplied(why) => Class::Shortcut(format!(
+                "MESA timestep limit not applied (L-v030-limits): {why}"
+            )),
+            LimitClass::Refused(q) => Class::Refused {
+                key: base.clone(),
+                why: format!("MESA timestep limit not transcribed: {q}"),
+            },
+        };
+        lines.push(Line {
+            group: "controls",
+            name: l.name,
+            value: l.value,
+            source: entry.map_or_else(|| "default".to_owned(), read::source),
+            class,
+        });
+    }
+    if let Err(e) = finish {
+        if !lines.iter().any(|l| {
+            l.group == "controls"
+                && owned.contains(l.name.split('(').next().unwrap_or(&l.name))
+                && matches!(l.class, Class::Refused { .. })
+        }) {
+            lines.push(Line {
+                group: "controls",
+                name: "varcontrol_target".to_owned(),
+                value: format!("{:e}", limits.varcontrol_target),
+                source: "limits".to_owned(),
+                class: Class::Refused {
+                    key: "varcontrol_target".to_owned(),
+                    why: e.to_string(),
+                },
+            });
+        }
+    }
+}

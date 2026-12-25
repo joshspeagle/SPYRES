@@ -6,12 +6,15 @@
 //! [`json`] and the hash of [`sha256`]. The timing harness (`I0.4`,
 //! `#2214`) times in-process runs with counters and peak RSS ([`timing`])
 //! behind the `spyres-lab time` command ([`time_cmd`]). The toy-star test
-//! bed (`I0.11`, `#2221`) runs behind `spyres-lab toy` ([`toy_cmd`]). The arm runners of
+//! bed (`I0.11`, `#2221`) runs behind `spyres-lab toy` ([`toy_cmd`]). The case
+//! intake (`#2225`, [`intake`]) reads a MESA case's inlists into the star's
+//! settings for `star_run`. The arm runners of
 //! the Phase 1 prototypes are added here later. Library code holds no test-case names
 //! (`#148`); cases are named only in the recipes passed in at run time.
 
 #![forbid(unsafe_code)]
 
+pub mod intake;
 pub mod json;
 pub mod ledger;
 pub mod sha256;
