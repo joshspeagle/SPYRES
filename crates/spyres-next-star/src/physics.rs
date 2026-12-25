@@ -1016,6 +1016,9 @@ pub struct StarStructure {
     /// accepted try's last iterate (`#2225`).
     pub plan_iterate:
         Option<Arc<std::sync::Mutex<Option<crate::remesh::IterateRaw>>>>,
+    /// Whether [`StarStructure::plan_iterate`] also takes the iterate's
+    /// burning categories (the plan uses MESA's burning factors).
+    pub plan_iterate_cats: bool,
     /// The composition term held for this try's solve (empty: zero).
     glc: Vec<f64>,
     /// Form of the energy equation's work and gravitational terms.
@@ -1152,6 +1155,7 @@ impl StarStructure {
             burn_record: None,
             face_terms: None,
             plan_iterate: None,
+            plan_iterate_cats: false,
             glc: Vec::new(),
             energy_form: EnergyForm::LocalWork,
             ln_r_start: Vec::new(),
@@ -1788,6 +1792,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 let v = g.get_or_insert_with(Default::default);
                 v.ln_p.clone_from(&d.eos.ln_p);
                 v.eps_nuc.clone_from(&scratch.net.eps_nuc);
+                if self.plan_iterate_cats {
+                    v.eps_cats.clone_from(&scratch.net.eps_cats);
+                } else {
+                    v.eps_cats.clear();
+                }
                 v.eps_at.clear();
                 v.eps_at.extend(
                     t.ln_rho.iter().zip(&t.ln_t).map(|(r, t)| [*r, *t]),

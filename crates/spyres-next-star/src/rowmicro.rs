@@ -19,7 +19,9 @@
 //! row (a fault planted in one stage, a stale cache) shows there at full
 //! size, while the shift itself leaves only its second-order error.
 
-use spyres_next_engine::micro::{Field, NetOut, ThermoBatch};
+use spyres_next_engine::micro::{
+    Field, NetOut, ThermoBatch, NUM_EPS_CATEGORIES,
+};
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 
 use crate::error::ToyError as StarError;
@@ -130,9 +132,18 @@ pub fn row_micro(
         neu: held.neu.clone(),
         ..Derived::default()
     };
+    // The categories are held unshifted (no partials): exact in the
+    // guarded and sampled zones, elsewhere those of the structure's last
+    // network inputs, within the shift limit of the state in ln rho and
+    // ln T times the category's own sensitivity.
     let mut n = NetOut {
         n_species: net_out.n_species,
         eps_nuc: net_out.eps_nuc.clone(),
+        eps_cats: if net_out.eps_cats.len() == NUM_EPS_CATEGORIES * nz {
+            net_out.eps_cats.clone()
+        } else {
+            vec![f64::NAN; NUM_EPS_CATEGORIES * nz]
+        },
         ..NetOut::default()
     };
     let mut guarded = vec![false; nz];
@@ -198,6 +209,11 @@ pub fn row_micro(
             put(dst, k, src, i);
         }
         put(&mut n.eps_nuc, k, &fnet.eps_nuc, i);
+        let w = NUM_EPS_CATEGORIES;
+        if fnet.eps_cats.len() >= (i + 1) * w {
+            n.eps_cats[k * w..(k + 1) * w]
+                .copy_from_slice(&fnet.eps_cats[i * w..(i + 1) * w]);
+        }
     }
     if den > 0.0 {
         tally.sample_eps = num / den;

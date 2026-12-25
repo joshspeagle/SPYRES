@@ -501,6 +501,34 @@ fn a_remesh_right_after_a_restore_plans_as_the_original_did() {
     // original's.
     let mut cfg = default_config();
     cfg.remesh = true;
+    check_remesh_after_restore(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_mesa_burning_factors_of_the_mesh() {
+    // With MESA's burning factors the held mesh functions include the last
+    // iterate's burning categories (`#2225`): in the snapshot, and a plan
+    // right after a restore reads them as the original's did.
+    let mut cfg = default_config();
+    cfg.remesh = true;
+    cfg.mesh_delta_coeff = 0.5;
+    cfg.mesh_burn = Some(spyres_next_star::remesh::BurnFactors::default());
+    check_restart_with_a_carried_start(&cfg);
+    cfg.mesh_delta_coeff = 1.0;
+    let n = check_remesh_after_restore(&cfg);
+    let nz = start_state().n_zones();
+    assert!(
+        n > (2 + spyres_next_engine::micro::NUM_EPS_CATEGORIES) * nz / 2,
+        "{n} numbers in the remesher's snapshot: no categories held"
+    );
+}
+
+/// Runs to the first remeshing step after the third, restores the snapshot
+/// taken before it into a fresh engine and checks that the restored step
+/// plans, remaps and steps as the original; returns the length of the
+/// remesher's part of the snapshot.
+fn check_remesh_after_restore(cfg: &StarConfig) -> usize {
+    let cfg = cfg.clone();
     let start = start_state();
     let micro = Micro::new(&cfg).expect("microphysics");
     let mut a = engine(&cfg, &micro, start);
@@ -535,6 +563,7 @@ fn a_remesh_right_after_a_restore_plans_as_the_original_did() {
     assert_eq!(held(db), da, "microphysics after the remesh differ");
     assert_eq!(step_b, step_a, "steps differ");
     assert_eq!(diff(a.state(), b.state()), "", "restored run differs");
+    mesh_part(&snap).len()
 }
 
 #[test]

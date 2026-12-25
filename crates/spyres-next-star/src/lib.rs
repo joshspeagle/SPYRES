@@ -91,8 +91,10 @@ pub fn missing(cfg: &StarConfig) -> Vec<String> {
         "mesh: no remeshing in this run (MESA remeshes every step)".to_owned()
     } else if cfg.remesh_once {
         "mesh: remeshed at the first step only (MESA remeshes every step)".to_owned()
+    } else if cfg.mesh_burn.is_some() {
+        "mesh: the remesher uses MESA's mesh functions and its burning-gradient factors of delta by category with their smoothing, without the convective-boundary merge block (a composition-difference block instead); the outer cell and the two inner cells are left alone (MESA leaves none; its centre and surface cell limits act on the targets when set)".to_owned()
     } else {
-        "mesh: the remesher uses MESA's mesh functions without the burning-gradient reduction of delta, the smoothing of delta, the convective-boundary merge block (a composition-difference block instead) or the centre and surface cell limits".to_owned()
+        "mesh: the remesher uses MESA's mesh functions with a burning-gradient reduction of delta on the total eps_nuc (one factor, three smoothing passes) instead of MESA's by category, without the convective-boundary merge block (a composition-difference block instead); the outer cell and the two inner cells are left alone (MESA leaves none; its centre and surface cell limits act on the targets when set)".to_owned()
     });
     out.push(if cfg.reimers_eta > 0.0 {
         format!(

@@ -4,7 +4,9 @@
 //! and with its own `eval_zone`, under both policies.
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_net::{net_get, NetGeneralInfo};
-use spyres_next_engine::micro::{BatchKey, NetOut, Provider, ThermoBatch};
+use spyres_next_engine::micro::{
+    BatchKey, NetOut, Provider, ThermoBatch, NUM_EPS_CATEGORIES,
+};
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_net::provider::{CompiledNetwork, NetHints, ZoneNet};
 use spyres_next_num::{CostCounters, Exact, Fast, MathPolicy};
@@ -88,6 +90,20 @@ fn run<P: MathPolicy>(tol: f64) {
         .unwrap();
         let e = f.eps_nuc.unwrap();
         assert!(rel(out.eps_nuc.val[k], e, e.abs()) < tol, "eps");
+        // Energy by reaction category, MESA's eps_nuc_categories (pp,
+        // cno, tri_alpha, ...), against the frozen net, relative to the
+        // largest category.
+        let cats = f.eps_nuc_categories.expect("frozen categories");
+        let got =
+            &out.eps_cats[k * NUM_EPS_CATEGORIES..(k + 1) * NUM_EPS_CATEGORIES];
+        let cscale = cats.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        assert!(cscale > 0.0);
+        for (cat, (mine, frozen)) in got.iter().zip(&cats).enumerate() {
+            assert!(
+                rel(*mine, *frozen, cscale) < tol,
+                "category {cat}: {mine:e} vs {frozen:e}"
+            );
+        }
         // The eps derivatives depart from frozen by design (consistent
         // pp-split derivative); they are checked by finite differences in
         // tests/fd_derivatives.rs. The density derivative has no such term

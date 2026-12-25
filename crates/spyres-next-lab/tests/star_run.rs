@@ -56,14 +56,9 @@ fn star_run_in_case_mode_refuses_what_the_case_asks_and_the_engine_lacks() {
     // No allowance: every refused control is named.
     let e = refusal(&[("STAR_INLISTS", &h)], f);
     assert!(e.contains("[atm_option]"), "{e}");
-    assert!(e.contains("[mesh_dlog_pp_dlogp_extra]"), "{e}");
+    assert!(e.contains("[mesh_delta_coeff_for_hight]"), "{e}");
     // A pattern is not a control name: nothing is refused under it.
-    let e = refusal(
-        &[("STAR_INLISTS", &h), ("STAR_ALLOW_MISSING", "mesh_dlog_*")],
-        f,
-    );
-    assert!(
-        e.contains("mesh_dlog_*: nothing in the case is refused"),
-        "{e}"
-    );
+    let e =
+        refusal(&[("STAR_INLISTS", &h), ("STAR_ALLOW_MISSING", "mesh_*")], f);
+    assert!(e.contains("mesh_*: nothing in the case is refused"), "{e}");
 }

@@ -169,6 +169,14 @@ pub struct StarConfig {
     pub mesh_boundary_dq: f64,
     /// [`crate::remesh::MeshControls::protect_outer`] (`#2225`).
     pub mesh_protect_outer: usize,
+    /// MESA's burning-gradient factors of the remesher by reaction category
+    /// ([`crate::remesh::MeshControls::burn`]; `None`, the default: the
+    /// lab's rule on the total `eps_nuc`) (`#2225`).
+    pub mesh_burn: Option<crate::remesh::BurnFactors>,
+    /// MESA's `max_surface_cell_dq` and `max_center_cell_dq` in the
+    /// remesher ([`crate::remesh::MeshControls::max_surface_cell_dq`];
+    /// `None`, the default: no limit) (`#2225`).
+    pub mesh_cell_limits: (Option<f64>, Option<f64>),
     /// Lab probe (`#2222`): remove mixing singletons as MESA does
     /// ([`crate::mixing::ConvectiveMixing::remove_singletons`]).
     pub remove_singletons: bool,
@@ -391,6 +399,8 @@ impl StarConfig {
             mesh_boundary_dq: 0.0,
             mesh_protect_outer: crate::remesh::MeshControls::default()
                 .protect_outer,
+            mesh_burn: None,
+            mesh_cell_limits: (None, None),
             remove_singletons: false,
             overshoot: crate::overshoot::Overshoot::default(),
             glitches: None,
@@ -684,6 +694,11 @@ impl StarConfig {
         mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
         mesh.controls.boundary_dq = self.mesh_boundary_dq;
         mesh.controls.protect_outer = self.mesh_protect_outer;
+        mesh.controls.burn = self.mesh_burn;
+        (
+            mesh.controls.max_surface_cell_dq,
+            mesh.controls.max_center_cell_dq,
+        ) = self.mesh_cell_limits;
         // The mixed faces feed MESA's merge rules and the boundary cap in
         // the remesher, and `check_dX` in the MESA limits.
         let faces = ((self.remesh
@@ -732,6 +747,7 @@ impl StarConfig {
                 s.burn_record.clone_from(&composer.burn_record);
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
+                s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
                 s
             },
             eos,
@@ -835,6 +851,8 @@ impl StarConfig {
             mesh_mesa_merge,
             mesh_boundary_dq,
             mesh_protect_outer,
+            mesh_burn,
+            mesh_cell_limits,
             remove_singletons,
             overshoot,
             glitches,
@@ -922,6 +940,8 @@ impl StarConfig {
             ("mesh_mesa_merge", d(mesh_mesa_merge)),
             ("mesh_boundary_dq", d(mesh_boundary_dq)),
             ("mesh_protect_outer", d(mesh_protect_outer)),
+            ("mesh_burn", d(mesh_burn)),
+            ("mesh_cell_limits", d(mesh_cell_limits)),
             ("remove_singletons", d(remove_singletons)),
             ("overshoot", d(overshoot)),
             ("glitches", d(glitches)),

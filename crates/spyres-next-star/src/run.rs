@@ -14,7 +14,7 @@ use spyres_next_capture::Capture;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::mesh::{MassMap, MassRate};
 use spyres_next_engine::micro::{
-    BatchKey, EosOut, NetOut, Provider, ThermoBatch,
+    BatchKey, EosOut, NetOut, Provider, ThermoBatch, NUM_EPS_CATEGORIES,
 };
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_engine::{Engine, StepOutcome};
@@ -515,7 +515,7 @@ fn load_start_checked(
 }
 
 /// History column names, in file order.
-pub const COLUMNS: [&str; 17] = [
+pub const COLUMNS: [&str; 20] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -533,6 +533,9 @@ pub const COLUMNS: [&str; 17] = [
     "mass_conv_env",
     "num_iters",
     "num_retries",
+    "pp",
+    "cno",
+    "tri_alpha",
 ];
 
 /// One history row (years, solar units, base-10 logarithms).
@@ -573,6 +576,15 @@ pub struct HistoryRow {
     pub num_iters: u64,
     /// Rejected or failed tries of the step.
     pub num_retries: u64,
+    /// log10 of the pp-chain luminosity (Lsun), MESA's history column
+    /// `pp`: `safe_log10(sum dm eps_nuc_categories(ipp) / Lsun)`
+    /// (`history.f90:3055-3063`); NaN when the network output holds no
+    /// categories.
+    pub pp: f64,
+    /// The same for the CNO cycles (`cno`).
+    pub cno: f64,
+    /// The same for triple alpha (`tri_alpha`).
+    pub tri_alpha: f64,
 }
 
 impl HistoryRow {
@@ -661,6 +673,18 @@ impl HistoryRow {
             }
         }
         let l10 = Exact::log10;
+        // MESA's category_L: safe_log10 of the category's luminosity.
+        let category_l = |cat: usize| {
+            if net.eps_cats.len() != NUM_EPS_CATEGORIES * nz {
+                return f64::NAN;
+            }
+            let l: f64 = (0..nz)
+                .map(|k| {
+                    net.eps_cats[k * NUM_EPS_CATEGORIES + cat] * state.dm[k]
+                })
+                .sum();
+            l10((l / L_SUN).max(1e-99))
+        };
         Self {
             model_number: state.model_number,
             star_age: state.age / YEAR,
@@ -679,6 +703,9 @@ impl HistoryRow {
             mass_conv_env: menv / M_SUN,
             num_iters: iters,
             num_retries: retries,
+            pp: category_l(0),
+            cno: category_l(1),
+            tri_alpha: category_l(2),
         }
     }
 
@@ -702,6 +729,9 @@ impl HistoryRow {
             f(self.mass_conv_env),
             self.num_iters.to_string(),
             self.num_retries.to_string(),
+            f(self.pp),
+            f(self.cno),
+            f(self.tri_alpha),
         ]
     }
 }
@@ -1212,6 +1242,7 @@ fn hand_to_plan(
         ln_p: d.eos.ln_p.val.clone(),
         e: d.eos.e.val.clone(),
         eps_nuc: net.eps_nuc.val.clone(),
+        eps_cats: net.eps_cats.clone(),
     };
     if let Ok(mut g) = slot.lock() {
         *g = Some(inputs);

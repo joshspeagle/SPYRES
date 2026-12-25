@@ -571,3 +571,38 @@ fn a_temperature_jump_near_the_surface_is_split_unless_the_outer_cells_are_prote
     );
     assert!(split_near_jump(20).is_empty(), "protected cells were split");
 }
+
+/// MESA's `max_surface_cell_dq` limits the outermost target, and the
+/// ratio limit grades the cells next to it: with a limit far below the
+/// outer cell, the first free cell splits where it is kept without the
+/// limit (`#2225`).
+#[test]
+fn a_surface_cell_limit_splits_the_first_free_cell_below_it() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mesh = || {
+        StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        )
+    };
+    let fine = remesh(&mut mesh(), &start, 0.2).expect("a fine mesh splits");
+    let mass: f64 = fine.dm.iter().sum();
+    let outer = fine.dm[0] / mass;
+    let delta = 1.0;
+    let free = remesh(&mut mesh(), &fine, delta);
+    let mut limited = mesh();
+    limited.controls.max_surface_cell_dq = Some(outer / 100.0);
+    let lim = remesh(&mut limited, &fine, delta).expect("the limit splits");
+    let k = limited.controls.protect_outer;
+    let free_k = free.as_ref().map_or(fine.dm[k], |f| f.dm[k]);
+    assert!(
+        lim.dm[k] < 0.75 * free_k,
+        "first free cell {:e}, without the limit {free_k:e}",
+        lim.dm[k]
+    );
+}

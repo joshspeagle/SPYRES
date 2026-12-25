@@ -409,7 +409,16 @@ pub struct NetOut {
     /// Neutrino energy carried off by the reactions (erg g^-1 s^-1),
     /// already subtracted from `eps_nuc`.
     pub eps_neu_nuc: Vec<f64>,
+    /// Energy generation by reaction category (erg g^-1 s^-1), MESA's
+    /// `eps_nuc_categories` (`chem_def.f90:414-446`, `pp` first),
+    /// [`NUM_EPS_CATEGORIES`] per zone, zone-major; zeros from a provider
+    /// that does not split by category.
+    pub eps_cats: Vec<f64>,
 }
+
+/// Number of reaction categories in [`NetOut::eps_cats`] per zone
+/// (MESA's `num_categories`).
+pub const NUM_EPS_CATEGORIES: usize = 24;
 
 impl BatchOutput for NetOut {
     fn resize(&mut self, n: usize) {
@@ -420,6 +429,7 @@ impl BatchOutput for NetOut {
         self.d_dydt_d_ln_rho.resize(self.n_species * n, 0.0);
         self.d_eps_dy.resize(self.n_species * n, 0.0);
         self.eps_neu_nuc.resize(n, 0.0);
+        self.eps_cats.resize(NUM_EPS_CATEGORIES * n, 0.0);
     }
 
     fn max_rel_diff(&self, o: &Self) -> f64 {
@@ -431,6 +441,7 @@ impl BatchOutput for NetOut {
             .max(max_rel(&self.d_dydt_d_ln_rho, &o.d_dydt_d_ln_rho))
             .max(max_rel(&self.d_eps_dy, &o.d_eps_dy))
             .max(max_rel(&self.eps_neu_nuc, &o.eps_neu_nuc))
+            .max(max_rel(&self.eps_cats, &o.eps_cats))
     }
 
     fn copy_into(&self, dst: &mut Self, first: usize) {
@@ -452,6 +463,12 @@ impl BatchOutput for NetOut {
         );
         copy_major(&self.d_eps_dy, &mut dst.d_eps_dy, self.n_species, first);
         copy_blocks(&self.eps_neu_nuc, &mut dst.eps_neu_nuc, 1, first);
+        copy_blocks(
+            &self.eps_cats,
+            &mut dst.eps_cats,
+            NUM_EPS_CATEGORIES,
+            first,
+        );
     }
 }
 

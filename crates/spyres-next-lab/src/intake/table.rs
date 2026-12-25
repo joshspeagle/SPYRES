@@ -187,6 +187,67 @@ const BURN_FACTORS: &[&str] = &[
     "mesh_dlog_other_dlogp_extra",
 ];
 
+/// The controls MESA's burning-gradient factors share (thresholds and the
+/// smoothing of the factors).
+const BURN_SHARED: &[&str] = &[
+    "mesh_dlog_eps_min_for_extra",
+    "mesh_dlog_eps_dlogp_full_on",
+    "mesh_dlog_eps_dlogp_full_off",
+    "mesh_delta_coeff_factor_smooth_iters",
+];
+
+/// The category of each of [`BURN_FACTORS`] (0-based, MESA's
+/// `chem_def.f90:414-446`: `pnhe4` 19, `photo` 20, `other` 23).
+const BURN_CATEGORY: [usize; 22] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+    23,
+];
+
+/// MESA's burning-gradient factors of the mesh from all their controls at
+/// once ([`spyres_next_star::remesh::BurnFactors`]), with the class of
+/// `name`.
+fn mesh_burn(name: &str, values: &dyn Values, cfg: &mut StarConfig) -> Class {
+    let get = |n: &str| real(values.get("controls", n, 1));
+    let read = || -> Option<spyres_next_star::remesh::BurnFactors> {
+        let mut b = spyres_next_star::remesh::BurnFactors {
+            extra: [0.0; 24],
+            eps_min_log10: get("mesh_dlog_eps_min_for_extra")?,
+            full_on: get("mesh_dlog_eps_dlogp_full_on")?,
+            full_off: get("mesh_dlog_eps_dlogp_full_off")?,
+            smooth_iters: {
+                let i = get("mesh_delta_coeff_factor_smooth_iters")?;
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss
+                )]
+                let n = i.max(0.0) as usize;
+                n
+            },
+        };
+        for (n, &cat) in BURN_FACTORS.iter().zip(&BURN_CATEGORY) {
+            b.extra[cat] = get(n)?;
+        }
+        Some(b)
+    };
+    let Some(b) = read() else {
+        return refused(
+            name,
+            "a burning-gradient mesh control has no real value",
+        );
+    };
+    cfg.mesh_burn = Some(b);
+    Class::Honoured(if BURN_FACTORS.contains(&name) {
+        let f = get(name).unwrap_or(f64::NAN);
+        if f > 0.0 && f < 1.0 {
+            format!("MESA's burning-gradient factor {f}")
+        } else {
+            "factor outside (0, 1): no reduction".to_owned()
+        }
+    } else {
+        "MESA's burning-gradient factors".to_owned()
+    })
+}
+
 /// Controls the engine does not read that are inactive at MESA's default
 /// for a stated reason, by prefix. A control at its default that no
 /// prefix covers is *not looked at yet*.
@@ -946,35 +1007,31 @@ pub fn classify(
                 refused(name, "the remesher holds MESA's default")
             }
         }
-        "max_center_cell_dq" | "max_surface_cell_dq" if remesh => refused(
-            name,
-            "MESA's centre and surface cell limits; the remesher leaves the inner and outer cells alone",
-        ),
+        "max_center_cell_dq" | "max_surface_cell_dq" if remesh => {
+            let q = real(get(name))?;
+            if name == "max_surface_cell_dq" {
+                cfg.mesh_cell_limits.0 = Some(q);
+            } else {
+                cfg.mesh_cell_limits.1 = Some(q);
+            }
+            // Approximated: the limit caps a target, and the planner acts on
+            // it only through the ratio grade, splits above 1.5 targets and
+            // merges; MESA's plan sets the first cell to min(1, sqrt(min_dq))
+            // and grows the next 20 at most tenfold (mesh_plan.f90:1036-1042),
+            // and the remesher leaves one outer and two inner cells alone.
+            Class::Shortcut(format!(
+                "approximated: the remesher's target of the {} cell is at most {q:e} of the star times mesh_delta_coeff (mesh_plan.f90:151, 633, 698), acting only through the ratio grade, splits and merges; MESA's first-cell and growth rules (mesh_plan.f90:1036-1042) are not transcribed and the remesher leaves one outer and two inner cells alone",
+                if name == "max_surface_cell_dq" { "outermost" } else { "innermost" }
+            ))
+        }
         "mesh_delta_coeff_for_hight" if remesh => refused(
             name,
             "MESA's delta above log T 9.5 (logT_max_for_standard_mesh_delta_coeff); not in the remesher",
         ),
-        n if remesh && BURN_FACTORS.contains(&n) => {
-            // A factor in (0, 1) reduces delta where that category's
-            // burning dominates and is steep (`adjust_mesh_support.f90:224`).
-            if real(get(n)).is_some_and(|f| f > 0.0 && f < 1.0) {
-                refused(
-                    n,
-                    "MESA reduces delta in steep burning gradients; not in the remesher",
-                )
-            } else {
-                Class::Honoured("factor outside (0, 1): no reduction".to_owned())
-            }
-        }
-        "mesh_delta_coeff_factor_smooth_iters" if remesh => {
-            if real(get(name)).is_some_and(|i| i > 0.0) {
-                refused(
-                    name,
-                    "MESA smooths its local factors of delta; not in the remesher",
-                )
-            } else {
-                Class::Honoured("no smoothing".to_owned())
-            }
+        n if remesh
+            && (BURN_FACTORS.contains(&n) || BURN_SHARED.contains(&n)) =>
+        {
+            mesh_burn(n, v, cfg)
         }
         "sig_term_limit" => {
             let s = real(get(name))?;

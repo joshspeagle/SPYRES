@@ -34,6 +34,7 @@ use spyres_net::NetGeneralInfo;
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, NetOut, Provider, ProviderKind, ThermoBatch,
+    NUM_EPS_CATEGORIES,
 };
 use spyres_next_num::{Arithmetic, CostCounters, Exact, MathPolicy, WorkEvent};
 
@@ -104,6 +105,7 @@ struct ZoneMemo {
     d_ln_rho: Vec<f64>,
     d_eps_dy: Vec<f64>,
     jac: Vec<f64>,
+    cats: [f64; NUM_EPS_CATEGORIES],
 }
 
 /// Full per-zone output of [`CompiledNetwork::eval_zone`], in the
@@ -128,6 +130,9 @@ pub struct ZoneNet {
     pub jac: Vec<f64>,
     /// Neutrino energy carried off by reactions (erg g^-1 s^-1).
     pub eps_neu_total: f64,
+    /// Energy generation by reaction category (erg g^-1 s^-1), MESA's
+    /// `eps_nuc_categories`, `pp` first.
+    pub cats: [f64; NUM_EPS_CATEGORIES],
 }
 
 impl CompiledNetwork {
@@ -342,6 +347,7 @@ impl CompiledNetwork {
                 }
                 if let Some(z) = extra {
                     z.eps_neu_total = o.eps_neu_total;
+                    z.cats = o.cats;
                     for j in 0..ni {
                         z.d_eps_dy[j] = o.d_eps_nuc_dx[j] * a[j];
                         z.d_dydt_d_ln_t[j] = dy[j][1] * t;
@@ -360,6 +366,7 @@ impl CompiledNetwork {
                 }
                 if let Some(z) = extra {
                     z.eps_neu_total = w.eps_neu;
+                    z.cats = w.cats;
                     for j in 0..ni {
                         z.d_eps_dy[j] = w.d_eps_nuc_dx[j] * a[j];
                         z.d_dydt_d_ln_t[j] = dt[j] * t;
@@ -474,6 +481,9 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
                 out.eps_nuc.d_ln_t[k] = mz.eps[1];
                 out.eps_nuc.d_ln_rho[k] = mz.eps[2];
                 out.eps_neu_nuc[k] = mz.eps_neu;
+                out.eps_cats
+                    [k * NUM_EPS_CATEGORIES..(k + 1) * NUM_EPS_CATEGORIES]
+                    .copy_from_slice(&mz.cats);
                 for j in 0..ni {
                     out.dydt[j * n + k] = mz.dydt[j];
                     out.d_eps_dy[j * n + k] = mz.d_eps_dy[j];
@@ -509,6 +519,8 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
                 Some(&mut zn),
             );
             out.eps_neu_nuc[k] = zn.eps_neu_total;
+            out.eps_cats[k * NUM_EPS_CATEGORIES..(k + 1) * NUM_EPS_CATEGORIES]
+                .copy_from_slice(&zn.cats);
             for j in 0..ni {
                 out.d_eps_dy[j * n + k] = zn.d_eps_dy[j];
                 out.d_dydt_d_ln_t[j * n + k] = zn.d_dydt_d_ln_t[j];
@@ -520,6 +532,7 @@ impl<P: MathPolicy> Provider<P> for CompiledNetwork {
             mz.key.clone_from(key);
             mz.eps = eps;
             mz.eps_neu = zn.eps_neu_total;
+            mz.cats = zn.cats;
             mz.dydt.clear();
             mz.dydt.extend((0..ni).map(|j| out.dydt[j * n + k]));
             mz.d_eps_dy.clone_from(&zn.d_eps_dy);

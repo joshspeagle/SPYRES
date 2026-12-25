@@ -144,6 +144,7 @@ struct Frz {
     ddr: Vec<f64>,
     ddx: Vec<f64>,
     dex: Vec<f64>,
+    cats: Vec<f64>,
 }
 
 fn frozen(g: &NetGeneralInfo, s: &State, rf: &[f64]) -> Frz {
@@ -175,6 +176,7 @@ fn frozen(g: &NetGeneralInfo, s: &State, rf: &[f64]) -> Frz {
         )
         .expect("frozen");
         let NetWorkOutputs::DirectCgs {
+            eps_nuc_categories,
             d_eps_nuc_dx,
             dxdt,
             d_dxdt_dt,
@@ -192,6 +194,7 @@ fn frozen(g: &NetGeneralInfo, s: &State, rf: &[f64]) -> Frz {
             ddr: d_dxdt_drho.unwrap().to_vec(),
             ddx: d_dxdt_dx.unwrap().to_vec(),
             dex: d_eps_nuc_dx.unwrap().to_vec(),
+            cats: eps_nuc_categories.to_vec(),
         }
     })
 }
@@ -295,6 +298,35 @@ fn composed_matches_frozen_within_rounding_of_the_gross_flux() {
         }
     }
     eprintln!("worst: eps/gross {:.1e}, deps/dT {:.1e}, deps/drho {:.1e}, dX/dt/gross {:.1e}, d dXdt/dT,drho {:.1e}, Jacobian {:.1e}", worst[0], worst[1], worst[2], worst[3], worst[4], worst[5]);
+}
+
+#[test]
+fn categories_match_frozen_relative_to_the_largest_category() {
+    // MESA's eps_nuc_categories (pp, cno, tri_alpha, ...), which the
+    // star's history and its burning-gradient mesh factors read.
+    let (info, rf) = setup();
+    let net =
+        A21Net::compile_with::<PolyFast>(&info, Semantics::Frozen).unwrap();
+    let mut ws = net.workspace();
+    let mut worst = 0.0_f64;
+    for state in states(&info) {
+        let fz = frozen(&info, &state, &rf);
+        eval_at(&net, &mut ws, &state, &rf);
+        let scale = maxabs(&fz.cats);
+        if scale == 0.0 {
+            continue;
+        }
+        for (cat, (mine, frozen)) in ws.cats.iter().zip(&fz.cats).enumerate() {
+            let diff = (mine - frozen).abs() / scale;
+            worst = worst.max(diff);
+            assert!(
+                diff < 2e-14,
+                "{}: category {cat} {mine:e} vs {frozen:e}",
+                state.name
+            );
+        }
+    }
+    eprintln!("worst category difference / largest: {worst:.1e}");
 }
 
 fn rich(mut f: impl FnMut(f64) -> Vec<f64>, h: f64) -> Vec<f64> {

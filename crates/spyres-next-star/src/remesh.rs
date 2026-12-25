@@ -52,7 +52,7 @@ use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::mesh::{MassMap, MassRate, Mesh, MeshPlan};
 use spyres_next_engine::micro::{
-    BatchKey, EosOut, Field, NetOut, Provider, ThermoBatch,
+    BatchKey, EosOut, Field, NetOut, Provider, ThermoBatch, NUM_EPS_CATEGORIES,
 };
 use spyres_next_engine::state::{Layout, SpeciesMajor, State};
 use spyres_next_engine::Component;
@@ -131,7 +131,8 @@ pub struct MeshControls {
     /// protection: `timing` with Reimers 0.5 and `1.3M_ms_high_Z` give the
     /// same retries, surface composition and energy errors with 1 and 20.
     /// MESA protects no cells; it limits the first cell by
-    /// `max_surface_cell_dq` instead (not transcribed).
+    /// `max_surface_cell_dq` instead ([`MeshControls::max_surface_cell_dq`],
+    /// off by default).
     pub protect_outer: usize,
     /// Inner cells left alone.
     pub protect_inner: usize,
@@ -162,6 +163,146 @@ pub struct MeshControls {
     pub burn_full_on: f64,
     /// `mesh_dlog_pp_dlogP_extra` and `mesh_dlog_cno_dlogP_extra`.
     pub burn_extra: f64,
+    /// MESA's burning-gradient factors by reaction category and its
+    /// smoothing of the factors ([`BurnFactors`]); `None` (default): the
+    /// rule on the total `eps_nuc` above, with `burn_extra`, `burn_full_on`,
+    /// `burn_full_off` and `eps_min_log10`.
+    pub burn: Option<BurnFactors>,
+    /// MESA's `max_surface_cell_dq` (fraction of the star; default
+    /// `1e-12`), times `delta_coeff` as `adjust_mesh.f90:283` passes it:
+    /// the outermost cell's target is at most this (`mesh_plan.f90:633,
+    /// 698-700`). `None` (default): no limit.
+    pub max_surface_cell_dq: Option<f64>,
+    /// MESA's `max_center_cell_dq` (fraction of the star; default
+    /// `1e-7`), times `delta_coeff`: the innermost cell's target is at most
+    /// `max(1e-20, this, 0.75 dq_old(nz))` (`max_dq_cntr`,
+    /// `mesh_plan.f90:151`). `None` (default): no limit.
+    pub max_center_cell_dq: Option<f64>,
+}
+
+/// MESA's reductions of the mesh's `delta` where one reaction category's
+/// burning is steep in pressure (`do1_dlog_eps_dlogP_coef`,
+/// `adjust_mesh_support.f90:216-275`), and the smoothing of the reduced
+/// factors (`adjust_mesh_support.f90:151-170`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BurnFactors {
+    /// `mesh_dlog_<category>_dlogP_extra` by category, MESA's order
+    /// (`pp` first, [`NUM_EPS_CATEGORIES`]); a value outside `(0, 1)`
+    /// turns the category off. MESA has no control for `ni56_co56` and
+    /// `co56_fe56`; they hold `0`.
+    pub extra: [f64; NUM_EPS_CATEGORIES],
+    /// `mesh_dlog_eps_min_for_extra` (default `-2`).
+    pub eps_min_log10: f64,
+    /// `mesh_dlog_eps_dlogP_full_on` (default `4`).
+    pub full_on: f64,
+    /// `mesh_dlog_eps_dlogP_full_off` (default `1`).
+    pub full_off: f64,
+    /// `mesh_delta_coeff_factor_smooth_iters` (default `3`).
+    pub smooth_iters: usize,
+}
+
+impl Default for BurnFactors {
+    /// MESA's defaults (`controls.defaults`): `0.25` for every category
+    /// with a control, `1` (off) for `photo`.
+    fn default() -> Self {
+        let mut extra = [0.25; NUM_EPS_CATEGORIES];
+        extra[IPHOTO] = 1.0;
+        extra[INI56_CO56] = 0.0;
+        extra[ICO56_FE56] = 0.0;
+        Self {
+            extra,
+            eps_min_log10: -2.0,
+            full_on: 4.0,
+            full_off: 1.0,
+            smooth_iters: 3,
+        }
+    }
+}
+
+/// 0-based indices of MESA's categories without a mesh control
+/// (`chem_def.f90:439-442`) and of `photo`.
+const IPHOTO: usize = 20;
+const INI56_CO56: usize = 21;
+const ICO56_FE56: usize = 22;
+
+/// Factors of `delta` by MESA's rule from the categories `cats`
+/// ([`NUM_EPS_CATEGORIES`] per cell, zone-major, erg g^-1 s^-1) and `ln P`.
+fn burn_factors(b: &BurnFactors, ln_p: &[f64], cats: &[f64]) -> Vec<f64> {
+    const W: usize = NUM_EPS_CATEGORIES;
+    let nz = ln_p.len();
+    let ln10 = core::f64::consts::LN_10;
+    let eps_min = Exact::pow(10.0, b.eps_min_log10);
+    let mut d = vec![1.0_f64; nz];
+    let at = |cat: usize, k: usize| cats[k * W + cat];
+    for (cat, &extra) in b.extra.iter().enumerate() {
+        if extra <= 0.0 || extra >= 1.0 {
+            continue;
+        }
+        let maxv = (0..nz)
+            .map(|k| at(cat, k))
+            .fold(f64::NEG_INFINITY, f64::max);
+        if maxv < eps_min {
+            continue;
+        }
+        for k in 1..nz {
+            let (eps, epsm1) = (at(cat, k), at(cat, k - 1));
+            if eps < eps_min || epsm1 < eps_min {
+                continue;
+            }
+            // Only where this category is the cell's largest.
+            let top = cats[k * W..(k + 1) * W]
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, f64::max);
+            #[allow(clippy::float_cmp)] // MESA's own test, maxv /= eps
+            if top != eps {
+                continue;
+            }
+            let dlogp = (ln_p[k] - ln_p[k - 1]) / ln10;
+            if dlogp.abs() < 1e-50 {
+                continue;
+            }
+            let ratio = Exact::log10(eps / epsm1).abs() / dlogp;
+            if ratio <= b.full_off {
+                continue;
+            }
+            let f = if ratio >= b.full_on {
+                extra
+            } else {
+                1.0 - (1.0 - extra) * (ratio - b.full_off)
+                    / (b.full_on - b.full_off)
+            };
+            for j in [k - 1, k, k + 1] {
+                if j < nz && f < d[j] {
+                    d[j] = f;
+                }
+            }
+        }
+    }
+    // MESA's loop: each iteration smooths into delta and, below the
+    // third, back into src, so 1, 2 and 3 iterations give 1, 3 and 5
+    // passes (`adjust_mesh_support.f90:151-170`).
+    if b.smooth_iters > 0 && nz >= 2 {
+        let mut src = d.clone();
+        for j in 1..=b.smooth_iters {
+            smooth3(&src, &mut d);
+            if j == 3 {
+                break;
+            }
+            smooth3(&d, &mut src);
+        }
+    }
+    d
+}
+
+/// One pass of MESA's three-point smoothing, ends weighted 2:1.
+fn smooth3(src: &[f64], dst: &mut [f64]) {
+    let nz = src.len();
+    dst[0] = (2.0 * src[0] + src[1]) / 3.0;
+    for k in 1..nz - 1 {
+        dst[k] = (src[k - 1] + src[k] + src[k + 1]) / 3.0;
+    }
+    dst[nz - 1] = (2.0 * src[nz - 1] + src[nz - 2]) / 3.0;
 }
 
 impl Default for MeshControls {
@@ -191,6 +332,9 @@ impl Default for MeshControls {
             burn_full_off: 1.0,
             burn_full_on: 4.0,
             burn_extra: 0.25,
+            burn: None,
+            max_surface_cell_dq: None,
+            max_center_cell_dq: None,
         }
     }
 }
@@ -316,6 +460,11 @@ pub struct IterateRaw {
     pub eps_nuc: Field,
     /// `ln rho` and `ln T` of the iterate (the network's inputs).
     pub eps_at: Vec<[f64; 2]>,
+    /// MESA's burning categories of the iterate (erg g^-1 s^-1,
+    /// [`NUM_EPS_CATEGORIES`] per cell, cell-major), without partials;
+    /// empty unless the plan uses MESA's burning factors
+    /// ([`MeshControls::burn`]).
+    pub eps_cats: Vec<f64>,
 }
 
 /// The mesh functions the plan reads (`#2225`), per cell.
@@ -325,6 +474,10 @@ pub struct IterateValues {
     pub ln_p: Vec<f64>,
     /// Nuclear heating (erg g^-1 s^-1).
     pub eps_nuc: Vec<f64>,
+    /// MESA's burning categories (erg g^-1 s^-1,
+    /// [`NUM_EPS_CATEGORIES`] per cell), each cell's scaled by its carried
+    /// over its iterate `eps_nuc`; empty without [`MeshControls::burn`].
+    pub cats: Vec<f64>,
 }
 
 impl IterateRaw {
@@ -352,9 +505,31 @@ impl IterateRaw {
                 })
                 .collect()
         };
+        let eps_nuc = carry(&self.eps_nuc, &self.eps_at);
+        // The categories have no partials: each cell's are scaled by the
+        // ratio of its carried to its iterate eps_nuc, which keeps their
+        // order within the cell (the largest-category test) and follows
+        // the carried total across cells.
+        let w = NUM_EPS_CATEGORIES;
+        let cats = if self.eps_cats.len() == w * nz {
+            let mut c = self.eps_cats.clone();
+            for (k, row) in c.chunks_exact_mut(w).enumerate() {
+                let raw = self.eps_nuc.val[k];
+                let f = eps_nuc[k] / raw;
+                if raw != 0.0 && f.is_finite() {
+                    for x in row.iter_mut() {
+                        *x *= f;
+                    }
+                }
+            }
+            c
+        } else {
+            Vec::new()
+        };
         Some(IterateValues {
             ln_p: carry(&self.ln_p, &self.ln_p_at),
-            eps_nuc: carry(&self.eps_nuc, &self.eps_at),
+            eps_nuc,
+            cats,
         })
     }
 }
@@ -400,6 +575,10 @@ pub struct PlanInputs {
     pub e: Vec<f64>,
     /// Nuclear heating (erg g^-1 s^-1).
     pub eps_nuc: Vec<f64>,
+    /// Nuclear heating by reaction category (erg g^-1 s^-1),
+    /// [`NUM_EPS_CATEGORIES`] per cell, zone-major; read only with
+    /// [`MeshControls::burn`] (empty: evaluated by the plan).
+    pub eps_cats: Vec<f64>,
     /// Per cell, whether the values are an exact evaluation at the inputs
     /// (`false`: shifted or otherwise approximate, so the plan evaluates
     /// the cell itself, `#2225`).
@@ -466,13 +645,19 @@ impl StarMesh {
 
     /// Largest change of the mesh functions per cell, before
     /// `delta_coeff`: one, reduced towards `burn_extra` where the burning
-    /// rate is steep in pressure, then smoothed three times, as
-    /// `adjust_mesh_support.f90:86-216` (`set_delta_gval_max`) does with
-    /// the pp and CNO categories. Here the total `eps_nuc` stands for the
-    /// cell's dominant category (an approximation, listed in
-    /// [`crate::MISSING`]).
-    fn delta_max(&self, ln_p: &[f64], eps: &[f64]) -> Vec<f64> {
+    /// rate is steep in pressure, then smoothed three times, after
+    /// `adjust_mesh_support.f90:86-216` (`set_delta_gval_max`) with the pp
+    /// and CNO categories. Here the total `eps_nuc` stands for the cell's
+    /// dominant category, only the cell itself is lowered (MESA lowers its
+    /// neighbours too) and MESA's default of three smoothing iterations is
+    /// five passes, not three (approximations, listed by
+    /// [`crate::missing`]). With [`MeshControls::burn`], MESA's rule
+    /// ([`BurnFactors`]).
+    fn delta_max(&self, ln_p: &[f64], eps: &[f64], cats: &[f64]) -> Vec<f64> {
         let c = &self.controls;
+        if let Some(b) = &c.burn {
+            return burn_factors(b, ln_p, cats);
+        }
         let nz = ln_p.len();
         let ln10 = core::f64::consts::LN_10;
         let mut d = vec![1.0_f64; nz];
@@ -520,7 +705,13 @@ impl StarMesh {
     /// burning rate `eps` (erg g^-1 s^-1). Each mesh function is limited
     /// separately, as MESA picks each cell as the smallest over the
     /// functions (`mesh_plan.f90:pick_next_dq`).
-    fn targets(&self, state: &State, ln_p: &[f64], eps: &[f64]) -> Vec<f64> {
+    fn targets(
+        &self,
+        state: &State,
+        ln_p: &[f64],
+        eps: &[f64],
+        cats: &[f64],
+    ) -> Vec<f64> {
         let mixed = self.mixed(state.n_zones());
         let c = &self.controls;
         let nz = state.n_zones();
@@ -536,7 +727,7 @@ impl StarMesh {
                 })
                 .collect(),
         ];
-        let delta = self.delta_max(ln_p, eps);
+        let delta = self.delta_max(ln_p, eps, cats);
         let mf = face_masses(&state.dm);
         let mass = mf[0];
         let mc: Vec<f64> = (0..nz).map(|k| mf[k] - 0.5 * state.dm[k]).collect();
@@ -590,6 +781,17 @@ impl StarMesh {
                     }
                 }
             }
+        }
+        // MESA's limits on the outermost and innermost cells, before the
+        // ratio limit spreads them inwards and outwards.
+        if let Some(q) = c.max_surface_cell_dq {
+            t[0] = t[0].min(q * c.delta_coeff * mass);
+        }
+        if let Some(q) = c.max_center_cell_dq {
+            let cntr = (q * c.delta_coeff * mass)
+                .max(1e-20 * mass)
+                .max(0.75 * state.dm[nz - 1]);
+            t[nz - 1] = t[nz - 1].min(cntr);
         }
         for k in 1..nz {
             t[k] = t[k].min(c.max_ratio * t[k - 1]);
@@ -725,13 +927,14 @@ impl Component for StarMesh {
 
     /// The mesh functions held for the next plan ([`StarMesh::held`]):
     /// empty when there are none, otherwise the cell count, then `ln P`
-    /// and `eps_nuc` per cell.
+    /// and `eps_nuc` per cell, then the burning categories when held.
     fn snapshot(&self) -> Vec<f64> {
         self.held.as_ref().map_or_else(Vec::new, |v| {
             #[allow(clippy::cast_precision_loss)]
             let mut out = vec![v.ln_p.len() as f64];
             out.extend_from_slice(&v.ln_p);
             out.extend_from_slice(&v.eps_nuc);
+            out.extend_from_slice(&v.cats);
             out
         })
     }
@@ -745,7 +948,11 @@ impl Component for StarMesh {
                     clippy::cast_sign_loss
                 )]
                 let nz = n as usize;
-                if n.fract() != 0.0 || n < 0.0 || rest.len() != 2 * nz {
+                let with_cats = (2 + NUM_EPS_CATEGORIES) * nz;
+                if n.fract() != 0.0
+                    || n < 0.0
+                    || (rest.len() != 2 * nz && rest.len() != with_cats)
+                {
                     return Err(format!(
                         "iterate snapshot of {} numbers for {n} cells",
                         data.len()
@@ -753,7 +960,8 @@ impl Component for StarMesh {
                 }
                 Some(IterateValues {
                     ln_p: rest[..nz].to_vec(),
-                    eps_nuc: rest[nz..].to_vec(),
+                    eps_nuc: rest[nz..2 * nz].to_vec(),
+                    cats: rest[2 * nz..].to_vec(),
                 })
             }
         };
@@ -776,21 +984,30 @@ impl StarMesh {
             return Ok(None);
         }
         let nz = state.n_zones();
+        let n_cats = if self.controls.burn.is_some() {
+            NUM_EPS_CATEGORIES * nz
+        } else {
+            0
+        };
         let held = self
             .held
             .as_ref()
-            .filter(|v| v.ln_p.len() == nz && v.eps_nuc.len() == nz)
-            .map(|v| (v.ln_p.clone(), v.eps_nuc.clone()));
-        let (ln_p, e, eps) = if let Some((ln_p, eps)) = held {
+            .filter(|v| {
+                v.ln_p.len() == nz
+                    && v.eps_nuc.len() == nz
+                    && v.cats.len() == n_cats
+            })
+            .map(|v| (v.ln_p.clone(), v.eps_nuc.clone(), v.cats.clone()));
+        let (ln_p, e, eps, cats) = if let Some((ln_p, eps, cats)) = held {
             // The row's values are not needed: drop them, so that they
             // cannot be taken for a later state.
             drop(self.plan_inputs.lock().ok().and_then(|mut g| g.take()));
-            (ln_p, None, eps)
+            (ln_p, None, eps, cats)
         } else {
-            let (ln_p, e, eps) = self.plan_micro(state)?;
-            (ln_p, Some(e), eps)
+            let (ln_p, e, eps, cats) = self.plan_micro(state)?;
+            (ln_p, Some(e), eps, cats)
         };
-        let t = self.targets(state, &ln_p, &eps);
+        let t = self.targets(state, &ln_p, &eps, &cats);
         let ops = self.plan_ops(state, &t);
         if ops.iter().all(|o| matches!(o, CellOp::Keep(_))) {
             return Ok(None);
@@ -882,48 +1099,58 @@ impl StarMesh {
         map
     }
 
-    /// `ln P`, `e` and `eps_nuc` of every cell of `state`: from
+    /// `ln P`, `e`, `eps_nuc` and (with [`MeshControls::burn`]) the
+    /// categories of every cell of `state`: from
     /// [`StarMesh::plan_inputs`] where they belong to the cell's inputs
     /// bit for bit, evaluated elsewhere.
     #[allow(clippy::type_complexity)]
     fn plan_micro(
         &mut self,
         state: &State,
-    ) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>), EngineError> {
+    ) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>), EngineError> {
+        const W: usize = NUM_EPS_CATEGORIES;
         let nz = state.n_zones();
         let ns = state.x.n_species();
+        let want_cats = self.controls.burn.is_some();
         let given = self.plan_inputs.lock().ok().and_then(|mut g| g.take());
         let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
-        let (mut ln_p, mut e, mut eps, cells): (_, _, _, Vec<usize>) =
-            match given {
-                Some(g)
-                    if g.ln_rho.len() == nz
-                        && g.exact.len() == nz
-                        && g.x.n_species() == ns =>
-                {
-                    let cells = (0..nz)
-                        .filter(|&k| {
-                            !(g.exact[k]
-                                && same(g.ln_rho[k], state.ln_rho[k])
-                                && same(g.ln_t[k], state.ln_t[k])
-                                && (0..ns).all(|s| {
-                                    same(g.x.get(s, k), state.x.get(s, k))
-                                }))
-                        })
-                        .collect();
-                    (g.ln_p, g.e, g.eps_nuc, cells)
-                }
-                _ => (
-                    vec![0.0; nz],
-                    vec![0.0; nz],
-                    vec![0.0; nz],
-                    (0..nz).collect(),
-                ),
-            };
+        let (mut ln_p, mut e, mut eps, mut cats, cells): (
+            _,
+            _,
+            _,
+            _,
+            Vec<usize>,
+        ) = match given {
+            Some(g)
+                if g.ln_rho.len() == nz
+                    && g.exact.len() == nz
+                    && g.x.n_species() == ns
+                    && (!want_cats || g.eps_cats.len() == W * nz) =>
+            {
+                let cells = (0..nz)
+                    .filter(|&k| {
+                        !(g.exact[k]
+                            && same(g.ln_rho[k], state.ln_rho[k])
+                            && same(g.ln_t[k], state.ln_t[k])
+                            && (0..ns).all(|s| {
+                                same(g.x.get(s, k), state.x.get(s, k))
+                            }))
+                    })
+                    .collect();
+                (g.ln_p, g.e, g.eps_nuc, g.eps_cats, cells)
+            }
+            _ => (
+                vec![0.0; nz],
+                vec![0.0; nz],
+                vec![0.0; nz],
+                vec![0.0; if want_cats { W * nz } else { 0 }],
+                (0..nz).collect(),
+            ),
+        };
         self.plan_cells.0 += (nz - cells.len()) as u64;
         self.plan_cells.1 += cells.len() as u64;
         if cells.is_empty() {
-            return Ok((ln_p, e, eps));
+            return Ok((ln_p, e, eps, cats));
         }
         let mut b = ThermoBatch::default();
         if cells.len() == nz {
@@ -958,8 +1185,13 @@ impl StarMesh {
             ln_p[k] = eos.ln_p.val[j];
             e[k] = eos.e.val[j];
             eps[k] = self.net_out.eps_nuc.val[j];
+            if want_cats {
+                cats[k * W..(k + 1) * W].copy_from_slice(
+                    &self.net_out.eps_cats[j * W..(j + 1) * W],
+                );
+            }
         }
-        Ok((ln_p, e, eps))
+        Ok((ln_p, e, eps, cats))
     }
 }
 
@@ -1874,5 +2106,54 @@ mod tests {
         assert!(!is_stalled(19, r, r));
         assert!(!is_stalled(25, 0.4 * r, r));
         assert!(!within_resolution(0.0, f64::NAN));
+    }
+
+    /// MESA's `do1_dlog_eps_dlogP_coef` on a hand-made profile, cno
+    /// burning only, `dlog P = 0.5` per cell: between cells 2 and 3
+    /// `dlog eps / dlog P = 2` (factor `1 - 0.75 * (2 - 1) / 3 = 0.75`),
+    /// between 3 and 4 it is 4 (full on, `0.25`); each lowers its two
+    /// cells and the next one in.
+    #[test]
+    fn burning_factors_follow_mesa_by_category_and_smooth_as_mesa_counts() {
+        use super::{burn_factors, smooth3, BurnFactors, NUM_EPS_CATEGORIES};
+        const W: usize = NUM_EPS_CATEGORIES;
+        let ln10 = core::f64::consts::LN_10;
+        let ln_p: Vec<f64> =
+            (0..6).map(|k| 0.5 * ln10 * f64::from(k)).collect();
+        let cno = [0.0, 0.0, 1.0, 10.0, 1e3, 1e3];
+        let mut cats = vec![0.0; 6 * W];
+        for (k, v) in cno.iter().enumerate() {
+            cats[k * W + 1] = *v;
+        }
+        let mut b = BurnFactors {
+            smooth_iters: 0,
+            ..BurnFactors::default()
+        };
+        let raw = burn_factors(&b, &ln_p, &cats);
+        assert_eq!(raw, vec![1.0, 1.0, 0.75, 0.25, 0.25, 0.25]);
+        // Where cno is not the cell's largest category, it does not act.
+        let mut pp = cats.clone();
+        pp[4 * W] = 2e3;
+        assert_eq!(
+            burn_factors(&b, &ln_p, &pp),
+            vec![1.0, 1.0, 0.75, 0.75, 0.75, 1.0]
+        );
+        // Off outside (0, 1), and below the eps floor.
+        b.extra[1] = 1.0;
+        assert_eq!(burn_factors(&b, &ln_p, &cats), vec![1.0; 6]);
+        b.extra[1] = 0.25;
+        b.eps_min_log10 = 3.5;
+        assert_eq!(burn_factors(&b, &ln_p, &cats), vec![1.0; 6]);
+        b.eps_min_log10 = -2.0;
+        // 1, 2 and 3 iterations of MESA's loop are 1, 3 and 5 passes.
+        for (iters, passes) in [(1, 1), (2, 3), (3, 5), (4, 5)] {
+            b.smooth_iters = iters;
+            let mut want = raw.clone();
+            for _ in 0..passes {
+                let src = want.clone();
+                smooth3(&src, &mut want);
+            }
+            assert_eq!(burn_factors(&b, &ln_p, &cats), want, "{iters}");
+        }
     }
 }

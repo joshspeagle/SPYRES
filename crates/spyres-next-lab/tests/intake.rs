@@ -28,41 +28,8 @@ const TIMING_MISSING: &[&str] = &[
     "atm_option",
     "eps_mdot_factor",
     "hot_wind_full_on_t",
-    "max_center_cell_dq",
-    "max_surface_cell_dq",
-    "mesh_delta_coeff_factor_smooth_iters",
     "mesh_delta_coeff_for_hight",
-    "mesh_dlog_3alf_dlogp_extra",
-    "mesh_dlog_burn_ar_dlogp_extra",
-    "mesh_dlog_burn_c_dlogp_extra",
-    "mesh_dlog_burn_ca_dlogp_extra",
-    "mesh_dlog_burn_cr_dlogp_extra",
-    "mesh_dlog_burn_fe_dlogp_extra",
-    "mesh_dlog_burn_mg_dlogp_extra",
-    "mesh_dlog_burn_n_dlogp_extra",
-    "mesh_dlog_burn_na_dlogp_extra",
-    "mesh_dlog_burn_ne_dlogp_extra",
-    "mesh_dlog_burn_o_dlogp_extra",
-    "mesh_dlog_burn_s_dlogp_extra",
-    "mesh_dlog_burn_si_dlogp_extra",
-    "mesh_dlog_burn_ti_dlogp_extra",
-    "mesh_dlog_cc_dlogp_extra",
-    "mesh_dlog_cno_dlogp_extra",
-    "mesh_dlog_co_dlogp_extra",
-    "mesh_dlog_oo_dlogp_extra",
-    "mesh_dlog_other_dlogp_extra",
-    "mesh_dlog_pnhe4_dlogp_extra",
-    "mesh_dlog_pp_dlogp_extra",
 ];
-
-/// The burning-gradient factors at MESA's default 0.25 (all but photo).
-fn burn_factors() -> Vec<&'static str> {
-    TIMING_MISSING
-        .iter()
-        .copied()
-        .filter(|k| k.starts_with("mesh_dlog_"))
-        .collect()
-}
 
 #[test]
 fn timing_without_allowance_lists_exactly_what_the_engine_lacks() {
@@ -120,10 +87,10 @@ fn timing_with_its_allowance_takes_physics_step_rule_and_stops_from_the_case() {
     // A pattern is not a name.
     let mut pattern: Vec<String> = allow
         .iter()
-        .filter(|a| !a.starts_with("mesh_dlog_"))
+        .filter(|a| !a.starts_with("mesh_"))
         .cloned()
         .collect();
-    pattern.push("mesh_dlog_*".to_owned());
+    pattern.push("mesh_*".to_owned());
     assert!(CaseConfig::from_inlists(&h, &inputs(), &pattern).is_err());
     // A name that nothing refuses is an error.
     allow.push("mlt_option".to_owned());
@@ -145,16 +112,12 @@ fn the_mesa_defaults_of_one_point_three_msun_count() {
         &inputs(),
     )
     .unwrap();
-    let mut want = vec![
+    let want = vec![
         "atm_option",
         "max_abs_rel_run_e_err",
-        "max_center_cell_dq",
-        "max_surface_cell_dq",
-        "mesh_delta_coeff_factor_smooth_iters",
         "mesh_delta_coeff_for_hight",
         "mlt_option",
     ];
-    want.extend(burn_factors());
     assert_eq!(c.report.refused_keys(), keys(&want));
     // Its Teff stop is not reached on the main sequence.
     assert_eq!(c.config.not_reached.len(), 1);
@@ -303,18 +266,14 @@ fn a_ledoux_case_sets_the_criterion_and_its_smoothing_from_the_inlist() {
     ] {
         assert!(!refused.contains(k), "{k}: {refused:?}");
     }
-    // What 16M is refused for: the burning-gradient factors and the other
-    // mesh controls, the atmosphere and the energy-error stop; its
-    // predictive mixing set is taken (P3b).
-    let mut want = vec![
+    // What 16M is refused for: the high-T mesh delta, the atmosphere and
+    // the energy-error stop; its burning factors, centre and surface cell
+    // limits and predictive mixing set are taken.
+    let want = vec![
         "atm_option",
         "max_abs_rel_run_e_err",
-        "max_center_cell_dq",
-        "max_surface_cell_dq",
-        "mesh_delta_coeff_factor_smooth_iters",
         "mesh_delta_coeff_for_hight",
     ];
-    want.extend(burn_factors());
     assert_eq!(refused, keys(&want));
     assert_eq!(c.config.predictive.sets.len(), 1);
 }
@@ -439,8 +398,10 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // `STAR_MESA_LIMITS=1 STAR_REMESH=1 STAR_SINGLETONS=1
     // STAR_REIMERS_ETA=0.5`, `basic.net 0.02 1.89`, stop at center h1 0.5;
     // since then the case takes MESA's glitch removal in place of the
-    // singleton probe, MESA's remove_small_D_limit (default 1e-6) and
-    // MESA's total-energy form of the energy equation ('dedt').
+    // singleton probe, MESA's remove_small_D_limit (default 1e-6),
+    // MESA's total-energy form of the energy equation ('dedt'), MESA's
+    // burning-gradient factors of the mesh and its surface and centre cell
+    // limits (defaults 1e-12 and 1e-7).
     let h = header("timing", "inlist_timing_header");
     let allow: Vec<String> =
         TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
@@ -451,6 +412,9 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     hand.remesh_once = false;
     hand.glitches = Some(spyres_next_star::glitches::Glitches::default());
     hand.conv.schwarzschild_small_d_limit = Some(1e-6);
+    // And MESA's burning-gradient factors of the mesh at its defaults.
+    hand.mesh_burn = Some(spyres_next_star::remesh::BurnFactors::default());
+    hand.mesh_cell_limits = (Some(1e-12), Some(1e-7));
     hand.mesa_limits = true;
     hand.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
     // The limits are read from the inlists either way.
@@ -643,4 +607,33 @@ fn the_dedt_form_and_its_time_centring_companions_are_classed_by_what_the_engine
     ] {
         assert!(refused.contains(name), "{name}: {refused:?}");
     }
+}
+
+#[test]
+fn burning_gradient_factors_of_the_mesh_are_taken_by_category() {
+    let s = Scratch::new(
+        "meshburn",
+        &[(
+            "head",
+            "&star_job\n/\n&controls\n  mesh_dlog_cno_dlogP_extra = 0.4\n  \
+             mesh_dlog_other_dlogP_extra = 0.1\n  \
+             mesh_dlog_eps_min_for_extra = -1\n  \
+             mesh_delta_coeff_factor_smooth_iters = 2\n/\n\
+             &kap\n  Zbase = 0.02\n/\n&eos\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let b = c.config.mesh_burn.expect("burning-gradient factors");
+    let mut want = spyres_next_star::remesh::BurnFactors::default();
+    want.extra[1] = 0.4; // cno
+    want.extra[23] = 0.1; // other, MESA's last category
+    want.eps_min_log10 = -1.0;
+    want.smooth_iters = 2;
+    assert_eq!(b, want);
+    let refused = c.report.refused_keys();
+    assert!(
+        !refused.iter().any(|k| k.starts_with("mesh_dlog_")
+            || k == "mesh_delta_coeff_factor_smooth_iters"),
+        "{refused:?}"
+    );
 }

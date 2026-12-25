@@ -90,6 +90,7 @@ fn a_plan_from_handed_inputs_gives_its_own_evaluations_mesh_and_remap() {
         ln_p: d.eos.ln_p.val.clone(),
         e: d.eos.e.val.clone(),
         eps_nuc: net.eps_nuc.val.clone(),
+        eps_cats: net.eps_cats.clone(),
         exact: vec![true; s.n_zones()],
     };
     // A cell whose inputs differ in one bit, or whose values are marked
