@@ -9,8 +9,9 @@ import dataclasses
 import pathlib
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
+from spyres.lab import ledger as lab_ledger
 from spyres.migrate import schema, store
 
 DEFAULT_UNEVIDENCED_RATCHET_NAME: str = "migration_map_unevidenced_ratchet.toml"
@@ -110,6 +111,143 @@ _RUST_STRIP_RE: re.Pattern[str] = re.compile(
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class LedgerCheckSummary:
+    """Result returned by a pluggable ``spyres-exp-ledger/1`` validator.
+
+    Attributes:
+        entry_count: Non-blank rows read from the ledger JSONL file.
+        open_experiments: Experiment ids with a valid ``registration`` row.
+        all_experiments: All experiment ids seen in the ledger summary.
+        errors: Deterministic tuple of ledger validation problem messages.
+    """
+
+    entry_count: int
+    open_experiments: frozenset[str]
+    all_experiments: frozenset[str]
+    errors: tuple[str, ...]
+
+
+LedgerValidator = Callable[[pathlib.Path], LedgerCheckSummary]
+
+
+def _default_ledger_validator(ledger_path: pathlib.Path) -> LedgerCheckSummary:
+    """Validate ``ledger_path`` directly via :mod:`spyres.lab.ledger`."""
+    if not ledger_path.is_file():
+        return LedgerCheckSummary(
+            entry_count=0,
+            open_experiments=frozenset(),
+            all_experiments=frozenset(),
+            errors=(f"ledger file does not exist: {ledger_path}",),
+        )
+    try:
+        text = ledger_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return LedgerCheckSummary(
+            entry_count=0,
+            open_experiments=frozenset(),
+            all_experiments=frozenset(),
+            errors=(f"{ledger_path}: failed to read ledger: {exc}",),
+        )
+    summary = lab_ledger.summarize(text)
+    all_exps = frozenset(e.experiment for e in summary.experiments)
+    open_exps = frozenset(
+        e.experiment for e in summary.experiments if e.registered
+    )
+    problems = tuple(
+        f"{ledger_path}:{p.line}: {p.message}" for p in summary.problems
+    )
+    return LedgerCheckSummary(
+        entry_count=summary.rows,
+        open_experiments=open_exps,
+        all_experiments=all_exps,
+        errors=problems,
+    )
+
+
+def _check_departures(
+    loaded: store.MigrationMap,
+    *,
+    ledger_path: pathlib.Path | None,
+    ledger_validator: LedgerValidator | None,
+    release_mode: bool,
+    errors: list[str],
+) -> tuple[int, int]:
+    """Validate departure rows against map keys, routine names, and ledger.
+
+    Returns:
+        Tuple ``(ledger_entries_checked, ledger_error_count)``.
+    """
+    ledger_summary: LedgerCheckSummary | None = None
+    ledger_entries_checked = 0
+    ledger_error_count = 0
+    if ledger_path is not None:
+        validator = (
+            ledger_validator
+            if ledger_validator is not None
+            else _default_ledger_validator
+        )
+        ledger_summary = validator(ledger_path)
+        ledger_entries_checked = ledger_summary.entry_count
+        ledger_error_count = len(ledger_summary.errors)
+        errors.extend(ledger_summary.errors)
+
+    row_keys = {e.identity_key for e in loaded.entries}
+    routine_names: set[str] = set()
+    for entry in loaded.entries:
+        if entry.kind == schema.EntryKind.ROUTINE:
+            lowered = entry.mesa_name.strip().lower()
+            routine_names.add(lowered)
+            if "::" in lowered:
+                routine_names.add(lowered.rsplit("::", 1)[1].strip())
+
+    for idx, dep in enumerate(loaded.departures):
+        origin = (
+            loaded.departure_origin_list[idx]
+            if idx < len(loaded.departure_origin_list)
+            else loaded.departure_origins.get(dep.identity_key, dep.id)
+        )
+        parsed_key = schema.parse_migration_map_row_key(dep.migration_map_row)
+        if parsed_key is None or parsed_key not in row_keys:
+            errors.append(
+                f"{origin}: migration_map_row {dep.migration_map_row!r} "
+                "does not exist in the migration map"
+            )
+        if dep.algorithm_name:
+            algo_low = dep.algorithm_name.strip().lower()
+            if algo_low in routine_names:
+                errors.append(
+                    f"{origin}: algorithm_name {dep.algorithm_name!r} reuses "
+                    "an upstream MESA routine name (§6.3)"
+                )
+        if release_mode:
+            if dep.flag_name:
+                errors.append(
+                    f"{origin}: live experiment flag {dep.flag_name!r} is "
+                    "forbidden at a release tag (§6.5)"
+                )
+            if dep.approval_status == "proposed":
+                errors.append(
+                    f"{origin}: unapproved departure (approval_status == "
+                    "'proposed') is forbidden at a release tag (§6.2)"
+                )
+        if ledger_summary is not None:
+            if dep.flag_name:
+                if dep.ledger_id not in ledger_summary.open_experiments:
+                    errors.append(
+                        f"{origin}: live experiment flag {dep.flag_name!r} "
+                        f"references {dep.ledger_id!r}, which is not an open "
+                        f"registered experiment in {ledger_path}"
+                    )
+            elif dep.ledger_id:
+                if dep.ledger_id not in ledger_summary.all_experiments:
+                    errors.append(
+                        f"{origin}: ledger_id {dep.ledger_id!r} not found in "
+                        f"{ledger_path}"
+                    )
+    return (ledger_entries_checked, ledger_error_count)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ValidationReport:
     """Result returned by :func:`check_migration_map`.
 
@@ -149,6 +287,9 @@ class ValidationReport:
     unevidenced_by_kind_status: dict[str, int] = dataclasses.field(
         default_factory=dict
     )
+    departure_count: int = 0
+    ledger_entries_checked: int = 0
+    ledger_error_count: int = 0
 
     def to_dict(self) -> dict[str, object]:
         """Convert this report into a JSON-serializable dictionary."""
@@ -159,6 +300,9 @@ class ValidationReport:
             "files_checked": list(self.files_checked),
             "entry_count": self.entry_count,
             "internal_write_count": self.internal_write_count,
+            "departure_count": self.departure_count,
+            "ledger_entries_checked": self.ledger_entries_checked,
+            "ledger_error_count": self.ledger_error_count,
             "routine_table_count": self.routine_table_count,
             "routine_override_count": self.routine_override_count,
             "deferred_issue_count": self.deferred_issue_count,
@@ -1131,6 +1275,9 @@ def check_migration_map(
     include_routines: bool = True,
     github_snapshot: pathlib.Path | None = None,
     unevidenced_ratchet: pathlib.Path | None = None,
+    ledger_path: pathlib.Path | None = None,
+    ledger_validator: LedgerValidator | None = None,
+    release_mode: bool = False,
 ) -> ValidationReport:
     """Validate migration-map fragments against schema and repository sources.
 
@@ -1321,6 +1468,14 @@ def check_migration_map(
                     f"lower ceiling to {actual}"
                 )
 
+    ledger_entries_checked, ledger_error_count = _check_departures(
+        loaded,
+        ledger_path=ledger_path,
+        ledger_validator=ledger_validator,
+        release_mode=release_mode,
+        errors=errors,
+    )
+
     return ValidationReport(
         ok=(len(errors) == 0),
         map_dir=str(map_dir),
@@ -1338,4 +1493,7 @@ def check_migration_map(
         warnings=tuple(warnings),
         warnings_by_fragment={},
         unevidenced_by_kind_status=dict(sorted(unevidenced_counts.items())),
+        departure_count=len(loaded.departures),
+        ledger_entries_checked=ledger_entries_checked,
+        ledger_error_count=ledger_error_count,
     )

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Departure register for the clean-slate `spyres` engine (`#2209`, §6).
+#
+# Each `[[departures]]` row documents a deliberate difference from MESA 26.4.1:
+#   required: id, migration_map_row, batch, mechanism, affected_controls,
+#             affected_outputs, evidence, approval_status
+#   optional: deferred_issue, algorithm_name, approved_by, flag_name,
+#             flag_expires (YYYY-MM-DD or vX.Y.Z), ledger_id, notes
+#
+# `migration_map_row` uses canonical map keys:
+#   control:<namelist>:<mesa_name> | column:<name> | hook:<name> |
+#   field:<name> | routine:<upstream_path>::<routine_name>
+#
+# Any row with a non-empty `flag_name` must set a non-empty `ledger_id`
+# referring to an open registered experiment in `--ledger`.
+schema_version = 1
+departures = []

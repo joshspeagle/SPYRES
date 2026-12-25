@@ -2677,6 +2677,8 @@ def regenerate_migration_map(
                     "internal_write",
                     "site_id",
                 )
+            elif stem_kind == "departures":
+                continue
             else:
                 cat = stem_kind.value if stem_kind is not None else "custom"
                 spec = FragmentSpec(frag_path.name, "rows", cat, "mesa_name")
