@@ -37,6 +37,7 @@ pub mod consts;
 mod dense;
 pub mod diag;
 pub mod dual;
+pub mod element_diffusion;
 pub mod error;
 pub mod glitches;
 pub mod ledoux;

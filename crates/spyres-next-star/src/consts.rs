@@ -31,3 +31,12 @@ pub const AMU: f64 = fz::AMU;
 
 /// Boltzmann constant (erg K^-1).
 pub const BOLTZM: f64 = fz::BOLTZM;
+
+/// Reduced Planck constant (erg s).
+pub const HBAR: f64 = fz::HBAR;
+
+/// Electron mass (g).
+pub const M_ELECTRON: f64 = fz::ME;
+
+/// Elementary charge (esu).
+pub const Q_ELECTRON: f64 = fz::QE;

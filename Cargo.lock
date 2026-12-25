@@ -960,6 +960,7 @@ dependencies = [
  "spyres-chem",
  "spyres-const",
  "spyres-eos",
+ "spyres-ionization",
  "spyres-math",
  "spyres-next-capture",
  "spyres-next-engine",

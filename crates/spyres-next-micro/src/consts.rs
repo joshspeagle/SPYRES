@@ -4,6 +4,6 @@
 //! frozen dependency of their own.
 
 pub use spyres_const::{
-    AMU, BOLTZM, BOLTZ_SIGMA, CLIGHT, CRAD, FOUR_PI, LN10, LSUN, MSUN, PI,
-    RSUN, SECYER, STANDARD_CGRAV,
+    AMU, BOLTZM, BOLTZ_SIGMA, CLIGHT, CRAD, FOUR_PI, HBAR, LN10, LSUN, ME,
+    MSUN, PI, QE, RSUN, SECYER, STANDARD_CGRAV,
 };

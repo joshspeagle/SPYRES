@@ -21,6 +21,7 @@ rayon.workspace = true
 spyres-next-toy = { path = "../spyres-next-toy" }
 # Oracle tests only (`#2225`): the frozen engine's routines as reference.
 spyres-star = { path = "../spyres-star" }
+spyres-ionization = { path = "../spyres-ionization" }
 spyres-math = { path = "../spyres-math" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
