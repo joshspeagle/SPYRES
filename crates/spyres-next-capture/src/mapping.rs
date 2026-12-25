@@ -10,14 +10,21 @@
 //!   entry and mapped to a [`VarClass`] ([`FrozenVar`]): `lnd` to
 //!   [`StructVar::LnRho`], `lnT` to [`StructVar::LnT`], `lnR` to
 //!   [`StructVar::LnR`], `L` to [`StructVar::Lum`], `v` to
-//!   [`StructVar::Vel`], and the slots after `nvar_hydro` to
+//!   [`StructVar::Vel`], `j_rot` to [`VarClass::AngularMomentum`] (only when
+//!   the frozen engine emitted it, i.e., `j_rot_flag = true` paired with
+//!   `dj_rot_dt`), and the slots after `nvar_hydro` to
 //!   [`VarClass::Composition`] in network order. Any other frozen variable
 //!   (`u`, `w`, `Hp`, `alpha_RTI`, `w_div_wc`) has no field in [`State`]
-//!   and is an error, never dropped; `j_rot` is an error until capture maps
-//!   it to [`State::j_rot`].
+//!   and is an error, never dropped. Angular velocity (`omega`) is never
+//!   emitted in the step dump; callers requiring rotation must fail via
+//!   [`require_j_rot`] when `j_rot` is absent rather than fabricating it.
+//! - **Convective velocity.** `mlt_vc` (cm s^-1) is emitted in `AUX` column
+//!   6 ([`MLT_VC_AUX_COLUMN`]); [`mlt_vc_field`] and [`attach_mlt_vc`] expose
+//!   it as a [`ZoneField`] with [`RemapPolicy::Lagged`].
 //! - **Units.** Frozen and new variables share units (natural logarithms of
-//!   CGS values, luminosity in erg s^-1, velocity in cm s^-1, cell mass in
-//!   g, mass fractions), so values are copied bit for bit.
+//!   CGS values, luminosity in erg s^-1, velocity in cm s^-1, specific
+//!   angular momentum in cm^2 s^-1, cell mass in g, mass fractions), so
+//!   values are copied bit for bit.
 //! - **Rows.** Frozen equation slot `i` is the equation MESA pairs with
 //!   variable slot `i` (`star/private/alloc.f90:2372-2386`; for example
 //!   `dv_dt` with `lnd` in a hydrostatic model). The new layout's rows for a
@@ -30,17 +37,29 @@
 //!   rows get identity diagonal entries and zero residual.
 //! - **Scaling.** Frozen Jacobian entries are partial derivatives times
 //!   `x_scale(j, k_var)`, and residuals are the frozen scaled residuals; the
-//!   loaded system is that scaled system, unchanged. [`frozen_x_scale`]
-//!   rebuilds `x_scale` from the start state for callers that need it.
+//!   loaded system is that scaled system, unchanged. [`try_frozen_x_scale`]
+//!   rebuilds `x_scale` from the start state for callers that need it and
+//!   fails when `j_rot` is present (whose frozen scale requires `cgrav`, `m`,
+//!   and `r_start`, which are not in the step dump).
 
 use spyres_next_engine::state::{
-    InnerBoundary, Layout, LayoutBuilder, SpeciesMajor, State, StructVar,
-    VarClass,
+    InnerBoundary, Layout, LayoutBuilder, RemapPolicy, SpeciesMajor, State,
+    StructVar, VarClass, ZoneField,
 };
 use spyres_next_num::BlockTridiagonal;
 
 use crate::error::CaptureError;
 use crate::stepdump::{FrozenJacobian, Names, ZoneRecords, AUX_COLUMNS};
+
+/// Column index of `mlt_vc` (cm s^-1) in [`AUX_COLUMNS`].
+pub const MLT_VC_AUX_COLUMN: usize = 6;
+
+/// [`ZoneField::name`] used for captured `mlt_vc` (cm s^-1) in
+/// [`State::fields`].
+pub const MLT_VC_FIELD: &str = "mlt_vc";
+
+/// [`ZoneField::owner`] used for captured fields attached by this crate.
+pub const MLT_VC_OWNER: &str = "capture";
 
 /// One frozen solver slot and the new-engine class it maps to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,8 +87,8 @@ pub struct VarMap {
 ///
 /// # Errors
 ///
-/// Returns [`CaptureError::UnsupportedVariable`] for a name with no field in
-/// [`State`].
+/// Returns [`CaptureError::UnsupportedVariable`] for a name with no matching
+/// [`StructVar`] field in [`State`].
 pub fn structure_class(name: &str) -> Result<StructVar, CaptureError> {
     Ok(match name {
         "lnd" => StructVar::LnRho,
@@ -81,14 +100,32 @@ pub fn structure_class(name: &str) -> Result<StructVar, CaptureError> {
     })
 }
 
+/// The [`VarClass`] of a frozen non-composition solver variable name.
+///
+/// Matches the real frozen names emitted by `VarLayout::variable_name`
+/// (`crates/spyres-star/src/controls/error_layout.rs:583-631`): `lnd`,
+/// `lnT`, `lnR`, `L`, `v`, and `j_rot` (emitted only when `j_rot_flag = true`
+/// and paired with equation `dj_rot_dt`).
+///
+/// # Errors
+///
+/// Returns [`CaptureError::UnsupportedVariable`] for a name with no field in
+/// [`State`] (for example `u`, `w`, `Hp`, `alpha_RTI`, or `w_div_wc`).
+pub fn var_class(name: &str) -> Result<VarClass, CaptureError> {
+    if name == "j_rot" {
+        return Ok(VarClass::AngularMomentum);
+    }
+    structure_class(name).map(VarClass::Structure)
+}
+
 impl VarMap {
     /// Builds the map from a star's `NAMES` and `EQNAMES` records.
     ///
     /// # Errors
     ///
-    /// Returns [`CaptureError::UnsupportedVariable`] for a structure
+    /// Returns [`CaptureError::UnsupportedVariable`] for a non-composition
     /// variable [`State`] cannot hold, and [`CaptureError::Shape`] when a
-    /// structure variable repeats or the equation list has the wrong length.
+    /// class repeats or the equation list has the wrong length.
     pub fn from_names(names: &Names) -> Result<Self, CaptureError> {
         if !names.equations.is_empty() && names.equations.len() != names.nvar()
         {
@@ -101,7 +138,7 @@ impl VarMap {
         let mut slots = Vec::with_capacity(names.nvar());
         for (i, name) in names.variables.iter().enumerate() {
             let class = if i < names.nvar_hydro {
-                VarClass::Structure(structure_class(name)?)
+                var_class(name)?
             } else {
                 let s = u16::try_from(i - names.nvar_hydro).map_err(|_| {
                     CaptureError::Shape(String::from("too many species"))
@@ -191,15 +228,19 @@ impl VarMap {
 ///
 /// `dt` is the call's time step (s), `age` the age at the start of the step
 /// (s) and `model_number` the accepted steps of the start state (the dumped
-/// model number minus one). Rotation is not mapped yet, so
-/// [`State::j_rot`] is `None`.
+/// model number minus one). [`State::j_rot`] is populated strictly when the
+/// frozen `NAMES` record includes `j_rot` (emitted only when
+/// `j_rot_flag = true`); otherwise it stays `None`. [`State::fields`] is
+/// left empty; use [`attach_mlt_vc`] or [`state_with_mlt_vc_from_zones`] to
+/// carry `mlt_vc` from `AUX` column 6.
 ///
 /// # Errors
 ///
-/// Returns [`CaptureError::UnsupportedVariable`] for a structure variable
-/// [`State`] cannot hold, [`CaptureError::Missing`] when a required
-/// structure variable is absent, and [`CaptureError::Config`] when the
-/// result fails [`State::validate`].
+/// Returns [`CaptureError::UnsupportedVariable`] for a non-composition
+/// variable [`State`] cannot hold, [`CaptureError::Shape`] if a structure or
+/// `j_rot` slot repeats, [`CaptureError::Missing`] when a required structure
+/// variable is absent, and [`CaptureError::Config`] when the result fails
+/// [`State::validate`].
 pub fn state_from_zones(
     names: &Names,
     zones: &ZoneRecords,
@@ -211,15 +252,24 @@ pub fn state_from_zones(
     let nvh = names.nvar_hydro;
     let width = nvh + names.species;
     let mut cols: [Option<usize>; 5] = [None; 5];
+    let mut j_rot_col: Option<usize> = None;
     for (i, name) in names.variables.iter().take(nvh).enumerate() {
-        let slot = match structure_class(name)? {
-            StructVar::LnRho => 0,
-            StructVar::LnT => 1,
-            StructVar::LnR => 2,
-            StructVar::Lum => 3,
-            StructVar::Vel => 4,
+        let target = match var_class(name)? {
+            VarClass::Structure(StructVar::LnRho) => &mut cols[0],
+            VarClass::Structure(StructVar::LnT) => &mut cols[1],
+            VarClass::Structure(StructVar::LnR) => &mut cols[2],
+            VarClass::Structure(StructVar::Lum) => &mut cols[3],
+            VarClass::Structure(StructVar::Vel) => &mut cols[4],
+            VarClass::AngularMomentum => &mut j_rot_col,
+            VarClass::Mesh(_) | VarClass::Composition(_) => {
+                return Err(CaptureError::UnsupportedVariable(name.clone()));
+            }
         };
-        cols[slot] = Some(i);
+        if target.replace(i).is_some() {
+            return Err(CaptureError::Shape(format!(
+                "frozen variable {name:?} repeats a class"
+            )));
+        }
     }
     let column = |c: usize| -> Vec<f64> {
         (0..nz).map(|k| zones.state[k * width + c]).collect()
@@ -242,7 +292,7 @@ pub fn state_from_zones(
         ln_r: required(2, "lnR")?,
         lum: required(3, "L")?,
         vel: cols[4].map(column),
-        j_rot: None,
+        j_rot: j_rot_col.map(column),
         x,
         age,
         dt,
@@ -251,6 +301,106 @@ pub fn state_from_zones(
         fields: Vec::new(),
     };
     state.validate()?;
+    Ok(state)
+}
+
+/// Returns [`State::j_rot`] when the capture carried a real frozen `j_rot`
+/// record, failing loudly otherwise.
+///
+/// The frozen step dump emits `j_rot` only when `j_rot_flag = true`
+/// (`crates/spyres-star/src/controls/error_layout.rs:621-623`); standard
+/// rotating runs that only set `rotation_flag`/`D_omega_flag` omit both
+/// `j_rot` and `omega`.
+///
+/// # Errors
+///
+/// Returns [`CaptureError::Missing`] when [`State::j_rot`] is `None`.
+pub fn require_j_rot(state: &State) -> Result<&[f64], CaptureError> {
+    state.j_rot.as_deref().ok_or_else(|| {
+        CaptureError::Missing(String::from(
+            "variable j_rot (frozen stepdump omits j_rot unless \
+             j_rot_flag = true; omega is not emitted in stepdump)",
+        ))
+    })
+}
+
+/// Builds a [`ZoneField`] for convective velocity `mlt_vc` (cm s^-1) from
+/// `AUX` column 6 ([`MLT_VC_AUX_COLUMN`]), marked [`RemapPolicy::Lagged`].
+///
+/// # Errors
+///
+/// Returns [`CaptureError::Shape`] when `zones` has no zones or its `AUX`
+/// array length does not match `nz * AUX_COLUMNS.len()`.
+pub fn mlt_vc_field(zones: &ZoneRecords) -> Result<ZoneField, CaptureError> {
+    let w = AUX_COLUMNS.len();
+    if zones.nz == 0 {
+        return Err(CaptureError::Shape(String::from("AUX has no zones")));
+    }
+    if zones.aux.len() != zones.nz * w {
+        return Err(CaptureError::Shape(format!(
+            "AUX has {} values for {} zones (expected {})",
+            zones.aux.len(),
+            zones.nz,
+            zones.nz * w
+        )));
+    }
+    let values = (0..zones.nz)
+        .map(|k| zones.aux[k * w + MLT_VC_AUX_COLUMN])
+        .collect();
+    Ok(ZoneField {
+        name: MLT_VC_FIELD,
+        owner: MLT_VC_OWNER,
+        policy: RemapPolicy::Lagged,
+        values,
+    })
+}
+
+/// Appends the `mlt_vc` [`ZoneField`] from `AUX` column 6 to
+/// `state.fields` and validates `state`.
+///
+/// Leaves `state.fields` unchanged if validation fails (for example when
+/// `mlt_vc` is already declared).
+///
+/// # Errors
+///
+/// Returns [`CaptureError::Shape`] when `zones.nz` differs from
+/// `state.n_zones()` or `AUX` is malformed, and [`CaptureError::Config`] if
+/// [`State::validate`] rejects the updated state.
+pub fn attach_mlt_vc(
+    state: &mut State,
+    zones: &ZoneRecords,
+) -> Result<(), CaptureError> {
+    if zones.nz != state.n_zones() {
+        return Err(CaptureError::Shape(format!(
+            "AUX has {} zones, state has {}",
+            zones.nz,
+            state.n_zones()
+        )));
+    }
+    let field = mlt_vc_field(zones)?;
+    state.fields.push(field);
+    if let Err(err) = state.validate() {
+        state.fields.pop();
+        return Err(err.into());
+    }
+    Ok(())
+}
+
+/// As for [`state_from_zones`], with `mlt_vc` from `AUX` column 6 attached
+/// in [`State::fields`] ([`MLT_VC_FIELD`], [`RemapPolicy::Lagged`]).
+///
+/// # Errors
+///
+/// As for [`state_from_zones`] and [`attach_mlt_vc`].
+pub fn state_with_mlt_vc_from_zones(
+    names: &Names,
+    zones: &ZoneRecords,
+    dt: f64,
+    age: f64,
+    model_number: u64,
+) -> Result<State, CaptureError> {
+    let mut state = state_from_zones(names, zones, dt, age, model_number)?;
+    attach_mlt_vc(&mut state, zones)?;
     Ok(state)
 }
 
@@ -341,6 +491,12 @@ pub fn residual(
 /// structure; for species it differs where an operator-split burn changed
 /// `xa` before the solve, and there the rebuilt value is not the frozen one.
 /// `xa_scale` is the inlist control (MESA default `1d-5`).
+///
+/// For `j_rot`, the frozen engine instead uses
+/// `10 * sqrt(cgrav * m * r_start)`
+/// (`crates/spyres-star/src/hydro/eqns.rs:299-305`), which cannot be rebuilt
+/// from a step dump alone; use [`try_frozen_x_scale`] when a capture may
+/// contain `j_rot`.
 #[must_use]
 pub fn frozen_x_scale(
     map: &VarMap,
@@ -360,6 +516,32 @@ pub fn frozen_x_scale(
         }
     }
     xs
+}
+
+/// Checked variant of [`frozen_x_scale`] that fails loudly when `j_rot` is
+/// present, because the frozen `j_rot` scale `10 * sqrt(cgrav * m * r_start)`
+/// depends on quantities absent from the step dump.
+///
+/// # Errors
+///
+/// Returns [`CaptureError::Missing`] when `map` contains
+/// [`VarClass::AngularMomentum`].
+pub fn try_frozen_x_scale(
+    map: &VarMap,
+    zones: &ZoneRecords,
+    xa_scale: f64,
+) -> Result<Vec<f64>, CaptureError> {
+    if map
+        .slots
+        .iter()
+        .any(|v| v.class == VarClass::AngularMomentum)
+    {
+        return Err(CaptureError::Missing(String::from(
+            "x_scale for j_rot requires cgrav, m, and r_start \
+             (not in stepdump)",
+        )));
+    }
+    Ok(frozen_x_scale(map, zones, xa_scale))
 }
 
 /// Per-zone microphysics outputs at the solver call (`AUX`), zone `k = 0`

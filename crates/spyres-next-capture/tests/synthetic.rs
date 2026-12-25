@@ -11,12 +11,14 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use spyres_next_capture::mapping::{
-    block_tridiagonal, frozen_x_scale, hot_zones, residual, state_from_zones,
-    zone_inputs, VarMap,
+    attach_mlt_vc, block_tridiagonal, frozen_x_scale, hot_zones, mlt_vc_field,
+    require_j_rot, residual, state_from_zones, state_with_mlt_vc_from_zones,
+    try_frozen_x_scale, zone_inputs, VarMap, MLT_VC_AUX_COLUMN, MLT_VC_FIELD,
+    MLT_VC_OWNER,
 };
-use spyres_next_capture::stepdump::StepDump;
+use spyres_next_capture::stepdump::{StepDump, ZoneRecords, AUX_COLUMNS};
 use spyres_next_capture::{Capture, CaptureError};
-use spyres_next_engine::state::{StructVar, VarClass};
+use spyres_next_engine::state::{RemapPolicy, StructVar, VarClass};
 
 const NZ: usize = 3;
 const NVH: usize = 5;
@@ -294,6 +296,10 @@ fn mapping_follows_names_not_positions() {
     assert_eq!(st.ln_t, [10.0, 20.0]);
     assert_eq!(st.ln_r, [13.0, 23.0]);
     assert_eq!(st.lum, [12.0, 22.0]);
+    assert_eq!(st.vel.as_deref(), Some([14.0, 24.0].as_slice()));
+    assert_eq!(st.j_rot, None);
+    assert_eq!(st.x.get(0, 0), 15.0);
+    assert_eq!(st.x.get(0, 1), 25.0);
     // Frozen slot of each new position, as u32 for exact value formulas.
     let perm: [u32; 6] = [1, 0, 3, 2, 4, 5];
     let f = residual(&map, &layout, zones).unwrap();
@@ -366,4 +372,134 @@ fn x_scale_hot_zones_and_zone_inputs() {
     assert_eq!(inp.x.get(0, 0), 25.0);
     assert_eq!(inp.dt, 10.0);
     assert!(zone_inputs(&st, vec![2]).is_err());
+}
+
+#[test]
+fn j_rot_maps_real_frozen_records_and_fails_loudly_when_absent() {
+    let dump =
+        StepDump::parse_str(&permuted_dump("lnd lnT lnR L j_rot x1")).unwrap();
+    let names = &dump.names[&1];
+    let call = dump.call(1, 3, 1).unwrap();
+    let zones = call.zones.as_ref().unwrap();
+    let map = VarMap::from_names(names).unwrap();
+    assert_eq!(map.slots[4].class, VarClass::AngularMomentum);
+    let layout = map.layout(|n| n).unwrap();
+    assert_eq!(
+        layout.classes(),
+        [
+            VarClass::Structure(StructVar::LnRho),
+            VarClass::Structure(StructVar::LnT),
+            VarClass::Structure(StructVar::LnR),
+            VarClass::Structure(StructVar::Lum),
+            VarClass::AngularMomentum,
+            VarClass::Composition(0),
+        ]
+    );
+    let st = state_from_zones(names, zones, call.dt, 0.0, 2).unwrap();
+    assert_eq!(st.vel, None);
+    assert_eq!(st.j_rot.as_deref(), Some([14.0, 24.0].as_slice()));
+    assert_eq!(require_j_rot(&st).unwrap(), [14.0, 24.0]);
+
+    // Exact frozen j_rot scale requires cgrav, m, and r_start (absent from
+    // stepdump), so try_frozen_x_scale must fail rather than approximate it.
+    assert!(matches!(
+        try_frozen_x_scale(&map, zones, 1e-5),
+        Err(CaptureError::Missing(_))
+    ));
+
+    // Residual and Jacobian blocks round-trip with j_rot in canonical order.
+    let f = residual(&map, &layout, zones).unwrap();
+    assert_eq!(f[4], -14.0);
+    assert_eq!(f[10], -24.0);
+    let jac = call.iteration(1).unwrap().jacobian.as_ref().unwrap();
+    let m = block_tridiagonal(&map, &layout, jac, 2).unwrap();
+    assert_eq!(m.diag[m.index(0, 4, 4)], 155.0);
+    assert_eq!(m.diag[m.index(1, 4, 4)], 255.0);
+
+    // Duplicate j_rot is a shape error.
+    let dup =
+        StepDump::parse_str(&permuted_dump("lnd lnT lnR j_rot j_rot x1"))
+            .unwrap();
+    assert!(matches!(
+        VarMap::from_names(&dup.names[&1]),
+        Err(CaptureError::Shape(_))
+    ));
+    assert!(matches!(
+        state_from_zones(&dup.names[&1], dup.call(1, 3, 1).unwrap().zones.as_ref().unwrap(), 10.0, 0.0, 2),
+        Err(CaptureError::Shape(_))
+    ));
+
+    // w_div_wc has no counterpart in State and stays unsupported.
+    let wc =
+        StepDump::parse_str(&permuted_dump("lnd lnT lnR L w_div_wc x1"))
+            .unwrap();
+    assert!(matches!(
+        VarMap::from_names(&wc.names[&1]),
+        Err(CaptureError::UnsupportedVariable(v)) if v == "w_div_wc"
+    ));
+
+    // Synthetic fixture has no j_rot record: state_with_rotation fails loudly.
+    let cap = Capture::open(&fixture()).unwrap();
+    let snap = cap.snapshot(1, 7, 1).unwrap();
+    assert!(matches!(
+        snap.state_with_rotation(),
+        Err(CaptureError::Missing(_))
+    ));
+    assert!(matches!(
+        require_j_rot(&snap.state().unwrap()),
+        Err(CaptureError::Missing(_))
+    ));
+
+    // Without j_rot, try_frozen_x_scale matches frozen_x_scale.
+    let no_rot =
+        StepDump::parse_str(&permuted_dump("lnd lnT lnR L v x1")).unwrap();
+    let nr_map = VarMap::from_names(&no_rot.names[&1]).unwrap();
+    let nr_zones = no_rot.call(1, 3, 1).unwrap().zones.as_ref().unwrap();
+    assert_eq!(
+        try_frozen_x_scale(&nr_map, nr_zones, 1e-5).unwrap(),
+        frozen_x_scale(&nr_map, nr_zones, 1e-5)
+    );
+}
+
+#[test]
+fn mlt_vc_loads_from_aux_column_6_and_validates_errors() {
+    assert_eq!(AUX_COLUMNS[MLT_VC_AUX_COLUMN], "mlt_vc");
+
+    let cap = Capture::open(&fixture()).unwrap();
+    let snap = cap.snapshot(1, 8, 1).unwrap();
+    let aux = snap.aux().unwrap();
+    let field = snap.mlt_vc_field().unwrap();
+    assert_eq!(field.name, MLT_VC_FIELD);
+    assert_eq!(field.owner, MLT_VC_OWNER);
+    assert_eq!(field.policy, RemapPolicy::Lagged);
+    assert_eq!(field.values, aux.mlt_vc);
+    assert_eq!(field.values, [1016.0, 1026.0, 1036.0]);
+
+    let st = snap.state_with_mlt_vc().unwrap();
+    st.validate().unwrap();
+    assert_eq!(st.field(MLT_VC_FIELD).unwrap().values, aux.mlt_vc);
+
+    let mut st2 =
+        state_with_mlt_vc_from_zones(snap.names, snap.call.zones.as_ref().unwrap(), snap.call.dt, st.age, st.model_number)
+            .unwrap();
+    assert_eq!(st2, st);
+
+    // Attaching mlt_vc twice fails and leaves state.fields unchanged.
+    let err = attach_mlt_vc(&mut st2, snap.call.zones.as_ref().unwrap());
+    assert!(matches!(err, Err(CaptureError::Config(_))));
+    assert_eq!(st2.fields.len(), 1);
+
+    // Malformed AUX records fail loudly.
+    let empty = ZoneRecords::default();
+    assert!(matches!(mlt_vc_field(&empty), Err(CaptureError::Shape(_))));
+    let short = ZoneRecords {
+        nz: 2,
+        aux: vec![0.0; 10],
+        ..ZoneRecords::default()
+    };
+    assert!(matches!(mlt_vc_field(&short), Err(CaptureError::Shape(_))));
+    assert!(matches!(
+        attach_mlt_vc(&mut st2, &short),
+        Err(CaptureError::Shape(_))
+    ));
 }

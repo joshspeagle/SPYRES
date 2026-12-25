@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use spyres_next_engine::state::{Layout, State};
+use spyres_next_engine::state::{Layout, State, ZoneField};
 use spyres_next_num::BlockTridiagonal;
 
 use crate::error::CaptureError;
@@ -156,6 +156,71 @@ impl Snapshot<'_> {
             age,
             self.call.model.saturating_sub(1),
         )
+    }
+
+    /// The start-of-solve state with `mlt_vc` from `AUX` column 6 attached
+    /// in [`State::fields`], using the manifest's start age.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Snapshot::state`] and [`mapping::attach_mlt_vc`].
+    pub fn state_with_mlt_vc(&self) -> Result<State, CaptureError> {
+        let mut state = self.state()?;
+        mapping::attach_mlt_vc(&mut state, self.zones()?)?;
+        Ok(state)
+    }
+
+    /// The start-of-solve state with `mlt_vc` from `AUX` column 6 attached
+    /// in [`State::fields`], using a caller-supplied age (s).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Snapshot::state_with_age`] and [`mapping::attach_mlt_vc`].
+    pub fn state_with_mlt_vc_and_age(
+        &self,
+        age: f64,
+    ) -> Result<State, CaptureError> {
+        let mut state = self.state_with_age(age)?;
+        mapping::attach_mlt_vc(&mut state, self.zones()?)?;
+        Ok(state)
+    }
+
+    /// The start-of-solve state, failing loudly when the frozen step dump
+    /// did not emit `j_rot`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Snapshot::state`] and [`mapping::require_j_rot`].
+    pub fn state_with_rotation(&self) -> Result<State, CaptureError> {
+        let state = self.state()?;
+        mapping::require_j_rot(&state)?;
+        Ok(state)
+    }
+
+    /// The start-of-solve state with a caller-supplied age (s), failing
+    /// loudly when the frozen step dump did not emit `j_rot`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Snapshot::state_with_age`] and [`mapping::require_j_rot`].
+    pub fn state_with_rotation_and_age(
+        &self,
+        age: f64,
+    ) -> Result<State, CaptureError> {
+        let state = self.state_with_age(age)?;
+        mapping::require_j_rot(&state)?;
+        Ok(state)
+    }
+
+    /// The lagged convective velocity field `mlt_vc` (cm s^-1) from `AUX`
+    /// column 6.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Missing`] without per-zone records, or
+    /// [`CaptureError::Shape`] when `AUX` is malformed.
+    pub fn mlt_vc_field(&self) -> Result<ZoneField, CaptureError> {
+        mapping::mlt_vc_field(self.zones()?)
     }
 
     /// Microphysics outputs at the call.
