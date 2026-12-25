@@ -44,6 +44,11 @@ fn engine(cfg: &StarConfig, micro: &Micro, start: &State) -> StarEngine {
         cfg.engine_settings(species).expect("settings"),
     )
     .expect("engine");
+    e.set_composition_sensitivity(
+        cfg.composition_sensitivity()
+            .expect("composition sensitivity"),
+    )
+    .expect("composition sensitivity");
     let n = e.state().x.n_species();
     let x: Vec<f64> = (0..n).map(|i| e.state().x.get(i, 0)).collect();
     let sum: f64 = x.iter().sum();
@@ -78,8 +83,26 @@ fn step(e: &mut StarEngine) -> String {
 /// The held data, without the version stamps (a restore stamps afresh).
 fn held(d: &Derived) -> String {
     format!(
-        "{:?} {:?} {:?} {:?} {:?}",
-        d.eos, d.kap, d.neu, d.extrapolated, d.kept_inputs
+        "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+        d.eos,
+        d.kap,
+        d.neu,
+        d.extrapolated,
+        d.kept_inputs,
+        // Composition records by zone, without the empty padding a run
+        // that once kept such a zone carries and a restore does not.
+        d.kept_x
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| !v.is_nan())
+            .map(|(i, v)| (i, v.to_bits()))
+            .collect::<Vec<_>>(),
+        d.comp_bound
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| **v != 0.0)
+            .map(|(i, v)| (i, v.to_bits()))
+            .collect::<Vec<_>>()
     )
 }
 
@@ -241,11 +264,52 @@ fn diff(a: &State, b: &State) -> String {
 
 #[test]
 fn restore_continues_bit_identically_with_the_held_start_energy() {
-    // The start-of-step energy comes from the held microphysics, which a
-    // restore rebuilds (kept zones at their recorded inputs).
+    // The start-of-step energy comes from the held microphysics (the
+    // default), which a restore rebuilds (kept zones at their recorded
+    // inputs).
+    let mut cfg = default_config();
+    assert_eq!(cfg.start_energy, StartEnergy::Held);
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-4;
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_trial_composition_start_energy() {
+    // The former default, kept for comparisons: one EOS batch per try.
+    let mut cfg = default_config();
+    cfg.start_energy = StartEnergy::TrialComposition;
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-4;
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_zones_kept_across_composition_changes(
+) {
+    // Zones kept across a split stage that changed only their composition
+    // are re-evaluated by the structure solve before acceptance, so the
+    // snapshot holds none; the run must still continue bit for bit.
     let mut cfg = default_config();
     cfg.start_energy = StartEnergy::Held;
     cfg.guess = Guess::Predict;
     cfg.cache_target = 1e-4;
+    cfg.cache_composition_sensitivity = 56.3;
     check_restart(&cfg);
+    // The term was active: the same run without it evaluates more zones.
+    let start = start_state();
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let mut on = engine(&cfg, &micro, start);
+    cfg.cache_composition_sensitivity = 0.0;
+    let mut off = engine(&cfg, &micro, start);
+    for _ in 0..11 {
+        let _ = step(&mut on);
+        let _ = step(&mut off);
+    }
+    assert!(
+        on.work().provider_zones < off.work().provider_zones,
+        "the term kept no zone: {} against {} provider zones",
+        on.work().provider_zones,
+        off.work().provider_zones
+    );
 }

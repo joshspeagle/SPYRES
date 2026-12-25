@@ -526,6 +526,7 @@ pub fn evolve<P: MathPolicy>(
     let comps = cfg.components(micro.eos.clone(), Arc::clone(&micro.net));
     let mut engine =
         Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
+    engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop;

@@ -97,13 +97,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         cfg.reimers_eta = eta;
     }
-    // `STAR_PREDICT`, `STAR_ONE`, `STAR_CACHE=<target>` (lab, `#2225`).
-    let flag = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
-    cfg.guess = match (flag("STAR_PREDICT"), flag("STAR_ONE")) {
-        (false, _) => spyres_next_star::recipe::Guess::Start,
-        (true, false) => spyres_next_star::recipe::Guess::Predict,
-        (true, true) => spyres_next_star::recipe::Guess::PredictOneIteration,
+    // `STAR_PREDICT=0|1`, `STAR_ONE=0|1` (lab, `#2225`): the starting
+    // guess; unset keeps the default (prediction with the one-iteration
+    // rule).
+    let flag = |k: &str, default: bool| -> Result<bool, String> {
+        match std::env::var(k).as_deref() {
+            Err(_) => Ok(default),
+            Ok("1") => Ok(true),
+            Ok("0") => Ok(false),
+            Ok(v) => Err(format!("{k}={v}: use 0 or 1")),
+        }
     };
+    {
+        use spyres_next_star::recipe::Guess;
+        let predict = flag("STAR_PREDICT", cfg.guess != Guess::Start)?;
+        let one = flag("STAR_ONE", cfg.guess == Guess::PredictOneIteration)?;
+        cfg.guess = match (predict, one) {
+            (false, _) => Guess::Start,
+            (true, false) => Guess::Predict,
+            (true, true) => Guess::PredictOneIteration,
+        };
+    }
     // `STAR_SURFACE=photosphere` (lab): grey boundary at tau = 2/3.
     cfg.surface_half_cell =
         std::env::var("STAR_SURFACE").map_or(true, |v| v != "photosphere");
@@ -133,16 +147,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(t) = num("STAR_COMPOSE_STOP") {
         cfg.compose_stop = t;
     }
-    // `STAR_E_START=held` (lab, `#2225`): start-of-step energy from the
-    // start state's held microphysics (its own composition).
-    if std::env::var("STAR_E_START").is_ok_and(|v| v == "held") {
-        cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+    // `STAR_E_START=trial|held` (lab, `#2225`): start-of-step energy by
+    // an EOS batch with the try's composition (`trial`, for comparisons)
+    // or from the start state's held microphysics (`held`, the default).
+    match std::env::var("STAR_E_START").as_deref() {
+        Ok("trial") => {
+            cfg.start_energy =
+                spyres_next_star::recipe::StartEnergy::TrialComposition;
+        }
+        Ok("held") | Err(_) => {
+            cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+        }
+        Ok(other) => {
+            return Err(
+                format!("STAR_E_START={other}: use trial or held").into()
+            );
+        }
     }
     if let Some(c) = std::env::var("STAR_CACHE")
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
     {
         cfg.cache_target = c;
+    }
+    // `STAR_CACHE=<target>` above and `STAR_CACHE_COMP=<S>` (lab,
+    // `#2225`): cache target and composition sensitivity; unset keeps the
+    // defaults (`1e-4`, and `S` measured for `basic.net`), `0` turns off.
+    if let Some(c) = num("STAR_CACHE_COMP") {
+        cfg.cache_composition_sensitivity = c;
     }
     // `STAR_WIND_REMAP=legacy` (lab): winds by rescaling the outer layer
     // keeping every value, instead of the engine's remap (default).

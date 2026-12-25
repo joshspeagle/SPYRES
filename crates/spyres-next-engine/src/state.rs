@@ -301,6 +301,15 @@ pub struct Derived {
     /// the state's composition these inputs reproduce the data exactly,
     /// which is how a restore rebuilds them ([`crate::engine::KeptZone`]).
     pub kept_inputs: Vec<[f64; 2]>,
+    /// Per zone, zone-major (`n_zones * n_species`), the mass fractions a
+    /// kept zone's data were evaluated at when a split stage changed its
+    /// composition under them (`#2225`); `NaN` in a zone's first entry
+    /// when its data match the state's composition, and empty when no
+    /// zone has one.
+    pub kept_x: Vec<f64>,
+    /// Per zone, the part of [`Derived::extrapolated`] charged for that
+    /// composition change, `S * sum_i |X_i - X_i^kept|` (dimensionless).
+    pub comp_bound: Vec<f64>,
 }
 
 impl Derived {

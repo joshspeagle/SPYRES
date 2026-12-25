@@ -64,12 +64,13 @@ impl Recipe<Exact> for StarRecipe {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Guess {
     /// The state after the stages before the solve.
-    #[default]
     Start,
     /// A linear extrapolation of the two most recent accepted states.
     Predict,
     /// As `Predict`, and a solve may stop after one iteration when the
-    /// first correction is small against the prediction's displacement.
+    /// first correction is small against the prediction's displacement
+    /// (the lab default, `#2225`).
+    #[default]
     PredictOneIteration,
 }
 
@@ -139,13 +140,23 @@ pub struct StarConfig {
     pub guess: Guess,
     /// Cache target: microphysics of the last Newton iterate are kept at
     /// the end of a solve where their first-order change is within it
-    /// (`#2225`); `0` evaluates every zone afresh.
+    /// (`#2225`, default `1e-4`); `0` evaluates every zone afresh.
     pub cache_target: f64,
+    /// Composition sensitivity `S` of the cached microphysics: data are
+    /// kept across a split stage that changes only a zone's composition
+    /// while their bound plus `S * sum_i |dX_i|` is within the cache
+    /// target (`#2225`); `0` re-evaluates every changed zone. Default
+    /// [`BASIC_NET_COMPOSITION_SENSITIVITY`] for `basic.net`, the only
+    /// network it was measured on, and `0` for every other network;
+    /// a positive value with another network is an error
+    /// ([`StarConfig::composition_sensitivity`]).
+    pub cache_composition_sensitivity: f64,
     /// Largest mass-fraction correction at which the composition solve
     /// stops ([`crate::compose::Composer::stop`], default `1e-5`; the error
     /// left after a correction `c` is about `c^2`, `#2225`).
     pub compose_stop: f64,
-    /// Where the energy equation's start-of-step energy comes from.
+    /// Where the energy equation's start-of-step energy comes from
+    /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
 }
 
@@ -154,14 +165,34 @@ pub struct StarConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StartEnergy {
     /// One EOS batch at the start density and temperature with the try's
-    /// composition (after the split burn and mixing).
-    #[default]
+    /// composition (after the split burn and mixing); kept for
+    /// comparisons.
     TrialComposition,
     /// The start state's own energy (its composition), from its held
-    /// microphysics, as MESA's `dedt` form
-    /// ([`crate::physics::StarStructure::held_start_energy`]).
+    /// microphysics, with no EOS evaluation
+    /// ([`crate::physics::StarStructure::held_start_energy`]); the
+    /// default. This is MESA 26.4.1's `dedt` form: `save_start_values`
+    /// copies the start model's energy into `energy_start`
+    /// (`star/private/struct_burn_mix.f90:302`) and the energy equation
+    /// takes `de_dt = (energy - energy_start) / dt`
+    /// (`star/private/hydro_energy.f90:435`), so the energy released by
+    /// the change of composition over the step counts as heat and total
+    /// energy is conserved.
+    #[default]
     Held,
 }
+
+/// The network [`BASIC_NET_COMPOSITION_SENSITIVITY`] was measured on.
+pub const SENSITIVITY_NET: &str = "basic.net";
+
+/// Composition sensitivity `S` of the cached microphysics for
+/// `basic.net` (`#2225`): twice the largest `|d f / d(X_i - X_he4)|`
+/// (28.14, the opacity against the metals near `log T = 6.54`) found by
+/// central finite differences (`h = 1e-6`, checked at `1e-4`) of `e`, `s`,
+/// `grad_ad`, `cp`, `chi_rho`, `chi_t`, `kap` (relative) and `ln P`
+/// (absolute) on every zone of every fifth model of two runs of the
+/// timing star.
+pub const BASIC_NET_COMPOSITION_SENSITIVITY: f64 = 56.3;
 
 impl StarConfig {
     /// Settings for a network, `Zbase` and mixing-length `alpha`, with
@@ -194,11 +225,37 @@ impl StarConfig {
             max_tries: 12,
             max_newton_iterations: 25,
             schedule: Vec::new(),
-            guess: Guess::Start,
-            cache_target: 0.0,
+            guess: Guess::PredictOneIteration,
+            cache_target: 1e-4,
+            cache_composition_sensitivity: if net_name == SENSITIVITY_NET {
+                BASIC_NET_COMPOSITION_SENSITIVITY
+            } else {
+                0.0
+            },
             compose_stop: 1e-5,
-            start_energy: StartEnergy::TrialComposition,
+            start_energy: StartEnergy::Held,
         }
+    }
+
+    /// The composition sensitivity to hand the engine
+    /// ([`StarConfig::cache_composition_sensitivity`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::InvalidSetting`] for a negative or non-finite value,
+    /// or a positive one with a network other than [`SENSITIVITY_NET`],
+    /// where it has not been measured.
+    pub fn composition_sensitivity(&self) -> Result<f64, ConfigError> {
+        let s = self.cache_composition_sensitivity;
+        let bad = !(s.is_finite() && s >= 0.0)
+            || (s > 0.0 && self.net_name != SENSITIVITY_NET);
+        if bad {
+            return Err(ConfigError::InvalidSetting {
+                name: "cache_composition_sensitivity",
+                value: format!("{s} with {}", self.net_name),
+            });
+        }
+        Ok(s)
     }
 
     /// Engine settings: each source gets its own target as tolerance.
@@ -332,5 +389,25 @@ impl StarConfig {
                 ConvectiveMixing::new(self.conv)
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StarConfig, BASIC_NET_COMPOSITION_SENSITIVITY};
+
+    #[test]
+    fn composition_sensitivity_is_on_for_basic_net_and_refused_elsewhere() {
+        let basic = StarConfig::new("basic.net", 0.02, 1.89);
+        assert_eq!(
+            basic.composition_sensitivity().expect("basic.net"),
+            BASIC_NET_COMPOSITION_SENSITIVITY
+        );
+        // Another network defaults to off, and an explicit value there is
+        // refused until the sensitivity has been measured for it.
+        let mut other = StarConfig::new("pp_and_cno_extras.net", 0.02, 1.89);
+        assert_eq!(other.composition_sensitivity().expect("off"), 0.0);
+        other.cache_composition_sensitivity = BASIC_NET_COMPOSITION_SENSITIVITY;
+        assert!(other.composition_sensitivity().is_err());
     }
 }
