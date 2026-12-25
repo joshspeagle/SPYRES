@@ -640,12 +640,24 @@ def test_real_repo_freeze_guard_ci_and_release_wiring() -> None:
     assert "scripts/ci/check_freeze.py" in docs_runs
     assert "ruff format --check" in docs_runs and "check_freeze.py" in docs_runs
     assert "mypy --strict" in docs_runs and "check_freeze.py" in docs_runs
+    py_checkout = next(
+        step
+        for step in jobs["python-jax-tests"]["steps"]
+        if isinstance(step, dict)
+        and str(step.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert py_checkout.get("with", {}).get("fetch-depth") == 0
     py_runs = "\n".join(
         str(step["run"])
         for step in jobs["python-jax-tests"]["steps"]
         if isinstance(step, dict) and "run" in step
     )
     assert "refs/tags/v0.2.0" in py_runs
+    tag_fetch_lines = [
+        line for line in py_runs.splitlines() if "refs/tags/v0.2.0" in line
+    ]
+    assert tag_fetch_lines
+    assert all("--depth=1" not in line for line in tag_fetch_lines)
 
     t1_jobs = (
         "strict-cross-machine-gate",
@@ -687,3 +699,38 @@ def test_real_repo_freeze_guard_ci_and_release_wiring() -> None:
     ).read_text(encoding="utf-8")
     assert "read_dir(&crates_root)" in gov_text
     assert "spyres-next" not in gov_text
+
+
+def test_shallow_clone_reports_missing_history(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Shallow clones without history report why the ancestor check failed."""
+    mod = _load_freeze_module()
+    origin = _make_fixture_repo(tmp_path / "origin")
+    # Add a commit after v0.2.0 so a depth-1 clone lacks the tag's ancestry.
+    _write(origin, "README.md", "post-tag commit\n")
+    _git(origin, "add", "README.md")
+    _git(origin, "commit", "-m", "post tag")
+
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "--depth=1", f"file://{origin}", str(shallow))
+    _git(
+        shallow,
+        "fetch",
+        "--no-tags",
+        "--depth=1",
+        "origin",
+        "refs/tags/v0.2.0:refs/tags/v0.2.0",
+    )
+    probe = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository"],
+        cwd=shallow,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert probe.stdout.strip() == "true"
+
+    res = mod.check_freeze(shallow, base_tag="v0.2.0", check_worktree=False)
+    assert not res.ok
+    assert any("shallow clone, history missing" in v for v in res.violations)

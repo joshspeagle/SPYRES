@@ -563,9 +563,16 @@ def check_freeze(
         root, "merge-base", "--is-ancestor", f"{base_tag}^{{commit}}", head
     )
     if anc.returncode != 0:
-        violations.append(
-            f"Base tag {base_tag!r} is not an ancestor of {head!r}"
-        )
+        shallow = _git(root, "rev-parse", "--is-shallow-repository")
+        if shallow.returncode == 0 and shallow.stdout.strip() == "true":
+            violations.append(
+                f"Base tag {base_tag!r} could not be verified as an ancestor "
+                f"of {head!r} (shallow clone, history missing)"
+            )
+        else:
+            violations.append(
+                f"Base tag {base_tag!r} is not an ancestor of {head!r}"
+            )
         return _fail(violations)
 
     try:

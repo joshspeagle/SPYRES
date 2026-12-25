@@ -248,6 +248,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Fetch origin/main for migration-map ratchet checks
         run: |
@@ -256,7 +258,7 @@ jobs:
           git cat-file -e 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1^{commit} 2>/dev/null || \
             git fetch --no-tags --depth=1 origin 0c3b28acf6fd7fc9b20395dc2edeebc91f39a5e1
           git rev-parse --verify --quiet refs/tags/v0.2.0 >/dev/null || \
-            git fetch --no-tags --depth=1 origin refs/tags/v0.2.0:refs/tags/v0.2.0
+            git fetch --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0
 
       - name: Set up SPYRES (debug + JAX cache)
         uses: ./.github/actions/setup-spyres
