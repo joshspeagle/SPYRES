@@ -78,6 +78,13 @@ on:
         required: false
         type: boolean
         default: false
+      allow_max_model_number:
+        description: >-
+          Allow stopping on max_model_number (still marked NOT FINISHED in
+          summary and result.json; default false fails the point job)
+        required: false
+        type: boolean
+        default: false
       timeout_sec:
         description: >-
           Per-point timeout in seconds; empty uses case_budgets.toml
@@ -116,6 +123,7 @@ jobs:
       write_profiles: ${{ steps.plan.outputs.write_profiles }}
       respect_intervals: ${{ steps.plan.outputs.respect_intervals }}
       allow_unsupported_controls: ${{ steps.plan.outputs.allow_unsupported_controls }}
+      allow_max_model_number: ${{ steps.plan.outputs.allow_max_model_number }}
       timeout_sec: ${{ steps.plan.outputs.timeout_sec }}
       job_minutes: ${{ steps.plan.outputs.job_minutes }}
       max_rss_gb: ${{ steps.plan.outputs.max_rss_gb }}
@@ -140,6 +148,7 @@ jobs:
           WRITE_PROFILES: ${{ inputs.write_profiles }}
           RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
           ALLOW_UNSUPPORTED_CONTROLS: ${{ inputs.allow_unsupported_controls }}
+          ALLOW_MAX_MODEL_NUMBER: ${{ inputs.allow_max_model_number }}
           TIMEOUT_SEC: ${{ inputs.timeout_sec }}
           MAX_RSS_GB: ${{ inputs.max_rss_gb }}
         run: python scripts/ci/ladder_overlay.py plan --github-output "$GITHUB_OUTPUT"
@@ -395,6 +404,7 @@ jobs:
           WRITE_PROFILES: ${{ needs.plan.outputs.write_profiles }}
           RESPECT_INTERVALS: ${{ needs.plan.outputs.respect_intervals }}
           ALLOW_UNSUPPORTED_CONTROLS: ${{ needs.plan.outputs.allow_unsupported_controls }}
+          ALLOW_MAX_MODEL_NUMBER: ${{ needs.plan.outputs.allow_max_model_number }}
         run: |
           OUT_DIR="${{ runner.temp }}/ladder-point"
           OVERLAY_ROOT="${{ runner.temp }}/overlay-mesa-root"
@@ -447,16 +457,19 @@ jobs:
           spyres trace "$SUITE" "$CASE" "${TRACE_ARGS[@]}" > "$OUT_DIR/run.log" 2>&1 || STATUS=$?
           cat "$OUT_DIR/run.log"
           echo "$STATUS" > "$OUT_DIR/exit_status.txt"
-          {
-            echo "### Run Result"
-            echo ""
-            echo "- Exit status: \`$STATUS\`"
-            echo ""
-            echo '```'
-            tail -n 20 "$OUT_DIR/run.log"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$STATUS"
+          ALLOW_MAX_ARGS=()
+          if [ "$ALLOW_MAX_MODEL_NUMBER" = "true" ]; then
+            ALLOW_MAX_ARGS+=(--allow-max-model-number)
+          fi
+          python scripts/ci/ladder_overlay.py check-result \
+            --run-log "$OUT_DIR/run.log" \
+            --exit-status "$STATUS" \
+            --suite "$SUITE" \
+            --case "$CASE" \
+            --label "$LABEL" \
+            --out-dir "$OUT_DIR" \
+            --step-summary "$GITHUB_STEP_SUMMARY" \
+            "${ALLOW_MAX_ARGS[@]}"
 
       - name: Upload overlay record and trace outputs
         if: always()
