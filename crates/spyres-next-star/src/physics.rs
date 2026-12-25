@@ -954,6 +954,64 @@ pub fn start_radii(m: &[f64], m_start: &[f64], ln_r_start: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// [`start_radii`] with each new face inside an old cell placed by the
+/// volume fractions of a state on the new faces (`ln_r_shape`, one per
+/// entry of `m`): such a face gets `r^3 = r_lo^3 + f (r_hi^3 - r_lo^3)`,
+/// `f` its share of that state's volume between the new faces at the old
+/// cell's outer and inner masses, in place of its share of the mass. Faces
+/// on old faces (to `1e-13` of the mass) are as in [`start_radii`], and so
+/// is every face when `ln_r_shape` does not hold one radius per face.
+#[must_use]
+pub fn start_radii_shaped(
+    m: &[f64],
+    m_start: &[f64],
+    ln_r_start: &[f64],
+    ln_r_shape: &[f64],
+) -> Vec<f64> {
+    let mut out = start_radii(m, m_start, ln_r_start);
+    if ln_r_shape.len() != m.len() {
+        return out;
+    }
+    let r0: Vec<f64> = ln_r_start.iter().map(|v| Exact::exp(*v)).collect();
+    let cube = |v: f64| v * v * v;
+    let shape = |k: usize| cube(Exact::exp(ln_r_shape[k]));
+    let n0 = m_start.len();
+    for k in 0..m.len() {
+        let mk = m[k];
+        if mk >= m_start[0] {
+            continue;
+        }
+        // Faces run outward-in: the old cell `j - 1` holds `mk`.
+        let j = m_start.partition_point(|&x| x > mk);
+        let (m_hi, m_lo) =
+            (m_start[j - 1], if j < n0 { m_start[j] } else { 0.0 });
+        let tol = 1e-13 * m_hi;
+        if (mk - m_hi).abs() <= tol || (j < n0 && (mk - m_lo).abs() <= tol) {
+            continue;
+        }
+        // The new faces on the old cell's faces (the centre for the
+        // innermost cell).
+        let mut k_hi = k;
+        while k_hi > 0 && m[k_hi] < m_hi - tol {
+            k_hi -= 1;
+        }
+        let s_lo = if j < n0 {
+            let mut k_lo = k;
+            while k_lo + 1 < m.len() && m[k_lo] > m_lo + tol {
+                k_lo += 1;
+            }
+            shape(k_lo)
+        } else {
+            0.0
+        };
+        let (r_hi, r_lo) = (r0[j - 1], if j < n0 { r0[j] } else { 0.0 });
+        let f = (shape(k) - s_lo) / (shape(k_hi) - s_lo);
+        out[k] =
+            Exact::pow(cube(r_lo) + f * (cube(r_hi) - cube(r_lo)), 1.0 / 3.0);
+    }
+    out
+}
+
 /// Mass inside each face (g), summed from the centre with compensation.
 #[must_use]
 pub fn face_masses(dm: &[f64]) -> Vec<f64> {
@@ -1108,6 +1166,12 @@ pub struct StarStructure {
     /// Lab fault injection: factor `1 + bdf_history_fault` on the held
     /// energy changes carried through a remesh (`0`, none).
     pub bdf_history_fault: f64,
+    /// With [`TimeScheme::Bdf2`], the previous start radii carried through
+    /// a remesh are placed at the new faces inside a split cell by the
+    /// start state's own volume fractions ([`start_radii_shaped`]), as the
+    /// remesher places those faces with `split_slopes` (`#2225`); off, by
+    /// mass (constant density, the remesher's placement without slopes).
+    pub history_split_volume: bool,
     /// With [`TimeScheme::Bdf2`] and remeshing, the remesher's record of
     /// the state it remapped ([`crate::remesh::StarMesh::old_energy`]).
     pub old_energy:
@@ -1258,6 +1322,7 @@ impl StarStructure {
             r_start: Vec::new(),
             time_scheme: TimeScheme::BackwardEuler,
             bdf_history_fault: 0.0,
+            history_split_volume: false,
             old_energy: None,
             bdf_record: None,
             bdf_carry: None,
@@ -1522,7 +1587,11 @@ impl StarStructure {
             }
         }
         let ln_rp: Vec<f64> = c.r_start.iter().map(|r| Exact::ln(*r)).collect();
-        let rp = start_radii(m_now, &c.m_face, &ln_rp);
+        let rp = if self.history_split_volume {
+            start_radii_shaped(m_now, &c.m_face, &ln_rp, &self.ln_r_start)
+        } else {
+            start_radii(m_now, &c.m_face, &ln_rp)
+        };
         Ok(Bdf2Step {
             de,
             r_prev: rp,

@@ -15,8 +15,8 @@ use spyres_next_engine::state::State;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::consts::{G, YEAR};
 use spyres_next_star::physics::{
-    bdf2_choice, bdf2_weights, face_masses, EnergyForm, TimeScheme,
-    BDF2_MAX_RATIO,
+    bdf2_choice, bdf2_weights, face_masses, start_radii, start_radii_shaped,
+    EnergyForm, TimeScheme, BDF2_MAX_RATIO,
 };
 use spyres_next_star::rowmicro::RowMicro;
 use spyres_next_star::run::{evolve, Micro, RunOutput};
@@ -110,53 +110,95 @@ fn without_a_remesh_or_wind_the_states_total_energy_change_over_the_run_equals_t
 #[test]
 fn with_remesh_and_wind_the_kept_materials_energy_change_over_the_run_equals_the_recurrence(
 ) {
-    let (_, _, out) = run(|c| {
-        c.remesh = true;
-        c.reimers_eta = 1e1;
-        c.cool_wind_full_on_t = 1e9;
-    });
-    let remeshed = out.steps.iter().filter(|r| r.remap.is_some()).count();
-    let (rec, act, rad, n) = ledger(&out);
-    eprintln!(
-        "bdf2 steps {n}, remeshed {remeshed}; actual {:+.3e} recurrence {:+.3e} gap {:+.3e} (of radiated)",
-        act / rad,
-        rec / rad,
-        (rec - act) / rad
-    );
-    assert!(remeshed > 0, "no remesh: the check is empty");
-    assert!(
-        n + 1 >= STEPS as usize,
-        "BDF2 off on {} steps",
-        STEPS as usize - n
-    );
-    assert!(
-        (rec - act).abs() < 1e-6 * rad,
-        "recurrence {rec:e} vs states {act:e}"
-    );
+    // Both ways of splitting a cell: children copying the parent, and
+    // children with slopes (`#2225`).
+    for slopes in [false, true] {
+        let (_, _, out) = run(|c| {
+            c.remesh = true;
+            c.mesh_split_slopes = slopes;
+            c.reimers_eta = 1e1;
+            c.cool_wind_full_on_t = 1e9;
+        });
+        let remeshed = out.steps.iter().filter(|r| r.remap.is_some()).count();
+        let (rec, act, rad, n) = ledger(&out);
+        eprintln!(
+            "slopes {slopes}: bdf2 steps {n}, remeshed {remeshed}; actual {:+.3e} recurrence {:+.3e} gap {:+.3e} (of radiated)",
+            act / rad,
+            rec / rad,
+            (rec - act) / rad
+        );
+        assert!(remeshed > 0, "no remesh: the check is empty");
+        assert!(
+            n + 1 >= STEPS as usize,
+            "slopes {slopes}: BDF2 off on {} steps",
+            STEPS as usize - n
+        );
+        assert!(
+            (rec - act).abs() < 1e-6 * rad,
+            "slopes {slopes}: recurrence {rec:e} vs states {act:e}"
+        );
+    }
 }
 
 #[test]
 fn a_held_change_scaled_through_a_remesh_shows_as_a_gap_in_the_run_ledger() {
-    let set = |f: f64| {
-        move |c: &mut StarConfig| {
-            c.remesh = true;
-            c.bdf_history_fault = f;
-        }
-    };
-    let (_, _, clean) = run(set(0.0));
-    let (_, _, bad) = run(set(1e-2));
-    let gap = |o: &RunOutput| {
-        let (rec, act, rad, _) = ledger(o);
-        (rec - act).abs() / rad
-    };
-    let (g0, g1) = (gap(&clean), gap(&bad));
-    eprintln!("gap of radiated: clean {g0:.3e}, planted {g1:.3e}");
-    // Measured: clean 2.1e-10, planted 8.7e-7 of the energy radiated.
+    // Both ways of splitting a cell (`#2225`).
+    for slopes in [false, true] {
+        let set = |f: f64| {
+            move |c: &mut StarConfig| {
+                c.remesh = true;
+                c.mesh_split_slopes = slopes;
+                c.bdf_history_fault = f;
+            }
+        };
+        let (_, _, clean) = run(set(0.0));
+        let (_, _, bad) = run(set(1e-2));
+        let gap = |o: &RunOutput| {
+            let (rec, act, rad, _) = ledger(o);
+            (rec - act).abs() / rad
+        };
+        let (g0, g1) = (gap(&clean), gap(&bad));
+        eprintln!(
+            "slopes {slopes}: gap of radiated: clean {g0:.3e}, planted {g1:.3e}"
+        );
+        // Measured: clean 2.1e-10, planted 1.0e-6 of the energy radiated
+        // with children copying the parent; clean 2.6e-10, planted 1.2e-6
+        // with slopes.
+        assert!(
+            g1 > 1e-7 && g1 > 1e3 * g0,
+            "slopes {slopes}: planted fault hidden: {g1:e} vs {g0:e}"
+        );
+        assert!(g0 < 1e-8, "slopes {slopes}: clean ledger gap {g0:e}");
+    }
+}
+
+/// The previous radii at a face that a split put inside an old cell
+/// (`#2225`): by mass, `r^3` takes the face's share of the cell's mass;
+/// shaped, its share of the volume of a state on the new faces, so that a
+/// state on the new faces is carried onto itself. Faces on old faces keep
+/// their radii.
+#[test]
+fn previous_radii_inside_a_split_cell_follow_the_shape_states_volume_fractions()
+{
+    // Old faces at 3 g and 1 g with radii 3 and 1 cm; a split adds a face
+    // at 2 g, where a shape state on the new faces puts 2.5 cm.
+    let (m_start, r_start) = ([3.0, 1.0], [3.0_f64, 1.0]);
+    let ln_r_start = r_start.map(Exact::ln);
+    let m = [3.0, 2.0, 1.0];
+    let ln_shape = [3.0_f64, 2.5, 1.0].map(Exact::ln);
+    let by_mass = start_radii(&m, &m_start, &ln_r_start);
+    let shaped = start_radii_shaped(&m, &m_start, &ln_r_start, &ln_shape);
+    // By mass: r^3 = 1 + (1/2) 26 = 14; shaped: f = (2.5^3 - 1) / 26, so
+    // r^3 = 2.5^3.
+    assert!((by_mass[1] - Exact::pow(14.0, 1.0 / 3.0)).abs() < 1e-15 * 3.0);
     assert!(
-        g1 > 1e-7 && g1 > 1e3 * g0,
-        "planted fault hidden: {g1:e} vs {g0:e}"
+        (shaped[1] - 2.5).abs() < 4.0 * f64::EPSILON * 2.5,
+        "shaped {}",
+        shaped[1]
     );
-    assert!(g0 < 1e-8, "clean ledger gap {g0:e}");
+    for k in [0, 2] {
+        assert_eq!(shaped[k].to_bits(), by_mass[k].to_bits(), "face {k}");
+    }
 }
 
 // The scheme of one try ([`bdf2_choice`]): the weights under BDF2, or the

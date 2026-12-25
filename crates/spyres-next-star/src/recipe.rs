@@ -808,6 +808,7 @@ impl StarConfig {
                 s.energy_form = self.energy_form;
                 s.time_scheme = self.time_scheme;
                 s.bdf_history_fault = self.bdf_history_fault;
+                s.history_split_volume = self.mesh_split_slopes;
                 if self.time_scheme == crate::physics::TimeScheme::Bdf2 {
                     s.old_energy =
                         self.remesh.then(|| Arc::clone(&mesh.old_energy));

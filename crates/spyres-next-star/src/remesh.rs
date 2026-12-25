@@ -1482,7 +1482,29 @@ impl StarMesh {
     /// cell's (`-G (m_k/r_k + m_{k+1}/r_{k+1}) / 2`, the form of the
     /// structure rows, kinetic energy zero). Adds `dm delta` of every new
     /// cell to its group's target; returns the total added (erg) and the
-    /// number of cells the cap limited. Nothing with the control at `0`.
+    /// number of cells (or sloped splits) the cap limited. Nothing with the
+    /// control at `0`.
+    ///
+    /// Without `split_slopes` the children of a split form one group, so
+    /// the energy solve gives them one temperature and only the sum of
+    /// their (each capped) deltas acts: in effect the correction is
+    /// already pooled over the split, with MESA's cap per child.
+    ///
+    /// With `split_slopes` each child is its own group, and MESA's delta
+    /// per child would add a second, false slope to the children's
+    /// energies: `pe_parent - pe_child` changes across the parent by about
+    /// the gradient of `-G m / r`, so one child is heated and the other
+    /// cooled by up to three times the energy slope, a heat flow nothing
+    /// in the star causes. Towards the centre the outer child is the
+    /// heated one, which reverses the temperature slope inside the split
+    /// (measured on a 16 Msun model). The correction conserves
+    /// the total energy when the mesh moves mass in the potential, a
+    /// property of the split as a whole, so here it is pooled (`#2225`,
+    /// a departure from `mesh_adjust.f90:1474-1478`): the uncapped deltas
+    /// are summed over the children, the sum per unit mass is capped at
+    /// `max_rel_delta_ie` times the children's mean energy target, and
+    /// every child gets that same delta, or none if it would make any
+    /// child's energy non-positive.
     fn balance_potential_energy(
         &self,
         from: &State,
@@ -1496,50 +1518,70 @@ impl StarMesh {
         let pe_old = cell_specific_pe(&from.dm, &from.ln_r);
         let pe_new = cell_specific_pe(&out.dm, &out.ln_r);
         let (mut shift, mut clamped) = (0.0, 0);
-        // Each group's operation: one group per split or merge, or with
-        // `split_slopes` one per child of a split.
-        let changed = self.ops.iter().flat_map(|op| {
-            let copies = match *op {
-                CellOp::Keep(_) => 0,
-                CellOp::Split(_, n) if self.controls.split_slopes => n,
-                _ => 1,
-            };
-            std::iter::repeat_n(op, copies)
-        });
-        for (g, op) in groups.iter_mut().zip(changed) {
-            let (first, n, _) = *g;
-            for i in first..first + n {
-                // The old material of new cell `i`: one old cell for a
-                // split, all of them for a merge; a child with
-                // `split_slopes` has its own energy.
-                let (e_avg, pe_avg) = match *op {
-                    CellOp::Split(k, _) if self.controls.split_slopes => {
-                        (g.2 / out.dm[i], pe_old[k])
+        let mut at = 0;
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(_) => {}
+                CellOp::Split(k, n) if self.controls.split_slopes => {
+                    // One group per child, in order.
+                    let kids = &mut groups[at..at + n];
+                    at += n;
+                    let (mut dm, mut e_sum, mut d_sum) = (0.0, 0.0, 0.0);
+                    for g in kids.iter() {
+                        let i = g.0;
+                        dm += out.dm[i];
+                        e_sum += g.2;
+                        d_sum += out.dm[i] * (pe_old[k] - pe_new[i]);
                     }
-                    CellOp::Split(k, _) => (self.old_e[k], pe_old[k]),
-                    CellOp::Merge(k, m) => {
-                        let dm: f64 = from.dm[k..k + m].iter().sum();
-                        let w = |v: &[f64]| -> f64 {
-                            (k..k + m).map(|j| from.dm[j] * v[j]).sum::<f64>()
-                                / dm
-                        };
-                        (w(&self.old_e), w(&pe_old))
+                    let max = e_sum / dm * cap;
+                    let mut delta = d_sum / dm;
+                    if delta.abs() > max {
+                        delta = max.copysign(delta);
+                        clamped += 1;
                     }
-                    CellOp::Keep(_) => unreachable!("kept cells form no group"),
-                };
-                let max = e_avg * cap;
-                let mut delta = pe_avg - pe_new[i];
-                if delta.abs() > max {
-                    delta = max.copysign(delta);
-                    clamped += 1;
+                    if kids.iter().any(|g| g.2 / out.dm[g.0] + delta <= 0.0) {
+                        delta = 0.0;
+                    }
+                    for g in kids.iter_mut() {
+                        g.2 += out.dm[g.0] * delta;
+                        shift += out.dm[g.0] * delta;
+                    }
                 }
-                // MESA keeps `e_avg` when the corrected energy is not
-                // positive (`mesh_adjust.f90:1483`).
-                if e_avg + delta <= 0.0 {
-                    delta = 0.0;
+                CellOp::Split(k, _) | CellOp::Merge(k, _) => {
+                    let g = &mut groups[at];
+                    at += 1;
+                    let (first, n, _) = *g;
+                    // The old material of new cell `i`: one old cell for a
+                    // split, all of them for a merge.
+                    let (e_avg, pe_avg) = match *op {
+                        CellOp::Merge(_, m) => {
+                            let dm: f64 = from.dm[k..k + m].iter().sum();
+                            let w = |v: &[f64]| -> f64 {
+                                (k..k + m)
+                                    .map(|j| from.dm[j] * v[j])
+                                    .sum::<f64>()
+                                    / dm
+                            };
+                            (w(&self.old_e), w(&pe_old))
+                        }
+                        _ => (self.old_e[k], pe_old[k]),
+                    };
+                    for i in first..first + n {
+                        let max = e_avg * cap;
+                        let mut delta = pe_avg - pe_new[i];
+                        if delta.abs() > max {
+                            delta = max.copysign(delta);
+                            clamped += 1;
+                        }
+                        // MESA keeps `e_avg` when the corrected energy is
+                        // not positive (`mesh_adjust.f90:1483`).
+                        if e_avg + delta <= 0.0 {
+                            delta = 0.0;
+                        }
+                        g.2 += out.dm[i] * delta;
+                        shift += out.dm[i] * delta;
+                    }
                 }
-                g.2 += out.dm[i] * delta;
-                shift += out.dm[i] * delta;
             }
         }
         (shift, clamped)

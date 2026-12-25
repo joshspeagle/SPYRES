@@ -1199,3 +1199,142 @@ fn split_children_with_slopes_at_a_composition_step_keep_their_own_sides_density
         }
     }
 }
+
+/// Children of a split with `split_slopes` in a smooth stratified star
+/// (`#2225`): their temperatures lie on the line through the two
+/// neighbours' (in mass), within the profile's curvature (the parent's
+/// own distance from that line, which bounds the limiter's error). With
+/// MESA's potential-energy correction given per child
+/// (`mesh_adjust.f90:1474-1478`), `pe_parent - pe_child` rises inward
+/// across the parent and heats the inner child against the outer, a
+/// temperature sawtooth several times that size.
+#[test]
+fn split_children_with_slopes_in_a_smooth_star_keep_temperature_on_the_neighbours_line(
+) {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let old = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    mesh.controls.split_slopes = true;
+    mesh.controls.split_linear_x = true;
+    // The recipe's value, MESA's default
+    // (`max_rel_delta_IE_for_mesh_total_energy_balance`).
+    mesh.controls.max_rel_delta_ie = 0.05;
+    let protect = mesh.controls.protect_outer;
+    let new = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
+    let centre = |s: &State| -> Vec<f64> {
+        let mf = spyres_next_star::physics::face_masses(&s.dm);
+        mf.iter().zip(&s.dm).map(|(m, d)| m - 0.5 * d).collect()
+    };
+    let (co, cn) = (centre(&old), centre(&new));
+    let groups = split_groups(&old, &new, protect);
+    assert!(groups.len() > 10, "{} split cells", groups.len());
+    // Each child's distance from the line, less the children's mean
+    // distance: the mean moves with the (pooled) energy correction, which
+    // is of the order of the curvature of `m / r`, the same for every
+    // child; the spread among the children is the sawtooth.
+    let mut worst = (0.0_f64, 0);
+    for (k, c) in &groups {
+        let (a, b) = (k - 1, k + 1);
+        let line = |m: f64| {
+            old.ln_t[a]
+                + (old.ln_t[b] - old.ln_t[a]) * (m - co[a]) / (co[b] - co[a])
+        };
+        let curvature = (old.ln_t[*k] - line(co[*k])).abs();
+        let off: Vec<f64> =
+            c.iter().map(|&j| new.ln_t[j] - line(cn[j])).collect();
+        let mean = off.iter().sum::<f64>() / off.len() as f64;
+        // A floor for cells at an inflection, far below the sawtooth.
+        let scale = curvature.max(1e-6);
+        for d in &off {
+            let ratio = (d - mean).abs() / scale;
+            if ratio > worst.0 {
+                worst = (ratio, *k);
+            }
+        }
+    }
+    assert!(
+        worst.0 <= 2.0,
+        "children's ln T spread {:.2} curvatures about the neighbours' line (cell {})",
+        worst.0,
+        worst.1
+    );
+}
+
+/// The potential-energy correction of a split with `split_slopes` is
+/// pooled over the children before it is capped (`#2225`): with a cap
+/// that some child's own correction exceeds but no split's mean does,
+/// every split still closes its total energy, internal plus potential
+/// (the cells' `-G (m_k/r_k + m_{k+1}/r_{k+1}) / 2`), to the energy
+/// solve's tolerance. Capping per child would drop the part above the
+/// cap from that child alone.
+#[test]
+fn a_split_with_slopes_closes_its_total_energy_when_one_child_alone_would_hit_the_cap(
+) {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let check_eos = OracleEos::new(micro.eos.chem_id().to_vec());
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let old = zams_model::<Exact>(&toy).expect("toy model").state;
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    mesh.controls.split_slopes = true;
+    mesh.controls.split_linear_x = true;
+    let protect = mesh.controls.protect_outer;
+    let pe = spyres_next_star::physics::cell_specific_pe;
+    let eo = eos_of(&check_eos, &micro.net.species, &old);
+    let pe_old = pe(&old.dm, &old.ln_r);
+    // The children's radii do not depend on the cap: find, for each
+    // split, the largest child's and the pooled correction over the
+    // parent's energy.
+    mesh.controls.max_rel_delta_ie = 1.0;
+    let probe = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
+    let pe_probe = pe(&probe.dm, &probe.ln_r);
+    let groups = split_groups(&old, &probe, protect);
+    let (mut child_max, mut pool_max) = (0.0_f64, 0.0_f64);
+    for (k, c) in &groups {
+        let dm: f64 = c.iter().map(|&j| probe.dm[j]).sum();
+        let pooled: f64 = c
+            .iter()
+            .map(|&j| probe.dm[j] * (pe_old[*k] - pe_probe[j]))
+            .sum::<f64>()
+            / dm;
+        pool_max = pool_max.max(pooled.abs() / eo.e.val[*k]);
+        for &j in c {
+            child_max =
+                child_max.max((pe_old[*k] - pe_probe[j]).abs() / eo.e.val[*k]);
+        }
+    }
+    assert!(
+        pool_max * 4.0 < child_max,
+        "pooled {pool_max:e} against one child {child_max:e}"
+    );
+    mesh.controls.max_rel_delta_ie = (pool_max * child_max).sqrt();
+    let new = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
+    assert_eq!(new.dm, probe.dm, "the same plan");
+    let en = eos_of(&check_eos, &micro.net.species, &new);
+    let pe_new = pe(&new.dm, &new.ln_r);
+    for (k, c) in &groups {
+        let before = old.dm[*k] * (eo.e.val[*k] + pe_old[*k]);
+        let after: f64 = c
+            .iter()
+            .map(|&j| new.dm[j] * (en.e.val[j] + pe_new[j]))
+            .sum();
+        let scale = old.dm[*k] * eo.e.val[*k];
+        assert!(
+            ((after - before) / scale).abs() <= 1e-12,
+            "split {k}: total energy {before:e} -> {after:e} ({:e} of its internal energy)",
+            (after - before) / scale
+        );
+    }
+}
