@@ -1339,7 +1339,29 @@ fn a_defect_in_the_solve_stops_the_run_without_a_retry() {
 }
 
 #[test]
-fn too_many_tries_carries_the_last_cause() {
+fn solve_failures_beyond_max_tries_still_cut_the_step_until_it_converges() {
+    // Seven failures, more than `max_tries` (5): each halves the step, the
+    // eighth try converges and is accepted (`#2226`).
+    let mut e = parts(
+        Noop::<EosOut>::default(),
+        FixedMesh,
+        KeepStep::new(0),
+        FailingNewton::new(7, SolveError::NotConverged { iterations: 10 }),
+        structure_only(),
+        NoBurn::default(),
+        NoExtras,
+        shares(),
+    );
+    assert_eq!(accepted_dt(e.step().unwrap()), DT / 128.0);
+    assert_eq!(e.retries().solve, 7);
+    assert_eq!(e.retries().total(), 7);
+    assert_eq!((e.work().tries, e.wasted_work().tries), (8, 7));
+}
+
+#[test]
+fn solve_failures_stop_only_at_the_minimum_step_with_the_last_cause() {
+    // A solve that never converges: the step halves from DT = 3.15e7 s
+    // until it falls below `min_dt` = 1 s, after 25 failures.
     let mut e = parts(
         Noop::<EosOut>::default(),
         FixedMesh,
@@ -1351,13 +1373,13 @@ fn too_many_tries_carries_the_last_cause() {
         shares(),
     );
     match e.step() {
-        Err(EngineError::TooManyTries {
-            tries: 5,
+        Err(EngineError::TimeStepTooSmall {
             last_cause: Some(RetryCause::Solve(SolveError::Diverged { .. })),
             ..
         }) => {}
         other => panic!("unexpected {other:?}"),
     }
+    assert_eq!(e.retries().solve, 25);
 }
 
 #[test]
@@ -2163,8 +2185,8 @@ fn a_dirty_zone_policy_evaluates_fewer_zones_and_records_the_largest_correction(
 }
 
 #[test]
-fn a_held_factorization_is_dropped_by_every_remesh_also_at_an_equal_zone_count(
-) {
+fn a_held_factorization_is_dropped_by_every_remesh_also_at_an_equal_zone_count()
+{
     // A remesh that keeps the count still moves zones (a split and a merge
     // shift the zones between them by one index), so the factorization is
     // refreshed after each one; this mesh remeshes before every step.

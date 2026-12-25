@@ -613,6 +613,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "wasted tries {} iterations {}",
         res.wasted.tries, res.wasted.iterations
     );
+    let r = &res.retries;
+    let _ = writeln!(
+        txt,
+        "rejected tries {} (budget {}, solve failure {}, event {}, hook {})",
+        r.total(),
+        r.budget,
+        r.solve,
+        r.event,
+        r.hook
+    );
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let _ = writeln!(txt, "math policy {:?}", Exact::ARITHMETIC);
     let _ = writeln!(

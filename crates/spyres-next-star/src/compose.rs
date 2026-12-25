@@ -40,7 +40,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use spyres_next_engine::error::EngineError;
+use spyres_next_engine::error::{EngineError, LinearError, SolveError};
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::NetWorkspace as Workspace;
 use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
@@ -190,6 +190,14 @@ impl Clone for Composer {
     }
 }
 
+/// A failure a shorter step may cure: recorded for the lab diagnostics and
+/// returned as a recoverable [`SolveError`], so the engine rejects the try
+/// and cuts the step (`#2226`).
+fn recoverable(e: SolveError, detail: String) -> EngineError {
+    crate::diag::set("compose_failure", detail);
+    EngineError::Solve(e)
+}
+
 fn err(message: String) -> EngineError {
     EngineError::Component {
         component: "star-composition",
@@ -323,7 +331,12 @@ fn invert(
 ) -> Result<[f64; N * N], EngineError> {
     let mut lu = *m;
     lu_factor_n::<N, { N * N }>(&mut lu, piv)
-        .map_err(|()| err(format!("singular block at zone {k}")))?;
+        .map_err(|()| {
+            recoverable(
+                SolveError::Linear(LinearError::Singular { zone: k }),
+                format!("singular block at zone {k}"),
+            )
+        })?;
     let mut inv = [0.0; N * N];
     for j in 0..N {
         let mut e = [0.0; N];
@@ -577,8 +590,10 @@ impl Composer {
     /// error measure.
     ///
     /// # Errors
-    /// Network failures, a singular block, or no convergence in 40 Newton
-    /// iterations.
+    /// Network failures ([`EngineError::Component`]); a singular block, a
+    /// collapsed line search, a non-finite correction or no convergence in
+    /// 40 Newton iterations as a recoverable [`EngineError::Solve`], so the
+    /// engine retries with a shorter step.
     #[allow(clippy::too_many_lines)]
     pub fn advance<P: MathPolicy>(
         &self,
@@ -660,7 +675,7 @@ impl Composer {
         // inputs (T and rho are fixed in this solve), so its rates and
         // Jacobian are reused instead of recomputed (`#2228`).
         let mut memo: Option<Arc<NetMemo>> = None;
-        for _it in 1..=40 {
+        for it in 1..=40 {
             // Network at every cell, and the Newton residual
             // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
             let loop_timer = spyres_next_micro::timers::guard(
@@ -836,10 +851,13 @@ impl Composer {
             }
             if !(lambda.is_finite() && lambda > 1e-12) {
                 let (k, i) = limit;
-                return Err(err(format!(
-                    "line search collapsed ({lambda:e}) at cell {k} of {nz}, species {i}: Y {:e}, correction {:e}",
-                    y[k][i], d[k][i]
-                )));
+                return Err(recoverable(
+                    SolveError::Diverged { iteration: it },
+                    format!(
+                        "line search collapsed ({lambda:e}) at cell {k} of {nz}, species {i}: Y {:e}, correction {:e}",
+                        y[k][i], d[k][i]
+                    ),
+                ));
             }
             let mut change: f64 = 0.0;
             for k in 0..nz {
@@ -850,7 +868,13 @@ impl Composer {
                 }
             }
             if !change.is_finite() {
-                return Err(err("non-finite Newton correction".into()));
+                let zone = (0..nz)
+                    .find(|&k| d[k].iter().any(|v| !v.is_finite()))
+                    .unwrap_or(0);
+                return Err(recoverable(
+                    SolveError::NonFinite { zone },
+                    "non-finite Newton correction".into(),
+                ));
             }
             #[allow(clippy::float_cmp)]
             if change <= self.stop && lambda == 1.0 {
@@ -950,6 +974,9 @@ impl Composer {
                 return Ok(burn);
             }
         }
-        Err(err("no convergence in 40 iterations".into()))
+        Err(recoverable(
+            SolveError::NotConverged { iterations: 40 },
+            "no convergence in 40 iterations".into(),
+        ))
     }
 }

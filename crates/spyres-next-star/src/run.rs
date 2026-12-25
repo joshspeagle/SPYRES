@@ -593,7 +593,7 @@ pub struct StepRecord {
     pub wall_s: f64,
     /// Work of the step.
     pub work: CostCounters,
-    /// Limiting source and its ratio.
+    /// Limiting source among the budgeted ones and its ratio.
     pub limiting: (Option<spyres_next_engine::budget::ErrorSource>, f64),
     /// Wall time by component over the step (ns, [`timers::NAMES`] order).
     pub timers: [u64; timers::N_SLOTS],
@@ -619,12 +619,34 @@ pub struct RunOutput {
     pub work: CostCounters,
     /// Work in rejected tries.
     pub wasted: CostCounters,
+    /// Rejected tries by cause.
+    pub retries: spyres_next_engine::engine::RetryCounts,
     /// Why the run stopped.
     pub stop: String,
     /// Final state.
     pub final_state: State,
     /// Wall time of the evolution (s).
     pub wall_s: f64,
+}
+
+/// The largest ratio among the budgeted sources, for the report: a source
+/// with no share (the remap when no remap target is set) has an infinite
+/// ratio by construction and is reported as unbudgeted, not as limiting
+/// (`#2226`). The step decision does not use this.
+fn budgeted_limiting(
+    a: &spyres_next_engine::budget::Assessment,
+) -> (Option<spyres_next_engine::budget::ErrorSource>, f64) {
+    spyres_next_engine::budget::ErrorSource::ALL
+        .iter()
+        .map(|s| (*s, a.ratio_of(*s)))
+        .filter(|(_, r)| r.is_finite() && *r > 0.0)
+        .fold((None, 0.0), |best, (s, r)| {
+            if best.0.is_none() || r > best.1 {
+                (Some(s), r)
+            } else {
+                best
+            }
+        })
 }
 
 fn diff(a: &CostCounters, b: &CostCounters) -> CostCounters {
@@ -817,7 +839,7 @@ pub fn evolve<P: MathPolicy>(
             dt,
             wall_s: wall,
             work: w,
-            limiting: (assessment.limiting, assessment.ratio),
+            limiting: budgeted_limiting(&assessment),
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
             energy: None,
@@ -871,6 +893,7 @@ pub fn evolve<P: MathPolicy>(
         steps,
         work: *engine.work(),
         wasted: *engine.wasted_work(),
+        retries: *engine.retries(),
         stop,
         final_state: engine.state().clone(),
         wall_s: t_run.elapsed().as_secs_f64(),

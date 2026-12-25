@@ -844,7 +844,38 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     comp_sensitivity: f64,
     work: CostCounters,
     wasted: CostCounters,
+    retries: RetryCounts,
     _policy: PhantomData<P>,
+}
+
+/// Rejected tries by cause, over a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RetryCounts {
+    /// Over the budget.
+    pub budget: u64,
+    /// A recoverable solve failure (Newton or a split stage).
+    pub solve: u64,
+    /// An event inside the step.
+    pub event: u64,
+    /// The check-model hook.
+    pub hook: u64,
+}
+
+impl RetryCounts {
+    fn record(&mut self, cause: &RetryCause) {
+        match cause {
+            RetryCause::Budget { .. } => self.budget += 1,
+            RetryCause::Solve(_) => self.solve += 1,
+            RetryCause::Event { .. } => self.event += 1,
+            RetryCause::Hook { .. } => self.hook += 1,
+        }
+    }
+
+    /// All rejected tries.
+    #[must_use]
+    pub const fn total(&self) -> u64 {
+        self.budget + self.solve + self.event + self.hook
+    }
 }
 
 impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
@@ -922,6 +953,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             comp_sensitivity: 0.0,
             work: CostCounters::default(),
             wasted: CostCounters::default(),
+            retries: RetryCounts::default(),
             _policy: PhantomData,
         };
         engine.refresh_current()?;
@@ -1040,6 +1072,12 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// See [`CostCounters::wasted_fraction`].
     pub const fn wasted_work(&self) -> &CostCounters {
         &self.wasted
+    }
+
+    /// Rejected tries so far, by cause.
+    #[must_use]
+    pub const fn retries(&self) -> &RetryCounts {
+        &self.retries
     }
 
     /// The confidence report so far: every step accepted with an error
@@ -1297,7 +1335,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     ) -> Result<(), EngineError> {
         self.wasted.accumulate(&self.work.since(&plan.mark));
         self.for_each_component(|c| c.on_reject());
-        plan.tries += 1;
+        // A failed solve is a rejected try like any other: the step is cut
+        // until the solve converges or the step reaches the minimum. It
+        // does not count towards `max_tries`, which bounds the controller's
+        // own rejections.
+        let solve = matches!(cause, RetryCause::Solve(_));
+        self.retries.record(&cause);
+        if !solve {
+            plan.tries += 1;
+        }
         plan.dt = valid_dt(dt, "retry step")?;
         plan.last_cause = Some(cause);
         if plan.dt < self.rails.min_dt {
