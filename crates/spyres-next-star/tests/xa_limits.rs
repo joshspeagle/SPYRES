@@ -62,3 +62,47 @@ fn he3_far_above_equilibrium_over_a_long_step_converges_non_negative() {
     let moved: f64 = tally.xa_clean_moved_abs.iter().sum();
     assert!(moved <= 1e-12 * 1e30, "moved {moved:e} g");
 }
+
+/// One cell of hydrogen-burning composition at `t` (K), `rho` (g cm^-3),
+/// `age` (s).
+fn burning_cell(t: f64, rho: f64, age: f64) -> State {
+    let mut x0 = [0.7, 1e-5, 0.0, 2e-4, 1.2e-2, 6e-3, 2e-3, 1e-3];
+    x0[2] = 1.0 - x0.iter().sum::<f64>();
+    State {
+        age,
+        ..cell(t, rho, x0)
+    }
+}
+
+#[test]
+fn a_network_failure_at_a_predicted_state_is_recoverable_and_at_the_start_fatal(
+) {
+    use spyres_next_engine::error::EngineError;
+    let net = Arc::new(CompiledNetwork::from_name("basic.net").expect("net"));
+    let mut work = CostCounters::default();
+    // The state of the failure in the timing run with wind (`#2225`):
+    // T 5.4e23 K, rho 2.1e27, where the screening is NaN. At the start
+    // state itself (no earlier step to extrapolate from) it stops the run:
+    // the accepted state is wrong.
+    let c = Composer::new(Arc::clone(&net), 0.01);
+    let mut s = burning_cell(5.4e23, 2.1e27, 1e15);
+    let e = c.advance::<Exact>(&mut s, &[0.0, 0.0], 1e13, &mut work);
+    assert!(matches!(e, Err(EngineError::Component { .. })), "{e:?}");
+    // The same state reached by the end-of-step extrapolation (ln T up by
+    // 2.383 and ln rho by 3.658 over the last step, extrapolated 15 times
+    // further: 16 times the change) cuts the step instead.
+    let c = Composer::new(net, 0.01);
+    let mut s0 = burning_cell(1.5e7, 80.0, 1e15);
+    c.advance::<Exact>(&mut s0, &[0.0, 0.0], 1e13, &mut work)
+        .expect("a sane first step");
+    let (up_t, up_r) = (
+        (5.4e23_f64 / 1.5e7).ln() / 16.0,
+        (2.1e27_f64 / 80.0).ln() / 16.0,
+    );
+    let mut s1 = burning_cell(1.5e7 * up_t.exp(), 80.0 * up_r.exp(), 2e15);
+    match c.advance::<Exact>(&mut s1, &[0.0, 0.0], 1.5e16, &mut work) {
+        Err(EngineError::Solve(e)) => assert!(e.is_recoverable(), "{e:?}"),
+        other => panic!("expected a recoverable failure, got {other:?}"),
+    }
+    assert_eq!(c.safeguards.tally().compose_rejected, [0, 0, 1]);
+}

@@ -367,7 +367,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.passes = n as usize;
         }
     }
-    cfg.keep_first_pass_d = on("STAR_KEEP_D");
+    // `STAR_KEEP_D=0` (lab probe): later passes re-evaluate the mixing
+    // coefficients (default 1 with the corrector, `#2225`).
+    cfg.keep_first_pass_d = flag("STAR_KEEP_D", cfg.keep_first_pass_d)?;
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
     if let Ok(v) = std::env::var("STAR_EDGE_DQ") {
@@ -830,6 +832,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.compose_stop
         );
     }
+    let _ = writeln!(
+        txt,
+        "composition tries rejected: min_xa_hard_limit {}, sum_xa_hard_limit {}, network failure at an iterate or predicted state {}",
+        sg.compose_rejected[0], sg.compose_rejected[1], sg.compose_rejected[2]
+    );
     let _ = writeln!(
         txt,
         "mass-fraction clean-up (MESA check1_chem, #2228) over {} composition solves, per species: moved mass (g, signed), absolute moved mass (g), largest absolute moved mass in one solve / star mass:",

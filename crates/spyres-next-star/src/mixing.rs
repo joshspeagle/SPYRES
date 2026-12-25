@@ -147,9 +147,9 @@ pub struct ConvectiveMixing {
     /// Which faces mixed in the last step (`a > 0`), for the remesher's
     /// merge block and composition floor (lab, `#2222`).
     pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
-    /// Lab probe (`#2222`): later passes of a try (same age and step) use
-    /// the face coefficients of the first pass, as MESA keeps the
-    /// start-of-step `D` through its coupled solve.
+    /// Later passes of a try (same age and step) use the face coefficients
+    /// of the first pass, as MESA keeps the start-of-step `D` through its
+    /// coupled solve (`#2222`; on by default with the corrector, `#2225`).
     pub keep_first_pass_d: bool,
     /// MESA's `sig_term_limit` (default `1e13`, `mix_info.f90:1433-1445`):
     /// each face coefficient is capped at

@@ -149,7 +149,12 @@ pub struct StarConfig {
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
     pub passes: usize,
-    /// Lab probe: later passes keep the first pass's mixing coefficients.
+    /// With `corrector`, later passes keep the first pass's mixing
+    /// coefficients, as MESA keeps the start-of-step `D` through its
+    /// coupled solve (default on, `#2225`): a coefficient re-evaluated at
+    /// the solved structure switches boundary cells on and off between
+    /// passes, a splitting estimate that does not fall with `dt`. Off is a
+    /// lab probe.
     pub keep_first_pass_d: bool,
     /// MESA's `sig_term_limit`
     /// ([`crate::mixing::ConvectiveMixing::sig_term_limit`]).
@@ -316,7 +321,7 @@ impl StarConfig {
             mesh_ops: (true, true),
             mesh_split_parent: true,
             passes: 2,
-            keep_first_pass_d: false,
+            keep_first_pass_d: true,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
             compose_block: crate::block_solve::Settings::new(
@@ -589,7 +594,7 @@ impl StarConfig {
                     ConvectiveMixing::new(self.conv)
                 };
                 t.remove_singletons = self.remove_singletons;
-                t.keep_first_pass_d = self.keep_first_pass_d;
+                t.keep_first_pass_d = self.keep_first_pass_d && self.corrector;
                 t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);

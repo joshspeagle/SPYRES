@@ -42,7 +42,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use spyres_next_engine::error::{EngineError, LinearError, SolveError};
+use spyres_next_engine::error::{
+    EngineError, LinearError, MicroError, SolveError,
+};
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::NetWorkspace as Workspace;
 use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
@@ -138,26 +140,35 @@ pub struct Composer {
     /// MESA's limits on mass fractions in the solve (`#2228`).
     pub xa_limits: XaLimits,
     /// Mesh of each start state, when `mesh_generation` is set: the count
-    /// at the time and the cell-centre masses from the centre (g).
+    /// at the time and the cell-centre mass fractions ([`centre_fractions`]).
     start_meshes: Mutex<[Option<StartMesh>; 2]>,
 }
 
-/// `(remesh count, cell-centre masses from the centre)` of a start state.
+/// `(remesh count, cell-centre mass fractions)` of a start state.
 type StartMesh = (u64, Vec<f64>);
 
-/// Cell-centre masses measured from the centre (g); unchanged in the
-/// interior by mass lost from the outer layer.
-fn centre_masses(dm: &[f64]) -> Vec<f64> {
+/// Cell-centre mass fractions `q = m / M` measured from the centre. The
+/// wind keeps a cell's `q` (its mass map redistributes the loss over the
+/// cells), so the previous start state is matched to the current one in
+/// `q` (`#2225`): in mass from the centre, a step's loss (the whole mass
+/// of the outer few hundred cells under the boundary refinement) put the
+/// previous values of deeper cells against the current outer ones, a
+/// spurious change of `ln T` by up to 3.5 that the extrapolation then
+/// multiplied.
+fn centre_fractions(dm: &[f64]) -> Vec<f64> {
     let mut m = vec![0.0; dm.len()];
     let mut below = 0.0;
     for k in (0..dm.len()).rev() {
         m[k] = below + 0.5 * dm[k];
         below += dm[k];
     }
+    for v in &mut m {
+        *v /= below;
+    }
     m
 }
 
-/// `v` given at increasing-outward masses `m_old` (surface first, so
+/// `v` given at increasing-outward coordinates `m_old` (surface first, so
 /// decreasing with index) interpolated linearly to `m_new`, held constant
 /// beyond the end cells.
 fn interpolate(m_old: &[f64], v: &[f64], m_new: &[f64]) -> Vec<f64> {
@@ -367,6 +378,8 @@ impl Composer {
             self.xa_limits
                 .clean(k, &x, min_limit, sum_limit, &mut xc[k])
                 .map_err(|r| {
+                    let cause = usize::from(matches!(r, Rejection::Sum { .. }));
+                    self.safeguards.record(|t| t.compose_rejected[cause] += 1);
                     let detail = match r {
                     Rejection::Negative { cell, species, x } => format!(
                         "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"
@@ -543,15 +556,17 @@ impl Composer {
         out
     }
 
-    /// Predicted end-of-step `(ln rho, ln T)` per cell; the start values on
-    /// the first step or after a change of the number of cells on a fixed
-    /// mesh. After a remesh (`mesh_generation`), the previous start state
-    /// is first interpolated in mass from the centre onto the current mesh.
+    /// Predicted end-of-step `(ln rho, ln T)` per cell, and whether they
+    /// were extrapolated; the start values on the first step or after a
+    /// change of the number of cells on a fixed mesh. After a remesh
+    /// (`mesh_generation`), the previous start state is first interpolated
+    /// in mass fraction onto the current mesh ([`centre_fractions`]).
+    #[allow(clippy::type_complexity)]
     fn predict(
         &self,
         state: &State,
         dt: f64,
-    ) -> Result<(Vec<f64>, Vec<f64>), EngineError> {
+    ) -> Result<(Vec<f64>, Vec<f64>, bool), EngineError> {
         let mut starts = self
             .starts
             .lock()
@@ -571,7 +586,7 @@ impl Composer {
             starts[0] =
                 Some((state.age, state.ln_rho.clone(), state.ln_t.clone()));
             meshes[1] = meshes[0].take();
-            meshes[0] = generation.map(|g| (g, centre_masses(&state.dm)));
+            meshes[0] = generation.map(|g| (g, centre_fractions(&state.dm)));
         }
         let nz = state.n_zones();
         let moved = match (generation, &meshes[1]) {
@@ -581,7 +596,7 @@ impl Composer {
         let remapped;
         let prev = match (&starts[1], moved) {
             (Some((age, lr, lt)), Some(m1)) if lr.len() == m1.len() => {
-                let m = centre_masses(&state.dm);
+                let m = centre_fractions(&state.dm);
                 remapped =
                     (*age, interpolate(m1, lr, &m), interpolate(m1, lt, &m));
                 Some(&remapped)
@@ -601,9 +616,10 @@ impl Composer {
                     (0..nz)
                         .map(|k| state.ln_t[k] + (state.ln_t[k] - lt[k]) * f)
                         .collect(),
+                    true,
                 ))
             }
-            _ => Ok((state.ln_rho.clone(), state.ln_t.clone())),
+            _ => Ok((state.ln_rho.clone(), state.ln_t.clone(), false)),
         }
     }
 
@@ -657,7 +673,11 @@ impl Composer {
                     *a == state.age && *h == dt && *n >= 1
                 })
             }) == Some(true);
-        let (ln_rho, ln_t) = if second {
+        // The network sees the accepted start state only on the first
+        // iterate of a first pass at the start `rho`, `T`; an error there
+        // stays fatal. Any other call is at an iterate or a predicted
+        // state, where an error cuts the step (MESA's `ierr`, `#2225`).
+        let (ln_rho, ln_t, extrapolated) = if second {
             if let Ok(p) = self.passes.lock() {
                 if let Some((_, _, x0, _, _)) = p.as_ref() {
                     for s in 0..N {
@@ -669,7 +689,7 @@ impl Composer {
                 }
             }
             let _ = self.predict(state, dt)?; // keeps the start-state record
-            (state.ln_rho.clone(), state.ln_t.clone())
+            (state.ln_rho.clone(), state.ln_t.clone(), true)
         } else {
             if self.corrector {
                 if let Ok(mut p) = self.passes.lock() {
@@ -735,6 +755,8 @@ impl Composer {
                     (Arc::clone(&y0a), Arc::clone(&lo), Arc::clone(&up));
                 let (lr, lt) = (Arc::clone(&ln_rho_a), Arc::clone(&ln_t_a));
                 let (net, wss2) = (Arc::clone(&self.net), Arc::clone(&wss));
+                let at_start = !extrapolated && it == 1;
+                let sg = self.safeguards.clone();
                 let chunks = spyres_next_micro::pool::map_chunks(
                     spyres_next_micro::pool::global(),
                     n_chunks,
@@ -772,10 +794,26 @@ impl Composer {
                                         ws, &x, lr[k], lt[k], abar, zbar, zn,
                                     )
                                     .map_err(|e| {
-                                        err(format!(
+                                        let detail = format!(
                                             "network at zone {k}: {}",
                                             e.0
-                                        ))
+                                        );
+                                        if at_start {
+                                            return err(detail);
+                                        }
+                                        sg.record(|t| {
+                                            t.compose_rejected[2] += 1;
+                                        });
+                                        recoverable(
+                                            SolveError::Micro(
+                                                MicroError::OutOfDomain {
+                                                    provider:
+                                                        "composition network",
+                                                    zone: k,
+                                                },
+                                            ),
+                                            detail,
+                                        )
                                     })?;
                                     let mut dydt = [0.0; N];
                                     dydt.copy_from_slice(&zn.dydt[..N]);
@@ -1073,5 +1111,119 @@ impl Composer {
             SolveError::NotConverged { iterations: 40 },
             "no convergence in 40 iterations".into(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A star of `nz` cells, outer cells refined geometrically as under the
+    /// boundary refinement, total mass `m_tot` (g), at `age` (s), with
+    /// `ln T` and `ln rho` given as functions of the cell-centre `q`.
+    fn star(
+        nz: usize,
+        m_tot: f64,
+        age: f64,
+        ln_t: impl Fn(f64) -> f64,
+    ) -> State {
+        // Weights grow by 3 % per cell inward from the surface.
+        let mut w = vec![1.0; nz];
+        for k in 1..nz {
+            w[k] = w[k - 1] * 1.03;
+        }
+        let sum: f64 = w.iter().sum();
+        let dm: Vec<f64> = w.iter().map(|v| m_tot * v / sum).collect();
+        let q = q_of(&dm);
+        State {
+            ln_rho: q.iter().map(|&v| -10.0 + 12.0 * (1.0 - v)).collect(),
+            ln_t: q.iter().map(|&v| ln_t(v)).collect(),
+            dm,
+            age,
+            ..State::default()
+        }
+    }
+
+    /// Cell-centre mass fractions, computed apart from the code under test.
+    fn q_of(dm: &[f64]) -> Vec<f64> {
+        let total: f64 = dm.iter().sum();
+        let mut below = 0.0;
+        let mut q = vec![0.0; dm.len()];
+        for k in (0..dm.len()).rev() {
+            q[k] = (below + 0.5 * dm[k]) / total;
+            below += dm[k];
+        }
+        q
+    }
+
+    fn composer() -> Composer {
+        let net =
+            Arc::new(CompiledNetwork::from_name("basic.net").expect("net"));
+        let mut c = Composer::new(net, 0.01);
+        c.mesh_generation = Some(Arc::new(AtomicU64::new(0)));
+        c
+    }
+
+    /// `ln T` of the previous start and the change to the current one.
+    fn t0(q: f64) -> f64 {
+        16.5 - 7.0 * q * q
+    }
+    fn dt1(q: f64) -> f64 {
+        1e-3 * (1.0 - q) * (1.0 - q)
+    }
+
+    #[test]
+    fn a_remesh_that_only_removes_surface_mass_keeps_the_predicted_change() {
+        let m = 2.6e33;
+        let (age0, age1, dt) = (1e15, 2e15, 3e15);
+        // Without a remesh: the same cells, the change by index.
+        let c = composer();
+        c.predict(&star(400, m, age0, t0), dt).expect("record");
+        let s1 = star(400, m, age1, |q| t0(q) + dt1(q));
+        let (_, plain, extrapolated) = c.predict(&s1, dt).expect("predict");
+        assert!(extrapolated);
+        // The same current cells after a remesh that removed 2e28 g (the
+        // outer ~190 cells of the previous star) and kept every cell's q.
+        let c = composer();
+        c.predict(&star(400, m, age0, t0), dt).expect("record");
+        c.mesh_generation
+            .as_ref()
+            .expect("set")
+            .fetch_add(1, Ordering::AcqRel);
+        let s1r = star(400, m - 2e28, age1, |q| t0(q) + dt1(q));
+        let (_, moved, _) = c.predict(&s1r, dt).expect("predict");
+        for k in 0..400 {
+            let (a, b) = (plain[k] - s1.ln_t[k], moved[k] - s1r.ln_t[k]);
+            assert!((a - b).abs() <= 1e-12, "cell {k}: {a:e} vs {b:e}");
+        }
+        // A remesh to 333 cells with the same loss: the change is the
+        // analytic one to the linear interpolation error of the previous
+        // ln T, (dq_max^2 / 8) max |t0''| f.
+        let c = composer();
+        let s0 = star(400, m, age0, t0);
+        let q0 = q_of(&s0.dm);
+        let dq_max = q0.windows(2).map(|w| w[0] - w[1]).fold(0.0, f64::max);
+        c.predict(&s0, dt).expect("record");
+        c.mesh_generation
+            .as_ref()
+            .expect("set")
+            .fetch_add(1, Ordering::AcqRel);
+        let s1n = star(333, m - 2e28, age1, |q| t0(q) + dt1(q));
+        let (_, coarse, _) = c.predict(&s1n, dt).expect("predict");
+        let f = dt / (age1 - age0);
+        let bound = dq_max * dq_max / 8.0 * 14.0 * f + 1e-12;
+        let q1 = q_of(&s1n.dm);
+        for k in 0..333 {
+            // Cells outside the previous end cells take its end values.
+            if q1[k] > q0[0] || q1[k] < q0[399] {
+                continue;
+            }
+            let want = dt1(q1[k]) * f;
+            let got = coarse[k] - s1n.ln_t[k];
+            assert!(
+                (got - want).abs() <= bound,
+                "cell {k}: {got:e} vs {want:e}"
+            );
+        }
     }
 }

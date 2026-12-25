@@ -24,6 +24,7 @@ use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
 use spyres_next_star::consts::YEAR;
 use spyres_next_star::run::Micro;
+use spyres_next_star::safeguards::Safeguards;
 use spyres_next_star::{StarConfig, StarRecipe};
 use spyres_next_toy::model::zams_model;
 use spyres_next_toy::recipe::ToyConfig;
@@ -34,7 +35,13 @@ type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 const SUM_LIMIT: f64 = 5e-4;
 
 fn engine(sum_limit: f64, dt_yr: f64) -> StarEngine {
+    engine_and_tally(sum_limit, dt_yr).0
+}
+
+/// The engine and the safeguard tally its components count into.
+fn engine_and_tally(sum_limit: f64, dt_yr: f64) -> (StarEngine, Safeguards) {
     let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let tally = cfg.safeguards.clone();
     let micro = Micro::new(&cfg).expect("microphysics");
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
     let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
@@ -64,7 +71,7 @@ fn engine(sum_limit: f64, dt_yr: f64) -> StarEngine {
             .expect("composition sensitivity"),
     )
     .expect("composition sensitivity");
-    e
+    (e, tally)
 }
 
 fn bits(s: &State) -> Vec<u64> {
@@ -137,4 +144,50 @@ fn a_composition_rejection_cuts_the_step_and_the_retry_restarts_from_fresh_micro
     let (untrusted, trusted) = (first(true), first(false));
     assert_eq!(differing(&untrusted, &trusted), 0);
     assert_ne!(differing(&bits(rejected.state()), &trusted), 0);
+}
+
+#[test]
+fn an_absurd_predicted_temperature_cuts_the_step_instead_of_stopping_the_run() {
+    // One 5e5 yr step, then the composer's record of that step's start
+    // planted so that the next step of the same length (ratio 1)
+    // extrapolates every cell to T 5.4e23 K, rho 2.1e27 g cm^-3, the state
+    // of the failure in the timing run with wind (`#2225`), where the
+    // network's screening is NaN.
+    let mut first = engine(5e-4, 5e5);
+    let _ = accepted_dt(&mut first);
+    let mut snap = first.snapshot();
+    snap.state.dt = 5e5 * YEAR;
+    let (lr1, lt1) = (snap.state.ln_rho.clone(), snap.state.ln_t.clone());
+    let mem = &mut snap
+        .components
+        .iter_mut()
+        .find(|c| c.0 == "star-convective-mixing")
+        .expect("the mixing's composer memory")
+        .1;
+    // Layout (`Composer::snapshot`): tag, age, n, ln rho[n], n, ln T[n].
+    assert_eq!(mem[0], 1.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = mem[2] as usize;
+    assert_eq!(n, lr1.len());
+    for k in 0..n {
+        mem[3 + k] = 2.0 * lr1[k] - 2.1e27_f64.ln();
+        mem[4 + n + k] = 2.0 * lt1[k] - 5.4e23_f64.ln();
+    }
+    let (mut e, tally) = engine_and_tally(5e-4, 5e5);
+    e.restore(&snap).expect("restore");
+    let dt = accepted_dt(&mut e);
+    assert!(e.retries().solve >= 1, "{:?}", e.retries());
+    assert!(
+        tally.tally().compose_rejected[2] >= 1,
+        "{:?}",
+        tally.tally().compose_rejected
+    );
+    assert!(dt < snap.state.dt);
+    // Unplanted, the same step takes no retry.
+    let mut unplanted = first.snapshot();
+    unplanted.state.dt = 5e5 * YEAR;
+    let mut clean = engine(5e-4, 5e5);
+    clean.restore(&unplanted).expect("restore");
+    let _ = accepted_dt(&mut clean);
+    assert_eq!(clean.retries().solve, 0);
 }

@@ -55,6 +55,11 @@ pub struct SafeguardTally {
     pub audit_max_ratio: f64,
     /// Audited solves whose real error exceeds the stop itself.
     pub audit_over_stop: u64,
+    /// Composition tries rejected, by cause: a mass fraction below
+    /// `min_xa_hard_limit`, a sum off by more than `sum_xa_hard_limit`
+    /// (`check1_chem`), a network failure at an iterate or a predicted
+    /// state (MESA's `ierr`, `#2225`).
+    pub compose_rejected: [u64; 3],
 }
 
 /// A shared tally; clones count into the same totals.
