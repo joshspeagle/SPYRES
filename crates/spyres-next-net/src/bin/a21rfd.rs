@@ -1,3 +1,4 @@
+#![allow(clippy::cast_precision_loss, clippy::many_single_char_names)]
 //! Probe (#2228): finite-difference check of each approx21 rate's `T` and
 //! `rho` partial at one state. Usage: a21rfd <log T> <log rho> <ye>
 use spyres_math::Quad;

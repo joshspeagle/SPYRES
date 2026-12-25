@@ -53,9 +53,59 @@ struct FrozenTrial {
     calls: usize,
     /// Tolerance of the density in `log rho` (MESA's `1e-8`).
     tol: f64,
+    /// The trial begun last, and its faces once made (every cell of the
+    /// trial at the first `need`, as MESA evaluates them).
+    begun: (usize, usize, Vec<f64>),
+    made: Option<TrialFaces>,
+}
+
+impl FrozenTrial {
+    fn new(base: &StarModel) -> Self {
+        Self {
+            base: base.clone(),
+            calls: 0,
+            tol: 1e-8,
+            begun: (0, 0, Vec::new()),
+            made: None,
+        }
+    }
 }
 
 impl TrialMix for FrozenTrial {
+    fn begin(
+        &mut self,
+        k_top: usize,
+        k_bot: usize,
+        xa: &[f64],
+    ) -> Result<(), String> {
+        self.begun = (k_top, k_bot, xa.to_vec());
+        self.made = None;
+        Ok(())
+    }
+
+    fn need(
+        &mut self,
+        faces: std::ops::RangeInclusive<usize>,
+        out: &mut TrialFaces,
+    ) -> Result<(), String> {
+        if self.made.is_none() {
+            let (k_top, k_bot, xa) = self.begun.clone();
+            let mut f = TrialFaces::new(self.base.nz);
+            self.coeffs(k_top, k_bot, &xa, &mut f)?;
+            self.made = Some(f);
+        }
+        let f = self.made.as_ref().expect("made");
+        for k in faces {
+            out.d[k] = f.d[k];
+            out.vc[k] = f.vc[k];
+            out.grada[k] = f.grada[k];
+            out.gradr[k] = f.gradr[k];
+        }
+        Ok(())
+    }
+}
+
+impl FrozenTrial {
     fn coeffs(
         &mut self,
         k_top: usize,
@@ -369,11 +419,7 @@ fn compare(c: &Case) -> (usize, Vec<Outcome>) {
     let p = Predictive {
         sets: vec![c.set(&off.iso_names)],
     };
-    let mut trial = FrozenTrial {
-        base: off.clone(),
-        calls: 0,
-        tol: 1e-8,
-    };
+    let mut trial = FrozenTrial::new(&off);
     let outcomes =
         add_predictive_mixing(&mut t, &b, &p, &cells, &mut trial).expect(name);
     // The same search with each cell's rates computed when first read
@@ -390,11 +436,7 @@ fn compare(c: &Case) -> (usize, Vec<Outcome>) {
         dxdt_nuc: Rates::Lazy(&lazy),
         ..cells
     };
-    let mut trial_lazy = FrozenTrial {
-        base: off.clone(),
-        calls: 0,
-        tol: 1e-8,
-    };
+    let mut trial_lazy = FrozenTrial::new(&off);
     let outcomes_lazy = add_predictive_mixing(
         &mut t_lazy,
         &b,
@@ -805,4 +847,290 @@ fn lab_microphysics_in_the_trials_grows_the_core_as_the_frozen_step() {
         0,
         1e-5,
     );
+}
+
+/// The old full evaluation of a trial: every cell and face of the trial
+/// made at its start, whatever the search then reads (a test wrapper
+/// around a lazy [`TrialMix`]).
+struct Eager<T: TrialMix> {
+    inner: T,
+    faces: TrialFaces,
+}
+
+impl<T: TrialMix> TrialMix for Eager<T> {
+    fn begin(
+        &mut self,
+        k_top: usize,
+        k_bot: usize,
+        xa: &[f64],
+    ) -> Result<(), String> {
+        self.inner.begin(k_top, k_bot, xa)?;
+        self.inner.need(k_top + 1..=k_bot, &mut self.faces)
+    }
+
+    fn need(
+        &mut self,
+        faces: std::ops::RangeInclusive<usize>,
+        out: &mut TrialFaces,
+    ) -> Result<(), String> {
+        for k in faces {
+            out.d[k] = self.faces.d[k];
+            out.vc[k] = self.faces.vc[k];
+            out.grada[k] = self.faces.grada[k];
+            out.gradr[k] = self.faces.gradr[k];
+        }
+        Ok(())
+    }
+}
+
+/// A trial without microphysics: each cell a fixed function of its index
+/// and the composition, every face strongly superadiabatic, so that the
+/// zone grows until it leaves the model (`OutOfBounds`).
+struct Synth {
+    k_top: usize,
+    xa: Vec<f64>,
+    done: Vec<Option<f64>>,
+    cells: usize,
+}
+
+impl Synth {
+    fn cell(&mut self, k: usize) -> f64 {
+        let q = k - self.k_top;
+        if let Some(v) = self.done[q] {
+            return v;
+        }
+        self.cells += 1;
+        #[allow(clippy::cast_precision_loss)]
+        let v = 1.0 + 1e-3 * (k as f64).sin() + self.xa[0] * 1e-2;
+        self.done[q] = Some(v);
+        v
+    }
+}
+
+impl TrialMix for Synth {
+    fn begin(
+        &mut self,
+        k_top: usize,
+        k_bot: usize,
+        xa: &[f64],
+    ) -> Result<(), String> {
+        self.k_top = k_top;
+        self.xa = xa.to_vec();
+        self.done = vec![None; k_bot - k_top + 1];
+        Ok(())
+    }
+
+    fn need(
+        &mut self,
+        faces: std::ops::RangeInclusive<usize>,
+        out: &mut TrialFaces,
+    ) -> Result<(), String> {
+        for k in faces {
+            let (a, b) = (self.cell(k - 1), self.cell(k));
+            out.grada[k] = 0.3 * a;
+            out.gradr[k] = 3.0 * b;
+            out.d[k] = a * b;
+            out.vc[k] = b - a;
+        }
+        Ok(())
+    }
+}
+
+/// Runs the search on the table of case `c` with `lazy` and with the old
+/// full evaluation `eager` of the same trials and asserts the two tables
+/// and outcomes agree bit for bit; returns the outcomes.
+fn lazy_matches_eager(
+    c: &Case,
+    lazy: &mut dyn TrialMix,
+    eager: &mut dyn TrialMix,
+) -> Vec<Outcome> {
+    let off = model(c.prof, c.ledoux, c.dt_yr);
+    let nz = off.nz;
+    let cells = PredictiveCells {
+        dm: &off.dm[..nz],
+        xa: &off.xa[..nz * off.species],
+        dxdt_nuc: Rates::Given(&off.dxdt_nuc[..nz * off.species]),
+        species: off.species,
+        dt: off.dt,
+        t: &off.t[..nz],
+        lum: &off.lum[..nz],
+        ledoux: c.ledoux,
+    };
+    let p = Predictive {
+        sets: vec![c.set(&off.iso_names)],
+    };
+    let run = |trial: &mut dyn TrialMix| {
+        let mut t = table(&off);
+        t.set_cz_boundary_info().expect("cz_bdy_dq");
+        let b = t.locate_convection_boundaries(&BurnRegions::default());
+        let o =
+            add_predictive_mixing(&mut t, &b, &p, &cells, trial).expect(c.name);
+        (t, o)
+    };
+    let (tl, ol) = run(lazy);
+    let (te, oe) = run(eager);
+    assert_eq!(ol, oe, "{}: outcomes", c.name);
+    same(c.name, "D_mix", &tl.d, &te.d);
+    same(c.name, "conv_vel", &tl.conv_vel, &te.conv_vel);
+    same(c.name, "cdc", &tl.cdc, &te.cdc);
+    same(c.name, "cz_bdy_dq", &tl.cz_bdy_dq, &te.cz_bdy_dq);
+    same(c.name, "grada", &tl.grada, &te.grada);
+    same(c.name, "gradr", &tl.gradr, &te.gradr);
+    assert_eq!(tl.class, te.class, "{}: mixing_type", c.name);
+    ol
+}
+
+/// This crate's trial microphysics on the frozen model of case `c`.
+fn lab_trial(c: &Case) -> LabTrial<Exact> {
+    let off = model(c.prof, c.ledoux, c.dt_yr);
+    let state = lab_state(&off);
+    let alpha = off.controls.mixing_length_alpha;
+    let mut cfg = StarConfig::new("basic.net", 0.02, alpha);
+    cfg.conv = Convection {
+        alpha,
+        criterion: if c.ledoux {
+            Criterion::Ledoux(LedouxMlt::default())
+        } else {
+            Criterion::Schwarzschild
+        },
+        schwarzschild_small_d_limit: None,
+        ..cfg.conv
+    };
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (derived, _) = micro.evaluate(&state).expect("microphysics");
+    let eos = micro.eos.fast().expect("fast EOS").clone();
+    LabTrial::<Exact>::new(&state, &derived, cfg.conv, eos, micro.kap.clone())
+}
+
+/// Lazy trials (`#2225`): the search evaluating only the cells of the
+/// faces it reads gives the same table, bit for bit, as the old full
+/// evaluation of every trial, for every exit, outward (core top) and
+/// inward (shell bottom), with back-offs that write several faces; with
+/// this crate's microphysics, and with a synthetic trial for the zone
+/// that leaves the model.
+#[test]
+fn lazy_trials_give_the_tables_of_full_trials_for_every_exit() {
+    let free = Case::core_top("Schwarzschild core band", CORE_BAND, false);
+    let shell = Case {
+        zone_loc: "shell",
+        bdy_loc: "bottom",
+        ..Case::core_top(
+            "Ledoux, shell bottom band X 0.6",
+            Profile::ShellBand { xb: 0.6, n: 8 },
+            true,
+        )
+    };
+    let cases: Vec<(Case, Exit, bool)> = vec![
+        (
+            Case::core_top(
+                "Schwarzschild, X 0.35 ramp",
+                Profile::Ramp { xc: 0.35, n: 40 },
+                false,
+            ),
+            Exit::NonConvective,
+            false,
+        ),
+        (free, Exit::NonConvective, true),
+        (
+            Case::core_top("Ledoux, X 0.05 ramp", RAMP, true),
+            Exit::NonConvective,
+            true,
+        ),
+        (
+            Case {
+                superad_thresh: 0.3,
+                ..Case::core_top("Ledoux ramp, threshold 0.3", RAMP, true)
+            },
+            Exit::Split,
+            false,
+        ),
+        (
+            Case {
+                name: "Schwarzschild core band, limit h1 ingestion",
+                limit_ingestion: "h1",
+                ingestion_factor: 1.0,
+                ..free
+            },
+            Exit::Ingestion,
+            true,
+        ),
+        (
+            Case {
+                name: "Schwarzschild core band, avoid c12 reversal",
+                prof: Profile::CoreBand {
+                    xb: 0.66,
+                    n: 100,
+                    fc12: 2.0,
+                },
+                avoid_reversal: "c12",
+                dt_yr: 1.0e3,
+                ..free
+            },
+            Exit::Reversal,
+            true,
+        ),
+        (shell, Exit::NonConvective, true),
+    ];
+    for (c, exit, grows) in &cases {
+        let lazy = &mut lab_trial(c);
+        let eager = &mut Eager {
+            inner: lab_trial(c),
+            faces: TrialFaces::new(model(c.prof, c.ledoux, c.dt_yr).nz),
+        };
+        let o = lazy_matches_eager(c, lazy, eager);
+        let grown: Vec<&Outcome> = o.iter().filter(|o| o.faces > 0).collect();
+        let target = if c.bdy_loc == "bottom" {
+            grown.first().copied()
+        } else {
+            o.iter().find(|o| o.boundary == 0)
+        }
+        .expect("the searched boundary");
+        assert_eq!(target.exit, *exit, "{}: exit {o:?}", c.name);
+        if *grows {
+            assert!(
+                target.faces >= 2,
+                "{}: {} faces written",
+                c.name,
+                target.faces
+            );
+        }
+        // A trial that reaches `superad_min` needs every cell; one that
+        // stops at the growing face needs two.
+        assert!(
+            lazy.cells_evaluated <= eager.inner.cells_evaluated
+                && (*grows
+                    || *exit != Exit::NonConvective
+                    || lazy.cells_evaluated == 2),
+            "{}: lazy {} cells, full {}",
+            c.name,
+            lazy.cells_evaluated,
+            eager.inner.cells_evaluated
+        );
+        eprintln!(
+            "{}: {o:?}; cells lazy {} full {}",
+            c.name, lazy.cells_evaluated, eager.inner.cells_evaluated
+        );
+    }
+    // The zone leaves the model: outward through the surface, inward
+    // through the centre.
+    for c in [Case::core_top("synthetic, core top", RAMP, false), shell] {
+        let nz = model(c.prof, c.ledoux, c.dt_yr).nz;
+        let synth = || Synth {
+            k_top: 0,
+            xa: Vec::new(),
+            done: Vec::new(),
+            cells: 0,
+        };
+        let mut eager = Eager {
+            inner: synth(),
+            faces: TrialFaces::new(nz),
+        };
+        let o = lazy_matches_eager(&c, &mut synth(), &mut eager);
+        assert!(
+            o.iter()
+                .any(|o| o.exit == Exit::OutOfBounds && o.faces >= 2),
+            "{}: {o:?}",
+            c.name
+        );
+    }
 }

@@ -255,7 +255,8 @@ fn a_reloaded_image_equals_a_fresh_frozen_object_field_by_field() {
     let o = opts("fields");
     let dir = o.dir.clone().unwrap();
     for net in [NET, BIG, BIGGER] {
-        let built = store::load_or_build(&dir, &o.rates_dir, net, false).unwrap();
+        let built =
+            store::load_or_build(&dir, &o.rates_dir, net, false).unwrap();
         assert_eq!(built.check, "built (missing)", "{net}");
         let loaded =
             store::load_or_build(&dir, &o.rates_dir, net, false).unwrap();
@@ -287,8 +288,10 @@ fn local_net_files_and_rate_lists_in_the_work_dir_take_the_frozen_path() {
     fs::create_dir_all(work.join("nets")).unwrap();
     fs::write(work.join("nets").join("pp_extras.net"), "").unwrap();
     assert!(store::image_with(BIG, &o).is_none());
-    assert!(store::source_log().iter().any(|l| l.starts_with(BIG)
-        && l.contains("frozen path (local network file")));
+    assert!(store::source_log()
+        .iter()
+        .any(|l| l.starts_with(BIG)
+            && l.contains("frozen path (local network file")));
     let _ = fs::remove_dir_all(&work);
     let _ = fs::remove_dir_all(o.dir.unwrap());
 }
@@ -306,7 +309,8 @@ fn local_net_files_and_rate_lists_in_the_work_dir_take_the_frozen_path() {
 #[test]
 fn image_weak_rates_equal_the_frozen_function_on_a_grid() {
     let o = opts("weakgrid");
-    let mut log_ts: Vec<f64> = (0..=130).map(|i| 4.5 + 0.05 * f64::from(i)).collect();
+    let mut log_ts: Vec<f64> =
+        (0..=130).map(|i| 4.5 + 0.05 * f64::from(i)).collect();
     log_ts.extend([7.0, 11.0, 7.0 - 1e-12, 11.0 + 1e-12]);
     let mut log_rhos: Vec<f64> =
         (0..=84).map(|i| -8.0 + 0.25 * f64::from(i)).collect();
@@ -323,8 +327,21 @@ fn image_weak_rates_equal_the_frozen_function_on_a_grid() {
         let mut check = |t: f64, rho: f64, ye: f64, eta: f64| {
             let ra = store::weak_rates(&im, &mut wa, t, rho, ye);
             let rb = spyres_net::weak_eval::get_weaklib_rates(
-                &frozen, &mut wb, t, t.log10(), rho, rho.log10(), ye, 1.3,
-                1.1, 1.2, eta, 0.0, 0.0, 1.0, false,
+                &frozen,
+                &mut wb,
+                t,
+                t.log10(),
+                rho,
+                rho.log10(),
+                ye,
+                1.3,
+                1.1,
+                1.2,
+                eta,
+                0.0,
+                0.0,
+                1.0,
+                false,
             )
             .map_err(|e| e.to_string());
             match (&ra, &rb) {
@@ -339,9 +356,14 @@ fn image_weak_rates_equal_the_frozen_function_on_a_grid() {
                         (&wa.wk_dqneu_dln_t, &wb.wk_dqneu_dln_t),
                         (&wa.wk_dqneu_dln_rho, &wb.wk_dqneu_dln_rho),
                     ] {
-                        let ab: Vec<u64> = a[..k].iter().map(|x| x.to_bits()).collect();
-                        let bb: Vec<u64> = b[..k].iter().map(|x| x.to_bits()).collect();
-                        assert_eq!(ab, bb, "{net} T {t} rho {rho} Ye {ye} eta {eta}");
+                        let ab: Vec<u64> =
+                            a[..k].iter().map(|x| x.to_bits()).collect();
+                        let bb: Vec<u64> =
+                            b[..k].iter().map(|x| x.to_bits()).collect();
+                        assert_eq!(
+                            ab, bb,
+                            "{net} T {t} rho {rho} Ye {ye} eta {eta}"
+                        );
                     }
                     same += 1;
                 }
@@ -352,7 +374,9 @@ fn image_weak_rates_equal_the_frozen_function_on_a_grid() {
                     }
                     errs += 1;
                 }
-                _ => panic!("{net} T {t} rho {rho} Ye {ye}: {ra:?} against {rb:?}"),
+                _ => panic!(
+                    "{net} T {t} rho {rho} Ye {ye}: {ra:?} against {rb:?}"
+                ),
             }
         };
         for &lt in &log_ts {

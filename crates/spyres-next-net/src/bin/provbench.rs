@@ -1,3 +1,8 @@
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::many_single_char_names,
+    clippy::needless_range_loop
+)]
 //! Probe: cost of the engine-provider wrapper against the direct kernel.
 use spyres_net::NetGeneralInfo;
 use spyres_next_engine::micro::{BatchKey, NetOut, Provider, ThermoBatch};

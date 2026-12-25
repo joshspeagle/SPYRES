@@ -587,7 +587,14 @@ impl<'g> CompiledNet<'g> {
                 self.image.as_deref(),
                 g,
                 w,
-                t, log_t, rho, log_rho, ye, abar, zbar, z2bar,
+                t,
+                log_t,
+                rho,
+                log_rho,
+                ye,
+                abar,
+                zbar,
+                z2bar,
             )
             .map_err(CompileError)?;
         }

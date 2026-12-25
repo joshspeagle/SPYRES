@@ -1,3 +1,12 @@
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::doc_markdown,
+    clippy::float_cmp,
+    clippy::manual_midpoint,
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 //! Prototype harness (#2228): accuracy and timing of the compiled network
 //! against the frozen `spyres-net` evaluation on captured states.
 //!

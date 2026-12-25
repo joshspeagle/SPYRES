@@ -1,3 +1,4 @@
+#![allow(clippy::cast_precision_loss, clippy::many_single_char_names)]
 //! Times the frozen network evaluation and its public stages on captured states.
 use std::path::PathBuf;
 use std::time::Instant;

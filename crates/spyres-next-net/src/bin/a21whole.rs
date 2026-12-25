@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cloned_instead_of_copied,
+    clippy::doc_markdown
+)]
 //! Probe (#2228): composed approx21 evaluation against the frozen one.
 //!
 //! Usage: a21whole <capture_dir> <net> <every> <log10_t_min> <passes>

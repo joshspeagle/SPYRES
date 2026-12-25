@@ -1,3 +1,9 @@
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::doc_markdown,
+    clippy::many_single_char_names,
+    clippy::too_many_lines
+)]
 //! Probe (#2228): energy from the abundance change over a step, with the
 //! change as the stored unknown, in near-equilibrium approx21 zones.
 //!

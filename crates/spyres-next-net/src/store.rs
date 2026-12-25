@@ -368,10 +368,12 @@ fn weak_blended(
         let table = e.table.as_ref().map_err(|m| {
             format!("weak reaction '{rxn_name}' ({lhs} -> {rhs}): {m}")
         })?;
-        try_eval_weak_reaction_with_table_ierr(table, lhs, rhs, t9, ye_rho, false)
-            .map_err(|m| {
-                format!("weak reaction '{rxn_name}' ({lhs} -> {rhs}): {m}")
-            })?
+        try_eval_weak_reaction_with_table_ierr(
+            table, lhs, rhs, t9, ye_rho, false,
+        )
+        .map_err(|m| {
+            format!("weak reaction '{rxn_name}' ({lhs} -> {rhs}): {m}")
+        })?
     } else {
         (ZERO_WEAK, false)
     };
@@ -589,7 +591,8 @@ fn sources_sha(dir: &Path, st: &[Stamp]) -> io::Result<[u8; 32]> {
 /// (`NuclideCatalog::builtin_ref`): masses, charges, binding energies and
 /// partition functions enter the image (`mion`, `z158`, screening
 /// parameters, `Q` values), and it is not a file the run opens.
-const NUCLIDES_BIN: &[u8] = include_bytes!("../../spyres-chem/data/nuclides_full.bin");
+const NUCLIDES_BIN: &[u8] =
+    include_bytes!("../../spyres-chem/data/nuclides_full.bin");
 
 /// Hash of the data compiled into the frozen crates that the image depends
 /// on: every bundled network file and the nuclide table. Computed once per
@@ -1283,10 +1286,14 @@ fn definition_fields(g: &NetGeneralInfo) -> Vec<(&'static str, Vec<u8>)> {
     f("reaction_neuqs_factor", &|w| w.f64(*reaction_neuqs_factor));
     f("use_3a_fl87", &|w| w.bool(*use_3a_fl87));
     f("use_suzuki_weak_rates", &|w| w.bool(*use_suzuki_weak_rates));
-    f("max_safe_logt_for_rates", &|w| w.f64(*max_safe_logt_for_rates));
+    f("max_safe_logt_for_rates", &|w| {
+        w.f64(*max_safe_logt_for_rates);
+    });
     // Not carried by the image: present only as "empty" so that a loaded
     // image and a frozen object compare equal exactly when both are empty.
-    f("special_weak_rates", &|w| w.bool(special_weak_rates.is_some()));
+    f("special_weak_rates", &|w| {
+        w.bool(special_weak_rates.is_some());
+    });
     f("user_weak_tables", &|w| w.usize(user_weak_tables.len()));
     f("approx21_positions", &|w| {
         w.bool(approx21_positions.read().map_or(true, |p| p.is_some()));
@@ -1309,8 +1316,11 @@ pub fn definition_diffs(a: &NetGeneralInfo, b: &NetGeneralInfo) -> Vec<String> {
 
 /// The field encodings of `g` that the payload stores (the last three of
 /// [`definition_fields`] are checked empty at build and not stored).
-const UNSTORED: [&str; 3] =
-    ["special_weak_rates", "user_weak_tables", "approx21_positions"];
+const UNSTORED: [&str; 3] = [
+    "special_weak_rates",
+    "user_weak_tables",
+    "approx21_positions",
+];
 
 /// Two guards against a frozen field being left out of the image: the
 /// encoder destructures every struct without `..` ([`definition_fields`],

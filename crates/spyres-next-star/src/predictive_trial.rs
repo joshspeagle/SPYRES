@@ -6,7 +6,8 @@
 //! settings it runs under ([`PredictiveMixing`]).
 //!
 //! A trial mixes cells `k_top..=k_bot` to one composition at their own gas
-//! pressure and temperature: the density is found by Newton's method on
+//! pressure and temperature, evaluating only the cells of the faces the
+//! search reads ([`TrialMix`]): the density is found by Newton's method on
 //! `ln P_gas(ln rho)` to round-off (MESA's `solve_eos_given_PgasT` stops
 //! at `1e-8` in `log rho`), then the opacity of the mixed cell and the
 //! mixing-length coefficients of the faces inside the zone with the
@@ -39,6 +40,7 @@ use crate::predictive::{
     Rates, TrialFaces, TrialMix,
 };
 use crate::species::StarNetwork;
+use std::ops::RangeInclusive;
 
 /// A mixed cell of a trial and the residual its density leaves.
 type TrialCell<P> = Result<(Cell<Plain<P>>, f64), String>;
@@ -58,7 +60,10 @@ pub struct LastSearch {
     pub outcomes: Vec<Outcome>,
     /// Trials evaluated.
     pub trials: u64,
-    /// Largest residual left in `ln P_gas` by a trial's density.
+    /// Mixed cells evaluated, over all its trials.
+    pub cells: u64,
+    /// Largest residual left in `ln P_gas` by the density of an evaluated
+    /// cell (cells the search did not read are not evaluated).
     pub max_residual: f64,
 }
 
@@ -149,8 +154,15 @@ impl PredictiveMixing {
             spyres_next_micro::timers::Slot::PredictiveTrials,
             trial.trials,
         );
+        spyres_next_micro::timers::add(
+            spyres_next_micro::timers::Slot::PredictiveCellsN,
+            trial.cells_evaluated,
+        );
         if crate::diag::enabled() {
-            let mut r = format!("trials {}", trial.trials);
+            let mut r = format!(
+                "trials {} cells {}",
+                trial.trials, trial.cells_evaluated
+            );
             for o in &out {
                 let _ = std::fmt::Write::write_fmt(
                     &mut r,
@@ -167,6 +179,7 @@ impl PredictiveMixing {
                 age_dt: (state.age, dt),
                 outcomes: out.clone(),
                 trials: trial.trials,
+                cells: trial.cells_evaluated,
                 max_residual: trial.max_residual,
             };
         }
@@ -260,9 +273,18 @@ pub struct LabTrial<P: MathPolicy> {
     conv: Convection,
     eos: Arc<FastEos>,
     kap: OracleKap,
-    /// Number of trials evaluated.
+    /// The trial begun last: its cells, composition, and the mixed cells
+    /// evaluated so far (by `k - k_top`).
+    k_top: usize,
+    k_bot: usize,
+    xa: Vec<f64>,
+    done: Vec<Option<Cell<Plain<P>>>>,
+    /// Number of trials begun.
     pub trials: u64,
-    /// Largest `|ln P_gas - target|` left by a trial's density.
+    /// Number of mixed cells evaluated, over all trials.
+    pub cells_evaluated: u64,
+    /// Largest `|ln P_gas - target|` left by the density of an evaluated
+    /// cell.
     pub max_residual: f64,
 }
 
@@ -298,7 +320,12 @@ impl<P: MathPolicy> LabTrial<P> {
             conv,
             eos,
             kap,
+            k_top: 0,
+            k_bot: 0,
+            xa: Vec::new(),
+            done: Vec::new(),
             trials: 0,
+            cells_evaluated: 0,
             max_residual: 0.0,
         }
     }
@@ -432,49 +459,85 @@ pub fn solve_pgas_t(
 }
 
 impl<P: MathPolicy> TrialMix for LabTrial<P> {
-    fn coeffs(
+    fn begin(
         &mut self,
         k_top: usize,
         k_bot: usize,
         xa: &[f64],
-        out: &mut TrialFaces,
     ) -> Result<(), String> {
         self.trials += 1;
+        self.k_top = k_top;
+        self.k_bot = k_bot;
+        self.xa.clear();
+        self.xa.extend_from_slice(xa);
+        self.done.clear();
+        self.done.resize(k_bot - k_top + 1, None);
+        Ok(())
+    }
+
+    fn need(
+        &mut self,
+        faces: RangeInclusive<usize>,
+        out: &mut TrialFaces,
+    ) -> Result<(), String> {
+        let (lo, hi) = (*faces.start(), *faces.end());
+        if lo > hi {
+            return Ok(());
+        }
+        assert!(
+            lo > self.k_top && hi <= self.k_bot,
+            "faces {lo}..={hi} outside the trial's {}..={}",
+            self.k_top + 1,
+            self.k_bot
+        );
         let t_eos = spyres_next_micro::timers::guard(
             spyres_next_micro::timers::Slot::PredictiveCells,
         );
-        // The start state's `ln P_gas` and `eta` of the cells not yet
-        // reached, then each mixed cell on its own (in parallel; a cell's
-        // result does not depend on the others or on the thread count).
-        let missing: Vec<usize> = (k_top..=k_bot)
+        // The cells of these faces not yet evaluated in this trial: first
+        // their start state's `ln P_gas` and `eta` where not yet known,
+        // then each mixed cell on its own (in parallel; a cell's result
+        // does not depend on the others or on the thread count).
+        let todo: Vec<usize> = (lo - 1..=hi)
+            .filter(|&k| self.done[k - self.k_top].is_none())
+            .collect();
+        let missing: Vec<usize> = todo
+            .iter()
+            .copied()
             .filter(|&k| self.start[k].is_none())
             .collect();
-        let found: Vec<Result<(f64, f64), String>> =
-            missing.par_iter().map(|&k| self.target(k)).collect();
+        let found: Vec<Result<(f64, f64), String>> = missing
+            .par_iter()
+            .with_min_len(MIN_CELLS_PER_TASK)
+            .map(|&k| self.target(k))
+            .collect();
         for (&k, v) in missing.iter().zip(found) {
             self.start[k] = Some(v?);
         }
         let this = &*self;
-        let done: Vec<TrialCell<P>> = (k_top..k_bot + 1)
-            .into_par_iter()
+        let made: Vec<TrialCell<P>> = todo
+            .par_iter()
             .with_min_len(MIN_CELLS_PER_TASK)
-            .map(|k| this.trial_cell(k, xa))
+            .map(|&k| this.trial_cell(k, &this.xa))
             .collect();
         drop(t_eos);
-        let mut cells: Vec<Cell<Plain<P>>> =
-            Vec::with_capacity(k_bot - k_top + 1);
-        for d in done {
+        self.cells_evaluated += todo.len() as u64;
+        for (&k, d) in todo.iter().zip(made) {
             let (cell, res) = d?;
             if res > self.max_residual {
                 self.max_residual = res;
             }
-            cells.push(cell);
+            self.done[k - self.k_top] = Some(cell);
         }
         let _t_mlt = spyres_next_micro::timers::guard(
             spyres_next_micro::timers::Slot::PredictiveFaces,
         );
-        for k in k_top + 1..=k_bot {
-            let (o, i) = (&cells[k - 1 - k_top], &cells[k - k_top]);
+        for k in lo..=hi {
+            let cell = |j: usize| {
+                self.done[j - self.k_top]
+                    .as_ref()
+                    .expect("cell evaluated above")
+            };
+            let (o, i) = (cell(k - 1), cell(k));
             let (_, fo, _) = face_mixing(
                 o,
                 i,

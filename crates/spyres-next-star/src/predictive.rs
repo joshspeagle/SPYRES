@@ -321,19 +321,102 @@ impl TrialFaces {
 /// A maker of trial coefficients (MESA's `eval_mixing_coeffs`): cells
 /// `k_top..=k_bot` at composition `xa` (EOS at their `P_gas` and `T`),
 /// MLT at faces `k_top + 1 ..= k_bot` with the composition term zero.
+///
+/// A trial is made in two steps (`#2225`): [`TrialMix::begin`] fixes the
+/// cells and the composition, and [`TrialMix::need`] forms the faces the
+/// search is about to read, evaluating only the cells those faces need
+/// (a face `k` needs cells `k - 1` and `k`), each at most once per trial.
+/// A cell's result depends only on its own inputs and `xa`, so the faces
+/// formed do not depend on which others were formed. The search calls
+/// them through [`begin_trial`] and [`need_faces`], which set the trial's
+/// faces to `NaN` at the start and check (in debug builds) that none is
+/// left `NaN` where they are read; the reads of each `need` are listed at
+/// its call in [`do_predictive_mixing`].
+///
+/// Departure from MESA, which evaluates every cell of the trial: a
+/// failure of the microphysics in a cell whose faces the search never
+/// reads no longer ends the step (`#2225`).
 pub trait TrialMix {
-    /// Fills `out` at faces `k_top + 1 ..= k_bot`.
+    /// Starts a trial of cells `k_top..=k_bot` at composition `xa`; forms
+    /// nothing.
     ///
     /// # Errors
     ///
-    /// On a failure of the microphysics (it ends the step, as in MESA).
-    fn coeffs(
+    /// When the trial cannot be set up.
+    fn begin(
         &mut self,
         k_top: usize,
         k_bot: usize,
         xa: &[f64],
+    ) -> Result<(), String>;
+
+    /// Fills `out` at the faces `faces` (within `k_top + 1 ..= k_bot` of
+    /// the trial begun last), evaluating the cells they need that this
+    /// trial has not evaluated yet.
+    ///
+    /// # Errors
+    ///
+    /// On a failure of the microphysics in one of those cells (it ends the
+    /// step, as in MESA).
+    fn need(
+        &mut self,
+        faces: std::ops::RangeInclusive<usize>,
         out: &mut TrialFaces,
     ) -> Result<(), String>;
+}
+
+/// Starts a trial: sets the faces `k_top + 1 ..= k_bot` of `f` to `NaN`
+/// (so that a read without its [`need_faces`] fails every comparison and
+/// is caught by the check there) and calls [`TrialMix::begin`].
+///
+/// # Errors
+///
+/// As [`TrialMix::begin`].
+pub fn begin_trial(
+    trial: &mut dyn TrialMix,
+    f: &mut TrialFaces,
+    k_top: usize,
+    k_bot: usize,
+    xa: &[f64],
+) -> Result<(), String> {
+    for k in k_top + 1..=k_bot {
+        f.d[k] = f64::NAN;
+        f.vc[k] = f64::NAN;
+        f.grada[k] = f64::NAN;
+        f.gradr[k] = f64::NAN;
+    }
+    trial.begin(k_top, k_bot, xa)
+}
+
+/// Forms the faces `faces` of the current trial (see [`TrialMix::need`]);
+/// in debug builds, asserts that none of them is left `NaN` (`D` and the
+/// velocity may be zero, never `NaN`, once formed).
+///
+/// # Errors
+///
+/// As [`TrialMix::need`].
+///
+/// # Panics
+///
+/// In debug builds, when the trial left one of the faces `NaN`.
+pub fn need_faces(
+    trial: &mut dyn TrialMix,
+    f: &mut TrialFaces,
+    faces: std::ops::RangeInclusive<usize>,
+) -> Result<(), String> {
+    trial.need(faces.clone(), f)?;
+    if cfg!(debug_assertions) {
+        for k in faces {
+            assert!(
+                !(f.d[k].is_nan()
+                    || f.vc[k].is_nan()
+                    || f.grada[k].is_nan()
+                    || f.gradr[k].is_nan()),
+                "predictive trial: face {k} not formed by need"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Why a search stopped (`do_predictive_mixing`, `:378-430`).
@@ -591,8 +674,11 @@ fn do_predictive_mixing(
             &mut xa_mz,
             &mut xa_mz_burn,
         )?;
-        trial.coeffs(k_top_mz, k_bot_mz, &xa_mz_burn, &mut f)?;
+        begin_trial(trial, &mut f, k_top_mz, k_bot_mz, &xa_mz_burn)?;
         let (k_a, k_b) = (k_top_mz + 1, k_bot_mz);
+        // The growing face: read by the ingestion limit and the
+        // non-convective test below.
+        let k_grow = if outward { k_a } else { k_b };
         if ledoux_extension {
             // The Schwarzschild boundary of the unmixed model (`:344-363`).
             if (k_a..=k_b).all(|k| t.gradr[k] > t.grada[k]) {
@@ -624,17 +710,18 @@ fn do_predictive_mixing(
                 let (dm_mz, dm_ez) =
                     (sum(k_top_mz, k_bot_mz), sum(k_top_ez, k_bot_ez));
                 let m_ingest = xa_mz[ii] * dm_mz - xa_ez[ii] * dm_ez;
-                let k = if outward { k_a } else { k_b };
-                if m_ingest > ingest_limit(t, cells, &f, factor, k) {
+                need_faces(trial, &mut f, k_grow..=k_grow)?;
+                if m_ingest > ingest_limit(t, cells, &f, factor, k_grow) {
                     break Exit::Ingestion;
                 }
             }
         }
-        if (outward && f.gradr[k_a] < f.grada[k_a])
-            || (!outward && f.gradr[k_b] < f.grada[k_b])
-        {
+        need_faces(trial, &mut f, k_grow..=k_grow)?;
+        if f.gradr[k_grow] < f.grada[k_grow] {
             break Exit::NonConvective;
         }
+        // `superad_min` reads every face of the trial but the growing one.
+        need_faces(trial, &mut f, k_a..=k_b)?;
         if superad_min(&f, outward, k_a, k_b) <= superad_thresh {
             break Exit::Split;
         }
@@ -664,8 +751,40 @@ fn do_predictive_mixing(
     }
     // The coefficients of the backed-off zone (`:530-545`).
     eval_abundances(cells, k_bot_mz, k_top_mz, &mut xa_mz, &mut xa_mz_burn)?;
-    trial.coeffs(k_top_mz, k_bot_mz, &xa_mz_burn, &mut f)?;
+    begin_trial(trial, &mut f, k_top_mz, k_bot_mz, &xa_mz_burn)?;
     let (k_a_eval, k_b_eval) = (k_top_mz + 1, k_bot_mz);
+    // The faces written below (`D`, velocity) and the face `k_b` that
+    // places the new boundary (`grad_ad`, `grad_rad`), found from the
+    // classes alone, as the loops below find them.
+    let (w_lo, w_hi) = if outward {
+        let mut k = k_top_cz;
+        let mut lo = k_a_eval;
+        loop {
+            if t.class[k] == MixClass::Convective {
+                lo = k + 1;
+                break;
+            }
+            if k <= k_a_eval {
+                break;
+            }
+            k -= 1;
+        }
+        (lo, k_top_cz.max(lo))
+    } else {
+        let hi = ((k_bot_cz + 1)..=k_b_eval)
+            .find(|&k| t.class[k] == MixClass::Convective)
+            .map_or(k_b_eval, |k| k - 1);
+        ((k_bot_cz + 1).min(hi), hi)
+    };
+    // Only faces of this trial are formed. The one face read below that
+    // can lie outside it is `k_b = k_bot_cz` of an inward search from a
+    // one-cell zone (face `k_top_cz`), which no trial of the search
+    // covers, so it holds the zero of `TrialFaces::new` as before lazy
+    // trials (`#2225`).
+    let (n_lo, n_hi) = (w_lo.max(k_a_eval), w_hi.min(k_b_eval));
+    if n_lo <= n_hi {
+        need_faces(trial, &mut f, n_lo..=n_hi)?;
+    }
     // Write them, stopping at an adjacent convection zone (`:550-583`).
     let mut faces = 0;
     let mut k_b = if outward { k_a_eval } else { k_b_eval };

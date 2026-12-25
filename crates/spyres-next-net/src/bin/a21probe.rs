@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cloned_instead_of_copied,
+    clippy::doc_markdown
+)]
 //! Probe (#2228): compiled approx21 flux program against the frozen Quad
 //! right-hand side and a Quad evaluation of the same fluxes.
 //!
@@ -36,11 +43,6 @@ fn eps_quad(mion: &[f64], d: &[f64]) -> f64 {
     (-(Quad::from_f64(AVO) * Quad::from_f64(CLIGHT) * Quad::from_f64(CLIGHT))
         * xx)
         .to_f64()
-}
-
-struct Frz {
-    d: [Vec<f64>; 3],
-    e: [f64; 3],
 }
 
 fn frozen(

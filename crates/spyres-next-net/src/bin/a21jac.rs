@@ -1,3 +1,4 @@
+#![allow(clippy::doc_markdown, clippy::similar_names, clippy::type_complexity)]
 //! Probe (#2228): size of the frozen approx21 derivative omissions in the
 //! structure Jacobian, per captured model, against the diagonal terms.
 //!

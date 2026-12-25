@@ -1,3 +1,11 @@
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cloned_instead_of_copied,
+    clippy::doc_markdown,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::type_complexity
+)]
 //! Probe (#2228): cost inside the frozen approx21 evaluation of the
 //! weaklib call (`get_weaklib_rates`, whose results approx21 never reads)
 //! and of the energy categories, timed standalone on captured zones.

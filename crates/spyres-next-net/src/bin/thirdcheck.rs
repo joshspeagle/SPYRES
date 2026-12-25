@@ -1,3 +1,4 @@
+#![allow(clippy::cast_lossless, clippy::many_single_char_names)]
 //! Lab check (#2228): `spyres_next_num::roots` against crlibm `pow` on
 //! random inputs. Usage: `thirdcheck <n_millions> <seed>`; prints mismatches,
 //! fallback counts and the time per call of both.

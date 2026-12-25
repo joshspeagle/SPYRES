@@ -1,3 +1,11 @@
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cloned_instead_of_copied,
+    clippy::doc_markdown,
+    clippy::float_cmp,
+    clippy::if_same_then_else,
+    clippy::many_single_char_names
+)]
 //! Hot states (#2228): the frozen approx21 evaluation, its screening stage,
 //! and the compiled screening plan in its place.
 //!

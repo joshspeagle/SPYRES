@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::field_reassign_with_default,
+    clippy::many_single_char_names,
+    clippy::needless_range_loop,
+    clippy::semicolon_if_nothing_returned
+)]
 //! Lab check (#2228): writes every output bit of `eval_zone` and of the
 //! batch provider (two calls, the second hitting the per-zone memo) on
 //! captured `basic.net` states, so that two builds can be compared with
