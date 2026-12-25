@@ -1,0 +1,656 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Composed `approx21` evaluation (#2228): frozen rate tables, weak and
+//! special rates, with the compiled screening plan and the compiled flux
+//! program in place of `screen_net`, the three `Quad` `approx21_dydt`
+//! passes, the `Quad` energy sums and (with `Consistent` semantics) the
+//! hand-written Jacobian `approx21_dfdy`.
+//!
+//! Semantics (#2228). `Consistent` (default) returns the derivatives of
+//! the computed values. `Frozen` reproduces MESA `26.4.1` for the
+//! comparison tests, which differs in four places, each a departure for the
+//! project lead's list:
+//! - the Jacobian is upstream's hand-written `approx21_dfdy`;
+//! - fluxes with the fake Fe56 electron-capture factor have no `T` or
+//!   `rho` derivative (`net/private/net_approx21.f90:951-954`);
+//! - `d eps_neu/dT` and `d eps_neu/drho` substitute derivative arrays for
+//!   every rate, so the `irnpg * ifa` product becomes the product of the
+//!   two derivatives (`net_approx21.f90:1691` reached from
+//!   `net/private/net_eval.f90:402-414`), and the PP-II fraction `fII` is
+//!   held fixed (`net_eval.f90:371`);
+//! - the weak rates `rpen`, `rnep` and the Ni56 and Co56 electron
+//!   captures have zero `T` and `rho` derivatives
+//!   (`net/private/net_approx21.f90:302-345`);
+//! - `d eps_neu/dY` uses `fII = 0.5` ("fix this", `net_approx21.f90:2003`),
+//!   leaves out `rate(ifa)` on `irnpg` (line 2010) and the `Y` dependence of
+//!   `fII` and of the capped rates.
+//!
+//! Energy categories come from an `f64` port of the frozen category block
+//! (`a21_cats.rs`). Not computed (frozen computes them on every call): the
+//! per-reaction rate diagnostics. Also skipped: the
+//! weaklib evaluation (`get_weaklib_rates`), which the frozen engine (and
+//! MESA, `net_eval.f90`) runs before branching to `approx21` but whose
+//! results no `approx21` output reads; its error path is therefore not
+//! reproduced.
+
+use spyres_const::{AVO, CLIGHT, QCONV};
+use spyres_math::{f_max_mesa, f_min_mesa};
+use spyres_net::approx21::Approx21Indices;
+use spyres_net::approx21_dfdy::approx21_dfdy;
+use spyres_net::approx21_dydt::eval_fe56ec_fake_factor;
+use spyres_net::approx21_eps::{
+    approx21_d_epsneu_dy_with_qs, approx21_eval_ppii_fraction,
+};
+use spyres_net::approx21_qs::{get_qs_rfe56ec, Approx21ReactionQs};
+use spyres_net::approx21_rates::{
+    approx21_pa_pg_fractions, approx21_weak_rates,
+};
+use spyres_net::approx21_special::approx21_special_reactions;
+use spyres_net::{NetGeneralInfo, RATTAB_TEMP_LO, RATTAB_TLO};
+
+use crate::a21::{A21Out, A21Program, A21Rates, Semantics};
+use crate::math::NetMath;
+use crate::net::{CompileError, GRef};
+use crate::screen_plan::{ScreenBuf, ScreenPlan};
+
+/// A compiled `approx21` network.
+#[derive(Debug)]
+pub struct A21Net<'g> {
+    g: GRef<'g>,
+    idx: Approx21Indices,
+    plan: ScreenPlan,
+    /// The flux program.
+    pub prog: A21Program,
+    qs: Approx21ReactionQs,
+    rfe56ec: (f64, f64),
+    aion: Vec<f64>,
+    m: usize,
+    nr: usize,
+    conv_eps_3a: f64,
+    sem: Semantics,
+    neu: Vec<NeuTerm>,
+}
+
+/// One term of the reaction neutrino loss:
+/// `q * prod(y) * prod(rate) * g(fII) * (fake factor)`.
+#[derive(Debug, Clone)]
+struct NeuTerm {
+    q: f64,
+    ys: Vec<usize>,
+    rates: Vec<usize>,
+    /// `0`: no fII factor; `1`: `fII`; `-1`: `1 - fII`.
+    fii: i8,
+    fake: bool,
+}
+
+/// Buffers and outputs.
+#[derive(Debug, Clone)]
+pub struct A21Ws {
+    y: Vec<f64>,
+    raw: Vec<f64>,
+    raw_t: Vec<f64>,
+    raw_r: Vec<f64>,
+    sb: ScreenBuf,
+    rs: Vec<f64>,
+    rs_t: Vec<f64>,
+    rs_r: Vec<f64>,
+    dy1: Vec<f64>,
+    dy2: Vec<f64>,
+    dfdy: Vec<f64>,
+    deny: Vec<f64>,
+    a: A21Out,
+    /// `d eps_neu / dY_j` (Consistent semantics).
+    neu_dy: Vec<f64>,
+    /// Specific nuclear energy rate (erg g^-1 s^-1).
+    pub eps_nuc: f64,
+    /// Its `T` derivative.
+    pub d_eps_nuc_dt: f64,
+    /// Its `rho` derivative.
+    pub d_eps_nuc_drho: f64,
+    /// Reaction neutrino losses (erg g^-1 s^-1).
+    pub eps_neu: f64,
+    /// `dX_i/dt` (s^-1).
+    pub dxdt: Vec<f64>,
+    /// `d(dX_i/dt)/dT`.
+    pub d_dxdt_dt: Vec<f64>,
+    /// `d(dX_i/dt)/drho`.
+    pub d_dxdt_drho: Vec<f64>,
+    /// `d(dX_i/dt)/dX_j`, row-major.
+    pub d_dxdt_dx: Vec<f64>,
+    /// `d eps_nuc / dX_i`.
+    pub d_eps_nuc_dx: Vec<f64>,
+    /// Energy by category (erg g^-1 s^-1).
+    pub cats: [f64; 24],
+}
+
+impl A21Ws {
+    /// Screened rates after the special reactions, with their `T` and
+    /// `rho` partials, of the last evaluation.
+    #[must_use]
+    pub fn rates(&self) -> (&[f64], &[f64], &[f64]) {
+        (&self.rs, &self.rs_t, &self.rs_r)
+    }
+
+    /// Molar outputs of the last evaluation: `dY_i/dt`, its `T` and `rho`
+    /// partials, and the row-major Jacobian `d(dY_i/dt)/dY_j`.
+    #[must_use]
+    pub fn molar(&self) -> (&[f64], &[f64], &[f64], &[f64]) {
+        (&self.a.dydt, &self.a.dfdt, &self.a.dfdrho, &self.dfdy)
+    }
+}
+
+impl<'g> A21Net<'g> {
+    /// Compiles an `approx21` network.
+    ///
+    /// # Errors
+    /// When the network is not `approx21`, or uses weaklib reactions.
+    pub fn compile<P: NetMath>(
+        g: &'g NetGeneralInfo,
+    ) -> Result<Self, CompileError> {
+        Self::compile_with::<P>(g, Semantics::Consistent)
+    }
+
+    /// As [`A21Net::compile`] with the given semantics (`Frozen` only for
+    /// comparison tests).
+    ///
+    /// # Errors
+    /// As [`A21Net::compile`].
+    pub fn compile_with<P: NetMath>(
+        g: &'g NetGeneralInfo,
+        sem: Semantics,
+    ) -> Result<Self, CompileError> {
+        Self::compile_ref::<P>(GRef::Borrowed(g), sem)
+    }
+
+    /// Compiles a shared network definition into an owned `A21Net`.
+    ///
+    /// # Errors
+    /// As [`A21Net::compile`].
+    pub fn compile_shared<P: NetMath>(
+        g: std::sync::Arc<NetGeneralInfo>,
+        sem: Semantics,
+    ) -> Result<A21Net<'static>, CompileError> {
+        A21Net::compile_ref::<P>(GRef::Shared(g), sem)
+    }
+
+    fn compile_ref<P: NetMath>(
+        gref: GRef<'g>,
+        sem: Semantics,
+    ) -> Result<Self, CompileError> {
+        let g: &NetGeneralInfo = &gref;
+        let prog = A21Program::compile(g)?;
+        let idx = Approx21Indices::try_from_net(g)
+            .map_err(|e| CompileError(e.to_string()))?;
+        let plan = ScreenPlan::compile_with::<P>(g, sem)?;
+        let qs = Approx21ReactionQs::from_caller_tables(g, &[], &[])
+            .map_err(|e| CompileError(e.to_string()))?;
+        let rfe56ec =
+            get_qs_rfe56ec(g).map_err(|e| CompileError(e.to_string()))?;
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        #[allow(clippy::cast_precision_loss)]
+        let aion = g
+            .chem_id
+            .iter()
+            .map(|&c| cat.get_by_id(c).map_or(0.0, |n| n.z_plus_n as f64))
+            .collect();
+        let nr = if idx.plus_co56 {
+            spyres_net::APPROX21_CO56_NUM_REACTIONS
+        } else {
+            spyres_net::APPROX21_NUM_REACTIONS
+        };
+        let conv_eps_3a = QCONV * g.reactions[idx.ir3a].std_q;
+        let i = &idx;
+        let t = |q: f64, ys: &[usize], rates: &[usize], fii: i8, fake: bool| {
+            NeuTerm {
+                q,
+                ys: ys.to_vec(),
+                rates: rates.to_vec(),
+                fii,
+                fake,
+            }
+        };
+        let mut neu = vec![
+            t(qs.qneu_rpp * 0.5, &[i.ih1, i.ih1], &[i.irpp], 0, false),
+            t(qs.qneu_rpp2, &[i.ihe3, i.ihe4], &[i.irhe3ag], 1, false),
+            t(qs.qneu_rpp3, &[i.ihe3, i.ihe4], &[i.irhe3ag], -1, false),
+            t(qs.qneu_rcpg, &[i.ic12, i.ih1], &[i.ircpg], 0, false),
+            t(qs.qneu_rnpg, &[i.in14, i.ih1], &[i.irnpg, i.ifa], 0, false),
+            t(qs.qneu_ropg, &[i.io16, i.ih1], &[i.iropg], 0, false),
+            t(qs.qneu_rpen, &[i.ih1], &[i.irpen], 0, false),
+            t(qs.qneu_rpen, &[i.iprot], &[i.irpen], 0, false),
+            t(qs.qneu_rnep, &[i.ineut], &[i.irnep], 0, false),
+            t(rfe56ec.1, &[i.ife56], &[i.irn56ec], 0, true),
+        ];
+        if i.plus_co56 {
+            neu.push(t(qs.qneu_rni56ec, &[i.ini56], &[i.irn56ec], 0, false));
+            neu.push(t(qs.qneu_rco56ec, &[i.ico56], &[i.irco56ec], 0, false));
+        } else {
+            neu.push(t(
+                qs.qneu_rni56ec + qs.qneu_rco56ec,
+                &[i.ini56],
+                &[i.irn56ec],
+                0,
+                false,
+            ));
+        }
+        let m = g.num_reactions;
+        Ok(Self {
+            g: gref,
+            idx,
+            plan,
+            prog,
+            qs,
+            rfe56ec,
+            aion,
+            m,
+            nr,
+            conv_eps_3a,
+            sem,
+            neu,
+        })
+    }
+
+    /// Fresh buffers.
+    #[must_use]
+    pub fn workspace(&self) -> A21Ws {
+        let (ns, nr) = (self.g.num_isos, self.nr);
+        A21Ws {
+            y: vec![0.0; ns],
+            raw: vec![0.0; nr],
+            raw_t: vec![0.0; nr],
+            raw_r: vec![0.0; nr],
+            sb: self.plan.buf(),
+            rs: vec![0.0; nr],
+            rs_t: vec![0.0; nr],
+            rs_r: vec![0.0; nr],
+            dy1: vec![0.0; nr],
+            dy2: vec![0.0; nr],
+            dfdy: vec![0.0; ns * ns],
+            deny: vec![0.0; ns],
+            a: self.prog.out(),
+            neu_dy: vec![0.0; ns],
+            eps_nuc: 0.0,
+            d_eps_nuc_dt: 0.0,
+            d_eps_nuc_drho: 0.0,
+            eps_neu: 0.0,
+            dxdt: vec![0.0; ns],
+            d_dxdt_dt: vec![0.0; ns],
+            d_dxdt_drho: vec![0.0; ns],
+            d_dxdt_dx: vec![0.0; ns * ns],
+            d_eps_nuc_dx: vec![0.0; ns],
+            cats: [0.0; 24],
+        }
+    }
+
+    /// Reaction neutrino losses with `rate` (values or a derivative
+    /// array), as the frozen `approx21_eps_info` evaluates them: in the
+    /// derivative passes every rate factor, including both factors of
+    /// the `irnpg * ifa` product, is replaced by its derivative.
+    fn eps_neu(&self, y: &[f64], rate: &[f64], f_ii: f64, ff: f64) -> f64 {
+        let (i, q) = (&self.idx, &self.qs);
+        let mut e = q.qneu_rpp * 0.5 * y[i.ih1] * y[i.ih1] * rate[i.irpp]
+            + q.qneu_rpp2 * y[i.ihe3] * y[i.ihe4] * rate[i.irhe3ag] * f_ii
+            + q.qneu_rpp3
+                * y[i.ihe3]
+                * y[i.ihe4]
+                * rate[i.irhe3ag]
+                * (1.0 - f_ii)
+            + q.qneu_rcpg * y[i.ic12] * y[i.ih1] * rate[i.ircpg]
+            + q.qneu_rnpg * y[i.in14] * y[i.ih1] * rate[i.irnpg] * rate[i.ifa]
+            + q.qneu_ropg * y[i.io16] * y[i.ih1] * rate[i.iropg]
+            + q.qneu_rpen * y[i.ih1] * rate[i.irpen]
+            + q.qneu_rpen * y[i.iprot] * rate[i.irpen]
+            + q.qneu_rnep * y[i.ineut] * rate[i.irnep]
+            + self.rfe56ec.1 * y[i.ife56] * ff * rate[i.irn56ec];
+        if i.plus_co56 {
+            e += q.qneu_rni56ec * y[i.ini56] * rate[i.irn56ec]
+                + q.qneu_rco56ec * y[i.ico56] * rate[i.irco56ec];
+        } else {
+            e += (q.qneu_rni56ec + q.qneu_rco56ec)
+                * y[i.ini56]
+                * rate[i.irn56ec];
+        }
+        e * QCONV
+    }
+
+    /// The weak rates of `approx21_weak_rates` with the derivatives MESA
+    /// sets to zero (`net/private/net_approx21.f90:302-345`): `rpen` and
+    /// `rnep` from the dual-number `ecapnuc`, and the Ni56 and Co56 capture
+    /// rates with the derivatives `eval1_weak_rate` returns.
+    fn weak_rates(
+        &self,
+        ws: &mut A21Ws,
+        t: f64,
+        rho: f64,
+        ye: f64,
+    ) -> Result<(), spyres_net::NetError> {
+        let (i, g) = (&self.idx, &*self.g);
+        let (rp, rn) = crate::weak::ecapnuc_rates(0.0, t, rho);
+        (ws.raw[i.irpen], ws.raw_t[i.irpen], ws.raw_r[i.irpen]) =
+            (rp[0], rp[1], 0.0);
+        (ws.raw[i.irnep], ws.raw_t[i.irnep], ws.raw_r[i.irnep]) =
+            (rn[0], rn[1], 0.0);
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        let id = |n: &str| {
+            u16::try_from(cat.get_nuclide_index(n).unwrap_or(0)).unwrap_or(0)
+        };
+        let (ni, co, fe) = (id("ni56"), id("co56"), id("fe56"));
+        let mut one = |ir: usize,
+                       name: &str,
+                       pair: [u16; 2]|
+         -> Result<(), spyres_net::NetError> {
+            let ev = spyres_net::weak_eval::eval1_weak_rate(
+                1,
+                name,
+                pair,
+                t,
+                ye,
+                rho,
+                0.0,
+                0.0,
+                1.0,
+                false,
+                g.user_weak_table(pair),
+                g.special_weak_rates.as_deref(),
+            )?;
+            ws.raw[ir] = ev.rate;
+            ws.raw_t[ir] = ev.d_rate_dln_t / t;
+            ws.raw_r[ir] = ev.d_rate_dln_rho / rho;
+            Ok(())
+        };
+        if i.plus_co56 {
+            one(i.irn56ec, "rni56ec_to_co56", [ni, co])?;
+            one(i.irco56ec, "rco56ec_to_fe56", [co, fe])?;
+        } else {
+            one(i.irn56ec, "rni56ec_to_fe56", [ni, co])?;
+        }
+        Ok(())
+    }
+
+    /// Reaction neutrino losses with consistent derivatives: value, `T`
+    /// and `rho` derivatives, and `d/dY` into `dy` (all before `QCONV`).
+    fn eps_neu_consistent(
+        &self,
+        ws: &A21Ws,
+        ff: f64,
+        dy: &mut [f64],
+    ) -> (f64, f64, f64) {
+        let i = &self.idx;
+        let (y, rs, rt, rr) = (&ws.y, &ws.rs, &ws.rs_t, &ws.rs_r);
+        // PP-II fraction and its derivatives (net_approx21.f90:1547-1558).
+        let (r2, r3) = (rs[i.ir_be7_wk_li7], rs[i.ir_be7_pg_b8]);
+        let rsum = r2 + y[i.ih1] * r3;
+        let (fii, fii_t, fii_r, fii_y) = if rsum < 1.0e-50 {
+            (0.5, 0.0, 0.0, 0.0)
+        } else {
+            let inv2 = 1.0 / (rsum * rsum);
+            let big3 = y[i.ih1] * r3;
+            (
+                r2 / rsum,
+                (rt[i.ir_be7_wk_li7] * big3
+                    - r2 * y[i.ih1] * rt[i.ir_be7_pg_b8])
+                    * inv2,
+                (rr[i.ir_be7_wk_li7] * big3
+                    - r2 * y[i.ih1] * rr[i.ir_be7_pg_b8])
+                    * inv2,
+                -r2 * r3 * inv2,
+            )
+        };
+        dy.fill(0.0);
+        let (mut e0, mut et, mut er) = (0.0, 0.0, 0.0);
+        for n in &self.neu {
+            let mut yp = n.q;
+            for &j in &n.ys {
+                yp *= y[j];
+            }
+            // Rates and the fII factor as one product with the product rule.
+            let (mut v, mut vt, mut vr) =
+                (if n.fake { ff } else { 1.0 }, 0.0, 0.0);
+            let mut vals = [0.0_f64; 3];
+            for (k, &r) in n.rates.iter().enumerate() {
+                vals[k] = rs[r];
+                vt = vt * rs[r] + v * rt[r];
+                vr = vr * rs[r] + v * rr[r];
+                v *= rs[r];
+            }
+            let (g0, gt, gr) = match n.fii {
+                1 => (fii, fii_t, fii_r),
+                -1 => (1.0 - fii, -fii_t, -fii_r),
+                _ => (1.0, 0.0, 0.0),
+            };
+            e0 += yp * v * g0;
+            et += yp * (vt * g0 + v * gt);
+            er += yp * (vr * g0 + v * gr);
+            // d/dY: monomial, capped rates, and fII through Y_h1.
+            for p in 0..n.ys.len() {
+                let mut prod = n.q * v * g0;
+                for (q2, &j) in n.ys.iter().enumerate() {
+                    if q2 != p {
+                        prod *= y[j];
+                    }
+                }
+                dy[n.ys[p]] += prod;
+            }
+            for (k, &r) in n.rates.iter().enumerate() {
+                for &(j, which) in self.prog.rate_dy(r) {
+                    let d = if which == 0 { ws.dy1[r] } else { ws.dy2[r] };
+                    let mut prod = yp * d * g0 * if n.fake { ff } else { 1.0 };
+                    for (l, &a) in vals[..n.rates.len()].iter().enumerate() {
+                        if l != k {
+                            prod *= a;
+                        }
+                    }
+                    dy[j as usize] += prod;
+                }
+            }
+            if n.fii != 0 {
+                dy[i.ih1] += yp * v * f64::from(n.fii) * fii_y;
+            }
+        }
+        (e0, et, er)
+    }
+
+    /// Evaluates one zone into `ws`.
+    ///
+    /// # Errors
+    /// When a frozen rate routine fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval<P: NetMath>(
+        &self,
+        ws: &mut A21Ws,
+        x: &[f64],
+        mut t: f64,
+        mut log_t: f64,
+        rho: f64,
+        abar: f64,
+        zbar: f64,
+        ye: f64,
+        rate_factors: &[f64],
+    ) -> Result<(), CompileError> {
+        let g: &NetGeneralInfo = &self.g;
+        let (ns, m, nr) = (g.num_isos, self.m, self.nr);
+        let e = |e: spyres_net::NetError| CompileError(e.to_string());
+        for k in 0..ns {
+            ws.y[k] = f_min_mesa(f_max_mesa(0.0, x[k]), 1.0) / self.aion[k];
+        }
+        if log_t < RATTAB_TLO {
+            log_t = RATTAB_TLO;
+            t = RATTAB_TEMP_LO;
+        }
+        g.eval_raw_rates_from_tables(
+            ye,
+            log_t,
+            t,
+            rho,
+            rate_factors,
+            &mut ws.raw[..m],
+            &mut ws.raw_t[..m],
+            &mut ws.raw_r[..m],
+        )
+        .map_err(e)?;
+        approx21_pa_pg_fractions(
+            &self.idx,
+            &mut ws.raw,
+            &mut ws.raw_t,
+            &mut ws.raw_r,
+        );
+        if self.sem == Semantics::Consistent {
+            self.weak_rates(ws, t, rho, ye).map_err(e)?;
+        } else {
+            approx21_weak_rates(
+                &self.idx,
+                &mut ws.raw,
+                &mut ws.raw_t,
+                &mut ws.raw_r,
+                t,
+                rho,
+                ye,
+                0.0,
+                1.0,
+                g.special_weak_rates.as_deref(),
+                |p| g.user_weak_table(p),
+            )
+            .map_err(e)?;
+        }
+        self.plan.apply::<P>(
+            &mut ws.sb,
+            (&ws.raw[..m], &ws.raw_t[..m], &ws.raw_r[..m]),
+            &ws.y,
+            t,
+            log_t,
+            rho,
+            abar,
+            zbar,
+        )?;
+        ws.rs[..m].copy_from_slice(&ws.sb.rs[..m]);
+        ws.rs_t[..m].copy_from_slice(&ws.sb.rs_t[..m]);
+        ws.rs_r[..m].copy_from_slice(&ws.sb.rs_r[..m]);
+        ws.rs[m..nr].copy_from_slice(&ws.raw[m..nr]);
+        ws.rs_t[m..nr].copy_from_slice(&ws.raw_t[m..nr]);
+        ws.rs_r[m..nr].copy_from_slice(&ws.raw_r[m..nr]);
+        ws.dy1.fill(0.0);
+        ws.dy2.fill(0.0);
+        approx21_special_reactions(
+            &self.idx,
+            t,
+            rho,
+            abar,
+            zbar,
+            &ws.y,
+            g.use_3a_fl87,
+            self.conv_eps_3a,
+            &mut ws.rs,
+            &mut ws.rs_t,
+            &mut ws.rs_r,
+            &mut ws.dy1,
+            &mut ws.dy2,
+        )
+        .map_err(e)?;
+
+        let consistent = self.sem == Semantics::Consistent;
+        let rates = A21Rates {
+            rs: &ws.rs,
+            rs_t: &ws.rs_t,
+            rs_r: &ws.rs_r,
+            dy1: &ws.dy1,
+            dy2: &ws.dy2,
+        };
+        self.prog
+            .eval(&ws.y, &rates, t, self.sem, consistent, &mut ws.a);
+
+        let ff = eval_fe56ec_fake_factor(
+            g.fe56ec_fake_factor,
+            g.min_t_for_fe56ec_fake_factor,
+            t,
+        );
+        let f_ii = approx21_eval_ppii_fraction(&self.idx, &ws.y, &ws.rs);
+        let (en0, ent, enr) = if consistent {
+            let mut dy = std::mem::take(&mut ws.neu_dy);
+            let (a, b, c) = self.eps_neu_consistent(ws, ff, &mut dy);
+            ws.neu_dy = dy;
+            (a * QCONV, b * QCONV, c * QCONV)
+        } else {
+            (
+                self.eps_neu(&ws.y, &ws.rs, f_ii, ff),
+                self.eps_neu(&ws.y, &ws.rs_t, f_ii, ff),
+                self.eps_neu(&ws.y, &ws.rs_r, f_ii, ff),
+            )
+        };
+        ws.eps_neu = en0;
+        crate::a21_cats::cats(
+            &self.idx,
+            &self.qs,
+            &ws.y,
+            &ws.rs,
+            f_ii,
+            self.rfe56ec.0,
+            self.rfe56ec.1,
+            ff,
+            &mut ws.cats,
+        );
+        for c in &mut ws.cats {
+            *c *= QCONV;
+        }
+        ws.eps_nuc = ws.a.eps_total - en0;
+        ws.d_eps_nuc_dt = ws.a.deps_dt - ent;
+        ws.d_eps_nuc_drho = ws.a.deps_drho - enr;
+
+        if consistent {
+            ws.dfdy.copy_from_slice(&ws.a.jac);
+            for j in 0..ns {
+                ws.d_eps_nuc_dx[j] =
+                    (ws.a.deps_dy[j] - QCONV * ws.neu_dy[j]) / self.aion[j];
+            }
+        } else {
+            approx21_dfdy(
+                &self.idx,
+                ns,
+                &ws.y,
+                &ws.rs,
+                &ws.dy1,
+                &ws.dy2,
+                g.fe56ec_fake_factor,
+                g.min_t_for_fe56ec_fake_factor,
+                g.fe56ec_n_neut,
+                t,
+                &mut ws.dfdy,
+            );
+            approx21_d_epsneu_dy_with_qs(
+                &self.idx,
+                &ws.y,
+                &ws.rs,
+                &self.qs,
+                &mut ws.deny,
+            );
+            let conv2 = -AVO * CLIGHT * CLIGHT;
+            for j in 0..ns {
+                let mut xx = 0.0;
+                for i in 0..ns {
+                    xx += ws.dfdy[i * ns + j] * g.mion[i];
+                }
+                ws.d_eps_nuc_dx[j] = (xx * conv2 - ws.deny[j]) / self.aion[j];
+            }
+        }
+        for i in 0..ns {
+            let ai = self.aion[i];
+            ws.dxdt[i] = ws.a.dydt[i] * ai;
+            ws.d_dxdt_dt[i] = ws.a.dfdt[i] * ai;
+            ws.d_dxdt_drho[i] = ws.a.dfdrho[i] * ai;
+            for j in 0..ns {
+                ws.d_dxdt_dx[i * ns + j] =
+                    ws.dfdy[i * ns + j] * ai / self.aion[j];
+            }
+        }
+        Ok(())
+    }
+
+    /// Gross flux per species of the last evaluation, in mass-fraction
+    /// units (s^-1), and of the energy (erg g^-1 s^-1).
+    #[must_use]
+    pub fn gross(&self, ws: &A21Ws, t: f64) -> (Vec<f64>, f64) {
+        let (mut gy, ge) = self.prog.gross(&ws.y, &ws.rs, t);
+        for (v, a) in gy.iter_mut().zip(&self.aion) {
+            *v *= a;
+        }
+        (gy, ge)
+    }
+}

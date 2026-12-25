@@ -63,8 +63,17 @@ pub struct Species {
 /// # Errors
 /// When the network cannot be loaded.
 pub fn species_of_net(net_name: &str) -> Result<Vec<Species>, String> {
-    let g = spyres_net::NetGeneralInfo::from_name(net_name)
-        .map_err(|e| e.to_string())?;
+    // The network's derived image when there is one (#2228), else the
+    // frozen definition (which builds the whole rates catalogue).
+    let im = spyres_next_net::store::image(net_name);
+    let frozen;
+    let g: &spyres_net::NetGeneralInfo = if let Some(im) = &im {
+        &im.g
+    } else {
+        frozen = spyres_net::NetGeneralInfo::from_name(net_name)
+            .map_err(|e| e.to_string())?;
+        &frozen
+    };
     let cat = spyres_chem::NuclideCatalog::builtin_ref();
     g.chem_id
         .iter()

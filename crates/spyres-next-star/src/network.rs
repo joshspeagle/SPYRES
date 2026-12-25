@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use spyres_next_engine::burn::{BurnBatch, BurnIntegrator, BurnResult};
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::state::SpeciesMajor;
-use spyres_next_net::net::Workspace;
+use spyres_next_net::provider::NetWorkspace as Workspace;
 use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
 use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 

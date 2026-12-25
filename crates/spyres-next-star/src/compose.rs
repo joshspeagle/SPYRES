@@ -41,7 +41,7 @@ use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{SpeciesMajor, State};
-use spyres_next_net::net::Workspace;
+use spyres_next_net::provider::NetWorkspace as Workspace;
 use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
 use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
@@ -52,6 +52,17 @@ use crate::species::{A, H1, HE4, N_SPECIES};
 
 /// One zone chunk's network workspace, shared with the pool's workers.
 type ChunkWs = Arc<Mutex<(Workspace, ZoneNet)>>;
+
+/// One composition iteration's network results per zone, kept for reuse
+/// by the next iteration (`#2228`).
+struct NetMemo {
+    /// Molar abundances the network was evaluated at.
+    y: Arc<Vec<[f64; N]>>,
+    /// `dY/dt` (mol g^-1 s^-1).
+    dydt: Vec<[f64; N]>,
+    /// Column-major `d(dY_i/dt)/dY_j` (s^-1).
+    jac: Vec<[f64; N * N]>,
+}
 
 /// Zones per parallel chunk of the network loop.
 const CHUNK: usize = 16;
@@ -369,6 +380,11 @@ impl Composer {
         let mut r = vec![[0.0; N]; nz];
         let mut f_burn = vec![[0.0; N]; nz];
         let mut piv = [0usize; N];
+        // Network outputs of the previous iteration, per zone: a zone whose
+        // abundances are bitwise unchanged has bitwise the same network
+        // inputs (T and rho are fixed in this solve), so its rates and
+        // Jacobian are reused instead of recomputed (`#2228`).
+        let mut memo: Option<Arc<NetMemo>> = None;
         for _it in 1..=40 {
             // Network at every cell, and the Newton residual
             // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
@@ -383,79 +399,110 @@ impl Composer {
             // result is the same for every thread count.
             {
                 let yy = Arc::new(y.clone());
+                let y_used = Arc::clone(&yy);
+                let memo_prev = memo.take();
                 let (y0a, lo2, up2) =
                     (Arc::clone(&y0a), Arc::clone(&lo), Arc::clone(&up));
                 let (lr, lt) = (Arc::clone(&ln_rho_a), Arc::clone(&ln_t_a));
                 let (net, wss2) = (Arc::clone(&self.net), Arc::clone(&wss));
-                let chunks = spyres_next_micro::pool::map_chunks(
-                    spyres_next_micro::pool::global(),
-                    n_chunks,
-                    move |c| {
-                        let (y, y0, lo, up) = (&*yy, &*y0a, &*lo2, &*up2);
-                        let mut g = wss2[c]
-                            .lock()
-                            .map_err(|_| err("poisoned workspace".into()))?;
-                        let (ws, zn) = &mut *g;
-                        let hi = ((c + 1) * CHUNK).min(nz);
-                        let mut fb = Vec::with_capacity(hi - c * CHUNK);
-                        let mut rr = Vec::with_capacity(hi - c * CHUNK);
-                        let mut dd = Vec::with_capacity(hi - c * CHUNK);
-                        let mut xs = SpeciesMajor::zeros(N, 1);
-                        for k in c * CHUNK..hi {
-                            let mut x = [0.0; N];
-                            for i in 0..N {
-                                x[i] = A[i] * y[k][i];
-                                xs.set(i, 0, x[i]);
-                            }
-                            let (abar, zbar) = abar_zbar(&xs, 0);
-                            net.eval_zone::<P>(
-                                ws, &x, lr[k], lt[k], abar, zbar, zn,
-                            )
-                            .map_err(|e| {
-                                err(format!("network at zone {k}: {}", e.0))
+                let chunks =
+                    spyres_next_micro::pool::map_chunks(
+                        spyres_next_micro::pool::global(),
+                        n_chunks,
+                        move |c| {
+                            let (y, y0, lo, up) = (&*yy, &*y0a, &*lo2, &*up2);
+                            let memo = memo_prev.as_deref();
+                            let mut g = wss2[c].lock().map_err(|_| {
+                                err("poisoned workspace".into())
                             })?;
-                            let mut fk = [0.0; N];
-                            let mut rk = [0.0; N];
-                            for i in 0..N {
-                                let mix_lo = if k > 0 {
-                                    lo[k] * (y[k - 1][i] - y[k][i])
+                            let (ws, zn) = &mut *g;
+                            let hi = ((c + 1) * CHUNK).min(nz);
+                            let mut fb = Vec::with_capacity(hi - c * CHUNK);
+                            let mut rr = Vec::with_capacity(hi - c * CHUNK);
+                            let mut dd = Vec::with_capacity(hi - c * CHUNK);
+                            let mut jj = Vec::with_capacity(hi - c * CHUNK);
+                            let mut xs = SpeciesMajor::zeros(N, 1);
+                            for k in c * CHUNK..hi {
+                                let reuse = memo.filter(|m| {
+                                    m.y[k].iter().zip(&y[k]).all(|(a, b)| {
+                                        a.to_bits() == b.to_bits()
+                                    })
+                                });
+                                let (dydt, jac) = if let Some(m) = reuse {
+                                    (m.dydt[k], m.jac[k])
                                 } else {
-                                    0.0
+                                    let mut x = [0.0; N];
+                                    for i in 0..N {
+                                        x[i] = A[i] * y[k][i];
+                                        xs.set(i, 0, x[i]);
+                                    }
+                                    let (abar, zbar) = abar_zbar(&xs, 0);
+                                    net.eval_zone::<P>(
+                                        ws, &x, lr[k], lt[k], abar, zbar, zn,
+                                    )
+                                    .map_err(|e| {
+                                        err(format!(
+                                            "network at zone {k}: {}",
+                                            e.0
+                                        ))
+                                    })?;
+                                    let mut dydt = [0.0; N];
+                                    dydt.copy_from_slice(&zn.dydt[..N]);
+                                    let mut jac = [0.0; N * N];
+                                    jac.copy_from_slice(&zn.jac[..N * N]);
+                                    (dydt, jac)
                                 };
-                                let mix_up = if k + 1 < nz {
-                                    up[k] * (y[k + 1][i] - y[k][i])
-                                } else {
-                                    0.0
-                                };
-                                fk[i] = zn.dydt[i];
-                                rk[i] = -(y[k][i]
-                                    - y0[k][i]
-                                    - dt * zn.dydt[i]
-                                    - mix_lo
-                                    - mix_up);
-                            }
-                            // Diagonal block, column-major m[j*N + i] = d r_i / d Y_j.
-                            let mut m = [0.0; N * N];
-                            for j in 0..N {
+                                let mut fk = [0.0; N];
+                                let mut rk = [0.0; N];
                                 for i in 0..N {
-                                    m[j * N + i] = -dt * zn.jac[j * N + i];
+                                    let mix_lo = if k > 0 {
+                                        lo[k] * (y[k - 1][i] - y[k][i])
+                                    } else {
+                                        0.0
+                                    };
+                                    let mix_up = if k + 1 < nz {
+                                        up[k] * (y[k + 1][i] - y[k][i])
+                                    } else {
+                                        0.0
+                                    };
+                                    fk[i] = dydt[i];
+                                    rk[i] = -(y[k][i]
+                                        - y0[k][i]
+                                        - dt * dydt[i]
+                                        - mix_lo
+                                        - mix_up);
                                 }
-                                m[j * N + j] += 1.0 + lo[k] + up[k];
+                                // Diagonal block, column-major m[j*N + i] = d r_i / d Y_j.
+                                let mut m = [0.0; N * N];
+                                for j in 0..N {
+                                    for i in 0..N {
+                                        m[j * N + i] = -dt * jac[j * N + i];
+                                    }
+                                    m[j * N + j] += 1.0 + lo[k] + up[k];
+                                }
+                                fb.push(fk);
+                                rr.push(rk);
+                                dd.push(m);
+                                jj.push(jac);
                             }
-                            fb.push(fk);
-                            rr.push(rk);
-                            dd.push(m);
-                        }
-                        Ok::<_, EngineError>((fb, rr, dd))
-                    },
-                );
+                            Ok::<_, EngineError>((fb, rr, dd, jj))
+                        },
+                    );
+                let mut jac_all = vec![[0.0; N * N]; nz];
                 for (c, res) in chunks.into_iter().enumerate() {
-                    let (fb, rr, dd) = res?;
+                    let (fb, rr, dd, jj) = res?;
+                    jac_all[c * CHUNK..c * CHUNK + jj.len()]
+                        .copy_from_slice(&jj);
                     let lo_k = c * CHUNK;
                     f_burn[lo_k..lo_k + fb.len()].copy_from_slice(&fb);
                     r[lo_k..lo_k + rr.len()].copy_from_slice(&rr);
                     dinv[lo_k..lo_k + dd.len()].copy_from_slice(&dd);
                 }
+                memo = Some(Arc::new(NetMemo {
+                    y: y_used,
+                    dydt: f_burn.clone(),
+                    jac: jac_all,
+                }));
             }
             work.record(WorkEvent::ProviderZones, nz as u64);
             work.record(WorkEvent::BurnSubsteps, nz as u64);

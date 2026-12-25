@@ -392,6 +392,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         txt,
         "eos tiles read: {n} in {secs:.4} s (summed over threads)"
     );
+    for l in spyres_next_net::store::source_log() {
+        let _ = writeln!(txt, "net: {l}");
+    }
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     Ok(())

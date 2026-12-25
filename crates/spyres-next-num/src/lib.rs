@@ -28,6 +28,7 @@ pub mod linear;
 pub mod policy;
 pub mod poly;
 pub mod real;
+pub mod roots;
 
 pub use counters::{CostCounters, WorkEvent};
 pub use linear::{BlockTridiagonal, BlockTridiagonalSolver, LinearError};

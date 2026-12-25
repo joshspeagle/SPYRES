@@ -911,6 +911,7 @@ dependencies = [
  "spyres-next-engine",
  "spyres-next-eos",
  "spyres-next-kap",
+ "spyres-next-net",
  "spyres-next-num",
 ]
 
@@ -926,6 +927,7 @@ dependencies = [
  "spyres-next-engine",
  "spyres-next-num",
  "spyres-rates",
+ "spyres-utils",
 ]
 
 [[package]]

@@ -19,6 +19,7 @@ spyres-const = { path = "../spyres-const" }
 spyres-net = { path = "../spyres-net" }
 spyres-next-eos = { path = "../spyres-next-eos" }
 spyres-next-kap = { path = "../spyres-next-kap" }
+spyres-next-net = { path = "../spyres-next-net" }
 
 [lints]
 workspace = true
