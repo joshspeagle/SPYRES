@@ -98,6 +98,24 @@ pub enum SolveError {
         /// Iteration at which divergence was detected.
         iteration: u32,
     },
+    /// A provider failed to evaluate a Newton iterate or the solved state
+    /// of a try, for example an equation-of-state lookup outside every
+    /// table at a diverged iterate. Recoverable, as in MESA: an error from
+    /// the equations at a solver iterate (`star/private/solver_support.f90`
+    /// lines 112-118 and 131-137) is a convergence failure
+    /// (`star_solver.f90` lines 266-271, and 818-831 with 444-449 in the
+    /// line search), and the step is retried (`struct_burn_mix.f90` lines
+    /// 577-590). A failure to
+    /// evaluate the accepted start state, outside the solve, still stops
+    /// the run.
+    Evaluation {
+        /// Newton iteration whose iterate failed (1 is the starting
+        /// guess; 0 the refresh of the solved trial state after the
+        /// solve).
+        iteration: u32,
+        /// The provider's failure.
+        source: MicroError,
+    },
     /// A residual or correction entry was not finite.
     NonFinite {
         /// Zone index of the first non-finite entry.
@@ -123,6 +141,9 @@ impl fmt::Display for SolveError {
             Self::Diverged { iteration } => {
                 write!(f, "diverged at iteration {iteration}")
             }
+            Self::Evaluation { iteration, source } => {
+                write!(f, "residual at iteration {iteration}: {source}")
+            }
             Self::NonFinite { zone } => {
                 write!(f, "non-finite entry at zone {zone}")
             }
@@ -140,16 +161,18 @@ impl SolveError {
     /// the step (RFC §7, failures).
     ///
     /// Recoverable: no convergence, divergence, a non-finite residual or
-    /// correction, a singular or non-finite factorization, and a
-    /// microphysics input out of domain at a Newton iterate. Everything
-    /// else is a defect that a shorter step cannot cure and stops the run: a
-    /// shadow divergence, an unsupported request, an oracle error, a shape
-    /// mismatch and an unsupported block size.
+    /// correction, a singular or non-finite factorization, a microphysics
+    /// input out of domain at a Newton iterate, and a provider failure at a
+    /// Newton iterate ([`SolveError::Evaluation`]). Everything else is a
+    /// defect that a shorter step cannot cure and stops the run: a shadow
+    /// divergence, an unsupported request, an oracle error outside the
+    /// Newton iterates, a shape mismatch and an unsupported block size.
     #[must_use]
     pub const fn is_recoverable(&self) -> bool {
         match self {
             Self::NotConverged { .. }
             | Self::Diverged { .. }
+            | Self::Evaluation { .. }
             | Self::NonFinite { .. }
             | Self::Linear(
                 LinearError::Singular { .. } | LinearError::NonFinite { .. },

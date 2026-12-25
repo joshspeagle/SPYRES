@@ -1336,6 +1336,47 @@ impl<P: MathPolicy> Provider<P> for DomainEcho {
     }
 }
 
+/// An EOS echoing `ln T` into `ln_p` whose lookup fails (an oracle error,
+/// as a table that does not cover the input) for `ln T` above `max_ln_t`.
+#[derive(Debug)]
+struct OracleEcho {
+    max_ln_t: f64,
+}
+
+impl<P: MathPolicy> Provider<P> for OracleEcho {
+    type Input = ThermoBatch;
+    type Output = EosOut;
+    type Hints = ();
+
+    fn name(&self) -> &'static str {
+        "oracle-echo"
+    }
+
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::Native
+    }
+
+    fn eval_batch(
+        &self,
+        _key: BatchKey,
+        input: &ThermoBatch,
+        out: &mut EosOut,
+        (): &mut (),
+        work: &mut CostCounters,
+    ) -> Result<(), MicroError> {
+        work.record(WorkEvent::ProviderZones, input.len() as u64);
+        if let Some(t) = input.ln_t.iter().find(|t| **t > self.max_ln_t) {
+            return Err(MicroError::Oracle {
+                provider: "oracle-echo",
+                message: format!("no table covers ln T = {t}"),
+            });
+        }
+        out.resize(input.len());
+        out.ln_p.val.copy_from_slice(&input.ln_t);
+        Ok(())
+    }
+}
+
 /// An EOS echoing `min(ln T, cap)`: it agrees with [`EchoEos`] below the
 /// cap, so a shadow pair of the two diverges only above it.
 #[derive(Debug)]
@@ -1426,6 +1467,32 @@ where
     Bu: BurnCoupling<Exact>,
     X: Extras,
 {
+    try_parts(
+        eos, mesh, controller, newton, splitting, burn, extras, shares,
+    )
+    .expect("the test recipe builds")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_parts<Eo, Me, Ct, Nw, Sp, Bu, X>(
+    eos: Eo,
+    mesh: Me,
+    controller: Ct,
+    newton: Nw,
+    splitting: Sp,
+    burn: Bu,
+    extras: X,
+    shares: Vec<(ErrorSource, f64)>,
+) -> Result<PartsEngine<Eo, Me, Ct, Nw, Sp, Bu, X>, EngineError>
+where
+    Eo: Eos<Exact>,
+    Me: Mesh<Exact>,
+    Ct: Controller,
+    Nw: Newton<DiagonalSolver>,
+    Sp: Splitting,
+    Bu: BurnCoupling<Exact>,
+    X: Extras,
+{
     Engine::new(
         Components {
             eos,
@@ -1447,7 +1514,6 @@ where
         initial_state(),
         settings(SpeedPreset::Full, shares),
     )
-    .expect("the test recipe builds")
 }
 
 fn noop_newton() -> NoopNewton {
@@ -1640,6 +1706,87 @@ fn an_input_out_of_domain_in_newton_is_retried_and_counted() {
         (miss[0].provider, miss[0].zone, miss[0].count),
         ("domain-echo", 0, 1)
     );
+}
+
+#[test]
+fn an_eos_failure_at_a_newton_iterate_is_retried_and_counted_as_evaluation() {
+    // The burn heats by dt / DT: no EOS table covers ln T = 17 at DT
+    // (above 16.6), 16.5 at DT/2 is covered.
+    let mut e = parts(
+        OracleEcho { max_ln_t: 16.6 },
+        FixedMesh,
+        KeepStep::new(0),
+        noop_newton(),
+        Stages::of(&[SplitOp::Burn, SplitOp::Structure]),
+        HeatBurn {
+            heat: 1.0,
+            scaled: true,
+            ..HeatBurn::default()
+        },
+        NoExtras,
+        shares(),
+    );
+    assert_eq!(accepted_dt(e.step().unwrap()), 0.5 * DT);
+    let r = e.retries();
+    assert_eq!((r.evaluation, r.solve, r.total()), (1, 0, 1));
+    assert_eq!((e.work().tries, e.wasted_work().tries), (2, 1));
+}
+
+#[test]
+fn an_eos_failure_at_every_try_stops_at_the_minimum_step_with_its_message() {
+    // The burn heats by 1 whatever the step: every try fails its EOS
+    // lookup, the step halves until it falls below `min_dt` and the run
+    // stops naming the provider's failure.
+    let mut e = parts(
+        OracleEcho { max_ln_t: 16.6 },
+        FixedMesh,
+        KeepStep::new(0),
+        noop_newton(),
+        Stages::of(&[SplitOp::Burn, SplitOp::Structure]),
+        HeatBurn {
+            heat: 1.0,
+            ..HeatBurn::default()
+        },
+        NoExtras,
+        shares(),
+    );
+    let err = e.step().unwrap_err();
+    let text = err.to_string();
+    match err {
+        EngineError::TimeStepTooSmall {
+            last_cause:
+                Some(RetryCause::Solve(SolveError::Evaluation {
+                    iteration: 1,
+                    source: MicroError::Oracle { provider, .. },
+                })),
+            ..
+        } => assert_eq!(provider, "oracle-echo"),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(text.contains("no table covers ln T = 17"), "{text}");
+    assert_eq!(e.retries().evaluation, 25);
+}
+
+#[test]
+fn an_eos_failure_at_the_accepted_start_state_stops_the_engine() {
+    // No table covers the start state's ln T = 16: the engine cannot
+    // evaluate the state it starts from, and no shorter step can cure it.
+    let built = try_parts(
+        OracleEcho { max_ln_t: 15.0 },
+        FixedMesh,
+        KeepStep::new(0),
+        noop_newton(),
+        structure_only(),
+        NoBurn::default(),
+        NoExtras,
+        shares(),
+    );
+    match built {
+        Err(EngineError::Micro(MicroError::Oracle { provider, .. })) => {
+            assert_eq!(provider, "oracle-echo");
+        }
+        other => panic!("unexpected {:?}", other.err()),
+    }
 }
 
 #[test]

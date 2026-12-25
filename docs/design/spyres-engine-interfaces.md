@@ -361,11 +361,13 @@ Errors are typed enums (`MicroError`, `LinearError`, `SolveError`, `ConfigError`
 a state, substitutes a default or falls back to another model without an error or a counted, reported fallback.
 
 **Failures.** `SolveError::is_recoverable` names the failures a shorter step may cure: no convergence, divergence, a
-non-finite residual or correction, a singular or non-finite factorization, and a provider input out of domain on a trial
-state (at a Newton iterate or after a split stage). The engine retries those and counts out-of-domain inputs by
-provider and zone (`Engine::out_of_domain`). Everything else stops the run: shadow divergence, unsupported requests,
-oracle errors, shape mismatches and unsupported block sizes, and any provider failure on the accepted state (at
-construction or after a remesh). `TooManyTries` and `TimeStepTooSmall` carry the last retry's cause (`RetryCause`:
+non-finite residual or correction, a singular or non-finite factorization, a provider input out of domain on a trial
+state (at a Newton iterate or after a split stage), and a provider's oracle error at a Newton iterate or on the solved
+trial state (`SolveError::Evaluation`, as MESA retries a step whose equations return an error). The engine retries
+those, counts out-of-domain inputs by provider and zone (`Engine::out_of_domain`) and evaluation failures apart from
+other solve failures (`RetryCounts::evaluation`). Everything else stops the run: shadow divergence, unsupported
+requests, oracle errors elsewhere, shape mismatches and unsupported block sizes, and any provider failure on the
+accepted state (at construction or after a remesh). `TooManyTries` and `TimeStepTooSmall` carry the last retry's cause (`RetryCause`:
 solve failure, budget, event or hook). A step or step factor that is not valid (`dt` not positive and finite, a hook
 factor outside `(0, 1)`) is `EngineError::InvalidStep`.
 

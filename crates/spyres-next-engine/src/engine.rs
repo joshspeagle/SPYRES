@@ -878,8 +878,12 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
 pub struct RetryCounts {
     /// Over the budget.
     pub budget: u64,
-    /// A recoverable solve failure (Newton or a split stage).
+    /// A recoverable solve failure (Newton or a split stage), other than
+    /// an evaluation failure.
     pub solve: u64,
+    /// A provider failure at a Newton iterate
+    /// ([`SolveError::Evaluation`]).
+    pub evaluation: u64,
     /// An event inside the step.
     pub event: u64,
     /// The check-model hook.
@@ -892,6 +896,9 @@ impl RetryCounts {
     fn record(&mut self, cause: &RetryCause) {
         match cause {
             RetryCause::Budget { .. } => self.budget += 1,
+            RetryCause::Solve(SolveError::Evaluation { .. }) => {
+                self.evaluation += 1;
+            }
             RetryCause::Solve(_) => self.solve += 1,
             RetryCause::Event { .. } => self.event += 1,
             RetryCause::Hook { .. } => self.hook += 1,
@@ -902,7 +909,12 @@ impl RetryCounts {
     /// All rejected tries.
     #[must_use]
     pub const fn total(&self) -> u64 {
-        self.budget + self.solve + self.event + self.hook + self.limit
+        self.budget
+            + self.solve
+            + self.evaluation
+            + self.event
+            + self.hook
+            + self.limit
     }
 }
 
@@ -1127,8 +1139,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
 
     /// Refreshes the shared microphysics for the trial state unless they
     /// are already fresh. An input out of domain on a trial state is
-    /// recoverable (a shorter step may cure it, RFC §7); every other
-    /// provider failure stops the run.
+    /// recoverable (a shorter step may cure it, RFC §7), and so is a
+    /// provider's oracle failure ([`SolveError::Evaluation`] at iteration
+    /// 0); every other provider failure stops the run.
     fn ensure_trial_derived(&mut self) -> Result<(), EngineError> {
         let nz = self.state.trial().n_zones();
         if self.derived.is_current(nz) {
@@ -1172,6 +1185,11 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             })
             .map_err(|e| match e {
                 MicroError::OutOfDomain { .. } => SolveError::Micro(e).into(),
+                MicroError::Oracle { .. } => SolveError::Evaluation {
+                    iteration: 0,
+                    source: e,
+                }
+                .into(),
                 other => EngineError::Micro(other),
             })
     }

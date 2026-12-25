@@ -1166,10 +1166,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let r = &res.retries;
     let _ = writeln!(
         txt,
-        "rejected tries {} (budget {}, solve failure {}, event {}, hook {})",
+        "rejected tries {} (budget {}, solve failure {}, evaluation failure {}, event {}, hook {})",
         r.total(),
         r.budget,
         r.solve,
+        r.evaluation,
         r.event,
         r.hook
     );

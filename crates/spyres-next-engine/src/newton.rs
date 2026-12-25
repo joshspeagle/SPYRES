@@ -16,7 +16,7 @@ use spyres_next_num::{
 };
 
 use crate::budget::{weighted_max, weighted_rms, ErrorSource, EstimatorTerm};
-use crate::error::SolveError;
+use crate::error::{MicroError, SolveError};
 use crate::recipe::Component;
 use crate::state::Layout;
 
@@ -333,6 +333,17 @@ fn first_non_finite(v: &[f64], block: usize) -> Option<usize> {
         .map(|i| i / block.max(1))
 }
 
+/// A provider's oracle failure while evaluating an iterate is a failed
+/// try ([`SolveError::Evaluation`]); other errors pass unchanged.
+fn at_iterate(e: SolveError, iteration: u32) -> SolveError {
+    match e {
+        SolveError::Micro(source @ MicroError::Oracle { .. }) => {
+            SolveError::Evaluation { iteration, source }
+        }
+        other => other,
+    }
+}
+
 impl<L, T, U, G> Newton<L> for ModularNewton<L, T, U, G>
 where
     L: BlockTridiagonalSolver,
@@ -387,13 +398,9 @@ where
                 None => ZoneSet::All,
                 Some(record) => reuse.zones(Some(record), nz),
             };
-            system.evaluate(
-                x,
-                &zones,
-                f,
-                refresh.then_some(&mut *jac),
-                work,
-            )?;
+            system
+                .evaluate(x, &zones, f, refresh.then_some(&mut *jac), work)
+                .map_err(|e| at_iterate(e, iteration))?;
             work.record(WorkEvent::Residual, 1);
             if let Some(zone) = first_non_finite(f, block) {
                 return Err(SolveError::NonFinite { zone });
