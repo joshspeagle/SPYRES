@@ -627,6 +627,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "mesh_delta_coeff_for_hight"),
     ("controls", "mesh_delta_coeff_factor_smooth_iters"),
     ("controls", "sig_term_limit"),
+    ("controls", "conv_core_gap_dq_limit"),
     ("controls", "max_model_number"),
     ("controls", "log_l_upper_limit"),
     ("controls", "xa_central_lower_limit_species"),
@@ -1396,6 +1397,13 @@ pub fn classify(
             let s = real(get(name))?;
             cfg.sig_term_limit = s;
             Class::Honoured(format!("mixing coefficient cap {s:e}"))
+        }
+        "conv_core_gap_dq_limit" => {
+            let g = real(get(name))?;
+            cfg.conv_core_gap_dq_limit = g;
+            Class::Honoured(format!(
+                "gap {g:e} of the history's mass_conv_core when it follows the mixing table (core_from_mixing; report.f90:456-475)"
+            ))
         }
         "max_model_number" => {
             let n = real(get(name))?;

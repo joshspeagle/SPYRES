@@ -250,6 +250,13 @@ pub struct StarConfig {
     pub sig_term_limit: f64,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
+    /// The history's `mass_conv_core` by MESA's definition from the step's
+    /// own mixing table ([`crate::mixing::ConvectiveMixing::core_mass`]),
+    /// with the default definition kept as `mass_conv_core_end` (lab,
+    /// `#2225`); default off. Needs the mixing table.
+    pub core_from_mixing: bool,
+    /// MESA's `conv_core_gap_dq_limit` for that column (default 0).
+    pub conv_core_gap_dq_limit: f64,
     /// How the composition block system is solved: LU in the form without
     /// cancellation, quiet zones off by default
     /// ([`crate::compose::Composer::block`], `#2228`).
@@ -454,6 +461,8 @@ impl StarConfig {
             bdf2_floor: 0.0,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
+            core_from_mixing: false,
+            conv_core_gap_dq_limit: 0.0,
             compose_block: crate::block_solve::Settings::new(
                 crate::block_solve::Kernel::Lu,
             ),
@@ -874,6 +883,10 @@ impl StarConfig {
                 t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);
+                t.core_mass = self
+                    .core_from_mixing
+                    .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
+                t.conv_core_gap_dq_limit = self.conv_core_gap_dq_limit;
                 t.ledoux = ledoux;
                 t.ledoux_unavailable = ledoux_unavailable;
                 t.predictive = predictive;
@@ -935,6 +948,8 @@ impl StarConfig {
             bdf2_floor,
             sig_term_limit,
             face_log,
+            core_from_mixing,
+            conv_core_gap_dq_limit,
             compose_block,
             compose_quiet_rule,
             compose_audit,
@@ -1031,6 +1046,8 @@ impl StarConfig {
             ("bdf2_floor", d(bdf2_floor)),
             ("sig_term_limit", d(sig_term_limit)),
             ("face_log", d(&face_log.is_some())),
+            ("core_from_mixing", d(core_from_mixing)),
+            ("conv_core_gap_dq_limit", d(conv_core_gap_dq_limit)),
             ("compose_block", d(compose_block)),
             ("compose_quiet_rule", d(compose_quiet_rule)),
             ("compose_audit", d(compose_audit)),

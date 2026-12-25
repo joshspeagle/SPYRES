@@ -411,6 +411,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     cfg.compose_quiet_rule =
         flag("STAR_COMPOSE_QUIET_RULE", cfg.compose_quiet_rule)?;
     cfg.compose_audit = flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
+    // `STAR_CORE_MIXING=1` (lab, `#2225`): `mass_conv_core` by MESA's
+    // definition from the step's mixing table, the default definition kept
+    // as `mass_conv_core_end` (needs the mixing table).
+    cfg.core_from_mixing = flag("STAR_CORE_MIXING", cfg.core_from_mixing)?;
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
     if let Some(d) = num("STAR_FAULT_REMAP_T")? {
@@ -1417,6 +1421,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_COMPOSE_QUIET", Form::Real),
     ("STAR_COMPOSE_QUIET_RULE", Form::Flag),
     ("STAR_COMPOSE_STOP", Form::Real),
+    ("STAR_CORE_MIXING", Form::Flag),
     ("STAR_CORRECTOR", Form::Flag),
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
     ("STAR_DT_HISTORY", Form::Text),

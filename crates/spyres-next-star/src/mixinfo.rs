@@ -213,6 +213,78 @@ impl MixTable {
         Ok(())
     }
 
+    /// `set_cz_bdy_mass` (`star/private/mix_info.f90:472-515`): the bottom
+    /// and top masses (g) of each convective region, innermost first, at
+    /// most `max_num_mixing_regions = 100` regions
+    /// (`star_data/public/star_data_def.inc:359`). A boundary sits at
+    /// `M_center + (q - cz_bdy_dq) xmstar` of the first face of the other
+    /// type, so it carries the boundary's place inside its cell; a region
+    /// open at the centre starts at `M_center`, one open at the surface
+    /// ends at `mstar = M_center + xmstar`.
+    #[must_use]
+    pub fn cz_bdy_mass(&self) -> (Vec<f64>, Vec<f64>) {
+        const MAX_REGIONS: usize = 100;
+        let nz = self.nz();
+        let mstar = self.m_center + self.xmstar;
+        let (mut bot, mut top) = (Vec::new(), Vec::new());
+        let mut in_region = self.class[nz - 1] == MixClass::Convective;
+        if in_region {
+            bot.push(self.m_center);
+            top.push(mstar);
+        }
+        for k in (1..nz - 1).rev() {
+            let at = || {
+                self.m_center + (self.q[k] - self.cz_bdy_dq[k]) * self.xmstar
+            };
+            if in_region {
+                if self.class[k] != MixClass::Convective {
+                    if let Some(t) = top.last_mut() {
+                        *t = at();
+                    }
+                    in_region = false;
+                }
+            } else if self.class[k] == MixClass::Convective {
+                // Past the cap MESA keeps writing the top of the last
+                // region it counted.
+                if bot.len() < MAX_REGIONS {
+                    bot.push(at());
+                    top.push(mstar);
+                }
+                in_region = true;
+            }
+        }
+        if in_region {
+            if let Some(t) = top.last_mut() {
+                *t = mstar;
+            }
+        }
+        (bot, top)
+    }
+
+    /// MESA's `mass_conv_core` (g; `set_mass_conv_core`,
+    /// `star/private/report.f90:456-475`): the top of the first convective
+    /// region ([`MixTable::cz_bdy_mass`]) whose bottom is within
+    /// `gap_dq_limit * xmstar` of the inner face, extended over every
+    /// following region separated from it by less than that gap
+    /// (`conv_core_gap_dq_limit`, default 0); zero without such a region.
+    #[must_use]
+    pub fn mass_conv_core(&self, gap_dq_limit: f64) -> f64 {
+        let (bot, top) = self.cz_bdy_mass();
+        let dm_limit = gap_dq_limit * self.xmstar;
+        let inner = self.m[self.nz() - 1];
+        let Some(j) = bot.iter().position(|b| *b <= inner + dm_limit) else {
+            return 0.0;
+        };
+        let mut core = top[j];
+        for k in j + 1..bot.len() {
+            if bot[k] - top[k - 1] >= dm_limit {
+                break;
+            }
+            core = top[k];
+        }
+        core
+    }
+
     /// `locate_convection_boundaries` (`star/private/mix_info.f90:532-
     /// 788`) with MESA's default `prune_bad_cz_min_Hp_height = 0` (no
     /// pruning; there is no setting for it here), so the burning rates

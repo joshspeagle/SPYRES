@@ -572,7 +572,12 @@ pub struct HistoryRow {
     pub log_center_t: f64,
     /// log10 central-cell density.
     pub log_center_rho: f64,
-    /// Mass of the central convective region (Msun).
+    /// Mass of the central convective region (Msun): by default the
+    /// outer face of the innermost run of convecting faces of a fresh
+    /// evaluation of the accepted state; with
+    /// [`crate::recipe::StarConfig::core_from_mixing`], MESA's definition
+    /// from the step's own mixing table
+    /// ([`crate::mixinfo::MixTable::mass_conv_core`]).
     pub mass_conv_core: f64,
     /// Mass of the outer convective region (Msun): the cells above the
     /// bottom face of the outermost run of convecting faces.
@@ -590,6 +595,10 @@ pub struct HistoryRow {
     pub cno: f64,
     /// The same for triple alpha (`tri_alpha`).
     pub tri_alpha: f64,
+    /// With [`crate::recipe::StarConfig::core_from_mixing`], the default
+    /// definition of `mass_conv_core` (Msun), written as the extra column
+    /// `mass_conv_core_end`; `None` (no column) otherwise.
+    pub mass_conv_core_end: Option<f64>,
 }
 
 /// `log10` of a quantity from its natural log, as the history's
@@ -719,7 +728,20 @@ impl HistoryRow {
             pp: category_l(0),
             cno: category_l(1),
             tri_alpha: category_l(2),
+            mass_conv_core_end: None,
         }
+    }
+
+    /// Moves the default `mass_conv_core` to `mass_conv_core_end` and puts
+    /// `core` (g; `None`: keeps the default, as for the start row, which
+    /// has no step and so no mixing table of its own) in its place.
+    #[must_use]
+    pub fn with_table_core(mut self, core: Option<f64>) -> Self {
+        self.mass_conv_core_end = Some(self.mass_conv_core);
+        if let Some(c) = core {
+            self.mass_conv_core = c / M_SUN;
+        }
+        self
     }
 
     fn values(&self) -> Vec<String> {
@@ -746,6 +768,9 @@ impl HistoryRow {
             f(self.cno),
             f(self.tri_alpha),
         ]
+        .into_iter()
+        .chain(self.mass_conv_core_end.map(f))
+        .collect()
     }
 }
 
@@ -772,8 +797,13 @@ pub fn render_history(
     line(&mut s, &mut header.iter().map(|(k, _)| (*k).to_owned()));
     line(&mut s, &mut header.iter().map(|(_, v)| format!("\"{v}\"")));
     s.push('\n');
-    line(&mut s, &mut (1..=COLUMNS.len()).map(|i| i.to_string()));
-    line(&mut s, &mut COLUMNS.iter().map(|c| (*c).to_owned()));
+    let extra = rows
+        .first()
+        .and_then(|r| r.mass_conv_core_end)
+        .map(|_| "mass_conv_core_end");
+    let columns: Vec<&str> = COLUMNS.iter().copied().chain(extra).collect();
+    line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
+    line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
     for r in rows {
         line(&mut s, &mut r.values().into_iter());
     }
@@ -1394,6 +1424,9 @@ struct MeshHandles {
     bdf: Option<Arc<std::sync::Mutex<Option<crate::physics::Bdf2Record>>>>,
     /// The composer's record of its latest try's scheme.
     burn: Option<crate::compose::SharedScheme>,
+    /// With [`crate::recipe::StarConfig::core_from_mixing`], the mixing's
+    /// core mass of the step (g).
+    core: Option<Arc<std::sync::Mutex<f64>>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -1422,6 +1455,7 @@ fn star_engine(
         remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
         bdf: comps.physics.bdf_record.clone(),
         burn: comps.physics.burn_scheme.clone(),
+        core: comps.transport.core_mass.clone(),
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -1448,6 +1482,11 @@ pub fn evolve<P: MathPolicy>(
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
+    if mesh.core.is_some() {
+        for r in &mut history {
+            *r = r.with_table_core(None);
+        }
+    }
     if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
         hand_to_plan(slot, s, e, None);
     }
@@ -1540,7 +1579,7 @@ pub fn evolve<P: MathPolicy>(
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
         let glc = micro.composition_term(engine.state(), &cur_eval.0)?;
-        let row = HistoryRow::of_evaluated(
+        let mut row = HistoryRow::of_evaluated(
             &micro.net.species,
             engine.state(),
             dt,
@@ -1550,6 +1589,13 @@ pub fn evolve<P: MathPolicy>(
             w.iterations,
             w.tries.saturating_sub(1),
         );
+        if let Some(c) = &mesh.core {
+            row = row.with_table_core(Some(
+                c.lock().map_or(f64::NAN, |mut g| {
+                    core::mem::replace(&mut *g, f64::NAN)
+                }),
+            ));
+        }
         if cfg.energy_check {
             kept = Some((engine.state().clone(), cur_eval));
         }

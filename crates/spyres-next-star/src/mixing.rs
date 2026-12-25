@@ -198,6 +198,17 @@ pub struct ConvectiveMixing {
     first_pass: Option<(f64, f64, Vec<f64>)>,
     /// Lab diagnostic: the face table of the last call.
     pub face_log: Option<FaceLog>,
+    /// MESA's `mass_conv_core` (g) from the mixing table whose
+    /// coefficients the step used (the try's first pass under
+    /// `keep_first_pass_d`, else its last;
+    /// [`crate::mixinfo::MixTable::mass_conv_core`]), for the
+    /// history column (lab, `#2225`; MESA reads the boundaries of the
+    /// step's own `set_mixing_info`, on the mesh of the step,
+    /// `star/private/report.f90:456-475`). Needs the mixing table.
+    pub core_mass: Option<Arc<Mutex<f64>>>,
+    /// `conv_core_gap_dq_limit` of that column (default 0,
+    /// `star/defaults/controls.defaults:850-857`).
+    pub conv_core_gap_dq_limit: f64,
     /// The Ledoux composition term (`#2225`, P3a); required under
     /// [`Criterion::Ledoux`] and refused otherwise.
     pub ledoux: Option<LedouxTerm>,
@@ -302,6 +313,8 @@ impl ConvectiveMixing {
             sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
+            core_mass: None,
+            conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
             predictive: None,
@@ -329,6 +342,8 @@ impl ConvectiveMixing {
             sig_term_limit: SIG_TERM_LIMIT,
             first_pass: None,
             face_log: None,
+            core_mass: None,
+            conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
             predictive: None,
@@ -493,6 +508,13 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         let mut d_face = vec![0.0; nz];
         let mut logged =
             self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
+        let mut core = None;
+        if self.core_mass.is_some() && !self.table_on() {
+            return Err(EngineError::Component {
+                component: "star-convective-mixing",
+                message: "the core mass of the mixing table needs the mixing table (glitch removal, overshoot, predictive mixing or a D_mix floor)".into(),
+            });
+        }
         if self.table_on() {
             // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
             // `star/private/mix_info.f90:1406-1423`), with this crate's face
@@ -505,6 +527,9 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
                 a[k] = s * s * t.d[k] / dm_bar;
             }
             d_face[1..nz].copy_from_slice(&t.d[1..nz]);
+            if self.core_mass.is_some() {
+                core = Some(t.mass_conv_core(self.conv_core_gap_dq_limit));
+            }
             if let Some(l) = logged.as_mut() {
                 for (k, e) in l.iter_mut().enumerate() {
                     *e = [
@@ -545,6 +570,11 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         if let (Some(f), false) = (&self.face_d, held) {
             if let Ok(mut v) = f.lock() {
                 v.clone_from(&d_face);
+            }
+        }
+        if let (Some(f), Some(c), false) = (&self.core_mass, core, held) {
+            if let Ok(mut v) = f.lock() {
+                *v = c;
             }
         }
         if let Some(f) = &self.face_log {
