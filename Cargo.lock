@@ -851,6 +851,7 @@ dependencies = [
 name = "spyres-next-eos"
 version = "0.1.0"
 dependencies = [
+ "rayon",
  "spyres-autodiff",
  "spyres-chem",
  "spyres-const",

@@ -83,19 +83,57 @@ impl OracleEos {
             provider: NAME,
             message: "unknown species or missing HELM table".into(),
         })?;
+        // Chunks of zones on the spinning pool (`crate::pool`), collected
+        // in zone order: every zone is evaluated on its own, so the result
+        // does not depend on the thread count (#2225).
         let ns = self.chem_id.len();
-        let mut xa = vec![0.0; ns];
-        let mut out = Vec::with_capacity(zones.len());
-        for &k in zones {
-            for (s, v) in xa.iter_mut().enumerate() {
-                *v = input.x.get(s, k);
+        let m = zones.len();
+        let chunk = crate::chunked::DEFAULT_CHUNK;
+        let n_chunks = m.div_ceil(chunk);
+        let pool = crate::pool::global();
+        let eval = move |fast: &FastEos,
+                         ln_rho: &[f64],
+                         ln_t: &[f64],
+                         xa: &[f64],
+                         zone: &[usize]| {
+            let mut part = Vec::with_capacity(zone.len());
+            for (j, &z) in zone.iter().enumerate() {
+                part.push(fast.eval_zone(
+                    ln_rho[j],
+                    ln_t[j],
+                    &xa[j * ns..(j + 1) * ns],
+                    z,
+                )?);
             }
-            out.push(fast.eval_zone(
-                input.ln_rho[k],
-                input.ln_t[k],
-                &xa,
-                input.first_zone + k,
-            )?);
+            Ok::<_, MicroError>(part)
+        };
+        // Inputs of the requested zones, owned so that pool jobs can hold them.
+        let ln_rho: Vec<f64> = zones.iter().map(|&k| input.ln_rho[k]).collect();
+        let ln_t: Vec<f64> = zones.iter().map(|&k| input.ln_t[k]).collect();
+        let zone_ids: Vec<usize> =
+            zones.iter().map(|&k| input.first_zone + k).collect();
+        let mut xa = Vec::with_capacity(m * ns);
+        for &k in zones {
+            xa.extend((0..ns).map(|s| input.x.get(s, k)));
+        }
+        if n_chunks <= 1 || pool.threads() <= 1 {
+            return eval(fast, &ln_rho, &ln_t, &xa, &zone_ids);
+        }
+        let data = Arc::new((Arc::clone(fast), ln_rho, ln_t, xa, zone_ids));
+        let results = crate::pool::map_chunks(pool, n_chunks, move |c| {
+            let (fast, ln_rho, ln_t, xa, zone_ids) = &*data;
+            let r = c * chunk..((c + 1) * chunk).min(m);
+            eval(
+                fast,
+                &ln_rho[r.clone()],
+                &ln_t[r.clone()],
+                &xa[r.start * ns..r.end * ns],
+                &zone_ids[r],
+            )
+        });
+        let mut out = Vec::with_capacity(m);
+        for c in results {
+            out.extend(c?);
         }
         Ok(out)
     }
