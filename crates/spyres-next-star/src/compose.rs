@@ -180,15 +180,10 @@ pub struct Composer {
     /// with backward Euler. A mixing increment carried in `Y_n - Y_n-1`
     /// (a cell taken into a mixed region and left again) does not enter
     /// the next step. The first step (no `B_n`) is backward Euler; a cell
-    /// whose solution is negative goes to backward Euler and the system
-    /// is solved again. The structure keeps `eps_nuc` at the end of the
-    /// step. Default off.
+    /// whose solution fails the sign test ([`Composer::below_stop`]) goes
+    /// to backward Euler and the system is solved again. The structure
+    /// keeps `eps_nuc` at the end of the step. Default off.
     pub bdf2: bool,
-    /// Floor of the BDF2 fallback test (mass fraction, default `0`): a
-    /// cell's solution may go down to `-bdf2_floor` in any species before
-    /// the cell falls back to backward Euler; such values reach MESA's
-    /// clean-up like any other (lab, `#2226`).
-    pub bdf2_floor: f64,
     /// Burn increments for `bdf2`: the accepted step's and the last
     /// solve's.
     increments: Mutex<Increments>,
@@ -214,6 +209,19 @@ struct Increment {
 struct Increments {
     accepted: Option<Increment>,
     last: Option<Increment>,
+    held: Option<Held>,
+}
+
+/// The cells a BDF2 solve put on backward Euler, with its start age (s),
+/// step (s) and cell masses (g): a later pass of the same step on the
+/// same mesh (the response corrector's) starts with them on backward
+/// Euler instead of finding them again in a second round.
+#[derive(Clone, Debug)]
+struct Held {
+    age: f64,
+    dt: f64,
+    dm: Vec<f64>,
+    be: Vec<bool>,
 }
 
 /// A finished BDF2 solve's inputs to its burn increment, per cell: the
@@ -275,22 +283,33 @@ fn remap_cells<const N: usize>(
     };
     let (fo, fnew) = (faces(dm_old), faces(dm_new));
     let no = dm_old.len();
+    // The old cells overlapping a new cell `[lo, hi)` are a run `k0..k1`:
+    // inner faces fall with `k`, so `fo[k].0 < hi - tol` holds from some
+    // `k0` on, and outer faces fall too, so `fo[k].1 > lo + tol` holds up
+    // to some index. `k0` moves inward with the new cells; it may also
+    // step back, so the run is exactly the cells both tests pass.
+    let mut k0 = 0usize;
     (0..dm_new.len())
         .map(|j| {
             let (lo, hi) = fnew[j];
             let tol = 1e-12 * dm_new[j];
-            // Old cells overlapping `[lo, hi)`; old cells run outward as
-            // the index falls.
-            let over: Vec<usize> = (0..no)
-                .filter(|&k| fo[k].1 > lo + tol && fo[k].0 < hi - tol)
-                .collect();
-            match over.as_slice() {
-                [] => v[0],
-                [k] => v[*k],
-                ks => {
+            while k0 < no && fo[k0].0 >= hi - tol {
+                k0 += 1;
+            }
+            while k0 > 0 && fo[k0 - 1].0 < hi - tol {
+                k0 -= 1;
+            }
+            let mut k1 = k0;
+            while k1 < no && fo[k1].1 > lo + tol {
+                k1 += 1;
+            }
+            match k1 - k0 {
+                0 => v[0],
+                1 => v[k0],
+                _ => {
                     let mut acc = [0.0; N];
                     let mut mass = 0.0;
-                    for &k in ks {
+                    for k in k0..k1 {
                         let m = fo[k].1.min(hi) - fo[k].0.max(lo);
                         mass += m;
                         for i in 0..N {
@@ -520,7 +539,6 @@ impl Composer {
             xa_limits: XaLimits::default(),
             start_meshes: Mutex::new([None, None]),
             bdf2: false,
-            bdf2_floor: 0.0,
             increments: Mutex::new(Increments::default()),
         }
     }
@@ -967,11 +985,12 @@ impl Composer {
     }
 
     /// See [`Composer::advance`]: `N` species, `NN = N * N`, `N3 = 3 N`.
-    /// With [`Composer::bdf2`], each cell whose BDF2 solution is negative
-    /// goes to backward Euler and the system is solved again, until no
-    /// BDF2 cell is negative (`#2226`). The burn's own floor
-    /// (`min_xa_hard_limit`) is too loose for this: the cleaning sets such
-    /// values to zero, and a zero centre `h1` stops the run.
+    /// With [`Composer::bdf2`], each cell whose BDF2 solution fails the
+    /// sign test ([`Composer::below_stop`]) goes to backward Euler and the
+    /// system is solved again, until no BDF2 cell fails (`#2226`). The
+    /// burn's own floor (`min_xa_hard_limit`) is too loose for this: the
+    /// cleaning sets such values to zero, and a zero centre `h1` stops the
+    /// run.
     fn solve<
         P: MathPolicy,
         const N: usize,
@@ -990,9 +1009,13 @@ impl Composer {
             None
         };
         // Per cell: backward Euler (`true`) or BDF2. Each round adds at
-        // least one cell, so this ends.
+        // least one cell, so this ends. A later pass of the same step
+        // starts with the cells an earlier pass held.
         let nz = state.n_zones();
         let mut be = vec![prev.is_none(); nz];
+        if prev.is_some() {
+            self.held_cells(state, dt, &mut be)?;
+        }
         let (mut rounds, mut failed) = (0usize, 0usize);
         loop {
             match self.solve_once::<P, N, NN, N3>(
@@ -1006,6 +1029,17 @@ impl Composer {
                 Ok(Pass::Done(burn)) => {
                     if let Some((w, _)) = &prev {
                         self.record_cells(&be, rounds, failed, &state.dm, *w);
+                        self.increments
+                            .lock()
+                            .map_err(
+                                |_| err("poisoned burn increments".into()),
+                            )?
+                            .held = Some(Held {
+                            age: state.age,
+                            dt,
+                            dm: state.dm.clone(),
+                            be,
+                        });
                     }
                     return Ok(burn);
                 }
@@ -1027,18 +1061,17 @@ impl Composer {
                     };
                     let (c, _) = increment_weights(*w);
                     let am = &self.net.species.a()[..N];
+                    let h1 = self.net.species.h1;
                     let mut added = false;
                     if failed == 1 {
                         for k in 0..nz {
                             if be[k] {
                                 continue;
                             }
-                            let neg = (0..N).any(|i| {
-                                am[i]
-                                    * (state.x.get(i, k) / am[i] + c * bn[k][i])
-                                    < -self.bdf2_floor
+                            let start: [f64; N] = std::array::from_fn(|i| {
+                                state.x.get(i, k) / am[i] + c * bn[k][i]
                             });
-                            if neg {
+                            if self.below_stop(&start, am, h1) {
                                 be[k] = true;
                                 added = true;
                             }
@@ -1483,14 +1516,13 @@ impl Composer {
             }
             if stopped && prev.is_some() {
                 let neg: Vec<bool> = (0..nz)
-                    .map(|k| {
-                        !be[k] && self.below_floor(&y[k..=k], &mass_number)
-                    })
+                    .map(|k| !be[k] && self.below_stop(&y[k], &mass_number, h1))
                     .collect();
                 if neg.contains(&true) {
                     self.record_worst("solution", &y, &mass_number);
                     return Ok(Pass::Negative(neg));
                 }
+                self.record_small(&y, &mass_number, be);
             }
             if stopped {
                 let centre = nz - 1;
@@ -1678,8 +1710,8 @@ impl Composer {
 impl Composer {
     /// Writes the burn's scheme word of the current try into
     /// [`Composer::scheme_record`]: `bdf2`, `bdf2 partial` (some cells on
-    /// backward Euler), or why the whole star ran backward Euler (`no
-    /// history`, `Y<0 solution`).
+    /// backward Euler), `failed solve`, or why the whole star ran backward
+    /// Euler (`no history`, `Y<0 solution`).
     fn record_scheme(&self, word: &'static str) {
         if let Some(slot) = &self.scheme_record {
             if let Ok(mut g) = slot.lock() {
@@ -1688,23 +1720,60 @@ impl Composer {
         }
     }
 
-    /// Whether a mass fraction `A Y` lies below `-bdf2_floor` in any cell
-    /// and species (with the default floor `0`: whether any `Y` is
-    /// negative).
-    fn below_floor<const N: usize>(
+    /// The BDF2 sign test of one cell's molar abundances `y` (`#2226`):
+    /// whether a mass fraction `A Y` lies below `-stop` (the Newton stop,
+    /// the size of a value the solve cannot tell from zero), or `h1`'s
+    /// below `0` (a cleaned zero of hydrogen in the centre ends the run).
+    /// Backward Euler accepts such values too; they reach MESA's clean-up
+    /// like any other.
+    fn below_stop<const N: usize>(
+        &self,
+        y: &[f64; N],
+        mass_number: &[f64],
+        h1: usize,
+    ) -> bool {
+        (0..N).any(|i| {
+            let floor = if i == h1 { 0.0 } else { -self.stop };
+            y[i] * mass_number[i] < floor
+        })
+    }
+
+    /// With diagnostics on, records (`bdf2_small`) the mass fractions of
+    /// the accepted solution `y` in `[-stop, 0)`, in cells on BDF2 and on
+    /// backward Euler (`be`), and the most negative of them.
+    fn record_small<const N: usize>(
         &self,
         y: &[[f64; N]],
         mass_number: &[f64; N],
-    ) -> bool {
-        let f = -self.bdf2_floor;
-        y.iter()
-            .any(|yk| yk.iter().zip(mass_number).any(|(v, a)| v * a < f))
+        be: &[bool],
+    ) {
+        if !crate::diag::enabled() {
+            return;
+        }
+        let (mut n_bdf2, mut n_be, mut worst) = (0usize, 0usize, 0.0f64);
+        for (k, yk) in y.iter().enumerate() {
+            for i in 0..N {
+                let x = yk[i] * mass_number[i];
+                if x < 0.0 && x >= -self.stop {
+                    if be[k] {
+                        n_be += 1;
+                    } else {
+                        n_bdf2 += 1;
+                    }
+                    worst = worst.min(x);
+                }
+            }
+        }
+        crate::diag::set(
+            "bdf2_small",
+            format!("bdf2 {n_bdf2} be {n_be} min {worst:.2e}"),
+        );
     }
 
     /// With diagnostics on, records (`bdf2_worst`) where a BDF2 fallback
     /// came from: the most negative mass fraction of `what` (`start` or
-    /// `solution`), its species and cell, and the cells below the floor
-    /// per species.
+    /// `solution`), its species and cell, and the cells below `-stop` per
+    /// species.
     fn record_worst<const N: usize>(
         &self,
         what: &str,
@@ -1714,7 +1783,7 @@ impl Composer {
         if !crate::diag::enabled() {
             return;
         }
-        let f = -self.bdf2_floor;
+        let f = -self.stop;
         let mut worst = (0.0, 0, 0);
         let mut cells = [0usize; N];
         for (k, yk) in y.iter().enumerate() {
@@ -1801,7 +1870,11 @@ impl Composer {
     /// last iterate (`ends`). Taking the mixing increment off the change
     /// instead multiplies the solve's rounding and the clean-up by the
     /// mixing coefficient, `1e10` and more in a convective core: the
-    /// recorded `B` then held `sum A B` of `1e-3`.
+    /// recorded `B` then held `sum A B` of `1e-3`. What is given up: in a
+    /// mixed cell `B` differs from the burn's true change by the Newton
+    /// residual (the rates are one correction short of the solution), so
+    /// the summed `B` and the species-mass change agree to the Newton stop
+    /// and not to rounding (`3e-13` of the change in the unit test).
     fn record_increment<const N: usize>(
         &self,
         state: &State,
@@ -1837,9 +1910,41 @@ impl Composer {
         Ok(())
     }
 
+    /// Puts on backward Euler (`be`) the cells an earlier pass of this
+    /// step held there ([`Held`]): same start age and step, bitwise, and
+    /// the same cell masses.
+    fn held_cells(
+        &self,
+        state: &State,
+        dt: f64,
+        be: &mut [bool],
+    ) -> Result<(), EngineError> {
+        let g = self
+            .increments
+            .lock()
+            .map_err(|_| err("poisoned burn increments".into()))?;
+        if let Some(h) = &g.held {
+            let same = h.age.to_bits() == state.age.to_bits()
+                && h.dt.to_bits() == dt.to_bits()
+                && h.dm.len() == state.dm.len()
+                && h.dm
+                    .iter()
+                    .zip(&state.dm)
+                    .all(|(u, v)| u.to_bits() == v.to_bits());
+            if same {
+                for (b, h) in be.iter_mut().zip(&h.be) {
+                    *b |= *h;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Records the burn's schemes of a BDF2 solve (`#2226`): the word
     /// (`bdf2`; `bdf2 partial` when some cells ran backward Euler; `Y<0
-    /// solution` when all did) and, in the diagnostics, the step ratio
+    /// solution` when all did; `failed solve` when a solve failed and
+    /// cells went to backward Euler for it) and, in the diagnostics, the
+    /// step ratio
     /// `w`, the cells on backward Euler (`be`), the solves taken again for
     /// negative solutions (`rounds`) and after a failed solve (`failed`),
     /// and the mass fraction on backward Euler (`dm` per cell).
@@ -1852,7 +1957,9 @@ impl Composer {
         w: f64,
     ) {
         let n_be = be.iter().filter(|b| **b).count();
-        self.record_scheme(if n_be == 0 {
+        self.record_scheme(if failed > 0 {
+            "failed solve"
+        } else if n_be == 0 {
             "bdf2"
         } else if n_be < be.len() {
             "bdf2 partial"
@@ -2299,20 +2406,19 @@ mod tests {
     }
 
     #[test]
-    fn the_bdf2_floor_tolerates_mass_fractions_down_to_minus_the_floor() {
-        // Mass fractions are Y A: with A = 4 a molar abundance of -2e-9
-        // is X = -8e-9.
-        let mut c = composer();
+    fn the_sign_test_tolerates_minus_the_newton_stop_except_in_hydrogen() {
+        // Mass fractions are Y A: with A = 4 a molar abundance of
+        // -2.5e-14 is X = -1e-13, the stop.
+        let c = composer();
         let a = [1.0, 4.0];
-        let y = |v: f64| vec![[0.1, 0.2], [0.3, v]];
-        // Floor 0 (the default): any negative value, however small.
-        assert!(c.below_floor(&y(-1e-300), &a));
-        assert!(!c.below_floor(&y(0.0), &a));
-        assert!(!c.below_floor(&y(-0.0), &a));
-        c.bdf2_floor = 1e-8;
-        assert!(!c.below_floor(&y(-2e-9), &a));
-        assert!(!c.below_floor(&y(-2.5e-9), &a), "X = -1e-8 is at the floor");
-        assert!(c.below_floor(&y(-2.6e-9), &a));
+        assert_eq!(c.stop.to_bits(), 1e-13f64.to_bits());
+        assert!(!c.below_stop(&[0.1, -2.5e-14], &a, 0), "X = -stop");
+        assert!(c.below_stop(&[0.1, -2.6e-14], &a, 0));
+        assert!(!c.below_stop(&[0.1, -0.0], &a, 0));
+        // Hydrogen: any negative value.
+        assert!(c.below_stop(&[-1e-300, 0.2], &a, 0));
+        assert!(!c.below_stop(&[0.0, 0.2], &a, 0));
+        assert!(!c.below_stop(&[-1e-300, 0.2], &a, 1));
     }
 
     /// `basic.net` mass fractions `h1 he3 he4 c12 n14 o16 ne20 mg24` with
@@ -2554,6 +2660,152 @@ mod tests {
             }
         }
         assert_eq!(word(&c), Some("bdf2"));
+    }
+
+    /// The remap as first written (every old cell tested for every new
+    /// one), kept as the reference for [`remap_cells`].
+    fn remap_cells_all_pairs(
+        dm_old: &[f64],
+        v: &[[f64; 2]],
+        dm_new: &[f64],
+    ) -> Vec<[f64; 2]> {
+        let faces = |dm: &[f64]| -> Vec<(f64, f64)> {
+            let mut out = vec![(0.0, 0.0); dm.len()];
+            let mut below = 0.0;
+            for k in (0..dm.len()).rev() {
+                out[k] = (below, below + dm[k]);
+                below += dm[k];
+            }
+            out
+        };
+        let (fo, fnew) = (faces(dm_old), faces(dm_new));
+        (0..dm_new.len())
+            .map(|j| {
+                let (lo, hi) = fnew[j];
+                let tol = 1e-12 * dm_new[j];
+                let over: Vec<usize> = (0..dm_old.len())
+                    .filter(|&k| fo[k].1 > lo + tol && fo[k].0 < hi - tol)
+                    .collect();
+                match over.as_slice() {
+                    [] => v[0],
+                    [k] => v[*k],
+                    ks => {
+                        let mut acc = [0.0; 2];
+                        let mut mass = 0.0;
+                        for &k in ks {
+                            let m = fo[k].1.min(hi) - fo[k].0.max(lo);
+                            mass += m;
+                            for i in 0..2 {
+                                acc[i] += m * v[k][i];
+                            }
+                        }
+                        std::array::from_fn(|i| acc[i] / mass)
+                    }
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_walking_remap_gives_the_all_pairs_remaps_bits() {
+        // Meshes from a fixed linear congruential sequence: masses from
+        // 1e-6 to 1 (g, scaled), new meshes made by splitting, merging and
+        // moving old faces, and a mesh with no relation to the old one.
+        let mut state = 12_345u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(state >> 8) / f64::from(1u32 << 24)
+        };
+        for _ in 0..200 {
+            let n_old = 1 + (0..60).filter(|_| next() < 0.5).count();
+            let dm_old: Vec<f64> =
+                (0..n_old).map(|_| 1e32 * (1e-6 + next())).collect();
+            let v: Vec<[f64; 2]> =
+                (0..n_old).map(|_| [next() - 0.5, next() * 1e-3]).collect();
+            let mut dm_new = Vec::new();
+            for &m in &dm_old {
+                let r = next();
+                if r < 0.3 {
+                    dm_new.push(m * 0.5);
+                    dm_new.push(m - m * 0.5);
+                } else if r < 0.5 && !dm_new.is_empty() {
+                    let last = dm_new.len() - 1;
+                    dm_new[last] += m;
+                } else if r < 0.7 {
+                    let f = 0.2 + 0.6 * next();
+                    dm_new.push(m * f);
+                    dm_new.push(m * (1.0 - f));
+                } else {
+                    dm_new.push(m);
+                }
+            }
+            let fresh: Vec<f64> =
+                (0..n_old + 3).map(|_| 1e32 * (1e-6 + next())).collect();
+            for new in [&dm_new, &fresh] {
+                let got = remap_cells(&dm_old, &v, new);
+                let want = remap_cells_all_pairs(&dm_old, &v, new);
+                for (g, w) in got.iter().zip(&want) {
+                    for i in 0..2 {
+                        assert_eq!(g[i].to_bits(), w[i].to_bits());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_solve_puts_the_cells_with_a_negative_start_on_backward_euler() {
+        // A hot cell burns h1 from 0.7 to 0.34 over 5e14 s, then takes a
+        // step three times longer: w = 3, c = 9 / 7, and the start Y_n + c
+        // B_n of h1 is -0.12. Newton fails from it (40 iterations); the
+        // hot cell goes to backward Euler and the step is that of backward
+        // Euler from the same state (h1 0.076). The cold cell beside it
+        // does not burn. (At w = 5 backward Euler fails too.)
+        let hot = <Exact as MathPolicy>::ln(2.5e7);
+        let cold = <Exact as MathPolicy>::ln(1e4);
+        let mut s = zone(1e13, &[hot, cold], &[comp(0.7), comp(0.7)]);
+        let a = faces(2, &[], 0.0, 1.0);
+        let c = bdf2();
+        step(&c, &mut s, &a, 5e14);
+        let after_first = s.clone();
+        step(&c, &mut s, &a, 1.5e15);
+        assert_eq!(word(&c), Some("failed solve"));
+        let mut be = after_first;
+        let mut c_be = bdf2();
+        c_be.bdf2 = false;
+        step(&c_be, &mut be, &a, 1.5e15);
+        for i in 0..8 {
+            let (u, v) = (s.x.get(i, 0), be.x.get(i, 0));
+            assert!(
+                (u - v).abs() <= 1e-12 * v.abs().max(1e-30),
+                "species {i}: {u:e} vs backward Euler {v:e}"
+            );
+        }
+        assert!(s.x.get(0, 0) >= 0.0);
+    }
+
+    #[test]
+    fn a_later_pass_of_the_same_step_starts_with_the_held_cells() {
+        let cold = <Exact as MathPolicy>::ln(1e4);
+        let s = zone(1e13, &[cold; 3], &[comp(0.7); 3]);
+        let c = bdf2();
+        c.increments.lock().expect("lock").held = Some(Held {
+            age: 1e13,
+            dt: 2e12,
+            dm: s.dm.clone(),
+            be: vec![false, true, false],
+        });
+        let mut be = vec![false; 3];
+        c.held_cells(&s, 2e12, &mut be).expect("ok");
+        assert_eq!(be, [false, true, false]);
+        // Another step, or another mesh: nothing held.
+        let mut be = vec![false; 3];
+        c.held_cells(&s, 1e12, &mut be).expect("ok");
+        assert_eq!(be, [false; 3]);
+        let mut moved = s.clone();
+        moved.dm[0] *= 1.0 + f64::EPSILON;
+        c.held_cells(&moved, 2e12, &mut be).expect("ok");
+        assert_eq!(be, [false; 3]);
     }
 
     #[test]
