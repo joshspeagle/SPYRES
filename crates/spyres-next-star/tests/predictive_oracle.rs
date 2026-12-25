@@ -34,7 +34,7 @@ use spyres_next_star::predictive::{
 };
 use spyres_next_star::predictive_trial::LabTrial;
 use spyres_next_star::run::Micro;
-use spyres_next_star::species::NAMES;
+use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 use spyres_star::controls::mix_wind::PredictiveParamSet;
 use spyres_star::hydro::vars::do1_mlt_2;
@@ -484,12 +484,22 @@ fn sets_for_any_zone_and_boundary_match_the_frozen_step() {
     )]);
 }
 
+/// The species of `basic.net`, the frozen model's network, in state
+/// order.
+fn basic_names() -> Vec<String> {
+    Species::of_net_name("basic.net")
+        .expect("basic.net")
+        .names()
+        .to_vec()
+}
+
 /// This crate's state of the frozen model `m` (same cells, the eight
 /// species of `basic.net` in state order).
 fn lab_state(m: &StarModel) -> State {
     let nz = m.nz;
-    let mut x = SpeciesMajor::zeros(NAMES.len(), nz);
-    for (s, name) in NAMES.iter().enumerate() {
+    let names = basic_names();
+    let mut x = SpeciesMajor::zeros(names.len(), nz);
+    for (s, name) in names.iter().enumerate() {
         let i = m.iso_names.iter().position(|n| n == name).expect("species");
         for k in 0..nz {
             x.set(s, k, m.xa[k * m.species + i]);
@@ -497,7 +507,7 @@ fn lab_state(m: &StarModel) -> State {
     }
     assert_eq!(
         m.species,
-        NAMES.len(),
+        names.len(),
         "the frozen model's net is basic.net"
     );
     State {
@@ -567,7 +577,7 @@ fn lab_trials(c: &Case, faces: usize, rel_d: f64) {
     };
     // The frozen model's species order is the state order (checked in
     // `lab_state` by name).
-    for (s, name) in NAMES.iter().enumerate() {
+    for (s, name) in basic_names().iter().enumerate() {
         assert_eq!(&off.iso_names[s], name, "species order");
     }
     let p = Predictive {

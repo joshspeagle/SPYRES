@@ -39,7 +39,6 @@ pub use crate::mixstages::mix_table;
 use crate::mlt::{Convection, Criterion, FaceOut, MixClass};
 use crate::overshoot::Overshoot;
 use crate::physics::{face_masses, face_mixing, Cell, CellData};
-use crate::species::N_SPECIES;
 use spyres_next_num::Plain;
 use std::sync::{Arc, Mutex};
 
@@ -549,7 +548,7 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
             lo[k] = a[k] * f;
             up[k] = a[k + 1] * f;
         }
-        let mut cols: Vec<Vec<f64>> = (0..N_SPECIES)
+        let mut cols: Vec<Vec<f64>> = (0..state.x.n_species())
             .map(|s| state.x.species(s).to_vec())
             .collect();
         let mut views: Vec<&mut [f64]> =

@@ -20,7 +20,6 @@ use spyres_next_engine::noop::{AlwaysRefresh, NoEvents};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
 use spyres_next_micro::{Chunked, KapSource, OracleEos, OracleKap, OracleNeu};
-use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::Exact;
 
 use crate::burn::SplitBurn;
@@ -31,6 +30,7 @@ use crate::mixing::ConvectiveMixing;
 use crate::mlt::{Convection, Criterion};
 use crate::physics::StarStructure;
 use crate::response::{BurnRecord, ResponseCorrector};
+use crate::species::StarNetwork;
 use crate::time::{
     BeVarcontrol, LieSplitting, MesaController, RemainingError, StarController,
     TrustRegion,
@@ -574,11 +574,13 @@ impl StarConfig {
         &self,
         faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
         lnuc_div_l: Option<Arc<std::sync::atomic::AtomicU64>>,
+        species: Arc<crate::species::Species>,
     ) -> crate::mesa_limits::MesaLimits {
         crate::mesa_limits::MesaLimits::new(
             self.mesa_limits,
             self.mesa_controls.clone(),
             faces,
+            species,
         )
         .with_lnuc_div_l(lnuc_div_l)
     }
@@ -587,7 +589,7 @@ impl StarConfig {
     /// configuration; `generation` is the remesher's count of remeshes.
     fn composer(
         &self,
-        net: &Arc<CompiledNetwork>,
+        net: &Arc<StarNetwork>,
         generation: &Arc<AtomicU64>,
     ) -> Composer {
         let mut composer = Composer::new(Arc::clone(net), self.x_floor);
@@ -638,7 +640,7 @@ impl StarConfig {
         &self,
         eos: &OracleEos,
         kap: &OracleKap,
-        net: &Arc<CompiledNetwork>,
+        net: &Arc<StarNetwork>,
     ) -> Option<crate::predictive_trial::PredictiveMixing> {
         if !self.predictive.is_on() {
             return None;
@@ -670,7 +672,7 @@ impl StarConfig {
         &self,
         eos: OracleEos,
         kap: OracleKap,
-        net: Arc<CompiledNetwork>,
+        net: Arc<StarNetwork>,
     ) -> Components<Exact, StarRecipe> {
         let mut mesh = StarMesh::new(
             WindMesh::new(self.wind_engine_remap),
@@ -746,7 +748,11 @@ impl StarConfig {
                 fallback: self.fallback_controller(),
                 scheduled_taken: 0,
             },
-            limits: self.limits(faces.clone(), lnuc_div_l),
+            limits: self.limits(
+                faces.clone(),
+                lnuc_div_l,
+                Arc::clone(&net.species),
+            ),
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(
@@ -775,10 +781,12 @@ impl StarConfig {
                 };
                 t.remove_singletons = self.remove_singletons;
                 t.overshoot.clone_from(&self.overshoot);
-                t.species = crate::species::A
+                t.species = net
+                    .species
+                    .a()
                     .iter()
                     .copied()
-                    .zip(crate::species::Z)
+                    .zip(net.species.z().iter().copied())
                     .collect();
                 t.glitches = self.glitches;
                 t.min_d_mix = self.min_d_mix;

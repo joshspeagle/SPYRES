@@ -16,13 +16,19 @@ use std::path::Path;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::response::ResponseCorrector;
-use spyres_next_star::run::{evolve, load_start, render_history};
-use spyres_next_star::species::H1;
+use spyres_next_star::run::{evolve, load_start_for, render_history};
+use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
+/// The frozen steps (s) from the step that made `first_model` on, looked
+/// up by model number in a history: the step that made model `m` is the
+/// age from the row of model `m - 1` (age 0 before model 1). Steps run
+/// while the models stay consecutive; a history without the step that
+/// made `first_model` is refused.
 fn frozen_dts(
     env: &Env,
     dir: &Path,
+    first_model: u64,
 ) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
     // `STAR_DT_HISTORY=<history.data>`: take the frozen steps from another
     // run's history (e.g. the full reference run when the capture window
@@ -31,24 +37,45 @@ fn frozen_dts(
         || dir.join("trace/LOGS/history.data"),
         std::path::PathBuf::from,
     );
-    let text = std::fs::read_to_string(path)?;
+    let text = std::fs::read_to_string(&path)?;
     let lines: Vec<&str> = text.lines().collect();
     let names: Vec<&str> = lines[5].split_whitespace().collect();
-    let ia = names
-        .iter()
-        .position(|n| *n == "star_age")
-        .ok_or("star_age")?;
-    let mut prev = 0.0;
-    let mut out = Vec::new();
+    let col =
+        |name: &'static str| names.iter().position(|n| *n == name).ok_or(name);
+    let (ia, im) = (col("star_age")?, col("model_number")?);
+    let mut by_model = std::collections::BTreeMap::new();
+    let mut prev: Option<(u64, f64)> = None;
     for l in &lines[6..] {
-        let age: f64 = l
-            .split_whitespace()
-            .nth(ia)
-            .ok_or("row")?
-            .replace('D', "E")
-            .parse()?;
-        out.push((age - prev) * spyres_next_star::consts::YEAR);
-        prev = age;
+        let w: Vec<&str> = l.split_whitespace().collect();
+        let m: u64 = w.get(im).ok_or("row")?.parse()?;
+        let age: f64 = w.get(ia).ok_or("row")?.replace('D', "E").parse()?;
+        let made_from = match prev {
+            None if m == 1 => Some(0.0),
+            Some((pm, pa)) if pm + 1 == m => Some(pa),
+            _ => None,
+        };
+        match made_from {
+            Some(a0) => {
+                by_model.insert(m, (age - a0) * spyres_next_star::consts::YEAR)
+            }
+            None => by_model.remove(&m),
+        };
+        prev = Some((m, age));
+    }
+    let out: Vec<f64> = (first_model..)
+        .map_while(|m| by_model.get(&m).copied())
+        .collect();
+    if out.is_empty() {
+        let range = match (by_model.keys().next(), by_model.keys().last()) {
+            (Some(a), Some(b)) => format!("steps that made models {a} to {b}"),
+            _ => "no steps".to_owned(),
+        };
+        return Err(format!(
+            "the dt history {} has no step that made model {first_model} \
+             ({range}); give one with STAR_DT_HISTORY",
+            path.display()
+        )
+        .into());
     }
     Ok(out)
 }
@@ -155,10 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(m) => arg_max_steps.min(m.saturating_sub(first_model)),
         None => arg_max_steps,
     };
-    let dts: Vec<f64> = frozen_dts(&env, dir)?
-        .into_iter()
-        .skip(usize::try_from(first_model - 1)?)
-        .collect();
+    let dts: Vec<f64> = frozen_dts(&env, dir, first_model)?;
     // `control[-lte][:target]`: own error control with the change measure
     // or the local-error estimate, and an optional time tolerance.
     let (kind, target) = mode
@@ -620,7 +644,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let face_log: Option<spyres_next_star::mixing::FaceLog> =
         on("STAR_FACE_LOG")?.then(spyres_next_star::mixing::FaceLog::default);
     cfg.face_log.clone_from(&face_log);
-    let mut start = load_start(dir, first_model)?;
+    // The network's species: the capture must hold the same species in
+    // the same order.
+    let species = Species::of_net_name(&cfg.net_name)
+        .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    let mut start = load_start_for(dir, first_model, &species)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = env.num::<usize>("STAR_REFINE")? {
         start = spyres_next_star::refine::refine(&start, n)?;
@@ -716,7 +744,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 t,
                 "{k}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
                 m[k], s.dm[k], s.ln_r[k], s.lum[k], s.ln_t[k], s.ln_rho[k],
-                s.x.get(H1, k), s.x.get(2, k)
+                s.x.get(species.h1, k), s.x.get(species.he4, k)
             );
                 t.pop();
                 for i in 0..s.x.n_species() {
@@ -1128,7 +1156,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r.hook
     );
     if cfg.mesa_limits {
-        write_mesa_limits(&mut txt, &cfg, &res.steps);
+        write_mesa_limits(&mut txt, &cfg, &species, &res.steps);
     }
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let _ = writeln!(
@@ -1553,11 +1581,22 @@ impl Env {
 fn write_mesa_limits(
     txt: &mut String,
     cfg: &StarConfig,
+    species: &Species,
     steps: &[spyres_next_star::run::StepRecord],
 ) {
     // The limits not applied are listed with everything else this run
     // lacks, by `spyres_next_star::missing`.
     let c = &cfg.mesa_controls;
+    // The centre limits MESA skips for this network (`net_iso == 0`).
+    for (name, absent) in
+        spyres_next_star::mesa_limits::skipped_for_species(species)
+    {
+        let _ = writeln!(
+            txt,
+            "mesa limits: {name} skipped, as in MESA: the network has no {}",
+            absent.join(", ")
+        );
+    }
     // rel_E_err = |error_in_energy_conservation / total_energy_end|
     // (timestep.f90:2032), with the step's conservative energy error
     // (erg s^-1) times dt, after acceptance.

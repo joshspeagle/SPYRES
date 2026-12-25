@@ -3,8 +3,92 @@
 //! hand from the `timestep.f90` formulas cited at each check.
 
 use super::*;
-use crate::species::{C12, H1, HE4, NE20, O16};
+use crate::species::Species;
 use spyres_next_engine::state::SpeciesMajor;
+
+/// Species indices of `basic.net` in [`basic`], the network of these
+/// tests.
+const H1: usize = 0;
+const HE4: usize = 2;
+const C12: usize = 3;
+const O16: usize = 5;
+const NE20: usize = 6;
+
+/// The `basic.net` species table.
+fn basic() -> Arc<Species> {
+    let names = ["h1", "he3", "he4", "c12", "n14", "o16", "ne20", "mg24"];
+    Arc::new(
+        Species::new(
+            names.iter().map(|s| (*s).to_owned()).collect(),
+            vec![1.0, 3.0, 4.0, 12.0, 14.0, 16.0, 20.0, 24.0],
+            vec![1.0, 2.0, 2.0, 6.0, 7.0, 8.0, 10.0, 12.0],
+        )
+        .expect("basic.net species"),
+    )
+}
+
+#[test]
+fn test_species_constants_are_the_basic_table_indices() {
+    let sp = basic();
+    for (i, n) in [
+        (H1, "h1"),
+        (HE4, "he4"),
+        (C12, "c12"),
+        (O16, "o16"),
+        (NE20, "ne20"),
+    ] {
+        assert_eq!(sp.index(n), Some(i), "{n}");
+    }
+}
+
+#[test]
+fn basic_net_skips_only_the_silicon_centre_limits() {
+    // basic.net has no si28 (`check_lg_XSi_cntr`, `check_XSi_cntr`).
+    let got = skipped_for_species(&basic());
+    assert_eq!(
+        got,
+        vec![
+            ("delta_lg_XSi_cntr", vec!["si28"]),
+            ("delta_XSi_cntr", vec!["si28"]),
+        ]
+    );
+}
+
+#[test]
+fn without_oxygen_the_oxygen_centre_limits_are_skipped_and_carbon_kept() {
+    // `check_lg_XC_cntr` returns when h1, he4 or c12 is absent
+    // (`timestep.f90:1591-1594`), `check_lg_XO_cntr` also without o16 and
+    // `check_XO_cntr` only without o16 (`timestep.f90:1841-1842`).
+    let sp = Species::new(
+        vec!["h1".into(), "he4".into(), "c12".into()],
+        vec![1.0, 4.0, 12.0],
+        vec![1.0, 2.0, 6.0],
+    )
+    .expect("species");
+    let names: Vec<&str> =
+        skipped_for_species(&sp).iter().map(|s| s.0).collect();
+    assert!(!names.contains(&"delta_lg_XC_cntr"));
+    assert!(!names.contains(&"delta_XC_cntr"));
+    assert!(names.contains(&"delta_lg_XO_cntr"));
+    assert!(names.contains(&"delta_XO_cntr"));
+}
+
+#[test]
+fn centre_carbon_and_oxygen_limits_are_skipped_without_those_species() {
+    // `check_XC_cntr` and friends return when `net_iso` is 0
+    // (`timestep.f90:1789-1790`).
+    let sp = Species::new(
+        vec!["h1".into(), "he4".into()],
+        vec![1.0, 4.0],
+        vec![1.0, 2.0],
+    )
+    .expect("species");
+    let lim =
+        MesaLimits::new(true, MesaLimitControls::default(), None, Arc::new(sp));
+    assert_eq!(lim.iso("c12"), None);
+    assert_eq!(lim.iso("o16"), None);
+    assert_eq!(lim.iso("he4"), Some(1));
+}
 
 fn state(ln_rho: &[f64], ln_t: &[f64], ln_r: &[f64]) -> State {
     let nz = ln_rho.len();
@@ -48,7 +132,7 @@ fn faces() -> Arc<Mutex<Vec<bool>>> {
 
 fn mk_lnuc(c: MesaLimitControls, lnuc_div_l: f64) -> MesaLimits {
     let slot = Arc::new(AtomicU64::new(lnuc_div_l.to_bits()));
-    MesaLimits::new(true, c, Some(faces())).with_lnuc_div_l(Some(slot))
+    MesaLimits::new(true, c, Some(faces()), basic()).with_lnuc_div_l(Some(slot))
 }
 
 fn ratios(lim: &MesaLimits, a: &State, b: &State) -> Vec<f64> {
@@ -411,10 +495,11 @@ fn mixed_faces_that_are_missing_or_of_the_wrong_length_stop_the_run() {
     let (a, b) = pair();
     let c = MesaLimitControls::default();
     let slot = || Some(Arc::new(AtomicU64::new(1.0_f64.to_bits())));
-    let none = MesaLimits::new(true, c.clone(), None).with_lnuc_div_l(slot());
+    let none =
+        MesaLimits::new(true, c.clone(), None, basic()).with_lnuc_div_l(slot());
     assert!(matches!(none.evaluate(&a, &b, false, false), Outcome::Stop(_)));
     let short = Some(Arc::new(Mutex::new(vec![false; 6])));
-    let lim = MesaLimits::new(true, c, short).with_lnuc_div_l(slot());
+    let lim = MesaLimits::new(true, c, short, basic()).with_lnuc_div_l(slot());
     let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
         panic!()
     };
@@ -436,7 +521,7 @@ fn near_zams_gate_reads_lnuc_div_l_of_the_try_and_stops_without_it() {
     let r = ratios(&mk_lnuc(c.clone(), 0.5), &a, &b);
     assert_eq!(r[tlim::DLGT_CNTR], 0.0);
     // Not passed in (or not yet written, NaN): a stop, not a guess.
-    let none = MesaLimits::new(true, c.clone(), Some(faces()));
+    let none = MesaLimits::new(true, c.clone(), Some(faces()), basic());
     assert!(matches!(none.evaluate(&a, &b, false, false), Outcome::Stop(_)));
     let nan = mk_lnuc(c, f64::NAN);
     assert!(matches!(nan.evaluate(&a, &b, false, false), Outcome::Stop(_)));

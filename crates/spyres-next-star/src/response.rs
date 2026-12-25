@@ -35,14 +35,13 @@
 //! skipped and the estimate is the step's splitting error.
 //!
 //! Every network quantity here is the composition solve's last evaluation
-//! per zone, reused: the corrector evaluates no network of its own.
+//! per zone, reused: the corrector evaluates no network of its own. The
+//! species count `n` is the network's, read from the lengths of the
+//! inputs (`#2228`).
 
 use std::sync::{Arc, Mutex};
 
-use crate::dense::{lu_factor_n, lu_solve_n};
-use crate::species::{H1, HE4, N_SPECIES};
-
-const N: usize = N_SPECIES;
+use crate::dense::{lu_factor, lu_solve};
 
 /// Settings of the response corrector.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,11 +88,11 @@ pub type SharedBurn = Arc<Mutex<BurnRecord>>;
 #[derive(Debug, Default)]
 pub(crate) struct ResponseTry {
     /// Network Jacobian per zone at its last evaluation, column-major
-    /// `d(dY_i/dt)/dY_j` (s^-1).
-    pub jac: Vec<[f64; N * N]>,
+    /// `d(dY_i/dt)/dY_j` (s^-1), `n * n` per zone, zone after zone.
+    pub jac: Vec<f64>,
     /// Per zone: `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
-    /// species-wise.
-    pub pp: Vec<[f64; 3 * N]>,
+    /// species-wise, `3 n` per zone, zone after zone.
+    pub pp: Vec<f64>,
     /// The burn's step (s) and predicted `ln rho`, `ln T`.
     pub dt: f64,
     pub ln_rho: Vec<f64>,
@@ -111,22 +110,23 @@ pub(crate) struct ResponseTry {
     pub first_burn: f64,
 }
 
-/// Which species are fast on the step: `dt |J_ii| > cut`.
-fn fast_species(dt: f64, cut: f64, jac: &[f64]) -> [bool; N] {
-    std::array::from_fn(|i| dt * jac[i * N + i].abs() > cut)
+/// Which of the `n` species are fast on the step: `dt |J_ii| > cut`.
+fn fast_species(dt: f64, cut: f64, jac: &[f64], n: usize) -> Vec<bool> {
+    (0..n).map(|i| dt * jac[i * n + i].abs() > cut).collect()
 }
 
 /// `I - dt J` over the fast species (identity rows and columns for the
-/// slow ones), column-major.
-fn fast_block(dt: f64, fast: [bool; N], jac: &[f64]) -> [f64; N * N] {
-    let mut m = [0.0; N * N];
-    for j in 0..N {
-        for i in 0..N {
+/// slow ones), column-major `n x n`, `n = fast.len()`.
+fn fast_block(dt: f64, fast: &[bool], jac: &[f64]) -> Vec<f64> {
+    let n = fast.len();
+    let mut m = vec![0.0; n * n];
+    for j in 0..n {
+        for i in 0..n {
             if fast[i] && fast[j] {
-                m[j * N + i] = -dt * jac[j * N + i];
+                m[j * n + i] = -dt * jac[j * n + i];
             }
         }
-        m[j * N + j] += 1.0;
+        m[j * n + j] += 1.0;
     }
     m
 }
@@ -134,8 +134,8 @@ fn fast_block(dt: f64, fast: [bool; N], jac: &[f64]) -> [f64; N * N] {
 /// `d eps / d ln q` along the burn's backward Euler solution, `Y = Y0 +
 /// dt f(Y, q)` (mixing left out): `fixed + d eps / dY . (I - dt J)^-1 dt
 /// df / d ln q` over the fast species. `fixed` is the partial at fixed
-/// composition, `df` the species' `d(dY/dt)/d ln q`; a singular block
-/// returns `fixed`.
+/// composition, `df` the species' `d(dY/dt)/d ln q` (its length is the
+/// species count); a singular block returns `fixed`.
 #[must_use]
 pub fn along_solution(
     dt: f64,
@@ -145,59 +145,64 @@ pub fn along_solution(
     d_eps_dy: &[f64],
     fixed: f64,
 ) -> f64 {
-    let fast = fast_species(dt, cut, jac);
-    let mut m = fast_block(dt, fast, jac);
-    let mut piv = [0usize; N];
-    if lu_factor_n::<N, { N * N }>(&mut m, &mut piv).is_err() {
+    let n = df.len();
+    let fast = fast_species(dt, cut, jac, n);
+    let mut m = fast_block(dt, &fast, jac);
+    let mut piv = vec![0usize; n];
+    if lu_factor(&mut m, n, &mut piv).is_err() {
         return fixed;
     }
-    let mut z: [f64; N] =
-        std::array::from_fn(|i| if fast[i] { dt * df[i] } else { 0.0 });
-    lu_solve_n::<N, { N * N }>(&m, &piv, &mut z);
-    fixed + (0..N).map(|i| d_eps_dy[i] * z[i]).sum::<f64>()
+    let mut z: Vec<f64> = (0..n)
+        .map(|i| if fast[i] { dt * df[i] } else { 0.0 })
+        .collect();
+    lu_solve(&m, n, &piv, &mut z);
+    fixed + (0..n).map(|i| d_eps_dy[i] * z[i]).sum::<f64>()
 }
 
-/// Inverse of a column-major `N x N` matrix, `None` when singular.
-fn inverse(m: &[f64; N * N]) -> Option<[f64; N * N]> {
-    let mut lu = *m;
-    let mut piv = [0usize; N];
-    lu_factor_n::<N, { N * N }>(&mut lu, &mut piv).ok()?;
-    let mut inv = [0.0; N * N];
-    for j in 0..N {
-        let mut e = [0.0; N];
+/// Inverse of a column-major `n x n` matrix, `None` when singular.
+fn inverse(m: &[f64], n: usize) -> Option<Vec<f64>> {
+    let mut lu = m.to_vec();
+    let mut piv = vec![0usize; n];
+    lu_factor(&mut lu, n, &mut piv).ok()?;
+    let mut inv = vec![0.0; n * n];
+    let mut e = vec![0.0; n];
+    for j in 0..n {
+        e.fill(0.0);
         e[j] = 1.0;
-        lu_solve_n::<N, { N * N }>(&lu, &piv, &mut e);
-        inv[j * N..(j + 1) * N].copy_from_slice(&e);
+        lu_solve(&lu, n, &piv, &mut e);
+        inv[j * n..(j + 1) * n].copy_from_slice(&e);
     }
     Some(inv)
 }
 
 /// The change of a zone's molar abundances (mol g^-1) along the burn's
 /// backward Euler response to `d ln rho`, `d ln T`, over the fast species
-/// (`jac`, `pp` as in [`ResponseTry`]); `None` when the block is singular.
+/// (`jac` `n x n`, `pp` `3 n`, one zone's part of [`ResponseTry`]);
+/// `None` when the block is singular.
 #[must_use]
 pub fn zone_response(
     dt: f64,
     cut: f64,
-    jac: &[f64; N * N],
-    pp: &[f64; 3 * N],
+    jac: &[f64],
+    pp: &[f64],
     d_ln_rho: f64,
     d_ln_t: f64,
-) -> Option<[f64; N]> {
-    let fast = fast_species(dt, cut, jac);
-    let mut rhs = [0.0; N];
-    for i in (0..N).filter(|&i| fast[i]) {
-        rhs[i] = dt * (pp[i] * d_ln_rho + pp[N + i] * d_ln_t);
+) -> Option<Vec<f64>> {
+    let n = pp.len() / 3;
+    let fast = fast_species(dt, cut, jac, n);
+    let mut rhs = vec![0.0; n];
+    for i in (0..n).filter(|&i| fast[i]) {
+        rhs[i] = dt * (pp[i] * d_ln_rho + pp[n + i] * d_ln_t);
     }
     #[allow(clippy::float_cmp)]
     if rhs.iter().all(|&v| v == 0.0) {
-        return Some([0.0; N]);
+        return Some(vec![0.0; n]);
     }
-    let inv = inverse(&fast_block(dt, fast, jac))?;
-    let mut out = [0.0; N];
-    for j in 0..N {
-        for i in 0..N {
-            out[i] += inv[j * N + i] * rhs[j];
+    let inv = inverse(&fast_block(dt, &fast, jac), n)?;
+    let mut out = vec![0.0; n];
+    for j in 0..n {
+        for i in 0..n {
+            out[i] += inv[j * n + i] * rhs[j];
         }
     }
     Some(out)
@@ -210,23 +215,27 @@ pub fn zone_response(
 /// mixed faces (`a_k > 0`, `a` per face, `nz + 1`); an unmixed cell is its
 /// own region. In a region of mass `M`, backward Euler with complete
 /// mixing gives `dY_h1 = dt sum_j dm_j (d f_h1 / d ln q)_j d ln q_j / (M
-/// (1 - dt <J>))`, `<J>` the mass mean of `d f_h1 / dY_h1`.
+/// (1 - dt <J>))`, `<J>` the mass mean of `d f_h1 / dY_h1`. `jac` and
+/// `pp` are per zone as in [`ResponseTry`] for `n` species, `h1` and
+/// `he4` the species indices.
 #[must_use]
 pub fn region_response(
-    jac: &[[f64; N * N]],
-    pp: &[[f64; 3 * N]],
+    (n, h1, he4): (usize, usize, usize),
+    jac: &[f64],
+    pp: &[f64],
     dm: &[f64],
     a: &[f64],
     dt: f64,
 ) -> Vec<[f64; 4]> {
-    let nz = jac.len();
+    let nz = dm.len();
     let per: Vec<[f64; 4]> = (0..nz)
         .map(|k| {
+            let (jk, pk) = (&jac[k * n * n..], &pp[k * 3 * n..]);
             [
-                pp[k][N + H1],
-                pp[k][H1],
-                jac[k][H1 * N + H1],
-                pp[k][2 * N + H1] - 0.25 * pp[k][2 * N + HE4],
+                pk[n + h1],
+                pk[h1],
+                jk[h1 * n + h1],
+                pk[2 * n + h1] - 0.25 * pk[2 * n + he4],
             ]
         })
         .collect();
@@ -357,6 +366,9 @@ pub fn estimate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Species in the test blocks (two take part in the chain).
+    const N: usize = 8;
 
     /// Rate `l = 1e-3 (1 + 4 s + 8 s^2)` of [`chain`] at `s = ln T` and
     /// its derivative.

@@ -48,40 +48,43 @@ use spyres_next_engine::error::{
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_engine::transport::CarryFn;
 use spyres_next_net::provider::NetWorkspace as Workspace;
-use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
+use spyres_next_net::provider::ZoneNet;
 use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
 use crate::block_solve::{self, BlockFailure, BlockSystem, Kernel};
 use crate::physics::abar_zbar;
 use crate::response::{self, ResponseCorrector, ResponseTry, SharedBurn};
 use crate::snap::{Reader, Writer};
-use crate::species::{A, H1, HE4, N_SPECIES};
+use crate::species::StarNetwork;
 use crate::xa_limits::{Rejection, XaLimits};
 
 /// One zone chunk's network workspace, shared with the pool's workers.
 type ChunkWs = Arc<Mutex<(Workspace, ZoneNet)>>;
 
 /// One composition iteration's network results per zone, kept for reuse
-/// by the next iteration (`#2228`).
-struct NetMemo {
+/// by the next iteration (`#2228`); `N` species, `NN = N * N`, `N3 = 3 N`.
+struct NetMemo<const N: usize, const NN: usize, const N3: usize> {
     /// Molar abundances the network was evaluated at.
     y: Arc<Vec<[f64; N]>>,
     /// `dY/dt` (mol g^-1 s^-1).
     dydt: Vec<[f64; N]>,
     /// Column-major `d(dY_i/dt)/dY_j` (s^-1).
-    jac: Vec<[f64; N * N]>,
+    jac: Vec<[f64; NN]>,
     /// `eps_nuc` (erg g^-1 s^-1) and its `ln rho`, `ln T` partials at
     /// fixed composition, for the response corrector.
     eps: Vec<[f64; 3]>,
     /// `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
     /// species-wise, for the response corrector.
-    pp: Vec<[f64; 3 * N]>,
+    pp: Vec<[f64; N3]>,
 }
 
 /// Zones per parallel chunk of the network loop.
 const CHUNK: usize = 16;
 
-const N: usize = N_SPECIES;
+/// Species counts the composition solve is compiled for: one fixed-size
+/// instance per count, picked once per call from the network's count
+/// (`#2228`). Other counts are refused.
+pub const SIZES: &[usize] = &[8, 18, 21, 22];
 
 /// `(age, ln rho, ln T)` of a step's start state.
 type StartState = (f64, Vec<f64>, Vec<f64>);
@@ -90,7 +93,7 @@ type StartState = (f64, Vec<f64>, Vec<f64>);
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Composer {
-    net: Arc<CompiledNetwork>,
+    net: Arc<StarNetwork>,
     /// One network workspace per zone chunk ([`CHUNK`]).
     ws: Mutex<Vec<ChunkWs>>,
     /// Floor on the mass fraction in the centre cell when measuring the
@@ -249,7 +252,7 @@ fn err(message: String) -> EngineError {
 
 /// The audit's stopped iterate, its burn rates, the stopping correction
 /// and the iterations added so far.
-type AuditStart = (Vec<[f64; N]>, Vec<[f64; N]>, f64, u32);
+type AuditStart<const N: usize> = (Vec<[f64; N]>, Vec<[f64; N]>, f64, u32);
 
 /// Correction at which the audit takes an iterate as converged.
 pub const AUDIT_STOP: f64 = 1e-12;
@@ -267,8 +270,9 @@ const AUDIT_ITERATIONS: u32 = 60;
 /// `rho / (1 - rho)` of its quiet zones multiplies the largest correction
 /// of the region. Zones with `rho_k > delta` were solved in full and add
 /// nothing. Returns the largest value over the regions (mass fraction).
-fn quiet_error(
-    blk: &[[f64; N * N]],
+fn quiet_error<const N: usize, const NN: usize>(
+    blk: &[[f64; NN]],
+    a: &[f64; N],
     lo: &[f64],
     up: &[f64],
     step: &[[f64; N]],
@@ -294,7 +298,7 @@ fn quiet_error(
             q = q.max(rho / (1.0 - rho));
         }
         for i in 0..N {
-            c = c.max((A[i] * step[k][i]).abs());
+            c = c.max((a[i] * step[k][i]).abs());
         }
     }
     worst.max(q * c)
@@ -305,11 +309,11 @@ impl Composer {
     /// couplings and the residual, by [`crate::block_solve`] with
     /// [`Composer::block`]. No flux crosses the surface or the centre, so
     /// `lo_0` and `up_{nz-1}` are zero (as the LU kernel requires).
-    fn block_solve(
+    fn block_solve<const N: usize, const NN: usize>(
         &self,
         lo: &[f64],
         up: &[f64],
-        blk: &[[f64; N * N]],
+        blk: &[[f64; NN]],
         r: &[[f64; N]],
     ) -> Result<Vec<[f64; N]>, EngineError> {
         let nz = blk.len();
@@ -348,7 +352,7 @@ impl Composer {
 
     /// A composer over `net`.
     #[must_use]
-    pub fn new(net: Arc<CompiledNetwork>, x_floor: f64) -> Self {
+    pub fn new(net: Arc<StarNetwork>, x_floor: f64) -> Self {
         Self {
             net,
             ws: Mutex::new(Vec::new()),
@@ -384,9 +388,10 @@ impl Composer {
     /// `sum_limit` at Newton iteration `iteration`: MESA rejects the try,
     /// so this is a recoverable [`EngineError::Solve`].
     #[allow(clippy::type_complexity)]
-    fn clean(
+    fn clean<const N: usize>(
         &self,
         y: &[[f64; N]],
+        a: &[f64; N],
         min_limit: f64,
         sum_limit: f64,
         iteration: u32,
@@ -394,7 +399,7 @@ impl Composer {
         let mut xc = vec![[0.0; N]; y.len()];
         let mut yc = y.to_vec();
         for (k, yk) in y.iter().enumerate() {
-            let x: [f64; N] = std::array::from_fn(|i| A[i] * yk[i]);
+            let x: [f64; N] = std::array::from_fn(|i| a[i] * yk[i]);
             self.xa_limits
                 .clean(k, &x, min_limit, sum_limit, &mut xc[k])
                 .map_err(|r| {
@@ -418,7 +423,7 @@ impl Composer {
                 .any(|(a, b)| a.to_bits() != b.to_bits())
             {
                 for i in 0..N {
-                    yc[k][i] = xc[k][i] / A[i];
+                    yc[k][i] = xc[k][i] / a[i];
                 }
             }
         }
@@ -709,7 +714,7 @@ impl Composer {
         work: &mut CostCounters,
     ) -> Result<f64, EngineError> {
         if self.response.is_none() {
-            return self.solve::<P>(state, a, dt, work);
+            return self.solve_n::<P>(state, a, dt, work);
         }
         #[allow(clippy::float_cmp)]
         let second = self.corrector
@@ -734,7 +739,7 @@ impl Composer {
             t.go = false;
         }
         drop(t);
-        let burn = self.solve::<P>(state, a, dt, work)?;
+        let burn = self.solve_n::<P>(state, a, dt, work)?;
         let mut t = self
             .response_try
             .lock()
@@ -747,9 +752,43 @@ impl Composer {
         Ok(burn)
     }
 
-    /// See [`Composer::advance`].
+    /// [`Composer::solve`] for the network's species count, one of
+    /// [`SIZES`]; any other count, or a state with another count than the
+    /// network's, is an error.
+    fn solve_n<P: MathPolicy>(
+        &self,
+        state: &mut State,
+        a: &[f64],
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<f64, EngineError> {
+        let n = self.net.species.n();
+        if state.x.n_species() != n {
+            return Err(err(format!(
+                "state has {} species; the network has {n}",
+                state.x.n_species()
+            )));
+        }
+        match n {
+            8 => self.solve::<P, 8, 64, 24>(state, a, dt, work),
+            18 => self.solve::<P, 18, 324, 54>(state, a, dt, work),
+            21 => self.solve::<P, 21, 441, 63>(state, a, dt, work),
+            22 => self.solve::<P, 22, 484, 66>(state, a, dt, work),
+            _ => Err(err(format!(
+                "the composition solve is compiled for {SIZES:?} species, \
+                 not {n}"
+            ))),
+        }
+    }
+
+    /// See [`Composer::advance`]: `N` species, `NN = N * N`, `N3 = 3 N`.
     #[allow(clippy::too_many_lines)]
-    fn solve<P: MathPolicy>(
+    fn solve<
+        P: MathPolicy,
+        const N: usize,
+        const NN: usize,
+        const N3: usize,
+    >(
         &self,
         state: &mut State,
         a: &[f64],
@@ -759,6 +798,9 @@ impl Composer {
         let _timer = spyres_next_micro::timers::guard(
             spyres_next_micro::timers::Slot::Compose,
         );
+        let sp = &self.net.species;
+        let mass_number: [f64; N] = std::array::from_fn(|i| sp.a()[i]);
+        let (h1, he4) = (sp.h1, sp.he4);
         let nz = state.n_zones();
         let mut guard = self
             .ws
@@ -817,26 +859,28 @@ impl Composer {
             self.predict(state, dt)?
         };
         let y0: Vec<[f64; N]> = (0..nz)
-            .map(|k| std::array::from_fn(|i| state.x.get(i, k) / A[i]))
+            .map(|k| {
+                std::array::from_fn(|i| state.x.get(i, k) / mass_number[i])
+            })
             .collect();
         let mut y = y0.clone();
         let y0a = Arc::new(y0.clone());
         let (ln_rho_a, ln_t_a) =
             (Arc::new(ln_rho.clone()), Arc::new(ln_t.clone()));
-        let mut sblk = vec![[0.0; N * N]; nz];
+        let mut sblk = vec![[0.0; NN]; nz];
         let mut r = vec![[0.0; N]; nz];
         let mut f_burn = vec![[0.0; N]; nz];
         // Network outputs of the previous iteration, per zone: a zone whose
         // abundances are bitwise unchanged has bitwise the same network
         // inputs (T and rho are fixed in this solve), so its rates and
         // Jacobian are reused instead of recomputed (`#2228`).
-        let mut memo: Option<Arc<NetMemo>> = None;
+        let mut memo: Option<Arc<NetMemo<N, NN, N3>>> = None;
         // MESA's hard limits at the central temperature of this solve
         // (`star_utils.f90:3162-3196`; T is fixed within the solve).
         let log_tc = ln_t[nz - 1] / std::f64::consts::LN_10;
         let min_limit = self.xa_limits.min_xa_hard_limit_at(log_tc);
         let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
-        let mut audit: Option<AuditStart> = None;
+        let mut audit: Option<AuditStart<N>> = None;
         let mut it: u32 = 0;
         // The last two corrections (lab audit log only).
         let (mut c_last, mut c_stop) = (f64::NAN, (f64::NAN, f64::NAN));
@@ -848,7 +892,8 @@ impl Composer {
             // The physics of this iterate sees the mass fractions cleaned
             // as in MESA's `check1_chem`; the Newton unknown keeps the raw
             // ones (`#2228`).
-            let (xc, yc) = self.clean(&y, min_limit, sum_limit, it)?;
+            let (xc, yc) =
+                self.clean(&y, &mass_number, min_limit, sum_limit, it)?;
             // Network at every cell, and the Newton residual
             // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
             let loop_timer = spyres_next_micro::timers::guard(
@@ -906,7 +951,8 @@ impl Composer {
                                     for (i, &xi) in x.iter().enumerate() {
                                         xs.set(i, 0, xi);
                                     }
-                                    let (abar, zbar) = abar_zbar(&xs, 0);
+                                    let (abar, zbar) =
+                                        abar_zbar(&net.species, &xs, 0);
                                     net.eval_zone::<P>(
                                         ws, &x, lr[k], lt[k], abar, zbar, zn,
                                     )
@@ -934,9 +980,9 @@ impl Composer {
                                     })?;
                                     let mut dydt = [0.0; N];
                                     dydt.copy_from_slice(&zn.dydt[..N]);
-                                    let mut jac = [0.0; N * N];
-                                    jac.copy_from_slice(&zn.jac[..N * N]);
-                                    let mut ppk = [0.0; 3 * N];
+                                    let mut jac = [0.0; NN];
+                                    jac.copy_from_slice(&zn.jac[..NN]);
+                                    let mut ppk = [0.0; N3];
                                     ppk[..N].copy_from_slice(
                                         &zn.d_dydt_d_ln_rho[..N],
                                     );
@@ -974,7 +1020,7 @@ impl Composer {
                             // The reaction block B_k = I - dt J_k, column-major
                             // m[j*N + i]; the mixing enters in the elimination
                             // ([`crate::block_solve`], `#2222`).
-                            let mut m = [0.0; N * N];
+                            let mut m = [0.0; NN];
                             for j in 0..N {
                                 for i in 0..N {
                                     m[j * N + i] = -dt * jac[j * N + i];
@@ -991,9 +1037,9 @@ impl Composer {
                         Ok::<_, EngineError>((fb, rr, dd, jj, eb, pq))
                     },
                 );
-                let mut jac_all = vec![[0.0; N * N]; nz];
+                let mut jac_all = vec![[0.0; NN]; nz];
                 let mut eps_all = vec![[0.0; 3]; nz];
-                let mut pp_all = vec![[0.0; 3 * N]; nz];
+                let mut pp_all = vec![[0.0; N3]; nz];
                 for (c, res) in chunks.into_iter().enumerate() {
                     let (fb, rr, dd, jj, eb, pq) = res?;
                     eps_all[c * CHUNK..c * CHUNK + eb.len()]
@@ -1033,11 +1079,11 @@ impl Composer {
             let (lambda, limit) = {
                 let x: Vec<f64> = y
                     .iter()
-                    .flat_map(|yk| (0..N).map(move |i| A[i] * yk[i]))
+                    .flat_map(|yk| (0..N).map(move |i| mass_number[i] * yk[i]))
                     .collect();
                 let dx: Vec<f64> = d
                     .iter()
-                    .flat_map(|dk| (0..N).map(move |i| A[i] * dk[i]))
+                    .flat_map(|dk| (0..N).map(move |i| mass_number[i] * dk[i]))
                     .collect();
                 self.xa_limits.damping(&x, &dx, N, min_limit)
             };
@@ -1054,7 +1100,7 @@ impl Composer {
                     let s = lambda * d[k][i];
                     step[k][i] = s;
                     y[k][i] += s;
-                    change = change.max((A[i] * s).abs());
+                    change = change.max((mass_number[i] * s).abs());
                 }
             }
             if !change.is_finite() {
@@ -1068,7 +1114,9 @@ impl Composer {
             }
             let c_prev = std::mem::replace(&mut c_last, change);
             let quiet_err = match self.block.quiet {
-                Some(delta) => quiet_error(&sblk, &lo, &up, &step, delta),
+                Some(delta) => {
+                    quiet_error(&sblk, &mass_number, &lo, &up, &step, delta)
+                }
                 _ => 0.0,
             };
             #[allow(clippy::float_cmp)]
@@ -1086,7 +1134,7 @@ impl Composer {
                 let mut at = (0, 0);
                 for k in 0..nz {
                     for i in 0..N {
-                        let e = (A[i] * (y[k][i] - ys[k][i])).abs();
+                        let e = (mass_number[i] * (y[k][i] - ys[k][i])).abs();
                         if e > real {
                             real = e;
                             at = (k, i);
@@ -1132,12 +1180,13 @@ impl Composer {
             if stopped {
                 let centre = nz - 1;
                 let mut burn: f64 = 0.0;
-                let mut at = (0, H1);
+                let mut at = (0, h1);
                 for k in 0..nz {
                     let floor = if k == centre { self.x_floor } else { 1.0 };
-                    for s in [H1, HE4] {
-                        let x = A[s] * y[k][s];
-                        let v = (dt * A[s] * f_burn[k][s]).abs() / x.max(floor);
+                    for s in [h1, he4] {
+                        let x = mass_number[s] * y[k][s];
+                        let v = (dt * mass_number[s] * f_burn[k][s]).abs()
+                            / x.max(floor);
                         if v > burn {
                             burn = v;
                             at = (k, s);
@@ -1146,14 +1195,15 @@ impl Composer {
                 }
                 // The solved mass fractions cleaned as in MESA's
                 // `check1_chem` (`#2228`), and the mass that moves.
-                let (xc, _) = self.clean(&y, min_limit, sum_limit, it)?;
+                let (xc, _) =
+                    self.clean(&y, &mass_number, min_limit, sum_limit, it)?;
                 let mut moved = [0.0; N];
                 let mut moved_abs = [0.0; N];
                 let mut mass = 0.0;
                 for k in 0..nz {
                     mass += state.dm[k];
                     for i in 0..N {
-                        let dx = xc[k][i] - A[i] * y[k][i];
+                        let dx = xc[k][i] - mass_number[i] * y[k][i];
                         moved[i] += state.dm[k] * dx;
                         moved_abs[i] += state.dm[k] * dx.abs();
                         state.x.set(i, k, xc[k][i]);
@@ -1161,6 +1211,15 @@ impl Composer {
                 }
                 self.safeguards.record(|t| {
                     t.xa_clean_solves += 1;
+                    for v in [
+                        &mut t.xa_clean_moved,
+                        &mut t.xa_clean_moved_abs,
+                        &mut t.xa_clean_max_rel,
+                    ] {
+                        if v.len() < N {
+                            v.resize(N, 0.0);
+                        }
+                    }
                     for i in 0..N {
                         t.xa_clean_moved[i] += moved[i];
                         t.xa_clean_moved_abs[i] += moved_abs[i];
@@ -1175,7 +1234,12 @@ impl Composer {
                 }
                 if self.corrector {
                     let xs: Vec<[f64; 2]> = (0..nz)
-                        .map(|k| [A[H1] * y[k][H1], A[HE4] * y[k][HE4]])
+                        .map(|k| {
+                            [
+                                mass_number[h1] * y[k][h1],
+                                mass_number[he4] * y[k][he4],
+                            ]
+                        })
                         .collect();
                     if let Ok(mut p) = self.passes.lock() {
                         if let Some((_, _, _, x1, n)) = p.as_mut() {
@@ -1215,13 +1279,18 @@ impl Composer {
                     let dx: Vec<[f64; 2]> = (0..nz)
                         .map(|k| {
                             [
-                                A[H1] * (y[k][H1] - y0[k][H1]),
-                                A[HE4] * (y[k][HE4] - y0[k][HE4]),
+                                mass_number[h1] * (y[k][h1] - y0[k][h1]),
+                                mass_number[he4] * (y[k][he4] - y0[k][he4]),
                             ]
                         })
                         .collect();
                     let x: Vec<[f64; 2]> = (0..nz)
-                        .map(|k| [A[H1] * y[k][H1], A[HE4] * y[k][HE4]])
+                        .map(|k| {
+                            [
+                                mass_number[h1] * y[k][h1],
+                                mass_number[he4] * y[k][he4],
+                            ]
+                        })
                         .collect();
                     let le = self.local_error(state.age, dt, dx, &x);
                     if le.is_none() {
@@ -1244,7 +1313,7 @@ impl Composer {
                     format!(
                         "cell {} {} core_edge_face {edge}",
                         at.0,
-                        if at.1 == H1 { "h1" } else { "he4" }
+                        if at.1 == h1 { "h1" } else { "he4" }
                     ),
                 );
                 return Ok(burn);
@@ -1263,10 +1332,10 @@ impl Composer {
     /// network data and prediction the back substitution reuses, all
     /// from the last network evaluation per zone (`m`).
     #[allow(clippy::too_many_arguments)]
-    fn record_response(
+    fn record_response<const N: usize, const NN: usize, const N3: usize>(
         &self,
         r: ResponseCorrector,
-        m: &NetMemo,
+        m: &NetMemo<N, NN, N3>,
         state: &State,
         a: &[f64],
         dt: f64,
@@ -1297,7 +1366,17 @@ impl Composer {
                 ]
             })
             .collect();
-        let region = response::region_response(&m.jac, &m.pp, &state.dm, a, dt);
+        let jac: Vec<f64> = m.jac.iter().flatten().copied().collect();
+        let pp: Vec<f64> = m.pp.iter().flatten().copied().collect();
+        let sp = &self.net.species;
+        let region = response::region_response(
+            (N, sp.h1, sp.he4),
+            &jac,
+            &pp,
+            &state.dm,
+            a,
+            dt,
+        );
         if let Some(cell) = &self.burn_record {
             let mut rec = cell
                 .lock()
@@ -1309,8 +1388,8 @@ impl Composer {
             .response_try
             .lock()
             .map_err(|_| err("poisoned response memory".into()))?;
-        t.jac.clone_from(&m.jac);
-        t.pp.clone_from(&m.pp);
+        t.jac = jac;
+        t.pp = pp;
         t.dt = dt;
         t.ln_rho = ln_rho.to_vec();
         t.ln_t = ln_t.to_vec();
@@ -1378,31 +1457,35 @@ impl Composer {
             |j| t.ln_rho[j],
             |j| t.ln_t[j],
         );
+        let sp = &self.net.species;
+        let n = sp.n();
         let mut changed = false;
         let mut clipped = 0u64;
         for k in 0..nz {
             let mut dy = response::zone_response(
                 t.dt,
                 r.fast_rate_above,
-                &t.jac[k],
-                &t.pp[k],
+                &t.jac[k * n * n..(k + 1) * n * n],
+                &t.pp[k * 3 * n..(k + 1) * 3 * n],
                 trial.ln_rho[k] - t.ln_rho[k],
                 trial.ln_t[k] - t.ln_t[k],
             )
             .ok_or_else(|| {
                 err(format!("response corrector: singular block {k}"))
             })?;
-            dy[H1] += s[k];
-            dy[HE4] -= 0.25 * s[k];
-            let mut x: [f64; N] = std::array::from_fn(|i| {
-                let v = trial.x.get(i, k) + A[i] * dy[i];
-                if v < 0.0 {
-                    clipped += 1;
-                    0.0
-                } else {
-                    v
-                }
-            });
+            dy[sp.h1] += s[k];
+            dy[sp.he4] -= 0.25 * s[k];
+            let mut x: Vec<f64> = (0..n)
+                .map(|i| {
+                    let v = trial.x.get(i, k) + sp.a()[i] * dy[i];
+                    if v < 0.0 {
+                        clipped += 1;
+                        0.0
+                    } else {
+                        v
+                    }
+                })
+                .collect();
             let sum: f64 = x.iter().sum();
             for v in &mut x {
                 *v /= sum;
@@ -1448,14 +1531,19 @@ impl Composer {
         }
         let mut ws = self.net.workspace();
         let mut zn = ZoneNet::default();
-        let mut xs = SpeciesMajor::zeros(N, 1);
+        let sp = &self.net.species;
+        let n = sp.n();
+        let mut xs = SpeciesMajor::zeros(n, 1);
+        let mut x = vec![0.0; n];
         let (mut num, mut den, mut worst, mut at) = (0.0, 0.0, 0.0f64, 0);
         for k in 0..nz {
-            let x: [f64; N] = std::array::from_fn(|i| trial.x.get(i, k));
+            for (i, xi) in x.iter_mut().enumerate() {
+                *xi = trial.x.get(i, k);
+            }
             for (i, &xi) in x.iter().enumerate() {
                 xs.set(i, 0, xi);
             }
-            let (abar, zbar) = abar_zbar(&xs, 0);
+            let (abar, zbar) = abar_zbar(sp, &xs, 0);
             self.net
                 .eval_zone::<P>(
                     &mut ws,
@@ -1531,8 +1619,9 @@ mod tests {
     }
 
     fn composer() -> Composer {
-        let net =
-            Arc::new(CompiledNetwork::from_name("basic.net").expect("net"));
+        let net = Arc::new(
+            crate::species::StarNetwork::from_name("basic.net").expect("net"),
+        );
         let mut c = Composer::new(net, 0.01);
         c.mesh_generation = Some(Arc::new(AtomicU64::new(0)));
         c

@@ -10,10 +10,13 @@
 use std::sync::Arc;
 
 use spyres_next_engine::state::{SpeciesMajor, State};
-use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::{CostCounters, Exact};
 use spyres_next_star::compose::Composer;
-use spyres_next_star::species::N_SPECIES;
+use spyres_next_star::species::StarNetwork;
+
+/// Species of `basic.net`, the network of these tests, whose state order
+/// the mass-fraction literals below follow.
+const N_SPECIES: usize = 8;
 
 /// One cell at `T`, `rho` with mass fractions `x`.
 fn cell(t: f64, rho: f64, x: [f64; N_SPECIES]) -> State {
@@ -49,7 +52,7 @@ fn he3_step(c: &Composer, h1: f64, he3: f64) -> Result<Vec<f64>, String> {
 
 #[test]
 fn he3_far_above_equilibrium_over_a_long_step_converges_non_negative() {
-    let net = Arc::new(CompiledNetwork::from_name("basic.net").expect("net"));
+    let net = Arc::new(StarNetwork::from_name("basic.net").expect("net"));
     let c = Composer::new(net, 0.01);
     let he3 = 1e-4;
     let x = he3_step(&c, 0.1, he3).expect("converges under MESA's limits");
@@ -78,7 +81,7 @@ fn burning_cell(t: f64, rho: f64, age: f64) -> State {
 fn a_network_failure_at_a_predicted_state_is_recoverable_and_at_the_start_fatal(
 ) {
     use spyres_next_engine::error::EngineError;
-    let net = Arc::new(CompiledNetwork::from_name("basic.net").expect("net"));
+    let net = Arc::new(StarNetwork::from_name("basic.net").expect("net"));
     let mut work = CostCounters::default();
     // The state of the failure in the timing run with wind (`#2225`):
     // T 5.4e23 K, rho 2.1e27, where the screening is NaN. At the start

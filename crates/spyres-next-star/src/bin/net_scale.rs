@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use rayon::prelude::*;
 use spyres_next_engine::state::SpeciesMajor;
-use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
+use spyres_next_net::provider::ZoneNet;
 use spyres_next_num::Exact;
 use spyres_next_star::physics::abar_zbar;
 use spyres_next_star::run::load_start;
@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Passes over the star inside one parallel region (fork/join cost).
     let inner: usize = args.get(5).map_or(Ok(1), |s| s.parse())?;
     let st = load_start(dir, 1)?;
-    let net = CompiledNetwork::from_name("basic.net")?;
+    let net = spyres_next_star::species::StarNetwork::from_name("basic.net")?;
     let nz = st.n_zones();
     let ns = st.x.n_species();
     for threads in [1usize, 2, 4, 8] {
@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             *v = st.x.get(s, k);
                             xs.set(s, 0, *v);
                         }
-                        let (abar, zbar) = abar_zbar(&xs, 0);
+                        let (abar, zbar) = abar_zbar(&net.species, &xs, 0);
                         net.eval_zone::<Exact>(
                             ws,
                             &x,

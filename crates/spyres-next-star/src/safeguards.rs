@@ -4,10 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::species::N_SPECIES;
-
 /// Running totals of the safeguards.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SafeguardTally {
     /// Remesh energy-solve groups accepted as stalled at the resolution
     /// limit of the equation of state ([`crate::remesh`]).
@@ -29,15 +27,16 @@ pub struct SafeguardTally {
     /// `check1_chem` ([`crate::compose`], `#2228`); rejected tries and
     /// corrector passes included.
     pub xa_clean_solves: u64,
-    /// Per species, the mass the clean-up moved, summed over solves (g;
-    /// positive where it added mass).
-    pub xa_clean_moved: [f64; N_SPECIES],
+    /// Per species (state order; empty before the first solve), the mass
+    /// the clean-up moved, summed over solves (g; positive where it added
+    /// mass).
+    pub xa_clean_moved: Vec<f64>,
     /// Per species, the absolute mass moved, summed over cells and solves
     /// (g).
-    pub xa_clean_moved_abs: [f64; N_SPECIES],
+    pub xa_clean_moved_abs: Vec<f64>,
     /// Per species, the largest absolute mass moved in one solve, over the
     /// star's mass.
-    pub xa_clean_max_rel: [f64; N_SPECIES],
+    pub xa_clean_max_rel: Vec<f64>,
     /// Zones the composition block solve treated as quiet (identity in
     /// place of the reaction block, [`crate::block_solve`]), summed over
     /// Newton iterations.
@@ -84,7 +83,9 @@ impl Safeguards {
     /// The totals so far.
     #[must_use]
     pub fn tally(&self) -> SafeguardTally {
-        self.0.lock().map_or_else(|e| *e.into_inner(), |t| *t)
+        self.0
+            .lock()
+            .map_or_else(|e| e.into_inner().clone(), |t| t.clone())
     }
 
     /// Applies `f` to the totals.

@@ -25,6 +25,7 @@ use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use crate::error::ToyError as StarError;
 use crate::physics::abar_zbar;
 use crate::run::Micro;
+use crate::species::Species;
 
 /// How the history row and the energy check get the accepted state's
 /// microphysics.
@@ -174,7 +175,10 @@ pub fn row_micro(
     if zones.is_empty() {
         return Ok(((d, n), Some(tally), Some(exact)));
     }
-    let (fd, fnet) = micro.evaluate_batch(&subset(state, &zones), state.model_number)?;
+    let (fd, fnet) = micro.evaluate_batch(
+        &subset(&micro.net.species, state, &zones),
+        state.model_number,
+    )?;
     let (mut num, mut den) = (0.0, 0.0);
     for (i, &k) in zones.iter().enumerate() {
         if sampled[k] {
@@ -257,7 +261,11 @@ fn fields(d: &Derived) -> [&Field; 11] {
 }
 
 /// The thermodynamic batch of `zones` of `state`.
-pub(crate) fn subset(state: &State, zones: &[usize]) -> ThermoBatch {
+pub(crate) fn subset(
+    sp: &Species,
+    state: &State,
+    zones: &[usize],
+) -> ThermoBatch {
     let ns = state.x.n_species();
     let mut x = SpeciesMajor::zeros(ns, zones.len());
     let (mut abar, mut zbar) = (Vec::new(), Vec::new());
@@ -265,7 +273,7 @@ pub(crate) fn subset(state: &State, zones: &[usize]) -> ThermoBatch {
         for s in 0..ns {
             x.set(s, i, state.x.get(s, k));
         }
-        let (a, z) = abar_zbar(&state.x, k);
+        let (a, z) = abar_zbar(sp, &state.x, k);
         abar.push(a);
         zbar.push(z);
     }

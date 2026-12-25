@@ -20,18 +20,20 @@ use spyres_next_num::{CostCounters, Exact, MathPolicy};
 use spyres_next_star::physics::thermo_batch;
 use spyres_next_star::remesh::StarMesh;
 use spyres_next_star::run::Micro;
-use spyres_next_star::species::{H1, HE4};
+use spyres_next_star::species::Species;
 use spyres_next_star::wind_mesh::WindMesh;
 use spyres_next_star::StarConfig;
 use spyres_next_toy::model::zams_model;
 use spyres_next_toy::recipe::ToyConfig;
+// The start states come from the toy model, in the toy's species order.
+use spyres_next_toy::species::{H1, HE4};
 
-fn internal_energy(eos: &OracleEos, s: &State) -> f64 {
+fn internal_energy(eos: &OracleEos, sp: &Species, s: &State) -> f64 {
     let mut out = EosOut::default();
     Provider::<Exact>::eval_batch(
         eos,
         BatchKey::new(s.model_number, 0),
-        &thermo_batch(s),
+        &thermo_batch(sp, s),
         &mut out,
         &mut (),
         &mut CostCounters::default(),
@@ -65,7 +67,13 @@ fn remesh(mesh: &mut StarMesh, from: &State, delta: f64) -> Option<State> {
     Some(to)
 }
 
-fn check_conserved(eos: &OracleEos, a: &State, b: &State, protect: usize) {
+fn check_conserved(
+    eos: &OracleEos,
+    sp: &Species,
+    a: &State,
+    b: &State,
+    protect: usize,
+) {
     let (ma, mb): (f64, f64) = (a.dm.iter().sum(), b.dm.iter().sum());
     assert!(((ma - mb) / ma).abs() <= 1e-15, "mass {ma:e} -> {mb:e}");
     for s in 0..a.x.n_species() {
@@ -76,7 +84,7 @@ fn check_conserved(eos: &OracleEos, a: &State, b: &State, protect: usize) {
             "species {s}: {xa:e} -> {xb:e}"
         );
     }
-    let (ea, eb) = (internal_energy(eos, a), internal_energy(eos, b));
+    let (ea, eb) = (internal_energy(eos, sp, a), internal_energy(eos, sp, b));
     assert!(
         ((ea - eb) / ea).abs() <= 1e-12,
         "internal energy {ea:e} -> {eb:e} ({:e})",
@@ -106,7 +114,7 @@ fn split_then_merge_conserves_mass_species_and_internal_energy() {
 
     let fine = remesh(&mut mesh, &start, 0.2).expect("a fine mesh splits");
     assert!(fine.n_zones() > start.n_zones(), "{} cells", fine.n_zones());
-    check_conserved(&check_eos, &start, &fine, protect);
+    check_conserved(&check_eos, &micro.net.species, &start, &fine, protect);
 
     // The carried vector of the old state lands on the new mesh as the
     // reconstruction of that state (the energy solve moves only ln T).
@@ -149,7 +157,7 @@ fn split_then_merge_conserves_mass_species_and_internal_energy() {
         "{} cells",
         coarse.n_zones()
     );
-    check_conserved(&check_eos, &fine, &coarse, protect);
+    check_conserved(&check_eos, &micro.net.species, &fine, &coarse, protect);
 }
 
 #[test]
@@ -308,6 +316,7 @@ fn flags_inside(s: &State, m_b: f64) -> Vec<bool> {
 fn refine_at_boundary(
     mesh: &mut StarMesh,
     eos: &OracleEos,
+    sp: &Species,
     s: &State,
     m_b: f64,
 ) -> State {
@@ -319,7 +328,7 @@ fn refine_at_boundary(
         *faces.lock().expect("flags") = flags_inside(&cur, m_b);
         match remesh(mesh, &cur, 1.0) {
             Some(next) => {
-                check_conserved(eos, &cur, &next, protect);
+                check_conserved(eos, sp, &cur, &next, protect);
                 cur = next;
             }
             None => break,
@@ -363,7 +372,13 @@ fn a_boundary_cap_refines_cells_near_a_mixing_boundary_and_conserves() {
     mesh.controls.boundary_dq = dq;
     let (split, width) =
         (mesh.controls.split_above, mesh.controls.boundary_width);
-    let refined = refine_at_boundary(&mut mesh, &check_eos, &start, m_b);
+    let refined = refine_at_boundary(
+        &mut mesh,
+        &check_eos,
+        &micro.net.species,
+        &start,
+        m_b,
+    );
     let cap = dq * refined.dm.iter().sum::<f64>();
     let largest = largest_in_zone(&refined, cap, width);
     assert!(
@@ -375,7 +390,13 @@ fn a_boundary_cap_refines_cells_near_a_mixing_boundary_and_conserves() {
     // Off: the same flags leave the plain mesh's plan, which keeps a
     // cell above that size in the zone.
     let mut off = new_mesh();
-    let with_flags = refine_at_boundary(&mut off, &check_eos, &start, m_b);
+    let with_flags = refine_at_boundary(
+        &mut off,
+        &check_eos,
+        &micro.net.species,
+        &start,
+        m_b,
+    );
     let mut plain = new_mesh();
     let mut s = start.clone();
     for _ in 0..8 {

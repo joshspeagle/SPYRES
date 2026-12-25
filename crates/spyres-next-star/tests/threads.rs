@@ -14,12 +14,15 @@ use spyres_next_micro::{
 };
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::{CostCounters, Exact};
-use spyres_next_star::species::{A, N_SPECIES};
+use spyres_next_star::species::Species;
 
 /// A main-sequence-like profile of `nz` zones: centre to surface in
 /// `ln T` 16.6 to 9.0 and `ln rho` 4.5 to -14, hydrogen 0.35 to 0.70.
 fn batch(nz: usize) -> ThermoBatch {
-    let mut x = SpeciesMajor::zeros(N_SPECIES, nz);
+    let sp = Species::of_net_name("basic.net").expect("species");
+    let order = ["h1", "he3", "he4", "c12", "n14", "o16", "ne20", "mg24"];
+    assert_eq!(sp.names(), order, "basic.net species order");
+    let mut x = SpeciesMajor::zeros(sp.n(), nz);
     let (mut abar, mut zbar) = (vec![0.0; nz], vec![0.0; nz]);
     #[allow(clippy::cast_precision_loss)]
     let f = |k: usize| k as f64 / (nz - 1) as f64;
@@ -28,11 +31,11 @@ fn batch(nz: usize) -> ThermoBatch {
         // h1, he3, he4, c12, n14, o16, ne20, mg24 in species order.
         let xs = [h, 3e-5, 0.98 - h - 0.0148, 3e-3, 1e-3, 9e-3, 1.5e-3, 3e-4];
         let (mut ya, mut yz) = (0.0, 0.0);
-        let z = [1.0, 2.0, 2.0, 6.0, 7.0, 8.0, 10.0, 12.0];
+        let (a, z) = (sp.a(), sp.z());
         for (s, v) in xs.iter().enumerate() {
             x.set(s, k, *v);
-            ya += v / A[s];
-            yz += v / A[s] * z[s];
+            ya += v / a[s];
+            yz += v / a[s] * z[s];
         }
         abar[k] = 1.0 / ya;
         zbar[k] = yz / ya;

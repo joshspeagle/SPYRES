@@ -110,7 +110,7 @@ fn main() {
     let budget =
         ErrorBudget::new(1e-4, Accuracy::One, &[(ErrorSource::Newton, 1.0)])
             .expect("budget");
-    let h1 = spyres_next_star::species::H1;
+    let h1 = micro.net.species.h1;
     let mut s = start.clone();
     println!("start: {} cells", s.n_zones());
     for c in 1..=cycles {

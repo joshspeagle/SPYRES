@@ -30,11 +30,9 @@ use spyres_next_num::{CostCounters, MathPolicy};
 
 use std::sync::Arc;
 
-use spyres_next_net::provider::CompiledNetwork;
-
 use crate::network::NetBurn;
 use crate::physics::thermo_batch;
-use crate::species::{H1, HE4};
+use crate::species::StarNetwork;
 
 /// The split burn component.
 #[derive(Debug, Clone)]
@@ -46,19 +44,21 @@ pub struct SplitBurn {
     pub x_floor: f64,
     regimes: Vec<BurnRegime>,
     last: f64,
+    net: Arc<StarNetwork>,
     integrator: NetBurn,
 }
 
 impl SplitBurn {
     /// A split burn; `frozen` disables composition changes.
     #[must_use]
-    pub fn new(frozen: bool, x_floor: f64, net: Arc<CompiledNetwork>) -> Self {
+    pub fn new(frozen: bool, x_floor: f64, net: Arc<StarNetwork>) -> Self {
         Self {
             frozen,
             x_floor,
             regimes: Vec::new(),
             last: 0.0,
-            integrator: NetBurn::new(net),
+            integrator: NetBurn::new(Arc::clone(&net)),
+            net,
         }
     }
 }
@@ -107,7 +107,8 @@ impl<P: MathPolicy> BurnCoupling<P> for SplitBurn {
         if self.frozen {
             return Ok(());
         }
-        let start = thermo_batch(state);
+        let sp = &self.net.species;
+        let start = thermo_batch(sp, state);
         let batch = BurnBatch {
             ln_rho_end: start.ln_rho.clone(),
             ln_t_end: start.ln_t.clone(),
@@ -121,7 +122,7 @@ impl<P: MathPolicy> BurnCoupling<P> for SplitBurn {
         let centre = state.n_zones() - 1;
         for k in 0..=centre {
             let floor = if k == centre { self.x_floor } else { 1.0 };
-            for s in [H1, HE4] {
+            for s in [sp.h1, sp.he4] {
                 let (old, new) = (state.x.get(s, k), out.x_end.get(s, k));
                 change = change.max((new - old).abs() / old.max(floor));
             }

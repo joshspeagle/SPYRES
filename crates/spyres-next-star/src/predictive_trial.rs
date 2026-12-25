@@ -18,7 +18,7 @@ use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_eos::FastEos;
 use spyres_next_micro::{finish_zone, OracleKap};
-use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
+use spyres_next_net::provider::ZoneNet;
 use spyres_next_num::{MathPolicy, Plain, Real};
 
 use crate::ledoux_term::I_LN_PGAS;
@@ -30,6 +30,7 @@ use crate::predictive::{
     add_predictive_mixing, Outcome, Predictive, PredictiveCells, TrialFaces,
     TrialMix,
 };
+use crate::species::StarNetwork;
 
 /// Newton iterations allowed for the density of a mixed cell.
 const MAX_NEWTON: usize = 30;
@@ -60,7 +61,7 @@ pub struct PredictiveMixing {
     pub kap: OracleKap,
     /// The network whose rates at the start state give the burning of a
     /// trial (MESA's `dxdt_nuc`).
-    pub net: Arc<CompiledNetwork>,
+    pub net: Arc<StarNetwork>,
     /// Why predictive mixing cannot run in this configuration, if it
     /// cannot; the mixing refuses the step with it.
     pub refused: Option<String>,
@@ -161,7 +162,7 @@ impl PredictiveMixing {
 ///
 /// When the network fails at a cell.
 pub fn start_rates<P: MathPolicy>(
-    net: &CompiledNetwork,
+    net: &StarNetwork,
     state: &State,
     species: &[(f64, f64)],
 ) -> Result<Vec<f64>, EngineError> {
@@ -183,7 +184,7 @@ pub fn start_rates<P: MathPolicy>(
             *v = state.x.get(s, k);
             xs.set(s, 0, *v);
         }
-        let (abar, zbar) = abar_zbar(&xs, 0);
+        let (abar, zbar) = abar_zbar(&net.species, &xs, 0);
         net.eval_zone::<P>(
             &mut ws,
             &x,

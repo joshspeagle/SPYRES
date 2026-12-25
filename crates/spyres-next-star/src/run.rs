@@ -18,10 +18,7 @@ use spyres_next_engine::micro::{
 };
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_engine::{Engine, StepOutcome};
-use spyres_next_micro::{
-    nuclides, species_of_net, OracleEos, OracleKap, OracleNeu,
-};
-use spyres_next_net::provider::CompiledNetwork;
+use spyres_next_micro::{species_of_net, OracleEos, OracleKap, OracleNeu};
 use spyres_next_num::{CostCounters, Exact, MathPolicy, Real};
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
@@ -32,7 +29,7 @@ use crate::physics::{abar_zbar, thermo_batch};
 use crate::recipe::{StarConfig, StarRecipe};
 use crate::remesh::{PlanInputs, RemapRecord};
 use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
-use crate::species::{H1, HE4, NAMES};
+use crate::species::{Species, StarNetwork};
 
 /// The microphysics of the recipe, for outputs and replay checks.
 #[derive(Debug, Clone)]
@@ -41,8 +38,8 @@ pub struct Micro {
     pub eos: OracleEos,
     /// Oracle opacity.
     pub kap: OracleKap,
-    /// Compiled network.
-    pub net: Arc<CompiledNetwork>,
+    /// Compiled network with its species table.
+    pub net: Arc<StarNetwork>,
     /// Under the Ledoux criterion: the EOS of the composition term and
     /// its smoothing, for the convection columns of the history rows.
     pub ledoux:
@@ -78,20 +75,34 @@ impl Micro {
     /// species are the ones this crate's species constants describe.
     ///
     /// # Errors
-    /// On a network that cannot be loaded or has other species.
+    /// On a network that cannot be loaded, lacks a species the star reads
+    /// by name ([`Species::new`]), or has a number of species the
+    /// composition solve is not compiled for ([`crate::compose::SIZES`]).
     pub fn new(cfg: &StarConfig) -> Result<Self, StarError> {
+        let net = StarNetwork::from_name(&cfg.net_name).map_err(|e| {
+            StarError::Model(format!("network {}: {e}", cfg.net_name))
+        })?;
+        let n = net.species.n();
+        if !crate::compose::SIZES.contains(&n) {
+            return Err(StarError::Model(format!(
+                "network {} has {n} species; the composition solve is \
+                 compiled for {:?} species",
+                cfg.net_name,
+                crate::compose::SIZES
+            )));
+        }
         let sp = species_of_net(&cfg.net_name).map_err(StarError::Model)?;
         let names: Vec<&str> = sp.iter().map(|s| s.name.as_str()).collect();
-        if names != NAMES {
+        if names != net.species.names() {
             return Err(StarError::Model(format!(
-                "network {} has species {names:?}; this recipe supports {NAMES:?}",
-                cfg.net_name
+                "network {}: chemistry species {names:?} differ from the \
+                 compiled network's {:?}",
+                cfg.net_name,
+                net.species.names()
             )));
         }
         let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect());
         let kap = OracleKap::new(&eos, cfg.zbase, cfg.opacity)?;
-        let net = CompiledNetwork::from_name(&cfg.net_name)
-            .map_err(|e| StarError::Model(e.0))?;
         let ledoux = match cfg.conv.criterion {
             crate::mlt::Criterion::Schwarzschild => None,
             crate::mlt::Criterion::Ledoux(_) => {
@@ -197,7 +208,7 @@ impl Micro {
     ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
         let mut e_a = if trial {
-            let mut b = thermo_batch(cur);
+            let mut b = thermo_batch(&self.net.species, cur);
             b.ln_rho.clone_from(&prev.ln_rho);
             b.ln_t.clone_from(&prev.ln_t);
             let mut e0 = EosOut::default();
@@ -342,7 +353,7 @@ impl Micro {
             x: SpeciesMajor::zeros(ns, np),
         };
         for k in 0..map.region {
-            let (abar, zbar) = abar_zbar(&cur.x, k);
+            let (abar, zbar) = abar_zbar(&self.net.species, &cur.x, k);
             for p in map.starts[k]..map.starts[k + 1] {
                 let j = map.pieces[p].0.unwrap_or(0);
                 b.ln_rho[p] = prev.ln_rho[j];
@@ -394,7 +405,10 @@ impl Micro {
         // On the star's thread pool, in chunks of zones each evaluated on
         // its own, so the result does not depend on the thread count
         // (`#2225`).
-        self.evaluate_batch(&thermo_batch(state), state.model_number)
+        self.evaluate_batch(
+            &thermo_batch(&self.net.species, state),
+            state.model_number,
+        )
     }
 
     /// [`Micro::evaluate`] of the zones in batch `b`, for model `model`.
@@ -440,7 +454,7 @@ impl Micro {
         )?;
         let mut net = NetOut::default();
         eval_chunked::<Exact, _>(
-            &self.net,
+            self.net.network(),
             key,
             b,
             &mut net,
@@ -458,8 +472,38 @@ impl Micro {
 /// # Errors
 /// When the capture cannot be read or lacks the model.
 pub fn load_start(dir: &Path, model: u64) -> Result<State, StarError> {
+    load_start_checked(dir, model, None)
+}
+
+/// [`load_start`], refusing a capture whose species (its manifest's
+/// `species_names`, in order) are not `species`: a state in another order
+/// would be read with the wrong indices. A capture that records no names
+/// is refused too when `species` is given.
+///
+/// # Errors
+/// As [`load_start`], and on a species mismatch.
+pub fn load_start_for(
+    dir: &Path,
+    model: u64,
+    species: &Species,
+) -> Result<State, StarError> {
+    load_start_checked(dir, model, Some(species))
+}
+
+fn load_start_checked(
+    dir: &Path,
+    model: u64,
+    species: Option<&Species>,
+) -> Result<State, StarError> {
     let cap =
         Capture::open(dir).map_err(|e| StarError::Model(e.to_string()))?;
+    if let Some(sp) = species {
+        sp.check_names(
+            &cap.manifest.species_names,
+            &format!("capture {}", dir.display()),
+        )
+        .map_err(StarError::Model)?;
+    }
     let snap = cap
         .snapshot(1, model, 1)
         .map_err(|e| StarError::Model(e.to_string()))?;
@@ -556,14 +600,23 @@ impl HistoryRow {
         let eval = micro.evaluate(state)?;
         let glc = micro.composition_term(state, &eval.0)?;
         Ok(Self::of_evaluated(
-            state, dt, &eval, conv, &glc, iters, retries,
+            &micro.net.species,
+            state,
+            dt,
+            &eval,
+            conv,
+            &glc,
+            iters,
+            retries,
         ))
     }
 
     /// [`HistoryRow::of`] from a fresh evaluation of `state` already made
-    /// ([`Micro::evaluate`]).
+    /// ([`Micro::evaluate`]); `species` are the state's.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn of_evaluated(
+        species: &Species,
         state: &State,
         dt: f64,
         eval: &(Derived, NetOut),
@@ -618,8 +671,8 @@ impl HistoryRow {
             log_teff: 0.25 * l10(teff4),
             log_r: l10(r / R_SUN),
             log_lnuc: l10(lnuc / L_SUN),
-            center_h1: state.x.get(H1, c),
-            center_he4: state.x.get(HE4, c),
+            center_h1: state.x.get(species.h1, c),
+            center_he4: state.x.get(species.he4, c),
             log_center_t: state.ln_t[c] / core::f64::consts::LN_10,
             log_center_rho: state.ln_rho[c] / core::f64::consts::LN_10,
             mass_conv_core: mcc / M_SUN,
@@ -909,6 +962,7 @@ fn start_rows(
     let start_eval = micro.evaluate(start)?;
     let glc = micro.composition_term(start, &start_eval.0)?;
     let history = vec![HistoryRow::of_evaluated(
+        &micro.net.species,
         start,
         start.dt,
         &start_eval,
@@ -1100,7 +1154,7 @@ fn remap_balance(
     } else {
         micro
             .evaluate_batch(
-                &crate::rowmicro::subset(old, &replaced),
+                &crate::rowmicro::subset(&micro.net.species, old, &replaced),
                 old.model_number,
             )?
             .0
@@ -1251,8 +1305,7 @@ fn star_engine(
     ),
     StarError,
 > {
-    let species =
-        nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
+    let species = micro.net.species.nuclides();
     let comps = cfg.components(
         micro.eos.clone(),
         micro.kap.clone(),
@@ -1378,6 +1431,7 @@ pub fn evolve<P: MathPolicy>(
         }
         let glc = micro.composition_term(engine.state(), &cur_eval.0)?;
         let row = HistoryRow::of_evaluated(
+            &micro.net.species,
             engine.state(),
             dt,
             &cur_eval,

@@ -573,11 +573,11 @@ fn predictive_mixing_sets_are_taken_from_the_case() {
         (b.bdy_q_min, b.bdy_q_max, b.superad_thresh),
         (0.1, 0.9, 0.005)
     );
-    assert_eq!(b.avoid_reversal, Some(spyres_next_star::species::HE4));
-    assert_eq!(
-        b.limit_ingestion,
-        Some((spyres_next_star::species::H1, 0.4))
-    );
+    // Indices in the case's network, basic.net: h1 0, he4 2.
+    let sp = spyres_next_star::species::Species::of_net_name("basic.net")
+        .expect("basic.net");
+    assert_eq!(b.avoid_reversal, Some(sp.he4));
+    assert_eq!(b.limit_ingestion, Some((sp.h1, 0.4)));
     assert!(!c.report.refused_keys().contains("predictive_mix"));
     // An unknown word or species is refused under predictive_mix.
     for bad in [

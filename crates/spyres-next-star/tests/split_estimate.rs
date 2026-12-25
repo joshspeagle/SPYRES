@@ -15,10 +15,12 @@
 use std::sync::Arc;
 
 use spyres_next_engine::state::{SpeciesMajor, State};
-use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::{CostCounters, Exact};
 use spyres_next_star::compose::Composer;
-use spyres_next_star::species::N_SPECIES;
+use spyres_next_star::species::StarNetwork;
+
+/// Species of `basic.net`, whose state order the literals below follow.
+const N_SPECIES: usize = 8;
 
 /// Two cells at `T` 1.5e7 K, `rho` 80, hydrogen 0.70 above and 0.64 below.
 fn two_cells(age: f64) -> State {
@@ -46,7 +48,7 @@ fn two_cells(age: f64) -> State {
 /// The splitting estimate of one try of `dt` (s) whose first pass mixes
 /// across the face with `a1` and whose corrector pass uses `a2` (g/s).
 fn estimate(dt: f64, a1: f64, a2: f64) -> f64 {
-    let net = Arc::new(CompiledNetwork::from_name("basic.net").expect("net"));
+    let net = Arc::new(StarNetwork::from_name("basic.net").expect("net"));
     let mut c = Composer::new(net, 0.01);
     c.corrector = true;
     let mut work = CostCounters::default();

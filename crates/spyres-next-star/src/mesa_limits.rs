@@ -76,7 +76,7 @@ pub use controls::{
 };
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, SIGMA_SB, YEAR};
-use crate::species::{A, NAMES, Z};
+use crate::species::Species;
 
 const LN10: f64 = std::f64::consts::LN_10;
 
@@ -384,11 +384,6 @@ pub fn filter_dt_next(dt: f64, ratio: f64, old: Option<(f64, f64)>) -> f64 {
     }
 }
 
-/// The index of species `name` in the engine's network (`net_iso`).
-fn iso(name: &str) -> Option<usize> {
-    NAMES.iter().position(|n| *n == name)
-}
-
 /// `Teff` from the outer face (approximation 3).
 fn teff(s: &State) -> f64 {
     let r = Exact::exp(s.ln_r[0]);
@@ -473,7 +468,45 @@ const CHECKS: &[(usize, Check)] = &[
 type LgX = (f64, f64, f64, f64, bool);
 
 /// MESA's default limits as a rail cap (lab `#2226`).
-#[derive(Debug, Clone, Default)]
+/// The centre-abundance limits with the species each needs in the
+/// network: MESA returns from the check when any of them is absent
+/// (`net_iso(...) == 0`, `timestep.f90:1528-1867`). The checks below keep
+/// the same guards.
+pub const CENTRE_NEEDS: [(&str, &[&str]); 12] = [
+    ("delta_lg_XH_cntr", &["h1"]),
+    ("delta_lg_XHe_cntr", &["h1", "he4"]),
+    ("delta_lg_XC_cntr", &["h1", "he4", "c12"]),
+    ("delta_lg_XNe_cntr", &["h1", "he4", "c12", "ne20"]),
+    ("delta_lg_XO_cntr", &["h1", "he4", "c12", "o16"]),
+    ("delta_lg_XSi_cntr", &["h1", "he4", "c12", "si28"]),
+    ("delta_XH_cntr", &["h1"]),
+    ("delta_XHe_cntr", &["he4"]),
+    ("delta_XC_cntr", &["c12"]),
+    ("delta_XNe_cntr", &["ne20"]),
+    ("delta_XO_cntr", &["o16"]),
+    ("delta_XSi_cntr", &["si28"]),
+];
+
+/// The centre-abundance limits MESA skips for a network of `species`,
+/// with the species each lacks.
+#[must_use]
+pub fn skipped_for_species(
+    species: &Species,
+) -> Vec<(&'static str, Vec<&'static str>)> {
+    CENTRE_NEEDS
+        .iter()
+        .filter_map(|(name, needs)| {
+            let absent: Vec<&str> = needs
+                .iter()
+                .copied()
+                .filter(|n| species.index(n).is_none())
+                .collect();
+            (!absent.is_empty()).then_some((*name, absent))
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone)]
 pub struct MesaLimits {
     /// Off: no caps (the recipe default).
     pub enabled: bool,
@@ -501,6 +534,8 @@ pub struct MesaLimits {
     verdict: Option<LimitVerdict>,
     /// The limiting reason and next step of the last judged try.
     last_why: Option<(&'static str, f64)>,
+    /// The network's species: names (`net_iso`), `A` and `Z`.
+    species: Arc<Species>,
 }
 
 impl Component for MesaLimits {
@@ -558,22 +593,37 @@ impl Component for MesaLimits {
 }
 
 impl MesaLimits {
-    /// A rule with the given controls and mixed-face hook.
+    /// A rule with the given controls and mixed-face hook, for a network
+    /// with species `species`.
     #[must_use]
     pub fn new(
         enabled: bool,
         controls: MesaLimitControls,
         mixed: Option<Arc<Mutex<Vec<bool>>>>,
+        species: Arc<Species>,
     ) -> Self {
         Self {
             enabled,
             controls,
             mixed,
+            lnuc_div_l: None,
+            pending: None,
+            old: None,
+            rejected: false,
             // `timestep_hold = -111` at the start of a run (evolve.f90:370).
             hold: -111,
             last_retry_model: -1,
-            ..Self::default()
+            started: false,
+            verdict: None,
+            last_why: None,
+            species,
         }
+    }
+
+    /// The index of species `name` in the network (`net_iso`); `None`
+    /// when the network lacks it.
+    fn iso(&self, name: &str) -> Option<usize> {
+        self.species.index(name)
     }
 
     /// Takes `L_nuc / L_surf` of each try from `slot` (bits of an `f64`,
@@ -675,7 +725,7 @@ impl MesaLimits {
     /// `dX_decreases_only` is indexed by species, not by control
     /// (`timestep.f90:575`). Returns the retry message of a hard limit.
     fn dx_ratios(&self, t: &Try) -> Result<(f64, f64), String> {
-        let c = &self.controls;
+        let (c, tab) = (&self.controls, &*self.species);
         let coeff = c.time_delta_coeff;
         let (s0, s1) = (t.s0, t.s1);
         let nz = s1.n_zones();
@@ -719,8 +769,8 @@ impl MesaLimits {
             let sp = c.dx_limit_species[i].as_str();
             let species: Vec<usize> = match sp {
                 "X" | "Y" => Vec::new(),
-                "Z" => (0..NAMES.len()).filter(|&j| Z[j] > 2.0).collect(),
-                _ => iso(sp).into_iter().collect(),
+                "Z" => (0..tab.n()).filter(|&j| tab.z()[j] > 2.0).collect(),
+                _ => self.iso(sp).into_iter().collect(),
             };
             let (mut max_dx, mut max_div) = (-1.0_f64, -1.0_f64);
             for cell in 0..nz {
@@ -743,7 +793,10 @@ impl MesaLimits {
                     }
                     if x >= c.dx_limit_min_x[i] {
                         if !t.skip_hard && d > dx_hard {
-                            return Err(format!("dX {} hard limit", NAMES[j]));
+                            return Err(format!(
+                                "dX {} hard limit",
+                                tab.names()[j]
+                            ));
                         }
                         max_dx = max_dx.max(d);
                     }
@@ -752,7 +805,7 @@ impl MesaLimits {
                         if !t.skip_hard && dd > div_hard {
                             return Err(format!(
                                 "dX_div_X {} hard limit",
-                                NAMES[j]
+                                tab.names()[j]
                             ));
                         }
                         max_div = max_div.max(dd);
@@ -932,7 +985,7 @@ impl MesaLimits {
     /// below `Lnuc_div_L_zams_limit` (approximation 2). A stop when the
     /// ratio is needed and was not passed in.
     fn before_zams(&self, t: &Try) -> Result<bool, Ck> {
-        let h1 = iso("h1").map_or(0.0, |j| t.xc(j).0);
+        let h1 = self.iso("h1").map_or(0.0, |j| t.xc(j).0);
         if h1 <= 0.1 {
             return Ok(false);
         }
@@ -1012,12 +1065,12 @@ impl MesaLimits {
     /// `check_dYe_highT_change` (`timestep.f90:1281-1308`) with `ye = sum(X
     /// Z / A) / sum(X)`; upstream never skips this hard limit.
     fn dye_high_t(&self, t: &Try) -> Ck {
-        let c = &self.controls;
+        let (c, sp) = (&self.controls, &*self.species);
         let ye = |s: &State, k: usize| {
             let (mut a, mut b) = (0.0, 0.0);
-            for j in 0..NAMES.len() {
+            for j in 0..sp.n() {
                 let x = s.x.get(j, k);
-                a += x * Z[j] / A[j];
+                a += x * sp.z()[j] / sp.a()[j];
                 b += x;
             }
             a / b
@@ -1087,10 +1140,14 @@ impl MesaLimits {
         (lim, hard, lo, hi, drop_only): LgX,
         msg: &str,
     ) -> Ck {
-        let Some(j) = iso(sp) else { return Ck::Skip };
+        let Some(j) = self.iso(sp) else {
+            return Ck::Skip;
+        };
         let mut floor = 1e-10_f64;
         for n in needs {
-            let Some(i) = iso(n) else { return Ck::Skip };
+            let Some(i) = self.iso(n) else {
+                return Ck::Skip;
+            };
             floor = floor.max(t.xc(i).0);
         }
         let (x, x0) = t.xc(j);
@@ -1195,7 +1252,9 @@ impl MesaLimits {
         (lim, hard, drop_only): (f64, f64, bool),
         msg: &str,
     ) -> Ck {
-        let Some(j) = iso(sp) else { return Ck::Skip };
+        let Some(j) = self.iso(sp) else {
+            return Ck::Skip;
+        };
         let (x, x0) = t.xc(j);
         if drop_only && x >= x0 {
             return Ck::Skip;
@@ -1330,7 +1389,7 @@ impl MesaLimits {
     /// drops (approximation 4): skipped while no drop decides it, a stop
     /// otherwise.
     fn dx_nuc_drop(&self, t: &Try) -> Ck {
-        let c = &self.controls;
+        let (c, sp) = (&self.controls, &*self.species);
         let hard = c.dx_nuc_drop_hard_limit * c.time_delta_coeff;
         let mut lim = c.dx_nuc_drop_limit * c.time_delta_coeff;
         if t.lg_t_max >= 9.45 && c.dx_nuc_drop_limit_at_high_t > 0.0 {
@@ -1338,8 +1397,8 @@ impl MesaLimits {
         }
         let mut top = (0.0_f64, 0usize, 0usize);
         for k in 0..t.s1.n_zones() {
-            for j in 0..NAMES.len() {
-                if A[j] > c.dx_nuc_drop_max_a_limit || Z[j] <= 2.0 {
+            for j in 0..sp.n() {
+                if sp.a()[j] > c.dx_nuc_drop_max_a_limit || sp.z()[j] <= 2.0 {
                     continue;
                 }
                 let x = t.s1.x.get(j, k);
@@ -1362,7 +1421,8 @@ impl MesaLimits {
             "dX_nuc_drop_limit: {} drops by {u:e} in cell {} (limit {lim:e}, \
              hard limit {hard:e}); dxdt_nuc and the mixing coefficients are \
              not passed to the limits",
-            NAMES[top.1], top.2
+            sp.names()[top.1],
+            top.2
         ))
     }
 

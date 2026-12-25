@@ -621,7 +621,14 @@ const PREDICTIVE: &[&str] = &[
 /// (`star/private/predictive_mix.f90:83`). An unknown word or species, or
 /// a control without a value of its type, is refused.
 fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
-    match read_predictive(values).and_then(|p| p.check().map(|()| p)) {
+    // The species are the case's network's (`#2228`), as the net words
+    // name it; the start model's otherwise.
+    let net = if flag(values.get("star_job", "change_net", 1)) == Some(true) {
+        text(values.get("star_job", "new_net_name", 1))
+    } else {
+        cfg.net_name.clone()
+    };
+    match read_predictive(values, &net).and_then(|p| p.check().map(|()| p)) {
         Ok(settings) => {
             let n = settings.sets.len();
             cfg.predictive = settings;
@@ -644,9 +651,11 @@ fn predictive(values: &dyn Values, cfg: &mut StarConfig) -> Class {
 /// case's predictive controls.
 fn read_predictive(
     values: &dyn Values,
+    net: &str,
 ) -> Result<spyres_next_star::predictive::Predictive, String> {
     use spyres_next_star::predictive::{Predictive, PredictiveSet};
-    use spyres_next_star::species::NAMES;
+    let table = spyres_next_star::species::Species::of_net_name(net)
+        .map_err(|e| format!("network {net}: {e}"))?;
     let get = |n: &str, j: usize| values.get("controls", n, j);
     let num = |n: &str, j: usize| {
         real(get(n, j)).ok_or_else(|| format!("{n}({j}) has no real value"))
@@ -656,8 +665,8 @@ fn read_predictive(
         if w.is_empty() {
             return Ok(None);
         }
-        NAMES.iter().position(|s| *s == w).map(Some).ok_or_else(|| {
-            format!("{n}({j}) = '{w}' is not a species of the net")
+        table.index(&w).map(Some).ok_or_else(|| {
+            format!("{n}({j}) = '{w}' is not a species of {net}")
         })
     };
     let mut settings = Predictive::default();

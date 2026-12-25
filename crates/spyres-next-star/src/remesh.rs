@@ -62,6 +62,7 @@ use spyres_next_num::{CostCounters, Exact, MathPolicy};
 
 use crate::consts::G;
 use crate::physics::{abar_zbar, face_masses, fill_thermo_batch};
+use crate::species::StarNetwork;
 use crate::wind_mesh::WindMesh;
 
 const NAME: &str = "star-remesh";
@@ -228,7 +229,7 @@ pub struct StarMesh {
     /// Remeshing on (`false`: a fixed mesh, exactly [`WindMesh`]).
     pub enabled: bool,
     eos: Option<Arc<OracleEos>>,
-    net: Arc<CompiledNetwork>,
+    net: Arc<StarNetwork>,
     net_out: NetOut,
     hints: WarmStart,
     ops: Vec<CellOp>,
@@ -412,7 +413,7 @@ impl StarMesh {
     pub fn new(
         wind: WindMesh,
         eos: &OracleEos,
-        net: Arc<CompiledNetwork>,
+        net: Arc<StarNetwork>,
         enabled: bool,
     ) -> Self {
         Self {
@@ -524,7 +525,7 @@ impl StarMesh {
         let c = &self.controls;
         let nz = state.n_zones();
         let ln10 = core::f64::consts::LN_10;
-        let he4 = crate::species::HE4;
+        let he4 = self.net.species.he4;
         let funcs: [Vec<f64>; 3] = [
             (0..nz).map(|k| c.p_weight * ln_p[k] / ln10).collect(),
             (0..nz).map(|k| c.t_weight * state.ln_t[k] / ln10).collect(),
@@ -856,7 +857,7 @@ impl StarMesh {
             for s in 0..ns {
                 b.x.set(s, j, state.x.get(s, k));
             }
-            let (a, z) = abar_zbar(&state.x, k);
+            let (a, z) = abar_zbar(&self.net.species, &state.x, k);
             b.abar.push(a);
             b.zbar.push(z);
         }
@@ -926,7 +927,7 @@ impl StarMesh {
         }
         let mut b = ThermoBatch::default();
         if cells.len() == nz {
-            fill_thermo_batch(state, &mut b);
+            fill_thermo_batch(&self.net.species, state, &mut b);
         } else {
             b.ln_rho = cells.iter().map(|&k| state.ln_rho[k]).collect();
             b.ln_t = cells.iter().map(|&k| state.ln_t[k]).collect();
@@ -935,7 +936,7 @@ impl StarMesh {
                 for s in 0..ns {
                     b.x.set(s, j, state.x.get(s, k));
                 }
-                let (a, z) = abar_zbar(&state.x, k);
+                let (a, z) = abar_zbar(&self.net.species, &state.x, k);
                 b.abar.push(a);
                 b.zbar.push(z);
             }
@@ -944,7 +945,7 @@ impl StarMesh {
         let eos = self.eos_batch(key, &b)?;
         let mut w = CostCounters::default();
         spyres_next_micro::chunked::eval_chunked::<Exact, CompiledNetwork>(
-            &self.net,
+            self.net.network(),
             key,
             &b,
             &mut self.net_out,
@@ -1313,7 +1314,7 @@ impl StarMesh {
         }
         // Old specific energies.
         let mut b = ThermoBatch::default();
-        fill_thermo_batch(from, &mut b);
+        fill_thermo_batch(&self.net.species, from, &mut b);
         let e_old = self
             .eos_batch(BatchKey::new(from.model_number, PLAN_CHUNK + 100), &b)?
             .e
@@ -1430,7 +1431,7 @@ impl StarMesh {
         flagged: &[bool],
     ) -> Result<(f64, f64), EngineError> {
         let mut b = ThermoBatch::default();
-        fill_thermo_batch(s, &mut b);
+        fill_thermo_batch(&self.net.species, s, &mut b);
         let lnp = self
             .eos_batch(BatchKey::new(s.model_number, PLAN_CHUNK + 500), &b)?
             .ln_p
@@ -1624,7 +1625,7 @@ impl StarMesh {
             for s in 0..ns {
                 b.x.set(s, j, out.x.get(s, k));
             }
-            let (a, z) = abar_zbar(&out.x, k);
+            let (a, z) = abar_zbar(&self.net.species, &out.x, k);
             b.abar.push(a);
             b.zbar.push(z);
         }

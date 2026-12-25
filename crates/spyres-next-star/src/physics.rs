@@ -81,7 +81,7 @@ use crate::atm::grey;
 use crate::consts::{FOUR_PI, G, L_SUN};
 use crate::dual::Dual;
 use crate::mlt::{mlt_criterion, Convection, FaceIn, FaceOut, MixClass};
-use crate::species::{A, N_SPECIES, Z};
+use crate::species::{Species, StarNetwork};
 
 /// Form of the work and gravitational terms of the energy equation
 /// (`#2225`).
@@ -899,32 +899,28 @@ pub fn face_masses(dm: &[f64]) -> Vec<f64> {
     m
 }
 
-/// Mean mass and charge numbers of zone `k` of `x`.
+/// Mean mass and charge numbers of zone `k` of `x`, whose species are
+/// `sp`.
 #[must_use]
 pub fn abar_zbar(
+    sp: &Species,
     x: &spyres_next_engine::state::SpeciesMajor,
     k: usize,
 ) -> (f64, f64) {
-    let (mut inv_a, mut z_over_a) = (0.0, 0.0);
-    for s in 0..N_SPECIES {
-        let xs = x.get(s, k);
-        inv_a += xs / A[s];
-        z_over_a += xs * Z[s] / A[s];
-    }
-    (1.0 / inv_a, z_over_a / inv_a)
+    sp.abar_zbar(x, k)
 }
 
-/// A thermodynamic batch of the whole star from a state.
+/// A thermodynamic batch of the whole star from a state of species `sp`.
 #[must_use]
-pub fn thermo_batch(state: &State) -> ThermoBatch {
+pub fn thermo_batch(sp: &Species, state: &State) -> ThermoBatch {
     let mut b = ThermoBatch::default();
-    fill_thermo_batch(state, &mut b);
+    fill_thermo_batch(sp, state, &mut b);
     b
 }
 
-/// Fills `b` with the thermodynamic batch of the whole star, reusing its
-/// allocations.
-pub fn fill_thermo_batch(state: &State, b: &mut ThermoBatch) {
+/// Fills `b` with the thermodynamic batch of the whole star (species
+/// `sp`), reusing its allocations.
+pub fn fill_thermo_batch(sp: &Species, state: &State, b: &mut ThermoBatch) {
     let nz = state.n_zones();
     b.first_zone = 0;
     b.ln_rho.clone_from(&state.ln_rho);
@@ -933,7 +929,7 @@ pub fn fill_thermo_batch(state: &State, b: &mut ThermoBatch) {
     b.abar.resize(nz, 0.0);
     b.zbar.resize(nz, 0.0);
     for k in 0..nz {
-        (b.abar[k], b.zbar[k]) = abar_zbar(&state.x, k);
+        (b.abar[k], b.zbar[k]) = abar_zbar(sp, &state.x, k);
     }
 }
 
@@ -976,7 +972,7 @@ pub struct StarStructure {
     /// `tau = 2/3 + kap dm_0 / (8 pi R^2)` (default); `false` applies it at
     /// `tau = 2/3` to the outer cell's values (lab comparison).
     pub surface_half_cell: bool,
-    network: Arc<CompiledNetwork>,
+    network: Arc<StarNetwork>,
     eos: OracleEos,
     ln_rho_start: Vec<f64>,
     ln_t_start: Vec<f64>,
@@ -1133,7 +1129,7 @@ impl StarStructure {
     #[must_use]
     pub fn new(
         conv: Convection,
-        network: Arc<CompiledNetwork>,
+        network: Arc<StarNetwork>,
         eos: OracleEos,
     ) -> Self {
         Self {
@@ -1181,10 +1177,10 @@ impl StarStructure {
         scratch: &mut StructureScratch,
         work: &mut CostCounters,
     ) -> Result<(), SolveError> {
-        fill_thermo_batch(trial, &mut scratch.batch);
+        fill_thermo_batch(&self.network.species, trial, &mut scratch.batch);
         timers::count(timers::Count::NetStructure, trial.n_zones() as u64);
         spyres_next_micro::chunked::eval_chunked::<P, CompiledNetwork>(
-            &self.network,
+            self.network.network(),
             BatchKey::new(trial.model_number, 0),
             &scratch.batch,
             &mut scratch.net,
@@ -1309,7 +1305,7 @@ impl StarStructure {
             x: SpeciesMajor::zeros(ns, np),
         };
         for k in 0..map.region {
-            let (abar, zbar) = abar_zbar(&trial.x, k);
+            let (abar, zbar) = abar_zbar(&self.network.species, &trial.x, k);
             for p in map.starts[k]..map.starts[k + 1] {
                 let j = map.pieces[p].0.unwrap_or(0);
                 b.ln_rho[p] = self.ln_rho_start[j];
@@ -1647,7 +1643,7 @@ impl StarStructure {
         Provider::<Exact>::eval_batch(
             &self.eos,
             BatchKey::new(st.model_number, 3),
-            &thermo_batch(st),
+            &thermo_batch(&self.network.species, st),
             &mut out,
             &mut (),
             &mut CostCounters::default(),
@@ -1752,7 +1748,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         }
         // Start-of-step energy at the start density and temperature with
         // the try's composition: one EOS batch.
-        let mut b = thermo_batch(trial);
+        let mut b = thermo_batch(&self.network.species, trial);
         b.ln_rho.clone_from(&self.ln_rho_start);
         b.ln_t.clone_from(&self.ln_t_start);
         let mut out = EosOut::default();

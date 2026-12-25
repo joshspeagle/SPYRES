@@ -1,128 +1,296 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The eight species of the toy network and composition helpers.
+//! The species of the star, from its network (`#2228`).
 //!
-//! Mass numbers are the integers `A`, so that every reaction of the toy
-//! network conserves `sum_i A_i Y_i` exactly and mass fractions
-//! `X_i = A_i Y_i` sum to one by construction (`Y_i` in mol g^-1, with the
-//! atomic mass unit as the mass of one nucleon).
+//! The network fixes the species, their order in the state and their
+//! number. [`Species`] holds what the star needs of them: names, mass
+//! numbers `A` as integers (so that every reaction conserves
+//! `sum_i A_i Y_i` exactly and mass fractions `X_i = A_i Y_i` sum to one,
+//! with `Y_i` in mol g^-1 and the atomic mass unit as the mass of one
+//! nucleon), charge numbers `Z`, and the indices of the species the star
+//! reads by name. [`StarNetwork`] pairs the table with the compiled network
+//! it came from, so the two cannot disagree.
 
+use std::ops::Deref;
+use std::sync::Arc;
+
+use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_engine::Nuclide;
+use spyres_next_net::provider::CompiledNetwork;
 
-/// Number of species.
-pub const N_SPECIES: usize = 8;
-
-/// Species index of hydrogen-1.
-pub const H1: usize = 0;
-/// Species index of helium-3.
-pub const HE3: usize = 1;
-/// Species index of helium-4.
-pub const HE4: usize = 2;
-/// Species index of carbon-12.
-pub const C12: usize = 3;
-/// Species index of nitrogen-14.
-pub const N14: usize = 4;
-/// Species index of oxygen-16.
-pub const O16: usize = 5;
-/// Species index of neon-20.
-pub const NE20: usize = 6;
-/// Species index of magnesium-24.
-pub const MG24: usize = 7;
-
-/// Species names in state order, as written in history columns.
-pub const NAMES: [&str; N_SPECIES] =
-    ["h1", "he3", "he4", "c12", "n14", "o16", "ne20", "mg24"];
-
-/// Mass numbers `A` (dimensionless).
-pub const A: [f64; N_SPECIES] = [1.0, 3.0, 4.0, 12.0, 14.0, 16.0, 20.0, 24.0];
-
-/// Charge numbers `Z` (dimensionless).
-pub const Z: [f64; N_SPECIES] = [1.0, 2.0, 2.0, 6.0, 7.0, 8.0, 10.0, 12.0];
-
-/// The species as engine nuclides, in state order.
-#[must_use]
-pub fn nuclides() -> Vec<Nuclide> {
-    A.iter().zip(Z).map(|(&a, z)| Nuclide { a, z }).collect()
+/// Species of a network, in state order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Species {
+    names: Vec<String>,
+    a: Vec<f64>,
+    z: Vec<f64>,
+    /// Index of hydrogen-1, which every star network must hold: the burn
+    /// error measure, MESA's centre limits and the history read it.
+    pub h1: usize,
+    /// Index of helium-4, which every star network must hold: the burn
+    /// error measure, the mesh function and the history read it.
+    pub he4: usize,
+    /// Index of carbon-12, when the network has it.
+    pub c12: Option<usize>,
+    /// Index of oxygen-16, when the network has it.
+    pub o16: Option<usize>,
 }
 
-/// `1 / mu` for a fully ionised mixture: `sum_i X_i (1 + Z_i) / A_i`
-/// (dimensionless). `x` holds the eight mass fractions.
-#[must_use]
-pub fn inv_mu(x: &[f64; N_SPECIES]) -> f64 {
-    let mut s = 0.0;
-    for i in 0..N_SPECIES {
-        s += x[i] * (1.0 + Z[i]) / A[i];
+impl Species {
+    /// The table of species with names `names`, mass numbers `a` and charge
+    /// numbers `z` (all in state order).
+    ///
+    /// # Errors
+    /// When the lengths differ, a name repeats, a mass number is not a
+    /// positive integer, or `h1` or `he4` is missing.
+    pub fn new(
+        names: Vec<String>,
+        a: Vec<f64>,
+        z: Vec<f64>,
+    ) -> Result<Self, String> {
+        if a.len() != names.len() || z.len() != names.len() {
+            return Err(format!(
+                "{} species names, {} mass numbers, {} charge numbers",
+                names.len(),
+                a.len(),
+                z.len()
+            ));
+        }
+        for (i, n) in names.iter().enumerate() {
+            if names[..i].contains(n) {
+                return Err(format!("species {n} listed twice"));
+            }
+            #[allow(clippy::float_cmp)]
+            if !(a[i] >= 1.0 && a[i].fract() == 0.0) {
+                return Err(format!(
+                    "species {n}: mass number {} is not a positive integer",
+                    a[i]
+                ));
+            }
+        }
+        let find = |name: &str| names.iter().position(|n| n == name);
+        let need = |name: &str| {
+            find(name).ok_or_else(|| {
+                format!(
+                    "network species {names:?} lack {name}, which the star \
+                     reads by name (burn error measure, mesh function, \
+                     centre limits, history)"
+                )
+            })
+        };
+        let (h1, he4) = (need("h1")?, need("he4")?);
+        let (c12, o16) = (find("c12"), find("o16"));
+        Ok(Self {
+            names,
+            a,
+            z,
+            h1,
+            he4,
+            c12,
+            o16,
+        })
     }
-    s
+
+    /// The species of a compiled network, with its integer mass numbers.
+    ///
+    /// # Errors
+    /// As [`Species::new`].
+    pub fn from_network(net: &CompiledNetwork) -> Result<Self, String> {
+        let sp = net.species();
+        Self::new(
+            sp.iter().map(|s| s.name.clone()).collect(),
+            sp.iter().map(|s| s.a).collect(),
+            sp.iter().map(|s| s.z).collect(),
+        )
+    }
+
+    /// The species of the network file `net_name` from its definition
+    /// alone, without compiling it (the same names, `A = Z + N` and `Z` as
+    /// [`Species::from_network`]).
+    ///
+    /// # Errors
+    /// When the network cannot be loaded, or as [`Species::new`].
+    pub fn of_net_name(net_name: &str) -> Result<Self, String> {
+        let sp = spyres_next_micro::species_of_net(net_name)?;
+        Self::new(
+            sp.iter().map(|s| s.name.clone()).collect(),
+            sp.iter().map(|s| s.a).collect(),
+            sp.iter().map(|s| s.z).collect(),
+        )
+    }
+
+    /// Number of species.
+    #[must_use]
+    pub fn n(&self) -> usize {
+        self.names.len()
+    }
+
+    /// Species names in state order, as written in history columns.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// Mass numbers `A` in state order (dimensionless, integer valued).
+    #[must_use]
+    pub fn a(&self) -> &[f64] {
+        &self.a
+    }
+
+    /// Charge numbers `Z` in state order (dimensionless).
+    #[must_use]
+    pub fn z(&self) -> &[f64] {
+        &self.z
+    }
+
+    /// Index of the species `name`, if the network has it.
+    #[must_use]
+    pub fn index(&self, name: &str) -> Option<usize> {
+        self.names.iter().position(|n| n == name)
+    }
+
+    /// The species as engine nuclides, in state order.
+    #[must_use]
+    pub fn nuclides(&self) -> Vec<Nuclide> {
+        self.a
+            .iter()
+            .zip(&self.z)
+            .map(|(&a, &z)| Nuclide { a, z })
+            .collect()
+    }
+
+    /// Mean mass and charge numbers `(abar, zbar)` of zone `k` of `x`
+    /// (mass fractions in this table's order).
+    #[must_use]
+    pub fn abar_zbar(&self, x: &SpeciesMajor, k: usize) -> (f64, f64) {
+        let (mut inv_a, mut z_over_a) = (0.0, 0.0);
+        for s in 0..self.n() {
+            let xs = x.get(s, k);
+            inv_a += xs / self.a[s];
+            z_over_a += xs * self.z[s] / self.a[s];
+        }
+        (1.0 / inv_a, z_over_a / inv_a)
+    }
+
+    /// Checks that `names` (for example a capture's species; `what` says
+    /// whose) are this table's species in this order.
+    ///
+    /// # Errors
+    /// When they are not.
+    pub fn check_names(
+        &self,
+        names: &[String],
+        what: &str,
+    ) -> Result<(), String> {
+        if names == self.names.as_slice() {
+            Ok(())
+        } else {
+            Err(format!(
+                "{what} has species {names:?}; the network has {:?}",
+                self.names
+            ))
+        }
+    }
 }
 
-/// `1 / mu` from the engine's mean mass and charge numbers:
-/// `(1 + zbar) / abar` (dimensionless).
-#[must_use]
-pub fn inv_mu_from_abar_zbar(abar: f64, zbar: f64) -> f64 {
-    (1.0 + zbar) / abar
+/// A compiled network with its species table; dereferences to the
+/// network.
+#[derive(Debug)]
+pub struct StarNetwork {
+    net: Arc<CompiledNetwork>,
+    /// The network's species.
+    pub species: Arc<Species>,
 }
 
-/// Metal mass fraction `Z = 1 - X(h1) - X(he3) - X(he4)` (dimensionless).
-#[must_use]
-pub fn metals(x: &[f64; N_SPECIES]) -> f64 {
-    x[C12] + x[N14] + x[O16] + x[NE20] + x[MG24]
+impl StarNetwork {
+    /// Pairs `net` with its species table.
+    ///
+    /// # Errors
+    /// As [`Species::from_network`].
+    pub fn new(net: CompiledNetwork) -> Result<Self, String> {
+        let species = Arc::new(Species::from_network(&net)?);
+        Ok(Self {
+            net: Arc::new(net),
+            species,
+        })
+    }
+
+    /// The shared compiled network (for the chunked evaluations, which
+    /// take the network by `Arc`).
+    #[must_use]
+    pub fn network(&self) -> &Arc<CompiledNetwork> {
+        &self.net
+    }
+
+    /// Loads and compiles the network file `net_name`.
+    ///
+    /// # Errors
+    /// When the network cannot be compiled, or as [`StarNetwork::new`].
+    pub fn from_name(net_name: &str) -> Result<Self, String> {
+        Self::new(CompiledNetwork::from_name(net_name).map_err(|e| e.0)?)
+    }
 }
 
-/// A homogeneous starting composition with hydrogen, helium-4 and metal
-/// mass fractions `(x, y, z)`, `x + y + z = 1`; the metals are split as
-/// C 0.18, N 0.06, O 0.50, Ne 0.16, Mg 0.10 (a rounded solar-like split)
-/// and helium-3 starts at zero.
-#[must_use]
-pub fn initial_composition(x: f64, y: f64, z: f64) -> [f64; N_SPECIES] {
-    let mut c = [0.0; N_SPECIES];
-    c[H1] = x;
-    c[HE4] = y;
-    c[C12] = 0.18 * z;
-    c[N14] = 0.06 * z;
-    c[O16] = 0.50 * z;
-    c[NE20] = 0.16 * z;
-    c[MG24] = 0.10 * z;
-    c
-}
+impl Deref for StarNetwork {
+    type Target = CompiledNetwork;
 
-/// The composition `c` with all its carbon-12 turned into nitrogen-14 by
-/// `c12 + 2 h1 -> n14`, conserving the mass number: the CN cycle run to
-/// its equilibrium in the toy network, which has no carbon-12 in it.
-/// The composition must hold the hydrogen this takes, `X_c12 / 6`.
-///
-/// Toy stars start CN-processed so the main sequence opens without the
-/// carbon-12 burning transient. With the Schwarzschild criterion alone,
-/// that transient makes a large short-lived convective core whose
-/// recession leaves a step in composition, and the core that later grows
-/// back engulfs the step one cell at a time: a structural jump per cell
-/// that no step size resolves.
-#[must_use]
-pub fn cn_processed(c: &[f64; N_SPECIES]) -> [f64; N_SPECIES] {
-    let mut out = *c;
-    let y_c = c[C12] / A[C12];
-    out[C12] = 0.0;
-    out[N14] = c[N14] + y_c * A[N14];
-    out[H1] = c[H1] - 2.0 * y_c * A[H1];
-    out
+    fn deref(&self) -> &CompiledNetwork {
+        &self.net
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{initial_composition, inv_mu, inv_mu_from_abar_zbar, A, Z};
+    use super::Species;
+    use spyres_next_engine::state::SpeciesMajor;
+
+    fn basic() -> Species {
+        let names = ["h1", "he3", "he4", "c12", "n14", "o16", "ne20", "mg24"];
+        Species::new(
+            names.iter().map(|s| (*s).to_owned()).collect(),
+            vec![1.0, 3.0, 4.0, 12.0, 14.0, 16.0, 20.0, 24.0],
+            vec![1.0, 2.0, 2.0, 6.0, 7.0, 8.0, 10.0, 12.0],
+        )
+        .expect("basic species")
+    }
 
     #[test]
-    fn inverse_mean_molecular_weight_agrees_with_abar_and_zbar() {
-        let x = initial_composition(0.7, 0.28, 0.02);
-        let (mut inv_a, mut z_over_a) = (0.0, 0.0);
-        for i in 0..8 {
-            inv_a += x[i] / A[i];
-            z_over_a += x[i] * Z[i] / A[i];
-        }
-        let (abar, zbar) = (1.0 / inv_a, z_over_a / inv_a);
-        let a = inv_mu(&x);
-        assert!((a - inv_mu_from_abar_zbar(abar, zbar)).abs() < 1e-15);
-        assert!((x.iter().sum::<f64>() - 1.0).abs() < 1e-15);
-        // Pure ionised hydrogen has mu = 1/2.
-        assert_eq!(inv_mu(&initial_composition(1.0, 0.0, 0.0)), 2.0);
+    fn abar_and_zbar_of_pure_hydrogen_and_helium_are_exact() {
+        let sp = basic();
+        let mut x = SpeciesMajor::zeros(sp.n(), 2);
+        x.set(sp.h1, 0, 1.0);
+        x.set(sp.he4, 1, 1.0);
+        assert_eq!(sp.abar_zbar(&x, 0), (1.0, 1.0));
+        assert_eq!(sp.abar_zbar(&x, 1), (4.0, 2.0));
+    }
+
+    #[test]
+    fn table_without_he4_is_refused_with_its_name() {
+        let e = Species::new(
+            vec!["h1".into(), "c12".into()],
+            vec![1.0, 12.0],
+            vec![1.0, 6.0],
+        )
+        .expect_err("no he4");
+        assert!(e.contains("he4"), "{e}");
+    }
+
+    #[test]
+    fn table_with_non_integer_mass_number_is_refused() {
+        let e = Species::new(
+            vec!["h1".into(), "he4".into()],
+            vec![1.007_825, 4.0],
+            vec![1.0, 2.0],
+        )
+        .expect_err("non-integer A");
+        assert!(e.contains("mass number"), "{e}");
+    }
+
+    #[test]
+    fn capture_names_in_another_order_are_refused() {
+        let sp = basic();
+        let mut names = sp.names().to_vec();
+        names.swap(0, 1);
+        assert!(sp.check_names(&names, "capture").is_err());
+        assert!(sp.check_names(sp.names(), "capture").is_ok());
     }
 }

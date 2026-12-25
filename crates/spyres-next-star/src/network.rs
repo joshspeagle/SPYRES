@@ -2,8 +2,9 @@
 //! Backward-Euler burning of each zone with the compiled network (`#2228`).
 //!
 //! The network right-hand side `dY/dt(Y; rho, T)` and its Jacobian come
-//! from [`CompiledNetwork::eval_zone`] (MESA `basic.net` rates from the
-//! frozen tables, screening `chugunov` compiled per charge pair). This
+//! from [`CompiledNetwork::eval_zone`] (MESA rates from the frozen tables,
+//! screening `chugunov` compiled per charge pair), for any number of
+//! species. This
 //! module only integrates: `Y = Y_n + dt f(Y)` at fixed `ln rho`, `ln T`,
 //! solved by Newton iteration from `Y_n`.
 
@@ -13,20 +14,20 @@ use spyres_next_engine::burn::{BurnBatch, BurnIntegrator, BurnResult};
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_net::provider::NetWorkspace as Workspace;
-use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
+use spyres_next_net::provider::ZoneNet;
 use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
 
 use crate::dense::{lu_factor, lu_solve};
 use crate::physics::abar_zbar;
-use crate::species::{A, N_SPECIES};
+use crate::species::StarNetwork;
 
 const NAME: &str = "star-burn (compiled network, backward Euler)";
 
 /// Result of burning one zone.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ZoneBurn {
-    /// Molar abundances at the end of the step (mol g^-1).
-    pub y: [f64; N_SPECIES],
+    /// Molar abundances at the end of the step (mol g^-1), in state order.
+    pub y: Vec<f64>,
     /// Newton iterations taken.
     pub iterations: u32,
     /// `eps_nuc` at the end state (erg g^-1 s^-1).
@@ -48,30 +49,36 @@ pub struct ZoneBurn {
 /// [`MicroError::Oracle`] when the network evaluation fails.
 #[allow(clippy::too_many_arguments)]
 pub fn burn_zone<P: MathPolicy>(
-    net: &CompiledNetwork,
+    net: &StarNetwork,
     ws: &mut Workspace,
     zn: &mut ZoneNet,
     ln_rho: f64,
     ln_t: f64,
-    y0: &[f64; N_SPECIES],
+    y0: &[f64],
     dt: f64,
     zone: usize,
 ) -> Result<ZoneBurn, MicroError> {
-    const N: usize = N_SPECIES;
+    let sp = &net.species;
+    let (n, a) = (sp.n(), sp.a());
+    if y0.len() != n {
+        return Err(MicroError::Shape { provider: NAME });
+    }
     let fail = MicroError::OutOfDomain {
         provider: NAME,
         zone,
     };
-    let mut y = *y0;
-    let mut piv = [0usize; N];
-    let mut x = [0.0; N];
-    let mut eval = |y: &[f64; N], zn: &mut ZoneNet| -> Result<(), MicroError> {
-        let mut xs = SpeciesMajor::zeros(N, 1);
-        for i in 0..N {
-            x[i] = A[i] * y[i];
+    let mut y = y0.to_vec();
+    let mut piv = vec![0usize; n];
+    let mut x = vec![0.0; n];
+    let mut m = vec![0.0; n * n];
+    let mut g = vec![0.0; n];
+    let mut eval = |y: &[f64], zn: &mut ZoneNet| -> Result<(), MicroError> {
+        let mut xs = SpeciesMajor::zeros(n, 1);
+        for i in 0..n {
+            x[i] = a[i] * y[i];
             xs.set(i, 0, x[i]);
         }
-        let (abar, zbar) = abar_zbar(&xs, 0);
+        let (abar, zbar) = abar_zbar(sp, &xs, 0);
         net.eval_zone::<P>(ws, &x, ln_rho, ln_t, abar, zbar, zn)
             .map_err(|e| MicroError::Oracle {
                 provider: NAME,
@@ -80,19 +87,17 @@ pub fn burn_zone<P: MathPolicy>(
     };
     for it in 1..=50 {
         eval(&y, zn)?;
-        let mut m = [0.0; N * N];
-        let mut g = [0.0; N];
-        for i in 0..N {
+        for i in 0..n {
             g[i] = -(y[i] - y0[i] - dt * zn.dydt[i]);
-            for j in 0..N {
-                m[j * N + i] = -dt * zn.jac[j * N + i];
+            for j in 0..n {
+                m[j * n + i] = -dt * zn.jac[j * n + i];
             }
-            m[i * N + i] += 1.0;
+            m[i * n + i] += 1.0;
         }
-        lu_factor(&mut m, N, &mut piv).map_err(|()| fail.clone())?;
-        lu_solve(&m, N, &piv, &mut g);
+        lu_factor(&mut m, n, &mut piv).map_err(|()| fail.clone())?;
+        lu_solve(&m, n, &piv, &mut g);
         let mut lambda: f64 = 1.0;
-        for i in 0..N {
+        for i in 0..n {
             if y[i] == 0.0 && g[i] < 0.0 {
                 g[i] = 0.0;
             }
@@ -104,10 +109,10 @@ pub fn burn_zone<P: MathPolicy>(
             return Err(fail);
         }
         let mut change: f64 = 0.0;
-        for i in 0..N {
+        for i in 0..n {
             let d = lambda * g[i];
             y[i] += d;
-            change = change.max((A[i] * d).abs());
+            change = change.max((a[i] * d).abs());
         }
         if !change.is_finite() {
             return Err(fail);
@@ -132,7 +137,7 @@ pub fn burn_zone<P: MathPolicy>(
 /// the end-point `ln rho`, `ln T` of the batch, one substep per zone.
 #[derive(Debug)]
 pub struct NetBurn {
-    net: Arc<CompiledNetwork>,
+    net: Arc<StarNetwork>,
     ws: Mutex<Option<(Workspace, ZoneNet)>>,
 }
 
@@ -145,7 +150,7 @@ impl Clone for NetBurn {
 impl NetBurn {
     /// A burn integrator over `net`.
     #[must_use]
-    pub fn new(net: Arc<CompiledNetwork>) -> Self {
+    pub fn new(net: Arc<StarNetwork>) -> Self {
         Self {
             net,
             ws: Mutex::new(None),
@@ -178,22 +183,23 @@ impl<P: MathPolicy> BurnIntegrator<P> for NetBurn {
         })?;
         let (ws, zn) = guard
             .get_or_insert_with(|| (self.net.workspace(), ZoneNet::default()));
-        out.x_end = SpeciesMajor::zeros(N_SPECIES, n);
+        let (ns, a) = (self.net.species.n(), self.net.species.a());
+        if b.x.n_species() != ns {
+            return Err(MicroError::Shape { provider: NAME });
+        }
+        out.x_end = SpeciesMajor::zeros(ns, n);
         out.eps_mean.resize(n, 0.0);
         out.d_eps_mean.clear();
         out.substeps.resize(n, 0);
         let mut its = 0_u64;
         for k in 0..n {
-            let mut y0 = [0.0; N_SPECIES];
-            for (i, v) in y0.iter_mut().enumerate() {
-                *v = b.x.get(i, k) / A[i];
-            }
+            let y0: Vec<f64> = (0..ns).map(|i| b.x.get(i, k) / a[i]).collect();
             let zone = b.first_zone + k;
             let (lr, lt) = (batch.ln_rho_end[k], batch.ln_t_end[k]);
             let res =
                 burn_zone::<P>(&self.net, ws, zn, lr, lt, &y0, batch.dt, zone)?;
-            for i in 0..N_SPECIES {
-                out.x_end.set(i, k, A[i] * res.y[i]);
+            for i in 0..ns {
+                out.x_end.set(i, k, a[i] * res.y[i]);
             }
             out.eps_mean[k] = res.eps_end;
             out.substeps[k] = 1;

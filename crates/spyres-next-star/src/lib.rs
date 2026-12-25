@@ -11,7 +11,8 @@
 //! | Module | Contents | Engine trait | Status |
 //! | :-- | :-- | :-- | :-- |
 //! | microphysics | frozen EOS, opacity, neutrinos (`spyres-next-micro`) | `Eos`, `Opacity`, `Neutrino` | borrowed (oracle) |
-//! | [`network`] | compiled `basic.net` (`spyres-next-net`, `#2228`), backward-Euler split burn | `BurnIntegrator` | rates borrowed; integration new |
+//! | [`network`] | compiled network (`spyres-next-net`, `#2228`; `basic.net` run so far), backward-Euler split burn | `BurnIntegrator` | rates borrowed; integration new |
+//! | [`species`] | species table from the network: names, integer `A`, `Z`, indices read by name | - | new |
 //! | [`atm`] | grey Eddington `T(tau)` with fixed opacity at the centre of cell 0 | - | new; MESA `T_tau`/`Eddington`/`fixed` equivalent |
 //! | [`mlt`] | Henyey mixing-length theory, Schwarzschild or Ledoux criterion | kernel | new |
 //! | [`physics`] | Lagrangian hydrostatic structure rows, total-energy form | `Physics`, `RowContributor` | new |
@@ -76,7 +77,7 @@ pub const MISSING: &[&str] = &[
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split",
     "energy: cell-centred P dV (the start-energy source is written on its own line)",
-    "network: 8-species basic.net only (species constants fixed in species.rs)",
+    "network: species and their count from the network (species.rs); the composition solve is compiled for 8, 18, 21 and 22 species and refuses other counts; only basic.net has been run in a star",
     "stops: only xa_central_lower_limit (h1), log_L_upper_limit and the step count; Teff_lower_limit, Lnuc_div_L_zams_limit, stop_near_zams and MESA's other stop conditions are not implemented",
 ];
 
