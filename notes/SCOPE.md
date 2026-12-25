@@ -161,6 +161,7 @@ Each later release has one focus (`#804`):
 | v0.3.0 | A clean-slate `spyres` engine beside the frozen `mesa-26.4.1` engine, running everything ported by v0.2.0 within its science targets and faster at equal accuracy (see v0.3.0 below). Departures from upstream are tracked in the map and kept only when the project lead approves them. In the `spyres` engine only, the glibc emulation of `#198` and the recycled-buffer exception of `#83` are not reproduced; both stay in the `mesa-26.4.1` engine, whose bit-identity depends on them. |
 | v0.4.0 | Python front end: a modular Python/PyO3 interface for MESA-style experiments from a notebook or script that reads and writes the configuration schema, the public API, UI/UX, full plotting and inspection, and documentation. |
 | v0.5.0 | JAX: vectorization and automatic differentiation across the codebase. |
+| v0.6.0 (optional) | Speed up the `mesa-26.4.1` engine with its output unchanged; all 106 cases still bit-identical, and measurably faster (`#2235`). |
 
 ## v0.3.0
 
