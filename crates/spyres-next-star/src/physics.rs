@@ -27,17 +27,20 @@
 //!   / 2`; for `k = 0`, `ln P_0` minus the grey boundary pressure at the
 //!   centre of cell 0 ([`crate::atm::grey`]);
 //! - **temperature gradient** (`ln T`), for `k >= 1`, `dln T/dm = grad_T
-//!   dln P/dm` with the hydrostatic `dln P/dm`: `ln T_{k-1} - ln T_k +
+//!   dln P/dm` with the hydrostatic `dln P/dm`: `(T_{k-1} - T_k) / T_face +
 //!   grad_T dP_hse / P_face`, with `grad_T` from the Henyey mixing-length
 //!   theory ([`crate::mlt::mlt`]) at the face; for `k = 0`, `ln T_0` minus
 //!   the grey boundary temperature.
 //!
-//! The pressure-difference form of the hydrostatic row and the expected
-//! (hydrostatic) `dln P/dm` in the temperature row are the forms MESA uses
-//! (`star/private/hydro_momentum.f90`, `hydro_temperature.f90`); a first
-//! version with `ln P` differences differed from MESA's by
+//! The pressure-difference form of the hydrostatic row, the expected
+//! (hydrostatic) `dln P/dm` and the temperature difference over the face
+//! temperature in the temperature row are the forms MESA uses by default
+//! (`star/private/hydro_momentum.f90`, `hydro_temperature.f90:233-283`); a
+//! first version with `ln P` differences differed from MESA's by
 //! `O(dlnP^2 (dm_{k-1} - dm_k)/(dm_{k-1} + dm_k))` per face, a few `1e-4`,
-//! which accumulates over hundreds of cells.
+//! which accumulates over hundreds of cells, and a version with `ln T`
+//! differences by `(alfa - 1/2) x^2` per face (`x` the relative step of
+//! `T`, `alfa = dm_{k-1} / (dm_{k-1} + dm_k)`), up to `9e-5`.
 //!
 //! Face values interpolate linearly in mass between the two cell centres
 //! (`f_face = (f_{k-1} dm_k + f_k dm_{k-1}) / (dm_{k-1} + dm_k)`, also for
@@ -441,14 +444,33 @@ pub fn face_mixing<R: Real>(
     conv: Convection,
     glc: f64,
 ) -> (R, FaceOut<R>, MixClass) {
+    let face =
+        face_in(out, own, out.ln_t.exp(), own.ln_t.exp(), dm_out, dm, m_face);
+    let (f, class) = mlt_criterion(&face, &conv, glc);
+    (face.p, f, class)
+}
+
+/// The mixing-length inputs at face `k >= 1` between cells `out` and `own`
+/// (temperatures `t_out`, `t_own` in K, masses `dm_out`, `dm` in g, mass
+/// `m_face` inside the face), each interpolated linearly in mass between
+/// the two cell centres.
+#[inline]
+fn face_in<R: Real>(
+    out: &Cell<R>,
+    own: &Cell<R>,
+    t_out: R,
+    t_own: R,
+    dm_out: f64,
+    dm: f64,
+    m_face: f64,
+) -> FaceIn<R> {
     let c = R::cst;
     let (wo, wi) = (dm / (dm_out + dm), dm_out / (dm_out + dm));
     let mix = |a: R, b: R| c(wo) * a + c(wi) * b;
-    let p_face = mix(out.ln_p.exp(), own.ln_p.exp());
-    let face = FaceIn {
-        t: mix(out.ln_t.exp(), own.ln_t.exp()),
+    FaceIn {
+        t: mix(t_out, t_own),
         rho: mix(out.ln_rho.exp(), own.ln_rho.exp()),
-        p: p_face,
+        p: mix(out.ln_p.exp(), own.ln_p.exp()),
         kap: mix(out.kap, own.kap),
         cp: mix(out.cp, own.cp),
         grad_ad: mix(out.grad_ad, own.grad_ad),
@@ -456,9 +478,7 @@ pub fn face_mixing<R: Real>(
         m: m_face,
         r: own.ln_r.exp(),
         lum: own.lum,
-    };
-    let (f, class) = mlt_criterion(&face, &conv, glc);
-    (p_face, f, class)
+    }
 }
 
 /// Constants of one zone's rows.
@@ -577,9 +597,11 @@ fn zone_rows<R: Real, E: Extras>(
             (own.ln_p - bc.ln_p, own.ln_t - bc.ln_t)
         }
         Some(o) => {
-            let (p_face, fc) = face_convection(
-                &o, &own, z.dm_out, z.dm, z.m_face, z.conv, z.glc,
-            );
+            let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
+            let face =
+                face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face);
+            let (fc, _) = mlt_criterion(&face, &z.conv, z.glc);
+            let p_face = face.p;
             let r = own.ln_r.exp();
             let r2 = r * r;
             let dm_bar = 0.5 * (z.dm_out + z.dm);
@@ -587,11 +609,36 @@ fn zone_rows<R: Real, E: Extras>(
             // equilibrium, G m dm_bar / (4 pi r^4) (dyn cm^-2).
             let dp_hse = c(G * z.m_face * dm_bar / FOUR_PI) / (r2 * r2);
             let hydro = (o.ln_p.exp() - p + dp_hse) / p_face;
-            let tgrad = o.ln_t - own.ln_t + fc.grad_t * dp_hse / p_face;
+            let tgrad = t_gradient_row(
+                t_out,
+                t_own,
+                face.t,
+                fc.grad_t,
+                dp_hse / p_face,
+            );
             (hydro, tgrad)
         }
     };
     [hydro, tgrad, radius, lumin]
+}
+
+/// The temperature-gradient row at face `k >= 1` from the temperatures
+/// `t_out` of cell `k - 1`, `t_own` of cell `k` and `t_face` of the face
+/// (K), the face's `grad_T` and the hydrostatic pressure drop over the face
+/// pressure, `dlnp_hse = dP_hse / P_face`: MESA's `(T_{k-1} - T_k) /
+/// T_point` in place of the `ln T` difference, with `T_point` the face
+/// temperature (`hydro_temperature.f90:270-283`, the sign reversed). The
+/// `ln T` difference differs from it by `(alfa - 1/2) x^2 + O(x^3)`, with
+/// `x` the relative step of `T` and `alfa = dm_{k-1} / (dm_{k-1} + dm_k)`.
+#[inline]
+fn t_gradient_row<R: Real>(
+    t_out: R,
+    t_own: R,
+    t_face: R,
+    grad_t: R,
+    dlnp_hse: R,
+) -> R {
+    (t_out - t_own) / t_face + grad_t * dlnp_hse
 }
 
 /// [`EnergyForm::TotalEnergy`]: `dpe_k/dt + (W_k - W_{k+1})/dm_k`
@@ -964,6 +1011,8 @@ impl Clone for StructureScratch {
 }
 
 /// The structure equations.
+// Independent switches of the equations, not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct StarStructure {
     /// Convection settings.
@@ -2314,5 +2363,101 @@ mod energy_form_tests {
         let cube = |r: f64| r * r * r;
         let want = Exact::pow(0.5 * (cube(r0[3]) + cube(r0[4])), 1.0 / 3.0);
         assert!((got / want - 1.0).abs() < 1e-14, "{got} vs {want}");
+    }
+}
+
+#[cfg(test)]
+mod t_gradient_tests {
+    use super::*;
+
+    type D4 = Dual<Exact, 4>;
+
+    /// The row on a layer with an exact constant gradient, `ln T = g ln P`,
+    /// in hydrostatic equilibrium across the face (`dP_hse = P_own -
+    /// P_out`), with face values weighted as MESA's (`alfa` on the inner
+    /// cell): returns (row, the `ln T`-difference form).
+    fn layer<R: Real>(x: R, g: f64, alfa: f64) -> (R, R) {
+        let c = R::cst;
+        let (p_out, p_own) = ((c(0.0) - x).exp(), c(1.0));
+        let (t_out, t_own) = ((c(0.0) - c(g) * x).exp(), c(1.0));
+        let p_face = c(alfa) * p_own + c(1.0 - alfa) * p_out;
+        let t_face = c(alfa) * t_own + c(1.0 - alfa) * t_out;
+        let dlnp = (p_own - p_out) / p_face;
+        let row = t_gradient_row(t_out, t_own, t_face, c(g), dlnp);
+        let ln_form = t_out.ln() - t_own.ln() + c(g) * dlnp;
+        (row, ln_form)
+    }
+
+    #[test]
+    fn the_temperature_gradient_row_is_mesas_temperature_difference_over_the_face_temperature(
+    ) {
+        // Values of the exact layer: d ln P = 0.1, g = 0.4.
+        for (alfa, want) in [
+            (0.6, -2.640_311_370_016_787_4e-4),
+            (0.5, -2.796_755_355_789_770_6e-5),
+        ] {
+            let (row, _) = layer::<Plain<Exact>>(Plain::new(0.1), 0.4, alfa);
+            let got = row.val();
+            assert!(
+                (got - want).abs() <= 1e-12 * want.abs(),
+                "alfa {alfa}: row {got:e}, closed form {want:e}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_temperature_gradient_row_errs_less_than_the_ln_t_difference_on_an_exact_layer_for_even_and_uneven_cells(
+    ) {
+        for x in [0.02, 0.05, 0.1, 0.3] {
+            for g in [0.1, 0.25, 0.4, 0.8] {
+                for alfa in [0.3, 0.4, 0.5, 0.6, 0.7] {
+                    let (row, ln_form) =
+                        layer::<Plain<Exact>>(Plain::new(x), g, alfa);
+                    assert!(
+                        row.val().abs() < ln_form.val().abs(),
+                        "x {x} g {g} alfa {alfa}: row {:e}, ln form {:e}",
+                        row.val(),
+                        ln_form.val()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_temperature_gradient_partials_match_central_differences() {
+        // Unknowns: ln T_out, ln T_own, ln P_out, ln P_own; uneven cells.
+        let (dm_out, dm) = (3e30, 5e30);
+        let alfa = dm_out / (dm_out + dm);
+        let (grad_t, dp_hse) = (0.31, 2.1e15);
+        let x0 = [15.2, 15.27, 37.9, 38.05];
+        let row = |lt_out: D4, lt_own: D4, lp_out: D4, lp_own: D4| -> D4 {
+            let c = D4::cst;
+            let (t_out, t_own) = (lt_out.exp(), lt_own.exp());
+            let t_face = c(alfa) * t_own + c(1.0 - alfa) * t_out;
+            let p_face = c(alfa) * lp_own.exp() + c(1.0 - alfa) * lp_out.exp();
+            t_gradient_row(t_out, t_own, t_face, c(grad_t), c(dp_hse) / p_face)
+        };
+        let at = |x: [f64; 4]| -> D4 {
+            row(
+                D4::var(x[0], 0),
+                D4::var(x[1], 1),
+                D4::var(x[2], 2),
+                D4::var(x[3], 3),
+            )
+        };
+        let r = at(x0);
+        for i in 0..4 {
+            let h = 1e-6;
+            let (mut xp, mut xm) = (x0, x0);
+            xp[i] += h;
+            xm[i] -= h;
+            let fd = (at(xp).v - at(xm).v) / (2.0 * h);
+            assert!(
+                (r.d[i] - fd).abs() <= 1e-7 * fd.abs().max(1e-3),
+                "partial {i}: dual {:e}, difference {fd:e}",
+                r.d[i]
+            );
+        }
     }
 }

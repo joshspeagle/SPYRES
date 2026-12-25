@@ -508,12 +508,15 @@ fn a_remesh_right_after_a_restore_plans_as_the_original_did() {
 fn restore_continues_bit_identically_with_mesa_burning_factors_of_the_mesh() {
     // With MESA's burning factors the held mesh functions include the last
     // iterate's burning categories (`#2225`): in the snapshot, and a plan
-    // right after a restore reads them as the original's did.
+    // right after a restore reads them as the original's did. The carried
+    // start through a remesh does not depend on the factors and is checked
+    // without them (`restore_continues_bit_identically_with_remeshing`);
+    // here the remeshing step is found by `check_remesh_after_restore`.
     let mut cfg = default_config();
     cfg.remesh = true;
     cfg.mesh_delta_coeff = 0.5;
     cfg.mesh_burn = Some(spyres_next_star::remesh::BurnFactors::default());
-    check_restart_with_a_carried_start(&cfg);
+    check_restart(&cfg);
     cfg.mesh_delta_coeff = 1.0;
     let n = check_remesh_after_restore(&cfg);
     let nz = start_state().n_zones();

@@ -610,6 +610,28 @@ fn the_dedt_form_and_its_time_centring_companions_are_classed_by_what_the_engine
 }
 
 #[test]
+fn the_temperature_gradient_row_switches_are_honoured_at_mesas_default_and_refused_when_set(
+) {
+    use spyres_next_lab::intake::Class;
+    const SWITCHES: [&str; 2] = [
+        "use_dprad_dm_form_of_t_gradient_eqn",
+        "use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn",
+    ];
+    let s = scratch_case("tgrad_default", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for name in SWITCHES {
+        let line = c.report.lines.iter().find(|l| l.name == name).unwrap();
+        assert!(matches!(line.class, Class::Honoured(_)), "{name}");
+    }
+    for name in SWITCHES {
+        let s = scratch_case(name, &format!("  {name} = .true.\n"));
+        let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+        let refused = c.report.refused_keys();
+        assert!(refused.contains(name), "{name}: {refused:?}");
+    }
+}
+
+#[test]
 fn burning_gradient_factors_of_the_mesh_are_taken_by_category() {
     let s = Scratch::new(
         "meshburn",

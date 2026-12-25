@@ -295,6 +295,11 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "use_pvsc_art_visc"),
     ("controls", "mlt_pturb_factor"),
     ("controls", "alt_scale_height_flag"),
+    ("controls", "use_dprad_dm_form_of_t_gradient_eqn"),
+    (
+        "controls",
+        "use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn",
+    ),
     ("controls", "mixing_length_alpha"),
     ("controls", "mlt_option"),
     ("controls", "henyey_mlt_nu_param"),
@@ -920,6 +925,24 @@ pub fn classify(
                 )
             } else {
                 refused(name, "the MLT always caps H_P by sqrt(P / G) / rho")
+            }
+        }
+        "use_dprad_dm_form_of_t_gradient_eqn" => {
+            if flag(get(name)) == Some(false) {
+                Class::Honoured(
+                    "temperature-gradient row (T_{k-1} - T_k) / T_face + grad_T dP_hse / P_face (hydro_temperature.f90:270-283)".to_owned(),
+                )
+            } else {
+                refused(name, "the dPrad/dm form of the temperature-gradient row is not implemented")
+            }
+        }
+        "use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn" => {
+            if flag(get(name)) == Some(false) {
+                Class::Honoured(
+                    "temperature-gradient row from the MLT grad_T and the hydrostatic dln P/dm (hydro_temperature.f90:270-283)".to_owned(),
+                )
+            } else {
+                refused(name, "the actual-gradient form of the temperature-gradient row is not implemented")
             }
         }
         "mixing_length_alpha" => {

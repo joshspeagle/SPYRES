@@ -98,6 +98,7 @@ pub type RowEval = ((Derived, NetOut), Option<ShiftStats>, Option<Vec<bool>>);
 ///
 /// # Errors
 /// On a provider failure.
+#[allow(clippy::too_many_lines)]
 pub fn row_micro(
     micro: &Micro,
     mode: RowMicro,
