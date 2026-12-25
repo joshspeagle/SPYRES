@@ -418,10 +418,20 @@ pub struct StarStructure {
     ln_t_start: Vec<f64>,
     rho_start: Vec<f64>,
     l_scale: f64,
-    /// Per try: start-of-step specific energy with the try's composition
-    /// (erg g^-1) and the mass inside each face (g).
+    /// Per try: start-of-step specific energy (erg g^-1) and the mass
+    /// inside each face (g).
     e_start: Vec<f64>,
     m_face: Vec<f64>,
+    /// Take the start-of-step energy from the held microphysics of the
+    /// step's start state (its own composition, as MESA's `dedt` form,
+    /// `energy_start`, `star/private/struct_burn_mix.f90:302` and
+    /// `star/private/hydro_energy.f90:435`; default), instead of
+    /// evaluating the EOS at the start density and temperature with the
+    /// try's composition (`false`, kept for comparisons, `#2225`).
+    pub held_start_energy: bool,
+    /// Specific energy of the step's start state, from its held
+    /// microphysics (erg g^-1).
+    e_held: Vec<f64>,
     /// Lab: record the step's energy budget in [`crate::diag`] at
     /// acceptance (kept in the private `budget` memory).
     pub record_budget: bool,
@@ -476,6 +486,8 @@ impl StarStructure {
             m_face: Vec::new(),
             record_budget: false,
             budget: BudgetMemory::default(),
+            held_start_energy: true,
+            e_held: Vec::new(),
         }
     }
 
@@ -578,6 +590,25 @@ impl StarStructure {
             self.rho_start[k] = m / v;
         }
         Ok(())
+    }
+
+    /// The held form of [`Self::remapped_start`]: the start-of-step
+    /// energy of each rescaled cell is the mass-weighted mean of the held
+    /// start energies of the cells its material came from (accreted
+    /// material at the outer cell's), and its start density the mass
+    /// harmonic mean of theirs. No EOS evaluation (`#2225`).
+    fn remapped_held_start(&mut self, map: &MassMap) {
+        for k in 0..map.region {
+            let (mut m, mut e, mut v) = (0.0, 0.0, 0.0);
+            for &(cell, mass) in &map.pieces[map.starts[k]..map.starts[k + 1]] {
+                let j = cell.unwrap_or(0);
+                m += mass;
+                e += mass * self.e_held[j];
+                v += mass / Exact::exp(self.ln_rho_start[j]);
+            }
+            self.e_start[k] = e / m;
+            self.rho_start[k] = m / v;
+        }
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
@@ -725,6 +756,23 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 ),
             });
         }
+        self.m_face = face_masses(&trial.dm);
+        self.rho_start =
+            self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
+        if self.record_budget {
+            self.budget.dt = _dt;
+            self.budget.rho_index.clone_from(&self.rho_start);
+        }
+        if self.held_start_energy {
+            // The start state's own energy (its composition): the energy
+            // released by the change of composition over the step enters
+            // `e - e_start`, as in MESA's `dedt` form. No EOS evaluation.
+            self.e_start.clone_from(&self.e_held);
+            if let Some(map) = &products.mass_map {
+                self.remapped_held_start(map);
+            }
+            return Ok(());
+        }
         // Start-of-step energy at the start density and temperature with
         // the try's composition: one EOS batch.
         let mut b = thermo_batch(trial);
@@ -745,16 +793,9 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             message: format!("start-of-step EOS: {e}"),
         })?;
         self.e_start.clone_from(&out.e.val);
-        self.rho_start =
-            self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
-        if self.record_budget {
-            self.budget.dt = _dt;
-            self.budget.rho_index.clone_from(&self.rho_start);
-        }
         if let Some(map) = &products.mass_map {
             self.remapped_start(map, trial, work)?;
         }
-        self.m_face = face_masses(&trial.dm);
         Ok(())
     }
 
@@ -870,6 +911,20 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.ln_rho_start.clone_from(&state.ln_rho);
         self.ln_t_start.clone_from(&state.ln_t);
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
+        if self.held_start_energy {
+            // Data a cache kept were evaluated at `kept_inputs`, not at the
+            // state: carry the energy to the state's `ln rho`, `ln T` to
+            // first order with the held derivatives (no evaluation).
+            let e = &derived.eos.e;
+            self.e_held.clone_from(&e.val);
+            for (k, kept) in derived.kept_inputs.iter().enumerate().take(nz) {
+                if kept[0].is_finite() && kept[1].is_finite() {
+                    self.e_held[k] += e.d_ln_rho[k]
+                        * (state.ln_rho[k] - kept[0])
+                        + e.d_ln_t[k] * (state.ln_t[k] - kept[1]);
+                }
+            }
+        }
         let l_max = state.lum.iter().fold(0.0_f64, |a, l| a.max(l.abs()));
         self.l_scale = l_max.max(1e-6 * L_SUN);
         if self.record_budget {

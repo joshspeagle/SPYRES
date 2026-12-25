@@ -133,6 +133,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(t) = num("STAR_COMPOSE_STOP") {
         cfg.compose_stop = t;
     }
+    // `STAR_E_START=trial|held` (lab, `#2225`): start-of-step energy by
+    // an EOS batch with the try's composition (`trial`, for comparisons)
+    // or from the start state's held microphysics (`held`, the default).
+    match std::env::var("STAR_E_START").as_deref() {
+        Ok("trial") => {
+            cfg.start_energy =
+                spyres_next_star::recipe::StartEnergy::TrialComposition;
+        }
+        Ok("held") | Err(_) => {
+            cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+        }
+        Ok(other) => {
+            return Err(
+                format!("STAR_E_START={other}: use trial or held").into()
+            );
+        }
+    }
     if let Some(c) = std::env::var("STAR_CACHE")
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
@@ -145,11 +162,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg.wind_engine_remap = false;
     }
     // `STAR_REMESH=1` (lab): remesh every step ([`StarMesh`]).
-    cfg.remesh = std::env::var("STAR_REMESH").is_ok_and(|v| v == "1");
+    // `STAR_REMESH=once` (lab): remesh at the first step only.
+    cfg.remesh =
+        std::env::var("STAR_REMESH").is_ok_and(|v| v == "1" || v == "once");
+    cfg.remesh_once = std::env::var("STAR_REMESH").is_ok_and(|v| v == "once");
     // `STAR_MESH_DELTA=<c>` (lab): the remesher's `mesh_delta_coeff`.
     if let Some(c) = num("STAR_MESH_DELTA") {
         cfg.mesh_delta_coeff = c;
     }
+    // `STAR_MESH_MESA=1`, `STAR_SINGLETONS=1` (lab probes, `#2222`).
+    cfg.mesh_mesa_merge = flag("STAR_MESH_MESA")
+        || std::env::var("STAR_MESH_MESA").is_ok_and(|v| v == "merge");
+    cfg.mesh_mesa_merge_only =
+        std::env::var("STAR_MESH_MESA").is_ok_and(|v| v == "merge");
+    cfg.remove_singletons = flag("STAR_SINGLETONS");
     // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
     if let Some(c) = num("STAR_MESH_MIN_XA") {
         cfg.mesh_min_dq_for_xa = c;
@@ -158,6 +184,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
     cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
+    // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
+    // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
+    // probes of the coupling, `#2222`).
+    if let Some(n) = num("STAR_PASSES") {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            cfg.passes = n as usize;
+        }
+    }
+    cfg.keep_first_pass_d = flag("STAR_KEEP_D");
+    let ops = std::env::var("STAR_MESH_OPS").unwrap_or_default();
+    cfg.mesh_ops = (ops != "merge", ops != "split");
     let mut start = load_start(dir, 1)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
     if let Some(n) = std::env::var("STAR_REFINE")
@@ -299,16 +337,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Energy balance over the run (`#2225`): signed and absolute sums of
     // dt * error against the energy radiated, sum dt * L_surf.
     let (mut e_sum, mut e_abs, mut e_rad) = (0.0, 0.0, 0.0);
+    let (mut c_sum, mut c_abs) = (0.0, 0.0);
     for r in &res.steps {
         e_sum += r.dt * r.energy.0;
         e_abs += r.dt * r.energy.0.abs();
-        e_rad += r.dt * r.energy.1;
+        c_sum += r.dt * r.energy.1;
+        c_abs += r.dt * r.energy.1.abs();
+        e_rad += r.dt * r.energy.2;
     }
     let _ = writeln!(
         txt,
         "energy error / energy radiated: signed {:.3e} absolute {:.3e}",
         e_sum / e_rad,
         e_abs / e_rad
+    );
+    let _ = writeln!(
+        txt,
+        "conservative energy error / energy radiated: signed {:.3e} absolute {:.3e}",
+        c_sum / e_rad,
+        c_abs / e_rad
     );
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",

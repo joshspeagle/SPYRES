@@ -35,6 +35,7 @@ use crate::mlt::{Convection, FaceOut};
 use crate::physics::{face_convection, face_masses, CellData};
 use crate::species::N_SPECIES;
 use spyres_next_num::Plain;
+use std::sync::{Arc, Mutex};
 
 /// Default floor of the mixing coefficient (cm^2 s^-1): none, as MESA's
 /// default `set_min_D_mix = .false.`.
@@ -87,6 +88,53 @@ pub struct ConvectiveMixing {
     last_burn: f64,
     /// Mixing-length parameter (dimensionless).
     pub conv: Convection,
+    /// Remove mixing singletons as MESA does by default (lab probe,
+    /// `#2222`; `mix_info.f90:999-1076`): a single mixed face between
+    /// unmixed ones is unmixed, a single unmixed face between mixed ones
+    /// takes the mean of their `cdc = (4 pi r^2 rho)^2 D`.
+    pub remove_singletons: bool,
+    /// Which faces mixed in the last step (`a > 0`), for the remesher's
+    /// merge block and composition floor (lab, `#2222`).
+    pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// Lab probe (`#2222`): later passes of a try (same age and step) use
+    /// the face coefficients of the first pass, as MESA keeps the
+    /// start-of-step `D` through its coupled solve.
+    pub keep_first_pass_d: bool,
+    /// `(age, dt, a)` of the last first pass.
+    first_pass: Option<(f64, f64, Vec<f64>)>,
+}
+
+/// MESA's `remove_mixing_singletons` on the face coefficients `a` (length
+/// `nz + 1`, `a[k] = cdc_k / dm_bar_k`, `a[0] = a[nz] = 0`). MESA's faces
+/// `1..=nz` are faces `0..nz` here; the surface face here is always
+/// unmixed, so only the interior faces and the centre end are treated, in
+/// MESA's order and in place.
+fn remove_singletons(a: &mut [f64], dm: &[f64]) {
+    let nz = dm.len();
+    if nz < 3 {
+        return;
+    }
+    let dm_bar = |k: usize| 0.5 * (dm[k - 1] + dm[k]);
+    for k in 1..nz - 1 {
+        if a[k] == 0.0 {
+            if a[k - 1] != 0.0 && a[k + 1] != 0.0 {
+                let cdc =
+                    0.5 * (a[k - 1] * dm_bar(k - 1) + a[k + 1] * dm_bar(k + 1));
+                a[k] = cdc / dm_bar(k);
+            }
+        } else if a[k - 1] == 0.0 && a[k + 1] == 0.0 {
+            a[k] = 0.0;
+        }
+    }
+    // MESA's face nz (here nz - 1), with only its outer neighbour.
+    let k = nz - 1;
+    if a[k] == 0.0 {
+        if a[k - 1] != 0.0 {
+            a[k] = a[k - 1] * dm_bar(k - 1) / dm_bar(k);
+        }
+    } else if a[k - 1] == 0.0 {
+        a[k] = 0.0;
+    }
 }
 
 impl ConvectiveMixing {
@@ -97,6 +145,10 @@ impl ConvectiveMixing {
             composer: None,
             last_burn: 0.0,
             conv,
+            remove_singletons: false,
+            mixed_faces: None,
+            keep_first_pass_d: false,
+            first_pass: None,
         }
     }
 
@@ -110,6 +162,10 @@ impl ConvectiveMixing {
             composer: Some(composer),
             last_burn: 0.0,
             conv,
+            remove_singletons: false,
+            mixed_faces: None,
+            keep_first_pass_d: false,
+            first_pass: None,
         }
     }
 }
@@ -197,6 +253,26 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
             let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
             let d = prof[k].1.d_mix.val().max(MIN_D_MIX);
             a[k] = s * s * d / dm_bar;
+        }
+        if self.remove_singletons {
+            remove_singletons(&mut a, &state.dm);
+        }
+        if self.keep_first_pass_d {
+            #[allow(clippy::float_cmp)]
+            match &self.first_pass {
+                Some((age, h, a0))
+                    if *age == state.age && *h == dt && a0.len() == a.len() =>
+                {
+                    a.clone_from(a0);
+                }
+                _ => self.first_pass = Some((state.age, dt, a.clone())),
+            }
+        }
+        if let Some(f) = &self.mixed_faces {
+            if let Ok(mut v) = f.lock() {
+                v.clear();
+                v.extend(a.iter().map(|x| *x > 0.0));
+            }
         }
         if let Some(c) = &self.composer {
             self.last_burn = c.advance::<P>(state, &a, dt, work)?;

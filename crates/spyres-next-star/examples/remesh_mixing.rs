@@ -61,6 +61,7 @@ fn read_profile(path: &Path, inner: &State) -> State {
 
 /// `int |a(m) - b(m)| dm` (g) for piecewise-constant `a`, `b` on their
 /// meshes, `m` from the centre.
+#[allow(clippy::many_single_char_names)]
 fn l1(a: &State, b: &State, s: usize) -> f64 {
     let edges = |st: &State| {
         let mut e = Vec::with_capacity(st.n_zones() + 1);

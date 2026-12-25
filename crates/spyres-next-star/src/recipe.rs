@@ -126,6 +126,23 @@ pub struct StarConfig {
     pub mesh_delta_coeff: f64,
     /// The remesher's composition floor ([`crate::remesh::MeshControls`]).
     pub mesh_min_dq_for_xa: f64,
+    /// Lab probe (`#2222`): the remesher's merge rules and composition
+    /// floor as MESA's ([`crate::remesh::StarMesh::mesa_merge_rules`]).
+    pub mesh_mesa_merge: bool,
+    /// Lab probe (`#2222`): remove mixing singletons as MESA does
+    /// ([`crate::mixing::ConvectiveMixing::remove_singletons`]).
+    pub remove_singletons: bool,
+    /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
+    pub remesh_once: bool,
+    /// Lab: with `mesh_mesa_merge`, keep this mesh's floor everywhere.
+    pub mesh_mesa_merge_only: bool,
+    /// Lab probe: (splits allowed, merges allowed) in the remesher.
+    pub mesh_ops: (bool, bool),
+    /// Lab probe: transport and structure passes per try with `corrector`
+    /// (2 = one corrector pass).
+    pub passes: usize,
+    /// Lab probe: later passes keep the first pass's mixing coefficients.
+    pub keep_first_pass_d: bool,
     /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
     pub record_budget: bool,
     /// Splitting error target (mass fraction, relative above the burn
@@ -153,6 +170,31 @@ pub struct StarConfig {
     /// stops ([`crate::compose::Composer::stop`], default `1e-5`; the error
     /// left after a correction `c` is about `c^2`, `#2225`).
     pub compose_stop: f64,
+    /// Where the energy equation's start-of-step energy comes from
+    /// (default [`StartEnergy::Held`]).
+    pub start_energy: StartEnergy,
+}
+
+/// Source of the start-of-step specific energy in the energy equation
+/// (`#2225`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StartEnergy {
+    /// One EOS batch at the start density and temperature with the try's
+    /// composition (after the split burn and mixing); kept for
+    /// comparisons.
+    TrialComposition,
+    /// The start state's own energy (its composition), from its held
+    /// microphysics, with no EOS evaluation
+    /// ([`crate::physics::StarStructure::held_start_energy`]); the
+    /// default. This is MESA 26.4.1's `dedt` form: `save_start_values`
+    /// copies the start model's energy into `energy_start`
+    /// (`star/private/struct_burn_mix.f90:302`) and the energy equation
+    /// takes `de_dt = (energy - energy_start) / dt`
+    /// (`star/private/hydro_energy.f90:435`), so the energy released by
+    /// the change of composition over the step counts as heat and total
+    /// energy is conserved.
+    #[default]
+    Held,
 }
 
 impl StarConfig {
@@ -181,6 +223,13 @@ impl StarConfig {
             remesh: false,
             mesh_delta_coeff: 1.0,
             mesh_min_dq_for_xa: 1e-6,
+            mesh_mesa_merge: false,
+            remove_singletons: false,
+            remesh_once: false,
+            mesh_mesa_merge_only: false,
+            mesh_ops: (true, true),
+            passes: 2,
+            keep_first_pass_d: false,
             record_budget: false,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
@@ -192,6 +241,7 @@ impl StarConfig {
             guess: Guess::Start,
             cache_target: 0.0,
             compose_stop: 1e-5,
+            start_energy: StartEnergy::Held,
         }
     }
 
@@ -268,6 +318,13 @@ impl StarConfig {
         );
         mesh.controls.delta_coeff = self.mesh_delta_coeff;
         mesh.controls.min_dq_for_xa = self.mesh_min_dq_for_xa;
+        let faces = (self.remesh && self.mesh_mesa_merge)
+            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+        mesh.mixed_faces.clone_from(&faces);
+        mesh.mesa_merge_rules = self.mesh_mesa_merge;
+        mesh.once = self.remesh_once;
+        (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
+        mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let mut composer = Composer::new(Arc::clone(&net), self.x_floor);
         composer.lte = self.burn_lte;
         composer.stop = self.compose_stop;
@@ -286,6 +343,7 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.record_budget = self.record_budget;
+                s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s
             },
             eos,
@@ -323,16 +381,26 @@ impl StarConfig {
                 TrustRegion::default(),
                 self.max_newton_iterations,
             ),
-            splitting: LieSplitting::new(self.reimers_eta > 0.0, split_cell),
+            splitting: LieSplitting::with_passes(
+                self.reimers_eta > 0.0,
+                split_cell,
+                self.passes,
+            ),
             burn: SplitBurn::new(
                 self.coupled_composition,
                 self.x_floor,
                 Arc::clone(&net),
             ),
-            transport: if self.coupled_composition {
-                ConvectiveMixing::coupled(self.conv, composer)
-            } else {
-                ConvectiveMixing::new(self.conv)
+            transport: {
+                let mut t = if self.coupled_composition {
+                    ConvectiveMixing::coupled(self.conv, composer)
+                } else {
+                    ConvectiveMixing::new(self.conv)
+                };
+                t.remove_singletons = self.remove_singletons;
+                t.keep_first_pass_d = self.keep_first_pass_d;
+                t.mixed_faces = faces;
+                t
             },
         }
     }

@@ -45,7 +45,7 @@
 //! remap cannot conserve.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorBudget, ErrorSource, EstimatorTerm};
@@ -86,6 +86,10 @@ pub struct MeshControls {
     /// step the mesh cannot resolve refines one level per step and not at
     /// once, `mesh_plan.f90:round_off_xq`).
     pub max_subcells: usize,
+    /// Lab probe: splits allowed.
+    pub allow_split: bool,
+    /// Lab probe: merges allowed.
+    pub allow_merge: bool,
     /// Merge two cells that are both below this multiple of their targets.
     pub merge_below: f64,
     /// Largest difference of any mass fraction between cells that merge.
@@ -131,6 +135,8 @@ impl Default for MeshControls {
             max_ratio: 2.5,
             split_above: 1.5,
             max_subcells: 2,
+            allow_split: true,
+            allow_merge: true,
             merge_below: 0.5,
             max_dx_merge: 0.01,
             protect_outer: 20,
@@ -174,6 +180,7 @@ pub struct RemeshStats {
 /// The star's mesh: remeshing by MESA's mesh functions, and winds through
 /// [`WindMesh`].
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // lab probe switches
 pub struct StarMesh {
     /// Mass change (winds).
     pub wind: WindMesh,
@@ -194,6 +201,19 @@ pub struct StarMesh {
     /// Count of remeshes, shared with the components that keep per-cell
     /// memory between steps ([`crate::compose::Composer::mesh_generation`]).
     pub generation: Arc<AtomicU64>,
+    /// Which faces mixed in the last step, shared by the mixing (lab).
+    pub mixed_faces: Option<Arc<Mutex<Vec<bool>>>>,
+    /// MESA's merge rules and composition floor (lab probe): no merge where
+    /// the added cell holds a mixing boundary, where the dominant species
+    /// changes or where `max |dX| > 0.1` (`mesh_plan.f90:790-797`), and
+    /// the floor `min_dq_for_xa` only in cells whose outer face mixes,
+    /// `1e-14` elsewhere (`mesh_plan.f90:644-649`). Needs `mixed_faces`.
+    pub mesa_merge_rules: bool,
+    /// Remesh at the first plan only, then keep that mesh (lab: fixed
+    /// meshes that are not nested in each other).
+    pub once: bool,
+    /// With `mesa_merge_rules`, also MESA's convective-only floor.
+    pub mesa_floor: bool,
 }
 
 impl StarMesh {
@@ -221,6 +241,10 @@ impl StarMesh {
             old_state: None,
             stats: RemeshStats::default(),
             generation: Arc::new(AtomicU64::new(0)),
+            mixed_faces: None,
+            mesa_merge_rules: false,
+            once: false,
+            mesa_floor: true,
         }
     }
 
@@ -297,6 +321,7 @@ impl StarMesh {
     /// separately, as MESA picks each cell as the smallest over the
     /// functions (`mesh_plan.f90:pick_next_dq`).
     fn targets(&self, state: &State, ln_p: &[f64], eps: &[f64]) -> Vec<f64> {
+        let mixed = self.mixed(state.n_zones());
         let c = &self.controls;
         let nz = state.n_zones();
         let ln10 = core::f64::consts::LN_10;
@@ -326,7 +351,20 @@ impl StarMesh {
                     if slope > 0.0 {
                         let mut ti = dk / slope;
                         if i == 2 {
-                            ti = ti.max(c.min_dq_for_xa * mass);
+                            let floor = match &mixed {
+                                Some(f)
+                                    if self.mesa_merge_rules
+                                        && self.mesa_floor =>
+                                {
+                                    if f[k] {
+                                        c.min_dq_for_xa
+                                    } else {
+                                        1e-14
+                                    }
+                                }
+                                _ => c.min_dq_for_xa,
+                            };
+                            ti = ti.max(floor * mass);
                         }
                         tk = tk.min(ti);
                     }
@@ -343,11 +381,38 @@ impl StarMesh {
         t
     }
 
+    /// The last step's mixed faces when they belong to the current mesh
+    /// (`nz + 1` entries).
+    fn mixed(&self, nz: usize) -> Option<Vec<bool>> {
+        let f = self.mixed_faces.as_ref()?.lock().ok()?.clone();
+        (f.len() == nz + 1).then_some(f)
+    }
+
     fn plan_ops(&self, state: &State, t: &[f64]) -> Vec<CellOp> {
         let c = &self.controls;
         let nz = state.n_zones();
         let ns = state.x.n_species();
         let free = |k: usize| k >= c.protect_outer && k + c.protect_inner < nz;
+        let mixed = self.mixed(nz).filter(|_| self.mesa_merge_rules);
+        let dominant = |k: usize| {
+            (0..ns)
+                .max_by(|&a, &b| {
+                    state.x.get(a, k).total_cmp(&state.x.get(b, k))
+                })
+                .unwrap_or(0)
+        };
+        let may_merge = |k: usize, j: usize| match &mixed {
+            Some(f) => {
+                f[j] == f[j + 1]
+                    && dominant(k) == dominant(j)
+                    && (0..ns).all(|s| {
+                        (state.x.get(s, k) - state.x.get(s, j)).abs() <= 0.1
+                    })
+            }
+            None => (0..ns).all(|s| {
+                (state.x.get(s, k) - state.x.get(s, j)).abs() <= c.max_dx_merge
+            }),
+        };
         let mut ops = Vec::with_capacity(nz);
         let mut k = 0;
         while k < nz {
@@ -356,7 +421,7 @@ impl StarMesh {
                 k += 1;
                 continue;
             }
-            if state.dm[k] > c.split_above * t[k] {
+            if c.allow_split && state.dm[k] > c.split_above * t[k] {
                 #[allow(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss
@@ -368,14 +433,12 @@ impl StarMesh {
             }
             let j = k + 1;
             if j < nz
+                && c.allow_merge
                 && free(j)
                 && state.dm[k] < c.merge_below * t[k]
                 && state.dm[j] < c.merge_below * t[j]
                 && state.dm[k] + state.dm[j] <= t[k].min(t[j])
-                && (0..ns).all(|s| {
-                    (state.x.get(s, k) - state.x.get(s, j)).abs()
-                        <= c.max_dx_merge
-                })
+                && may_merge(k, j)
             {
                 ops.push(CellOp::Merge(k, 2));
                 k += 2;
@@ -536,6 +599,9 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         *to = out;
         self.old_state = Some(from.clone());
         self.generation.fetch_add(1, Ordering::AcqRel);
+        if self.once {
+            self.enabled = false;
+        }
         self.stats.remeshes += 1;
         for op in &self.ops {
             match op {

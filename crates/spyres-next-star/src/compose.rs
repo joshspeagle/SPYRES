@@ -434,7 +434,7 @@ impl Composer {
         let second = self.corrector
             && self.passes.lock().ok().and_then(|p| {
                 p.as_ref().map(|(a, h, _, _, n)| {
-                    *a == state.age && *h == dt && *n == 1
+                    *a == state.age && *h == dt && *n >= 1
                 })
             }) == Some(true);
         let (ln_rho, ln_t) = if second {
@@ -713,7 +713,9 @@ impl Composer {
                                     "split",
                                     format!("corrector change {e:.3e}"),
                                 );
-                                *n = 2;
+                                // Later passes compare with this one.
+                                *x1 = xs;
+                                *n = n.saturating_add(1);
                             } else {
                                 *x1 = xs;
                                 *n = 1;

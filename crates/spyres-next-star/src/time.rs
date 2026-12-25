@@ -582,6 +582,24 @@ impl LieSplitting {
         }
         Self(v, corrector)
     }
+
+    /// As [`LieSplitting::new`] with `passes - 1` corrector passes in all
+    /// (lab probe of the composition-structure coupling, `#2222`).
+    #[must_use]
+    pub fn with_passes(
+        mass_change: bool,
+        corrector: Option<std::sync::Arc<std::sync::Mutex<f64>>>,
+        passes: usize,
+    ) -> Self {
+        let mut s = Self::new(mass_change, corrector);
+        if s.1.is_some() {
+            let st = |op| SplitStage { op, fraction: 1.0 };
+            for _ in 2..passes {
+                s.0.extend([st(SplitOp::Transport), st(SplitOp::Structure)]);
+            }
+        }
+        s
+    }
 }
 
 impl Component for LieSplitting {

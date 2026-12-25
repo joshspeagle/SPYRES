@@ -26,7 +26,7 @@ use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{nuclides, species_of_net};
 use spyres_next_num::Exact;
 use spyres_next_star::consts::{M_SUN, YEAR};
-use spyres_next_star::recipe::Guess;
+use spyres_next_star::recipe::{Guess, StartEnergy};
 use spyres_next_star::run::{load_start, Micro};
 use spyres_next_star::{StarConfig, StarRecipe};
 use spyres_next_toy::model::zams_model;
@@ -240,10 +240,40 @@ fn diff(a: &State, b: &State) -> String {
 }
 
 #[test]
+fn restore_continues_bit_identically_with_the_held_start_energy() {
+    // The start-of-step energy comes from the held microphysics (the
+    // default), which a restore rebuilds (kept zones at their recorded
+    // inputs).
+    let mut cfg = default_config();
+    assert_eq!(cfg.start_energy, StartEnergy::Held);
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-4;
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_trial_composition_start_energy() {
+    // The former default, kept for comparisons: one EOS batch per try.
+    let mut cfg = default_config();
+    cfg.start_energy = StartEnergy::TrialComposition;
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-4;
+    check_restart(&cfg);
+}
+
+#[test]
 fn restore_continues_bit_identically_with_remeshing() {
     // The remesher keeps nothing between steps but the wind mesh's state,
     // so a restored engine must remesh exactly as the original did.
     let mut cfg = default_config();
     cfg.remesh = true;
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_remeshing_and_the_old_start_energy() {
+    let mut cfg = default_config();
+    cfg.remesh = true;
+    cfg.start_energy = StartEnergy::TrialComposition;
     check_restart(&cfg);
 }
