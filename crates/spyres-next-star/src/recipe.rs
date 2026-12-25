@@ -103,6 +103,8 @@ pub struct StarConfig {
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
+    /// Lab: record each step's energy budget ([`StarStructure::record_budget`]).
+    pub record_budget: bool,
     /// Splitting error target (mass fraction, relative above the burn
     /// floors), used with `corrector`.
     pub split_target: f64,
@@ -143,6 +145,7 @@ impl StarConfig {
             corrector: false,
             surface_half_cell: true,
             wind_engine_remap: true,
+            record_budget: false,
             split_target: 1e-3,
             cool_wind_full_on_t: 8.0e3,
             max_dt_yr: 1e9,
@@ -230,6 +233,7 @@ impl StarConfig {
                     eos.clone(),
                 );
                 s.surface_half_cell = self.surface_half_cell;
+                s.record_budget = self.record_budget;
                 s
             },
             eos,

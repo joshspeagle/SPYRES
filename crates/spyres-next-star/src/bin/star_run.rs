@@ -122,6 +122,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var("STAR_WIND_REMAP").is_ok_and(|v| v == "legacy") {
         cfg.wind_engine_remap = false;
     }
+    // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
+    cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
     cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
     let mut start = load_start(dir, 1)?;

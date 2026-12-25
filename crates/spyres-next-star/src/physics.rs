@@ -421,6 +421,36 @@ pub struct StarStructure {
     /// (erg g^-1) and the mass inside each face (g).
     e_start: Vec<f64>,
     m_face: Vec<f64>,
+    /// Lab: record the step's energy budget in [`crate::diag`] at
+    /// acceptance ([`StarStructure::budget`]).
+    pub record_budget: bool,
+    budget: BudgetMemory,
+}
+
+/// Start-of-step quantities for the energy budget (lab).
+#[derive(Debug, Clone, Default)]
+struct BudgetMemory {
+    /// Gravitational energy of the start state (erg), mass (g), radius (cm).
+    e_grav: f64,
+    mass: f64,
+    radius: f64,
+    /// Step (s) and start density per cell before any mass-change map.
+    dt: f64,
+    rho_index: Vec<f64>,
+}
+
+/// Discrete gravitational energy `-sum_k G m_k dm_bar_k / r_k` over faces
+/// (erg), with `dm_bar_k = (dm_{k-1} + dm_k) / 2` (`dm_0 / 2` at the
+/// surface): the weights of the hydrostatic rows, for which
+/// `dE_grav = sum P d(1/rho) dm` holds discretely to first order.
+fn grav_energy(dm: &[f64], ln_r: &[f64]) -> f64 {
+    let m = face_masses(dm);
+    let mut e = 0.0;
+    for k in 0..dm.len() {
+        let dm_bar = 0.5 * (if k > 0 { dm[k - 1] } else { 0.0 } + dm[k]);
+        e -= G * m[k] * dm_bar / Exact::exp(ln_r[k]);
+    }
+    e
 }
 
 impl StarStructure {
@@ -443,6 +473,8 @@ impl StarStructure {
             l_scale: 1.0,
             e_start: Vec::new(),
             m_face: Vec::new(),
+            record_budget: false,
+            budget: BudgetMemory::default(),
         }
     }
 
@@ -603,6 +635,64 @@ impl Component for StarStructure {
     fn name(&self) -> &'static str {
         "star-structure"
     }
+
+    fn on_accept(&mut self, accepted: &State) {
+        if self.record_budget {
+            if let Some(s) = self.budget_record(accepted) {
+                crate::diag::set("energy", s);
+            }
+        }
+    }
+}
+
+impl StarStructure {
+    /// The accepted step's mechanical energy budget (lab), as
+    /// `R/(dt L) R_hom/(dt L) dEgrav/(dt L) loss_g` where
+    /// `R = (E_grav,end - E_grav,kept) - sum_k dm_k P_k (1/rho_k -
+    /// 1/rho_start,k)`: in hydrostatic quasi-static evolution the change of
+    /// gravitational energy equals the pressure work, so `R` is the
+    /// budget's discretisation residual. `E_grav,kept` is the start
+    /// state's gravitational energy less that of the lost material,
+    /// `-G M |dm| / R`. `rho_start` is the mapped start density the solve
+    /// used; `R_hom` uses each cell's own start density instead (the
+    /// homologous values). `L` is the accepted surface luminosity.
+    fn budget_record(&self, st: &State) -> Option<String> {
+        let nz = st.n_zones();
+        let b = &self.budget;
+        if self.rho_start.len() != nz || b.rho_index.len() != nz || b.dt <= 0.0
+        {
+            return None;
+        }
+        let mut out = EosOut::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(st.model_number, 3),
+            &thermo_batch(st),
+            &mut out,
+            &mut (),
+            &mut CostCounters::default(),
+        )
+        .ok()?;
+        let mass: f64 = st.dm.iter().sum();
+        let loss = (b.mass - mass).max(0.0);
+        let kept = b.e_grav + G * b.mass * loss / b.radius;
+        let d_grav = grav_energy(&st.dm, &st.ln_r) - kept;
+        let (mut w, mut w_hom) = (0.0, 0.0);
+        for k in 0..nz {
+            let p = Exact::exp(out.ln_p.val[k]);
+            let v = 1.0 / Exact::exp(st.ln_rho[k]);
+            w += st.dm[k] * p * (v - 1.0 / self.rho_start[k]);
+            w_hom += st.dm[k] * p * (v - 1.0 / b.rho_index[k]);
+        }
+        let scale = b.dt * st.lum[0];
+        Some(format!(
+            "{:+.3e} {:+.3e} {:+.3e} {:.3e}",
+            (d_grav - w) / scale,
+            (d_grav - w_hom) / scale,
+            d_grav / scale,
+            loss
+        ))
+    }
 }
 
 impl<P: MathPolicy> RowContributor<P> for StarStructure {
@@ -651,6 +741,10 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         self.e_start.clone_from(&out.e.val);
         self.rho_start =
             self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
+        if self.record_budget {
+            self.budget.dt = _dt;
+            self.budget.rho_index.clone_from(&self.rho_start);
+        }
         if let Some(map) = &products.mass_map {
             self.remapped_start(map, trial, work)?;
         }
@@ -772,6 +866,11 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
         let l_max = state.lum.iter().fold(0.0_f64, |a, l| a.max(l.abs()));
         self.l_scale = l_max.max(1e-6 * L_SUN);
+        if self.record_budget {
+            self.budget.e_grav = grav_energy(&state.dm, &state.ln_r);
+            self.budget.mass = state.dm.iter().sum();
+            self.budget.radius = Exact::exp(state.ln_r[0]);
+        }
         Ok(())
     }
 }
