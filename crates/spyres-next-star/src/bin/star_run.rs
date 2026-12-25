@@ -14,14 +14,17 @@ use std::path::Path;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::run::{evolve, load_start, render_history};
 use spyres_next_star::species::H1;
-use spyres_next_star::{StarConfig, MISSING};
+use spyres_next_star::StarConfig;
 
-fn frozen_dts(dir: &Path) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+fn frozen_dts(
+    env: &Env,
+    dir: &Path,
+) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
     // `STAR_DT_HISTORY=<history.data>`: take the frozen steps from another
     // run's history (e.g. the full reference run when the capture window
     // ends early).
-    let path = std::env::var("STAR_DT_HISTORY").map_or_else(
-        |_| dir.join("trace/LOGS/history.data"),
+    let path = env.raw("STAR_DT_HISTORY").map_or_else(
+        || dir.join("trace/LOGS/history.data"),
         std::path::PathBuf::from,
     );
     let text = std::fs::read_to_string(path)?;
@@ -47,7 +50,13 @@ fn frozen_dts(dir: &Path) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Every `STAR_*` variable is checked before anything else: an unknown
+    // name, or later a value that cannot be read, stops the run.
+    let env = Env::new()?;
     let a: Vec<String> = std::env::args().collect();
+    if a.len() < 5 {
+        return Err("usage: star_run <snapshot dir> <out dir> <mode> <max steps> [xc_stop] [net] [zbase] [alpha]".into());
+    }
     let dir = Path::new(&a[1]);
     let out = Path::new(&a[2]);
     let mode = a[3].as_str();
@@ -69,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         })
         .unwrap_or(1);
-    let dts: Vec<f64> = frozen_dts(dir)?
+    let dts: Vec<f64> = frozen_dts(&env, dir)?
         .into_iter()
         .skip(usize::try_from(first_model - 1)?)
         .collect();
@@ -98,9 +107,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg.burn_target = cfg.varcontrol_target;
     }
     // `frozen-dt/N`: every frozen step split into N equal steps.
-    let (kind, split) = kind
-        .split_once('/')
-        .map_or((kind, 1usize), |(k, n)| (k, n.parse().unwrap_or(1)));
+    let (kind, split) = match kind.split_once('/') {
+        None => (kind, 1usize),
+        Some((k, n)) => (
+            k,
+            n.parse().ok().filter(|n| *n >= 1).ok_or_else(|| {
+                format!("mode {mode}: /{n} is not a count >= 1")
+            })?,
+        ),
+    };
     match kind.trim_end_matches("-lte") {
         "frozen-dt" => {
             cfg.schedule = dts
@@ -113,23 +128,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // `STAR_REIMERS_ETA` (lab): Reimers wind scaling (the inlist's
     // `Reimers_scaling_factor`); unset: no wind.
-    if let Some(eta) = std::env::var("STAR_REIMERS_ETA")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-    {
+    if let Some(eta) = env.f64("STAR_REIMERS_ETA")? {
         cfg.reimers_eta = eta;
     }
     // `STAR_PREDICT=0|1`, `STAR_ONE=0|1` (lab, `#2225`): the starting
     // guess; unset keeps the default (prediction with the one-iteration
     // rule).
-    let flag = |k: &str, default: bool| -> Result<bool, String> {
-        match std::env::var(k).as_deref() {
-            Err(_) => Ok(default),
-            Ok("1") => Ok(true),
-            Ok("0") => Ok(false),
-            Ok(v) => Err(format!("{k}={v}: use 0 or 1")),
-        }
-    };
+    let flag = |k: &str, default: bool| env.flag(k, default);
     {
         use spyres_next_star::recipe::Guess;
         let predict = flag("STAR_PREDICT", cfg.guess != Guess::Start)?;
@@ -141,14 +146,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
     // `STAR_SURFACE=photosphere` (lab): grey boundary at tau = 2/3.
-    cfg.surface_half_cell =
-        std::env::var("STAR_SURFACE").map_or(true, |v| v != "photosphere");
+    // `STAR_SURFACE=cell` is the default (grey boundary at the outer cell
+    // centre).
+    cfg.surface_half_cell = env
+        .word("STAR_SURFACE", &["photosphere", "cell"])?
+        .is_none_or(|v| v == "cell");
     // `STAR_JITTER=<seed>` (lab): every scheduled step scaled by a factor
     // uniform in [0.9, 1.1] from a fixed-seed generator.
-    if let Some(seed) = std::env::var("STAR_JITTER")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-    {
+    if let Some(seed) = env.num::<u64>("STAR_JITTER")? {
         let mut s =
             seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         for d in &mut cfg.schedule {
@@ -161,46 +166,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     // `STAR_NEWTON=<target>`, `STAR_COMPOSE_STOP=<dX>` (lab, `#2225`).
-    let num =
-        |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
-    if let Some(t) = num("STAR_NEWTON") {
+    let num = |k: &str| env.f64(k);
+    if let Some(t) = num("STAR_NEWTON")? {
         cfg.newton_target = t;
     }
-    if let Some(t) = num("STAR_COMPOSE_STOP") {
+    if let Some(t) = num("STAR_COMPOSE_STOP")? {
         cfg.compose_stop = t;
     }
     // `STAR_E_START=trial|held` (lab, `#2225`): start-of-step energy by
     // an EOS batch with the try's composition (`trial`, for comparisons)
     // or from the start state's held microphysics (`held`, the default).
-    match std::env::var("STAR_E_START").as_deref() {
-        Ok("trial") => {
+    match env.word("STAR_E_START", &["trial", "held"])?.as_deref() {
+        Some("trial") => {
             cfg.start_energy =
                 spyres_next_star::recipe::StartEnergy::TrialComposition;
         }
-        Ok("held") | Err(_) => {
+        _ => {
             cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
         }
-        Ok(other) => {
-            return Err(
-                format!("STAR_E_START={other}: use trial or held").into()
-            );
-        }
     }
-    if let Some(c) = std::env::var("STAR_CACHE")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-    {
+    if let Some(c) = num("STAR_CACHE")? {
         cfg.cache_target = c;
     }
     // `STAR_CACHE=<target>` above and `STAR_CACHE_COMP=<S>` (lab,
     // `#2225`): cache target and composition sensitivity; unset keeps the
     // defaults (`1e-4`, and `S` measured for `basic.net`), `0` turns off.
-    if let Some(c) = num("STAR_CACHE_COMP") {
+    if let Some(c) = num("STAR_CACHE_COMP")? {
         cfg.cache_composition_sensitivity = c;
     }
     // `STAR_WIND_REMAP=legacy` (lab): winds by rescaling the outer layer
     // keeping every value, instead of the engine's remap (default).
-    if std::env::var("STAR_WIND_REMAP").is_ok_and(|v| v == "legacy") {
+    if env
+        .word("STAR_WIND_REMAP", &["legacy", "engine"])?
+        .as_deref()
+        == Some("legacy")
+    {
         cfg.wind_engine_remap = false;
     }
     // `STAR_ENERGY=0|1` (lab, `#2225`): the energy check of every step;
@@ -210,112 +210,107 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (lab, `#2225`): row and energy-check microphysics by a fresh
     // evaluation, or the engine's held values shifted to first order
     // (default) with the guard limit and the sample stride.
-    match std::env::var("STAR_ROW").as_deref() {
-        Err(_) | Ok("shifted") => {}
-        Ok("fresh") => {
-            cfg.row_micro = spyres_next_star::rowmicro::RowMicro::Fresh
-        }
-        Ok(v) => {
-            return Err(format!("STAR_ROW={v}: use fresh or shifted").into())
-        }
-    }
-    if let spyres_next_star::rowmicro::RowMicro::Shifted { limit, stride } =
-        &mut cfg.row_micro
+    if env.word("STAR_ROW", &["fresh", "shifted"])?.as_deref() == Some("fresh")
     {
-        if let Some(l) = num("STAR_ROW_LIMIT") {
-            *limit = l;
-        }
-        if let Some(n) = num("STAR_ROW_STRIDE") {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            {
-                *stride = n as usize;
+        cfg.row_micro = spyres_next_star::rowmicro::RowMicro::Fresh;
+    }
+    let row_limit = num("STAR_ROW_LIMIT")?;
+    let row_stride = env.num::<usize>("STAR_ROW_STRIDE")?;
+    match &mut cfg.row_micro {
+        spyres_next_star::rowmicro::RowMicro::Shifted { limit, stride } => {
+            if let Some(l) = row_limit {
+                *limit = l;
+            }
+            if let Some(n) = row_stride {
+                *stride = n;
             }
         }
+        _ if row_limit.is_some() || row_stride.is_some() => {
+            return Err("STAR_ROW_LIMIT and STAR_ROW_STRIDE apply only with STAR_ROW=shifted".into());
+        }
+        _ => {}
     }
     // `STAR_REMESH_REFRESH=full|exact|held` (lab, `#2222`): microphysics
     // after a remesh evaluated afresh in every cell, or moved for the
     // cells the remesh kept (exact data only, the default, or also data a
     // cache kept).
-    match std::env::var("STAR_REMESH_REFRESH").as_deref() {
-        Err(_) => {}
-        Ok("full") => {
-            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Full
+    match env
+        .word("STAR_REMESH_REFRESH", &["full", "exact", "held"])?
+        .as_deref()
+    {
+        Some("full") => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Full;
         }
-        Ok("exact") => {
-            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Exact
+        Some("exact") => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Exact;
         }
-        Ok("held") => {
-            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held
+        Some(_) => {
+            cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held;
         }
-        Ok(v) => {
-            return Err(format!(
-                "STAR_REMESH_REFRESH={v}: use full, exact or held"
-            )
-            .into())
-        }
+        None => {}
     }
     // `STAR_COMPOSE_QUIET=<delta>` (lab, `#2228`): quiet zones in the
     // composition block solve (off by default);
-    cfg.compose_block.quiet = num("STAR_COMPOSE_QUIET");
+    cfg.compose_block.quiet = num("STAR_COMPOSE_QUIET")?;
     // `STAR_COMPOSE_QUIET_RULE=0`: with quiet zones, the correction test alone;
     // `STAR_COMPOSE_AUDIT=1`: audit every composition stop (lab).
     cfg.compose_quiet_rule =
-        std::env::var("STAR_COMPOSE_QUIET_RULE").map_or(true, |v| v != "0");
+        flag("STAR_COMPOSE_QUIET_RULE", cfg.compose_quiet_rule)?;
     cfg.compose_audit =
-        std::env::var("STAR_COMPOSE_AUDIT").is_ok_and(|v| v == "1");
+        flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
-    if let Some(d) = num("STAR_FAULT_REMAP_T") {
+    if let Some(d) = num("STAR_FAULT_REMAP_T")? {
         cfg.remap_ln_t_fault = d;
     }
     // `STAR_FAULT_PLAN_E=<f>` (lab): plant a fault, the remesh plan's `e`
     // (the energy target of split and merged cells) times `1 + f`.
-    if let Some(f) = num("STAR_FAULT_PLAN_E") {
+    if let Some(f) = num("STAR_FAULT_PLAN_E")? {
         cfg.plan_e_fault = f;
     }
     // `STAR_FAULT_EPS=<f>` (lab): plant a fault, the structure stage's
     // nuclear heating times `f`.
-    if let Some(f) = num("STAR_FAULT_EPS") {
+    if let Some(f) = num("STAR_FAULT_EPS")? {
         cfg.structure_eps_nuc_factor = f;
     }
     // `STAR_KAP=fast|frozen` (lab, `#2225`): the opacity; unset keeps the
     // default (fast); the frozen one is used only when asked for.
-    match std::env::var("STAR_KAP").as_deref() {
-        Err(_) => {}
-        Ok("fast") => cfg.opacity = spyres_next_micro::KapSource::Fast,
-        Ok("frozen") => cfg.opacity = spyres_next_micro::KapSource::Frozen,
-        Ok(v) => return Err(format!("STAR_KAP={v}: use fast or frozen").into()),
+    match env.word("STAR_KAP", &["fast", "frozen"])?.as_deref() {
+        Some("fast") => cfg.opacity = spyres_next_micro::KapSource::Fast,
+        Some(_) => cfg.opacity = spyres_next_micro::KapSource::Frozen,
+        None => {}
     }
-    let on = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    let on = |k: &str| env.flag(k, false);
     // `STAR_REMESH=1` (lab): remesh every step ([`StarMesh`]).
-    // `STAR_REMESH=once` (lab): remesh at the first step only.
-    cfg.remesh =
-        std::env::var("STAR_REMESH").is_ok_and(|v| v == "1" || v == "once");
-    cfg.remesh_once = std::env::var("STAR_REMESH").is_ok_and(|v| v == "once");
+    // `STAR_REMESH=once` (lab): remesh at the first step only. `0`: off,
+    // the default.
+    let remesh = env.word("STAR_REMESH", &["0", "1", "once"])?;
+    cfg.remesh = matches!(remesh.as_deref(), Some("1" | "once"));
+    cfg.remesh_once = remesh.as_deref() == Some("once");
     // `STAR_MESH_DELTA=<c>` (lab): the remesher's `mesh_delta_coeff`.
-    if let Some(c) = num("STAR_MESH_DELTA") {
+    if let Some(c) = num("STAR_MESH_DELTA")? {
         cfg.mesh_delta_coeff = c;
     }
     // `STAR_MESH_MESA=1`, `STAR_SINGLETONS=1` (lab probes, `#2222`).
-    cfg.mesh_mesa_merge = on("STAR_MESH_MESA")
-        || std::env::var("STAR_MESH_MESA").is_ok_and(|v| v == "merge");
-    cfg.mesh_mesa_merge_only =
-        std::env::var("STAR_MESH_MESA").is_ok_and(|v| v == "merge");
-    cfg.remove_singletons = on("STAR_SINGLETONS");
+    let mesh_mesa = env.word("STAR_MESH_MESA", &["0", "1", "merge"])?;
+    cfg.mesh_mesa_merge = matches!(mesh_mesa.as_deref(), Some("1" | "merge"));
+    cfg.mesh_mesa_merge_only = mesh_mesa.as_deref() == Some("merge");
+    cfg.remove_singletons = on("STAR_SINGLETONS")?;
     // `STAR_MESH_MIN_XA=<dq>` (lab): the remesher's composition floor.
-    if let Some(c) = num("STAR_MESH_MIN_XA") {
+    if let Some(c) = num("STAR_MESH_MIN_XA")? {
         cfg.mesh_min_dq_for_xa = c;
     }
     // `STAR_BUDGET=1` (lab): energy budget per step in steps.tsv.
-    cfg.record_budget = std::env::var("STAR_BUDGET").is_ok_and(|v| v == "1");
+    cfg.record_budget = on("STAR_BUDGET")?;
     // `STAR_MESA_LIMITS=1` (lab, `#2226`): MESA's timestep limits as the
     // step rule, read from the `&controls` entries of the inlists in
     // `STAR_INLISTS` (comma-separated paths; a case's header inlist is
     // enough, its extra controls inlists are followed); `STAR_MESA_COEFF` and
     // `STAR_MESA_GROWTH` override `time_delta_coeff` and
     // `max_timestep_factor` (lab arm C).
-    cfg.mesa_limits = std::env::var("STAR_MESA_LIMITS").is_ok_and(|v| v == "1");
-    if let Ok(list) = std::env::var("STAR_INLISTS") {
+    cfg.mesa_limits = on("STAR_MESA_LIMITS")?;
+    let inlists = env.raw("STAR_INLISTS");
+    if let Some(list) = &inlists {
         for path in list.split(',').filter(|p| !p.is_empty()) {
             for (name, value) in read_controls(Path::new(path))? {
                 if name.eq_ignore_ascii_case("sig_term_limit") {
@@ -334,13 +329,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // `STAR_SIG_TERM_LIMIT=<v>` (lab): MESA's `sig_term_limit` (default
     // 1e13; 1e99 leaves the coefficients uncapped as before `#2225`).
-    if let Some(v) = num("STAR_SIG_TERM_LIMIT") {
+    if let Some(v) = num("STAR_SIG_TERM_LIMIT")? {
         cfg.sig_term_limit = v;
     }
-    if let Some(c) = num("STAR_MESA_COEFF") {
+    let mesa_coeff = num("STAR_MESA_COEFF")?;
+    let mesa_growth = num("STAR_MESA_GROWTH")?;
+    if !cfg.mesa_limits
+        && (mesa_coeff.is_some() || mesa_growth.is_some() || inlists.is_some())
+    {
+        return Err("STAR_INLISTS, STAR_MESA_COEFF and STAR_MESA_GROWTH act only with STAR_MESA_LIMITS=1".into());
+    }
+    if let Some(c) = mesa_coeff {
         cfg.mesa_controls.time_delta_coeff = c;
     }
-    if let Some(g) = num("STAR_MESA_GROWTH") {
+    if let Some(g) = mesa_growth {
         cfg.mesa_controls.max_timestep_factor = g;
     }
     if cfg.mesa_limits {
@@ -351,69 +353,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .max_timestep_factor
             .max(cfg.mesa_controls.max_timestep_factor_at_high_t);
     }
-    if let Some(v) =
-        std::env::var("STAR_VETO").ok().and_then(|v| v.parse().ok())
-    {
+    if let Some(v) = num("STAR_VETO")? {
         cfg.veto = v;
     }
     // `STAR_CORRECTOR=1` (lab): corrector pass with its splitting estimate.
-    cfg.corrector = std::env::var("STAR_CORRECTOR").is_ok_and(|v| v == "1");
+    cfg.corrector = on("STAR_CORRECTOR")?;
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
     // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
     // probes of the coupling, `#2222`).
-    if let Some(n) = num("STAR_PASSES") {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            cfg.passes = n as usize;
-        }
+    if let Some(n) = env.num::<usize>("STAR_PASSES")? {
+        cfg.passes = n;
     }
     // `STAR_KEEP_D=0` (lab probe): later passes re-evaluate the mixing
     // coefficients (default 1 with the corrector, `#2225`).
     cfg.keep_first_pass_d = flag("STAR_KEEP_D", cfg.keep_first_pass_d)?;
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
-    if let Ok(v) = std::env::var("STAR_EDGE_DQ") {
-        cfg.mesh_boundary_dq = v
-            .parse::<f64>()
-            .ok()
-            .filter(|d| d.is_finite() && *d >= 0.0)
-            .ok_or_else(|| {
-                format!(
-                    "STAR_EDGE_DQ={v}: not a number >= 0 (0 turns the cap off)"
-                )
-            })?;
+    if let Some(d) = num("STAR_EDGE_DQ")? {
+        if d < 0.0 {
+            return Err(format!(
+                "STAR_EDGE_DQ={d}: not a number >= 0 (0 turns the cap off)"
+            )
+            .into());
+        }
+        cfg.mesh_boundary_dq = d;
     }
     // `STAR_LOG_L_UPPER=<v>`: MESA's `log_L_upper_limit`.
-    if let Some(v) = std::env::var("STAR_LOG_L_UPPER")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-    {
+    if let Some(v) = num("STAR_LOG_L_UPPER")? {
         cfg.log_l_upper_limit = v;
     }
     // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
     // neighbouring centres (the parent's state is the default).
-    cfg.mesh_split_parent =
-        std::env::var("STAR_SPLIT_PARENT").map_or(true, |v| v != "0");
-    let ops = std::env::var("STAR_MESH_OPS").unwrap_or_default();
-    cfg.mesh_ops = (ops != "merge", ops != "split");
+    cfg.mesh_split_parent = env.flag("STAR_SPLIT_PARENT", true)?;
+    let ops = env.word("STAR_MESH_OPS", &["split", "merge", "both"])?;
+    cfg.mesh_ops = (
+        ops.as_deref() != Some("merge"),
+        ops.as_deref() != Some("split"),
+    );
     let face_log: Option<spyres_next_star::mixing::FaceLog> =
-        on("STAR_FACE_LOG").then(spyres_next_star::mixing::FaceLog::default);
+        on("STAR_FACE_LOG")?.then(spyres_next_star::mixing::FaceLog::default);
     cfg.face_log.clone_from(&face_log);
     let mut start = load_start(dir, first_model)?;
     // `STAR_REFINE=N` (lab): split every starting cell into N cells.
-    if let Some(n) = std::env::var("STAR_REFINE")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-    {
+    if let Some(n) = env.num::<usize>("STAR_REFINE")? {
         start = spyres_next_star::refine::refine(&start, n)?;
     }
     // `STAR_SHIFT=f` (lab, `#2222`): move every face whose mass from the
     // centre lies in (0.03, 0.3) Msun inward by `f` of the cell below it,
     // keeping the cell count, then remap the start state conservatively.
-    if let Some(f) = std::env::var("STAR_SHIFT")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-    {
+    if let Some(f) = num("STAR_SHIFT")? {
         let micro = spyres_next_star::run::Micro::new(&cfg)?;
         let mut mesh = spyres_next_star::remesh::StarMesh::new(
             spyres_next_star::wind_mesh::WindMesh::new(false),
@@ -504,6 +492,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
         };
     write_profile(&start)?;
+    // The run record: arguments, the resolved settings and the `STAR_*`
+    // environment as given, written to `run.txt` and (without blanks or
+    // quotes, one header column each) into the history header.
+    let mut record: Vec<(String, String)> = vec![
+        ("recipe".into(), "first-star-v0".into()),
+        ("mode".into(), mode.to_owned()),
+        ("capture".into(), dir.display().to_string()),
+        ("first_model".into(), first_model.to_string()),
+        ("max_steps".into(), max_steps.to_string()),
+        ("xc_stop".into(), format!("{xc_stop:?}")),
+        (
+            "inlists_read".into(),
+            inlists.clone().unwrap_or_else(|| "none".into()),
+        ),
+    ];
+    record.extend(cfg.settings().into_iter().map(|(k, v)| (k.to_owned(), v)));
+    let header: Vec<(String, String)> = record
+        .iter()
+        .map(|(k, v)| {
+            let v: String = v
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .map(|c| if c == '"' { '\'' } else { c })
+                .collect();
+            (k.clone(), v)
+        })
+        .collect();
+    let mut preamble = String::from("settings:\n");
+    for (k, v) in &record {
+        let _ = writeln!(preamble, "  {k} = {v}");
+    }
+    let _ = writeln!(preamble, "environment:");
+    if env.vars.is_empty() {
+        let _ = writeln!(preamble, "  (no STAR_ variable set)");
+    }
+    for (k, v) in &env.vars {
+        let _ = writeln!(preamble, "  {k}={v}");
+    }
     let res = evolve::<Exact>(
         &cfg,
         start,
@@ -568,16 +594,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(
         out.join("LOGS/history.data"),
         render_history(
-            &[
-                ("recipe", "first-star-v0".to_owned()),
-                ("mode", mode.to_owned()),
-            ],
+            &header
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.clone()))
+                .collect::<Vec<_>>(),
             &res.history,
         ),
     )?;
     std::fs::write(out.join("steps.tsv"), steps_tsv)?;
     let w = &res.work;
-    let mut txt = String::new();
+    let mut txt = preamble;
     let step_wall: f64 = res.steps.iter().map(|r| r.wall_s).sum();
     let mut tot = [0u64; spyres_next_micro::timers::N_SLOTS];
     for r in &res.steps {
@@ -881,11 +907,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ""
         }
     );
-    let _ = writeln!(txt, "missing or simplified:");
-    for m in MISSING {
+    let _ = writeln!(txt, "missing or simplified in this run:");
+    for m in spyres_next_star::missing(&cfg) {
         let _ = writeln!(txt, "  - {m}");
     }
-    let mut txt = txt;
     for l in spyres_next_eos::table::source_log() {
         let _ = writeln!(txt, "eos table: {l}");
     }
@@ -900,6 +925,176 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     Ok(())
+}
+
+/// Every `STAR_*` variable this binary or the library reads, with the
+/// form of its value; any other name starting with `STAR_`, or a value
+/// of the wrong form, is an error at start-up, so a misspelt or retired
+/// switch cannot be ignored silently. `Text` values (paths, debug
+/// switches) are checked where they are used.
+const KNOWN_ENV: &[(&str, Form)] = &[
+    ("STAR_BUDGET", Form::Flag),
+    ("STAR_CACHE", Form::Real),
+    ("STAR_CACHE_COMP", Form::Real),
+    ("STAR_COMPOSE_AUDIT", Form::Flag),
+    ("STAR_COMPOSE_AUDIT_LOG", Form::Text),
+    ("STAR_COMPOSE_QUIET", Form::Real),
+    ("STAR_COMPOSE_QUIET_RULE", Form::Flag),
+    ("STAR_COMPOSE_STOP", Form::Real),
+    ("STAR_CORRECTOR", Form::Flag),
+    ("STAR_DT_HISTORY", Form::Text),
+    ("STAR_EDGE_DQ", Form::Real),
+    ("STAR_ENERGY", Form::Flag),
+    ("STAR_E_START", Form::Words(&["trial", "held"])),
+    ("STAR_FACE_LOG", Form::Flag),
+    ("STAR_FAULT_EPS", Form::Real),
+    ("STAR_FAULT_PLAN_E", Form::Real),
+    ("STAR_FAULT_REMAP_T", Form::Real),
+    ("STAR_INLISTS", Form::Text),
+    ("STAR_JITTER", Form::Count),
+    ("STAR_KAP", Form::Words(&["fast", "frozen"])),
+    ("STAR_KEEP_D", Form::Flag),
+    ("STAR_LOG_L_UPPER", Form::Real),
+    ("STAR_MESA_COEFF", Form::Real),
+    ("STAR_MESA_GROWTH", Form::Real),
+    ("STAR_MESA_LIMITS", Form::Flag),
+    ("STAR_MESH_DELTA", Form::Real),
+    ("STAR_MESH_MESA", Form::Words(&["0", "1", "merge"])),
+    ("STAR_MESH_MIN_XA", Form::Real),
+    ("STAR_MESH_OPS", Form::Words(&["split", "merge", "both"])),
+    ("STAR_NEWTON", Form::Real),
+    ("STAR_NEWTON_DEBUG", Form::Text),
+    ("STAR_ONE", Form::Flag),
+    ("STAR_PASSES", Form::Count),
+    ("STAR_PREDICT", Form::Flag),
+    ("STAR_REFINE", Form::Count),
+    ("STAR_REIMERS_ETA", Form::Real),
+    ("STAR_REMESH", Form::Words(&["0", "1", "once"])),
+    ("STAR_REMESH_DEBUG", Form::Text),
+    ("STAR_REMESH_REFRESH", Form::Words(&["full", "exact", "held"])),
+    ("STAR_ROW", Form::Words(&["fresh", "shifted"])),
+    ("STAR_ROW_LIMIT", Form::Real),
+    ("STAR_ROW_STRIDE", Form::Count),
+    ("STAR_SHIFT", Form::Real),
+    ("STAR_SIG_TERM_LIMIT", Form::Real),
+    ("STAR_SINGLETONS", Form::Flag),
+    ("STAR_SPLIT_PARENT", Form::Flag),
+    ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
+    ("STAR_VETO", Form::Real),
+    ("STAR_WIND_REMAP", Form::Words(&["legacy", "engine"])),
+];
+
+/// The form of a `STAR_*` value.
+#[derive(Clone, Copy)]
+enum Form {
+    /// `0` or `1`.
+    Flag,
+    /// A real number other than NaN.
+    Real,
+    /// A non-negative integer.
+    Count,
+    /// One of the listed words.
+    Words(&'static [&'static str]),
+    /// Any text.
+    Text,
+}
+
+/// The run's `STAR_*` environment, read strictly: an unknown name or a
+/// value that does not parse is an error naming the variable.
+struct Env {
+    vars: std::collections::BTreeMap<String, String>,
+}
+
+impl Env {
+    /// Collects every `STAR_*` variable; errors on an unknown name or a
+    /// value that is not UTF-8.
+    fn new() -> Result<Self, String> {
+        let mut vars = std::collections::BTreeMap::new();
+        for (k, v) in std::env::vars_os() {
+            let Some(k) = k.to_str() else { continue };
+            if !k.starts_with("STAR_") {
+                continue;
+            }
+            let Some(&(_, form)) = KNOWN_ENV.iter().find(|(n, _)| *n == k)
+            else {
+                let known: Vec<&str> =
+                    KNOWN_ENV.iter().map(|(n, _)| *n).collect();
+                return Err(format!(
+                    "{k}: unknown STAR_ variable (known: {})",
+                    known.join(", ")
+                ));
+            };
+            let v = v
+                .into_string()
+                .map_err(|_| format!("{k}: value is not UTF-8"))?;
+            vars.insert(k.to_owned(), v);
+            let env = Self { vars };
+            match form {
+                Form::Flag => {
+                    env.flag(k, false)?;
+                }
+                Form::Real => {
+                    env.f64(k)?;
+                }
+                Form::Count => {
+                    env.num::<u64>(k)?;
+                }
+                Form::Words(w) => {
+                    env.word(k, w)?;
+                }
+                Form::Text => {}
+            }
+            vars = env.vars;
+        }
+        Ok(Self { vars })
+    }
+
+    /// The value as given, if set.
+    fn raw(&self, k: &str) -> Option<String> {
+        debug_assert!(
+            KNOWN_ENV.iter().any(|(n, _)| *n == k),
+            "{k} not in KNOWN_ENV"
+        );
+        self.vars.get(k).cloned()
+    }
+
+    /// A number of type `T`, if set.
+    fn num<T: std::str::FromStr>(&self, k: &str) -> Result<Option<T>, String> {
+        self.raw(k)
+            .map(|v| {
+                v.trim().parse::<T>().map_err(|_| {
+                    format!("{k}={v}: not a {}", std::any::type_name::<T>())
+                })
+            })
+            .transpose()
+    }
+
+    /// A real number other than NaN, if set.
+    fn f64(&self, k: &str) -> Result<Option<f64>, String> {
+        match self.num::<f64>(k)? {
+            Some(x) if x.is_nan() => Err(format!("{k}: NaN")),
+            x => Ok(x),
+        }
+    }
+
+    /// `0` or `1`; `default` when unset.
+    fn flag(&self, k: &str, default: bool) -> Result<bool, String> {
+        match self.raw(k).as_deref() {
+            None => Ok(default),
+            Some("1") => Ok(true),
+            Some("0") => Ok(false),
+            Some(v) => Err(format!("{k}={v}: use 0 or 1")),
+        }
+    }
+
+    /// One of `words`, if set.
+    fn word(&self, k: &str, words: &[&str]) -> Result<Option<String>, String> {
+        match self.raw(k) {
+            None => Ok(None),
+            Some(v) if words.contains(&v.as_str()) => Ok(Some(v)),
+            Some(v) => Err(format!("{k}={v}: use one of {}", words.join(", "))),
+        }
+    }
 }
 
 /// The `&controls` entries of the inlist at `path` and of the extra

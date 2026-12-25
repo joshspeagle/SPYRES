@@ -56,15 +56,61 @@ pub mod xa_limits;
 pub use error::ToyError as StarError;
 pub use recipe::{StarConfig, StarRecipe};
 
-/// What this recipe leaves out or simplifies, written into every run's
-/// output.
+/// What this recipe leaves out or simplifies whatever the settings; the
+/// run record writes these after the lines of [`missing`] that depend on
+/// the run's settings.
 pub const MISSING: &[&str] = &[
-    "mesh: no remeshing unless StarConfig::remesh (MESA remeshes every step); the remesher uses MESA's mesh functions without the burning-gradient reduction of delta, the smoothing of delta, the convective-boundary merge block (a composition-difference block instead) or the centre and surface cell limits",
-    "winds: Reimers when enabled (reimers_eta > 0), lost from a thick outer layer of fixed composition by rescaling its cells (wind_mesh), no mass-change term in eps_grav",
     "composition: burn and mixing coupled implicitly, then the structure (Lie split); MESA couples all in one Newton",
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split; no overshoot, no D floor (MESA defaults)",
-    "surface: grey Eddington at the centre of cell 0; MESA applies T_tau at the face plus a half-cell correction",
     "energy: cell-centred P dV (the start-energy source is written on its own line)",
     "network: 8-species basic.net only (species constants fixed in species.rs)",
+    "stops: only xa_central_lower_limit (h1), log_L_upper_limit and the step count; Teff_lower_limit, Lnuc_div_L_zams_limit, stop_near_zams and MESA's other stop conditions are not implemented",
 ];
+
+/// What this run leaves out or simplifies: the lines that depend on its
+/// settings (mesh, winds, step rule, surface, convection), then
+/// [`MISSING`].
+#[must_use]
+pub fn missing(cfg: &StarConfig) -> Vec<String> {
+    let mut out = Vec::new();
+    out.push(if !cfg.remesh {
+        "mesh: no remeshing in this run (MESA remeshes every step)".to_owned()
+    } else if cfg.remesh_once {
+        "mesh: remeshed at the first step only (MESA remeshes every step)".to_owned()
+    } else {
+        "mesh: the remesher uses MESA's mesh functions without the burning-gradient reduction of delta, the smoothing of delta, the convective-boundary merge block (a composition-difference block instead) or the centre and surface cell limits".to_owned()
+    });
+    out.push(if cfg.reimers_eta > 0.0 {
+        format!(
+            "winds: Reimers only (eta {}), lost from a thick outer layer of fixed composition by rescaling its cells (wind_mesh); no Blocker or other wind, no RGB-to-AGB switch, no hot/cool blend, no mass-change term in eps_grav",
+            cfg.reimers_eta
+        )
+    } else {
+        "winds: none in this run (reimers_eta = 0)".to_owned()
+    });
+    out.push(if cfg.mesa_limits {
+        "timestep: MESA's timestep limits as transcribed (mesa_limits); limits not transcribed must be off".to_owned()
+    } else {
+        format!(
+            "timestep: lab controller (varcontrol target {}), not MESA's timestep limits",
+            cfg.varcontrol_target
+        )
+    });
+    out.push(if cfg.surface_half_cell {
+        "surface: grey Eddington at the centre of cell 0; MESA applies T_tau at the face plus a half-cell correction".to_owned()
+    } else {
+        "surface: grey Eddington at tau = 2/3 (photosphere); MESA applies T_tau at the face plus a half-cell correction".to_owned()
+    });
+    out.push(format!(
+        "convection: Henyey MLT, {:?} criterion (MESA's default MLT_option is TDC); {}",
+        cfg.conv.criterion,
+        if cfg.remove_singletons {
+            "mixing singletons removed as in MESA, MESA's other glitch removal not done"
+        } else {
+            "no mixing-glitch removal (MESA removes singletons and other glitches by default)"
+        }
+    ));
+    out.extend(MISSING.iter().map(|m| (*m).to_owned()));
+    out
+}

@@ -565,8 +565,13 @@ pub fn render_history(
 ) -> String {
     let w = 28;
     let mut s = String::new();
+    // A cell as wide as the column (a long header value) gets a blank in
+    // front, so that every line still splits on whitespace.
     let line = |s: &mut String, cells: &mut dyn Iterator<Item = String>| {
         for c in cells {
+            if c.len() >= w {
+                s.push(' ');
+            }
             let _ = write!(s, "{c:>w$}");
         }
         s.push('\n');

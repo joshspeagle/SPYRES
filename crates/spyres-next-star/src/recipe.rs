@@ -604,6 +604,149 @@ impl StarConfig {
     }
 }
 
+impl StarConfig {
+    /// Every setting of the run as `(name, value)`, in field order, for the
+    /// run record (`run.txt` and the history header). The destructuring
+    /// names every field, so a new field does not compile until it is
+    /// recorded here. Shared handles are recorded as on or off, the
+    /// schedule by its length, sum and ends.
+    #[must_use]
+    #[allow(clippy::too_many_lines)] // one line per field, by design
+    pub fn settings(&self) -> Vec<(&'static str, String)> {
+        let Self {
+            net_name,
+            zbase,
+            conv,
+            varcontrol_target,
+            burn_target,
+            newton_target,
+            x_floor,
+            coupled_composition,
+            time_lte,
+            burn_lte,
+            reimers_eta,
+            corrector,
+            surface_half_cell,
+            wind_engine_remap,
+            remesh,
+            mesh_delta_coeff,
+            mesh_min_dq_for_xa,
+            mesh_mesa_merge,
+            mesh_boundary_dq,
+            remove_singletons,
+            remesh_once,
+            mesh_mesa_merge_only,
+            mesh_ops,
+            mesh_split_parent,
+            passes,
+            keep_first_pass_d,
+            sig_term_limit,
+            face_log,
+            compose_block,
+            compose_quiet_rule,
+            compose_audit,
+            safeguards: _,
+            record_budget,
+            split_target,
+            cool_wind_full_on_t,
+            max_dt_yr,
+            max_growth,
+            max_tries,
+            max_newton_iterations,
+            log_l_upper_limit,
+            schedule,
+            guess,
+            cache_target,
+            cache_composition_sensitivity,
+            compose_stop,
+            energy_check,
+            row_micro,
+            structure_eps_nuc_factor,
+            remap_ln_t_fault,
+            plan_e_fault,
+            remesh_refresh,
+            opacity,
+            start_energy,
+            mesa_limits,
+            mesa_controls,
+            veto,
+        } = self;
+        let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
+        let sched = if schedule.is_empty() {
+            "none (error control)".to_owned()
+        } else {
+            format!(
+                "{} steps, sum {:e} s, first {:e} s, last {:e} s",
+                schedule.len(),
+                schedule.iter().sum::<f64>(),
+                schedule[0],
+                schedule[schedule.len() - 1]
+            )
+        };
+        vec![
+            ("net_name", net_name.clone()),
+            ("zbase", d(zbase)),
+            ("mixing_length_alpha", d(&conv.alpha)),
+            ("criterion", d(&conv.criterion)),
+            ("varcontrol_target", d(varcontrol_target)),
+            ("burn_target", d(burn_target)),
+            ("newton_target", d(newton_target)),
+            ("x_floor", d(x_floor)),
+            ("coupled_composition", d(coupled_composition)),
+            ("time_lte", d(time_lte)),
+            ("burn_lte", d(burn_lte)),
+            ("reimers_eta", d(reimers_eta)),
+            ("corrector", d(corrector)),
+            ("surface_half_cell", d(surface_half_cell)),
+            ("wind_engine_remap", d(wind_engine_remap)),
+            ("remesh", d(remesh)),
+            ("mesh_delta_coeff", d(mesh_delta_coeff)),
+            ("mesh_min_dq_for_xa", d(mesh_min_dq_for_xa)),
+            ("mesh_mesa_merge", d(mesh_mesa_merge)),
+            ("mesh_boundary_dq", d(mesh_boundary_dq)),
+            ("remove_singletons", d(remove_singletons)),
+            ("remesh_once", d(remesh_once)),
+            ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
+            ("mesh_ops_split_merge", d(mesh_ops)),
+            ("mesh_split_parent", d(mesh_split_parent)),
+            ("passes", d(passes)),
+            ("keep_first_pass_d", d(keep_first_pass_d)),
+            ("sig_term_limit", d(sig_term_limit)),
+            ("face_log", d(&face_log.is_some())),
+            ("compose_block", d(compose_block)),
+            ("compose_quiet_rule", d(compose_quiet_rule)),
+            ("compose_audit", d(compose_audit)),
+            ("record_budget", d(record_budget)),
+            ("split_target", d(split_target)),
+            ("cool_wind_full_on_t", d(cool_wind_full_on_t)),
+            ("max_dt_yr", d(max_dt_yr)),
+            ("max_growth", d(max_growth)),
+            ("max_tries", d(max_tries)),
+            ("max_newton_iterations", d(max_newton_iterations)),
+            ("log_l_upper_limit", d(log_l_upper_limit)),
+            ("schedule", sched),
+            ("guess", d(guess)),
+            ("cache_target", d(cache_target)),
+            (
+                "cache_composition_sensitivity",
+                d(cache_composition_sensitivity),
+            ),
+            ("compose_stop", d(compose_stop)),
+            ("energy_check", d(energy_check)),
+            ("row_micro", d(row_micro)),
+            ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
+            ("remap_ln_t_fault", d(remap_ln_t_fault)),
+            ("plan_e_fault", d(plan_e_fault)),
+            ("remesh_refresh", d(remesh_refresh)),
+            ("opacity", d(opacity)),
+            ("start_energy", d(start_energy)),
+            ("mesa_limits", d(mesa_limits)),
+            ("mesa_controls", d(mesa_controls)),
+            ("veto", d(veto)),
+        ]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{StarConfig, BASIC_NET_COMPOSITION_SENSITIVITY};
