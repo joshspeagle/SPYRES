@@ -241,10 +241,21 @@ fn diff(a: &State, b: &State) -> String {
 
 #[test]
 fn restore_continues_bit_identically_with_the_held_start_energy() {
-    // The start-of-step energy comes from the held microphysics, which a
-    // restore rebuilds (kept zones at their recorded inputs).
+    // The start-of-step energy comes from the held microphysics (the
+    // default), which a restore rebuilds (kept zones at their recorded
+    // inputs).
     let mut cfg = default_config();
-    cfg.start_energy = StartEnergy::Held;
+    assert_eq!(cfg.start_energy, StartEnergy::Held);
+    cfg.guess = Guess::Predict;
+    cfg.cache_target = 1e-4;
+    check_restart(&cfg);
+}
+
+#[test]
+fn restore_continues_bit_identically_with_the_trial_composition_start_energy() {
+    // The former default, kept for comparisons: one EOS batch per try.
+    let mut cfg = default_config();
+    cfg.start_energy = StartEnergy::TrialComposition;
     cfg.guess = Guess::Predict;
     cfg.cache_target = 1e-4;
     check_restart(&cfg);

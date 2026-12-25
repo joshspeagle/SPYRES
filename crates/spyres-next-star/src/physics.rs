@@ -424,8 +424,10 @@ pub struct StarStructure {
     m_face: Vec<f64>,
     /// Take the start-of-step energy from the held microphysics of the
     /// step's start state (its own composition, as MESA's `dedt` form,
-    /// `energy_start`), instead of evaluating the EOS at the start density
-    /// and temperature with the try's composition (lab setting, `#2225`).
+    /// `energy_start`, `star/private/struct_burn_mix.f90:302` and
+    /// `star/private/hydro_energy.f90:435`; default), instead of
+    /// evaluating the EOS at the start density and temperature with the
+    /// try's composition (`false`, kept for comparisons, `#2225`).
     pub held_start_energy: bool,
     /// Specific energy of the step's start state, from its held
     /// microphysics (erg g^-1).
@@ -484,7 +486,7 @@ impl StarStructure {
             m_face: Vec::new(),
             record_budget: false,
             budget: BudgetMemory::default(),
-            held_start_energy: false,
+            held_start_energy: true,
             e_held: Vec::new(),
         }
     }

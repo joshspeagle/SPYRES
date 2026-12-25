@@ -133,10 +133,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(t) = num("STAR_COMPOSE_STOP") {
         cfg.compose_stop = t;
     }
-    // `STAR_E_START=held` (lab, `#2225`): start-of-step energy from the
-    // start state's held microphysics (its own composition).
-    if std::env::var("STAR_E_START").is_ok_and(|v| v == "held") {
-        cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+    // `STAR_E_START=trial|held` (lab, `#2225`): start-of-step energy by
+    // an EOS batch with the try's composition (`trial`, for comparisons)
+    // or from the start state's held microphysics (`held`, the default).
+    match std::env::var("STAR_E_START").as_deref() {
+        Ok("trial") => {
+            cfg.start_energy =
+                spyres_next_star::recipe::StartEnergy::TrialComposition;
+        }
+        Ok("held") | Err(_) => {
+            cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+        }
+        Ok(other) => {
+            return Err(
+                format!("STAR_E_START={other}: use trial or held").into()
+            );
+        }
     }
     if let Some(c) = std::env::var("STAR_CACHE")
         .ok()

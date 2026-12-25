@@ -145,7 +145,8 @@ pub struct StarConfig {
     /// stops ([`crate::compose::Composer::stop`], default `1e-5`; the error
     /// left after a correction `c` is about `c^2`, `#2225`).
     pub compose_stop: f64,
-    /// Where the energy equation's start-of-step energy comes from.
+    /// Where the energy equation's start-of-step energy comes from
+    /// (default [`StartEnergy::Held`]).
     pub start_energy: StartEnergy,
 }
 
@@ -154,12 +155,20 @@ pub struct StarConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StartEnergy {
     /// One EOS batch at the start density and temperature with the try's
-    /// composition (after the split burn and mixing).
-    #[default]
+    /// composition (after the split burn and mixing); kept for
+    /// comparisons.
     TrialComposition,
     /// The start state's own energy (its composition), from its held
-    /// microphysics, as MESA's `dedt` form
-    /// ([`crate::physics::StarStructure::held_start_energy`]).
+    /// microphysics, with no EOS evaluation
+    /// ([`crate::physics::StarStructure::held_start_energy`]); the
+    /// default. This is MESA 26.4.1's `dedt` form: `save_start_values`
+    /// copies the start model's energy into `energy_start`
+    /// (`star/private/struct_burn_mix.f90:302`) and the energy equation
+    /// takes `de_dt = (energy - energy_start) / dt`
+    /// (`star/private/hydro_energy.f90:435`), so the energy released by
+    /// the change of composition over the step counts as heat and total
+    /// energy is conserved.
+    #[default]
     Held,
 }
 
@@ -197,7 +206,7 @@ impl StarConfig {
             guess: Guess::Start,
             cache_target: 0.0,
             compose_stop: 1e-5,
-            start_energy: StartEnergy::TrialComposition,
+            start_energy: StartEnergy::Held,
         }
     }
 
