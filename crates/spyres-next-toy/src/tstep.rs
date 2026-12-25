@@ -66,7 +66,9 @@ use crate::profile::FaceProfile;
 use crate::recipe::{ToyConfig, ToyNewton};
 use crate::run::{HistoryRow, XC_TAMS};
 use crate::species::{nuclides, A, H1, HE4, N_SPECIES};
-use crate::time::{LieSplitting, RemainingError, TrustRegion};
+use crate::time::{
+    BeVarcontrol, LieSplitting, MesaController, RemainingError, TrustRegion,
+};
 
 /// `gamma = 2 - sqrt 2` of TR-BDF2.
 pub const GAMMA_TRBDF2: f64 = 2.0 - std::f64::consts::SQRT_2;
@@ -369,6 +371,13 @@ impl Controller for ErrorControl {
         _rails: &Rails,
     ) -> StepDecision {
         if let Some(h) = self.fixed_dt {
+            // Probe: PTIME_FIXED_RAMP grows the step by 2x per step from
+            // the start model's step up to h (start-up transient test).
+            if std::env::var_os("PTIME_FIXED_RAMP").is_some() {
+                return StepDecision::Accept {
+                    next_dt: h.min(2.0 * dt),
+                };
+            }
             return StepDecision::Accept { next_dt: h };
         }
         let e = 1.0 / f64::from(order + 1);
@@ -431,6 +440,13 @@ pub struct Strang2 {
     pub edge: crate::edge::EdgeTracker,
     /// Probe (#2226): counters of the coupled burn-and-mix solve.
     pub couple: crate::couple::CoupleStats,
+    /// Coupled mode set by the arm (overrides `PTIME_COUPLE`).
+    pub couple_mode: Option<crate::couple::CoupleMode>,
+    /// What the composition step reports as its `Burn` estimate.
+    pub report: CompReport,
+    /// Accepted composition states for the local-error estimate.
+    snaps: Vec<CompSnap>,
+    last_estimate: f64,
     regimes: Vec<BurnRegime>,
 }
 
@@ -452,6 +468,10 @@ impl Strang2 {
                 iterations: 0,
                 clips: 0,
             },
+            couple_mode: None,
+            report: CompReport::None,
+            snaps: Vec::new(),
+            last_estimate: 0.0,
             regimes: Vec::new(),
         }
     }
@@ -741,20 +761,30 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
         // where convective) at the middle of the structure path: a burned
         // but unmixed composition would put a Ledoux gradient inside the
         // core and switch its convection off.
-        let couple = crate::couple::mode();
+        let couple = self.couple_mode.unwrap_or_else(crate::couple::mode);
+        self.note_start(state);
+        let start_state = state.clone();
         if couple != crate::couple::CoupleMode::Off {
             // Probe (#2226): burn and mix as one implicit system; mixing
             // coefficients from the start composition at mid-path.
             let mut mid = state.clone();
+            let w = match std::env::var("PTIME_COUPLE_COEF").as_deref() {
+                Ok("start") => 0.0,
+                Ok("end") => 1.0,
+                _ => 0.5,
+            };
             if let Some(p) = pred {
                 for k in 0..mid.n_zones() {
-                    mid.ln_rho[k] = 0.5 * (lr0[k] + p.ln_rho[k]);
-                    mid.ln_t[k] = 0.5 * (lt0[k] + p.ln_t[k]);
-                    mid.ln_r[k] = 0.5 * (state.ln_r[k] + p.ln_r[k]);
-                    mid.lum[k] = 0.5 * (state.lum[k] + p.lum[k]);
+                    let lerp = |a: f64, b: f64| a + w * (b - a);
+                    mid.ln_rho[k] = lerp(lr0[k], p.ln_rho[k]);
+                    mid.ln_t[k] = lerp(lt0[k], p.ln_t[k]);
+                    mid.ln_r[k] = lerp(state.ln_r[k], p.ln_r[k]);
+                    mid.lum[k] = lerp(state.lum[k], p.lum[k]);
                 }
             }
             let before = self.couple;
+            let x0 = state.x.clone();
+            let sd = couple == crate::couple::CoupleMode::Sdirk2;
             crate::couple::coupled_step::<P>(
                 state,
                 &mid,
@@ -764,10 +794,37 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
                 &lr1,
                 &lt1,
                 dt,
-                couple == crate::couple::CoupleMode::Sdirk2,
+                sd,
                 &mut self.couple,
                 work,
             )?;
+            if std::env::var("PTIME_COUPLE_COEF").as_deref() == Ok("iter") {
+                // Second pass: coefficients from the mid-step composition
+                // (mean of start and first-pass end) at mid-path structure.
+                for s in 0..N_SPECIES {
+                    let m: Vec<f64> = x0
+                        .species(s)
+                        .iter()
+                        .zip(state.x.species(s))
+                        .map(|(p, q)| 0.5 * (p + q))
+                        .collect();
+                    mid.x.species_mut(s).copy_from_slice(&m);
+                }
+                state.x = x0;
+                crate::couple::coupled_step::<P>(
+                    state,
+                    &mid,
+                    self.conv,
+                    &lr0,
+                    &lt0,
+                    &lr1,
+                    &lt1,
+                    dt,
+                    sd,
+                    &mut self.couple,
+                    work,
+                )?;
+            }
             self.stats.burn_fallbacks +=
                 self.couple.fallbacks - before.fallbacks;
             self.stats.clips += self.couple.clips - before.clips;
@@ -776,6 +833,7 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
                 (self.couple.iterations - before.iterations)
                     * state.n_zones() as u64,
             );
+            self.last_estimate = self.report_estimate(&start_state, state);
             return Ok(());
         }
         if std::env::var("PTIME_STRANG").as_deref() == Ok("mbm") {
@@ -862,7 +920,158 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
     }
 
     fn estimate(&self) -> EstimatorTerm {
-        EstimatorTerm::zero(ErrorSource::Burn)
+        EstimatorTerm {
+            source: ErrorSource::Burn,
+            value: self.last_estimate,
+        }
+    }
+}
+
+/// What the composition step reports as its `Burn` estimate (probe
+/// `#2226`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CompReport {
+    /// Zero.
+    None,
+    /// MESA-like change limit: the largest `|dX| / max(X, floor)` of h1 and
+    /// he4 over the cells (`floor` at the centre, 1 elsewhere), as
+    /// [`SplitBurn`] reports it.
+    Change {
+        /// Mass-fraction floor at the centre.
+        x_floor: f64,
+    },
+    /// Local error of a method of order `order` (1 or 2), from divided
+    /// differences in time of the h1 and he4 mass fractions at fixed mass
+    /// coordinate over the last accepted states and the new one; largest
+    /// absolute value over cells and the two species.
+    LocalError {
+        /// Order of the composition integrator.
+        order: u32,
+    },
+}
+
+/// An accepted composition state: age (s), cell-centre masses (g), and the
+/// h1 and he4 mass fractions per cell.
+#[derive(Debug, Clone)]
+struct CompSnap {
+    age: f64,
+    m: Vec<f64>,
+    x: [Vec<f64>; 2],
+}
+
+impl CompSnap {
+    fn of(state: &State) -> Self {
+        let mf = crate::physics::face_masses(&state.dm);
+        let m = (0..state.n_zones())
+            .map(|k| mf[k] - 0.5 * state.dm[k])
+            .collect();
+        Self {
+            age: state.age,
+            m,
+            x: [state.x.species(H1).to_vec(), state.x.species(HE4).to_vec()],
+        }
+    }
+
+    /// Species `s` (0: h1, 1: he4) at mass `m`, linear between centres
+    /// (masses decrease with the index), clamped at the ends.
+    fn at(&self, s: usize, m: f64) -> f64 {
+        let (ms, xs) = (&self.m, &self.x[s]);
+        let n = ms.len();
+        if m >= ms[0] {
+            return xs[0];
+        }
+        if m <= ms[n - 1] {
+            return xs[n - 1];
+        }
+        let (mut lo, mut hi) = (0, n - 1);
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2;
+            if ms[mid] >= m {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let f = (ms[lo] - m) / (ms[lo] - ms[hi]);
+        xs[lo] + f * (xs[hi] - xs[lo])
+    }
+}
+
+/// Newton divided difference of `(t_i, y_i)` over all points.
+fn divided(t: &[f64], y: &[f64]) -> f64 {
+    let mut d = y.to_vec();
+    let n = t.len();
+    for lvl in 1..n {
+        for i in 0..(n - lvl) {
+            d[i] = (d[i + 1] - d[i]) / (t[i + lvl] - t[i]);
+        }
+    }
+    d[0]
+}
+
+impl Strang2 {
+    /// Records `start` (the accepted start of this try) when it is newer
+    /// than the last snapshot, keeping the last three.
+    fn note_start(&mut self, start: &State) {
+        if self.snaps.last().map_or(true, |s| s.age < start.age) {
+            self.snaps.push(CompSnap::of(start));
+            if self.snaps.len() > 3 {
+                self.snaps.remove(0);
+            }
+        }
+    }
+
+    /// The `Burn` estimate of the step from `start` to `end`.
+    fn report_estimate(&self, start: &State, end: &State) -> f64 {
+        match self.report {
+            CompReport::None => 0.0,
+            CompReport::Change { x_floor } => {
+                let centre = end.n_zones() - 1;
+                let mut change: f64 = 0.0;
+                for k in 0..=centre {
+                    let floor = if k == centre { x_floor } else { 1.0 };
+                    for s in [H1, HE4] {
+                        let (old, new) = (start.x.get(s, k), end.x.get(s, k));
+                        change = change.max((new - old).abs() / old.max(floor));
+                    }
+                }
+                change
+            }
+            CompReport::LocalError { order } => {
+                // Past states needed, the start included: order + 1.
+                let need = order as usize + 1;
+                if self.snaps.len() < need {
+                    return 0.0;
+                }
+                let past = &self.snaps[self.snaps.len() - need..];
+                let h = end.age - start.age;
+                let now = CompSnap::of(end);
+                let mut t: Vec<f64> = past.iter().map(|s| s.age).collect();
+                t.push(end.age);
+                let mut worst: f64 = 0.0;
+                let mut y = vec![0.0; t.len()];
+                for k in 0..end.n_zones() {
+                    let m = now.m[k];
+                    for s in 0..2 {
+                        for (j, p) in past.iter().enumerate() {
+                            y[j] = p.at(s, m);
+                        }
+                        y[need] = now.x[s][k];
+                        let d = divided(&t, &y);
+                        // BE: (h^2 / 2) X'' with X'' = 2 d (three points).
+                        // SDIRK2: |C| h^3 X''' with |C| about 0.04 and
+                        // X''' = 6 d (four points).
+                        let e = if order == 1 {
+                            h * h * d
+                        } else {
+                            0.25 * h * h * h * d
+                        };
+                        worst = worst.max(e.abs());
+                    }
+                }
+                worst
+            }
+        }
     }
 }
 
@@ -956,6 +1165,29 @@ impl Splitting for FlexSplitting {
 }
 
 tstep_recipe!(BeEcRecipe, "toy-be-ec", SplitBurn, FlexSplitting);
+/// Arm a2: the toy's MESA-like limits and backward-Euler varcontrol
+/// integrator, with burning and mixing solved together by backward Euler.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct A2Recipe;
+
+impl<P: MathPolicy> Recipe<P> for A2Recipe {
+    const NAME: &'static str = "toy-a2-coupled-be-limits";
+    type Eos = ToyEos;
+    type Opacity = ToyOpacity;
+    type Neutrino = ZeroNeutrino;
+    type Physics = ToyStructure;
+    type Mesh = SplitMerge;
+    type Integrator = BeVarcontrol;
+    type Controller = MesaController;
+    type Limits = NoLimits;
+    type Events = NoEvents;
+    type Linear = BlockThomas;
+    type Newton = ToyNewton;
+    type Splitting = CompositionThenStructure;
+    type Burn = Strang2;
+    type Transport = ConvectiveMixing;
+}
+
 tstep_recipe!(
     So2Recipe,
     "toy-trbdf2-strang2",
@@ -981,6 +1213,16 @@ pub enum Arm {
     DiagBeStrang2,
     /// Diagnostic: TR-BDF2 structure with the toy's Lie splitting.
     DiagTrBdf2Lie,
+    /// (a2) burning and mixing coupled by backward Euler, with the toy's
+    /// MESA-like change limits (abundance change measured on the coupled
+    /// step).
+    A2CoupledLimits,
+    /// (e1) coupled backward Euler with error control on structure and
+    /// composition.
+    E1CoupledBeEc,
+    /// (e2) coupled SDIRK2 with error control on structure and
+    /// composition.
+    E2CoupledSdirk2Ec,
 }
 
 impl Arm {
@@ -995,6 +1237,9 @@ impl Arm {
             Self::TrBdf2Pred => "d-trbdf2-ec-pred",
             Self::DiagBeStrang2 => "x1-be-strang2",
             Self::DiagTrBdf2Lie => "x2-trbdf2-lie",
+            Self::A2CoupledLimits => "a2-cbe-mesa-limits",
+            Self::E1CoupledBeEc => "e1-cbe-ec",
+            Self::E2CoupledSdirk2Ec => "e2-csd-ec",
         }
     }
 
@@ -1009,6 +1254,9 @@ impl Arm {
             Self::TrBdf2Pred,
             Self::DiagBeStrang2,
             Self::DiagTrBdf2Lie,
+            Self::A2CoupledLimits,
+            Self::E1CoupledBeEc,
+            Self::E2CoupledSdirk2Ec,
         ]
         .into_iter()
         .find(|a| a.name() == s || a.name().split('-').next() == Some(s))
@@ -1033,10 +1281,19 @@ pub struct TstepConfig {
 
 impl TstepConfig {
     fn settings(&self) -> Result<EngineSettings, ToyError> {
-        if self.arm == Arm::MesaLimits {
+        if matches!(self.arm, Arm::MesaLimits | Arm::A2CoupledLimits) {
             return Ok(self.toy.engine_settings()?);
         }
-        let burn_target = 1e6;
+        // The coupled error-controlled arms put the composition local error
+        // under the same tolerance as the structure.
+        let burn_target = if matches!(
+            self.arm,
+            Arm::E1CoupledBeEc | Arm::E2CoupledSdirk2Ec
+        ) {
+            self.tol
+        } else {
+            1e6
+        };
         let remap = self.toy.remap_target;
         let sum = self.tol + burn_target + self.tol + remap;
         Ok(EngineSettings {
@@ -1245,6 +1502,63 @@ pub fn evolve_tstep<P: MathPolicy>(
                     b.mix_be = std::env::var_os("PTIME_MIX_BE").is_some();
                     b
                 },
+                transport: ConvectiveMixing::new(toy.conv),
+            };
+            let engine = Engine::new(c, NoExtras, start, settings)?;
+            drive(cfg, engine, |e| e.components().burn.stats)
+        }
+        Arm::A2CoupledLimits => {
+            let mut burn = Strang2::new(toy.conv);
+            burn.couple_mode = Some(crate::couple::CoupleMode::Be);
+            burn.report = CompReport::Change {
+                x_floor: toy.x_floor,
+            };
+            let c: Components<P, A2Recipe> = Components {
+                eos: ToyEos,
+                opacity: ToyOpacity,
+                neutrino: ZeroNeutrino,
+                physics: ToyStructure::new(toy.conv),
+                mesh,
+                integrator: BeVarcontrol,
+                controller: MesaController::default(),
+                limits: NoLimits,
+                events: NoEvents,
+                linear: BlockThomas,
+                newton: newton(),
+                splitting: CompositionThenStructure::default(),
+                burn,
+                transport: ConvectiveMixing::new(toy.conv),
+            };
+            let engine = Engine::new(c, NoExtras, start, settings)?;
+            drive(cfg, engine, |e| e.components().burn.stats)
+        }
+        Arm::E1CoupledBeEc | Arm::E2CoupledSdirk2Ec => {
+            let sd = cfg.arm == Arm::E2CoupledSdirk2Ec;
+            let mut physics = ToyStructure::new(toy.conv);
+            physics.general_stages = true;
+            let mut burn = Strang2::new(toy.conv);
+            burn.couple_mode = Some(if sd {
+                crate::couple::CoupleMode::Sdirk2
+            } else {
+                crate::couple::CoupleMode::Be
+            });
+            burn.report = CompReport::LocalError {
+                order: if sd { 2 } else { 1 },
+            };
+            let c: Components<P, So2Recipe> = Components {
+                eos: ToyEos,
+                opacity: ToyOpacity,
+                neutrino: ZeroNeutrino,
+                physics,
+                mesh,
+                integrator: Stepper::new(Method::Be, false),
+                controller: ErrorControl::default(),
+                limits: NoLimits,
+                events: NoEvents,
+                linear: BlockThomas,
+                newton: newton(),
+                splitting: CompositionThenStructure::default(),
+                burn,
                 transport: ConvectiveMixing::new(toy.conv),
             };
             let engine = Engine::new(c, NoExtras, start, settings)?;
