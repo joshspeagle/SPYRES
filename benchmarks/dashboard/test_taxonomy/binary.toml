@@ -323,3 +323,10 @@ language = "rust"
 module = "binary"
 kind = "invariant"
 provenance = "Read-only b% field accessor checks over all 169 fields.toml rows, bit-exact scalar/array/substruct lookups, and explicit Unavailable/Unmapped errors (#1832)."
+
+[[tests]]
+path = "crates/spyres-binary/tests/binary_evolve/field_accessor_catalog_2245.rs"
+language = "rust"
+module = "binary"
+kind = "invariant"
+provenance = "Contract tests for binary_get_field and BINARY_FIELD_CATALOG sync vs fields.toml plus MESA 26.4.1 binary_data.inc type/rank fixture checks (#2245)."

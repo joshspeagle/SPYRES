@@ -8,4 +8,6 @@ mod eos_regimes_sample;
 mod kap_regimes_sample;
 mod mesa_regimes_sample;
 mod mesa_sample;
+mod record_codec_2245;
 mod replay_roundtrip;
+mod spec_errors_2245;

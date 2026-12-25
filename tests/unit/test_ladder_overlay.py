@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import types
@@ -400,6 +401,10 @@ def test_ladder_overlay_workflow_wiring_and_safety() -> None:
     jobs = doc["jobs"]
     assert set(jobs) == {"plan", "build", "pre-photo", "point"}
     assert "if" in jobs["pre-photo"]
+    assert (
+        jobs["pre-photo"]["timeout-minutes"]
+        == "${{ fromJSON(needs.plan.outputs.job_minutes) }}"
+    )
     assert "pre-photo.result == 'skipped'" in str(jobs["point"]["if"])
 
     for job_name, job in jobs.items():
@@ -439,6 +444,85 @@ def test_ladder_overlay_workflow_wiring_and_safety() -> None:
         check=True,
     )
     assert proc.stdout.strip() == ""
+
+
+_NUMERIC_WORKFLOW_KEYS = frozenset(
+    {"timeout-minutes", "max-parallel", "retention-days"}
+)
+_FROM_JSON_OUTPUT_EXPR = re.compile(
+    r"^\s*\$\{\{\s*fromJSON\(\s*[^()]*outputs\.[^()]*\s*\)\s*\}\}\s*$"
+)
+_MATRIX_EXPR = re.compile(r"^\s*\$\{\{\s*matrix\.[A-Za-z0-9_.-]+\s*\}\}\s*$")
+
+
+def _iter_mappings(node: Any, path: str) -> list[tuple[str, dict[Any, Any]]]:
+    found: list[tuple[str, dict[Any, Any]]] = []
+    if isinstance(node, dict):
+        found.append((path, node))
+        for key, value in node.items():
+            found.extend(_iter_mappings(value, f"{path}.{key}"))
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            found.extend(_iter_mappings(item, f"{path}[{idx}]"))
+    return found
+
+
+def _assert_numeric_outputs_use_from_json(jobs: dict[Any, Any]) -> None:
+    """Fails if any numeric workflow field reads a raw string ``outputs.*``."""
+    for job_name, job in jobs.items():
+        for path, mapping in _iter_mappings(job, f"jobs.{job_name}"):
+            for key in _NUMERIC_WORKFLOW_KEYS:
+                if key not in mapping:
+                    continue
+                value = mapping[key]
+                loc = f"{path}.{key}"
+                if isinstance(value, (int, float)) and not isinstance(
+                    value, bool
+                ):
+                    continue
+                if isinstance(value, str):
+                    if "outputs." in value:
+                        assert _FROM_JSON_OUTPUT_EXPR.match(value), (
+                            f"{loc} reads outputs.* without fromJSON(): "
+                            f"{value!r}"
+                        )
+                        continue
+                    if _MATRIX_EXPR.match(value):
+                        continue
+                raise AssertionError(
+                    f"{loc} must be a literal number, matrix.*, or "
+                    f"fromJSON(...outputs.*), got {value!r}"
+                )
+
+
+def test_ladder_overlay_numeric_fields_wrap_outputs_in_from_json() -> None:
+    """Every numeric field reading job/step outputs uses ``fromJSON``."""
+    doc = _load_yaml(WORKFLOW_PATH)
+    jobs = doc["jobs"]
+    _assert_numeric_outputs_use_from_json(jobs)
+
+    # Confirm the checker rejects an unwrapped outputs.* numeric field.
+    bad_jobs = {
+        "pre-photo": {
+            "timeout-minutes": "${{ needs.plan.outputs.job_minutes }}",
+            "steps": [],
+        }
+    }
+    with pytest.raises(AssertionError, match="without fromJSON"):
+        _assert_numeric_outputs_use_from_json(bad_jobs)
+
+    # Confirm step-level numeric fields are also checked.
+    bad_step_jobs = {
+        "point": {
+            "steps": [
+                {
+                    "timeout-minutes": "${{ steps.cfg.outputs.mins }}",
+                }
+            ]
+        }
+    }
+    with pytest.raises(AssertionError, match="without fromJSON"):
+        _assert_numeric_outputs_use_from_json(bad_step_jobs)
 
 
 def test_prepare_unlinks_symlinked_inlist_without_mutating_target(
@@ -488,3 +572,156 @@ def test_prepare_unlinks_symlinked_inlist_without_mutating_target(
     assert "mesh_delta_coeff = 0.9d0 ! default" in copied.read_text(
         encoding="utf-8"
     )
+
+
+def _trace_log(
+    *,
+    suite: str = "star",
+    case: str = "1.3M_ms_high_Z",
+    status: str = "ok",
+    term: str = "log_L_upper_limit",
+    steps: str = "940/219",
+    retries: str = "0/0",
+) -> str:
+    return (
+        "some diagnostic output\n"
+        f"suite={suite} case={case} status={status} term={term} "
+        f"steps={steps} retries={retries} wall_s=12.34 peak_rss_gb=2.50 "
+        "history=LOGS/history.data\n"
+    )
+
+
+def test_check_result_handles_finished_cut_and_failed_runs(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``check_result`` refuses cut runs unless explicitly allowed."""
+    mod = _load_module()
+
+    def run_case(
+        tag: str,
+        *,
+        case: str = "1.3M_ms_high_Z",
+        exit_status: int = 0,
+        status: str = "ok",
+        term: str = "log_L_upper_limit",
+        allow_max: bool = False,
+    ) -> tuple[int, dict[str, Any], str]:
+        out_dir = tmp_path / tag
+        out_dir.mkdir()
+        run_log = out_dir / "run.log"
+        run_log.write_text(
+            _trace_log(case=case, status=status, term=term),
+            encoding="utf-8",
+        )
+        summary = out_dir / "summary.md"
+        rc = mod.check_result(
+            run_log=run_log,
+            exit_status=exit_status,
+            suite="star",
+            case=case,
+            label=tag,
+            repo_root=REPO_ROOT,
+            out_dir=out_dir,
+            step_summary_path=summary,
+            allow_max_model_number=allow_max,
+        )
+        payload = json.loads(
+            (out_dir / "result.json").read_text(encoding="utf-8")
+        )
+        return rc, payload, summary.read_text(encoding="utf-8")
+
+    # (a) 1.3M_ms_high_Z stopping on max_model_number is refused.
+    rc, res, md = run_case("cut-refused", term="max_model_number")
+    assert rc == 1
+    assert res["finished"] is False
+    assert res["verdict"] == "not_finished"
+    assert res["required_termination"] == "log_L_upper_limit"
+    assert "NOT FINISHED" in md
+    assert "Raise controls.max_model_number" in md
+    assert "::error::" in capsys.readouterr().err
+
+    # (b) Same with allow_max_model_number=True exits 0 but stays NOT FINISHED.
+    rc, res, md = run_case(
+        "cut-allowed", term="max_model_number", allow_max=True
+    )
+    assert rc == 0
+    assert res["finished"] is False
+    assert res["verdict"] == "not_finished_allowed"
+    assert "NOT FINISHED" in md
+    assert "do NOT compare as a completed rung" in md
+
+    # (c) 1.4M_ms_op_mono requires max_model_number -> FINISHED.
+    rc, res, md = run_case(
+        "op-mono-ok", case="1.4M_ms_op_mono", term="max_model_number"
+    )
+    assert rc == 0
+    assert res["finished"] is True
+    assert res["verdict"] == "finished"
+    assert res["required_termination"] == "max_model_number"
+    assert "**FINISHED**" in md
+
+    # (d) 1.3M_ms_high_Z ending on log_L_upper_limit -> FINISHED.
+    rc, res, md = run_case("hz-ok", term="log_L_upper_limit")
+    assert rc == 0
+    assert res["finished"] is True
+    assert res["verdict"] == "finished"
+    assert "**FINISHED**" in md
+
+    # (e) Unexpected termination (min_timestep_limit) is refused.
+    rc, res, md = run_case("unexpected", term="min_timestep_limit")
+    assert rc == 1
+    assert res["finished"] is False
+    assert res["verdict"] == "not_finished"
+    assert "NOT FINISHED" in md
+    assert "min_timestep_limit" in md
+    assert "::error::" in capsys.readouterr().err
+
+    # (f) Trace failure / timeout returns non-zero with FAILED verdict.
+    rc, res, md = run_case(
+        "timeout", exit_status=1, status="timeout", term="none"
+    )
+    assert rc == 1
+    assert res["finished"] is False
+    assert res["verdict"] == "failed"
+    assert "**FAILED**" in md
+
+
+def test_plan_and_workflow_plumb_allow_max_model_number() -> None:
+    """``plan`` and workflow plumb ``allow_max_model_number`` into check."""
+    mod = _load_module()
+    base_env = {
+        "CASE": "star/1.3M_ms_high_Z",
+        "OVERLAYS_JSON": json.dumps(
+            [
+                {
+                    "label": "m1",
+                    "overlay": {"controls": {"mesh_delta_coeff": 1.0}},
+                }
+            ]
+        ),
+    }
+    assert mod.plan(base_env, REPO_ROOT)["allow_max_model_number"] == "false"
+    assert (
+        mod.plan({**base_env, "ALLOW_MAX_MODEL_NUMBER": "true"}, REPO_ROOT)[
+            "allow_max_model_number"
+        ]
+        == "true"
+    )
+
+    doc = _load_yaml(WORKFLOW_PATH)
+    triggers = doc.get("on", doc.get(True))
+    assert isinstance(triggers, dict)
+    assert (
+        triggers["workflow_dispatch"]["inputs"]["allow_max_model_number"][
+            "default"
+        ]
+        is False
+    )
+    assert (
+        doc["jobs"]["plan"]["outputs"]["allow_max_model_number"]
+        == "${{ steps.plan.outputs.allow_max_model_number }}"
+    )
+    wf_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "ladder_overlay.py check-result" in wf_text
+    assert "--allow-max-model-number" in wf_text
