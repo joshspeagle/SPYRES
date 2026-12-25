@@ -163,9 +163,13 @@ fn star_get_field_returns_value_for_readable_rows_and_declared_error_otherwise()
 }
 
 /// Known frozen-accessor type/rank departures relative to MESA `26.4.1` `.inc`
-/// declarations (tracked in `#2255`; `#2245`). Do not add entries without
-/// citing the `.inc` line and an open issue.
-const KNOWN_TYPE_SHAPE_DEPARTURES: [&str; 12] = [
+/// declarations observed on a fresh ZAMS model (tracked in `#2255`; `#2245`).
+/// Do not add entries without citing the `.inc` line and an open issue.
+///
+/// Note: `star:termination_code` (`star_data_step_work.inc:1013`, MESA
+/// `integer`) is also a departure when set (`Str`), but returns `None` on a
+/// fresh ZAMS model so it is omitted here to avoid a stale-entry failure.
+const KNOWN_TYPE_SHAPE_DEPARTURES: [&str; 11] = [
     "star:d_eps_grav_dx",
     "star:diffusion_d_self",
     "star:diffusion_dx",
@@ -175,7 +179,6 @@ const KNOWN_TYPE_SHAPE_DEPARTURES: [&str; 12] = [
     "star:extra_diffusion_factor",
     "star:g_rad",
     "star:system_clock_at_start_of_step",
-    "star:termination_code",
     "star:typical_charge",
     "star:v_rad",
 ];

@@ -177,3 +177,10 @@ language = "rust"
 module = "astero"
 kind = "invariant"
 provenance = "Option B spyres-config/1 astero intake covering 0-based nl/freq_target/freq_sigma subscripts, star baseline, and FrozenAsteroControls provenance (#1827)."
+
+[[tests]]
+path = "crates/spyres-astero/tests/astero_core/parser_errors_2245.rs"
+language = "rust"
+module = "astero"
+kind = "invariant"
+provenance = "Astero namelist parser error-path tests for invalid keys, types, subscripts, and malformed inputs (#2245)."

@@ -46,28 +46,28 @@ fn record_roundtrip_preserves_every_field_type_and_exact_bits() {
     let ad = MesaAd::new(2.75, d1);
     let dense = [0.0_f64, 1.5, 0.0, -0.0, 2.25];
 
-    let v_i = Value::Int(-42);
-    let v_l = Value::Logical(true);
-    let v_s = Value::Str("tok".into());
-    let v_r = Value::Real(-0.0);
-    let v_a = Value::Ad(Box::new(ad));
-    let v_v = Value::Vec(vec![1.0, -2.5]);
-    let v_iv = Value::IntVec(vec![-3, 0, 9]);
-    let v_sv = Value::SparseVec {
+    let int_val = Value::Int(-42);
+    let bool_val = Value::Logical(true);
+    let str_val = Value::Str("tok".into());
+    let real_val = Value::Real(-0.0);
+    let ad_val = Value::Ad(Box::new(ad));
+    let real_vec = Value::Vec(vec![1.0, -2.5]);
+    let int_vec = Value::IntVec(vec![-3, 0, 9]);
+    let sparse_vec = Value::SparseVec {
         len: 5,
         entries: vec![(2, 1.5), (4, -0.0), (5, 2.25)],
     };
-    let v_m = Value::Missing;
+    let missing_val = Value::Missing;
     let entries = [
-        ("i", &v_i),
-        ("l", &v_l),
-        ("s", &v_s),
-        ("r", &v_r),
-        ("a", &v_a),
-        ("v", &v_v),
-        ("iv", &v_iv),
-        ("sv", &v_sv),
-        ("m", &v_m),
+        ("i", &int_val),
+        ("l", &bool_val),
+        ("s", &str_val),
+        ("r", &real_val),
+        ("a", &ad_val),
+        ("v", &real_vec),
+        ("iv", &int_vec),
+        ("sv", &sparse_vec),
+        ("m", &missing_val),
     ];
 
     let mut builder = RecordBuilder::new("MIX", &schema);

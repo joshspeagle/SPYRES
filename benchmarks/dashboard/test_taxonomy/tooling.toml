@@ -848,3 +848,52 @@ language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Pure-Python checks validating MESA 26.4.1 provenance hashes in tests/fixtures/mesa_field_types_26_4_1.tsv and file:line agreement with fields_star.toml and fields.toml (#2245)."
+
+[[tests]]
+path = "crates/spyres-bench/tests/bench_oracles_2245.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+provenance = "Direct bit-exact interp_evbicub_db checks, block-Thomas residual checks, and NaN-propagation helper tests for spyres-bench (#2245)."
+
+[[tests]]
+path = "crates/spyres-replay-state/tests/state/field_accessor_cross_2245.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+provenance = "Cross-check of star_get_field against spyres-replay-state FIELD_MAP including 0-based solver slot offsets and absent sentinels (#2245, #2246)."
+
+[[tests]]
+path = "crates/spyres-replay/tests/replay/record_codec_2245.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+provenance = "Round-trip encode/decode across all 8 FieldType variants and malformed/truncated/schema-changed FormatError tests for spyres_replay::record (#2245)."
+
+[[tests]]
+path = "crates/spyres-replay/tests/replay/spec_errors_2245.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+provenance = "Validation error-path tests for malformed probes.toml manifests and CONFIG lines in spyres_replay::spec (#2245)."
+
+[[tests]]
+path = "crates/spyres-runner/tests/pulse_test_hex.rs"
+language = "rust"
+module = "tooling"
+kind = "oracle"
+provenance = "mesa-module-hex-v1.tar.zst bundle (gyre/exact_tested_values.tsv 136 values and adipls/exact_tested_values.tsv 92 values from MESA 26.4.1 gyre/test and adipls/test drivers at 0 ULP, #170, #171, #1841, #2245)."
+
+[[tests]]
+path = "crates/spyres-runner/tests/star_photo_restart_2245.rs"
+language = "rust"
+module = "tooling"
+kind = "oracle"
+provenance = "MESA 26.4.1 star/test_suite/hot_cool_wind (runs/star/hot_cool_wind/LOGS/history.data in mesa_histories bundle; capped straight run and model-10 photo restart, #2245)."
+
+[[tests]]
+path = "crates/spyres-runner/tests/static_run_record_2245.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+provenance = "Provenance checks verifying direct_static_run_record line numbers, literals, and include chains against MESA 26.4.1 inlists across star/binary/astero (#2245)."

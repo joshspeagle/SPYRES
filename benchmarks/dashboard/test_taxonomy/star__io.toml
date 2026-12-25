@@ -281,3 +281,31 @@ language = "rust"
 module = "star"
 kind = "invariant"
 provenance = "Read-only s% field accessor checks over all 1079 fields_star.toml rows, bit-exact scalar/array/matrix/unit-scaled/column lookups, and explicit Unavailable/Unmapped errors (#1832)."
+
+[[tests]]
+path = "crates/spyres-star/tests/controls_io/config_v1_validation_2245.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+provenance = "Validation error-path tests for invalid spyres-config/1 TOML files against documented intake rules (#2245)."
+
+[[tests]]
+path = "crates/spyres-star/tests/controls_io/eos_kap_override_2245.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+provenance = "EOS and opacity override tests against MESA 26.4.1 defaults files (#2245)."
+
+[[tests]]
+path = "crates/spyres-star/tests/controls_io/field_accessor_catalog_2245.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+provenance = "Contract tests for star_get_field and STAR_FIELD_CATALOG sync vs fields_star.toml, star_job.defaults values, and MESA 26.4.1 .inc type/rank fixture checks (#2245)."
+
+[[tests]]
+path = "crates/spyres-star/tests/controls_io/overrides_write_kinds_2245.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+provenance = "Batch override write-kind provenance tests for star controls intake (#2245)."

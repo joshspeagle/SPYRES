@@ -9,18 +9,14 @@ use spyres_bench::tridiag_fast::{
     fast_block_thomas_solve, make_block_tridiag_fixture,
 };
 use spyres_bench::{max_err3, max_rel_diff, nan_max};
-use spyres_interp2d::{interp_mkbicub_db, BicubicBc};
+use spyres_interp2d::{interp_evbicub_db, interp_mkbicub_db, BicubicBc};
 
 #[test]
-fn bicub_prevalidated_reproduces_bilinear_quadratic_and_clamps_domain() {
-    // f(x, y) = x^2 + 3 x y - 2 y^2 + 1 (exact for natural/not-a-knot? Use
-    // linear-in-each-axis f(x, y) = 2 + 3 x - 5 y + 7 x y, which any cubic
-    // spline with exact Value/First-deriv BCs reproduces to machine precision).
-    let nx = 5_usize;
-    let ny = 6_usize;
+fn bicub_prevalidated_matches_interp_evbicub_db_bits_and_clamps_domain() {
     let x_grid: Vec<f64> = (0_u32..5).map(|i| -2.0 + 0.5 * f64::from(i)).collect();
     let y_grid: Vec<f64> = (0_u32..6).map(|j| 1.0 + 0.25 * f64::from(j)).collect();
-    let mut f_vals = vec![0.0_f64; nx * ny];
+    let ny = y_grid.len();
+    let mut f_vals = vec![0.0_f64; x_grid.len() * ny];
     for (i, &x) in x_grid.iter().enumerate() {
         for (j, &y) in y_grid.iter().enumerate() {
             f_vals[i * ny + j] = 2.0 + 3.0 * x - 5.0 * y + 7.0 * x * y;
@@ -43,36 +39,43 @@ fn bicub_prevalidated_reproduces_bilinear_quadratic_and_clamps_domain() {
     .expect("valid bilinear bicubic table");
     assert!(ilinx && iliny, "expected uniform x and y grids");
 
+    // `interp_evbicub_db` intentionally reproduces MESA 26.4.1 `fvbicub_db`'s
+    // implicit-REAL (`f32`) basis scalars (~2.4e-8 offset vs exact f64), so
+    // verify exact bit equality against the underlying crate call it times.
     let (xq, yq) = (-1.15_f64, 1.63_f64);
     let got = eval_bicub_prevalidated(xq, yq, &x_grid, &y_grid, &coeffs);
-    let exact_f = 2.0 + 3.0 * xq - 5.0 * yq + 7.0 * xq * yq;
-    let exact_fx = 3.0 + 7.0 * yq;
-    let exact_fy = -5.0 + 7.0 * xq;
-    let exact_fxy = 7.0;
-    for (label, g, e) in [
-        ("f", got[0], exact_f),
-        ("df_dx", got[1], exact_fx),
-        ("df_dy", got[2], exact_fy),
-        ("d2f_dx2", got[3], 0.0),
-        ("d2f_dy2", got[4], 0.0),
-        ("d2f_dxdy", got[5], exact_fxy),
-    ] {
-        assert!(
-            (g - e).abs() < 1.0e-11,
-            "{label}: got {g:.17e}, expected {e:.17e}"
+    let ev = interp_evbicub_db(xq, yq, &x_grid, &y_grid, true, true, &coeffs)
+        .expect("valid interior query");
+    let expected = [ev.f, ev.df_dx, ev.df_dy, ev.d2f_dx2, ev.d2f_dy2, ev.d2f_dxdy];
+    for (idx, (&g, &e)) in got.iter().zip(&expected).enumerate() {
+        assert_eq!(
+            g.to_bits(),
+            e.to_bits(),
+            "component {idx}: got {g:.17e}, expected {e:.17e}"
         );
     }
 
     // Out-of-domain queries clamp onto the table corners.
     let clamped =
         eval_bicub_prevalidated(-100.0, 100.0, &x_grid, &y_grid, &coeffs);
-    let corner = eval_bicub_prevalidated(
+    let corner_ev = interp_evbicub_db(
         x_grid[0],
         y_grid[ny - 1],
         &x_grid,
         &y_grid,
+        true,
+        true,
         &coeffs,
-    );
+    )
+    .expect("valid corner query");
+    let corner = [
+        corner_ev.f,
+        corner_ev.df_dx,
+        corner_ev.df_dy,
+        corner_ev.d2f_dx2,
+        corner_ev.d2f_dy2,
+        corner_ev.d2f_dxdy,
+    ];
     for idx in 0..6 {
         assert_eq!(clamped[idx].to_bits(), corner[idx].to_bits());
     }
