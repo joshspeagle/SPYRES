@@ -753,6 +753,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r.event,
         r.hook
     );
+    if cfg.mesa_limits {
+        write_mesa_limits(&mut txt, &cfg, &res.steps);
+    }
     let _ = writeln!(txt, "wall {:.2} s", res.wall_s);
     let _ = writeln!(
         txt,
@@ -1049,5 +1052,58 @@ mod tests {
         std::fs::remove_file(dir.join("head")).unwrap();
         std::fs::remove_file(dir.join("part")).unwrap();
         std::fs::remove_dir(&dir).unwrap();
+    }
+}
+
+/// The MESA limits' run-record lines (`#2226`): every control left out by
+/// decision, with its value and reason, and MESA's relative energy error
+/// beside its limits, reported and not applied.
+fn write_mesa_limits(
+    txt: &mut String,
+    cfg: &StarConfig,
+    steps: &[spyres_next_star::run::StepRecord],
+) {
+    use spyres_next_star::mesa_limits::LimitClass;
+    let c = &cfg.mesa_controls;
+    for e in c.entries() {
+        if let LimitClass::NotApplied(why) = e.class {
+            let _ = writeln!(
+                txt,
+                "mesa limits: not applied: {} = {} ({why})",
+                e.name, e.value
+            );
+        }
+    }
+    // rel_E_err = |error_in_energy_conservation / total_energy_end|
+    // (timestep.f90:2032), with the step's conservative energy error
+    // (erg s^-1) times dt, after acceptance.
+    let rel: Vec<(u64, f64)> = steps
+        .iter()
+        .filter_map(|r| {
+            let e = r.energy?.1;
+            let v = (r.dt * e / r.total_energy).abs();
+            v.is_finite().then_some((r.model, v))
+        })
+        .collect();
+    let (soft, hard) = (
+        c.limit_for_rel_error_in_energy_conservation,
+        c.hard_limit_for_rel_error_in_energy_conservation,
+    );
+    match rel.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)) {
+        Some((model, worst)) => {
+            let _ = writeln!(
+                txt,
+                "mesa limits: rel_E_err (reported, not applied): largest {worst:.3e} at model {model} over {} measured steps; above limit_for_rel_error_in_energy_conservation {soft:e}: {}; above hard_limit_for_rel_error_in_energy_conservation {hard:e}: {}",
+                rel.len(),
+                rel.iter().filter(|r| r.1 > soft).count(),
+                rel.iter().filter(|r| r.1 > hard).count()
+            );
+        }
+        None => {
+            let _ = writeln!(
+                txt,
+                "mesa limits: rel_E_err not measured (energy check off or no measured step)"
+            );
+        }
     }
 }

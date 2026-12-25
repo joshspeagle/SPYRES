@@ -484,7 +484,6 @@ impl HistoryRow {
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
         let mass: f64 = state.dm.iter().sum();
         let lnuc: f64 = (0..nz).map(|k| state.dm[k] * net.eps_nuc.val[k]).sum();
-        crate::diag::set_lnuc_div_l(lnuc / lum);
         let prof = face_profile::<Exact>(state, d, conv);
         // Convective core: from the centre outwards while faces convect.
         let mut mcc = 0.0;
@@ -605,6 +604,10 @@ pub struct StepRecord {
     /// Energy balance of the step, `(error, conservative, L_surf)` (erg
     /// s^-1, [`Micro::energy_balance`]).
     pub energy: Option<(f64, f64, f64)>,
+    /// Total energy of the accepted state, `sum dm e + E_grav` (erg; NaN
+    /// when the energy check is off): `total_energy_end` of MESA's
+    /// `rel_E_err` (`timestep.f90:2032`), reported, not applied (`#2226`).
+    pub total_energy: f64,
     /// Row microphysics: wall time (s) and what the shift did (`None` for a
     /// fresh evaluation, [`crate::rowmicro`]).
     pub row: (f64, Option<ShiftStats>),
@@ -772,6 +775,13 @@ fn measure(
         cfg.row_micro == RowMicro::Fresh,
     );
     let cur = engine.state();
+    rec.total_energy = cur
+        .dm
+        .iter()
+        .zip(&eval.0.eos.e.val)
+        .map(|(dm, e)| dm * e)
+        .sum::<f64>()
+        + crate::physics::grav_energy(&cur.dm, &cur.ln_r);
     rec.energy = Some(match (start, engine.remeshed_start()) {
         (Start::Same(prev), _) => micro.energy_balance_kept(
             kept,
@@ -963,7 +973,10 @@ fn record_ratios(
             .filter(|(_, v)| **v != 0.0)
             .map(|(s, v)| format!("{s:?}={v:.3e}"))
             .collect();
-        crate::diag::set("ratios", format!("{} next/dt={growth:.4}", r.join(" ")));
+        crate::diag::set(
+            "ratios",
+            format!("{} next/dt={growth:.4}", r.join(" ")),
+        );
     }
 }
 
@@ -1107,6 +1120,7 @@ pub fn evolve<P: MathPolicy>(
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
             energy: None,
+            total_energy: f64::NAN,
             row: (0.0, None),
             remap: None,
         };

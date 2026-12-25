@@ -453,6 +453,21 @@ impl StarConfig {
         })
     }
 
+    /// MESA's timestep limits with the mixed-face and `L_nuc / L` slots
+    /// they share with the transport stage and the structure solve.
+    fn limits(
+        &self,
+        faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
+        lnuc_div_l: Option<Arc<std::sync::atomic::AtomicU64>>,
+    ) -> crate::mesa_limits::MesaLimits {
+        crate::mesa_limits::MesaLimits::new(
+            self.mesa_limits,
+            self.mesa_controls.clone(),
+            faces,
+        )
+        .with_lnuc_div_l(lnuc_div_l)
+    }
+
     /// The components of the recipe.
     #[must_use]
     pub fn components(
@@ -493,6 +508,7 @@ impl StarConfig {
         composer.mesh_generation =
             self.remesh.then(|| Arc::clone(&mesh.generation));
         composer.stable_thomas = self.stable_thomas || self.remesh;
+        let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
         let split_cell = composer
             .corrector
             .then(|| Arc::clone(&composer.split_error));
@@ -507,6 +523,7 @@ impl StarConfig {
                 s.record_budget = self.record_budget;
                 s.held_start_energy = self.start_energy == StartEnergy::Held;
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
+                s.lnuc_div_l.clone_from(&lnuc_div_l);
                 s
             },
             eos,
@@ -523,11 +540,7 @@ impl StarConfig {
                 fallback: self.fallback_controller(),
                 scheduled_taken: 0,
             },
-            limits: crate::mesa_limits::MesaLimits::new(
-                self.mesa_limits,
-                self.mesa_controls.clone(),
-                faces.clone(),
-            ),
+            limits: self.limits(faces.clone(), lnuc_div_l),
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(

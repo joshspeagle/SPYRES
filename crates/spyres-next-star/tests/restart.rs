@@ -334,3 +334,58 @@ fn restore_continues_bit_identically_with_remeshing_and_the_old_start_energy() {
     cfg.start_energy = StartEnergy::TrialComposition;
     check_restart(&cfg);
 }
+
+/// MESA's timestep limits on (`#2226`): the low-pass controller's memory
+/// (`dt_old`, `dt_limit_ratio_old`), the hold after a retry and the
+/// near-ZAMS gate's `L_nuc / L` must survive a restore.
+fn mesa_limits_config(clamps: bool) -> StarConfig {
+    let mut cfg = default_config();
+    cfg.mesa_limits = true;
+    cfg.mesa_controls.varcontrol_target = 1e-4;
+    if !clamps {
+        // Off, so that the filtered step is taken and its memory shows.
+        cfg.mesa_controls.max_timestep_factor = 0.0;
+        cfg.mesa_controls.min_timestep_factor = 0.0;
+    }
+    cfg
+}
+
+#[test]
+fn restore_continues_bit_identically_with_mesa_limits_at_the_default_clamps()
+{
+    check_restart(&mesa_limits_config(true));
+}
+
+#[test]
+fn restore_continues_bit_identically_with_mesa_limits_and_the_clamps_off() {
+    check_restart(&mesa_limits_config(false));
+}
+
+/// Two engines with different stars in one process, stepped alternately,
+/// take the same steps as each run alone: no limit state is shared.
+#[test]
+fn two_stars_stepping_alternately_with_mesa_limits_match_their_solo_runs() {
+    let cfg_a = mesa_limits_config(false);
+    let mut cfg_b = mesa_limits_config(false);
+    cfg_b.mesa_controls.varcontrol_target = 3e-4;
+    let micro = Micro::new(&cfg_a).expect("microphysics");
+    let start_a = start_state();
+    let mut start_b = start_a.clone();
+    start_b.dt *= 0.5;
+    let n = 6;
+    let solo = |cfg: &StarConfig, start: &State| -> Vec<String> {
+        let mut e = engine(cfg, &micro, start);
+        (0..n).map(|_| step(&mut e)).collect()
+    };
+    let (solo_a, solo_b) = (solo(&cfg_a, start_a), solo(&cfg_b, &start_b));
+    assert_ne!(solo_a, solo_b, "the two stars must differ");
+    let mut a = engine(&cfg_a, &micro, start_a);
+    let mut b = engine(&cfg_b, &micro, &start_b);
+    let (mut alt_a, mut alt_b) = (Vec::new(), Vec::new());
+    for _ in 0..n {
+        alt_a.push(step(&mut a));
+        alt_b.push(step(&mut b));
+    }
+    assert_eq!(alt_a, solo_a, "star A changed by stepping beside star B");
+    assert_eq!(alt_b, solo_b, "star B changed by stepping beside star A");
+}

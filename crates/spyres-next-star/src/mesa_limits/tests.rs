@@ -36,6 +36,21 @@ fn pair() -> (State, State) {
     (a, b)
 }
 
+/// A rule with `L_nuc / L = 1` passed in (past the near-ZAMS gate).
+fn mk(c: MesaLimitControls) -> MesaLimits {
+    mk_lnuc(c, 1.0)
+}
+
+/// Six cells, so seven faces, none mixed.
+fn faces() -> Arc<Mutex<Vec<bool>>> {
+    Arc::new(Mutex::new(vec![false; 7]))
+}
+
+fn mk_lnuc(c: MesaLimitControls, lnuc_div_l: f64) -> MesaLimits {
+    let slot = Arc::new(AtomicU64::new(lnuc_div_l.to_bits()));
+    MesaLimits::new(true, c, Some(faces())).with_lnuc_div_l(Some(slot))
+}
+
 fn ratios(lim: &MesaLimits, a: &State, b: &State) -> Vec<f64> {
     match lim.evaluate(a, b, false, false) {
         Outcome::Ratios(r) => r,
@@ -132,7 +147,7 @@ fn filter_is_first_order_without_history_and_low_pass_with_it() {
 #[test]
 fn centre_abundance_limits_fire_on_a_large_drop() {
     let (a, b) = pair();
-    let lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let lim = mk(MesaLimitControls::default());
     let r = ratios(&lim, &a, &b);
     // log10(0.4/0.5) = -0.096_910_013_008_056_4: ratio / 0.05.
     let want = 0.096_910_013_008_056_4 / 0.05;
@@ -170,7 +185,7 @@ fn a_later_check_replaces_the_ratio_in_a_shared_slot() {
     c.set("delta_lg_XO_cntr_limit", "0.01").unwrap();
     // The O16 drop of 0.15 would stop the run at dX_nuc_drop_limit.
     c.set("dX_nuc_drop_limit", "-1").unwrap();
-    let lim = MesaLimits::new(true, c, None);
+    let lim = mk(c);
     let r = ratios(&lim, &a, &b);
     // XH: centre h1 is 0 before and after: ratio 0 replaces lg_XO's 12.5.
     assert_eq!(r[tlim::LG_XO_CNTR], 0.0);
@@ -178,7 +193,7 @@ fn a_later_check_replaces_the_ratio_in_a_shared_slot() {
     // lg_XO's ratio |log10(0.45/0.6)| / 0.01 survives.
     let mut c = lim.controls.clone();
     c.set("delta_XH_drop_only", ".true.").unwrap();
-    let lim = MesaLimits::new(true, c, None);
+    let lim = mk(c);
     let r = ratios(&lim, &a, &b);
     let want = 0.124_938_736_608_299_95 / 0.01;
     assert!((r[tlim::LG_XO_CNTR] - want).abs() < 1e-9);
@@ -191,7 +206,7 @@ fn teff_luminosity_and_mass_limits_follow_their_formulas() {
     // L x 2 at the surface: lgL change log10(2) = 0.30103 > 0.1; Teff ~
     // L^(1/4): lgTeff change 0.0752575 > 0.01.
     b.lum[0] = 2e33;
-    let lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let lim = mk(MesaLimitControls::default());
     let r = ratios(&lim, &a, &b);
     assert!((r[tlim::LGL] - 3.010_299_956_639_812).abs() < 1e-12);
     assert!((r[tlim::DLGTEFF] - 7.525_749_891_599_53).abs() < 1e-9);
@@ -210,16 +225,16 @@ fn whole_star_limits_need_their_gate() {
     for v in &mut b.ln_rho {
         *v += 0.5 * LN10;
     }
-    let lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let lim = mk(MesaLimitControls::default());
     // Gate 1d99: no cell checked, slot untouched.
     assert_eq!(ratios(&lim, &a, &b)[tlim::DLGRHO], 0.0);
     let mut c = MesaLimitControls::default();
     c.set("delta_lgRho_limit_min_lgRho", "-10").unwrap();
     c.set("delta_lgRho_limit", "0.1").unwrap();
-    let lim = MesaLimits::new(true, c.clone(), None);
+    let lim = mk(c.clone());
     assert!((ratios(&lim, &a, &b)[tlim::DLGRHO] - 5.0).abs() < 1e-12);
     c.set("delta_lgRho_hard_limit", "0.3").unwrap();
-    let lim = MesaLimits::new(true, c, None);
+    let lim = mk(c);
     assert_eq!(
         lim.evaluate(&a, &b, false, false),
         Outcome::Retry("delta_lgRho hard limit".into())
@@ -233,7 +248,7 @@ fn whole_star_limits_need_their_gate() {
 #[test]
 fn first_model_evaluates_varcontrol_only() {
     let (a, b) = pair();
-    let lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let lim = mk(MesaLimitControls::default());
     let Outcome::Ratios(r) = lim.evaluate(&a, &b, false, true) else {
         panic!()
     };
@@ -253,12 +268,12 @@ fn dx_limit_species_z_and_upstream_x_quirk() {
     c.set("dX_limit_species(3)", "'Z'").unwrap();
     c.set("dX_div_X_limit(3)", "0.5").unwrap();
     c.set("dX_div_X_limit_min_X(3)", "1d-3").unwrap();
-    let lim = MesaLimits::new(true, c.clone(), None);
+    let lim = mk(c.clone());
     // ne20 halves in cell 3: (0.02-0.01)/0.01 = 1 over 0.5.
     assert!((ratios(&lim, &a, &b)[tlim::DX_DIV_X] - 2.0).abs() < 1e-12);
     // 'X' matches no species upstream (timestep.f90:563-564).
     c.set("dX_limit_species(3)", "'X'").unwrap();
-    let lim = MesaLimits::new(true, c, None);
+    let lim = mk(c);
     assert_eq!(ratios(&lim, &a, &b)[tlim::DX_DIV_X], 0.0);
 }
 
@@ -270,12 +285,12 @@ fn dx_nuc_drop_is_exact_below_the_limit_and_stops_above() {
         b.x.set(C12, k, 0.02);
     }
     b.x.set(C12, 4, 0.01);
-    let lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let lim = mk(MesaLimitControls::default());
     // Drop 0.01 <= 0.05: decided, slot 0.
     assert_eq!(ratios(&lim, &a, &b)[tlim::DX_NUC_DROP], 0.0);
     let mut c = MesaLimitControls::default();
     c.set("dX_nuc_drop_limit", "5d-3").unwrap();
-    let lim = MesaLimits::new(true, c, None);
+    let lim = mk(c);
     let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
         panic!()
     };
@@ -285,19 +300,22 @@ fn dx_nuc_drop_is_exact_below_the_limit_and_stops_above() {
 #[test]
 fn helium_luminosity_limit_stops_only_when_helium_can_burn() {
     let (a, mut b) = pair();
-    let lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let lim = mk(MesaLimitControls::default());
     assert!(matches!(
         lim.evaluate(&a, &b, false, false),
         Outcome::Ratios(_)
     ));
-    b.ln_t[5] = 8.1 * LN10;
+    // Just below and just above the guard at log T_max = 7.9.
+    b.ln_t[5] = 7.89 * LN10;
+    assert!(matches!(lim.evaluate(&a, &b, false, false), Outcome::Ratios(_)));
+    b.ln_t[5] = 7.91 * LN10;
     let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
         panic!()
     };
     assert!(m.contains("delta_lgL_He_limit"), "{m}");
     let mut c = MesaLimitControls::default();
     c.set("delta_lgL_He_limit", "-1").unwrap();
-    let lim = MesaLimits::new(true, c, None);
+    let lim = mk(c);
     assert!(matches!(
         lim.evaluate(&a, &b, false, false),
         Outcome::Ratios(_)
@@ -325,7 +343,7 @@ fn controller_caps_growth_then_largest_step_then_hold_after_a_retry() {
     let b = a.clone();
     let mut c = MesaLimitControls::default();
     c.set("max_years_for_timestep", "1d3").unwrap();
-    let mut lim = MesaLimits::new(true, c, None);
+    let mut lim = mk(c);
     lim.started = true;
     // Nothing changes: varcontrol 0, ratio 1e-10, the step grows to the
     // factor 1.2 and the label becomes "max increase".
@@ -335,7 +353,7 @@ fn controller_caps_growth_then_largest_step_then_hold_after_a_retry() {
     let dt = 1e3 * YEAR;
     assert_eq!(judge(&mut lim, &a, &b, dt).1, "max_dt");
     // After a retry, the step may not grow (retry_hold = 1).
-    let mut lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let mut lim = mk(MesaLimitControls::default());
     lim.started = true;
     Component::on_reject(&mut lim);
     assert_eq!(judge(&mut lim, &a, &b, 1e9), (1e9, "hold"));
@@ -352,7 +370,7 @@ fn hard_limit_retry_uses_timestep_factor_for_retries() {
     let mut c = MesaLimitControls::default();
     c.set("delta_XH_cntr_hard_limit", "0.05").unwrap();
     c.set("timestep_factor_for_retries", "0.25").unwrap();
-    let mut lim = MesaLimits::new(true, c, None);
+    let mut lim = mk(c);
     lim.started = true;
     let mut caps = Vec::new();
     TimestepLimits::<Exact>::limits(&mut lim, &a, &b, 1e9, &mut caps);
@@ -373,16 +391,76 @@ fn hard_limit_retry_uses_timestep_factor_for_retries() {
 
 #[test]
 fn snapshot_restores_the_controller_history() {
-    let mut lim = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let mut lim = mk(MesaLimitControls::default());
     lim.old = Some((3.0, 0.5));
     lim.hold = 7;
     lim.started = true;
     let s = Component::snapshot(&lim);
-    let mut back = MesaLimits::new(true, MesaLimitControls::default(), None);
+    let mut back = mk(MesaLimitControls::default());
+    assert_eq!(back.old, None);
     Component::restore(&mut back, &s).unwrap();
     assert_eq!(
         (back.old, back.hold, back.started),
         (Some((3.0, 0.5)), 7, true)
     );
     assert!(Component::restore(&mut back, &[1.0]).is_err());
+}
+
+#[test]
+fn mixed_faces_that_are_missing_or_of_the_wrong_length_stop_the_run() {
+    let (a, b) = pair();
+    let c = MesaLimitControls::default();
+    let slot = || Some(Arc::new(AtomicU64::new(1.0_f64.to_bits())));
+    let none = MesaLimits::new(true, c.clone(), None).with_lnuc_div_l(slot());
+    assert!(matches!(none.evaluate(&a, &b, false, false), Outcome::Stop(_)));
+    let short = Some(Arc::new(Mutex::new(vec![false; 6])));
+    let lim = MesaLimits::new(true, c, short).with_lnuc_div_l(slot());
+    let Outcome::Stop(m) = lim.evaluate(&a, &b, false, false) else {
+        panic!()
+    };
+    assert!(m.contains("6 entries for 6 cells"), "{m}");
+    // The first model needs varcontrol only.
+    assert!(matches!(lim.evaluate(&a, &b, false, true), Outcome::Ratios(_)));
+}
+
+#[test]
+fn near_zams_gate_reads_lnuc_div_l_of_the_try_and_stops_without_it() {
+    // Centre log T up by 0.02 against delta_lgT_cntr_limit 0.01: ratio
+    // 2, while X_c = 0.4 > 0.1.
+    let (a, mut b) = pair();
+    b.ln_t[5] += 0.02 * LN10;
+    let c = MesaLimitControls::default();
+    let r = ratios(&mk_lnuc(c.clone(), 1.0), &a, &b);
+    assert!((r[tlim::DLGT_CNTR] - 2.0).abs() < 1e-9, "{}", r[tlim::DLGT_CNTR]);
+    // L_nuc / L = 0.5 < Lnuc_div_L_zams_limit 0.9: before ZAMS, ratio 0.
+    let r = ratios(&mk_lnuc(c.clone(), 0.5), &a, &b);
+    assert_eq!(r[tlim::DLGT_CNTR], 0.0);
+    // Not passed in (or not yet written, NaN): a stop, not a guess.
+    let none = MesaLimits::new(true, c.clone(), Some(faces()));
+    assert!(matches!(none.evaluate(&a, &b, false, false), Outcome::Stop(_)));
+    let nan = mk_lnuc(c, f64::NAN);
+    assert!(matches!(nan.evaluate(&a, &b, false, false), Outcome::Stop(_)));
+}
+
+#[test]
+fn the_accepted_try_and_not_a_rejected_one_feeds_the_low_pass_filter() {
+    let (a, _) = pair();
+    let b = a.clone();
+    let mut c = MesaLimitControls::default();
+    c.set("max_timestep_factor", "0").unwrap();
+    c.set("min_timestep_factor", "0").unwrap();
+    let mut lim = mk(c);
+    lim.started = true;
+    let mut caps = Vec::new();
+    TimestepLimits::<Exact>::limits(&mut lim, &a, &b, 7.0, &mut caps);
+    // Rejected: its (dt, ratio) must not become dt_old.
+    Component::on_reject(&mut lim);
+    TimestepLimits::<Exact>::limits(&mut lim, &a, &b, 3.0, &mut caps);
+    assert_eq!(lim.old, None);
+    Component::on_accept(&mut lim, &b);
+    assert_eq!(lim.old, Some((3.0, 1e-10)));
+    // The snapshot after acceptance carries it.
+    let mut back = mk(MesaLimitControls::default());
+    Component::restore(&mut back, &Component::snapshot(&lim)).unwrap();
+    assert_eq!(back.old, lim.old);
 }

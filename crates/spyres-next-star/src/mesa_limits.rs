@@ -35,9 +35,11 @@
 //! all of these.
 //!
 //! Not evaluated ([`MesaLimitControls::entries`] gives each control's
-//! class): limits whose quantity is not passed to the rule are refused
-//! while on ([`MesaLimitControls::finish`]); the solver and energy limits
-//! are left out by decision (`#2226`);
+//! class): limits whose quantity is not passed to the rule, and every
+//! other control of `timestep.f90` away from its default, are refused
+//! ([`MesaLimitControls::finish`]); the solver and energy limits are left
+//! out by decision (`#2226`; the run record names them and reports the
+//! relative energy error beside its limits);
 //! `delta_lgL_He_limit` needs `power_he_burn`, which the network provider
 //! does not pass on, so the rule stops the run once the hottest cell
 //! reaches `10^7.9` K.
@@ -47,8 +49,10 @@
 //! 1. `D_mix` (which cells `check_dX` skips, and the mixing boundaries) is
 //!    the mixing of the try's split transport stage; MESA uses the new
 //!    model's. Boundary positions are face positions (no `cz_bdy_dq`).
-//! 2. `L_nuc / L_phot` in the `only_after_near_zams` gates is the previous
-//!    accepted step's; MESA uses the new model's.
+//! 2. `L_nuc / L_phot` in the `only_after_near_zams` gates is `sum dm
+//!    eps_nuc / L_surf` at the try's last Newton iterate (written by the
+//!    structure solve, [`MesaLimits::with_lnuc_div_l`]); MESA's is the new
+//!    model's, after the last correction.
 //! 3. `Teff` is `(L / (4 pi R^2 sigma))^(1/4)` at the outer face, as in the
 //!    run's history; MESA's comes from the atmosphere.
 //! 4. `dX_nuc_drop` bounds the burning drop by the actual drop: exact while
@@ -59,6 +63,7 @@
 
 mod controls;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::state::State;
@@ -224,6 +229,14 @@ pub fn why_str(i: usize) -> &'static str {
 /// below the gate `lgL_He_burn_min = 2.5`; at `1e8` K and that density only
 /// about one order is left.
 const LG_T_FOR_HE_GUARD: f64 = 7.9;
+
+/// A slot for `L_nuc / L_surf` of each try, shared by the structure solve
+/// (writer) and [`MesaLimits`] (reader) of one engine; `None` when the
+/// limits are off. NaN until the first network evaluation.
+#[must_use]
+pub fn lnuc_slot(on: bool) -> Option<Arc<AtomicU64>> {
+    on.then(|| Arc::new(AtomicU64::new(f64::NAN.to_bits())))
+}
 
 /// One check's result: no write to its slot, a ratio, a retry or a stop.
 #[derive(Debug, Clone, PartialEq)]
@@ -403,8 +416,8 @@ struct Try<'a> {
     s1: &'a State,
     /// Mixed faces (`nz + 1`, surface first).
     mixed: Vec<bool>,
-    /// `L_nuc / L_phot` (approximation 2).
-    lnuc_div_l: f64,
+    /// `L_nuc / L_phot` of the try (approximation 2), if passed in.
+    lnuc_div_l: Option<f64>,
     skip_hard: bool,
     /// The largest `ln T` of the new model.
     ln_t_max: f64,
@@ -468,8 +481,11 @@ pub struct MesaLimits {
     pub controls: MesaLimitControls,
     /// Mixed faces of the last split stage (`nz + 1`, surface first).
     pub mixed: Option<Arc<Mutex<Vec<bool>>>>,
-    /// `(age, model)` of the last try's start and its `(dt, ratio)`.
-    pending: Option<((f64, u64), f64, f64)>,
+    /// `L_nuc / L_surf` of the try, written by the structure solve.
+    lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// The last judged try's `(dt, ratio)`, which become `old` when it is
+    /// accepted.
+    pending: Option<(f64, f64)>,
     /// The last accepted step's `(dt, ratio)` (`dt_old`,
     /// `dt_limit_ratio_old`).
     old: Option<(f64, f64)>,
@@ -496,8 +512,13 @@ impl Component for MesaLimits {
         self.rejected = true;
     }
 
+    /// The accepted try's `(dt, ratio)` become `dt_old` and
+    /// `dt_limit_ratio_old` (`evolve_support.f90:83, 103`).
     fn on_accept(&mut self, _accepted: &State) {
         self.started = true;
+        if let Some(p) = self.pending.take() {
+            self.old = Some(p);
+        }
     }
 
     /// `[dt_old, ratio_old (0: none), timestep_hold,
@@ -555,6 +576,15 @@ impl MesaLimits {
         }
     }
 
+    /// Takes `L_nuc / L_surf` of each try from `slot` (bits of an `f64`,
+    /// NaN until written), which the structure solve fills
+    /// ([`crate::physics::StarStructure::lnuc_div_l`]).
+    #[must_use]
+    pub fn with_lnuc_div_l(mut self, slot: Option<Arc<AtomicU64>>) -> Self {
+        self.lnuc_div_l = slot;
+        self
+    }
+
     /// The limiting reason (MESA's `dt_why_str`) and the next step (s) of
     /// the last judged try; `("retry", retry step)` after a hard limit.
     #[must_use]
@@ -565,7 +595,8 @@ impl MesaLimits {
     /// Every slot's ratio for the try `start -> end`, or the retry or stop
     /// that ends the evaluation (`do_timestep_limits`, `timestep.f90:
     /// 93-381`, up to the `maxloc`). `first` is `doing_first_model_of_run`:
-    /// only `varcontrol` is evaluated.
+    /// only `varcontrol` is evaluated. A stop when the mixed faces are
+    /// missing or do not match the zone count.
     #[must_use]
     pub fn evaluate(
         &self,
@@ -574,22 +605,6 @@ impl MesaLimits {
         skip_hard: bool,
         first: bool,
     ) -> Outcome {
-        let nz = end.n_zones();
-        let mixed = self
-            .mixed
-            .as_ref()
-            .and_then(|m| m.lock().ok().map(|v| v.clone()))
-            .filter(|v| v.len() == nz + 1)
-            .unwrap_or_else(|| vec![false; nz + 1]);
-        let t = Try {
-            s0: start,
-            s1: end,
-            mixed,
-            lnuc_div_l: crate::diag::lnuc_div_l(),
-            skip_hard,
-            ln_t_max: ln_t_max(end),
-            lg_t_max: lg_t_max(end),
-        };
         let mut r = vec![0.0; tlim::NUM + 1];
         let c = &self.controls;
         // check_varcontrol_limit, timestep.f90:2244-2291.
@@ -601,6 +616,32 @@ impl MesaLimits {
         if first {
             return Outcome::Ratios(r);
         }
+        let nz = end.n_zones();
+        let mixed = self
+            .mixed
+            .as_ref()
+            .and_then(|m| m.lock().ok().map(|v| v.clone()))
+            .unwrap_or_default();
+        if mixed.len() != nz + 1 {
+            return Outcome::Stop(format!(
+                "check_dX: the mixed faces of the split stage hold {} entries \
+                 for {nz} cells (nz + 1 needed)",
+                mixed.len()
+            ));
+        }
+        let t = Try {
+            s0: start,
+            s1: end,
+            mixed,
+            lnuc_div_l: self
+                .lnuc_div_l
+                .as_ref()
+                .map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
+                .filter(|v| v.is_finite()),
+            skip_hard,
+            ln_t_max: ln_t_max(end),
+            lg_t_max: lg_t_max(end),
+        };
         if end.j_rot.is_some() {
             return Outcome::Stop(
                 "adjust_J_q_limit: rotation is not in the limits".into(),
@@ -888,17 +929,31 @@ impl MesaLimits {
 
     /// The `only_after_near_zams` gate (`timestep.f90:1379-1382,
     /// 1323-1326`): before, while `X_c > 0.1` and `L_nuc / L_phot` is
-    /// below `Lnuc_div_L_zams_limit` (approximation 2).
-    fn before_zams(&self, t: &Try) -> bool {
+    /// below `Lnuc_div_L_zams_limit` (approximation 2). A stop when the
+    /// ratio is needed and was not passed in.
+    fn before_zams(&self, t: &Try) -> Result<bool, Ck> {
         let h1 = iso("h1").map_or(0.0, |j| t.xc(j).0);
-        h1 > 0.1 && t.lnuc_div_l < self.controls.lnuc_div_l_zams_limit
+        if h1 <= 0.1 {
+            return Ok(false);
+        }
+        let r = t.lnuc_div_l.ok_or_else(|| {
+            Ck::Stop(
+                "Lnuc_div_L_zams_limit: L_nuc / L is not passed to the limits"
+                    .into(),
+            )
+        })?;
+        Ok(r < self.controls.lnuc_div_l_zams_limit)
     }
 
     /// `check_dlgT_cntr_change` (`timestep.f90:1369-1391`).
     fn dlg_t_cntr(&self, t: &Try) -> Ck {
         let c = &self.controls;
-        if c.delta_lgt_cntr_limit_only_after_near_zams && self.before_zams(t) {
-            return Ck::Set(0.0);
+        if c.delta_lgt_cntr_limit_only_after_near_zams {
+            match self.before_zams(t) {
+                Ok(true) => return Ck::Set(0.0),
+                Ok(false) => {}
+                Err(stop) => return stop,
+            }
         }
         let k = t.s1.n_zones() - 1;
         zero_first(check_change(
@@ -914,11 +969,17 @@ impl MesaLimits {
     /// `check_dlgT_max_change` (`timestep.f90:1311-1339`).
     fn dlg_t_max(&self, t: &Try) -> Ck {
         let c = &self.controls;
-        if c.delta_lgt_max_limit_lgt_min < 0.0
-            || (c.delta_lgt_max_limit_only_after_near_zams
-                && self.before_zams(t))
-            || t.ln_t_max < c.delta_lgt_max_limit_lgt_min * LN10
-        {
+        if c.delta_lgt_max_limit_lgt_min < 0.0 {
+            return Ck::Set(0.0);
+        }
+        if c.delta_lgt_max_limit_only_after_near_zams {
+            match self.before_zams(t) {
+                Ok(true) => return Ck::Set(0.0),
+                Ok(false) => {}
+                Err(stop) => return stop,
+            }
+        }
+        if t.ln_t_max < c.delta_lgt_max_limit_lgt_min * LN10 {
             return Ck::Set(0.0);
         }
         zero_first(check_change(
@@ -1382,18 +1443,9 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         caps: &mut Vec<RailLimit>,
     ) {
         self.verdict = None;
+        self.pending = None;
         if !self.enabled {
             return;
-        }
-        // A try from a new start means the last try was accepted: its
-        // `(dt, ratio)` become `dt_old`, `dt_limit_ratio_old`
-        // (evolve_support.f90:83, 103).
-        let key = (start.age, start.model_number);
-        if let Some((k, pdt, pr)) = self.pending {
-            #[allow(clippy::float_cmp)]
-            if k != key {
-                self.old = Some((pdt, pr));
-            }
         }
         let model = Self::try_model(start);
         let c = &self.controls;
@@ -1432,7 +1484,7 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
             }
         };
         let (next, i_limit, r) = self.next_step(&ratios, dt, end, model);
-        self.pending = Some((key, dt, r));
+        self.pending = Some((dt, r));
         let why = why_str(i_limit);
         self.last_why = Some((why, next));
         self.verdict = Some(LimitVerdict::Keep);

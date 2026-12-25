@@ -50,6 +50,7 @@
 //! over the three zones of the stencil.
 
 use spyres_next_micro::timers::{self, Slot};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use spyres_next_engine::assembly::{AssemblyCtx, RowContributor};
@@ -575,6 +576,10 @@ pub struct StarStructure {
     /// Lab fault injection: factor on the network's nuclear heating and its
     /// partials in these equations only (`1`, none, by default).
     pub eps_nuc_factor: f64,
+    /// `L_nuc / L_surf` of the last network evaluation (bits of an `f64`),
+    /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
+    /// evaluation, so after a try it holds the try's last iterate.
+    pub lnuc_div_l: Option<Arc<AtomicU64>>,
 }
 
 /// Start-of-step quantities for the energy budget (lab).
@@ -629,6 +634,7 @@ impl StarStructure {
             held_start_energy: true,
             e_held: Vec::new(),
             eps_nuc_factor: 1.0,
+            lnuc_div_l: None,
         }
     }
 
@@ -652,10 +658,21 @@ impl StarStructure {
         #[allow(clippy::float_cmp)] // exactly 1 means no fault planted
         if self.eps_nuc_factor != 1.0 {
             let f = &mut scratch.net.eps_nuc;
-            for v in f.val.iter_mut().chain(&mut f.d_ln_rho).chain(&mut f.d_ln_t)
+            for v in
+                f.val.iter_mut().chain(&mut f.d_ln_rho).chain(&mut f.d_ln_t)
             {
                 *v *= self.eps_nuc_factor;
             }
+        }
+        if let Some(slot) = &self.lnuc_div_l {
+            // `L_nuc = sum dm eps_nuc` over cells, as the history row's.
+            let lnuc: f64 = trial
+                .dm
+                .iter()
+                .zip(&scratch.net.eps_nuc.val)
+                .map(|(dm, e)| dm * e)
+                .sum();
+            slot.store((lnuc / trial.lum[0]).to_bits(), Ordering::Relaxed);
         }
         Ok(())
     }
