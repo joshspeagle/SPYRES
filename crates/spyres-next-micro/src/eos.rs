@@ -79,6 +79,21 @@ impl OracleEos {
         input: &ThermoBatch,
         zones: &[usize],
     ) -> Result<Vec<ZoneEos>, MicroError> {
+        self.raw_map(input, zones, |r, _, _, _| r)
+    }
+
+    /// [`OracleEos::raw`] with `post(result, ln_rho, ln_t, x)` applied to
+    /// each zone's result inside its pool task (`#2225`).
+    pub(crate) fn raw_map<T, G>(
+        &self,
+        input: &ThermoBatch,
+        zones: &[usize],
+        post: G,
+    ) -> Result<Vec<T>, MicroError>
+    where
+        T: Send + 'static,
+        G: Fn(ZoneEos, f64, f64, &[f64]) -> T + Send + Sync + 'static,
+    {
         let fast = self.fast.as_ref().ok_or(MicroError::Oracle {
             provider: NAME,
             message: "unknown species or missing HELM table".into(),
@@ -98,12 +113,9 @@ impl OracleEos {
                          zone: &[usize]| {
             let mut part = Vec::with_capacity(zone.len());
             for (j, &z) in zone.iter().enumerate() {
-                part.push(fast.eval_zone(
-                    ln_rho[j],
-                    ln_t[j],
-                    &xa[j * ns..(j + 1) * ns],
-                    z,
-                )?);
+                let x = &xa[j * ns..(j + 1) * ns];
+                let r = fast.eval_zone(ln_rho[j], ln_t[j], x, z)?;
+                part.push(post(r, ln_rho[j], ln_t[j], x));
             }
             Ok::<_, MicroError>(part)
         };
@@ -137,6 +149,56 @@ impl OracleEos {
         }
         Ok(out)
     }
+}
+
+/// One zone's EOS output: value, `d/d ln rho` and `d/d ln T` of ln P
+/// (total), e, s, `grad_ad`, cp, `gamma1`, `chi_rho`, `chi_T` and
+/// `delta = chi_T / chi_rho`, in that order, and its side-table entry.
+type FinishedZone = ([[f64; 3]; 9], EosSideZone);
+
+/// The outputs of one zone from its raw result `r` at `ln_rho`, `ln_t`
+/// with mass fractions `x` (`#2225`).
+fn finish_zone(r: &ZoneEos, ln_rho: f64, ln_t: f64, x: &[f64]) -> FinishedZone {
+    // Total pressure: Pgas from the EOS plus Prad = a T^4 / 3.
+    let t = Exact::exp(ln_t);
+    let t2 = t * t;
+    let prad = CRAD * t2 * t2 / 3.0;
+    let pgas = Exact::exp(r.res[I_LN_PGAS]);
+    let p = pgas + prad;
+    let fg = pgas / p;
+    let ln_p = [
+        Exact::ln(p),
+        fg * r.d_dlnd[I_LN_PGAS],
+        fg * r.d_dln_t[I_LN_PGAS] + 4.0 * prad / p,
+    ];
+    let e = Exact::exp(r.res[I_LN_E]);
+    let s = Exact::exp(r.res[I_LN_S]);
+    let raw = |i: usize| [r.res[i], r.d_dlnd[i], r.d_dln_t[i]];
+    let (cr, ct) = (r.res[I_CHI_RHO], r.res[I_CHI_T]);
+    let d = ct / cr;
+    let fields = [
+        ln_p,
+        [e, e * r.d_dlnd[I_LN_E], e * r.d_dln_t[I_LN_E]],
+        [s, s * r.d_dlnd[I_LN_S], s * r.d_dln_t[I_LN_S]],
+        raw(I_GRAD_AD),
+        raw(I_CP),
+        raw(I_GAMMA1),
+        raw(I_CHI_RHO),
+        raw(I_CHI_T),
+        [
+            d,
+            (r.d_dlnd[I_CHI_T] - d * r.d_dlnd[I_CHI_RHO]) / cr,
+            (r.d_dln_t[I_CHI_T] - d * r.d_dln_t[I_CHI_RHO]) / cr,
+        ],
+    ];
+    let side = EosSideZone {
+        ln_rho_bits: ln_rho.to_bits(),
+        ln_t_bits: ln_t.to_bits(),
+        x_fp: x.iter().fold(0_u64, |a, v| a.wrapping_add(v.to_bits())),
+        lnfree_e: raw(I_LN_FREE_E),
+        eta: raw(I_ETA),
+    };
+    (fields, side)
 }
 
 /// Composition fingerprint of zone `k`.
@@ -174,7 +236,9 @@ impl Provider<Exact> for OracleEos {
         let n = input.len();
         out.resize(n);
         let zones: Vec<usize> = (0..n).collect();
-        let res = self.raw(input, &zones)?;
+        let res = self.raw_map(input, &zones, |r, lr, lt, x| {
+            finish_zone(&r, lr, lt, x)
+        })?;
         let mut side = self.side.lock().map_err(|_| MicroError::Oracle {
             provider: NAME,
             message: "poisoned side table".into(),
@@ -183,61 +247,26 @@ impl Provider<Exact> for OracleEos {
         if side.len() < need {
             side.resize(need, EosSideZone::default());
         }
-        for (k, r) in res.iter().enumerate() {
-            let set = |f: &mut spyres_next_engine::micro::Field,
-                       v: f64,
-                       dr: f64,
-                       dt: f64| {
-                f.val[k] = v;
-                f.d_ln_rho[k] = dr;
-                f.d_ln_t[k] = dt;
-            };
-            // Total pressure: Pgas from the EOS plus Prad = a T^4 / 3.
-            let ln_t = input.ln_t[k];
-            let t = Exact::exp(ln_t);
-            let t2 = t * t;
-            let prad = CRAD * t2 * t2 / 3.0;
-            let pgas = Exact::exp(r.res[I_LN_PGAS]);
-            let p = pgas + prad;
-            let fg = pgas / p;
-            set(
+        for (k, (f, sz)) in res.iter().enumerate() {
+            for (field, v) in [
                 &mut out.ln_p,
-                Exact::ln(p),
-                fg * r.d_dlnd[I_LN_PGAS],
-                fg * r.d_dln_t[I_LN_PGAS] + 4.0 * prad / p,
-            );
-            let e = Exact::exp(r.res[I_LN_E]);
-            set(&mut out.e, e, e * r.d_dlnd[I_LN_E], e * r.d_dln_t[I_LN_E]);
-            let s = Exact::exp(r.res[I_LN_S]);
-            set(&mut out.s, s, s * r.d_dlnd[I_LN_S], s * r.d_dln_t[I_LN_S]);
-            for (f, i) in [
-                (&mut out.grad_ad, I_GRAD_AD),
-                (&mut out.cp, I_CP),
-                (&mut out.gamma1, I_GAMMA1),
-                (&mut out.chi_rho, I_CHI_RHO),
-                (&mut out.chi_t, I_CHI_T),
-            ] {
-                set(f, r.res[i], r.d_dlnd[i], r.d_dln_t[i]);
-            }
-            let (cr, ct) = (r.res[I_CHI_RHO], r.res[I_CHI_T]);
-            let d = ct / cr;
-            set(
+                &mut out.e,
+                &mut out.s,
+                &mut out.grad_ad,
+                &mut out.cp,
+                &mut out.gamma1,
+                &mut out.chi_rho,
+                &mut out.chi_t,
                 &mut out.delta,
-                d,
-                (r.d_dlnd[I_CHI_T] - d * r.d_dlnd[I_CHI_RHO]) / cr,
-                (r.d_dln_t[I_CHI_T] - d * r.d_dln_t[I_CHI_RHO]) / cr,
-            );
-            side[input.first_zone + k] = EosSideZone {
-                ln_rho_bits: input.ln_rho[k].to_bits(),
-                ln_t_bits: ln_t.to_bits(),
-                x_fp: x_fingerprint(input, k),
-                lnfree_e: [
-                    r.res[I_LN_FREE_E],
-                    r.d_dlnd[I_LN_FREE_E],
-                    r.d_dln_t[I_LN_FREE_E],
-                ],
-                eta: [r.res[I_ETA], r.d_dlnd[I_ETA], r.d_dln_t[I_ETA]],
-            };
+            ]
+            .into_iter()
+            .zip(f)
+            {
+                field.val[k] = v[0];
+                field.d_ln_rho[k] = v[1];
+                field.d_ln_t[k] = v[2];
+            }
+            side[input.first_zone + k] = *sz;
         }
         work.record(WorkEvent::ProviderZones, n as u64);
         crate::timers::count(crate::timers::Count::Eos, n as u64);
