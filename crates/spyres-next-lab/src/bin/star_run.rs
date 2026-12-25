@@ -5,8 +5,10 @@
 //! [net] [zbase] [alpha]`, where `mode` is `frozen-dt` (take the frozen
 //! run's steps from the snapshot's history, then error control) or
 //! `control[-lte][:tolerance]` (error control from the start, starting at
-//! the frozen first step; `-lte` for the local-error estimate). Writes `LOGS/history.data`, `steps.tsv`, `profiles/` and
-//! `run.txt` (settings, what is missing, work, timing).
+//! the frozen first step; `-lte` for the local-error estimate). Writes `LOGS/history.data`, `steps.tsv` and
+//! `run.txt` (settings, what is missing, work, timing); with
+//! `STAR_PROFILE_INTERVAL=N` also `profiles/` (the start, every N-th model
+//! and the last; none by default).
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -655,7 +657,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     start.dt = cfg.schedule.first().copied().unwrap_or(dts[0]);
     std::fs::create_dir_all(out.join("LOGS"))?;
-    std::fs::create_dir_all(out.join("profiles"))?;
+    // `STAR_PROFILE_INTERVAL=N`: a profile of the start, of every model
+    // whose number is a multiple of N and of the last model; no profiles
+    // when unset (they were written every step, about 0.3 MB each).
+    let profile_interval = env.num::<u64>("STAR_PROFILE_INTERVAL")?;
+    if profile_interval == Some(0) {
+        return Err("STAR_PROFILE_INTERVAL: must be at least 1".into());
+    }
+    if profile_interval.is_some() {
+        std::fs::create_dir_all(out.join("profiles"))?;
+    }
     // The diagnostics column of steps.tsv reads the lab records.
     spyres_next_star::diag::enable(true);
     let mut steps_tsv = String::from(
@@ -672,6 +683,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tdiagnostics\n");
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
+            if profile_interval.is_none() {
+                return Ok(());
+            }
             let m = spyres_next_star::physics::face_masses(&s.dm);
             let faces = face_log
                 .as_ref()
@@ -785,7 +799,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         xc_stop,
         max_steps,
         |row, rec, st| {
-            let _ = write_profile(st);
+            if profile_interval.is_some_and(|n| st.model_number % n == 0) {
+                let _ = write_profile(st);
+            }
             let w = &rec.work;
             let _ = writeln!(
                 steps_tsv,
@@ -1254,6 +1270,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_PREDICTIVE", Form::Text),
     ("STAR_PASSES", Form::Count),
     ("STAR_PREDICT", Form::Flag),
+    ("STAR_PROFILE_INTERVAL", Form::Count),
     ("STAR_PROTECT_OUTER", Form::Count),
     ("STAR_REFINE", Form::Count),
     ("STAR_REIMERS_ETA", Form::Real),

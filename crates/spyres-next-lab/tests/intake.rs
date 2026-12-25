@@ -439,7 +439,8 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // `STAR_MESA_LIMITS=1 STAR_REMESH=1 STAR_SINGLETONS=1
     // STAR_REIMERS_ETA=0.5`, `basic.net 0.02 1.89`, stop at center h1 0.5;
     // since then the case takes MESA's glitch removal in place of the
-    // singleton probe, and MESA's remove_small_D_limit (default 1e-6).
+    // singleton probe, MESA's remove_small_D_limit (default 1e-6) and
+    // MESA's total-energy form of the energy equation ('dedt').
     let h = header("timing", "inlist_timing_header");
     let allow: Vec<String> =
         TIMING_MISSING.iter().map(|s| (*s).to_owned()).collect();
@@ -451,6 +452,7 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     hand.glitches = Some(spyres_next_star::glitches::Glitches::default());
     hand.conv.schwarzschild_small_d_limit = Some(1e-6);
     hand.mesa_limits = true;
+    hand.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
     // The limits are read from the inlists either way.
     hand.mesa_controls = case.config.mesa_controls.clone();
     hand.not_reached = case.config.not_reached.clone();
@@ -588,5 +590,57 @@ fn predictive_mixing_sets_are_taken_from_the_case() {
         let s = Scratch::new("predictive_bad", &[("head", &head(bad))]);
         let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
         assert!(c.report.refused_keys().contains("predictive_mix"), "{bad}");
+    }
+}
+
+#[test]
+fn the_dedt_form_and_its_time_centring_companions_are_classed_by_what_the_engine_does(
+) {
+    use spyres_next_lab::intake::Class;
+    use spyres_next_star::physics::EnergyForm;
+    let class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.class.clone())
+            .unwrap()
+    };
+    // MESA's defaults: dedt, no velocity time centring, MLT H_P capped.
+    let s = scratch_case("dedt", "");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.energy_form, EnergyForm::TotalEnergy);
+    for name in [
+        "energy_eqn_option",
+        "steps_before_use_velocity_time_centering",
+        "use_pvsc_art_visc",
+        "mlt_pturb_factor",
+        "alt_scale_height_flag",
+    ] {
+        assert!(matches!(class(&c, name), Class::Honoured(_)), "{name}");
+    }
+    for name in [
+        "include_p_in_velocity_time_centering",
+        "use_time_centered_eps_grav",
+        "no_dedt_form_during_relax",
+    ] {
+        assert!(matches!(class(&c, name), Class::Inert(_)), "{name}");
+    }
+    // Time centring on, the eps_grav form, or no H_P cap: refused.
+    let s = scratch_case(
+        "centred",
+        "  steps_before_use_velocity_time_centering = 0\n  \
+         energy_eqn_option = 'eps_grav'\n  alt_scale_height_flag = .false.\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    for name in [
+        "steps_before_use_velocity_time_centering",
+        "include_p_in_velocity_time_centering",
+        "energy_eqn_option",
+        "use_time_centered_eps_grav",
+        "alt_scale_height_flag",
+    ] {
+        assert!(refused.contains(name), "{name}: {refused:?}");
     }
 }

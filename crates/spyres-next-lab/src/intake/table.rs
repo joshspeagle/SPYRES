@@ -213,6 +213,27 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "num_cells_for_smooth_brunt_b"),
     ("controls", "threshold_for_smooth_brunt_b"),
     ("controls", "energy_eqn_option"),
+    ("controls", "steps_before_use_velocity_time_centering"),
+    ("controls", "include_p_in_velocity_time_centering"),
+    ("controls", "include_l_in_velocity_time_centering"),
+    ("controls", "include_mlt_in_velocity_time_centering"),
+    ("controls", "p_theta_for_velocity_time_centering"),
+    ("controls", "l_theta_for_velocity_time_centering"),
+    (
+        "controls",
+        "max_logt_for_include_p_and_l_in_velocity_time_centering",
+    ),
+    (
+        "controls",
+        "use_p_d_1_div_rho_form_of_work_when_time_centering_velocity",
+    ),
+    ("controls", "use_time_centered_eps_grav"),
+    ("controls", "include_composition_in_eps_grav"),
+    ("controls", "eps_grav_factor"),
+    ("controls", "no_dedt_form_during_relax"),
+    ("controls", "use_pvsc_art_visc"),
+    ("controls", "mlt_pturb_factor"),
+    ("controls", "alt_scale_height_flag"),
     ("controls", "mixing_length_alpha"),
     ("controls", "mlt_option"),
     ("controls", "henyey_mlt_nu_param"),
@@ -758,9 +779,77 @@ pub fn classify(
         "energy_eqn_option" => {
             if text(get(name)) == "dedt" {
                 cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
-                Class::Honoured("dedt form (start energy held)".to_owned())
+                cfg.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
+                Class::Honoured(
+                    "MESA's dedt total-energy form (hydro_energy.f90:102-112), start energy held"
+                        .to_owned(),
+                )
             } else {
-                refused(name, "only the dedt energy equation")
+                refused(name, "only MESA's dedt energy equation")
+            }
+        }
+        // MESA turns velocity time centring on at model
+        // `steps_before_use_velocity_time_centering` when that is >= 0
+        // (`evolve.f90:386-389`); off, the work and the luminosity of the
+        // energy equation take end-of-step values (`P_theta = L_theta = 1`,
+        // `hydro_energy.f90:105-111, 200-208, 660-666`), as the engine does.
+        "steps_before_use_velocity_time_centering" => {
+            if real(get(name))? < 0.0 {
+                Class::Honoured(
+                    "no velocity time centring: end-of-step pressure and luminosity in the energy equation"
+                        .to_owned(),
+                )
+            } else {
+                refused(name, "velocity time centring is not implemented")
+            }
+        }
+        "include_p_in_velocity_time_centering"
+        | "include_l_in_velocity_time_centering"
+        | "include_mlt_in_velocity_time_centering"
+        | "p_theta_for_velocity_time_centering"
+        | "l_theta_for_velocity_time_centering"
+        | "max_logt_for_include_p_and_l_in_velocity_time_centering"
+        | "use_p_d_1_div_rho_form_of_work_when_time_centering_velocity" => {
+            if real(v.get(group, "steps_before_use_velocity_time_centering", 1))? < 0.0 {
+                Class::Inert("acts only with velocity time centring, which is off (steps_before_use_velocity_time_centering < 0)")
+            } else {
+                refused(name, "velocity time centring is not implemented")
+            }
+        }
+        // Read by the eps_grav form of the energy equation and the eps_grav
+        // outputs (`eps_grav.f90:145-187`); the dedt form does not use them
+        // (`hydro_energy.f90:102-111`).
+        "use_time_centered_eps_grav" | "include_composition_in_eps_grav" | "eps_grav_factor" => {
+            if text(v.get(group, "energy_eqn_option", 1)) == "dedt" {
+                Class::Inert("read only by the eps_grav form of the energy equation and the eps_grav outputs; the case uses dedt")
+            } else {
+                refused(name, "only MESA's dedt energy equation")
+            }
+        }
+        "no_dedt_form_during_relax" => {
+            Class::Inert("acts only while MESA relaxes a model; the engine starts from the frozen capture")
+        }
+        "use_pvsc_art_visc" => {
+            if flag(get(name)) == Some(false) {
+                Class::Honoured("no artificial viscosity".to_owned())
+            } else {
+                refused(name, "artificial viscosity is not implemented")
+            }
+        }
+        "mlt_pturb_factor" => {
+            if real(get(name)) == Some(0.0) {
+                Class::Honoured("no MLT turbulent pressure".to_owned())
+            } else {
+                refused(name, "MLT turbulent pressure is not implemented")
+            }
+        }
+        "alt_scale_height_flag" => {
+            if flag(get(name)) == Some(true) {
+                Class::Honoured(
+                    "H_P = min(P / (rho g), sqrt(P / G) / rho), as the MLT takes it".to_owned(),
+                )
+            } else {
+                refused(name, "the MLT always caps H_P by sqrt(P / G) / rho")
             }
         }
         "mixing_length_alpha" => {
