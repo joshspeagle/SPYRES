@@ -124,6 +124,9 @@ pub struct StarConfig {
     /// the end of a solve where their first-order change is within it
     /// (`#2225`); `0` evaluates every zone afresh.
     pub cache_target: f64,
+    /// Largest mass-fraction correction at which the composition solve
+    /// stops ([`crate::compose::Composer::stop`], default `1e-13`).
+    pub compose_stop: f64,
 }
 
 impl StarConfig {
@@ -154,6 +157,7 @@ impl StarConfig {
             schedule: Vec::new(),
             guess: Guess::Start,
             cache_target: 0.0,
+            compose_stop: 1e-13,
         }
     }
 
@@ -266,6 +270,7 @@ impl StarConfig {
                 ConvectiveMixing::coupled(self.conv, {
                     let mut c = Composer::new(net, self.x_floor);
                     c.lte = self.burn_lte;
+                    c.stop = self.compose_stop;
                     c
                 })
             } else {

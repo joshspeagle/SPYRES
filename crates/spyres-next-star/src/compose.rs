@@ -68,6 +68,9 @@ pub struct Composer {
     /// Burn error from a local-error estimate (second difference of the
     /// `h1` and `he4` changes) instead of the change over the step.
     pub lte: bool,
+    /// Largest mass-fraction correction at which the Newton iteration
+    /// stops (default `1e-13`; lab setting, `#2225`).
+    pub stop: f64,
     /// The last solve's `(age, dt, change of (h1, he4) per cell)` and the
     /// previous accepted step's `(change, dt)`.
     changes: Mutex<ChangeMemory>,
@@ -83,6 +86,7 @@ impl Clone for Composer {
     fn clone(&self) -> Self {
         let mut c = Self::new(Arc::clone(&self.net), self.x_floor);
         c.lte = self.lte;
+        c.stop = self.stop;
         c
     }
 }
@@ -104,6 +108,7 @@ impl Composer {
             x_floor,
             starts: Mutex::new([None, None]),
             lte: false,
+            stop: 1e-13,
             changes: Mutex::new((None, None)),
         }
     }
@@ -357,7 +362,7 @@ impl Composer {
                 return Err(err("non-finite Newton correction".into()));
             }
             #[allow(clippy::float_cmp)]
-            if change <= 1e-13 && lambda == 1.0 {
+            if change <= self.stop && lambda == 1.0 {
                 let centre = nz - 1;
                 let mut burn: f64 = 0.0;
                 let mut at = (0, H1);

@@ -12,7 +12,7 @@ use std::time::Instant;
 use spyres_next_capture::Capture;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::mesh::MassRate;
-use spyres_next_engine::micro::{BatchKey, NetOut, Provider};
+use spyres_next_engine::micro::{BatchKey, EosOut, NetOut, Provider};
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::{Engine, StepOutcome};
 use spyres_next_micro::{
@@ -64,6 +64,50 @@ impl Micro {
             kap,
             net: Arc::new(net),
         })
+    }
+
+    /// Energy balance of the structure equations over an accepted step
+    /// from `prev` to `cur` (`#2225`): returns `(error, L_surf)` in erg
+    /// s^-1, where `error = L_0 - sum_k dm_k (eps_nuc - eps_nu + eps_grav)`
+    /// is the sum of the luminosity rows ([`crate::physics`]) at `cur`
+    /// with fresh microphysics, `eps_grav = -(e - e^n) / dt - P (1/rho -
+    /// 1/rho^n) / dt` and `e^n` the energy at `prev`'s density and
+    /// temperature with `cur`'s composition. Zero for an exact solve with
+    /// exact microphysics; Newton termination and reused microphysics
+    /// leave it non-zero.
+    ///
+    /// # Errors
+    /// On a provider failure.
+    pub fn energy_balance(
+        &self,
+        prev: &State,
+        cur: &State,
+        dt: f64,
+    ) -> Result<(f64, f64), StarError> {
+        let (d, net) = self.evaluate(cur)?;
+        let mut b = thermo_batch(cur);
+        b.ln_rho.clone_from(&prev.ln_rho);
+        b.ln_t.clone_from(&prev.ln_t);
+        let mut e0 = EosOut::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            BatchKey::new(cur.model_number, 8),
+            &b,
+            &mut e0,
+            &mut (),
+            &mut CostCounters::default(),
+        )?;
+        let mut sources = 0.0;
+        for k in 0..cur.n_zones() {
+            let rho = Exact::exp(cur.ln_rho[k]);
+            let rho0 = Exact::exp(prev.ln_rho[k]);
+            let p = Exact::exp(d.eos.ln_p.val[k]);
+            let eps_grav = (e0.e.val[k] - d.eos.e.val[k]) / dt
+                - p * (1.0 / rho - 1.0 / rho0) / dt;
+            sources += cur.dm[k]
+                * (net.eps_nuc.val[k] - d.neu.eps_neu.val[k] + eps_grav);
+        }
+        Ok((cur.lum[0] - sources, cur.lum[0]))
     }
 
     /// EOS, opacity, neutrinos and network of `state`.
@@ -311,6 +355,9 @@ pub struct StepRecord {
     /// Zones evaluated by counter over the step ([`timers::COUNT_NAMES`]
     /// order; history output excluded).
     pub counts: [u64; timers::N_COUNTS],
+    /// Energy balance of the step, `(error, L_surf)` (erg s^-1,
+    /// [`Micro::energy_balance`]).
+    pub energy: (f64, f64),
 }
 
 /// What a run produced.
@@ -399,6 +446,7 @@ pub fn evolve<P: MathPolicy>(
             engine.set_mass_rate(reimers(cfg, engine.state()))?;
         }
         let before = *engine.work();
+        let prev = engine.state().clone();
         let t0 = Instant::now();
         let tm0 = timers::snapshot();
         let ct0 = timers::counts();
@@ -428,6 +476,7 @@ pub fn evolve<P: MathPolicy>(
             limiting: (assessment.limiting, assessment.ratio),
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
+            energy: micro.energy_balance(&prev, engine.state(), dt)?,
         };
         let row = HistoryRow::of(
             engine.state(),

@@ -104,6 +104,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (true, false) => spyres_next_star::recipe::Guess::Predict,
         (true, true) => spyres_next_star::recipe::Guess::PredictOneIteration,
     };
+    // `STAR_JITTER=<seed>` (lab): every scheduled step scaled by a factor
+    // uniform in [0.9, 1.1] from a fixed-seed generator (as core-star's).
+    if let Some(seed) = std::env::var("STAR_JITTER")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        let mut s =
+            seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        for d in &mut cfg.schedule {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            #[allow(clippy::cast_precision_loss)]
+            let u = (s >> 11) as f64 / (1u64 << 53) as f64;
+            *d *= 0.9 + 0.2 * u;
+        }
+    }
+    // `STAR_NEWTON=<target>`, `STAR_COMPOSE_STOP=<dX>` (lab, `#2225`).
+    let num =
+        |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
+    if let Some(t) = num("STAR_NEWTON") {
+        cfg.newton_target = t;
+    }
+    if let Some(t) = num("STAR_COMPOSE_STOP") {
+        cfg.compose_stop = t;
+    }
     if let Some(c) = std::env::var("STAR_CACHE")
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
@@ -243,6 +269,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     let _ = writeln!(txt);
+    // Energy balance over the run (`#2225`): signed and absolute sums of
+    // dt * error against the energy radiated, sum dt * L_surf.
+    let (mut e_sum, mut e_abs, mut e_rad) = (0.0, 0.0, 0.0);
+    for r in &res.steps {
+        e_sum += r.dt * r.energy.0;
+        e_abs += r.dt * r.energy.0.abs();
+        e_rad += r.dt * r.energy.1;
+    }
+    let _ = writeln!(
+        txt,
+        "energy error / energy radiated: signed {:.3e} absolute {:.3e}",
+        e_sum / e_rad,
+        e_abs / e_rad
+    );
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
     let _ = writeln!(txt, "steps {} tries {} iterations {} residuals {} jacobians {} factorizations {} provider_zones {} burn_substeps {}",
         w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);
