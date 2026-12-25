@@ -524,6 +524,9 @@ jobs:
     steps:
       - name: Checkout triggering commit
         uses: actions/checkout@v7
+        with:
+          # Some tests read archived commits.
+          fetch-depth: 0
 
       - name: Set up SPYRES (release + bench + JAX cache)
         uses: ./.github/actions/setup-spyres
