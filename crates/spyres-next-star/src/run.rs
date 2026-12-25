@@ -753,9 +753,9 @@ fn measure(
     start: Start<'_>,
     step: u64,
     rec: &mut StepRecord,
-) -> Result<(Derived, NetOut), StarError> {
+) -> Result<Measured, StarError> {
     let t = Instant::now();
-    let (eval, shift) = row_micro(
+    let (eval, shift, exact) = row_micro(
         micro,
         cfg.row_micro,
         engine.state(),
@@ -765,7 +765,7 @@ fn measure(
     )?;
     rec.row = (t.elapsed().as_secs_f64(), shift);
     if !cfg.energy_check {
-        return Ok(eval);
+        return Ok((eval, exact));
     }
     let (map, trial) = (
         engine.products().mass_map.as_ref(),
@@ -784,17 +784,27 @@ fn measure(
         )?,
         // The step began from the remapped state: its balance starts
         // there, with the microphysics the engine held for it.
+        // Under the fresh row the start is evaluated afresh too; otherwise
+        // the engine's held data, as the solver took them.
         (Start::Remeshed { old, record }, Some((s1, d1))) => {
-            let d1 = at_state(s1, d1);
+            let d1 = if trial {
+                micro.evaluate(s1)?.0
+            } else {
+                at_state(s1, d1)
+            };
             if let Some(r) = record {
-                rec.remap = remap_balance(old, &r, s1, &d1.eos.e.val);
+                rec.remap = remap_balance(micro, old, &r, s1, &d1.eos.e.val)?;
             }
             micro.energy_balance_with(s1, &d1, cur, &eval, map, rec.dt, trial)?
         }
         (Start::Remeshed { .. }, None) => not_measured(cur),
     });
-    Ok(eval)
+    Ok((eval, exact))
 }
+
+/// The row microphysics [`measure`] formed and which zones hold exact
+/// evaluations (`None`: all).
+type Measured = ((Derived, NetOut), Option<Vec<bool>>);
 
 /// Where the step that [`measure`] balances began.
 enum Start<'a> {
@@ -832,8 +842,14 @@ fn at_state(state: &State, d: &Derived) -> Derived {
 pub struct RemapBalance {
     /// Internal energy after minus before (erg): `sum dm e` over the new
     /// split and merged cells (their `e` as the engine evaluated them)
-    /// minus over the old cells they replace (`e` as the plan took it).
+    /// minus over the old cells they replace (`e` evaluated afresh for
+    /// this balance, independently of the plan).
     pub d_e_int: f64,
+    /// The plan's energy target minus the fresh `e` over the replaced old
+    /// cells, `sum dm (e_plan - e_fresh)` (erg): what a wrong target
+    /// contributes to [`RemapBalance::d_e_int`]; the rest is the energy
+    /// solve's residual.
+    pub d_e_target: f64,
     /// Gravitational energy after minus before (erg), in the form of the
     /// hydrostatic rows ([`crate::physics::grav_energy`]).
     pub d_e_grav: f64,
@@ -844,21 +860,41 @@ pub struct RemapBalance {
 }
 
 /// [`RemapBalance`] of a remap of `old` into `new` by `r`, with `e_new` the
-/// specific energy of each new cell (erg g^-1).
+/// specific energy of each new cell (erg g^-1). The old cells the remap
+/// replaced are evaluated afresh, independently of the plan's inputs, so
+/// a wrong energy target shows (`#2225`).
+///
+/// # Errors
+/// On a provider failure.
 fn remap_balance(
+    micro: &Micro,
     old: &State,
     r: &RemapRecord,
     new: &State,
     e_new: &[f64],
-) -> Option<RemapBalance> {
+) -> Result<Option<RemapBalance>, StarError> {
     let (no, nn, ns) = (old.n_zones(), new.n_zones(), old.x.n_species());
     if r.old_e.len() != no || r.moved.len() != nn || e_new.len() != nn {
-        return None;
+        return Ok(None);
     }
     let mut kept = vec![false; no];
     for k in r.moved.iter().flatten() {
         kept[*k] = true;
     }
+    let replaced: Vec<usize> = (0..no).filter(|&k| !kept[k]).collect();
+    let old_e = if replaced.is_empty() {
+        Vec::new()
+    } else {
+        micro
+            .evaluate_batch(
+                &crate::rowmicro::subset(old, &replaced),
+                old.model_number,
+            )?
+            .0
+            .eos
+            .e
+            .val
+    };
     let (mut de, mut dm) = (0.0, 0.0);
     let mut dx = vec![0.0; ns];
     for i in (0..nn).filter(|&i| r.moved[i].is_none()) {
@@ -868,28 +904,40 @@ fn remap_balance(
             *v += new.dm[i] * new.x.get(s, i);
         }
     }
-    for k in (0..no).filter(|&k| !kept[k]) {
-        de -= old.dm[k] * r.old_e[k];
+    let mut target = 0.0;
+    for (j, &k) in replaced.iter().enumerate() {
+        de -= old.dm[k] * old_e[j];
+        target += old.dm[k] * (r.old_e[k] - old_e[j]);
         dm -= old.dm[k];
         for (s, v) in dx.iter_mut().enumerate() {
             *v -= old.dm[k] * old.x.get(s, k);
         }
     }
     let mass: f64 = old.dm.iter().sum();
-    Some(RemapBalance {
+    Ok(Some(RemapBalance {
         d_e_int: de,
+        d_e_target: target,
         d_e_grav: crate::physics::grav_energy(&new.dm, &new.ln_r)
             - crate::physics::grav_energy(&old.dm, &old.ln_r),
         d_mass: dm / mass,
         d_species: dx.iter().fold(0.0_f64, |a, v| a.max(v.abs())) / mass,
-    })
+    }))
 }
 
 /// Hands `eval`, the row microphysics of `state`, to the next remesh
 /// plan ([`crate::remesh::StarMesh::plan_inputs`]).
-fn hand_to_plan(slot: &PlanSlot, state: &State, eval: &(Derived, NetOut)) {
+/// `exact` marks the zones whose values are exact evaluations (`None`:
+/// all); the plan evaluates the others itself, so its mesh and energy
+/// targets do not depend on how the row was formed (`#2225`).
+fn hand_to_plan(
+    slot: &PlanSlot,
+    state: &State,
+    eval: &(Derived, NetOut),
+    exact: Option<&[bool]>,
+) {
     let (d, net) = eval;
     let inputs = PlanInputs {
+        exact: exact.map_or_else(|| vec![true; state.n_zones()], <[bool]>::to_vec),
         ln_rho: state.ln_rho.clone(),
         ln_t: state.ln_t.clone(),
         x: state.x.clone(),
@@ -1012,7 +1060,7 @@ pub fn evolve<P: MathPolicy>(
     let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
     if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
-        hand_to_plan(slot, s, e);
+        hand_to_plan(slot, s, e, None);
     }
     let mut steps = Vec::new();
     let t_run = Instant::now();
@@ -1070,7 +1118,7 @@ pub fn evolve<P: MathPolicy>(
                 record: mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take()),
             }
         };
-        let cur_eval = measure(
+        let (cur_eval, exact) = measure(
             &micro,
             cfg,
             &engine,
@@ -1080,7 +1128,7 @@ pub fn evolve<P: MathPolicy>(
             &mut rec,
         )?;
         if let Some(slot) = plan_slot {
-            hand_to_plan(slot, engine.state(), &cur_eval);
+            hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
         let row = HistoryRow::of_evaluated(
             engine.state(),

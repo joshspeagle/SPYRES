@@ -248,6 +248,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(d) = num("STAR_FAULT_REMAP_T") {
         cfg.remap_ln_t_fault = d;
     }
+    // `STAR_FAULT_PLAN_E=<f>` (lab): plant a fault, the remesh plan's `e`
+    // (the energy target of split and merged cells) times `1 + f`.
+    if let Some(f) = num("STAR_FAULT_PLAN_E") {
+        cfg.plan_e_fault = f;
+    }
     // `STAR_FAULT_EPS=<f>` (lab): plant a fault, the structure stage's
     // nuclear heating times `f`.
     if let Some(f) = num("STAR_FAULT_EPS") {
@@ -685,11 +690,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let _ = writeln!(
                 txt,
-                "energy error of the remaps / energy radiated over {} remaps: signed {:.3e} absolute {:.3e} (internal {:.3e}, gravitational {:.3e}); largest per remap {:.3e}; mass change per remap at most {:.3e}, species {:.3e} of the star's mass",
+                "energy error of the remaps / energy radiated over {} remaps: signed {:.3e} absolute {:.3e} (internal {:.3e}, of it the plan's energy target {:.3e} and absolute internal {:.3e}; gravitational {:.3e}); largest per remap {:.3e}; mass change per remap at most {:.3e}, species {:.3e} of the star's mass",
                 remaps.len(),
                 sum(&|b| b.d_e_int + b.d_e_grav) / e_rad,
                 sum(&|b| (b.d_e_int + b.d_e_grav).abs()) / e_rad,
                 sum(&|b| b.d_e_int) / e_rad,
+                sum(&|b| b.d_e_target) / e_rad,
+                sum(&|b| b.d_e_int.abs()) / e_rad,
                 sum(&|b| b.d_e_grav) / e_rad,
                 max(&|b| b.d_e_int + b.d_e_grav) / e_rad,
                 max(&|b| b.d_mass),

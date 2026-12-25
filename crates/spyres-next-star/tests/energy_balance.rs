@@ -7,7 +7,9 @@
 //! the cells it changed. A fault in one place lands in its own number:
 //! - the structure's nuclear heating off by `1e-4` shows in the steps'
 //!   balance and leaves the remaps' alone;
-//! - `ln T` of a remapped cell off by `1e-6` after the energy solve shows in
+//! - `ln T` of a remapped cell off by `1e-6` after the energy solve, or the
+//!   plan's energy target off by `1e-6` (the old cells are evaluated afresh
+//!   for the balance, independently of the plan), shows in
 //!   the remaps' balance and leaves the steps' alone.
 
 use spyres_next_num::Exact;
@@ -97,4 +99,23 @@ fn a_fault_in_a_remapped_cells_temperature_lands_in_the_remaps_balance_only() {
     eprintln!("steps {s0:.3e} -> {s1:.3e}; remaps {r0:.3e} -> {r1:.3e}");
     assert!(r1 > 100.0 * r0.max(1e-15), "remaps {r0:e} -> {r1:e}");
     assert!(s1 < 10.0 * s0, "steps {s0:e} -> {s1:e}");
+}
+
+#[test]
+fn a_wrong_energy_target_in_the_plan_lands_in_the_remaps_balance_only() {
+    let clean = run(|_| {});
+    let fault = run(|c| c.plan_e_fault = 1e-6);
+    let (s0, s1) = (step_error(&clean), step_error(&fault));
+    let (r0, r1) = (remap_error(&clean), remap_error(&fault));
+    eprintln!("steps {s0:.3e} -> {s1:.3e}; remaps {r0:.3e} -> {r1:.3e}");
+    assert!(r1 > 100.0 * r0.max(1e-15), "remaps {r0:e} -> {r1:e}");
+    assert!(s1 < 10.0 * s0, "steps {s0:e} -> {s1:e}");
+    // The part of the target: the planted error itself.
+    let target: f64 = fault
+        .steps
+        .iter()
+        .filter_map(|r| r.remap)
+        .map(|b| b.d_e_target.abs())
+        .fold(0.0, f64::max);
+    assert!(target > 0.0, "target part {target:e}");
 }

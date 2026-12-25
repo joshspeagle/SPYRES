@@ -217,6 +217,9 @@ pub struct StarConfig {
     /// first split cell when nothing merges) of each remap after its
     /// energy solve (`0`, none, by default).
     pub remap_ln_t_fault: f64,
+    /// Lab fault injection: the remesh plan's `e` of every cell times
+    /// `1 + plan_e_fault` (`0`, none, by default).
+    pub plan_e_fault: f64,
     /// What the engine does with the shared microphysics after a remesh
     /// ([`spyres_next_engine::RemeshRefresh`], default moving the cells the
     /// remesh kept when they were evaluated at their state).
@@ -331,6 +334,7 @@ impl StarConfig {
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
             remap_ln_t_fault: 0.0,
+            plan_e_fault: 0.0,
             remesh_refresh: spyres_next_engine::RemeshRefresh::Exact,
             opacity: KapSource::Fast,
             mesa_limits: false,
@@ -471,6 +475,7 @@ impl StarConfig {
         mesh.mesa_merge_rules = self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
         mesh.merged_ln_t_fault = self.remap_ln_t_fault;
+        mesh.plan_e_fault = self.plan_e_fault;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
         mesh.controls.split_parent_state = self.mesh_split_parent;
         mesh.safeguards = self.safeguards.clone();

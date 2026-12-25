@@ -90,18 +90,24 @@ fn a_plan_from_handed_inputs_gives_its_own_evaluations_mesh_and_remap() {
         ln_p: d.eos.ln_p.val.clone(),
         e: d.eos.e.val.clone(),
         eps_nuc: net.eps_nuc.val.clone(),
+        exact: vec![true; s.n_zones()],
     };
-    // A cell whose inputs differ in one bit is evaluated by the plan, so
-    // the wrong values handed for it are never read.
+    // A cell whose inputs differ in one bit, or whose values are marked
+    // as not exact (a shifted row value), is evaluated by the plan, so the
+    // wrong values handed for it are never read.
     let k = s.n_zones() / 2;
     inputs.ln_t[k] = f64::from_bits(inputs.ln_t[k].to_bits() + 1);
-    inputs.ln_p[k] = f64::NAN;
-    inputs.e[k] = f64::NAN;
-    inputs.eps_nuc[k] = f64::NAN;
+    let j = k + 3;
+    inputs.exact[j] = false;
+    for c in [k, j] {
+        inputs.ln_p[c] = f64::NAN;
+        inputs.e[c] = f64::NAN;
+        inputs.eps_nuc[c] = f64::NAN;
+    }
     let mut handed = mesh();
     *handed.plan_inputs.lock().expect("slot") = Some(inputs);
     let reused = remesh(&mut handed, &s);
-    assert_eq!(handed.plan_cells, (s.n_zones() as u64 - 1, 1));
+    assert_eq!(handed.plan_cells, (s.n_zones() as u64 - 2, 2));
     assert!(handed.plan_inputs.lock().expect("slot").is_none(), "not taken");
     assert_eq!(fingerprint(&own), fingerprint(&reused));
 }

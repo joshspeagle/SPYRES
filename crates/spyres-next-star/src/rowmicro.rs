@@ -84,8 +84,10 @@ pub struct ShiftStats {
 }
 
 /// The accepted state's microphysics for the row and the energy check:
-/// the evaluation and what the shift did (`None` for a fresh one).
-pub type RowEval = ((Derived, NetOut), Option<ShiftStats>);
+/// the evaluation, what the shift did (`None` for a fresh one) and which
+/// zones hold an exact evaluation at the state (`None` when all do; in
+/// the shifted form the guarded and the sampled zones, `#2225`).
+pub type RowEval = ((Derived, NetOut), Option<ShiftStats>, Option<Vec<bool>>);
 
 /// The microphysics of `state` by `mode`, from the engine's held data
 /// `held` (for `state`) and the structure's last network inputs `net_in`
@@ -102,7 +104,7 @@ pub fn row_micro(
     step: u64,
 ) -> Result<RowEval, StarError> {
     let RowMicro::Shifted { limit, stride } = mode else {
-        return Ok((micro.evaluate(state)?, None));
+        return Ok((micro.evaluate(state)?, None, None));
     };
     let (net_in, net_out) = net;
     let nz = state.n_zones();
@@ -119,7 +121,7 @@ pub fn row_micro(
             guarded: nz,
             ..ShiftStats::default()
         };
-        return Ok((micro.evaluate(state)?, Some(all)));
+        return Ok((micro.evaluate(state)?, Some(all), None));
     }
     let mut d = Derived {
         eos: held.eos.clone(),
@@ -161,15 +163,16 @@ pub fn row_micro(
     let sampled: Vec<bool> = (0..nz)
         .map(|k| stride > 0 && k % stride == phase)
         .collect();
-    let zones: Vec<usize> =
-        (0..nz).filter(|&k| guarded[k] || sampled[k]).collect();
+    let exact: Vec<bool> =
+        (0..nz).map(|k| guarded[k] || sampled[k]).collect();
+    let zones: Vec<usize> = (0..nz).filter(|&k| exact[k]).collect();
     let mut tally = ShiftStats {
         guarded: guarded.iter().zip(&sampled).filter(|(g, s)| **g && !**s).count(),
         sampled: sampled.iter().filter(|s| **s).count(),
         ..ShiftStats::default()
     };
     if zones.is_empty() {
-        return Ok(((d, n), Some(tally)));
+        return Ok(((d, n), Some(tally), Some(exact)));
     }
     let (fd, fnet) = micro.evaluate_batch(&subset(state, &zones), state.model_number)?;
     let (mut num, mut den) = (0.0, 0.0);
@@ -195,7 +198,7 @@ pub fn row_micro(
     if den > 0.0 {
         tally.sample_eps = num / den;
     }
-    Ok(((d, n), Some(tally)))
+    Ok(((d, n), Some(tally), Some(exact)))
 }
 
 /// Shifts field `f` at zone `k` by `(dln rho, dln T)` to first order;
@@ -254,7 +257,7 @@ fn fields(d: &Derived) -> [&Field; 11] {
 }
 
 /// The thermodynamic batch of `zones` of `state`.
-fn subset(state: &State, zones: &[usize]) -> ThermoBatch {
+pub(crate) fn subset(state: &State, zones: &[usize]) -> ThermoBatch {
     let ns = state.x.n_species();
     let mut x = SpeciesMajor::zeros(ns, zones.len());
     let (mut abar, mut zbar) = (Vec::new(), Vec::new());

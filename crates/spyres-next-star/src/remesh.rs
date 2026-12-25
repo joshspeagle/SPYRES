@@ -263,6 +263,11 @@ pub struct StarMesh {
     /// none, by default), so tests can show that the balance of the remap
     /// catches it.
     pub merged_ln_t_fault: f64,
+    /// Lab fault injection: every cell's `e` in the plan (the energy target
+    /// of split and merged cells) times `1 + plan_e_fault` (`0`, none, by
+    /// default), so tests can show that the balance of the remap catches
+    /// a wrong target.
+    pub plan_e_fault: f64,
     /// Cells of the plans' inputs taken from [`StarMesh::plan_inputs`],
     /// and cells evaluated.
     pub plan_cells: (u64, u64),
@@ -295,6 +300,10 @@ pub struct PlanInputs {
     pub e: Vec<f64>,
     /// Nuclear heating (erg g^-1 s^-1).
     pub eps_nuc: Vec<f64>,
+    /// Per cell, whether the values are an exact evaluation at the inputs
+    /// (`false`: shifted or otherwise approximate, so the plan evaluates
+    /// the cell itself, `#2225`).
+    pub exact: Vec<bool>,
 }
 
 impl StarMesh {
@@ -331,6 +340,7 @@ impl StarMesh {
             plan_inputs: Arc::new(Mutex::new(None)),
             remap_record: Arc::new(Mutex::new(None)),
             merged_ln_t_fault: 0.0,
+            plan_e_fault: 0.0,
             plan_cells: (0, 0),
         }
     }
@@ -640,6 +650,11 @@ impl StarMesh {
         self.ops = ops;
         self.old_dm.clone_from(&state.dm);
         self.old_e = e;
+        if self.plan_e_fault != 0.0 {
+            for v in &mut self.old_e {
+                *v *= 1.0 + self.plan_e_fault;
+            }
+        }
         Ok(Some(MeshPlan { dm }))
     }
 
@@ -670,10 +685,15 @@ impl StarMesh {
         let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
         let (mut ln_p, mut e, mut eps, cells): (_, _, _, Vec<usize>) =
             match given {
-                Some(g) if g.ln_rho.len() == nz && g.x.n_species() == ns => {
+                Some(g)
+                    if g.ln_rho.len() == nz
+                        && g.exact.len() == nz
+                        && g.x.n_species() == ns =>
+                {
                     let cells = (0..nz)
                         .filter(|&k| {
-                            !(same(g.ln_rho[k], state.ln_rho[k])
+                            !(g.exact[k]
+                                && same(g.ln_rho[k], state.ln_rho[k])
                                 && same(g.ln_t[k], state.ln_t[k])
                                 && (0..ns).all(|s| {
                                     same(g.x.get(s, k), state.x.get(s, k))
