@@ -455,6 +455,12 @@ pub struct Strang2 {
     regimes: Vec<BurnRegime>,
 }
 
+thread_local! {
+    /// Probe (`#2226`): seconds in the first and second coupled pass and
+    /// in the error estimate, Newton iterations of each pass, and calls.
+    pub static PROF: std::cell::RefCell<[f64; 6]> = const { std::cell::RefCell::new([0.0; 6]) };
+}
+
 impl Strang2 {
     /// A second-order composition step.
     #[must_use]
@@ -791,6 +797,7 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
             let before = self.couple;
             let x0 = state.x.clone();
             let sd = couple == crate::couple::CoupleMode::Sdirk2;
+            let t_a = std::time::Instant::now();
             crate::couple::coupled_step::<P>(
                 state,
                 &mid,
@@ -804,6 +811,9 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
                 &mut self.couple,
                 work,
             )?;
+            let it_a = self.couple.iterations - before.iterations;
+            let t_b = std::time::Instant::now();
+            let mut it_b = 0;
             if self.two_pass
                 || std::env::var("PTIME_COUPLE_COEF").as_deref() == Ok("iter")
             {
@@ -819,7 +829,9 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
                     mid.x.species_mut(s).copy_from_slice(&m);
                 }
                 state.x = x0;
-                crate::couple::coupled_step::<P>(
+                let warm = std::env::var("PTIME_WARM2").is_ok();
+                crate::couple::WARM_ON.with(|w| w.set(warm));
+                let r2 = crate::couple::coupled_step::<P>(
                     state,
                     &mid,
                     self.conv,
@@ -831,8 +843,12 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
                     sd,
                     &mut self.couple,
                     work,
-                )?;
+                );
+                crate::couple::WARM_ON.with(|w| w.set(false));
+                r2?;
+                it_b = self.couple.iterations - before.iterations - it_a;
             }
+            let t_c = std::time::Instant::now();
             self.stats.burn_fallbacks +=
                 self.couple.fallbacks - before.fallbacks;
             self.stats.clips += self.couple.clips - before.clips;
@@ -842,6 +858,15 @@ impl<P: MathPolicy> BurnCoupling<P> for Strang2 {
                     * state.n_zones() as u64,
             );
             self.last_estimate = self.report_estimate(&start_state, state);
+            PROF.with(|p| {
+                let mut p = p.borrow_mut();
+                p[0] += (t_b - t_a).as_secs_f64();
+                p[1] += (t_c - t_b).as_secs_f64();
+                p[2] += t_c.elapsed().as_secs_f64();
+                p[3] += it_a as f64;
+                p[4] += it_b as f64;
+                p[5] += 1.0;
+            });
             return Ok(());
         }
         if std::env::var("PTIME_STRANG").as_deref() == Ok("mbm") {

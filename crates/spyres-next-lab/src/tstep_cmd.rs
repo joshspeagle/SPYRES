@@ -415,6 +415,15 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                         t.wall_s,
                         obs.map_or(f64::NAN, |v| v[4])
                     );
+                    if std::env::var("PTIME_PROF").is_ok() {
+                        spyres_next_toy::tstep::PROF.with(|p| {
+                            let p = p.replace([0.0; 6]);
+                            eprintln!(
+                                "prof: pass1 {:.3} s, pass2 {:.3} s, estimate {:.3} s, newton pass1 {} pass2 {}, calls {}",
+                                p[0], p[1], p[2], p[3], p[4], p[5]
+                            );
+                        });
+                    }
                     RunEnd::finish(&rs, ExitStatus::Ok, Some(t.cost()), m)
                 }
                 (Err(e), _) => {

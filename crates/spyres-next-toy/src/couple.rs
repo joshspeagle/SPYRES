@@ -171,6 +171,8 @@ where
     let mut y = guess.to_vec();
     let lo: Vec<f64> = (0..nz).map(|k| gh * a[k] / dm[k]).collect();
     let up: Vec<f64> = (0..nz).map(|k| gh * a[k + 1] / dm[k]).collect();
+    let one = WARM_ON.with(std::cell::Cell::get)
+        && std::env::var("PTIME_PASS2_ONE").is_ok();
     for it in 1..=25u64 {
         let mut d = Vec::with_capacity(nz);
         let mut r = Vec::with_capacity(nz);
@@ -210,11 +212,20 @@ where
         if !change.is_finite() {
             return None;
         }
-        if change <= 1e-12 {
+        if change <= 1e-12 || one {
             return Some((y, it));
         }
     }
     None
+}
+
+thread_local! {
+    /// Probe (`#2226`): stage solutions of the last SDIRK2 call, used as
+    /// Newton starting points when [`WARM_ON`] is set (second pass).
+    static WARM: std::cell::RefCell<Option<(Vec<Vector>, Vec<Vector>)>> =
+        const { std::cell::RefCell::new(None) };
+    /// Probe (`#2226`): start the next SDIRK2 stages from [`WARM`].
+    pub static WARM_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// SDIRK2 (`gamma = 1 - 1/sqrt 2`) over `dt` of the coupled system with
@@ -231,14 +242,33 @@ where
     F: Fn(f64, usize, &Vector) -> (Vector, Block),
 {
     let g = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
-    let (y1, n1) = stage(|k, y| rates(g, k, y), a, dm, y0, g * dt, y0)?;
+    let warm = WARM.with(|w| {
+        if WARM_ON.with(std::cell::Cell::get) {
+            w.borrow().clone().filter(|(s1, _)| s1.len() == y0.len())
+        } else {
+            None
+        }
+    });
+    let (g1, g2) = match &warm {
+        Some((s1, s2)) => (s1.as_slice(), Some(s2.as_slice())),
+        None => (y0, None),
+    };
+    let (y1, n1) = stage(|k, y| rates(g, k, y), a, dm, y0, g * dt, g1)?;
     let c = (1.0 - g) / g;
     let b: Vec<Vector> = y0
         .iter()
         .zip(&y1)
         .map(|(p, q)| std::array::from_fn(|i| p[i] + c * (q[i] - p[i])))
         .collect();
-    let (y2, n2) = stage(|k, y| rates(1.0, k, y), a, dm, &b, g * dt, &y1)?;
+    let (y2, n2) = stage(
+        |k, y| rates(1.0, k, y),
+        a,
+        dm,
+        &b,
+        g * dt,
+        g2.unwrap_or(&y1),
+    )?;
+    WARM.with(|w| *w.borrow_mut() = Some((y1, y2.clone())));
     Some((y2, n1 + n2))
 }
 
