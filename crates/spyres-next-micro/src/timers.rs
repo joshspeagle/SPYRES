@@ -25,15 +25,39 @@ pub enum Slot {
     Jacobian,
     /// Block-tridiagonal factorization and solves.
     Linear,
+    /// Composition solve: the per-cell network loop (inputs, call, rows).
+    ComposeNetLoop,
+    /// Composition solve: network calls alone.
+    ComposeNetCall,
+    /// Composition solve: block Thomas and back substitution.
+    ComposeLinear,
+    /// Composition solve: number of network calls (a count, not ns).
+    ComposeCalls,
 }
 
 /// Number of slots.
-pub const N_SLOTS: usize = 8;
+pub const N_SLOTS: usize = 12;
 
 /// Slot names, in slot order.
 pub const NAMES: [&str; N_SLOTS] = [
-    "eos", "kap", "neu", "net", "compose", "residual", "jacobian", "linear",
+    "eos",
+    "kap",
+    "neu",
+    "net",
+    "compose",
+    "residual",
+    "jacobian",
+    "linear",
+    "c_netloop",
+    "c_netcall",
+    "c_linear",
+    "c_calls",
 ];
+
+/// Adds `v` to `slot` (for count slots).
+pub fn add(slot: Slot, v: u64) {
+    TOTALS[slot as usize].fetch_add(v, Ordering::Relaxed);
+}
 
 static TOTALS: [AtomicU64; N_SLOTS] = [const { AtomicU64::new(0) }; N_SLOTS];
 

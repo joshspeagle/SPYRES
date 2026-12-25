@@ -160,8 +160,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out.join("LOGS"))?;
     std::fs::create_dir_all(out.join("profiles"))?;
     let mut steps_tsv = String::from(
-        "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio\teos_ms\tkap_ms\tneu_ms\tnet_ms\tcompose_ms\tresidual_ms\tjacobian_ms\tlinear_ms\tdiagnostics\n",
+        "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio",
     );
+    for name in spyres_next_micro::timers::NAMES {
+        let _ = write!(steps_tsv, "\t{name}_ms");
+    }
+    steps_tsv.push_str("\tdiagnostics\n");
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             let m = spyres_next_star::physics::face_masses(&s.dm);

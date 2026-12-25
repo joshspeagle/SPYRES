@@ -73,6 +73,77 @@ pub(crate) fn lu_solve(lu: &[f64], n: usize, piv: &[usize], b: &mut [f64]) {
     }
 }
 
+/// [`lu_factor`] for a fixed size `N`, with the same operations in the
+/// same order (bit-identical results); the fixed size lets the compiler
+/// drop bounds checks and unroll.
+pub(crate) fn lu_factor_n<const N: usize, const NN: usize>(
+    a: &mut [f64; NN],
+    piv: &mut [usize; N],
+) -> Result<(), ()> {
+    debug_assert_eq!(N * N, NN);
+    for j in 0..N {
+        let mut p = j;
+        let mut best = a[j * N + j].abs();
+        for i in j + 1..N {
+            let v = a[j * N + i].abs();
+            if v > best {
+                best = v;
+                p = i;
+            }
+        }
+        if best == 0.0 || !best.is_finite() {
+            return Err(());
+        }
+        piv[j] = p;
+        if p != j {
+            for c in 0..N {
+                a.swap(c * N + j, c * N + p);
+            }
+        }
+        let d = a[j * N + j];
+        for i in j + 1..N {
+            a[j * N + i] /= d;
+        }
+        for c in j + 1..N {
+            let f = a[c * N + j];
+            if f != 0.0 {
+                for i in j + 1..N {
+                    a[c * N + i] -= a[j * N + i] * f;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// [`lu_solve`] for a fixed size `N`, same operations in the same order.
+pub(crate) fn lu_solve_n<const N: usize, const NN: usize>(
+    lu: &[f64; NN],
+    piv: &[usize; N],
+    b: &mut [f64; N],
+) {
+    for (j, &p) in piv.iter().enumerate() {
+        b.swap(j, p);
+    }
+    for j in 0..N {
+        let bj = b[j];
+        if bj != 0.0 {
+            for i in j + 1..N {
+                b[i] -= lu[j * N + i] * bj;
+            }
+        }
+    }
+    for j in (0..N).rev() {
+        b[j] /= lu[j * N + j];
+        let bj = b[j];
+        if bj != 0.0 {
+            for i in 0..j {
+                b[i] -= lu[j * N + i] * bj;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{lu_factor, lu_solve};

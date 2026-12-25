@@ -14,6 +14,7 @@ spyres-next-num = { path = "../spyres-next-num" }
 spyres-next-micro = { path = "../spyres-next-micro" }
 spyres-next-net = { path = "../spyres-next-net" }
 spyres-next-capture = { path = "../spyres-next-capture" }
+rayon.workspace = true
 
 [dev-dependencies]
 spyres-next-toy = { path = "../spyres-next-toy" }

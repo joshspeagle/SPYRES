@@ -17,7 +17,7 @@ use spyres_next_engine::newton::ModularNewton;
 use spyres_next_engine::noop::{AlwaysRefresh, NoEvents, NoLimits};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
-use spyres_next_micro::{OracleEos, OracleKap, OracleNeu};
+use spyres_next_micro::{Chunked, OracleEos, OracleKap, OracleNeu};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_num::Exact;
 
@@ -45,8 +45,8 @@ pub struct StarRecipe;
 impl Recipe<Exact> for StarRecipe {
     const NAME: &'static str = "first-star-v0";
     type Eos = OracleEos;
-    type Opacity = OracleKap;
-    type Neutrino = OracleNeu;
+    type Opacity = Chunked<OracleKap>;
+    type Neutrino = Chunked<OracleNeu>;
     type Physics = StarStructure;
     type Mesh = WindMesh;
     type Integrator = BeVarcontrol;
@@ -268,8 +268,8 @@ impl StarConfig {
                 s
             },
             eos,
-            opacity: kap,
-            neutrino: OracleNeu,
+            opacity: Chunked::new(kap),
+            neutrino: Chunked::new(OracleNeu),
             mesh: WindMesh::new(self.wind_engine_remap),
             integrator: {
                 let mut i = BeVarcontrol::new(self.time_lte);
