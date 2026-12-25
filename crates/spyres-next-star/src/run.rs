@@ -572,10 +572,10 @@ pub struct HistoryRow {
     pub log_center_t: f64,
     /// log10 central-cell density.
     pub log_center_rho: f64,
-    /// Mass of the central convective region (Msun): by default the
-    /// outer face of the innermost run of convecting faces of a fresh
-    /// evaluation of the accepted state; with
-    /// [`crate::recipe::StarConfig::core_from_mixing`], MESA's definition
+    /// Mass of the central convective region (Msun): without the mixing
+    /// table, the outer face of the innermost run of convecting faces of a
+    /// fresh evaluation of the accepted state; when the mixing table gives it
+    /// ([`crate::recipe::StarConfig::core_definition`]), MESA's definition
     /// from the step's own mixing table
     /// ([`crate::mixinfo::MixTable::mass_conv_core`]).
     pub mass_conv_core: f64,
@@ -595,7 +595,8 @@ pub struct HistoryRow {
     pub cno: f64,
     /// The same for triple alpha (`tri_alpha`).
     pub tri_alpha: f64,
-    /// With [`crate::recipe::StarConfig::core_from_mixing`], the default
+    /// When the mixing table gives `mass_conv_core`
+    /// ([`crate::recipe::StarConfig::core_definition`]), the face
     /// definition of `mass_conv_core` (Msun), written as the extra column
     /// `mass_conv_core_end`; `None` (no column) otherwise.
     pub mass_conv_core_end: Option<f64>,
@@ -1424,7 +1425,8 @@ struct MeshHandles {
     bdf: Option<Arc<std::sync::Mutex<Option<crate::physics::Bdf2Record>>>>,
     /// The composer's record of its latest try's scheme.
     burn: Option<crate::compose::SharedScheme>,
-    /// With [`crate::recipe::StarConfig::core_from_mixing`], the mixing's
+    /// When the mixing table gives `mass_conv_core`
+    /// ([`crate::recipe::StarConfig::core_definition`]), the mixing's
     /// core mass of the step (g).
     core: Option<Arc<std::sync::Mutex<f64>>>,
 }

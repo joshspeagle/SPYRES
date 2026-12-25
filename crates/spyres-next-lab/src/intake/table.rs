@@ -1402,7 +1402,7 @@ pub fn classify(
             let g = real(get(name))?;
             cfg.conv_core_gap_dq_limit = g;
             Class::Honoured(format!(
-                "gap {g:e} of the history's mass_conv_core when it follows the mixing table (core_from_mixing; report.f90:456-475)"
+                "gap {g:e} of the history's mass_conv_core when it follows the mixing table (core_definition; report.f90:456-475)"
             ))
         }
         "max_model_number" => {

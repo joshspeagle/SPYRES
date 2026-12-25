@@ -412,9 +412,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         flag("STAR_COMPOSE_QUIET_RULE", cfg.compose_quiet_rule)?;
     cfg.compose_audit = flag("STAR_COMPOSE_AUDIT", cfg.compose_audit)?;
     // `STAR_CORE_MIXING=1` (lab, `#2225`): `mass_conv_core` by MESA's
-    // definition from the step's mixing table, the default definition kept
-    // as `mass_conv_core_end` (needs the mixing table).
-    cfg.core_from_mixing = flag("STAR_CORE_MIXING", cfg.core_from_mixing)?;
+    // definition from the step's mixing table, the face definition kept as
+    // `mass_conv_core_end` (an error without the table); `=0`: the face
+    // definition. Unset: MESA's wherever the table exists (the default).
+    if env.raw("STAR_CORE_MIXING").is_some() {
+        cfg.core_definition = if flag("STAR_CORE_MIXING", false)? {
+            spyres_next_star::recipe::CoreDefinition::Table
+        } else {
+            spyres_next_star::recipe::CoreDefinition::Faces
+        };
+    }
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
     if let Some(d) = num("STAR_FAULT_REMAP_T")? {

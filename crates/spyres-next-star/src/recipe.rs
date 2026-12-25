@@ -250,11 +250,10 @@ pub struct StarConfig {
     pub sig_term_limit: f64,
     /// Lab diagnostic (`#2222`): the mixing operator's last face table.
     pub face_log: Option<crate::mixing::FaceLog>,
-    /// The history's `mass_conv_core` by MESA's definition from the step's
-    /// own mixing table ([`crate::mixing::ConvectiveMixing::core_mass`]),
-    /// with the default definition kept as `mass_conv_core_end` (lab,
-    /// `#2225`); default off. Needs the mixing table.
-    pub core_from_mixing: bool,
+    /// Which definition the history's `mass_conv_core` takes
+    /// ([`CoreDefinition`], `#2225`); default [`CoreDefinition::Auto`]:
+    /// MESA's wherever the mixing table exists.
+    pub core_definition: CoreDefinition,
     /// MESA's `conv_core_gap_dq_limit` for that column (default 0).
     pub conv_core_gap_dq_limit: f64,
     /// How the composition block system is solved: LU in the form without
@@ -410,7 +409,47 @@ pub const SENSITIVITY_NET: &str = "basic.net";
 /// timing star.
 pub const BASIC_NET_COMPOSITION_SENSITIVITY: f64 = 56.3;
 
+/// Which definition the history's `mass_conv_core` takes (`#2225`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreDefinition {
+    /// [`CoreDefinition::Table`] when the run has MESA's mixing table
+    /// ([`StarConfig::mixing_table_on`]), [`CoreDefinition::Faces`]
+    /// otherwise; the settings name which one the run took.
+    Auto,
+    /// MESA's definition from the step's own mixing table
+    /// ([`crate::mixinfo::MixTable::mass_conv_core`],
+    /// `set_mass_conv_core`), the face definition kept as the extra column
+    /// `mass_conv_core_end`; an error without the mixing table.
+    Table,
+    /// The outer face of the innermost run of convecting faces of a fresh
+    /// evaluation of the accepted state (no `mass_conv_core_end`).
+    Faces,
+}
+
+impl CoreDefinition {
+    /// The definition `cfg` resolves this to, for its settings.
+    #[must_use]
+    pub fn resolved(self, cfg: &StarConfig) -> String {
+        match self {
+            Self::Auto if cfg.mixing_table_on() => "Auto (Table)".to_owned(),
+            Self::Auto => "Auto (Faces: no mixing table)".to_owned(),
+            other => format!("{other:?}"),
+        }
+    }
+}
+
 impl StarConfig {
+    /// Whether the run has MESA's mixing table: glitch removal,
+    /// overshooting, a `min_D_mix` floor or predictive mixing (the
+    /// switches of `ConvectiveMixing::table_on`, which it must match).
+    #[must_use]
+    pub fn mixing_table_on(&self) -> bool {
+        self.glitches.is_some()
+            || self.overshoot.is_on()
+            || self.min_d_mix.is_some()
+            || self.predictive.is_on()
+    }
+
     /// Settings for a network, `Zbase` and mixing-length `alpha`, with
     /// MESA-like targets (`varcontrol_target = 1e-3`, the MESA default).
     #[must_use]
@@ -465,7 +504,7 @@ impl StarConfig {
             bdf2_burn: false,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
-            core_from_mixing: false,
+            core_definition: CoreDefinition::Auto,
             conv_core_gap_dq_limit: 0.0,
             compose_block: crate::block_solve::Settings::new(
                 crate::block_solve::Kernel::Lu,
@@ -889,13 +928,17 @@ impl StarConfig {
                 t.sig_term_limit = self.sig_term_limit;
                 t.mixed_faces = faces;
                 t.face_log.clone_from(&self.face_log);
-                t.core_mass = self
-                    .core_from_mixing
-                    .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
                 t.conv_core_gap_dq_limit = self.conv_core_gap_dq_limit;
                 t.ledoux = ledoux;
                 t.ledoux_unavailable = ledoux_unavailable;
                 t.predictive = predictive;
+                let table_core = match self.core_definition {
+                    CoreDefinition::Table => true,
+                    CoreDefinition::Auto => t.table_on(),
+                    CoreDefinition::Faces => false,
+                };
+                t.core_mass = table_core
+                    .then(|| Arc::new(std::sync::Mutex::new(f64::NAN)));
                 t
             },
         }
@@ -954,7 +997,7 @@ impl StarConfig {
             bdf2_burn,
             sig_term_limit,
             face_log,
-            core_from_mixing,
+            core_definition,
             conv_core_gap_dq_limit,
             compose_block,
             compose_quiet_rule,
@@ -1053,7 +1096,7 @@ impl StarConfig {
             ("bdf2_burn", d(bdf2_burn)),
             ("sig_term_limit", d(sig_term_limit)),
             ("face_log", d(&face_log.is_some())),
-            ("core_from_mixing", d(core_from_mixing)),
+            ("core_definition", core_definition.resolved(self)),
             ("conv_core_gap_dq_limit", d(conv_core_gap_dq_limit)),
             ("compose_block", d(compose_block)),
             ("compose_quiet_rule", d(compose_quiet_rule)),

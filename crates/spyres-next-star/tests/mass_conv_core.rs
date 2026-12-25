@@ -216,7 +216,7 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
 fn a_table_without_overshoot_reports_the_core_top_inside_its_cell() {
     let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
     cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
-    cfg.core_from_mixing = true;
+    cfg.core_definition = spyres_next_star::recipe::CoreDefinition::Table;
     cfg.remesh = false;
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
     let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
@@ -238,4 +238,46 @@ fn a_table_without_overshoot_reports_the_core_top_inside_its_cell() {
             r.model_number
         );
     }
+}
+
+/// The history's `mass_conv_core` takes MESA's definition wherever the
+/// mixing table exists, with the face definition as `mass_conv_core_end`;
+/// without the table it keeps the face definition and the settings say so,
+/// and asking for the table's definition there stops the run with an
+/// error that names it (`#2225`).
+#[test]
+fn the_core_column_follows_the_mixing_table_by_default_and_names_the_faces_without_one(
+) {
+    use spyres_next_star::recipe::CoreDefinition;
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+    s.dt = 1e6 * YEAR;
+    let setting = |cfg: &StarConfig| {
+        cfg.settings()
+            .into_iter()
+            .find(|(k, _)| *k == "core_definition")
+            .map(|(_, v)| v)
+            .expect("a core_definition setting")
+    };
+
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.remesh = false;
+    assert_eq!(cfg.core_definition, CoreDefinition::Auto);
+    assert_eq!(setting(&cfg), "Auto (Faces: no mixing table)");
+    let out = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
+        .expect("run without the table");
+    assert!(out.history.iter().all(|r| r.mass_conv_core_end.is_none()));
+
+    cfg.glitches = Some(spyres_next_star::glitches::Glitches::default());
+    assert_eq!(setting(&cfg), "Auto (Table)");
+    let out = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
+        .expect("run with the table");
+    assert!(out.history.len() > 1);
+    assert!(out.history.iter().all(|r| r.mass_conv_core_end.is_some()));
+
+    cfg.glitches = None;
+    cfg.core_definition = CoreDefinition::Table;
+    let out = evolve::<Exact>(&cfg, s, 0.0, 2, |_, _, _| {}).expect("run");
+    assert!(out.steps.is_empty(), "{} steps", out.steps.len());
+    assert!(out.stop.contains("needs the mixing table"), "{}", out.stop);
 }
