@@ -326,7 +326,8 @@ pub struct StarConfig {
     pub bdf_history_fault: f64,
     /// What the engine does with the shared microphysics after a remesh
     /// ([`spyres_next_engine::RemeshRefresh`], default moving the cells the
-    /// remesh kept when they were evaluated at their state).
+    /// remesh kept, also those whose data a cache kept from a nearby state
+    /// within its bound).
     pub remesh_refresh: spyres_next_engine::RemeshRefresh,
     /// Which opacity the run evaluates ([`KapSource`], default the fast
     /// provider; the frozen one only when chosen, `#2225`).
@@ -478,7 +479,7 @@ impl StarConfig {
             remap_ln_t_fault: 0.0,
             plan_e_fault: 0.0,
             bdf_history_fault: 0.0,
-            remesh_refresh: spyres_next_engine::RemeshRefresh::Exact,
+            remesh_refresh: spyres_next_engine::RemeshRefresh::Held,
             opacity: KapSource::Fast,
             mesa_limits: false,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),

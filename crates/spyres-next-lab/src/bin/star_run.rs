@@ -386,8 +386,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // `STAR_REMESH_REFRESH=full|exact|held` (lab, `#2222`): microphysics
     // after a remesh evaluated afresh in every cell, or moved for the
-    // cells the remesh kept (exact data only, the default, or also data a
-    // cache kept).
+    // cells the remesh kept (exact data only, or also data a cache kept,
+    // the default).
     match env
         .word("STAR_REMESH_REFRESH", &["full", "exact", "held"])?
         .as_deref()
