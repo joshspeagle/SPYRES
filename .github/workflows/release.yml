@@ -119,60 +119,13 @@ jobs:
           )
           PY
 
+      # Also accepts a campaign on an ancestor if only tests, documents and
+      # version numbers changed since (#2241).
       - name: Require passing campaign gap gate on final release tag
         if: github.event_name == 'push' && steps.check.outputs.is_prerelease == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import subprocess
-          import sys
-
-          repo = os.environ["GITHUB_REPOSITORY"]
-          sha = os.environ["GITHUB_SHA"]
-
-          def gh_json(endpoint: str) -> dict:
-              out = subprocess.check_output(["gh", "api", endpoint], text=True)
-              return json.loads(out)
-
-          runs = gh_json(
-              f"repos/{repo}/actions/workflows/campaign.yml/runs?head_sha={sha}&per_page=20"
-          ).get("workflow_runs", [])
-          green_runs = [
-              r for r in runs
-              if r.get("status") == "completed" and r.get("conclusion") == "success"
-          ]
-          if not green_runs:
-              print(
-                  f"::error::No completed green campaign.yml run found for commit {sha}",
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-
-          gate_name = "Bijective Known-Gaps & Level-2 Module Hex Gates"
-          for run in green_runs:
-              jobs = gh_json(
-                  f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"
-              ).get("jobs", [])
-              matches = [j for j in jobs if j.get("name") == gate_name]
-              if any(
-                  j.get("status") == "completed" and j.get("conclusion") == "success"
-                  for j in matches
-              ):
-                  print(
-                      f"Verified green campaign run {run['id']} ({run['html_url']}) "
-                      f"with passing {gate_name!r}."
-                  )
-                  sys.exit(0)
-
-          print(
-              f"::error::Green campaign run at {sha} lacked a passing {gate_name!r} job",
-              file=sys.stderr,
-          )
-          sys.exit(1)
-          PY
+        run: python3 scripts/ci/release_campaign_gate.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA"
 
   build-wheels:
     name: Build Wheel (${{ matrix.name }}, cp312-abi3)

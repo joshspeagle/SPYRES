@@ -556,6 +556,13 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_release_campaign_gate.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Fixture tests for scripts/ci/release_campaign_gate.py: which changes since a green campaign need a new one, and which runs the release gate accepts (#2241)."
+
+[[tests]]
 path = "tests/unit/test_release_workflow.py"
 language = "python"
 module = "tooling"
