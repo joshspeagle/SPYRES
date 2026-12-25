@@ -92,20 +92,27 @@ def _make_fixture_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     )
     _write(
         repo,
+        "crates/spyres-star/tests/existing.rs",
+        "#[test]\nfn existing_v020_check() {}\n",
+    )
+    _write(
+        repo,
         "crates/spyres-runner/Cargo.toml",
         '[package]\nname = "spyres-runner"\n',
     )
     _write(repo, "crates/spyres-runner/src/lib.rs", "pub fn run() {}\n")
+
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "initial v0.2.0")
+    _git(repo, "tag", "v0.2.0")
     _write(
         repo,
         "crates/spyres-next-engine/Cargo.toml",
         '[package]\nname = "spyres-next-engine"\n',
     )
     _write(repo, "crates/spyres-next-engine/src/lib.rs", "pub fn next() {}\n")
-
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-m", "initial v0.2.0")
-    _git(repo, "tag", "v0.2.0")
+    _git(repo, "add", "crates/spyres-next-engine")
+    _git(repo, "commit", "-m", "add spyres-next-engine after v0.2.0")
     return repo
 
 
@@ -214,6 +221,7 @@ def test_frozen_manifest_csrc_and_routing_governance_edits_fail(
 
 def test_frozen_crate_integration_tests_allowed_unless_include_tests(
     tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     mod = _load_freeze_module()
     repo = _make_fixture_repo(tmp_path)
@@ -222,12 +230,198 @@ def test_frozen_crate_integration_tests_allowed_unless_include_tests(
         "crates/spyres-star/tests/new_cov.rs",
         "#[test]\nfn covers_branch() {}\n",
     )
-    assert mod.check_freeze(repo, base_tag="v0.2.0", base_ref="main").ok
+    res_new = mod.check_freeze(repo, base_tag="v0.2.0", base_ref="main")
+    assert res_new.ok, res_new.violations
+    assert res_new.modified_frozen_tests == ()
+    assert (
+        mod.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--base-tag",
+                "v0.2.0",
+                "--base-ref",
+                "main",
+            ]
+        )
+        == 0
+    )
+    out_new = capsys.readouterr().out
+    assert "new_cov.rs" not in out_new
     res_inc = mod.check_freeze(
         repo, base_tag="v0.2.0", base_ref="main", include_tests=True
     )
     assert not res_inc.ok
     assert any("new_cov.rs" in v for v in res_inc.violations)
+
+
+def test_modified_or_deleted_v020_frozen_test_is_reported_without_failing(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_freeze_module()
+    repo = _make_fixture_repo(tmp_path)
+    existing = "crates/spyres-star/tests/existing.rs"
+    added = "crates/spyres-star/tests/added_cov.rs"
+
+    # Modifying an existing v0.2.0 test plus adding a new one: ok=True,
+    # only the modified v0.2.0 file is recorded and printed.
+    _write(repo, existing, "#[test]\nfn existing_v020_check() { /* edit */ }\n")
+    _write(repo, added, "#[test]\nfn added_check() {}\n")
+    res_mod = mod.check_freeze(repo, base_tag="v0.2.0", base_ref="main")
+    assert res_mod.ok, res_mod.violations
+    assert res_mod.modified_frozen_tests == (existing,)
+    assert existing in res_mod.to_dict()["modified_frozen_tests"]
+    assert (
+        mod.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--base-tag",
+                "v0.2.0",
+                "--base-ref",
+                "main",
+            ]
+        )
+        == 0
+    )
+    out_mod = capsys.readouterr().out
+    assert existing in out_mod
+    assert added not in out_mod
+
+    # Committed deletion of the v0.2.0 test is also reported with ok=True.
+    (repo / existing).unlink()
+    _git(repo, "add", "-u", existing)
+    _git(repo, "add", added)
+    _git(repo, "commit", "-m", "delete v0.2.0 test and add new test")
+    res_del = mod.check_freeze(
+        repo, base_tag="v0.2.0", base_ref="main", check_worktree=False
+    )
+    assert res_del.ok, res_del.violations
+    assert res_del.modified_frozen_tests == (existing,)
+    assert (
+        mod.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--base-tag",
+                "v0.2.0",
+                "--base-ref",
+                "main",
+                "--no-worktree",
+            ]
+        )
+        == 0
+    )
+    out_del = capsys.readouterr().out
+    assert existing in out_del
+    assert added not in out_del
+
+
+def test_dropping_crate_from_frozen_list_fails_completeness_and_diff(
+    tmp_path: pathlib.Path,
+) -> None:
+    mod = _load_freeze_module()
+    repo = _make_fixture_repo(tmp_path)
+    _git(repo, "checkout", "-b", "rules/drop-crate")
+    dropped_rules = (
+        "- **Frozen crates** [mesa-26.4.1 engine]: `spyres-star`, "
+        "`spyres-math`. "
+        "Their sources equal the `v0.2.0` tag plus merged `frozen-fix` "
+        "commits. Shared crates `spyres-runner` and `spyres-py` may change.\n"
+    )
+    _write(repo, ".claude/rules/verification-and-governance.md", dropped_rules)
+    _git(repo, "add", ".claude/rules/verification-and-governance.md")
+    _git(repo, "commit", "-m", "drop spyres-crlibm-sys from rules")
+
+    res_no_label = mod.check_freeze(
+        repo,
+        base_tag="v0.2.0",
+        base_ref="main",
+        allow_frozen_fix=False,
+        check_worktree=False,
+    )
+    assert not res_no_label.ok
+    assert any(
+        "omits v0.2.0 crate directory(ies)" in v and "spyres-crlibm-sys" in v
+        for v in res_no_label.violations
+    )
+    assert any(
+        "modifies the frozen crate list" in v and "spyres-crlibm-sys" in v
+        for v in res_no_label.violations
+    )
+
+    # Even with --allow-frozen-fix, dropping a v0.2.0 crate fails completeness.
+    res_with_label = mod.check_freeze(
+        repo,
+        base_tag="v0.2.0",
+        base_ref="main",
+        allow_frozen_fix=True,
+        check_worktree=False,
+    )
+    assert not res_with_label.ok
+    assert any(
+        "omits v0.2.0 crate directory(ies)" in v and "spyres-crlibm-sys" in v
+        for v in res_with_label.violations
+    )
+
+
+def test_moving_crate_from_frozen_to_shared_requires_frozen_fix_label(
+    tmp_path: pathlib.Path,
+) -> None:
+    mod = _load_freeze_module()
+    repo = _make_fixture_repo(tmp_path)
+    _git(repo, "checkout", "-b", "rules/move-crate")
+    moved_rules = (
+        "- **Frozen crates** [mesa-26.4.1 engine]: `spyres-star`, "
+        "`spyres-math`. "
+        "Their sources equal the `v0.2.0` tag plus merged `frozen-fix` "
+        "commits. Shared crates `spyres-runner`, `spyres-py` and "
+        "`spyres-crlibm-sys` may change.\n"
+    )
+    _write(repo, ".claude/rules/verification-and-governance.md", moved_rules)
+    _git(repo, "add", ".claude/rules/verification-and-governance.md")
+    _git(repo, "commit", "-m", "move spyres-crlibm-sys to shared")
+
+    denied = mod.check_freeze(
+        repo,
+        base_tag="v0.2.0",
+        base_ref="main",
+        allow_frozen_fix=False,
+        check_worktree=False,
+    )
+    assert not denied.ok
+    assert any(
+        "modifies the frozen crate list" in v and "spyres-crlibm-sys" in v
+        for v in denied.violations
+    )
+
+    allowed = mod.check_freeze(
+        repo,
+        base_tag="v0.2.0",
+        base_ref="main",
+        allow_frozen_fix=True,
+        check_worktree=False,
+    )
+    assert allowed.ok, allowed.violations
+
+    # Unregistered edits to the moved crate are still blocked against v0.2.0.
+    _write(
+        repo,
+        "crates/spyres-crlibm-sys/csrc/stub.c",
+        "int stub(void) { return 2; }\n",
+    )
+    still_guarded = mod.check_freeze(
+        repo,
+        base_tag="v0.2.0",
+        base_ref="main",
+        allow_frozen_fix=True,
+    )
+    assert not still_guarded.ok
+    assert any(
+        "crates/spyres-crlibm-sys/csrc/stub.c" in v
+        for v in still_guarded.violations
+    )
 
 
 def test_shared_and_next_crate_edits_pass_freeze_guard(

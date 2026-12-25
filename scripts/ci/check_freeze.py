@@ -8,10 +8,18 @@ Verifies that:
    other than ``crates/spyres-math/tests/math/routing_governance.rs``)
    matches the ``v0.2.0`` tag plus any merged ``frozen-fix`` entries
    registered in ``scripts/ci/frozen_fixes.toml`` with exact SHA-256 digests.
-2. When ``--base-ref`` is given (pull requests), edits to frozen crate
-   sources or non-empty ``frozen_fixes.toml`` registries require
-   ``--allow-frozen-fix`` (passed when the PR carries the ``frozen-fix``
-   label).
+   Any ``v0.2.0`` frozen-crate test file modified or deleted under
+   ``crates/<frozen>/tests/**`` is reported in stdout (and JSON output)
+   without failing the guard so post-release coverage tests can be added.
+2. Every crate directory present under ``crates/`` at ``--base-tag`` is
+   classified as either frozen or shared in
+   ``.claude/rules/verification-and-governance.md``. When ``--base-ref`` is
+   given (pull requests), edits to frozen crate sources, changes to the
+   frozen crate list relative to the merge base, or non-empty
+   ``frozen_fixes.toml`` registries require ``--allow-frozen-fix`` (passed
+   when the PR carries the ``frozen-fix`` label). Every crate listed as
+   frozen at ``--base-tag``, at the merge base, or in the current rules
+   file is guarded against ``--base-tag``.
 3. Crate governance holds: no crate-local ``clippy.toml`` / ``.clippy.toml``
    exists anywhere under ``crates/``, no frozen crate depends on a
    ``spyres-next-*`` crate, workspace ``clippy.toml`` exists, and
@@ -82,6 +90,7 @@ class FreezeCheckResult:
     frozen_crates: tuple[str, ...]
     shared_crates: tuple[str, ...]
     changed_frozen_paths: tuple[str, ...]
+    modified_frozen_tests: tuple[str, ...]
     registered_fix_count: int
     violations: tuple[str, ...]
 
@@ -94,6 +103,7 @@ class FreezeCheckResult:
             "frozen_crates": list(self.frozen_crates),
             "shared_crates": list(self.shared_crates),
             "changed_frozen_paths": list(self.changed_frozen_paths),
+            "modified_frozen_tests": list(self.modified_frozen_tests),
             "registered_fix_count": self.registered_fix_count,
             "violations": list(self.violations),
         }
@@ -421,6 +431,21 @@ def _git_paths_z(repo_root: pathlib.Path, *args: str) -> list[str]:
     ]
 
 
+def _git_crate_dirs(repo_root: pathlib.Path, rev: str) -> set[str]:
+    """Return crate directory names present under ``crates/`` at ``rev``."""
+    proc = _git(repo_root, "ls-tree", "--name-only", "-d", rev, "crates/")
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"git ls-tree --name-only -d {rev} crates/ failed: "
+            f"{proc.stderr.strip()}"
+        )
+    return {
+        PurePosixPath(line.strip()).name
+        for line in proc.stdout.splitlines()
+        if line.strip()
+    }
+
+
 def _blob_sha256(
     repo_root: pathlib.Path,
     head: str,
@@ -476,6 +501,7 @@ def check_freeze(
     frozen_crates: tuple[str, ...] = ()
     shared_crates: tuple[str, ...] = ()
     changed_frozen: tuple[str, ...] = ()
+    modified_frozen_tests: tuple[str, ...] = ()
     registered_count = 0
 
     def _fail(msgs: Sequence[str]) -> FreezeCheckResult:
@@ -486,16 +512,31 @@ def check_freeze(
             frozen_crates=frozen_crates,
             shared_crates=shared_crates,
             changed_frozen_paths=changed_frozen,
+            modified_frozen_tests=modified_frozen_tests,
             registered_fix_count=registered_count,
             violations=tuple(msgs),
         )
 
-    rules_path = root / RULES_RELPATH
+    use_wt = check_worktree and head == "HEAD"
+    if use_wt:
+        rules_path = root / RULES_RELPATH
+        try:
+            rules_text = rules_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            return _fail([f"Failed to read {RULES_RELPATH}: {exc}"])
+    else:
+        rules_proc = _git(root, "show", f"{head}:{RULES_RELPATH.as_posix()}")
+        if rules_proc.returncode != 0:
+            return _fail(
+                [
+                    f"Failed to read {RULES_RELPATH} at {head!r}: "
+                    f"{rules_proc.stderr.strip()}"
+                ]
+            )
+        rules_text = rules_proc.stdout
     try:
-        frozen_crates, shared_crates = parse_crate_lists(
-            rules_path.read_text(encoding="utf-8")
-        )
-    except (OSError, ValueError) as exc:
+        frozen_crates, shared_crates = parse_crate_lists(rules_text)
+    except ValueError as exc:
         return _fail([f"Failed to parse {RULES_RELPATH}: {exc}"])
 
     manifest_path = root / manifest_relpath
@@ -509,8 +550,6 @@ def check_freeze(
             f"Manifest base_tag {manifest.base_tag!r} does not match "
             f"--base-tag {base_tag!r}"
         )
-
-    violations.extend(check_crate_governance(root, frozen_crates))
 
     tag_check = _git(root, "rev-parse", "--verify", f"{base_tag}^{{commit}}")
     if tag_check.returncode != 0:
@@ -529,8 +568,98 @@ def check_freeze(
         )
         return _fail(violations)
 
-    frozen_dirs = [f"crates/{c}" for c in frozen_crates]
-    use_wt = check_worktree and head == "HEAD"
+    try:
+        base_tag_crate_dirs = _git_crate_dirs(root, f"{base_tag}^{{commit}}")
+    except RuntimeError as exc:
+        violations.append(str(exc))
+        return _fail(violations)
+    if not base_tag_crate_dirs:
+        violations.append(
+            f"No crate directories found under crates/ at {base_tag!r}"
+        )
+    else:
+        classified = set(frozen_crates) | set(shared_crates)
+        unclassified = sorted(base_tag_crate_dirs - classified)
+        if unclassified:
+            violations.append(
+                f"{RULES_RELPATH} omits {base_tag} crate directory(ies) "
+                f"from both frozen and shared lists: {unclassified}"
+            )
+
+    base_tag_frozen: tuple[str, ...] = ()
+    bt_rules_proc = _git(
+        root, "show", f"{base_tag}^{{commit}}:{RULES_RELPATH.as_posix()}"
+    )
+    if bt_rules_proc.returncode != 0:
+        violations.append(
+            f"Failed to read {RULES_RELPATH} at {base_tag!r}: "
+            f"{bt_rules_proc.stderr.strip()}"
+        )
+    else:
+        try:
+            base_tag_frozen, _ = parse_crate_lists(bt_rules_proc.stdout)
+        except ValueError as exc:
+            violations.append(
+                f"Failed to parse {RULES_RELPATH} at {base_tag!r}: {exc}"
+            )
+
+    merge_base: str | None = None
+    merge_base_frozen: tuple[str, ...] = ()
+    if base_ref is not None:
+        mb = _git(root, "merge-base", base_ref, head)
+        if mb.returncode != 0:
+            violations.append(
+                f"Could not compute merge-base between {base_ref!r} and "
+                f"{head!r}: {mb.stderr.strip()}"
+            )
+        else:
+            merge_base = mb.stdout.strip()
+            mb_rules_proc = _git(
+                root, "show", f"{merge_base}:{RULES_RELPATH.as_posix()}"
+            )
+            if mb_rules_proc.returncode != 0:
+                violations.append(
+                    f"Failed to read {RULES_RELPATH} at merge-base "
+                    f"{merge_base!r} ({base_ref}): "
+                    f"{mb_rules_proc.stderr.strip()}"
+                )
+            else:
+                try:
+                    merge_base_frozen, _ = parse_crate_lists(
+                        mb_rules_proc.stdout
+                    )
+                except ValueError as exc:
+                    violations.append(
+                        f"Failed to parse {RULES_RELPATH} at merge-base "
+                        f"{merge_base!r} ({base_ref}): {exc}"
+                    )
+                else:
+                    removed = sorted(
+                        set(merge_base_frozen) - set(frozen_crates)
+                    )
+                    added = sorted(set(frozen_crates) - set(merge_base_frozen))
+                    if not allow_frozen_fix and (removed or added):
+                        diff_parts: list[str] = []
+                        if removed:
+                            diff_parts.append(f"removed={removed}")
+                        if added:
+                            diff_parts.append(f"added={added}")
+                        violations.append(
+                            f"Pull request modifies the frozen crate list in "
+                            f"{RULES_RELPATH} relative to {base_ref} without "
+                            f"the 'frozen-fix' label (--allow-frozen-fix): "
+                            f"{', '.join(diff_parts)}"
+                        )
+
+    guarded_frozen = tuple(
+        sorted(
+            set(frozen_crates) | set(base_tag_frozen) | set(merge_base_frozen)
+        )
+    )
+    violations.extend(check_crate_governance(root, guarded_frozen))
+
+    frozen_dirs = [f"crates/{c}" for c in guarded_frozen]
+    frozen_test_dirs = [f"crates/{c}/tests" for c in guarded_frozen]
     raw_diff: set[str] = set()
     try:
         raw_diff.update(
@@ -583,14 +712,34 @@ def check_freeze(
                     *frozen_dirs,
                 )
             )
+        test_diff_args = [
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=MD",
+            "-z",
+            f"{base_tag}^{{commit}}",
+        ]
+        if not use_wt:
+            test_diff_args.append(head)
+        test_diff_args.extend(["--", *frozen_test_dirs])
+        raw_test_diff = _git_paths_z(root, *test_diff_args)
     except RuntimeError as exc:
         violations.append(str(exc))
         return _fail(violations)
 
+    modified_frozen_tests = tuple(
+        sorted(
+            p
+            for p in raw_test_diff
+            if is_frozen_source_path(p, guarded_frozen, include_tests=True)
+            and p.split("/")[2] == "tests"
+        )
+    )
     frozen_diff = sorted(
         p
         for p in raw_diff
-        if is_frozen_source_path(p, frozen_crates, include_tests=include_tests)
+        if is_frozen_source_path(p, guarded_frozen, include_tests=include_tests)
     )
     changed_frozen = tuple(frozen_diff)
 
@@ -619,17 +768,32 @@ def check_freeze(
                 f"manifest={expected}, actual={actual}"
             )
 
-    if base_ref is not None:
-        mb = _git(root, "merge-base", base_ref, head)
-        if mb.returncode != 0:
-            violations.append(
-                f"Could not compute merge-base between {base_ref!r} and "
-                f"{head!r}: {mb.stderr.strip()}"
+    if merge_base is not None:
+        pr_changed: set[str] = set()
+        try:
+            pr_changed.update(
+                _git_paths_z(
+                    root,
+                    "diff",
+                    "--name-only",
+                    "--no-renames",
+                    "-z",
+                    merge_base,
+                    head,
+                )
             )
-        else:
-            merge_base = mb.stdout.strip()
-            pr_changed: set[str] = set()
-            try:
+            if use_wt:
+                pr_changed.update(
+                    _git_paths_z(
+                        root,
+                        "diff",
+                        "--cached",
+                        "--name-only",
+                        "--no-renames",
+                        "-z",
+                        "HEAD",
+                    )
+                )
                 pr_changed.update(
                     _git_paths_z(
                         root,
@@ -637,65 +801,40 @@ def check_freeze(
                         "--name-only",
                         "--no-renames",
                         "-z",
-                        merge_base,
-                        head,
+                        "HEAD",
                     )
                 )
-                if use_wt:
-                    pr_changed.update(
-                        _git_paths_z(
-                            root,
-                            "diff",
-                            "--cached",
-                            "--name-only",
-                            "--no-renames",
-                            "-z",
-                            "HEAD",
-                        )
+                pr_changed.update(
+                    _git_paths_z(
+                        root,
+                        "ls-files",
+                        "--others",
+                        "--exclude-standard",
+                        "-z",
                     )
-                    pr_changed.update(
-                        _git_paths_z(
-                            root,
-                            "diff",
-                            "--name-only",
-                            "--no-renames",
-                            "-z",
-                            "HEAD",
-                        )
-                    )
-                    pr_changed.update(
-                        _git_paths_z(
-                            root,
-                            "ls-files",
-                            "--others",
-                            "--exclude-standard",
-                            "-z",
-                        )
-                    )
-            except RuntimeError as exc:
-                violations.append(str(exc))
-                return _fail(violations)
+                )
+        except RuntimeError as exc:
+            violations.append(str(exc))
+            return _fail(violations)
 
-            pr_frozen = sorted(
-                p
-                for p in pr_changed
-                if is_frozen_source_path(
-                    p, frozen_crates, include_tests=include_tests
-                )
+        pr_frozen = sorted(
+            p
+            for p in pr_changed
+            if is_frozen_source_path(
+                p, guarded_frozen, include_tests=include_tests
             )
-            manifest_norm = _normalize_posix(manifest_relpath.as_posix())
-            manifest_touched = manifest_norm in pr_changed and bool(
-                manifest.fixes
+        )
+        manifest_norm = _normalize_posix(manifest_relpath.as_posix())
+        manifest_touched = manifest_norm in pr_changed and bool(manifest.fixes)
+        if not allow_frozen_fix and (pr_frozen or manifest_touched):
+            details = list(pr_frozen)
+            if manifest_touched:
+                details.append(f"{manifest_norm} (non-empty fixes)")
+            violations.append(
+                "Pull request modifies frozen crate source(s) or "
+                "registered fixes without the 'frozen-fix' label "
+                f"(--allow-frozen-fix): {', '.join(details)}"
             )
-            if not allow_frozen_fix and (pr_frozen or manifest_touched):
-                details = list(pr_frozen)
-                if manifest_touched:
-                    details.append(f"{manifest_norm} (non-empty fixes)")
-                violations.append(
-                    "Pull request modifies frozen crate source(s) or "
-                    "registered fixes without the 'frozen-fix' label "
-                    f"(--allow-frozen-fix): {', '.join(details)}"
-                )
 
     return FreezeCheckResult(
         ok=not violations,
@@ -704,6 +843,7 @@ def check_freeze(
         frozen_crates=frozen_crates,
         shared_crates=shared_crates,
         changed_frozen_paths=changed_frozen,
+        modified_frozen_tests=modified_frozen_tests,
         registered_fix_count=registered_count,
         violations=tuple(violations),
     )
@@ -785,20 +925,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if args.json:
         print(json.dumps(result.to_dict(), indent=2))
-    elif result.ok:
-        print(
-            f"freeze guard: ok ({len(result.frozen_crates)} frozen crates "
-            f"checked against {result.base_tag}, "
-            f"{len(result.changed_frozen_paths)} registered path(s) modified "
-            f"across {result.registered_fix_count} fix(es))"
-        )
     else:
-        print(
-            f"freeze guard: FAILED ({len(result.violations)} violation(s)):",
-            file=sys.stderr,
-        )
-        for msg in result.violations:
-            print(f"  - {msg}", file=sys.stderr)
+        if result.ok:
+            print(
+                f"freeze guard: ok ({len(result.frozen_crates)} frozen crates "
+                f"checked against {result.base_tag}, "
+                f"{len(result.changed_frozen_paths)} registered path(s) "
+                f"modified across {result.registered_fix_count} fix(es))"
+            )
+        else:
+            print(
+                f"freeze guard: FAILED ({len(result.violations)} "
+                "violation(s)):",
+                file=sys.stderr,
+            )
+            for msg in result.violations:
+                print(f"  - {msg}", file=sys.stderr)
+        if result.modified_frozen_tests:
+            print(
+                f"freeze guard: note: {len(result.modified_frozen_tests)} "
+                f"modified/deleted {result.base_tag} frozen-crate test "
+                "file(s):"
+            )
+            for path in result.modified_frozen_tests:
+                print(f"  - {path}")
     return 0 if result.ok else 1
 
 

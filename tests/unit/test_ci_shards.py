@@ -127,6 +127,7 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
         "crates/spyres-next-engine/Cargo.toml",
         "crates/spyres-next-engine/build.rs",
         "crates/spyres-math/tests/math/routing_governance.rs",
+        ".claude/rules/verification-and-governance.md",
         "Cargo.toml",
         "Cargo.lock",
         "rust-toolchain.toml",

@@ -22,7 +22,8 @@ runs on ``main`` after the merge.
 In addition, ``frozen_gates`` becomes ``true`` on any pull request that
 touches the shared workspace (``Cargo.toml``, ``Cargo.lock``,
 ``rust-toolchain.toml``, ``clippy.toml``, ``.clippy.toml``,
-``pyproject.toml``, ``build.rs``, ``.cargo/``), any crate manifest or
+``pyproject.toml``, ``build.rs``, ``.cargo/``),
+``.claude/rules/verification-and-governance.md``, any crate manifest or
 ``build.rs``, ``crates/spyres-math/tests/math/routing_governance.rs``, or
 any non-test file of a frozen or shared crate listed in
 ``.claude/rules/verification-and-governance.md`` (``#2209``), as well as on
@@ -143,6 +144,8 @@ def triggers_frozen_gates(
     """
     norm = _normalize_posix(path)
     if norm in _WORKSPACE_FILES or norm.startswith(".cargo/"):
+        return True
+    if norm == RULES_RELPATH.as_posix():
         return True
     if norm == FROZEN_GOVERNANCE_TEST:
         return True
