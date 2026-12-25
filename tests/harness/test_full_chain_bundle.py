@@ -69,7 +69,10 @@ def _extract_tar_zst(path: pathlib.Path) -> dict[str, bytes]:
     except ImportError:
         import zstandard
 
-        raw = zstandard.ZstdDecompressor().decompress(path.read_bytes())
+        with zstandard.ZstdDecompressor().stream_reader(
+            io.BytesIO(path.read_bytes())
+        ) as reader:
+            raw = reader.read()
     out: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tf:
         for info in tf.getmembers():
