@@ -46,6 +46,7 @@ use spyres_next_engine::error::{
     EngineError, LinearError, MicroError, SolveError,
 };
 use spyres_next_engine::state::{SpeciesMajor, State};
+use spyres_next_engine::transport::CarryFn;
 use spyres_next_net::provider::NetWorkspace as Workspace;
 use spyres_next_net::provider::{CompiledNetwork, ZoneNet};
 use spyres_next_num::{CostCounters, MathPolicy, WorkEvent};
@@ -403,6 +404,47 @@ impl Composer {
             }
         }
         Ok((xc, yc))
+    }
+
+    /// During a remesh (`#2225`): the latest start state, which the next
+    /// step's prediction extrapolates from, taken onto the new mesh by
+    /// `carry` (the remesher's own reconstruction and energy-solve shift,
+    /// as for the current state), so that the two starts' reconstruction
+    /// errors cancel in their difference. Recorded as of the new mesh;
+    /// when `carry` cannot take it, the prediction interpolates it in `q`
+    /// as before.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when `carry` fails.
+    pub fn carry_starts(
+        &self,
+        new_dm: &[f64],
+        carry: &mut CarryFn<'_>,
+    ) -> Result<(), EngineError> {
+        let Some(g) = self
+            .mesh_generation
+            .as_ref()
+            .map(|g| g.load(Ordering::Acquire))
+        else {
+            return Ok(());
+        };
+        let mut starts = self
+            .starts
+            .lock()
+            .map_err(|_| err("poisoned start states".into()))?;
+        let mut meshes = self
+            .start_meshes
+            .lock()
+            .map_err(|_| err("poisoned start meshes".into()))?;
+        let Some((age, lr, lt)) = starts[0].clone() else {
+            return Ok(());
+        };
+        if let Some((r, t)) = carry(&lr, &lt)? {
+            starts[0] = Some((age, r, t));
+            meshes[0] = Some((g, centre_fractions(new_dm)));
+        }
+        Ok(())
     }
 
     /// After a remesh (`#2222`): drops the burn's local-error memory and
@@ -1223,6 +1265,46 @@ mod tests {
             assert!(
                 (got - want).abs() <= bound,
                 "cell {k}: {got:e} vs {want:e}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_start_carried_through_the_remesh_is_used_by_index_not_interpolated() {
+        let m = 2.6e33;
+        let (age0, age1, dt) = (1e15, 2e15, 3e15);
+        let s0 = star(400, m, age0, t0);
+        let s1 = star(333, m, age1, |q| t0(q) + dt1(q));
+        // The carry stands in for the remesher: it returns the previous
+        // start on the 333 new cells as `ln T = t0(q)` exactly.
+        let q1 = q_of(&s1.dm);
+        let want_t: Vec<f64> = q1.iter().map(|&q| t0(q)).collect();
+        let want_r = s1.ln_rho.clone();
+        let c = composer();
+        c.predict(&s0, dt).expect("record");
+        c.mesh_generation
+            .as_ref()
+            .expect("set")
+            .fetch_add(1, Ordering::AcqRel);
+        let mut calls = 0;
+        c.carry_starts(&s1.dm, &mut |lr: &[f64], lt: &[f64]| {
+            calls += 1;
+            assert_eq!((lr.len(), lt.len()), (400, 400));
+            Ok(Some((want_r.clone(), want_t.clone())))
+        })
+        .expect("carry");
+        assert_eq!(calls, 1);
+        let (_, got, extrapolated) = c.predict(&s1, dt).expect("predict");
+        assert!(extrapolated);
+        // With the carried start the change is exactly the analytic one,
+        // with no interpolation error.
+        let f = dt / (age1 - age0);
+        for k in 0..333 {
+            let want = s1.ln_t[k] + (s1.ln_t[k] - want_t[k]) * f;
+            assert!(
+                (got[k] - want).abs() <= 1e-12,
+                "cell {k}: {} vs {want}",
+                got[k]
             );
         }
     }

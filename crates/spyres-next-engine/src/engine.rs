@@ -127,7 +127,7 @@ use crate::time::{
     Controller, EventLocator, Integrator, LimitVerdict, PastStep, Rails,
     StageCoefficients, StepDecision, TimestepLimits,
 };
-use crate::transport::{Transport, TransportMode};
+use crate::transport::{Carried, Transport, TransportMode};
 
 /// Mass and charge numbers of one species, in state order.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1782,9 +1782,36 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         self.remesh_start = None;
         let c = &mut self.components;
         if let Some(plan) = c.mesh.plan(self.state.current(), &self.budget)? {
+            let old = self.state.current().clone();
             let (cur, trial) = self.state.split();
             let term = c.mesh.remap(&plan, cur, trial, &mut self.work)?;
             trial.validate()?;
+            // The transport's own start states go through the same
+            // reconstruction as the state (`#2225`).
+            {
+                let new = trial.clone();
+                let (mesh, layout) = (&c.mesh, &self.layout);
+                let mut carry =
+                    |lr: &[f64], lt: &[f64]| -> Result<Carried, EngineError> {
+                        let nz = old.n_zones();
+                        if lr.len() != nz || lt.len() != nz {
+                            return Ok(None);
+                        }
+                        let mut s = old.clone();
+                        s.ln_rho.copy_from_slice(lr);
+                        s.ln_t.copy_from_slice(lt);
+                        let mut v = vec![0.0; nz * layout.block_size()];
+                        layout.gather(&s, &mut v)?;
+                        let Some(out) = mesh.remap_vector(&plan, layout, &v)?
+                        else {
+                            return Ok(None);
+                        };
+                        let mut n = new.clone();
+                        layout.scatter(&out, &mut n)?;
+                        Ok(Some((n.ln_rho, n.ln_t)))
+                    };
+                c.transport.carry_through_remesh(&new.dm, &mut carry)?;
+            }
             // The held factorization belongs to the old zones, also when
             // the count is unchanged: after a split and a merge the zones
             // between them sit one index further on (`#2222`).

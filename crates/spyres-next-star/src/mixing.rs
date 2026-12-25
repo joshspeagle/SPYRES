@@ -26,7 +26,9 @@ use spyres_next_engine::budget::{ErrorSource, EstimatorTerm};
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{Derived, State};
-use spyres_next_engine::transport::{Corrector, Transport, TransportMode};
+use spyres_next_engine::transport::{
+    CarryFn, Corrector, Transport, TransportMode,
+};
 use spyres_next_engine::Component;
 use spyres_next_num::{CostCounters, MathPolicy, Real, WorkEvent};
 
@@ -546,6 +548,18 @@ fn thomas(lo: &[f64], up: &[f64], rhs: &mut [&mut [f64]]) {
 impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
     fn mode(&self) -> TransportMode {
         TransportMode::Split(Corrector::None)
+    }
+
+    /// The composer's start states ([`crate::compose::Composer::carry_starts`]).
+    fn carry_through_remesh(
+        &mut self,
+        new_dm: &[f64],
+        carry: &mut CarryFn<'_>,
+    ) -> Result<(), EngineError> {
+        match &self.composer {
+            Some(c) => c.carry_starts(new_dm, carry),
+            None => Ok(()),
+        }
     }
 
     fn split_step(

@@ -83,4 +83,34 @@ pub trait Transport<P: MathPolicy>: Component + RowContributor<P> {
     /// coefficient and type per face, convective boundaries). Called at
     /// the end of every try into emptied lists; the default writes none.
     fn write_products(&self, _out: &mut StepProducts) {}
+
+    /// During a remesh, before [`Component::on_remesh`]: hands the
+    /// operator `carry`, which takes `ln rho`, `ln T` per cell of the old
+    /// mesh through the same reconstruction as the state (the remesher's
+    /// [`crate::mesh::Mesh::remap_vector`], energy-solve shift included)
+    /// and returns them on the new mesh, or `None` when the mesh cannot
+    /// carry them. `new_dm` (g) are the new cell masses. An operator that
+    /// keeps states of its own between steps (for a prediction) carries
+    /// them here, so that they share the current state's reconstruction
+    /// error (`#2225`). The default carries nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when `carry` fails.
+    fn carry_through_remesh(
+        &mut self,
+        _new_dm: &[f64],
+        _carry: &mut CarryFn<'_>,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
 }
+
+/// New-mesh `(ln rho, ln T)`, `None` when they cannot be carried
+/// ([`Transport::carry_through_remesh`]).
+pub type Carried = Option<(Vec<f64>, Vec<f64>)>;
+
+/// See [`Transport::carry_through_remesh`]: old-mesh `(ln rho, ln T)` to
+/// new-mesh values.
+pub type CarryFn<'a> =
+    dyn FnMut(&[f64], &[f64]) -> Result<Carried, EngineError> + 'a;
