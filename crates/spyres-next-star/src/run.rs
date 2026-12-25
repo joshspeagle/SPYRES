@@ -30,7 +30,7 @@ use crate::mixing::face_profile;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, thermo_batch};
 use crate::recipe::{StarConfig, StarRecipe};
-use crate::remesh::PlanInputs;
+use crate::remesh::{PlanInputs, RemapRecord};
 use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
 use crate::species::{H1, HE4, NAMES};
 
@@ -608,6 +608,9 @@ pub struct StepRecord {
     /// Row microphysics: wall time (s) and what the shift did (`None` for a
     /// fresh evaluation, [`crate::rowmicro`]).
     pub row: (f64, Option<ShiftStats>),
+    /// Balance of the remap the step began with, if any
+    /// ([`RemapBalance`]).
+    pub remap: Option<RemapBalance>,
 }
 
 /// What a run produced.
@@ -637,16 +640,18 @@ pub struct RunOutput {
 /// The largest ratio among the budgeted sources, for the report: a source
 /// with no share (the remap when no remap target is set) has an infinite
 /// ratio by construction and is reported as unbudgeted, not as limiting
-/// (`#2226`). The step decision does not use this.
+/// (`#2226`). A budgeted source with an infinite ratio is still reported.
+/// The step decision does not use this.
 fn budgeted_limiting(
     a: &spyres_next_engine::budget::Assessment,
+    budgeted: &[spyres_next_engine::budget::ErrorSource],
 ) -> (Option<spyres_next_engine::budget::ErrorSource>, f64) {
-    spyres_next_engine::budget::ErrorSource::ALL
+    budgeted
         .iter()
         .map(|s| (*s, a.ratio_of(*s)))
-        .filter(|(_, r)| r.is_finite() && *r > 0.0)
+        .filter(|(_, r)| *r > 0.0 || r.is_nan())
         .fold((None, 0.0), |best, (s, r)| {
-            if best.0.is_none() || r > best.1 {
+            if best.0.is_none() || r > best.1 || r.is_nan() {
                 (Some(s), r)
             } else {
                 best
@@ -745,7 +750,7 @@ fn measure(
     cfg: &StarConfig,
     engine: &StarEngine,
     kept: Option<&(State, (Derived, NetOut))>,
-    prev: Option<&State>,
+    start: Start<'_>,
     step: u64,
     rec: &mut StepRecord,
 ) -> Result<(Derived, NetOut), StarError> {
@@ -759,18 +764,125 @@ fn measure(
         step,
     )?;
     rec.row = (t.elapsed().as_secs_f64(), shift);
-    if cfg.energy_check {
-        rec.energy = Some(micro.energy_balance_kept(
-            kept,
-            prev,
-            engine.state(),
-            &eval,
-            engine.products().mass_map.as_ref(),
-            rec.dt,
-            cfg.row_micro == RowMicro::Fresh,
-        )?);
+    if !cfg.energy_check {
+        return Ok(eval);
     }
+    let (map, trial) = (
+        engine.products().mass_map.as_ref(),
+        cfg.row_micro == RowMicro::Fresh,
+    );
+    let cur = engine.state();
+    rec.energy = Some(match (start, engine.remeshed_start()) {
+        (Start::Same(prev), _) => micro.energy_balance_kept(
+            kept,
+            Some(prev),
+            cur,
+            &eval,
+            map,
+            rec.dt,
+            trial,
+        )?,
+        // The step began from the remapped state: its balance starts
+        // there, with the microphysics the engine held for it.
+        (Start::Remeshed { old, record }, Some((s1, d1))) => {
+            let d1 = at_state(s1, d1);
+            if let Some(r) = record {
+                rec.remap = remap_balance(old, &r, s1, &d1.eos.e.val);
+            }
+            micro.energy_balance_with(s1, &d1, cur, &eval, map, rec.dt, trial)?
+        }
+        (Start::Remeshed { .. }, None) => not_measured(cur),
+    });
     Ok(eval)
+}
+
+/// Where the step that [`measure`] balances began.
+enum Start<'a> {
+    /// The previous accepted state, on the same mesh.
+    Same(&'a State),
+    /// A remesh of the previous accepted state `old`, with the remesher's
+    /// record of it.
+    Remeshed {
+        old: &'a State,
+        record: Option<RemapRecord>,
+    },
+}
+
+/// `d` with its EOS energy carried to `state`'s `ln rho`, `ln T` to first
+/// order in zones a cache kept (at [`Derived::kept_inputs`]), as the
+/// structure equations take the start-of-step energy.
+fn at_state(state: &State, d: &Derived) -> Derived {
+    let mut out = Derived {
+        eos: d.eos.clone(),
+        ..Derived::default()
+    };
+    let e = &mut out.eos.e;
+    for (k, kept) in d.kept_inputs.iter().enumerate().take(state.n_zones()) {
+        if kept[0].is_finite() && kept[1].is_finite() {
+            e.val[k] += e.d_ln_rho[k] * (state.ln_rho[k] - kept[0])
+                + e.d_ln_t[k] * (state.ln_t[k] - kept[1]);
+        }
+    }
+    out
+}
+
+/// What a remap changed, over the cells it changed (kept cells are the
+/// same bits on both sides and are left out, so they cancel exactly).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RemapBalance {
+    /// Internal energy after minus before (erg): `sum dm e` over the new
+    /// split and merged cells (their `e` as the engine evaluated them)
+    /// minus over the old cells they replace (`e` as the plan took it).
+    pub d_e_int: f64,
+    /// Gravitational energy after minus before (erg), in the form of the
+    /// hydrostatic rows ([`crate::physics::grav_energy`]).
+    pub d_e_grav: f64,
+    /// Mass after minus before, over the star's mass.
+    pub d_mass: f64,
+    /// Largest change of a species' mass over the star's mass.
+    pub d_species: f64,
+}
+
+/// [`RemapBalance`] of a remap of `old` into `new` by `r`, with `e_new` the
+/// specific energy of each new cell (erg g^-1).
+fn remap_balance(
+    old: &State,
+    r: &RemapRecord,
+    new: &State,
+    e_new: &[f64],
+) -> Option<RemapBalance> {
+    let (no, nn, ns) = (old.n_zones(), new.n_zones(), old.x.n_species());
+    if r.old_e.len() != no || r.moved.len() != nn || e_new.len() != nn {
+        return None;
+    }
+    let mut kept = vec![false; no];
+    for k in r.moved.iter().flatten() {
+        kept[*k] = true;
+    }
+    let (mut de, mut dm) = (0.0, 0.0);
+    let mut dx = vec![0.0; ns];
+    for i in (0..nn).filter(|&i| r.moved[i].is_none()) {
+        de += new.dm[i] * e_new[i];
+        dm += new.dm[i];
+        for (s, v) in dx.iter_mut().enumerate() {
+            *v += new.dm[i] * new.x.get(s, i);
+        }
+    }
+    for k in (0..no).filter(|&k| !kept[k]) {
+        de -= old.dm[k] * r.old_e[k];
+        dm -= old.dm[k];
+        for (s, v) in dx.iter_mut().enumerate() {
+            *v -= old.dm[k] * old.x.get(s, k);
+        }
+    }
+    let mass: f64 = old.dm.iter().sum();
+    Some(RemapBalance {
+        d_e_int: de,
+        d_e_grav: crate::physics::grav_energy(&new.dm, &new.ln_r)
+            - crate::physics::grav_energy(&old.dm, &old.ln_r),
+        d_mass: dm / mass,
+        d_species: dx.iter().fold(0.0_f64, |a, v| a.max(v.abs())) / mass,
+    })
 }
 
 /// Hands `eval`, the row microphysics of `state`, to the next remesh
@@ -837,14 +949,31 @@ type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 /// next remesh plan.
 type PlanSlot = Arc<std::sync::Mutex<Option<PlanInputs>>>;
 
-/// The star's engine from `start`, the remesher's count of remeshes (a
-/// step that changed it began on another mesh, `#2222`) and, with
-/// remeshing, the plan's input slot.
+/// What [`evolve`] shares with the remesher.
+struct MeshHandles {
+    /// The count of remeshes: a step that changed it began on another
+    /// mesh (`#2222`).
+    generation: Arc<AtomicU64>,
+    /// With remeshing, the plan's input slot.
+    plan: Option<PlanSlot>,
+    /// With remeshing, the record of the last remap.
+    remap: Option<Arc<std::sync::Mutex<Option<RemapRecord>>>>,
+}
+
+/// The star's engine from `start`, the handles it shares with [`evolve`],
+/// and the error sources with a positive share of the budget.
 fn star_engine(
     cfg: &StarConfig,
     micro: &Micro,
     start: State,
-) -> Result<(StarEngine, Arc<AtomicU64>, Option<PlanSlot>), StarError> {
+) -> Result<
+    (
+        StarEngine,
+        MeshHandles,
+        Vec<spyres_next_engine::budget::ErrorSource>,
+    ),
+    StarError,
+> {
     let species =
         nuclides(&species_of_net(&cfg.net_name).map_err(StarError::Model)?);
     let comps = cfg.components(
@@ -852,13 +981,22 @@ fn star_engine(
         micro.kap.clone(),
         Arc::clone(&micro.net),
     );
-    let generation = Arc::clone(&comps.mesh.generation);
-    let plan_inputs = cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs));
-    let mut engine =
-        Engine::new(comps, NoExtras, start, cfg.engine_settings(species)?)?;
+    let handles = MeshHandles {
+        generation: Arc::clone(&comps.mesh.generation),
+        plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
+        remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
+    };
+    let settings = cfg.engine_settings(species)?;
+    let budgeted = settings
+        .shares
+        .iter()
+        .filter(|(_, share)| *share > 0.0)
+        .map(|(s, _)| *s)
+        .collect();
+    let mut engine = Engine::new(comps, NoExtras, start, settings)?;
     engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
     engine.set_remesh_refresh(cfg.remesh_refresh);
-    Ok((engine, generation, plan_inputs))
+    Ok((engine, handles, budgeted))
 }
 
 /// When the engine cannot be built or the outputs fail.
@@ -871,9 +1009,9 @@ pub fn evolve<P: MathPolicy>(
 ) -> Result<RunOutput, StarError> {
     let micro = Micro::new(cfg)?;
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
-    let (mut engine, mesh_generation, plan_slot) =
-        star_engine(cfg, &micro, start)?;
-    if let (Some(slot), Some((s, e))) = (&plan_slot, &kept) {
+    let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
+    let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
+    if let (Some(slot), Some((s, e))) = (plan_slot, &kept) {
         hand_to_plan(slot, s, e);
     }
     let mut steps = Vec::new();
@@ -917,23 +1055,31 @@ pub fn evolve<P: MathPolicy>(
             dt,
             wall_s: wall,
             work: w,
-            limiting: budgeted_limiting(&assessment),
+            limiting: budgeted_limiting(&assessment, &budgeted),
             timers: std::array::from_fn(|i| tm1[i] - tm0[i]),
             counts: std::array::from_fn(|i| ct1[i] - ct0[i]),
             energy: None,
             row: (0.0, None),
+            remap: None,
         };
-        let same_mesh = mesh_generation.load(Ordering::Acquire) == generation;
+        let start = if mesh_generation.load(Ordering::Acquire) == generation {
+            Start::Same(&prev)
+        } else {
+            Start::Remeshed {
+                old: &prev,
+                record: mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take()),
+            }
+        };
         let cur_eval = measure(
             &micro,
             cfg,
             &engine,
             kept.as_ref(),
-            same_mesh.then_some(&prev),
+            start,
             steps.len() as u64,
             &mut rec,
         )?;
-        if let Some(slot) = &plan_slot {
+        if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval);
         }
         let row = HistoryRow::of_evaluated(

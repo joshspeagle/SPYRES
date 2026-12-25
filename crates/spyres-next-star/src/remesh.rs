@@ -255,9 +255,29 @@ pub struct StarMesh {
     /// by the plan; a cell whose `ln rho`, `ln T` or composition differ in
     /// any bit from the state's is evaluated as without them.
     pub plan_inputs: Arc<Mutex<Option<PlanInputs>>>,
+    /// What the last remap did, for a driver's balance of the remap
+    /// ([`RemapRecord`]); written by each remap, taken by the driver.
+    pub remap_record: Arc<Mutex<Option<RemapRecord>>>,
+    /// Lab fault injection: added to `ln T` of the first merged cell (the
+    /// first split cell when nothing merges) after the energy solve (`0`,
+    /// none, by default), so tests can show that the balance of the remap
+    /// catches it.
+    pub merged_ln_t_fault: f64,
     /// Cells of the plans' inputs taken from [`StarMesh::plan_inputs`],
     /// and cells evaluated.
     pub plan_cells: (u64, u64),
+}
+
+/// What a remap did (`#2225`): enough, with the old and the remapped
+/// state, to balance energy, mass and species over the cells it changed.
+#[derive(Debug, Clone, Default)]
+pub struct RemapRecord {
+    /// Specific internal energy of each old cell as the plan took it
+    /// (erg g^-1).
+    pub old_e: Vec<f64>,
+    /// For each new cell, the old cell it copies bit for bit (`None` for
+    /// split and merged cells).
+    pub moved: Vec<Option<usize>>,
 }
 
 /// The plan's microphysics of a state, per cell (surface first).
@@ -309,6 +329,8 @@ impl StarMesh {
             once: false,
             mesa_floor: true,
             plan_inputs: Arc::new(Mutex::new(None)),
+            remap_record: Arc::new(Mutex::new(None)),
+            merged_ln_t_fault: 0.0,
             plan_cells: (0, 0),
         }
     }
@@ -621,6 +643,19 @@ impl StarMesh {
         Ok(Some(MeshPlan { dm }))
     }
 
+    /// For each new cell of the last plan, the old cell it keeps.
+    fn moved_map(&self) -> Vec<Option<usize>> {
+        let mut map = Vec::new();
+        for op in &self.ops {
+            match *op {
+                CellOp::Keep(k) => map.push(Some(k)),
+                CellOp::Split(_, n) => map.extend(std::iter::repeat_n(None, n)),
+                CellOp::Merge(..) => map.push(None),
+            }
+        }
+        map
+    }
+
     /// `ln P`, `e` and `eps_nuc` of every cell of `state`: from
     /// [`StarMesh::plan_inputs`] where they belong to the cell's inputs
     /// bit for bit, evaluated elsewhere.
@@ -725,6 +760,15 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         let (mut out, groups) = self.reconstruct(from, plan.dm.len())?;
         let reconstructed = out.ln_t.clone();
         self.solve_energy(&mut out, &groups)?;
+        if self.merged_ln_t_fault != 0.0 {
+            // Split groups hold at least two cells, merged ones one; a
+            // remap that merges nothing takes the first split cell.
+            if let Some(&(f, _, _)) =
+                groups.iter().find(|g| g.1 == 1).or_else(|| groups.first())
+            {
+                out.ln_t[f] += self.merged_ln_t_fault;
+            }
+        }
         self.last_ln_t_shift = out
             .ln_t
             .iter()
@@ -753,6 +797,12 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             );
         }
         *to = out;
+        if let Ok(mut r) = self.remap_record.lock() {
+            *r = Some(RemapRecord {
+                old_e: self.old_e.clone(),
+                moved: self.moved_map(),
+            });
+        }
         self.old_state = Some(from.clone());
         self.generation.fetch_add(1, Ordering::AcqRel);
         if self.once {
@@ -826,15 +876,7 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
     /// Kept cells are copied bit for bit and the energy solve sets only
     /// split and merged cells, so each kept cell names its old index.
     fn moved_cells(&self) -> Option<Vec<Option<usize>>> {
-        let mut map = Vec::new();
-        for op in &self.ops {
-            match *op {
-                CellOp::Keep(k) => map.push(Some(k)),
-                CellOp::Split(_, n) => map.extend(std::iter::repeat_n(None, n)),
-                CellOp::Merge(..) => map.push(None),
-            }
-        }
-        Some(map)
+        Some(self.moved_map())
     }
 }
 

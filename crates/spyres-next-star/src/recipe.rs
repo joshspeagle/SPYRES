@@ -213,6 +213,10 @@ pub struct StarConfig {
     /// and its partials (`1`, none, by default), so tests can show that the
     /// checks catch a stage that disagrees with the others.
     pub structure_eps_nuc_factor: f64,
+    /// Lab fault injection: added to `ln T` of the first merged cell (the
+    /// first split cell when nothing merges) of each remap after its
+    /// energy solve (`0`, none, by default).
+    pub remap_ln_t_fault: f64,
     /// What the engine does with the shared microphysics after a remesh
     /// ([`spyres_next_engine::RemeshRefresh`], default moving the cells the
     /// remesh kept when they were evaluated at their state).
@@ -326,6 +330,7 @@ impl StarConfig {
             energy_check: true,
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
+            remap_ln_t_fault: 0.0,
             remesh_refresh: spyres_next_engine::RemeshRefresh::Exact,
             opacity: KapSource::Fast,
             mesa_limits: false,
@@ -465,6 +470,7 @@ impl StarConfig {
         mesh.mixed_faces.clone_from(&faces);
         mesh.mesa_merge_rules = self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
+        mesh.merged_ln_t_fault = self.remap_ln_t_fault;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
         mesh.controls.split_parent_state = self.mesh_split_parent;
         mesh.safeguards = self.safeguards.clone();

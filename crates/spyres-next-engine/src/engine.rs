@@ -863,6 +863,9 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     remesh_refresh: RemeshRefresh,
     /// Cells whose microphysics a remesh moved instead of evaluating.
     moved_cells: u64,
+    /// The state the current step began from after a remesh, with its
+    /// shared microphysics; `None` when the step did not remesh.
+    remesh_start: Option<(State, Derived)>,
     work: CostCounters,
     wasted: CostCounters,
     retries: RetryCounts,
@@ -974,6 +977,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             comp_sensitivity: 0.0,
             remesh_refresh: RemeshRefresh::default(),
             moved_cells: 0,
+            remesh_start: None,
             work: CostCounters::default(),
             wasted: CostCounters::default(),
             retries: RetryCounts::default(),
@@ -1243,6 +1247,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         }
         self.comp_sensitivity = s;
         Ok(())
+    }
+
+    /// The state the last step began from when it began with a remesh,
+    /// with the shared microphysics held for it then (zones a cache kept
+    /// carry their [`Derived::kept_inputs`]); `None` when it did not. A
+    /// driver's energy balance of that step starts from here (`#2225`).
+    #[must_use]
+    pub fn remeshed_start(&self) -> Option<(&State, &Derived)> {
+        self.remesh_start.as_ref().map(|(s, d)| (s, d))
     }
 
     /// Cells whose microphysics remeshes moved to their new index instead
@@ -1752,6 +1765,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
 
     fn remesh_if_needed(&mut self) -> Result<(), EngineError> {
         self.remap_term = None;
+        self.remesh_start = None;
         let c = &mut self.components;
         if let Some(plan) = c.mesh.plan(self.state.current(), &self.budget)? {
             let (cur, trial) = self.state.split();
@@ -1785,6 +1799,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
             self.for_each_component(|c| c.on_remesh());
             self.remap_term = Some(term);
+            self.remesh_start =
+                Some((self.state.current().clone(), self.derived.clone()));
         }
         Ok(())
     }

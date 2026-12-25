@@ -243,6 +243,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok("held") => cfg.remesh_refresh = spyres_next_engine::RemeshRefresh::Held,
         Ok(v) => return Err(format!("STAR_REMESH_REFRESH={v}: use full, exact or held").into()),
     }
+    // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
+    // merged cell of each remap off by `d` after the energy solve.
+    if let Some(d) = num("STAR_FAULT_REMAP_T") {
+        cfg.remap_ln_t_fault = d;
+    }
     // `STAR_FAULT_EPS=<f>` (lab): plant a fault, the structure stage's
     // nuclear heating times `f`.
     if let Some(f) = num("STAR_FAULT_EPS") {
@@ -407,7 +412,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for name in spyres_next_micro::timers::NAMES {
         let _ = write!(steps_tsv, "\t{name}_ms");
     }
-    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tdiagnostics\n");
+    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tdiagnostics\n");
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             let m = spyres_next_star::physics::face_masses(&s.dm);
@@ -483,6 +488,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sh.sampled,
                 sh.sample_eps,
                 sh.sample_micro
+            );
+            let rb = rec.remap.unwrap_or_default();
+            let _ = write!(
+                steps_tsv,
+                "\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}",
+                rec.energy.map_or(f64::NAN, |e| e.1 * rec.dt),
+                rb.d_e_int,
+                rb.d_e_grav,
+                rb.d_mass,
+                rb.d_species
             );
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
@@ -602,10 +617,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if cfg.energy_check {
         // Totals every 10 steps and at the end, in energy.tsv.
-        let mut t = String::from("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\n");
+        let mut t = String::from("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\n");
         let (mut cs, mut ca, mut es, mut ea, mut er, mut un) =
             (0.0, 0.0, 0.0, 0.0, 0.0, 0_usize);
+        let (mut rs, mut ra) = (0.0, 0.0);
         for (i, r) in res.steps.iter().enumerate() {
+            if let Some(b) = r.remap {
+                rs += b.d_e_int + b.d_e_grav;
+                ra += (b.d_e_int + b.d_e_grav).abs();
+            }
             if let Some(e) = r.energy {
                 if e.1.is_nan() {
                     un += 1;
@@ -620,12 +640,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if (i + 1) % 10 == 0 || i + 1 == res.steps.len() {
                 let _ = writeln!(
                     t,
-                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}",
+                    "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}",
                     r.model,
                     cs / er,
                     ca / er,
                     es / er,
-                    ea / er
+                    ea / er,
+                    rs / er,
+                    ra / er
                 );
             }
         }
@@ -642,10 +664,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         c_sum / e_rad,
         c_abs / e_rad
     );
+        let _ = writeln!(
+            txt,
+            "  (the step's balance starts from the remapped state on steps that begin with a remesh; Newton target {:e})",
+            cfg.newton_target
+        );
         if unmeasured > 0 {
             let _ = writeln!(
                 txt,
-                "energy balance not measured on {unmeasured} steps across a remesh (left out of both sums)"
+                "energy balance not measured on {unmeasured} steps (left out of both sums)"
+            );
+        }
+        let remaps: Vec<_> = res.steps.iter().filter_map(|r| r.remap).collect();
+        if !remaps.is_empty() {
+            let sum = |f: &dyn Fn(&spyres_next_star::run::RemapBalance) -> f64| {
+                remaps.iter().map(f).sum::<f64>()
+            };
+            let max = |f: &dyn Fn(&spyres_next_star::run::RemapBalance) -> f64| {
+                remaps.iter().map(|b| f(b).abs()).fold(0.0_f64, f64::max)
+            };
+            let _ = writeln!(
+                txt,
+                "energy error of the remaps / energy radiated over {} remaps: signed {:.3e} absolute {:.3e} (internal {:.3e}, gravitational {:.3e}); largest per remap {:.3e}; mass change per remap at most {:.3e}, species {:.3e} of the star's mass",
+                remaps.len(),
+                sum(&|b| b.d_e_int + b.d_e_grav) / e_rad,
+                sum(&|b| (b.d_e_int + b.d_e_grav).abs()) / e_rad,
+                sum(&|b| b.d_e_int) / e_rad,
+                sum(&|b| b.d_e_grav) / e_rad,
+                max(&|b| b.d_e_int + b.d_e_grav) / e_rad,
+                max(&|b| b.d_mass),
+                max(&|b| b.d_species)
             );
         }
     }

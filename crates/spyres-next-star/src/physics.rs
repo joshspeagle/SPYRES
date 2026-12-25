@@ -593,7 +593,8 @@ struct BudgetMemory {
 /// (erg), with `dm_bar_k = (dm_{k-1} + dm_k) / 2` (`dm_0 / 2` at the
 /// surface): the weights of the hydrostatic rows, for which
 /// `dE_grav = sum P d(1/rho) dm` holds discretely to first order.
-fn grav_energy(dm: &[f64], ln_r: &[f64]) -> f64 {
+#[must_use]
+pub fn grav_energy(dm: &[f64], ln_r: &[f64]) -> f64 {
     let m = face_masses(dm);
     let mut e = 0.0;
     for k in 0..dm.len() {
