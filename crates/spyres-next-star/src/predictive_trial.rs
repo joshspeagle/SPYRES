@@ -11,14 +11,22 @@
 //! at `1e-8` in `log rho`), then the opacity of the mixed cell and the
 //! mixing-length coefficients of the faces inside the zone with the
 //! composition term zero, as [`crate::physics::face_mixing`] makes them.
+//!
+//! Which inputs are stale is MESA's (`#277`): the opacity takes the
+//! trial's density, free-electron number and composition with the start
+//! state's `eta`; the mixing length takes the mixed cell's `Cp`,
+//! `chi_T / chi_rho`, `grad_ad` and opacity with the start state's
+//! density, temperature, radius and luminosity.
 
 use std::sync::Arc;
+
+use rayon::prelude::*;
 
 use spyres_next_engine::error::EngineError;
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_eos::FastEos;
 use spyres_next_micro::{finish_zone, OracleKap};
-use spyres_next_net::provider::ZoneNet;
+use spyres_next_net::provider::{NetWorkspace, ZoneNet};
 use spyres_next_num::{MathPolicy, Plain, Real};
 
 use crate::ledoux_term::I_LN_PGAS;
@@ -27,10 +35,16 @@ use crate::mixstages::mix_error;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, face_masses, face_mixing, Cell, CellData};
 use crate::predictive::{
-    add_predictive_mixing, Outcome, Predictive, PredictiveCells, TrialFaces,
-    TrialMix,
+    add_predictive_mixing, LazyRates, Outcome, Predictive, PredictiveCells,
+    Rates, TrialFaces, TrialMix,
 };
 use crate::species::StarNetwork;
+
+/// A mixed cell of a trial and the residual its density leaves.
+type TrialCell<P> = Result<(Cell<Plain<P>>, f64), String>;
+
+/// Fewest cells a parallel task of a trial takes.
+const MIN_CELLS_PER_TASK: usize = 8;
 
 /// Newton iterations allowed for the density of a mixed cell.
 const MAX_NEWTON: usize = 30;
@@ -109,12 +123,17 @@ impl PredictiveMixing {
             .flat_map(|k| (0..sp).map(move |s| (s, k)))
             .map(|(s, k)| state.x.get(s, k))
             .collect();
-        let dxdt = start_rates::<P>(&self.net, state, species)?;
+        // The search reads the rates of the cells it reaches, so they are
+        // computed when first read (each cell on its own, as in MESA's
+        // whole-model `dxdt_nuc`).
+        let mut rates = StartRates::new(&self.net, state, species)?;
+        let dxdt =
+            LazyRates::new(nz, sp, move |k, out| rates.zone::<P>(k, out));
         let temp: Vec<f64> = state.ln_t.iter().map(|v| P::exp(*v)).collect();
         let cells = PredictiveCells {
             dm: &state.dm,
             xa: &xa,
-            dxdt_nuc: &dxdt,
+            dxdt_nuc: Rates::Lazy(&dxdt),
             species: sp,
             dt,
             t: &temp,
@@ -155,63 +174,83 @@ impl PredictiveMixing {
     }
 }
 
-/// `dX/dt` of each species from the network at the cells of `state`
-/// (cell-major), with mass numbers from `species`.
-///
-/// # Errors
-///
-/// When the network fails at a cell.
-pub fn start_rates<P: MathPolicy>(
-    net: &StarNetwork,
-    state: &State,
-    species: &[(f64, f64)],
-) -> Result<Vec<f64>, EngineError> {
-    let nz = state.n_zones();
-    let sp = state.x.n_species();
-    if species.len() != sp {
-        return Err(mix_error(format!(
-            "predictive mixing needs (A, Z) of each of the {sp} species ({} given)",
-            species.len()
-        )));
-    }
-    let mut ws = net.workspace();
-    let mut zn = ZoneNet::default();
-    let mut xs = SpeciesMajor::zeros(sp, 1);
-    let mut x = vec![0.0; sp];
-    let mut out = vec![0.0; nz * sp];
-    for k in 0..nz {
-        for (s, v) in x.iter_mut().enumerate() {
-            *v = state.x.get(s, k);
-            xs.set(s, 0, *v);
+/// The network rates `dX/dt` (s^-1) of one cell of the start state
+/// (MESA's `dxdt_nuc`), each cell on its own, so a cell's rates do not
+/// depend on which other cells were evaluated.
+struct StartRates<'a> {
+    net: &'a StarNetwork,
+    state: &'a State,
+    species: &'a [(f64, f64)],
+    ws: NetWorkspace,
+    zn: ZoneNet,
+    xs: SpeciesMajor,
+    x: Vec<f64>,
+}
+
+impl<'a> StartRates<'a> {
+    fn new(
+        net: &'a StarNetwork,
+        state: &'a State,
+        species: &'a [(f64, f64)],
+    ) -> Result<Self, EngineError> {
+        let sp = state.x.n_species();
+        if species.len() != sp {
+            return Err(mix_error(format!(
+                "predictive mixing needs (A, Z) of each of the {sp} species ({} given)",
+                species.len()
+            )));
         }
-        let (abar, zbar) = abar_zbar(&net.species, &xs, 0);
-        net.eval_zone::<P>(
-            &mut ws,
-            &x,
-            state.ln_rho[k],
-            state.ln_t[k],
-            abar,
-            zbar,
-            &mut zn,
-        )
-        .map_err(|e| {
-            mix_error(format!(
-                "predictive mixing: network at zone {k}: {}",
-                e.0
-            ))
-        })?;
-        for s in 0..sp {
-            out[k * sp + s] = zn.dydt[s] * species[s].0;
-        }
+        Ok(Self {
+            net,
+            state,
+            species,
+            ws: net.workspace(),
+            zn: ZoneNet::default(),
+            xs: SpeciesMajor::zeros(sp, 1),
+            x: vec![0.0; sp],
+        })
     }
-    Ok(out)
+
+    /// Writes the rates of cell `k` into `out` (one entry per species).
+    fn zone<P: MathPolicy>(
+        &mut self,
+        k: usize,
+        out: &mut [f64],
+    ) -> Result<(), String> {
+        let _t = spyres_next_micro::timers::guard(
+            spyres_next_micro::timers::Slot::PredictiveRates,
+        );
+        for (s, v) in self.x.iter_mut().enumerate() {
+            *v = self.state.x.get(s, k);
+            self.xs.set(s, 0, *v);
+        }
+        let (abar, zbar) = abar_zbar(&self.net.species, &self.xs, 0);
+        self.net
+            .eval_zone::<P>(
+                &mut self.ws,
+                &self.x,
+                self.state.ln_rho[k],
+                self.state.ln_t[k],
+                abar,
+                zbar,
+                &mut self.zn,
+            )
+            .map_err(|e| {
+                format!("predictive mixing: network at zone {k}: {}", e.0)
+            })?;
+        for (s, o) in out.iter_mut().enumerate() {
+            *o = self.zn.dydt[s] * self.species[s].0;
+        }
+        Ok(())
+    }
 }
 
 /// Trial coefficients with this crate's EOS, opacity and mixing length.
 pub struct LabTrial<P: MathPolicy> {
     cells: Vec<Cell<Plain<P>>>,
-    /// `ln P_gas` of each cell at the start state (computed on first use).
-    ln_pgas: Vec<Option<f64>>,
+    /// `ln P_gas` and `eta` of each cell at the start state (computed on
+    /// first use).
+    start: Vec<Option<(f64, f64)>>,
     ln_rho: Vec<f64>,
     ln_t: Vec<f64>,
     x: Vec<f64>,
@@ -246,7 +285,7 @@ impl<P: MathPolicy> LabTrial<P> {
         };
         Self {
             cells: (0..nz).map(|k| data.plain::<P>(k)).collect(),
-            ln_pgas: vec![None; nz],
+            start: vec![None; nz],
             ln_rho: state.ln_rho.clone(),
             ln_t: state.ln_t.clone(),
             x: (0..nz)
@@ -264,9 +303,9 @@ impl<P: MathPolicy> LabTrial<P> {
         }
     }
 
-    /// `ln P_gas` of cell `k` at the start state.
-    fn target(&mut self, k: usize) -> Result<f64, String> {
-        if let Some(v) = self.ln_pgas[k] {
+    /// `ln P_gas` and `eta` of cell `k` at the start state.
+    fn target(&self, k: usize) -> Result<(f64, f64), String> {
+        if let Some(v) = self.start[k] {
             return Ok(v);
         }
         let sp = self.species;
@@ -279,9 +318,64 @@ impl<P: MathPolicy> LabTrial<P> {
                 k,
             )
             .map_err(|e| e.to_string())?;
-        let v = r.res[I_LN_PGAS];
-        self.ln_pgas[k] = Some(v);
-        Ok(v)
+        let eta = finish_zone(
+            &r,
+            self.ln_rho[k],
+            self.ln_t[k],
+            &self.x[k * sp..(k + 1) * sp],
+        )
+        .1
+        .eta[0];
+        Ok((r.res[I_LN_PGAS], eta))
+    }
+
+    /// Cell `k` mixed to composition `xa` at the start state's `ln T` and
+    /// `ln P_gas`, and the residual its density leaves.
+    fn trial_cell(&self, k: usize, xa: &[f64]) -> TrialCell<P> {
+        let c = |v: f64| Plain::<P>::new(v);
+        let (target, eta_start) = self.target(k)?;
+        let (ln_rho, r, res) = solve_pgas_t(
+            &self.eos,
+            target,
+            self.ln_t[k],
+            xa,
+            self.ln_rho[k],
+            k,
+        )?;
+        let (f, side) = finish_zone(&r, ln_rho, self.ln_t[k], xa);
+        // The opacity as MESA's `do_kap_for_cell` takes it
+        // (`star/private/micro.f90:578-587`): the trial's density,
+        // free-electron number and composition, but `eta` of the start
+        // state, since the trial's `eval_eos` does not write `s% eta`
+        // (`predictive_mix.f90:744-760`; `#277`).
+        let eta = [eta_start, side.eta[1], side.eta[2]];
+        let kap = self
+            .kap
+            .zone(xa, ln_rho, self.ln_t[k], side.lnfree_e, eta, k)
+            .map_err(|e| e.to_string())?;
+        let base = &self.cells[k];
+        // MESA writes the trial's `lnd` but not `rho`, and the mixing
+        // length reads the face density from `rho`
+        // (`predictive_mix.f90:744-760`, `turb_support.f90:166`,
+        // `star_utils.f90:3785-3796`; the `rho_face` it sets at
+        // `predictive_mix.f90:794-798` is not read there): the trial's
+        // coefficients use the start state's density with the mixed
+        // cell's `Cp`, `chi_T / chi_rho`, `grad_ad` and opacity (`#277`;
+        // the consistent density is a listed departure).
+        let cell = Cell {
+            ln_rho: base.ln_rho,
+            ln_t: base.ln_t,
+            ln_p: c(f[0][0]),
+            e: c(f[1][0]),
+            grad_ad: c(f[3][0]),
+            cp: c(f[4][0]),
+            delta: c(f[8][0]),
+            kap: c(kap[0]),
+            eps: base.eps,
+            ln_r: base.ln_r,
+            lum: base.lum,
+        };
+        Ok((cell, res))
     }
 }
 
@@ -346,49 +440,39 @@ impl<P: MathPolicy> TrialMix for LabTrial<P> {
         out: &mut TrialFaces,
     ) -> Result<(), String> {
         self.trials += 1;
-        let c = |v: f64| Plain::<P>::new(v);
+        let t_eos = spyres_next_micro::timers::guard(
+            spyres_next_micro::timers::Slot::PredictiveCells,
+        );
+        // The start state's `ln P_gas` and `eta` of the cells not yet
+        // reached, then each mixed cell on its own (in parallel; a cell's
+        // result does not depend on the others or on the thread count).
+        let missing: Vec<usize> = (k_top..=k_bot)
+            .filter(|&k| self.start[k].is_none())
+            .collect();
+        let found: Vec<Result<(f64, f64), String>> =
+            missing.par_iter().map(|&k| self.target(k)).collect();
+        for (&k, v) in missing.iter().zip(found) {
+            self.start[k] = Some(v?);
+        }
+        let this = &*self;
+        let done: Vec<TrialCell<P>> = (k_top..k_bot + 1)
+            .into_par_iter()
+            .with_min_len(MIN_CELLS_PER_TASK)
+            .map(|k| this.trial_cell(k, xa))
+            .collect();
+        drop(t_eos);
         let mut cells: Vec<Cell<Plain<P>>> =
             Vec::with_capacity(k_bot - k_top + 1);
-        for k in k_top..=k_bot {
-            let target = self.target(k)?;
-            let (ln_rho, r, res) = solve_pgas_t(
-                &self.eos,
-                target,
-                self.ln_t[k],
-                xa,
-                self.ln_rho[k],
-                k,
-            )?;
+        for d in done {
+            let (cell, res) = d?;
             if res > self.max_residual {
                 self.max_residual = res;
             }
-            let (f, side) = finish_zone(&r, ln_rho, self.ln_t[k], xa);
-            let kap = self
-                .kap
-                .zone(xa, ln_rho, self.ln_t[k], side.lnfree_e, side.eta, k)
-                .map_err(|e| e.to_string())?;
-            let base = &self.cells[k];
-            // MESA writes the trial's `lnd` but not `rho`, and the
-            // mixing length reads the face density from `rho`
-            // (`predictive_mix.f90:744-760`, `turb_support.f90:166`,
-            // `star_utils.f90:3785-3796`; the `rho_face` it sets at
-            // `predictive_mix.f90:794-798` is not read there): the trial's
-            // coefficients use the start state's density with the mixed
-            // cell's `Cp`, `chi_T / chi_rho`, `grad_ad` and opacity.
-            cells.push(Cell {
-                ln_rho: base.ln_rho,
-                ln_t: base.ln_t,
-                ln_p: c(f[0][0]),
-                e: c(f[1][0]),
-                grad_ad: c(f[3][0]),
-                cp: c(f[4][0]),
-                delta: c(f[8][0]),
-                kap: c(kap[0]),
-                eps: base.eps,
-                ln_r: base.ln_r,
-                lum: base.lum,
-            });
+            cells.push(cell);
         }
+        let _t_mlt = spyres_next_micro::timers::guard(
+            spyres_next_micro::timers::Slot::PredictiveFaces,
+        );
         for k in k_top + 1..=k_bot {
             let (o, i) = (&cells[k - 1 - k_top], &cells[k - k_top]);
             let (_, fo, _) = face_mixing(

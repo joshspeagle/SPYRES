@@ -654,6 +654,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `STAR_SPLIT_PARENT=0` restores split cells interpolated between
     // neighbouring centres (the parent's state is the default).
     cfg.mesh_split_parent = env.flag("STAR_SPLIT_PARENT", true)?;
+    // `STAR_SPLIT_X=linear` (lab, `#2225`): split cells take MESA's linear
+    // reconstruction of the parent's composition.
+    cfg.mesh_split_linear_x =
+        env.word("STAR_SPLIT_X", &["parent", "linear"])?.as_deref()
+            == Some("linear");
     let ops = env.word("STAR_MESH_OPS", &["split", "merge", "both"])?;
     cfg.mesh_ops = (
         ops.as_deref() != Some("merge"),
@@ -739,7 +744,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
-    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tdiagnostics\n");
+    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tdiagnostics\n");
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             if profile_interval.is_none() {
@@ -754,7 +759,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4\tx[0..n]",
             );
             if face_log.is_some() {
-                t.push_str("\tface: grad_rad grad_t d_mix a (start of step, nan if mesh changed)");
+                t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (start of step, nan if mesh changed)");
             }
             t.push('\n');
             for k in 0..s.n_zones() {
@@ -769,7 +774,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
                 }
                 if face_log.is_some() {
-                    let f = faces.as_ref().map_or([f64::NAN; 4], |v| v[k]);
+                    let f = faces.as_ref().map_or([f64::NAN; 8], |v| v[k]);
                     for x in f {
                         let _ = write!(t, "\t{x:.6e}");
                     }
@@ -852,6 +857,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (k, v) in &env.vars {
         let _ = writeln!(preamble, "  {k}={v}");
     }
+    let mut nuc_sums = (0.0_f64, 0.0_f64);
     let res = evolve::<Exact>(
         &cfg,
         start,
@@ -905,6 +911,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 rb.d_mass,
                 rb.d_species
             );
+            // The energy the structure counted as nuclear over the step,
+            // L_nuc of the accepted state times dt, against the energy of
+            // the composition change the burn made.
+            let e_struct = Exact::pow(10.0, row.log_lnuc)
+                * spyres_next_star::consts::L_SUN
+                * rec.dt;
+            let e_comp = cfg.safeguards.tally().burn_energy_last;
+            nuc_sums.0 += e_struct;
+            nuc_sums.1 += e_comp;
+            let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_comp:.6e}");
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
                 .map(|(k, v)| format!("{k}: {v}"))
@@ -1271,6 +1287,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // upper bound on the clean-up's effect on the accepted evolution: the
     // moved mass includes rejected tries and corrector passes, and every
     // species counts as burned hydrogen.
+    let _ = writeln!(
+        txt,
+        "nuclear energy over the run: counted by the structure (sum L_nuc dt) {:e} erg, released by the burn's composition change {:e} erg, structure / burn - 1 = {:+e}",
+        nuc_sums.0,
+        nuc_sums.1,
+        nuc_sums.0 / nuc_sums.1 - 1.0
+    );
     let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
     let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
     let e_nuc: f64 = res
@@ -1395,6 +1418,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SINGLETONS", Form::Flag),
     ("STAR_SMALL_D", Form::Real),
     ("STAR_SPLIT_PARENT", Form::Flag),
+    ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),
     ("STAR_VETO", Form::Real),

@@ -16,6 +16,8 @@
 //! `eval_mixing_coeffs`, `:670-859`), so the search can be checked with
 //! the frozen engine's microphysics and run with this crate's.
 
+use std::cell::RefCell;
+
 use crate::mixinfo::{find0, ConvBoundaries, MixTable};
 use crate::mlt::MixClass;
 use crate::overshoot::{BdyLoc, ZoneType};
@@ -151,6 +153,120 @@ impl Predictive {
     }
 }
 
+/// Burning rates `dX/dt` of the start state (s^-1), cell-major
+/// (`[k * species + l]`): given for every cell, or computed for a cell
+/// the first time the search reads it.
+#[derive(Debug, Clone, Copy)]
+pub enum Rates<'a> {
+    /// Every cell's rates.
+    Given(&'a [f64]),
+    /// Rates computed on first use.
+    Lazy(&'a dyn ReadRates),
+}
+
+/// Rates that fill in the cells a reader asks for.
+pub trait ReadRates: std::fmt::Debug {
+    /// Runs `f` on the cell-major rates with cells `k_top..=k_bot` filled
+    /// in.
+    ///
+    /// # Errors
+    ///
+    /// When a cell's rates cannot be computed.
+    fn read(
+        &self,
+        k_top: usize,
+        k_bot: usize,
+        f: &mut dyn FnMut(&[f64]),
+    ) -> Result<(), String>;
+}
+
+/// Writes one cell's rates (cell index, output of `species` entries).
+type RateEval<'a> =
+    Box<dyn FnMut(usize, &mut [f64]) -> Result<(), String> + 'a>;
+
+/// A cell's rates computed when the search first reads them, by `eval`
+/// (cell index, output of `species` entries). A cell whose rates fail is
+/// reported when the search first reads it, and not at all if the search
+/// never reaches it (whole-model rates report it before the search).
+pub struct LazyRates<'a> {
+    eval: RefCell<RateEval<'a>>,
+    species: usize,
+    cache: RefCell<(Vec<f64>, Vec<bool>)>,
+}
+
+impl std::fmt::Debug for LazyRates<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let n = self.cache.borrow().1.iter().filter(|d| **d).count();
+        write!(
+            f,
+            "LazyRates {{ species: {}, cells done: {n} }}",
+            self.species
+        )
+    }
+}
+
+impl<'a> LazyRates<'a> {
+    /// Rates of `nz` cells of `species` species, each by `eval` when
+    /// first read.
+    pub fn new(
+        nz: usize,
+        species: usize,
+        eval: impl FnMut(usize, &mut [f64]) -> Result<(), String> + 'a,
+    ) -> Self {
+        Self {
+            eval: RefCell::new(Box::new(eval)),
+            species,
+            cache: RefCell::new((vec![0.0; nz * species], vec![false; nz])),
+        }
+    }
+
+    /// Number of cells computed so far.
+    #[must_use]
+    pub fn computed(&self) -> usize {
+        self.cache.borrow().1.iter().filter(|d| **d).count()
+    }
+}
+
+impl ReadRates for LazyRates<'_> {
+    fn read(
+        &self,
+        k_top: usize,
+        k_bot: usize,
+        f: &mut dyn FnMut(&[f64]),
+    ) -> Result<(), String> {
+        let sp = self.species;
+        let mut c = self.cache.borrow_mut();
+        let (rates, done) = &mut *c;
+        let mut eval = self.eval.borrow_mut();
+        for k in k_top..=k_bot {
+            if !done[k] {
+                eval(k, &mut rates[k * sp..(k + 1) * sp])?;
+                done[k] = true;
+            }
+        }
+        f(rates);
+        Ok(())
+    }
+}
+
+impl Rates<'_> {
+    /// Runs `f` on the rates with cells `k_top..=k_bot` filled in.
+    fn read(
+        &self,
+        k_top: usize,
+        k_bot: usize,
+        f: &mut dyn FnMut(&[f64]),
+    ) -> Result<(), String> {
+        match self {
+            Rates::Given(r) => {
+                f(r);
+                Ok(())
+            }
+            Rates::Lazy(l) => l.read(k_top, k_bot, f),
+        }
+    }
+}
+
 /// The cell data the search reads besides the [`MixTable`] (all at the
 /// try's start state, zone 0 at the surface).
 #[derive(Debug, Clone, Copy)]
@@ -160,7 +276,7 @@ pub struct PredictiveCells<'a> {
     /// Mass fractions, cell-major (`xa[k * species + l]`).
     pub xa: &'a [f64],
     /// Burning rates `dX/dt` of the start state (s^-1), cell-major.
-    pub dxdt_nuc: &'a [f64],
+    pub dxdt_nuc: Rates<'a>,
     /// Number of species.
     pub species: usize,
     /// The try's step (s).
@@ -338,25 +454,27 @@ fn eval_abundances(
     k_top: usize,
     xa: &mut [f64],
     xa_burn: &mut [f64],
-) {
+) -> Result<(), String> {
     let sp = cells.species;
     let mc = cells.dm[k_top..=k_bot].iter().fold(0.0, |a, v| a + v);
-    for l in 0..sp {
-        let (mut s_xa, mut s_burn) = (0.0, 0.0);
-        for k in k_top..=k_bot {
-            let i = k * sp + l;
-            s_xa += cells.dm[k] * cells.xa[i];
-            s_burn += cells.dm[k] * cells.dxdt_nuc[i] * cells.dt;
+    cells.dxdt_nuc.read(k_top, k_bot, &mut |dxdt| {
+        for l in 0..sp {
+            let (mut s_xa, mut s_burn) = (0.0, 0.0);
+            for k in k_top..=k_bot {
+                let i = k * sp + l;
+                s_xa += cells.dm[k] * cells.xa[i];
+                s_burn += cells.dm[k] * dxdt[i] * cells.dt;
+            }
+            let x = s_xa / mc;
+            // MESA's `MAX(MIN(x, 1), 0)` (a NaN becomes 1, where `clamp`
+            // would keep it).
+            #[allow(clippy::manual_clamp)]
+            {
+                xa[l] = x.min(1.0).max(0.0);
+                xa_burn[l] = (x + s_burn / mc).min(1.0).max(0.0);
+            }
         }
-        let x = s_xa / mc;
-        // MESA's `MAX(MIN(x, 1), 0)` (a NaN becomes 1, where `clamp`
-        // would keep it).
-        #[allow(clippy::manual_clamp)]
-        {
-            xa[l] = x.min(1.0).max(0.0);
-            xa_burn[l] = (x + s_burn / mc).min(1.0).max(0.0);
-        }
-    }
+    })?;
     let s: f64 = xa.iter().sum();
     for v in xa.iter_mut() {
         *v /= s;
@@ -365,6 +483,7 @@ fn eval_abundances(
     for v in xa_burn.iter_mut() {
         *v /= s;
     }
+    Ok(())
 }
 
 /// `MINVAL(gradr/grada) - 1` over the faces of the trial other than the
@@ -445,7 +564,7 @@ fn do_predictive_mixing(
     };
     let mut xa_ez = vec![0.0; sp];
     let mut xa_ez_burn = vec![0.0; sp];
-    eval_abundances(cells, k_bot_cz, k_top_cz, &mut xa_ez, &mut xa_ez_burn);
+    eval_abundances(cells, k_bot_cz, k_top_cz, &mut xa_ez, &mut xa_ez_burn)?;
     let (mut k_top_ez, mut k_bot_ez) = (k_top_cz, k_bot_cz);
     let mut ledoux_extension = cells.ledoux;
     let mut xa_mz = vec![0.0; sp];
@@ -465,7 +584,13 @@ fn do_predictive_mixing(
         }
         #[allow(clippy::cast_sign_loss)]
         let (k_top_mz, k_bot_mz) = (top as usize, bot as usize);
-        eval_abundances(cells, k_bot_mz, k_top_mz, &mut xa_mz, &mut xa_mz_burn);
+        eval_abundances(
+            cells,
+            k_bot_mz,
+            k_top_mz,
+            &mut xa_mz,
+            &mut xa_mz_burn,
+        )?;
         trial.coeffs(k_top_mz, k_bot_mz, &xa_mz_burn, &mut f)?;
         let (k_a, k_b) = (k_top_mz + 1, k_bot_mz);
         if ledoux_extension {
@@ -479,7 +604,7 @@ fn do_predictive_mixing(
                     k_top_ez,
                     &mut xa_ez,
                     &mut xa_ez_burn,
-                );
+                )?;
             } else {
                 ledoux_extension = false;
             }
@@ -538,7 +663,7 @@ fn do_predictive_mixing(
         }));
     }
     // The coefficients of the backed-off zone (`:530-545`).
-    eval_abundances(cells, k_bot_mz, k_top_mz, &mut xa_mz, &mut xa_mz_burn);
+    eval_abundances(cells, k_bot_mz, k_top_mz, &mut xa_mz, &mut xa_mz_burn)?;
     trial.coeffs(k_top_mz, k_bot_mz, &xa_mz_burn, &mut f)?;
     let (k_a_eval, k_b_eval) = (k_top_mz + 1, k_bot_mz);
     // Write them, stopping at an adjacent convection zone (`:550-583`).

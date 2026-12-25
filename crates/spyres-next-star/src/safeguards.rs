@@ -67,6 +67,16 @@ pub struct SafeguardTally {
     /// Negative mass fractions the response corrector's back substitution
     /// set to zero ([`crate::compose::Composer::after_structure`]).
     pub response_clipped: u64,
+    /// Nuclear energy of the latest composition solve (erg): `dt sum dm
+    /// eps_nuc` with the network at the solve's last iterate and its
+    /// predicted `rho`, `T` ([`crate::compose::Composer::advance`]). Under
+    /// backward Euler, with mixing that conserves each species, this is
+    /// the energy of the composition change the burn made, to the
+    /// solve's stop. Not a total: the driver reads it after each
+    /// accepted step, against the energy the structure counted as
+    /// nuclear. The response corrector's move of the composition after
+    /// the structure solve is not in it.
+    pub burn_energy_last: f64,
 }
 
 /// A shared tally; clones count into the same totals.

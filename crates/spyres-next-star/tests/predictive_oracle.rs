@@ -29,8 +29,8 @@ use spyres_next_star::mixinfo::BurnRegions;
 use spyres_next_star::mlt::{Convection, Criterion, LedouxMlt, MixClass};
 use spyres_next_star::overshoot::{BdyLoc, ZoneType};
 use spyres_next_star::predictive::{
-    add_predictive_mixing, Exit, Outcome, PredZoneLoc, Predictive,
-    PredictiveCells, PredictiveSet, TrialFaces, TrialMix,
+    add_predictive_mixing, Exit, LazyRates, Outcome, PredZoneLoc, Predictive,
+    PredictiveCells, PredictiveSet, Rates, TrialFaces, TrialMix,
 };
 use spyres_next_star::predictive_trial::LabTrial;
 use spyres_next_star::run::Micro;
@@ -129,15 +129,19 @@ enum Profile {
     /// band's lower opacity keeps it radiative, while mixing it into the
     /// hydrogen-rich core makes it convective, so the zone grows over it.
     Band { xb: f64, n: usize },
+    /// The bottom `n` cells of the deepest convective shell of the ZAMS
+    /// model at `X = xb`: with less hydrogen they are less opaque and
+    /// radiative, so the shell's bottom rises above them, and mixing them
+    /// into the shell makes them convective again.
+    ShellBand { xb: f64, n: usize },
+    /// The top `n` cells of the ZAMS core at `X = xb`, likewise, with
+    /// carbon-12 scaled by `fc12` (helium taking up the difference).
+    CoreBand { xb: f64, n: usize, fc12: f64 },
 }
 
-/// The frozen 16 Msun ZAMS model with the profile `prof`; `ledoux` and
-/// `set` as the frozen controls (`set` `None`: predictive mixing off).
-fn model(
-    prof: Profile,
-    ledoux: bool,
-    set: Option<&PredictiveParamSet>,
-) -> StarModel {
+/// The frozen 16 Msun ZAMS model with the profile `prof`, the criterion
+/// `ledoux` and the step `dt_yr` (years), predictive mixing off.
+fn model(prof: Profile, ledoux: bool, dt_yr: f64) -> StarModel {
     let ctrl = StarControls {
         initial_mass: 16.0,
         zbase: 0.02,
@@ -146,13 +150,9 @@ fn model(
     let mut m = load_zams_model(ctrl, StarJobControls::default())
         .expect("16 Msun ZAMS");
     m.aux.okay_to_set_mlt_vc = true;
-    m.dt = 1.0e4 * SECYER;
-    let set = set.cloned();
+    m.dt = dt_yr * SECYER;
     m.override_controls_with("test:predictive_oracle", "case", |c| {
         c.use_ledoux_criterion = ledoux;
-        if let Some(s) = set {
-            c.mix_wind.predictive_sets[0] = s;
-        }
     })
     .expect("controls");
     set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
@@ -160,8 +160,25 @@ fn model(
     let sp = m.species;
     let ih = m.iso_names.iter().position(|n| n == "h1").expect("h1");
     let ihe = m.iso_names.iter().position(|n| n == "he4").expect("he4");
+    let ic = m.iso_names.iter().position(|n| n == "c12").expect("c12");
     let x0 = m.xa[ih];
     let zams = m.xa.clone();
+    let core_top0 = (0..nz)
+        .rev()
+        .find(|&k| m.mixing_type[k] != MixingType::ConvectiveMixing)
+        .expect("core")
+        + 1;
+    // The deepest convective zone that does not reach the centre: (top
+    // cell, bottom cell).
+    let conv = |k: usize| m.mixing_type[k] == MixingType::ConvectiveMixing;
+    let shell = (0..nz - 1)
+        .rev()
+        .skip_while(|&k| conv(k) || !(k + 1..nz).any(|j| !conv(j)))
+        .find(|&k| conv(k))
+        .map(|bot| {
+            let top = (0..=bot).rev().find(|&k| !conv(k)).map_or(0, |k| k + 1);
+            (top, bot)
+        });
     // The core shrinks as its hydrogen goes; lay the profile against the
     // core of the model it makes until that core stays put.
     let mut last = 0;
@@ -179,6 +196,15 @@ fn model(
         let (lo, hi) = match prof {
             Profile::Ramp { n, .. } => (core_top.saturating_sub(n), nz),
             Profile::Band { n, .. } => (core_top.saturating_sub(n), core_top),
+            Profile::ShellBand { n, .. } => {
+                let (top, bot) = shell.expect("a convective shell");
+                assert!(
+                    bot + 1 - top > n,
+                    "the shell is thicker than the band"
+                );
+                (bot + 1 - n, bot + 1)
+            }
+            Profile::CoreBand { n, .. } => (core_top0, core_top0 + n),
         };
         for k in lo..hi {
             #[allow(clippy::cast_precision_loss)]
@@ -190,11 +216,18 @@ fn model(
                         xc + (x0 - xc) * ((core_top - k) as f64 / n as f64)
                     }
                 }
-                Profile::Band { xb, .. } => xb,
+                Profile::Band { xb, .. }
+                | Profile::ShellBand { xb, .. }
+                | Profile::CoreBand { xb, .. } => xb,
             };
             let dx = m.xa[k * sp + ih] - x;
             m.xa[k * sp + ih] = x;
             m.xa[k * sp + ihe] += dx;
+            if let Profile::CoreBand { fc12, .. } = prof {
+                let dc = (fc12 - 1.0) * m.xa[k * sp + ic];
+                m.xa[k * sp + ic] += dc;
+                m.xa[k * sp + ihe] -= dc;
+            }
         }
         set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
     }
@@ -213,6 +246,8 @@ struct Case {
     avoid_reversal: &'static str,
     limit_ingestion: &'static str,
     ingestion_factor: f64,
+    /// The step (years).
+    dt_yr: f64,
 }
 
 impl Case {
@@ -227,6 +262,7 @@ impl Case {
             avoid_reversal: "",
             limit_ingestion: "",
             ingestion_factor: 0.0,
+            dt_yr: 1.0e4,
         }
     }
 
@@ -293,7 +329,7 @@ fn same(name: &str, what: &str, a: &[f64], b: &[f64]) {
 /// this crate's outcomes).
 fn compare(c: &Case) -> (usize, Vec<Outcome>) {
     let (name, ledoux) = (c.name, c.ledoux);
-    let off = model(c.prof, ledoux, None);
+    let off = model(c.prof, ledoux, c.dt_yr);
     let nz = off.nz;
     // The frozen step on a copy with the set switched on, from the same
     // mixing state as this crate's table.
@@ -323,7 +359,7 @@ fn compare(c: &Case) -> (usize, Vec<Outcome>) {
     let cells = PredictiveCells {
         dm: &off.dm[..nz],
         xa: &off.xa[..nz * off.species],
-        dxdt_nuc: &off.dxdt_nuc[..nz * off.species],
+        dxdt_nuc: Rates::Given(&off.dxdt_nuc[..nz * off.species]),
         species: off.species,
         dt: off.dt,
         t: &off.t[..nz],
@@ -340,6 +376,40 @@ fn compare(c: &Case) -> (usize, Vec<Outcome>) {
     };
     let outcomes =
         add_predictive_mixing(&mut t, &b, &p, &cells, &mut trial).expect(name);
+    // The same search with each cell's rates computed when first read
+    // (here copied from the whole-model rates): the same table, from
+    // fewer cells.
+    let sp = off.species;
+    let lazy = LazyRates::new(nz, sp, |k, out: &mut [f64]| {
+        out.copy_from_slice(&off.dxdt_nuc[k * sp..(k + 1) * sp]);
+        Ok(())
+    });
+    let mut t_lazy = table(&off);
+    t_lazy.set_cz_boundary_info().expect("cz_bdy_dq");
+    let cells_lazy = PredictiveCells {
+        dxdt_nuc: Rates::Lazy(&lazy),
+        ..cells
+    };
+    let mut trial_lazy = FrozenTrial {
+        base: off.clone(),
+        calls: 0,
+        tol: 1e-8,
+    };
+    let outcomes_lazy = add_predictive_mixing(
+        &mut t_lazy,
+        &b,
+        &p,
+        &cells_lazy,
+        &mut trial_lazy,
+    )
+    .expect(name);
+    assert_eq!(outcomes_lazy, outcomes, "{name}: outcomes with lazy rates");
+    same(name, "lazy D_mix", &t_lazy.d, &t.d);
+    same(name, "lazy conv_vel", &t_lazy.conv_vel, &t.conv_vel);
+    same(name, "lazy cdc", &t_lazy.cdc, &t.cdc);
+    same(name, "lazy cz_bdy_dq", &t_lazy.cz_bdy_dq, &t.cz_bdy_dq);
+    assert_eq!(t_lazy.class, t.class, "{name}: mixing_type with lazy rates");
+    assert!(lazy.computed() < nz, "{name}: lazy rates read every cell");
     same(name, "D_mix", &t.d, &fm.d_mix[..nz]);
     same(name, "conv_vel", &t.conv_vel, &fm.conv_vel[..nz]);
     same(name, "cdc", &t.cdc, &fm.aux.mixing.cdc[..nz]);
@@ -472,6 +542,75 @@ fn reversal_and_ingestion_limits_stop_the_growth_as_in_the_frozen_step() {
     ]);
 }
 
+/// The top 100 cells of the ZAMS core at `X = 0.66`: under the
+/// Schwarzschild criterion the core grows back over 16 of them, so the
+/// limits below stop a growth that has accepted faces.
+const CORE_BAND: Profile = Profile::CoreBand {
+    xb: 0.66,
+    n: 100,
+    fc12: 1.0,
+};
+
+#[test]
+fn reversal_and_ingestion_limits_stop_a_growing_core_after_accepted_faces() {
+    let free = Case::core_top("Schwarzschild core band", CORE_BAND, false);
+    let grew = run(&[(free, Exit::NonConvective)]);
+    assert!(grew > 1, "the free search grew {grew} faces");
+    // Ingestion of hydrogen with MESA's limit at factor 1.
+    let ingest = run(&[(
+        Case {
+            name: "Schwarzschild core band, limit h1 ingestion",
+            limit_ingestion: "h1",
+            ingestion_factor: 1.0,
+            ..free
+        },
+        Exit::Ingestion,
+    )]);
+    // Carbon-12 doubled in the band, so that mixing it in reverses the
+    // core's carbon trend once it outweighs a step's burning.
+    let reversal = run(&[(
+        Case {
+            name: "Schwarzschild core band, twice the c12, avoid c12 reversal",
+            prof: Profile::CoreBand {
+                xb: 0.66,
+                n: 100,
+                fc12: 2.0,
+            },
+            avoid_reversal: "c12",
+            dt_yr: 1.0e3,
+            ..free
+        },
+        Exit::Reversal,
+    )]);
+    for (what, g) in [("ingestion", ingest), ("reversal", reversal)] {
+        assert!(
+            g > 0 && g < grew,
+            "{what}: {g} faces, the free search {grew}"
+        );
+    }
+}
+
+#[test]
+fn a_shell_growing_at_its_bottom_matches_the_frozen_step() {
+    let c = Case {
+        zone_loc: "shell",
+        bdy_loc: "bottom",
+        ..Case::core_top(
+            "Ledoux, shell bottom band X 0.6",
+            Profile::ShellBand { xb: 0.6, n: 8 },
+            true,
+        )
+    };
+    // `zone_loc = 'shell'` searches only zones that reach neither the
+    // centre nor the surface.
+    let (g, o) = compare(&c);
+    let grown: Vec<&Outcome> = o.iter().filter(|o| o.faces > 0).collect();
+    assert_eq!(grown.len(), 1, "one boundary grows: {o:?}");
+    assert_eq!(grown[0].faces, g, "faces");
+    assert!(g > 0, "the shell did not grow");
+    assert_eq!(grown[0].exit, Exit::NonConvective);
+}
+
 #[test]
 fn sets_for_any_zone_and_boundary_match_the_frozen_step() {
     run(&[(
@@ -530,7 +669,7 @@ fn lab_state(m: &StarModel) -> State {
 /// cell is converged to round-off in `ln P_gas`.
 #[allow(clippy::many_single_char_names)]
 fn lab_trials(c: &Case, faces: usize, rel_d: f64) {
-    let off = model(c.prof, c.ledoux, None);
+    let off = model(c.prof, c.ledoux, c.dt_yr);
     let nz = off.nz;
     let mut fm = off.clone();
     let fs = c.frozen_set();
@@ -568,7 +707,7 @@ fn lab_trials(c: &Case, faces: usize, rel_d: f64) {
     let cells = PredictiveCells {
         dm: &off.dm[..nz],
         xa: &xa,
-        dxdt_nuc: &off.dxdt_nuc[..nz * off.species],
+        dxdt_nuc: Rates::Given(&off.dxdt_nuc[..nz * off.species]),
         species: off.species,
         dt: off.dt,
         t: &off.t[..nz],

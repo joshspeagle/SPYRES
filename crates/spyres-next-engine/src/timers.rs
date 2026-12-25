@@ -75,10 +75,17 @@ pub enum Slot {
     Predictive,
     /// Predictive mixing: number of trial evaluations (a count, not ns).
     PredictiveTrials,
+    /// Predictive mixing: the start state's network rates.
+    PredictiveRates,
+    /// Predictive mixing trials: the mixed cells (density at fixed
+    /// `P_gas` and `T`, EOS and opacity).
+    PredictiveCells,
+    /// Predictive mixing trials: the mixing length at the faces.
+    PredictiveFaces,
 }
 
 /// Number of slots.
-pub const N_SLOTS: usize = 30;
+pub const N_SLOTS: usize = 33;
 
 /// Slots that hold counts, not nanoseconds.
 pub const COUNT_SLOTS: [Slot; 2] = [Slot::ComposeCalls, Slot::PredictiveTrials];
@@ -121,6 +128,9 @@ pub const NAMES: [&str; N_SLOTS] = [
     "s_commit",
     "predictive",
     "p_trials",
+    "p_rates",
+    "p_cells",
+    "p_faces",
 ];
 
 /// Adds `v` to `slot` (for count slots).

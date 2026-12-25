@@ -1227,6 +1227,16 @@ impl Composer {
                             t.xa_clean_max_rel[i].max(moved_abs[i] / mass);
                     }
                 });
+                // The burn's released energy, from the network at the
+                // last iterate (one correction short of `y`, within the
+                // stop).
+                if let Some(m) = memo.as_ref() {
+                    let e: f64 = dt
+                        * (0..nz)
+                            .map(|k| state.dm[k] * m.eps[k][0])
+                            .sum::<f64>();
+                    self.safeguards.record(|t| t.burn_energy_last = e);
+                }
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);
                 if let (Some(r), Some(m)) = (self.response, memo.as_ref()) {

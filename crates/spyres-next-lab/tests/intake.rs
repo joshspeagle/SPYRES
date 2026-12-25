@@ -393,6 +393,28 @@ fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
 }
 
 #[test]
+fn a_surface_face_without_mixing_is_refused_and_its_default_is_not() {
+    // `mlt_make_surface_no_mixing` (`turb_info.f90:138`) is not ported:
+    // set, it is refused; at MESA's default `.false.` it is not.
+    let s = scratch_case("surfmix", "  mlt_make_surface_no_mixing = .true.\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(
+        c.report
+            .refused_keys()
+            .contains("mlt_make_surface_no_mixing"),
+        "{:?}",
+        c.report.refused_keys()
+    );
+    let s =
+        scratch_case("surfmix0", "  mlt_make_surface_no_mixing = .false.\n");
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(!c
+        .report
+        .refused_keys()
+        .contains("mlt_make_surface_no_mixing"));
+}
+
+#[test]
 fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // The hand-set run the case run reproduced bit for bit (56 rows):
     // `STAR_MESA_LIMITS=1 STAR_REMESH=1 STAR_SINGLETONS=1

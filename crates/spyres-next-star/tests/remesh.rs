@@ -606,3 +606,105 @@ fn a_surface_cell_limit_splits_the_first_free_cell_below_it() {
         lim.dm[k]
     );
 }
+
+/// `start` with `h1` lowered (and `he4` raised) by a ramp from 0 at face
+/// mass `m_hi` to `dx` at `m_lo` and by `dx` inside it, the density moved
+/// with the mean molecular weight as in [`with_composition_step`].
+/// Returns the state and the cells of the ramp.
+fn with_composition_ramp(
+    start: &State,
+    m_lo: f64,
+    m_hi: f64,
+    dx: f64,
+) -> (State, Vec<usize>) {
+    let mut s = start.clone();
+    let m_face = spyres_next_star::physics::face_masses(&s.dm);
+    let mu = |x: f64, y: f64| 1.0 / (2.0 * x + 0.75 * y + 0.5 * (1.0 - x - y));
+    let mut ramp = Vec::new();
+    for k in 0..s.n_zones() {
+        let mc = m_face[k] - 0.5 * s.dm[k];
+        let frac = ((m_hi - mc) / (m_hi - m_lo)).clamp(0.0, 1.0);
+        if frac > 0.0 && frac < 1.0 {
+            ramp.push(k);
+        }
+        let (x, y) = (s.x.get(H1, k), s.x.get(HE4, k));
+        let d = dx * frac;
+        s.x.set(H1, k, x - d);
+        s.x.set(HE4, k, y + d);
+        s.ln_rho[k] += Exact::ln(mu(x - d, y + d) / mu(x, y));
+    }
+    (s, ramp)
+}
+
+/// MESA's linear reconstruction of the composition in a split cell
+/// (`mesh_adjust.f90:255-287` with `get1_lpp`, `:1720-1807`, `#2225`):
+/// with `split_linear_x` the children of a cell inside a composition
+/// ramp carry `h1` that falls inwards and averages, mass weighted, to
+/// the parent's; by default every child copies the parent's mass
+/// fractions, so faces between children have no composition gradient.
+#[test]
+fn split_cells_in_a_composition_ramp_follow_its_slope_only_when_asked() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let msun = 1.988_409_870_698_051e33;
+    let (ramped, ramp) =
+        with_composition_ramp(&start, 0.10 * msun, 0.16 * msun, 0.1);
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    assert!(!mesh.controls.split_linear_x, "the copy is the default");
+    let split_in_ramp = |new: &State| -> Vec<(usize, Vec<usize>)> {
+        ramp.iter()
+            .filter(|&&k| ramp.contains(&(k - 1)) && ramp.contains(&(k + 1)))
+            .map(|&k| (k, children(&ramped, new, k)))
+            .filter(|(_, c)| c.len() >= 2)
+            .collect()
+    };
+    let copied = remesh(&mut mesh, &ramped, 0.25).expect("the ramp splits");
+    let groups = split_in_ramp(&copied);
+    assert!(!groups.is_empty(), "no cell inside the ramp split");
+    for (k, c) in &groups {
+        for &j in c {
+            assert_eq!(
+                copied.x.get(H1, j).to_bits(),
+                ramped.x.get(H1, *k).to_bits(),
+                "child {j} of cell {k} copies the parent"
+            );
+        }
+    }
+
+    mesh.controls.split_linear_x = true;
+    let linear = remesh(&mut mesh, &ramped, 0.25).expect("the ramp splits");
+    let groups = split_in_ramp(&linear);
+    assert!(!groups.is_empty(), "no cell inside the ramp split");
+    for (k, c) in &groups {
+        let parent = ramped.x.get(H1, *k);
+        // Children run from the surface inwards: h1 falls inwards.
+        for w in c.windows(2) {
+            assert!(
+                linear.x.get(H1, w[1]) < linear.x.get(H1, w[0]),
+                "cell {k}: h1 of its children does not fall inwards"
+            );
+        }
+        let m: f64 = c.iter().map(|&j| linear.dm[j]).sum();
+        let mean: f64 = c
+            .iter()
+            .map(|&j| linear.dm[j] * linear.x.get(H1, j))
+            .sum::<f64>()
+            / m;
+        assert!(
+            (mean - parent).abs() <= 1e-14 * parent,
+            "cell {k}: children's mean h1 {mean} against the parent's {parent}"
+        );
+        for &j in c {
+            let sum: f64 =
+                (0..linear.x.n_species()).map(|s| linear.x.get(s, j)).sum();
+            assert!((sum - 1.0).abs() < 1e-14, "child {j}: sum X = {sum}");
+        }
+    }
+}

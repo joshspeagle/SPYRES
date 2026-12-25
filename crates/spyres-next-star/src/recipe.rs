@@ -222,6 +222,9 @@ pub struct StarConfig {
     /// up to this fraction ([`crate::remesh::MeshControls::max_rel_delta_ie`]);
     /// unused in the local form, whose remap keeps internal energy alone.
     pub mesh_max_rel_delta_ie: f64,
+    /// Lab: split cells take MESA's linear reconstruction of the parent's
+    /// composition ([`crate::remesh::MeshControls::split_linear_x`]).
+    pub mesh_split_linear_x: bool,
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
     pub passes: usize,
@@ -432,6 +435,7 @@ impl StarConfig {
             mesh_ops: (true, true),
             mesh_split_parent: true,
             mesh_max_rel_delta_ie: 0.05,
+            mesh_split_linear_x: false,
             passes: 2,
             keep_first_pass_d: true,
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
@@ -738,6 +742,7 @@ impl StarConfig {
         if self.energy_form == crate::physics::EnergyForm::TotalEnergy {
             mesh.controls.max_rel_delta_ie = self.mesh_max_rel_delta_ie;
         }
+        mesh.controls.split_linear_x = self.mesh_split_linear_x;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let composer = self.composer(&net, &mesh.generation);
@@ -890,6 +895,7 @@ impl StarConfig {
             mesh_ops,
             mesh_split_parent,
             mesh_max_rel_delta_ie,
+            mesh_split_linear_x,
             passes,
             keep_first_pass_d,
             sig_term_limit,
@@ -982,6 +988,7 @@ impl StarConfig {
             ("mesh_ops_split_merge", d(mesh_ops)),
             ("mesh_split_parent", d(mesh_split_parent)),
             ("mesh_max_rel_delta_ie", d(mesh_max_rel_delta_ie)),
+            ("mesh_split_linear_x", d(mesh_split_linear_x)),
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("sig_term_limit", d(sig_term_limit)),

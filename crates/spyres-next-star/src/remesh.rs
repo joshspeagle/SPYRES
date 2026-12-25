@@ -121,6 +121,12 @@ pub struct MeshControls {
     /// pinned a growing convective core's edge in a 1.5 Msun main-sequence
     /// run.
     pub split_parent_state: bool,
+    /// Split cells take MESA's linear reconstruction of the parent's
+    /// composition (`mesh_adjust.f90:255-287` with `get1_lpp`,
+    /// `:1720-1807`, linear branch) instead of the parent's mass
+    /// fractions: in a composition gradient the children differ, so the
+    /// face between them keeps its composition term (lab, `#2225`).
+    pub split_linear_x: bool,
     /// Merge two cells that are both below this multiple of their targets.
     pub merge_below: f64,
     /// Largest difference of any mass fraction between cells that merge.
@@ -328,6 +334,7 @@ impl Default for MeshControls {
             allow_split: true,
             allow_merge: true,
             split_parent_state: true,
+            split_linear_x: false,
             merge_below: 0.5,
             max_dx_merge: 0.01,
             protect_outer: 1,
@@ -1528,6 +1535,11 @@ impl StarMesh {
                     }
                 }
                 CellOp::Split(k, n) => {
+                    let slopes = if self.controls.split_linear_x {
+                        linear_x_slopes(from, k)
+                    } else {
+                        None
+                    };
                     let (r_out, l_out) =
                         (Exact::exp(from.ln_r[k]), from.lum[k]);
                     let (r_in, l_in) = if k + 1 < nz {
@@ -1558,7 +1570,10 @@ impl StarMesh {
                             out.ln_t.push(centre(&from.ln_t, m));
                         }
                         for s in 0..ns {
-                            out.x.set(s, first + j, from.x.get(s, k));
+                            let dx = slopes
+                                .as_ref()
+                                .map_or(0.0, |c1| c1[s] * (m - mc[k]));
+                            out.x.set(s, first + j, from.x.get(s, k) + dx);
                         }
                     }
                     groups.push((first, n, from.dm[k] * self.old_e[k]));
@@ -2100,6 +2115,60 @@ fn is_stalled(iter: u32, r: f64, prev: f64) -> bool {
 /// equation of state ([`StarMesh::energy_resolution`]).
 fn within_resolution(r: f64, limit: f64) -> bool {
     limit.is_finite() && r.abs() <= limit
+}
+
+/// Slopes `d X_s / d m` (g^-1) of cell `k`'s mass fractions as MESA
+/// remaps them (`mesh_adjust.f90:255-287`, `get1_lpp` linear branch at
+/// `:1720-1807`): the mean of the slopes to the neighbouring centres,
+/// zero at an extremum or at the first and last cell, the smaller slope
+/// where the mean would leave the neighbours' range at a face; then the
+/// largest (or, if the slopes sum negative, the smallest) set to minus the
+/// sum of the others so the children still sum to one, and all zero if a
+/// child face would leave `[0, 1]`. `None` when every slope is zero.
+fn linear_x_slopes(from: &State, k: usize) -> Option<Vec<f64>> {
+    let nz = from.n_zones();
+    let ns = from.x.n_species();
+    if k == 0 || k + 1 >= nz {
+        return None;
+    }
+    let dm = &from.dm;
+    let mut c1 = vec![0.0; ns];
+    for (j, c) in c1.iter_mut().enumerate() {
+        let (vm, v0, vp) =
+            (from.x.get(j, k - 1), from.x.get(j, k), from.x.get(j, k + 1));
+        let sm1 = (vm - v0) / ((dm[k - 1] + dm[k]) / 2.0);
+        let s00 = (v0 - vp) / ((dm[k] + dm[k + 1]) / 2.0);
+        if sm1 * s00 <= 0.0 {
+            continue;
+        }
+        let mut b = (sm1 + s00) / 2.0;
+        let half = dm[k] / 2.0;
+        let (e1, e2) = (v0 + b * half, v0 - b * half);
+        if (vm - e1) * (e1 - v0) < 0.0 || (v0 - e2) * (e2 - vp) < 0.0 {
+            b = if sm1.abs() <= s00.abs() { sm1 } else { s00 };
+        }
+        *c = b;
+    }
+    let sum: f64 = c1.iter().sum();
+    let pick = if sum > 0.0 {
+        c1.iter()
+            .enumerate()
+            .fold(0, |a, (i, v)| if *v > c1[a] { i } else { a })
+    } else {
+        c1.iter()
+            .enumerate()
+            .fold(0, |a, (i, v)| if *v < c1[a] { i } else { a })
+    };
+    c1[pick] = 0.0;
+    c1[pick] = -c1.iter().sum::<f64>();
+    for (j, c) in c1.iter().enumerate() {
+        let d = c.abs() * dm[k] / 2.0;
+        let x = from.x.get(j, k);
+        if x + d > 1.0 || x - d < 0.0 {
+            return None;
+        }
+    }
+    c1.iter().any(|v| *v != 0.0).then_some(c1)
 }
 
 #[cfg(test)]

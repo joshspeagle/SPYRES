@@ -148,10 +148,12 @@ impl<P: MathPolicy> FaceInputs<P> {
 }
 
 /// Lab diagnostic (`#2222`): per face `[grad_rad, grad_t, d_mix, a]` of
-/// the last call (entry 0, the surface, unused).
+/// the last call and, when the mixing table is on, its `[mixing_type,
+/// D_mix, grada_face, gradL]` (`NaN` without the table; entry 0, the
+/// surface, unused).
 /// Two logs are equal when they share the same table.
 #[derive(Debug, Clone, Default)]
-pub struct FaceLog(pub Arc<Mutex<Vec<[f64; 4]>>>);
+pub struct FaceLog(pub Arc<Mutex<Vec<[f64; 8]>>>);
 
 impl PartialEq for FaceLog {
     fn eq(&self, other: &Self) -> bool {
@@ -477,6 +479,8 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         work.record(WorkEvent::ProviderZones, 0);
         let mut a = vec![0.0; nz + 1];
         let mut d_face = vec![0.0; nz];
+        let mut logged =
+            self.face_log.as_ref().map(|_| vec![[f64::NAN; 4]; nz]);
         if self.table_on() {
             // MESA's sigma reads `D_mix` (`get_convection_sigmas`,
             // `star/private/mix_info.f90:1406-1423`), with this crate's face
@@ -489,6 +493,16 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
                 a[k] = s * s * t.d[k] / dm_bar;
             }
             d_face[1..nz].copy_from_slice(&t.d[1..nz]);
+            if let Some(l) = logged.as_mut() {
+                for (k, e) in l.iter_mut().enumerate() {
+                    *e = [
+                        f64::from(t.class[k] as u8),
+                        t.d[k],
+                        t.grada[k],
+                        t.grad_l[k],
+                    ];
+                }
+            }
         } else {
             for k in 1..nz {
                 let r = P::exp(state.ln_r[k]);
@@ -524,9 +538,22 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         if let Some(f) = &self.face_log {
             if let Ok(mut v) = f.0.lock() {
                 v.clear();
-                v.extend(prof.iter().zip(&a).map(|((_, o, _), ak)| {
-                    [o.grad_rad.val(), o.grad_t.val(), o.d_mix.val(), *ak]
-                }));
+                let none = vec![[f64::NAN; 4]; nz];
+                let l = logged.as_ref().unwrap_or(&none);
+                v.extend(prof.iter().zip(&a).zip(l).map(
+                    |(((_, o, _), ak), e)| {
+                        [
+                            o.grad_rad.val(),
+                            o.grad_t.val(),
+                            o.d_mix.val(),
+                            *ak,
+                            e[0],
+                            e[1],
+                            e[2],
+                            e[3],
+                        ]
+                    },
+                ));
             }
         }
         if let Some(f) = &self.mixed_faces {
