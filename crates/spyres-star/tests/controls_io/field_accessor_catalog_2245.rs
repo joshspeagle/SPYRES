@@ -250,8 +250,9 @@ fn star_get_field_types_and_ranks_match_mesa_inc_fixture() {
     let decls = load_mesa_field_types("star");
     let mut model = zams_model();
     // Bare `load_zams_model` skips `set_net`/`set_rate_factors`, leaving
-    // `aux.rate_factors` unallocated (`HydroAuxState::new`), unlike MESA's
-    // `model_builder` path (`star/job/run_star_support.f90:1476-1527`).
+    // `aux.rate_factors` unallocated (`HydroAuxState::new` — our fixture state,
+    // not MESA's behavior, which runs `set_net`/`set_rate_factors` on load in
+    // `star/job/run_star_support.f90:1476-1527`).
     assert!(
         matches!(
             star_get_field(&model, "star:rate_factors"),

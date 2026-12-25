@@ -6,7 +6,7 @@
 //! A capped straight run and the restart from its model-10 photo
 //! (`photo_interval = 10`) must write history rows (`history_interval = 10`)
 //! whose every token equals MESA's row of the same model number. The case
-//! is a strict pass whose run_star_extras only checks the final state.
+//! is a strict pass whose `run_star_extras` only checks the final state.
 
 #![forbid(unsafe_code)]
 
