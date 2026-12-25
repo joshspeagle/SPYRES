@@ -377,11 +377,28 @@ const SPLIT_TOL: f64 = 1e-4 * 0.4;
 struct CheckingTransport {
     split: SplitModel,
     last: f64,
+    /// Call (from 1) that fails with a recoverable solve error, as the
+    /// composition solve's rejection does; 0 never.
+    fail_at: u32,
+    calls: u32,
 }
 
 impl CheckingTransport {
     fn new(split: SplitModel) -> Self {
-        Self { split, last: 0.0 }
+        Self {
+            split,
+            last: 0.0,
+            fail_at: 0,
+            calls: 0,
+        }
+    }
+
+    /// Fails its `n`-th call with a recoverable solve error.
+    fn failing_at(n: u32) -> Self {
+        Self {
+            fail_at: n,
+            ..Self::new(SplitModel::None)
+        }
     }
 }
 
@@ -420,6 +437,12 @@ impl<P: MathPolicy> Transport<P> for CheckingTransport {
                 component: "checking-transport",
                 message: "derived data of another state".to_owned(),
             });
+        }
+        self.calls += 1;
+        if self.calls == self.fail_at {
+            return Err(EngineError::Solve(SolveError::Diverged {
+                iteration: 1,
+            }));
         }
         self.last = match self.split {
             SplitModel::None => 0.0,
@@ -594,9 +617,12 @@ impl EventLocator for EventAt {
 /// A recipe of no-op components with a chosen EOS, integrator, event
 /// locator, splitting, burn and transport.
 #[derive(Debug)]
-struct Custom<Eo, In, Ev, Sp, Bu, Tr>(PhantomData<(Eo, In, Ev, Sp, Bu, Tr)>);
+struct Custom<Eo, In, Ev, Sp, Bu, Tr, Nw = NoopNewton>(
+    PhantomData<(Eo, In, Ev, Sp, Bu, Tr, Nw)>,
+);
 
-impl<P, Eo, In, Ev, Sp, Bu, Tr> Recipe<P> for Custom<Eo, In, Ev, Sp, Bu, Tr>
+impl<P, Eo, In, Ev, Sp, Bu, Tr, Nw> Recipe<P>
+    for Custom<Eo, In, Ev, Sp, Bu, Tr, Nw>
 where
     P: MathPolicy,
     Eo: Eos<P>,
@@ -605,6 +631,7 @@ where
     Sp: Splitting,
     Bu: BurnCoupling<P>,
     Tr: Transport<P>,
+    Nw: Newton<DiagonalSolver> + std::fmt::Debug,
 {
     const NAME: &'static str = "custom";
     type Eos = Eo;
@@ -617,7 +644,7 @@ where
     type Limits = NoLimits;
     type Events = Ev;
     type Linear = DiagonalSolver;
-    type Newton = NoopNewton;
+    type Newton = Nw;
     type Splitting = Sp;
     type Burn = Bu;
     type Transport = Tr;
@@ -729,6 +756,128 @@ fn a_retry_after_a_rejected_try_never_hands_transport_stale_microphysics() {
     // construction refresh.
     let refreshes = 1 + 2 + (1 + 2);
     assert_eq!(e.work().provider_zones, refreshes * 3 * NZ as u64);
+}
+
+/// The engine of [`retry_engine`].
+type RetryEngine<Nw> = Engine<
+    Exact,
+    Custom<
+        EchoEos,
+        BackwardEuler,
+        NoEvents,
+        Stages,
+        HeatBurn,
+        CheckingTransport,
+        Nw,
+    >,
+    NoExtras,
+>;
+
+/// A custom engine with Newton `newton`, stages `ops`, a burn that heats
+/// in proportion to the step and `transport`, rejecting `rejections`
+/// tries by the controller.
+fn retry_engine<Nw: Newton<DiagonalSolver> + std::fmt::Debug>(
+    newton: Nw,
+    ops: &[SplitOp],
+    transport: CheckingTransport,
+    rejections: u32,
+) -> RetryEngine<Nw> {
+    let c = custom::<Exact, _, _, _, _, _, _>(
+        EchoEos,
+        BackwardEuler,
+        NoEvents,
+        Stages::of(ops),
+        HeatBurn {
+            heat: 1.0,
+            scaled: true,
+            ..HeatBurn::default()
+        },
+        transport,
+        rejections,
+    );
+    let c = Components {
+        eos: c.eos,
+        opacity: c.opacity,
+        neutrino: c.neutrino,
+        physics: c.physics,
+        mesh: c.mesh,
+        integrator: c.integrator,
+        controller: c.controller,
+        limits: c.limits,
+        events: c.events,
+        linear: c.linear,
+        newton,
+        splitting: c.splitting,
+        burn: c.burn,
+        transport: c.transport,
+    };
+    Engine::new(
+        c,
+        NoExtras,
+        initial_state(),
+        settings(SpeedPreset::Full, shares()),
+    )
+    .expect("the test recipe builds")
+}
+
+#[test]
+fn a_retry_after_a_failed_structure_solve_starts_like_a_retry_after_a_rejection(
+) {
+    // Stages: transport, a burn that heats in proportion to the step,
+    // structure. The first try's structure solve refreshes the microphysics
+    // at its heated iterate and then fails. The retry (half the step) must
+    // invalidate them like any other retry: its transport must see data of
+    // the reset state, and the step must end with the bits of a step whose
+    // first try the controller rejected.
+    let ops = [SplitOp::Transport, SplitOp::Burn, SplitOp::Structure];
+    let mut failed = retry_engine(
+        EvalThenFail::new(1),
+        &ops,
+        CheckingTransport::new(SplitModel::None),
+        0,
+    );
+    let mut rejected = retry_engine(
+        EvalThenFail::new(0),
+        &ops,
+        CheckingTransport::new(SplitModel::None),
+        1,
+    );
+    assert_eq!(accepted_dt(failed.step().unwrap()), 0.5 * DT);
+    assert_eq!(accepted_dt(rejected.step().unwrap()), 0.5 * DT);
+    assert_eq!(failed.retries().solve, 1);
+    assert_eq!(failed.state(), rejected.state());
+}
+
+#[test]
+fn a_retry_after_a_composition_rejection_starts_like_a_retry_after_a_rejection()
+{
+    // Stages: transport, the heating burn, transport again, structure. The
+    // second transport of the first try (after the burn, with microphysics
+    // refreshed for the heated state) fails as the composition solve does
+    // when MESA's limits reject an iterate. The retry's first transport
+    // must see data of the reset state.
+    let ops = [
+        SplitOp::Transport,
+        SplitOp::Burn,
+        SplitOp::Transport,
+        SplitOp::Structure,
+    ];
+    let mut failed = retry_engine(
+        EvalThenFail::new(0),
+        &ops,
+        CheckingTransport::failing_at(2),
+        0,
+    );
+    let mut rejected = retry_engine(
+        EvalThenFail::new(0),
+        &ops,
+        CheckingTransport::new(SplitModel::None),
+        1,
+    );
+    assert_eq!(accepted_dt(failed.step().unwrap()), 0.5 * DT);
+    assert_eq!(accepted_dt(rejected.step().unwrap()), 0.5 * DT);
+    assert_eq!(failed.retries().solve, 1);
+    assert_eq!(failed.state(), rejected.state());
 }
 
 #[test]
@@ -1013,6 +1162,63 @@ impl Newton<DiagonalSolver> for FailingNewton {
         if self.failures > 0 {
             self.failures -= 1;
             return Err(self.error.clone());
+        }
+        self.inner.solve(system, linear, x, tol, work)
+    }
+
+    fn invalidate(&mut self) {
+        Newton::<DiagonalSolver>::invalidate(&mut self.inner);
+    }
+}
+
+/// Newton that evaluates the system once and then fails its first
+/// `failures` solves with a recoverable divergence, as a structure solve
+/// that fails after the microphysics were refreshed at its iterate; then
+/// solves as the no-op Newton does.
+#[derive(Debug)]
+struct EvalThenFail {
+    failures: u32,
+    inner: NoopNewton,
+}
+
+impl EvalThenFail {
+    fn new(failures: u32) -> Self {
+        Self {
+            failures,
+            inner: ModularNewton::new(
+                OneIteration,
+                AlwaysRefresh,
+                FullStep,
+                10,
+            ),
+        }
+    }
+}
+
+impl Component for EvalThenFail {
+    fn name(&self) -> &'static str {
+        "eval-then-fail-newton"
+    }
+
+    fn error_sources(&self) -> &'static [ErrorSource] {
+        &[ErrorSource::Newton]
+    }
+}
+
+impl Newton<DiagonalSolver> for EvalThenFail {
+    fn solve<S: NonlinearSystem>(
+        &mut self,
+        system: &mut S,
+        linear: &mut DiagonalSolver,
+        x: &mut [f64],
+        tol: f64,
+        work: &mut CostCounters,
+    ) -> Result<NewtonOutcome, SolveError> {
+        if self.failures > 0 {
+            self.failures -= 1;
+            let mut f = vec![0.0; x.len()];
+            system.evaluate(x, &ZoneSet::All, &mut f, None, work)?;
+            return Err(SolveError::Diverged { iteration: 1 });
         }
         self.inner.solve(system, linear, x, tol, work)
     }

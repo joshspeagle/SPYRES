@@ -1022,11 +1022,17 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// [`RemeshRefresh`]; every other cell is evaluated afresh. The
     /// providers are deterministic per zone, so a moved cell evaluated at
     /// its state holds exactly what a fresh evaluation gives.
-    fn refresh_moved(&mut self, map: &[Option<usize>]) -> Result<(), MicroError> {
+    fn refresh_moved(
+        &mut self,
+        map: &[Option<usize>],
+    ) -> Result<(), MicroError> {
         let (new, old) = (self.state.current(), self.state.trial());
         let (nz, onz, ns) = (new.n_zones(), old.n_zones(), new.x.n_species());
         let d = &self.derived;
-        if map.len() != nz || d.versions.0.len() != onz || old.x.n_species() != ns {
+        if map.len() != nz
+            || d.versions.0.len() != onz
+            || old.x.n_species() != ns
+        {
             return self.refresh_current();
         }
         let held = self.remesh_refresh == RemeshRefresh::Held;
@@ -1043,7 +1049,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                         && d.versions.0[k] != 0
                         && same(old.ln_rho[k], new.ln_rho[i])
                         && same(old.ln_t[k], new.ln_t[i])
-                        && (0..ns).all(|s| same(old.x.get(s, k), new.x.get(s, i)))
+                        && (0..ns)
+                            .all(|s| same(old.x.get(s, k), new.x.get(s, i)))
                         && (held || exact(k))
                 })
             })
@@ -1413,6 +1420,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         Ok(Prepared::Ready(StepPlan {
             dt,
             tries: 0,
+            retried: 0,
             last_cause,
             watch: StallWatch::default(),
             mark: self.work,
@@ -1441,7 +1449,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         plan.mark = self.work;
         self.work.record(WorkEvent::Try, 1);
         self.state.reset_trial();
-        self.retrying = plan.tries > 0;
+        // Any earlier try of this step, whatever its cause, left derived
+        // data and predictor trust that belong to its abandoned state.
+        self.retrying = plan.retried > 0;
         if self.retrying {
             // The derived data belong to the abandoned try's state.
             self.derived.invalidate();
@@ -1489,6 +1499,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         // own rejections.
         let solve = matches!(cause, RetryCause::Solve(_));
         self.retries.record(&cause);
+        plan.retried += 1;
         if !solve {
             plan.tries += 1;
         }
@@ -2255,7 +2266,12 @@ pub enum Prepared {
 #[derive(Debug)]
 pub struct StepPlan {
     dt: f64,
+    /// Rolled-back tries that count towards `max_tries` (every cause but a
+    /// failed solve).
     tries: u32,
+    /// Every rolled-back try of this step, failed solves included: the next
+    /// try is a retry and must not trust what the abandoned try left.
+    retried: u32,
     last_cause: Option<RetryCause>,
     watch: StallWatch,
     mark: CostCounters,
@@ -2268,10 +2284,17 @@ impl StepPlan {
         self.dt
     }
 
-    /// Tries rolled back so far in this step.
+    /// Tries rolled back so far in this step that count towards the
+    /// engine's `max_tries`: every cause but a failed solve.
     #[must_use]
     pub const fn tries(&self) -> u32 {
         self.tries
+    }
+
+    /// Every try rolled back so far in this step, failed solves included.
+    #[must_use]
+    pub const fn retried(&self) -> u32 {
+        self.retried
     }
 }
 
