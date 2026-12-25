@@ -18,11 +18,10 @@ use spyres_star::{
 
 const NZ: usize = 5;
 
-/// Solver-variable slots that the accessor returns 0-based while MESA's
-/// `s%i_lnd`, ... and the replay map are 1-based. This differs from MESA and
-/// is reported on `#2245` for a decision. These names are left out here,
-/// pending that decision, and nowhere else.
-const KNOWN_SLOT_OFFSET: [&str; 8] = [
+/// Solver-variable and equation slots that `star_get_field` returns 0-based
+/// while MESA's `s%i_lnd`, ... and the replay map are 1-based (`#2246`).
+/// The cross-check verifies `accessor == replay_value - 1` for each name.
+const SOLVER_SLOT_ZERO_BASED: [&str; 8] = [
     "i_dlnd_dt",
     "i_dlnE_dt",
     "i_dv_dt",
@@ -101,8 +100,7 @@ fn star_get_field_reads_the_storage_the_replay_field_map_writes() {
     let mut not_compared = Vec::new();
     let mut mismatches = Vec::new();
     for (e, f) in FIELD_MAP.iter().enumerate() {
-        if !readable_in_accessor(f.mesa) || KNOWN_SLOT_OFFSET.contains(&f.mesa)
-        {
+        if !readable_in_accessor(f.mesa) {
             continue;
         }
         let mut m = new_model();
@@ -139,11 +137,17 @@ fn star_get_field_reads_the_storage_the_replay_field_map_writes() {
         }
         let got = star_get_field(&m, f.mesa)
             .unwrap_or_else(|err| panic!("{}: {err}", f.mesa));
+        let is_zero_based_slot = SOLVER_SLOT_ZERO_BASED.contains(&f.mesa);
         for (k, v) in &written {
+            let expected = match (is_zero_based_slot, v) {
+                (true, Value::Int(i)) => Value::Int(i - 1),
+                _ => v.clone(),
+            };
             match accessor_at(&got, *k) {
-                Some(a) if same(&a, v) => {}
+                Some(a) if same(&a, &expected) => {}
                 other => mismatches.push(format!(
-                    "{} cell {k}: wrote {v:?} via {}, accessor gives {other:?}",
+                    "{} cell {k}: wrote {v:?} via {}, expected {expected:?}, \
+                     accessor gives {other:?}",
                     f.mesa, f.rust
                 )),
             }
@@ -163,4 +167,67 @@ fn star_get_field_reads_the_storage_the_replay_field_map_writes() {
         not_compared.join("\n")
     );
     assert!(compared.len() >= 220, "only {} compared", compared.len());
+}
+
+#[test]
+fn star_get_field_index_sentinels_and_optional_slots_follow_2246() {
+    let mut m = new_model();
+    // 12 optional solver slots return None when disabled (MESA 0).
+    for name in [
+        "i_alpha_RTI",
+        "i_dalpha_RTI_dt",
+        "i_w",
+        "i_dj_rot_dt",
+        "i_dlnR_dt",
+        "i_equ_Hp",
+        "i_equ_w_div_wc",
+        "i_Hp",
+        "i_j_rot",
+        "i_u",
+        "i_v",
+        "i_w_div_wc",
+    ] {
+        assert_eq!(
+            star_get_field(&m, name).unwrap_or_else(|e| panic!("{name}: {e}")),
+            StarFieldValue::None,
+            "{name} disabled must return None"
+        );
+    }
+    // When enabled, optional slots return 0-based index (MESA 1-based - 1).
+    m.layout.i_v = Some(4);
+    m.layout.i_j_rot = Some(5);
+    assert_eq!(
+        star_get_field(&m, "i_v").expect("i_v"),
+        StarFieldValue::Usize(4)
+    );
+    assert_eq!(
+        star_get_field(&m, "i_j_rot").expect("i_j_rot"),
+        StarFieldValue::Usize(5)
+    );
+
+    // Core boundary zones return None when absent.
+    for name in [
+        "co_core_k",
+        "fe_core_k",
+        "he_core_k",
+        "neutron_rich_core_k",
+        "one_core_k",
+    ] {
+        assert_eq!(
+            star_get_field(&m, name).unwrap_or_else(|e| panic!("{name}: {e}")),
+            StarFieldValue::None,
+            "{name} absent must return None"
+        );
+    }
+
+    // k_const_mass unset is 0; net_iso absent entries map to -1.
+    assert_eq!(
+        star_get_field(&m, "k_const_mass").expect("k_const_mass"),
+        StarFieldValue::Usize(0)
+    );
+    m.net_iso = vec![None, Some(0), None];
+    assert_eq!(
+        star_get_field(&m, "net_iso").expect("net_iso"),
+        StarFieldValue::I64Vec(vec![-1, 0, -1])
+    );
 }

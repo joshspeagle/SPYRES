@@ -77,6 +77,11 @@ fn zams_model() -> StarModel {
         .expect("bundled 1 Msun ZAMS model loads")
 }
 
+/// Note: both `STAR_FIELD_CATALOG` and `fields_star.toml` are derived from
+/// the same migration-map source, so this test guards sync drift between the
+/// two generated artifacts rather than independent upstream truth. Upstream
+/// declaration types and ranks are checked separately against
+/// `tests/fixtures/mesa_field_types_26_4_1.tsv` below.
 #[test]
 fn star_field_catalog_rows_equal_migration_map_fragment_rows() {
     let rows = load_map_rows();
@@ -154,6 +159,134 @@ fn star_get_field_returns_value_for_readable_rows_and_declared_error_otherwise()
         "{} rows:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+}
+
+/// Known frozen-accessor type/rank departures relative to MESA `26.4.1` `.inc`
+/// declarations (`#2245`). Do not add entries without citing the `.inc` line.
+const KNOWN_TYPE_SHAPE_DEPARTURES: [&str; 12] = [
+    "star:d_eps_grav_dx",
+    "star:diffusion_d_self",
+    "star:diffusion_dx",
+    "star:dlnE_dxa_for_partials",
+    "star:dlnPeos_dxa_for_partials",
+    "star:edv",
+    "star:extra_diffusion_factor",
+    "star:g_rad",
+    "star:system_clock_at_start_of_step",
+    "star:termination_code",
+    "star:typical_charge",
+    "star:v_rad",
+];
+
+fn load_mesa_field_types(
+    target_scope: &str,
+) -> BTreeMap<String, (String, usize)> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/mesa_field_types_26_4_1.tsv");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let mut map = BTreeMap::new();
+    for line in text.lines() {
+        if line.starts_with('#') || line.starts_with("scope\t") {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() != 6 || cols[0] != target_scope {
+            continue;
+        }
+        let rank: usize = cols[3].parse().expect("numeric rank");
+        map.entry(cols[1].to_ascii_lowercase())
+            .or_insert_with(|| (cols[2].to_string(), rank));
+    }
+    map
+}
+
+fn value_matches_fortran(
+    val: &StarFieldValue,
+    ftype: &str,
+    rank: usize,
+) -> bool {
+    if matches!(val, StarFieldValue::None) && rank == 0 {
+        return true;
+    }
+    match rank {
+        0 => match ftype {
+            "real(dp)" => matches!(val, StarFieldValue::F64(_)),
+            "integer" | "integer(8)" => {
+                matches!(val, StarFieldValue::I64(_) | StarFieldValue::Usize(_))
+            }
+            "logical" => matches!(val, StarFieldValue::Bool(_)),
+            "character" => matches!(val, StarFieldValue::Str(_)),
+            t if t.starts_with("type(auto_diff") => {
+                matches!(val, StarFieldValue::F64(_))
+            }
+            _ => true,
+        },
+        1 => match ftype {
+            "real(dp)" => matches!(val, StarFieldValue::F64Vec(_)),
+            "integer" | "integer(8)" => matches!(val, StarFieldValue::I64Vec(_)),
+            "logical" => matches!(val, StarFieldValue::BoolVec(_)),
+            "character" => matches!(val, StarFieldValue::StrVec(_)),
+            t if t.starts_with("type(auto_diff") => {
+                matches!(val, StarFieldValue::F64Vec(_))
+            }
+            _ => true,
+        },
+        2 => match ftype {
+            "real(dp)" => matches!(val, StarFieldValue::F64Matrix { .. }),
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
+#[test]
+fn star_get_field_types_and_ranks_match_mesa_inc_fixture() {
+    let decls = load_mesa_field_types("star");
+    let model = zams_model();
+    let mut checked = 0_usize;
+    let mut mismatches = Vec::new();
+    let mut known_hit = 0_usize;
+    for d in star_field_catalog() {
+        if !d.readable {
+            continue;
+        }
+        let bare = d.mesa_name.trim_start_matches("star:").to_ascii_lowercase();
+        let Some((ftype, rank)) = decls.get(&bare) else {
+            continue;
+        };
+        let got = star_get_field(&model, d.mesa_name)
+            .unwrap_or_else(|e| panic!("{}: {e}", d.mesa_name));
+        let ok = value_matches_fortran(&got, ftype, *rank);
+        if KNOWN_TYPE_SHAPE_DEPARTURES
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(d.mesa_name))
+        {
+            if !ok {
+                known_hit += 1;
+            }
+            continue;
+        }
+        if !ok {
+            mismatches.push(format!(
+                "{}: declared {ftype} rank={rank}, got {got:?}",
+                d.mesa_name
+            ));
+        }
+        checked += 1;
+    }
+    assert!(checked >= 800, "only {checked} star fields type-checked");
+    assert_eq!(
+        known_hit,
+        KNOWN_TYPE_SHAPE_DEPARTURES.len(),
+        "stale entry in KNOWN_TYPE_SHAPE_DEPARTURES"
+    );
+    assert!(
+        mismatches.is_empty(),
+        "{} type/rank mismatches:\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
     );
 }
 

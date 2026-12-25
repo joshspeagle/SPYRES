@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use crate::common;
 use spyres_binary::{binary_field_catalog, binary_get_field, FieldLookupError};
+use spyres_star::StarFieldValue;
 
 /// `mesa_name`, `status`, `transform` and `issues` of one `[[rows]]` entry.
 struct MapRow {
@@ -74,6 +75,11 @@ fn load_map_rows() -> Vec<MapRow> {
     rows
 }
 
+/// Note: both `BINARY_FIELD_CATALOG` and `fields.toml` are derived from the
+/// same migration-map source, so this test guards sync drift between the two
+/// generated artifacts rather than independent upstream truth. Upstream
+/// declaration types and ranks are checked separately against
+/// `tests/fixtures/mesa_field_types_26_4_1.tsv` below.
 #[test]
 fn binary_field_catalog_rows_equal_migration_map_fragment_rows() {
     let rows = load_map_rows();
@@ -144,6 +150,118 @@ fn binary_get_field_returns_value_for_readable_rows_and_declared_error_otherwise
         "{} rows:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+}
+
+/// Known frozen-accessor type departures relative to MESA `26.4.1`
+/// `binary/public/binary_data.inc` (`#2245`).
+const KNOWN_BINARY_TYPE_DEPARTURES: [&str; 2] = [
+    "binary:ce_b_initial_model_number",
+    "binary:ce_initial_model_number",
+];
+
+fn load_mesa_field_types() -> BTreeMap<(String, String), (String, usize)> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/mesa_field_types_26_4_1.tsv");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let mut map = BTreeMap::new();
+    for line in text.lines() {
+        if line.starts_with('#') || line.starts_with("scope\t") {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() != 6 || (cols[0] != "binary" && cols[0] != "star") {
+            continue;
+        }
+        let rank: usize = cols[3].parse().expect("numeric rank");
+        map.entry((cols[0].to_string(), cols[1].to_ascii_lowercase()))
+            .or_insert_with(|| (cols[2].to_string(), rank));
+    }
+    map
+}
+
+fn value_matches_fortran(
+    val: &StarFieldValue,
+    ftype: &str,
+    rank: usize,
+) -> bool {
+    if matches!(val, StarFieldValue::None) && rank == 0 {
+        return true;
+    }
+    match rank {
+        0 => match ftype {
+            "real(dp)" => matches!(val, StarFieldValue::F64(_)),
+            "integer" | "integer(8)" => {
+                matches!(val, StarFieldValue::I64(_) | StarFieldValue::Usize(_))
+            }
+            "logical" => matches!(val, StarFieldValue::Bool(_)),
+            "character" => matches!(val, StarFieldValue::Str(_)),
+            _ => true,
+        },
+        1 => match ftype {
+            "real(dp)" => matches!(val, StarFieldValue::F64Vec(_)),
+            "integer" | "integer(8)" => matches!(val, StarFieldValue::I64Vec(_)),
+            "logical" => matches!(val, StarFieldValue::BoolVec(_)),
+            "character" => matches!(val, StarFieldValue::StrVec(_)),
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
+#[test]
+fn binary_get_field_types_and_ranks_match_mesa_inc_fixture() {
+    let decls = load_mesa_field_types();
+    let sys = common::build_rlof_binary_with(2.0, 1.4, 5.0);
+    let mut checked = 0_usize;
+    let mut known_hit = 0_usize;
+    let mut mismatches = Vec::new();
+    for d in binary_field_catalog() {
+        if !d.readable {
+            continue;
+        }
+        let bare = d
+            .mesa_name
+            .trim_start_matches("binary:")
+            .to_ascii_lowercase();
+        let Some((ftype, rank)) = decls
+            .get(&("binary".to_string(), bare.clone()))
+            .or_else(|| decls.get(&("star".to_string(), bare.clone())))
+        else {
+            continue;
+        };
+        let got = binary_get_field(&sys, d.mesa_name)
+            .unwrap_or_else(|e| panic!("{}: {e}", d.mesa_name));
+        let ok = value_matches_fortran(&got, ftype, *rank);
+        if KNOWN_BINARY_TYPE_DEPARTURES
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(d.mesa_name))
+        {
+            if !ok {
+                known_hit += 1;
+            }
+            continue;
+        }
+        if !ok {
+            mismatches.push(format!(
+                "{}: declared {ftype} rank={rank}, got {got:?}",
+                d.mesa_name
+            ));
+        }
+        checked += 1;
+    }
+    assert!(checked >= 80, "only {checked} binary fields type-checked");
+    assert_eq!(
+        known_hit,
+        KNOWN_BINARY_TYPE_DEPARTURES.len(),
+        "stale entry in KNOWN_BINARY_TYPE_DEPARTURES"
+    );
+    assert!(
+        mismatches.is_empty(),
+        "{} type/rank mismatches:\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
     );
 }
 

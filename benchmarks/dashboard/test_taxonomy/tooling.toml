@@ -841,3 +841,10 @@ language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Pure-Python checks verifying index-valued migration-map annotations and Rust/Python extras skeleton warnings for 0-based vs 1-based fields (#2246)."
+
+[[tests]]
+path = "tests/unit/test_mesa_field_types_fixture.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Pure-Python checks validating MESA 26.4.1 provenance hashes in tests/fixtures/mesa_field_types_26_4_1.tsv and file:line agreement with fields_star.toml and fields.toml (#2245)."

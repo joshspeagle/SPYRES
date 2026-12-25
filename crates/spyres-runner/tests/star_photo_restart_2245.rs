@@ -45,17 +45,32 @@ impl Drop for Tmp {
 
 fn mesa_history() -> Option<PathBuf> {
     let rel = "runs/star/hot_cool_wind/LOGS/history.data";
-    let data = spyres_utils::resolve_spyres_data_dir();
-    let path = data
-        .parent()
-        .map_or_else(
-            || PathBuf::from("mesa_histories"),
-            |p| p.join("mesa_histories"),
-        )
-        .join(rel);
-    if path.is_file() {
-        return Some(path);
+    let mut candidates = Vec::new();
+    if let Some(v) = std::env::var_os("SPYRES_HISTORIES_DIR") {
+        if !v.is_empty() {
+            candidates.push(PathBuf::from(v));
+        }
     }
+    let data = spyres_utils::resolve_spyres_data_dir();
+    if let Some(parent) = data.parent() {
+        candidates.push(parent.join("mesa_histories"));
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME") {
+        if !xdg.is_empty() {
+            candidates.push(PathBuf::from(xdg).join("spyres/mesa_histories"));
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join(".cache/spyres/mesa_histories"));
+    }
+    candidates.push(PathBuf::from("mesa_histories"));
+    for root in &candidates {
+        let path = root.join(rel);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let path = candidates[0].join(rel);
     assert!(
         !spyres_utils::require_zero_skips_enabled(),
         "missing MESA 26.4.1 reference history `{}` (run `spyres data \

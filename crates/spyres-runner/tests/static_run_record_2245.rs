@@ -256,7 +256,10 @@ fn direct_static_record_holds_every_assignment_of_an_included_inlist() {
         if let Some(name) = code.strip_prefix('&') {
             section = name.trim().to_ascii_lowercase();
         } else if code.contains('=')
-            && ["star_job", "eos", "kap", "controls"].contains(&&*section)
+            && matches!(
+                section.as_str(),
+                "star_job" | "eos" | "kap" | "controls"
+            )
         {
             expected.insert(i + 1);
         }
