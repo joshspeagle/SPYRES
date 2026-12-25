@@ -8,14 +8,14 @@ All notable changes to `SPYRES` (formerly `FlexMESA`) are documented in this fil
 
 Migration-contract release (`#1809`), building on the `v0.1.0` MESA `26.4.1` baseline (tag `26.4.1`, commit `c8c2026`, Zenodo record `19722306`) before any upstream unpin in `v0.3.0` (`#804`). This release adds the searchable MESA-to-SPYRES migration map, provenance-tracking inlist resolver, versioned `spyres-config/1` configuration pipeline, Fortran extras analyzer and skeleton generator, public Python and Rust extras APIs, CI enforcement gates, Layer-4 `spyres-runner` restructuring (`#1841`), and STELLA `S0` through `S1c-3` standalone ports (`#172`).
 
-Acceptance counts from `#1844` (fill from executed campaign artifacts before tagging `v0.2.0`):
+Acceptance counts from `#1844`, measured on release candidate `1cfc1ac43`:
 
-- Default 106-case strict history harness campaign: `<TBD: fill from #1844 acceptance artifacts>`
-- `via_config=true` 106-case strict campaign: `<TBD: fill from #1844 acceptance artifacts>`
-- `rust_extras=true` 106-case strict campaign: `<TBD: fill from #1844 acceptance artifacts>`
-- Photo-restart checks (`--require-photo-restart --min-photo-restarts 67`): `<TBD: fill from #1844 acceptance artifacts>`
-- Cross-platform strict determinism and `CLI ./re` checks: `<TBD: fill from #1844 acceptance artifacts>`
-- Rust `--ignored` suite and Level-2 module-hex checks: `<TBD: fill from #1844 acceptance artifacts>`
+- Default 106-case strict history harness campaign: 106/106 strict `"pass"`, all histories bit-identical to MESA `26.4.1` and all declared artifacts matching ([run 51668022817](https://github.com/joshspeagle/SPYRES/actions/runs/51668022817))
+- `via_config=true` 106-case strict campaign: 106/106 strict `"pass"`, all histories bit-identical to MESA `26.4.1` and all declared artifacts matching ([run 51668026586](https://github.com/joshspeagle/SPYRES/actions/runs/51668026586))
+- `rust_extras=true` 106-case strict campaign: 106/106 strict `"pass"`, all histories bit-identical to MESA `26.4.1` and all declared artifacts matching ([run 51668030538](https://github.com/joshspeagle/SPYRES/actions/runs/51668030538))
+- Photo-restart checks (`--require-photo-restart --min-photo-restarts 67`): 67/67 restarts pass in the default run and 67/67 in the `via_config` run; the other 39 cases are not restarted upstream, and the `rust_extras` run omits restarts by design
+- Cross-platform strict determinism and `CLI ./re` checks: identical bits on `ubuntu-latest` `x86_64` and `macos-latest` `aarch64` with 1 and 4 threads for `1.3M_ms_high_Z` (219 steps) and `jdot_gr_check` (231 steps), run uncapped; `CLI ./re` check passes
+- Rust `--ignored` suite and Level-2 module-hex checks: 40 declared ignored tests accounted for, 0 unexpected; 307,667/307,667 probed module values at 0 ULP over 21 modules
 - Line coverage (Rust unit-only and `src/spyres`): `<TBD: fill from #1844 acceptance artifacts>`
 
 ### Added
@@ -37,6 +37,8 @@ Acceptance counts from `#1844` (fill from executed campaign artifacts before tag
 - **Archive & Test Harness Fixes**: Drained trailing tar padding before closing the `zstd` pipe to prevent `SIGPIPE` (`#2156`), fixed `op_mono` hook test controls and tracked unpackaged `--ignored` fixtures (`#2191`, `#2190`, `#2136`), eliminated vacuous early returns under `SPYRES_REQUIRE_ZERO_SKIPS` (`#2137`), failed loudly on case-run verdicts (`#2082`), and omitted photo-restart flags when `campaign.yml` runs with `rust_extras=true` (`#2095`).
 
 - **Acceptance-Campaign Fixes (`#1844`)**: `spyres-config/1` now carries the `rn` model-copy steps (`pre_copy`) and single-stage log directories, and fails loudly on missing model files (`#2200`, `#2202`); astero search tracks are written again in the `rust_extras` and `via_config` harness modes (`#2203`, `#2204`); the `pulse_fgong_atm` FGONG test compares all 69,535 words exactly against a new MESA capture bundle `mesa-adipls-captures-v2` (`#2190`, `#2199`).
+
+- **Run-Record Provenance (`#2234`)**: Direct runs now record every inlist load and stage reset, static `astero` configuration records use the same data-directory fallback, and the acceptance comparator compares settings provenance like with like (`#2237`).
 
 ### Documentation
 - Added the `v0.2.0` docs audit (`#1906`), `Migrating from MESA` guide (`#2040`), diagnostic instrument switches section (`#2179`), and contributor `Map-Impact:` workflow updates (`#2034`, `#2013`).
