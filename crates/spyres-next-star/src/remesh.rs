@@ -130,6 +130,21 @@ pub struct MeshControls {
     /// fractions: in a composition gradient the children differ, so the
     /// face between them keeps its composition term (lab, `#2225`).
     pub split_linear_x: bool,
+    /// Split cells take limited linear slopes in mass of the parent's
+    /// specific volume `1/rho` and specific internal energy, with the
+    /// limiter of [`linear_composition`] (mean of the slopes to the
+    /// neighbouring centres, zero at an extremum and in the first and last
+    /// cell, the smaller one where the mean would leave the neighbours'
+    /// range at a face). The children's volumes sum to the parent's and
+    /// set the internal faces' radii; each child's `T` is then solved for
+    /// its own energy, the energies summing to the parent's (lab,
+    /// `#2225`). Without it the children copy the parent's density, so
+    /// the pressure step between two of them is only that of their
+    /// composition and the Brunt `B` there reads `-1/chi_T`. MESA
+    /// interpolates the enclosed volume with a monotone cubic over all old
+    /// faces instead (`mesh_adjust.f90:1022-1100`) and keeps each child at
+    /// the averaged energy (`do1_lnT`).
+    pub split_slopes: bool,
     /// Merge two cells that are both below this multiple of their targets.
     pub merge_below: f64,
     /// Largest difference of any mass fraction between cells that merge.
@@ -338,6 +353,7 @@ impl Default for MeshControls {
             allow_merge: true,
             split_parent_state: true,
             split_linear_x: false,
+            split_slopes: false,
             merge_below: 0.5,
             max_dx_merge: 0.01,
             protect_outer: 1,
@@ -1070,7 +1086,8 @@ impl StarMesh {
 
     /// Specific internal energy (erg g^-1) of the cells of `state` that
     /// `ops` split or merge, evaluated exactly (the remap's energy target);
-    /// `NaN` in every kept cell, which the remap does not read.
+    /// `NaN` in every other kept cell, which the remap does not read
+    /// (with `split_slopes`, a split's neighbours are evaluated too).
     fn replaced_e(
         &mut self,
         state: &State,
@@ -1078,14 +1095,23 @@ impl StarMesh {
     ) -> Result<Vec<f64>, EngineError> {
         let nz = state.n_zones();
         let ns = state.x.n_species();
-        let cells: Vec<usize> = ops
+        // With `split_slopes` a split also reads its neighbours' energies
+        // for the slope.
+        let wide = usize::from(self.controls.split_slopes);
+        let mut cells: Vec<usize> = ops
             .iter()
             .flat_map(|op| match *op {
                 CellOp::Keep(_) => 0..0,
-                CellOp::Split(k, _) => k..k + 1,
+                CellOp::Split(k, _) => {
+                    k.saturating_sub(wide)..(k + 1 + wide).min(nz)
+                }
                 CellOp::Merge(k, n) => k..k + n,
             })
             .collect();
+        if wide == 1 {
+            cells.sort_unstable();
+            cells.dedup();
+        }
         let mut e = vec![f64::NAN; nz];
         self.plan_cells.1 += cells.len() as u64;
         if cells.is_empty() {
@@ -1470,14 +1496,26 @@ impl StarMesh {
         let pe_old = cell_specific_pe(&from.dm, &from.ln_r);
         let pe_new = cell_specific_pe(&out.dm, &out.ln_r);
         let (mut shift, mut clamped) = (0.0, 0);
-        let changed =
-            self.ops.iter().filter(|op| !matches!(op, CellOp::Keep(_)));
+        // Each group's operation: one group per split or merge, or with
+        // `split_slopes` one per child of a split.
+        let changed = self.ops.iter().flat_map(|op| {
+            let copies = match *op {
+                CellOp::Keep(_) => 0,
+                CellOp::Split(_, n) if self.controls.split_slopes => n,
+                _ => 1,
+            };
+            std::iter::repeat_n(op, copies)
+        });
         for (g, op) in groups.iter_mut().zip(changed) {
             let (first, n, _) = *g;
             for i in first..first + n {
                 // The old material of new cell `i`: one old cell for a
-                // split, all of them for a merge.
+                // split, all of them for a merge; a child with
+                // `split_slopes` has its own energy.
                 let (e_avg, pe_avg) = match *op {
+                    CellOp::Split(k, _) if self.controls.split_slopes => {
+                        (g.2 / out.dm[i], pe_old[k])
+                    }
                     CellOp::Split(k, _) => (self.old_e[k], pe_old[k]),
                     CellOp::Merge(k, m) => {
                         let dm: f64 = from.dm[k..k + m].iter().sum();
@@ -1584,6 +1622,17 @@ impl StarMesh {
                     };
                     #[allow(clippy::cast_precision_loss)]
                     let sub = from.dm[k] / n as f64;
+                    if self.controls.split_slopes {
+                        self.split_with_slopes(
+                            from,
+                            k,
+                            n,
+                            linear.as_ref(),
+                            &mut out,
+                            &mut groups,
+                        )?;
+                        continue;
+                    }
                     for j in 0..n {
                         #[allow(clippy::cast_precision_loss)]
                         let f = j as f64 / n as f64;
@@ -1649,6 +1698,99 @@ impl StarMesh {
             return Err(err("plan and operations disagree".into()));
         }
         Ok((out, groups))
+    }
+
+    /// Children of old cell `k` with [`MeshControls::split_slopes`]:
+    /// specific volume `v` and specific internal energy `e` linear in mass
+    /// within the parent with limited slopes ([`limited_slope`]), the
+    /// internal faces' `r^3` set by the children's volumes as fractions of
+    /// the parent's (so the radii and densities agree, and the parent's
+    /// faces stay), `ln T` the parent's until the energy solve, and each
+    /// child its own energy group with target `dm e`. The children's `v`
+    /// and `e` sum to the parent's up to rounding.
+    #[allow(clippy::too_many_arguments)]
+    fn split_with_slopes(
+        &self,
+        from: &State,
+        k: usize,
+        n: usize,
+        linear: Option<&(Vec<f64>, Vec<f64>)>,
+        out: &mut State,
+        groups: &mut Groups,
+    ) -> Result<(), EngineError> {
+        let nz = from.n_zones();
+        let ns = from.x.n_species();
+        let first = out.dm.len();
+        let v = |i: usize| Exact::exp(-from.ln_rho[i]);
+        // The slope of `ln T` only starts the energy solve near each
+        // child's answer.
+        let (s_v, s_e, s_t) = if k == 0 || k + 1 >= nz {
+            (0.0, 0.0, 0.0)
+        } else {
+            let dm = [from.dm[k - 1], from.dm[k], from.dm[k + 1]];
+            let three = |a: &[f64]| [a[k - 1], a[k], a[k + 1]];
+            (
+                limited_slope([v(k - 1), v(k), v(k + 1)], dm),
+                limited_slope(three(&self.old_e), dm),
+                limited_slope(three(&from.ln_t), dm),
+            )
+        };
+        if !s_e.is_finite() {
+            return Err(err(format!(
+                "split of cell {k}: no energy of its neighbours for the slope"
+            )));
+        }
+        let r3_out = Exact::exp(3.0 * from.ln_r[k]);
+        let r3_in = if k + 1 < nz {
+            Exact::exp(3.0 * from.ln_r[k + 1])
+        } else {
+            let r = from.inner.r;
+            r * r * r
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let sub = from.dm[k] / n as f64;
+        // Offset of child `j`'s centre from the parent's, from the cell's
+        // own mass: `m - m_c` from face masses near the surface loses
+        // most of its digits (face masses ~1e33 g, cells there ~1e20 g).
+        #[allow(clippy::cast_precision_loss)]
+        let centre = |j: usize| {
+            from.dm[k] * (n as f64 - 2.0 * j as f64 - 1.0) / (2.0 * n as f64)
+        };
+        let vj: Vec<f64> = (0..n).map(|j| v(k) + s_v * centre(j)).collect();
+        let total: f64 = vj.iter().sum();
+        let mut above = 0.0;
+        for (j, &vc) in vj.iter().enumerate() {
+            out.dm.push(sub);
+            out.ln_r.push(if j == 0 {
+                from.ln_r[k]
+            } else {
+                Exact::ln(r3_out + (r3_in - r3_out) * (above / total)) / 3.0
+            });
+            above += vc;
+            #[allow(clippy::cast_precision_loss)]
+            let f = j as f64 / n as f64;
+            let l_in = if k + 1 < nz {
+                from.lum[k + 1]
+            } else {
+                from.inner.l
+            };
+            out.lum.push(from.lum[k] + f * (l_in - from.lum[k]));
+            out.ln_rho.push(-Exact::ln(vc));
+            out.ln_t.push(from.ln_t[k] + s_t * centre(j));
+            for s in 0..ns {
+                let x = linear.map_or_else(
+                    || from.x.get(s, k),
+                    |(c0, c1)| c0[s] + c1[s] * centre(j),
+                );
+                out.x.set(s, first + j, x);
+            }
+            groups.push((
+                first + j,
+                1,
+                sub * (self.old_e[k] + s_e * centre(j)),
+            ));
+        }
+        Ok(())
     }
 
     /// Lab (`#2222`), for the shifted-face test: `from` remapped onto
@@ -2153,6 +2295,31 @@ fn within_resolution(r: f64, limit: f64) -> bool {
     limit.is_finite() && r.abs() <= limit
 }
 
+/// The limited slope (per g, toward the centre) of a cell-averaged
+/// quantity `v = [outer neighbour, cell, inner neighbour]` with cell
+/// masses `dm` in the same order: the mean of the slopes to the two
+/// neighbouring centres, zero at an extremum, and the smaller of the two
+/// where the mean would take a face value outside the range of the cell
+/// and its neighbour (`get1_lpp`, linear branch,
+/// `mesh_adjust.f90:1720-1807`). The cell's value at mass `m` from the
+/// centre is `v[1] + slope (m - m_c)`, `m_c` its centre.
+#[must_use]
+pub fn limited_slope(v: [f64; 3], dm: [f64; 3]) -> f64 {
+    let [vm, v0, vp] = v;
+    let sm1 = (vm - v0) / ((dm[0] + dm[1]) / 2.0);
+    let s00 = (v0 - vp) / ((dm[1] + dm[2]) / 2.0);
+    if sm1 * s00 <= 0.0 {
+        return 0.0;
+    }
+    let mut b = (sm1 + s00) / 2.0;
+    let half = dm[1] / 2.0;
+    let (e1, e2) = (v0 + b * half, v0 - b * half);
+    if (vm - e1) * (e1 - v0) < 0.0 || (v0 - e2) * (e2 - vp) < 0.0 {
+        b = if sm1.abs() <= s00.abs() { sm1 } else { s00 };
+    }
+    b
+}
+
 /// MESA's linear reconstruction of cell `k`'s mass fractions for the
 /// remap (`mesh_adjust.f90:255-287` with `get1_lpp`, linear branch,
 /// `:1720-1807`), as `(c0, c1)`: species `s` at mass coordinate `m` (g,
@@ -2186,19 +2353,10 @@ pub fn linear_composition(
         return (c0, c1);
     }
     for (j, c) in c1.iter_mut().enumerate() {
-        let (vm, v0, vp) = (x.get(j, k - 1), x.get(j, k), x.get(j, k + 1));
-        let sm1 = (vm - v0) / ((dm[k - 1] + dm[k]) / 2.0);
-        let s00 = (v0 - vp) / ((dm[k] + dm[k + 1]) / 2.0);
-        if sm1 * s00 <= 0.0 {
-            continue;
-        }
-        let mut b = (sm1 + s00) / 2.0;
-        let half = dm[k] / 2.0;
-        let (e1, e2) = (v0 + b * half, v0 - b * half);
-        if (vm - e1) * (e1 - v0) < 0.0 || (v0 - e2) * (e2 - vp) < 0.0 {
-            b = if sm1.abs() <= s00.abs() { sm1 } else { s00 };
-        }
-        *c = b;
+        *c = limited_slope(
+            [x.get(j, k - 1), x.get(j, k), x.get(j, k + 1)],
+            [dm[k - 1], dm[k], dm[k + 1]],
+        );
     }
     // Fortran's maxloc and minloc: the first extreme entry.
     let sum: f64 = c1.iter().sum();
@@ -2216,7 +2374,7 @@ pub fn linear_composition(
     for j in 0..ns {
         let d = c1[j].abs() * dm[k] / 2.0;
         if c0[j] + d > 1.0 || c0[j] - d < 0.0 {
-            c1.iter_mut().for_each(|v| *v = 0.0);
+            c1.fill(0.0);
             break;
         }
     }

@@ -225,6 +225,10 @@ pub struct StarConfig {
     /// Lab: split cells take MESA's linear reconstruction of the parent's
     /// composition ([`crate::remesh::MeshControls::split_linear_x`]).
     pub mesh_split_linear_x: bool,
+    /// Lab: split cells take limited linear slopes of the parent's
+    /// specific volume and specific internal energy
+    /// ([`crate::remesh::MeshControls::split_slopes`]).
+    pub mesh_split_slopes: bool,
     /// Lab probe: transport and structure passes per try with `corrector`
     /// (2 = one corrector pass).
     pub passes: usize,
@@ -443,6 +447,7 @@ impl StarConfig {
             mesh_split_parent: true,
             mesh_max_rel_delta_ie: 0.05,
             mesh_split_linear_x: false,
+            mesh_split_slopes: false,
             passes: 2,
             keep_first_pass_d: true,
             bdf2_burn: false,
@@ -768,6 +773,7 @@ impl StarConfig {
             mesh.controls.max_rel_delta_ie = self.mesh_max_rel_delta_ie;
         }
         mesh.controls.split_linear_x = self.mesh_split_linear_x;
+        mesh.controls.split_slopes = self.mesh_split_slopes;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_floor = !self.mesh_mesa_merge_only;
         let composer = self.composer(&net, &mesh.generation);
@@ -922,6 +928,7 @@ impl StarConfig {
             mesh_split_parent,
             mesh_max_rel_delta_ie,
             mesh_split_linear_x,
+            mesh_split_slopes,
             passes,
             keep_first_pass_d,
             bdf2_burn,
@@ -1017,6 +1024,7 @@ impl StarConfig {
             ("mesh_split_parent", d(mesh_split_parent)),
             ("mesh_max_rel_delta_ie", d(mesh_max_rel_delta_ie)),
             ("mesh_split_linear_x", d(mesh_split_linear_x)),
+            ("mesh_split_slopes", d(mesh_split_slopes)),
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),

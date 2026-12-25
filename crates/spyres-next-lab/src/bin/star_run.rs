@@ -672,6 +672,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     cfg.mesh_split_linear_x =
         env.word("STAR_SPLIT_X", &["parent", "linear"])?.as_deref()
             == Some("linear");
+    // `STAR_SPLIT_STATE=slopes` (lab, `#2225`): split cells take limited
+    // linear slopes of the parent's specific volume and energy.
+    cfg.mesh_split_slopes = env
+        .word("STAR_SPLIT_STATE", &["parent", "slopes"])?
+        .as_deref()
+        == Some("slopes");
     let ops = env.word("STAR_MESH_OPS", &["split", "merge", "both"])?;
     cfg.mesh_ops = (
         ops.as_deref() != Some("merge"),
@@ -1456,6 +1462,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SMALL_D", Form::Real),
     ("STAR_SPLIT_PARENT", Form::Flag),
     ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
+    ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
     ("STAR_SURFACE", Form::Words(&["photosphere", "cell"])),
     ("STAR_THERMOHALINE", Form::Real),
     ("STAR_VETO", Form::Real),

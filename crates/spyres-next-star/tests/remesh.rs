@@ -20,7 +20,7 @@ use spyres_next_engine::state::{
 use spyres_next_micro::OracleEos;
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
 use spyres_next_star::physics::thermo_batch;
-use spyres_next_star::remesh::{linear_composition, StarMesh};
+use spyres_next_star::remesh::{limited_slope, linear_composition, StarMesh};
 use spyres_next_star::run::Micro;
 use spyres_next_star::species::Species;
 use spyres_next_star::wind_mesh::WindMesh;
@@ -936,4 +936,266 @@ fn a_trace_species_near_zero_stays_in_zero_one() {
         }
     }
     assert!(c1[2] > 0.0 && c1[2] <= 1e-12, "trace slope {}", c1[2]);
+}
+
+/// EOS output of every cell of `s`.
+fn eos_of(eos: &OracleEos, sp: &Species, s: &State) -> EosOut {
+    let mut out = EosOut::default();
+    Provider::<Exact>::eval_batch(
+        eos,
+        BatchKey::new(s.model_number, 0),
+        &thermo_batch(sp, s),
+        &mut out,
+        &mut (),
+        &mut CostCounters::default(),
+    )
+    .expect("eos");
+    out
+}
+
+/// Old cells of `old` split in `new`, with their children (surface
+/// first), outside the `protect` outer cells and away from the centre.
+fn split_groups(
+    old: &State,
+    new: &State,
+    protect: usize,
+) -> Vec<(usize, Vec<usize>)> {
+    (protect.max(1)..old.n_zones() - 1)
+        .map(|k| (k, children(old, new, k)))
+        .filter(|(_, c)| c.len() >= 2)
+        .collect()
+}
+
+/// The limiter of the split slopes (`get1_lpp`, linear branch,
+/// `mesh_adjust.f90:1720-1807`): a linear profile keeps its slope; next
+/// to a step the mean of the two slopes would carry the step's value
+/// into the face, so the smaller slope, that of the flat side, is
+/// taken; an extremum has none.
+#[test]
+fn the_limited_slope_keeps_a_linear_profile_and_takes_the_flat_side_at_a_step()
+{
+    // Values 3, 2, 1 at centres 1 g apart: slope 1 per g toward the centre.
+    assert_eq!(limited_slope([3.0, 2.0, 1.0], [1.0; 3]), 1.0);
+    // Unequal masses on a linear profile: centres 1.5 g and 2.5 g away.
+    assert_eq!(limited_slope([3.5, 2.0, -0.5], [2.0, 1.0, 4.0]), 1.0);
+    // A step on the inner side: 1.0, 0.99, 0.5 gives slopes 0.01 and 0.49.
+    let s = limited_slope([1.0, 0.99, 0.5], [1.0; 3]);
+    assert_eq!(s, (1.0_f64 - 0.99) / 1.0);
+    assert_eq!(limited_slope([1.0, 2.0, 1.0], [1.0; 3]), 0.0);
+}
+
+/// Children of a split with `split_slopes` (`#2225`): their specific
+/// volumes sum, mass weighted, to the parent's and set the radii of the
+/// internal faces; their energies sum to the parent's; neither leaves
+/// the range of the parent and its two neighbours; and the star keeps
+/// its mass, species and internal energy.
+#[test]
+fn split_children_with_slopes_keep_the_parents_volume_and_energy_without_new_extrema(
+) {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let check_eos = OracleEos::new(micro.eos.chem_id().to_vec());
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let msun = 1.988_409_870_698_051e33;
+    let (old, _) = with_composition_ramp(&start, 0.10 * msun, 0.16 * msun, 0.1);
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    assert!(!mesh.controls.split_slopes, "off by default");
+    mesh.controls.split_slopes = true;
+    mesh.controls.split_linear_x = true;
+    let protect = mesh.controls.protect_outer;
+    let new = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
+    check_conserved(&check_eos, &micro.net.species, &old, &new, protect);
+    let (eo, en) = (
+        eos_of(&check_eos, &micro.net.species, &old),
+        eos_of(&check_eos, &micro.net.species, &new),
+    );
+    let groups = split_groups(&old, &new, protect);
+    assert!(groups.len() > 10, "{} split cells", groups.len());
+    let v = |s: &State, k: usize| Exact::exp(-s.ln_rho[k]);
+    let cube = |s: &State, k: usize| Exact::exp(3.0 * s.ln_r[k]);
+    let mut sloped = 0;
+    for (k, c) in &groups {
+        let near = [k - 1, *k, k + 1];
+        let range = |f: &dyn Fn(usize) -> f64| {
+            let vals = near.map(f);
+            (
+                vals.iter().copied().fold(f64::INFINITY, f64::min),
+                vals.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        let (vlo, vhi) = range(&|i| v(&old, i));
+        let (elo, ehi) = range(&|i| eo.e.val[i]);
+        let vol: f64 = c.iter().map(|&j| new.dm[j] * v(&new, j)).sum();
+        let want = old.dm[*k] * v(&old, *k);
+        assert!(
+            ((vol - want) / want).abs() <= 1e-14,
+            "cell {k}: children's volume {vol:e} against {want:e}"
+        );
+        let en_sum: f64 = c.iter().map(|&j| new.dm[j] * en.e.val[j]).sum();
+        let en_want = old.dm[*k] * eo.e.val[*k];
+        assert!(
+            ((en_sum - en_want) / en_want).abs() <= 1e-12,
+            "cell {k}: children's energy {en_sum:e} against {en_want:e}"
+        );
+        // Geometric volume over specific volume: the parent's ratio in
+        // every child (radii follow the children's volumes).
+        let geo = |s: &State, j: usize| {
+            let inner = if j + 1 < s.n_zones() {
+                cube(s, j + 1)
+            } else {
+                0.0
+            };
+            (cube(s, j) - inner) / (s.dm[j] * v(s, j))
+        };
+        // Rounding of `r^3` at a face, relative to a cell's `Delta r^3`:
+        // `r^3 = exp(3 ln r)` with `ln r` near 25 carries about
+        // `3 * 25 eps` of it; large in thin cells.
+        let rounding = |s: &State, j: usize| {
+            let inner = if j + 1 < s.n_zones() {
+                cube(s, j + 1)
+            } else {
+                0.0
+            };
+            100.0 * f64::EPSILON * cube(s, j) / (cube(s, j) - inner)
+        };
+        let parent = geo(&old, *k);
+        for &j in c {
+            let tol = 1e-13 + rounding(&new, j) + rounding(&old, *k);
+            assert!(
+                ((geo(&new, j) - parent) / parent).abs() <= tol,
+                "child {j} of {k}: geometric over specific volume {:e} against {parent:e}",
+                geo(&new, j)
+            );
+            let (vj, ej) = (v(&new, j), en.e.val[j]);
+            assert!(
+                vj >= vlo * (1.0 - 1e-14) && vj <= vhi * (1.0 + 1e-14),
+                "child {j} of {k}: v {vj:e} outside [{vlo:e}, {vhi:e}]"
+            );
+            assert!(
+                ej >= elo * (1.0 - 1e-12) && ej <= ehi * (1.0 + 1e-12),
+                "child {j} of {k}: e {ej:e} outside [{elo:e}, {ehi:e}]"
+            );
+        }
+        if new.ln_rho[c[0]] != new.ln_rho[c[1]] {
+            sloped += 1;
+        }
+    }
+    assert!(
+        sloped * 2 > groups.len(),
+        "{sloped} of {} split cells sloped",
+        groups.len()
+    );
+}
+
+/// Where neighbouring cells differ only in trace amounts of composition,
+/// the faces between children of a split must step the pressure as
+/// hydrostatic equilibrium does, so that the Brunt `B` there, the
+/// composition's share of that step, stays as small as the composition
+/// difference (`#2225`). Children that copy the parent's density and
+/// temperature step it by the composition alone, about nothing, and `B`
+/// reads `-1/chi_T` whatever the difference.
+#[test]
+fn split_children_with_slopes_step_their_pressure_hydrostatically() {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let check_eos = OracleEos::new(micro.eos.chem_id().to_vec());
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let msun = 1.988_409_870_698_051e33;
+    let (old, _) =
+        with_composition_ramp(&start, 0.10 * msun, 0.16 * msun, 1e-6);
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    mesh.controls.split_linear_x = true;
+    let protect = mesh.controls.protect_outer;
+    let g = 6.674_30e-8;
+    // Ratio of each internal face's pressure step to the hydrostatic one,
+    // and whether `P` rises strictly inwards through each group and its
+    // neighbours.
+    let ratios = |new: &State| -> (Vec<f64>, bool) {
+        let e = eos_of(&check_eos, &micro.net.species, new);
+        let mf = spyres_next_star::physics::face_masses(&new.dm);
+        let mut out = Vec::new();
+        let mut monotone = true;
+        for (_, c) in split_groups(&old, new, protect) {
+            let (a, b) = (c[0] - 1, c[c.len() - 1] + 1);
+            for j in a..b {
+                monotone &= e.ln_p.val[j] < e.ln_p.val[j + 1];
+            }
+            for &j in &c[1..] {
+                let r = Exact::exp(new.ln_r[j]);
+                let p = 0.5
+                    * (Exact::exp(e.ln_p.val[j - 1])
+                        + Exact::exp(e.ln_p.val[j]));
+                let dm_bar = 0.5 * (new.dm[j - 1] + new.dm[j]);
+                let hydro = g * mf[j] * dm_bar
+                    / (4.0 * std::f64::consts::PI * r * r * r * r * p);
+                out.push((e.ln_p.val[j] - e.ln_p.val[j - 1]) / hydro);
+            }
+        }
+        (out, monotone)
+    };
+    let copied = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
+    let (rc, _) = ratios(&copied);
+    assert!(!rc.is_empty());
+    assert!(
+        rc.iter().all(|q| q.abs() < 0.05),
+        "copied children step P by the composition alone: {rc:?}"
+    );
+    mesh.controls.split_slopes = true;
+    let sloped = remesh(&mut mesh, &old, 0.25).expect("a fine mesh splits");
+    let (rs, monotone) = ratios(&sloped);
+    assert!(monotone, "P does not rise strictly inwards through a split");
+    assert!(
+        rs.iter().all(|q| (0.5..=1.5).contains(q)),
+        "pressure steps against hydrostatic: {rs:?}"
+    );
+}
+
+/// At a composition step (`#2222`), children with `split_slopes` take
+/// the density trend of their own side: the limiter keeps the flat
+/// side's slope, so no child moves from its parent by more than the
+/// parent differs from its neighbour of the same composition (the
+/// interpolation between centres moves them by a share of the step).
+#[test]
+fn split_children_with_slopes_at_a_composition_step_keep_their_own_sides_density(
+) {
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let start = zams_model::<Exact>(&toy).expect("toy model").state;
+    let (stepped, k0) =
+        with_composition_step(&start, 0.13 * 1.988_409_870_698_051e33);
+    let mut mesh = StarMesh::new(
+        WindMesh::new(true),
+        &micro.eos,
+        Arc::clone(&micro.net),
+        true,
+    );
+    mesh.controls.split_slopes = true;
+    mesh.controls.split_linear_x = true;
+    let new = remesh(&mut mesh, &stepped, 1.0).expect("the step splits");
+    for (k, same) in [(k0 - 1, k0 - 2), (k0, k0 + 1)] {
+        let c = children(&stepped, &new, k);
+        assert!(c.len() >= 2, "cell {k} at the step splits");
+        let own = (stepped.ln_rho[k] - stepped.ln_rho[same]).abs();
+        let step = (stepped.ln_rho[k0 - 1] - stepped.ln_rho[k0]).abs();
+        for j in c {
+            let d = (new.ln_rho[j] - stepped.ln_rho[k]).abs();
+            assert!(
+                d <= own + 1e-12 && d < 0.1 * step,
+                "child {j} of {k}: moved {d:e} in ln rho, own trend {own:e}, step {step:e}"
+            );
+        }
+    }
 }
