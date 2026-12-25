@@ -189,6 +189,16 @@ pub struct Composer {
     increments: Mutex<Increments>,
 }
 
+/// The sign test's floor for hydrogen off the centre cell, in mass
+/// fraction (`#2226`): an accepted `h1` value down to `-1e-12` is cleaned
+/// to zero, so it moves at most `1e-12` of the star's mass per solve, two
+/// decades below the clean-up bound of `1e-10`, while it lies nine decades
+/// above the rounding-level values (`-1e-21`) at the edge of an exhausted
+/// core that a floor of `0` sent through a second solve on about a fifth of
+/// the steps. The centre keeps `0`, where a cleaned zero ends the run;
+/// a stop below this floor wins ([`Composer::below_stop`]).
+const H1_OFF_CENTRE_FLOOR: f64 = 1e-12;
+
 /// One step's burn increment for [`Composer::bdf2`] (`#2226`): `B = c
 /// B_n + beta dt f(Y)` per cell (molar abundances, mol g^-1), the step's
 /// change less the mixing's (see [`Composer::record_increment`]) plus the
@@ -1071,7 +1081,7 @@ impl Composer {
                             let start: [f64; N] = std::array::from_fn(|i| {
                                 state.x.get(i, k) / am[i] + c * bn[k][i]
                             });
-                            if self.below_stop(&start, am, h1) {
+                            if self.below_stop(&start, am, h1, k + 1 == nz) {
                                 be[k] = true;
                                 added = true;
                             }
@@ -1516,7 +1526,11 @@ impl Composer {
             }
             if stopped && prev.is_some() {
                 let neg: Vec<bool> = (0..nz)
-                    .map(|k| !be[k] && self.below_stop(&y[k], &mass_number, h1))
+                    .map(|k| {
+                        let centre = k + 1 == nz;
+                        !be[k]
+                            && self.below_stop(&y[k], &mass_number, h1, centre)
+                    })
                     .collect();
                 if neg.contains(&true) {
                     self.record_worst("solution", &y, &mass_number);
@@ -1723,17 +1737,24 @@ impl Composer {
     /// The BDF2 sign test of one cell's molar abundances `y` (`#2226`):
     /// whether a mass fraction `A Y` lies below `-stop` (the Newton stop,
     /// the size of a value the solve cannot tell from zero), or `h1`'s
-    /// below `0` (a cleaned zero of hydrogen in the centre ends the run).
-    /// Backward Euler accepts such values too; they reach MESA's clean-up
-    /// like any other.
+    /// below `0` in the centre cell (`centre`: a cleaned zero of hydrogen
+    /// there ends the run) and below `-min(H1_OFF_CENTRE_FLOOR, stop)`
+    /// elsewhere. Backward Euler accepts such values too; they reach
+    /// MESA's clean-up like any other.
     fn below_stop<const N: usize>(
         &self,
         y: &[f64; N],
         mass_number: &[f64],
         h1: usize,
+        centre: bool,
     ) -> bool {
+        let h1_floor = if centre {
+            0.0
+        } else {
+            -H1_OFF_CENTRE_FLOOR.min(self.stop)
+        };
         (0..N).any(|i| {
-            let floor = if i == h1 { 0.0 } else { -self.stop };
+            let floor = if i == h1 { h1_floor } else { -self.stop };
             y[i] * mass_number[i] < floor
         })
     }
@@ -2406,19 +2427,28 @@ mod tests {
     }
 
     #[test]
-    fn the_sign_test_tolerates_minus_the_newton_stop_except_in_hydrogen() {
+    fn the_sign_test_tolerates_minus_the_newton_stop_and_less_in_hydrogen() {
         // Mass fractions are Y A: with A = 4 a molar abundance of
         // -2.5e-14 is X = -1e-13, the stop.
         let c = composer();
         let a = [1.0, 4.0];
         assert_eq!(c.stop.to_bits(), 1e-13f64.to_bits());
-        assert!(!c.below_stop(&[0.1, -2.5e-14], &a, 0), "X = -stop");
-        assert!(c.below_stop(&[0.1, -2.6e-14], &a, 0));
-        assert!(!c.below_stop(&[0.1, -0.0], &a, 0));
+        assert!(!c.below_stop(&[0.1, -2.5e-14], &a, 0, true), "X = -stop");
+        assert!(c.below_stop(&[0.1, -2.6e-14], &a, 0, true));
+        assert!(!c.below_stop(&[0.1, -0.0], &a, 0, true));
         // Hydrogen: any negative value.
-        assert!(c.below_stop(&[-1e-300, 0.2], &a, 0));
-        assert!(!c.below_stop(&[0.0, 0.2], &a, 0));
-        assert!(!c.below_stop(&[-1e-300, 0.2], &a, 1));
+        assert!(c.below_stop(&[-1e-300, 0.2], &a, 0, true));
+        assert!(!c.below_stop(&[0.0, 0.2], &a, 0, true));
+        assert!(!c.below_stop(&[-1e-300, 0.2], &a, 1, true));
+        // Hydrogen off the centre: down to -min(1e-12, stop), here the
+        // stop 1e-13; with a stop of 1e-7, down to -1e-12.
+        assert!(!c.below_stop(&[-1e-13, 0.2], &a, 0, false));
+        assert!(c.below_stop(&[-1.1e-13, 0.2], &a, 0, false));
+        let mut loose = composer();
+        loose.stop = 1e-7;
+        assert!(!loose.below_stop(&[-1e-12, 0.2], &a, 0, false));
+        assert!(loose.below_stop(&[-1.1e-12, 0.2], &a, 0, false));
+        assert!(!loose.below_stop(&[0.1, -2.5e-8], &a, 0, false));
     }
 
     /// `basic.net` mass fractions `h1 he3 he4 c12 n14 o16 ne20 mg24` with
