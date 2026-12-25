@@ -420,7 +420,6 @@ const OFF_SWITCHES: &[(&str, &str)] = &[
     ("use_simple_es_for_kap", "kap_support.f90:302"),
     ("use_mass_corrections", "hydro_momentum.f90, brunt.f90:139"),
     ("make_gradr_sticky_in_solver_iters", "hydro_vars.f90:568"),
-    ("mlt_make_surface_no_mixing", "turb_info.f90:138"),
     ("okay_to_reduce_gradt_excess", "turb_info.f90:422"),
     ("use_superad_reduction", "turb_support.f90:346"),
     (
@@ -610,6 +609,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "mass_lower_limit_for_min_d_mix"),
     ("controls", "mass_upper_limit_for_min_d_mix"),
     ("controls", "min_center_ye_for_min_d_mix"),
+    ("controls", "mlt_make_surface_no_mixing"),
     ("controls", "okay_to_remesh"),
     ("controls", "mesh_delta_coeff"),
     ("controls", "min_dq_for_xa_convective"),
@@ -1336,6 +1336,15 @@ pub fn classify(
         | "mass_lower_limit_for_min_d_mix"
         | "mass_upper_limit_for_min_d_mix"
         | "min_center_ye_for_min_d_mix" => min_d_mix(name, v, cfg)?,
+        "mlt_make_surface_no_mixing" => {
+            cfg.surface_no_mixing = flag(get(name))?;
+            Class::Honoured(if cfg.surface_no_mixing {
+                "the surface face does not mix (turb_info.f90:138-141)"
+            } else {
+                "off, MESA's default"
+            }
+            .to_owned())
+        }
         "okay_to_remesh" => {
             cfg.remesh = remesh;
             cfg.remesh_once = false;

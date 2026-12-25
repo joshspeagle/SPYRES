@@ -165,6 +165,23 @@ impl MixTable {
         self.dq.len()
     }
 
+    /// `mlt_make_surface_no_mixing` (`star/private/turb_info.f90:138-141`,
+    /// `set_no_mixing` at `:291-330`): the surface face (entry 0, MESA's
+    /// face 1) does not mix. Its mixing type becomes `no_mixing` and its
+    /// `D_mix`, `cdc`, convective speed and `gradL` become 0; `gradr`,
+    /// `grada`, the scale height and the mixing length keep the values the
+    /// mixing-length theory gives there, as in MESA.
+    pub fn set_surface_no_mixing(&mut self) {
+        if self.nz() == 0 {
+            return;
+        }
+        self.class[0] = MixClass::None;
+        self.d[0] = 0.0;
+        self.cdc[0] = 0.0;
+        self.conv_vel[0] = 0.0;
+        self.grad_l[0] = 0.0;
+    }
+
     /// `set_cz_boundary_info` (`star/private/mix_info.f90:428-469`): the
     /// position of each convective or semiconvective boundary inside the
     /// cell above it, from the zero of `gradL - gradr` (or `grada -

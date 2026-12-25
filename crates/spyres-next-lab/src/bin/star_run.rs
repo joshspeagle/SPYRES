@@ -82,6 +82,7 @@ fn frozen_dts(
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let t_main = std::time::Instant::now();
     // Every `STAR_*` variable is checked before anything else: an unknown
     // name, or later a value that cannot be read, stops the run.
     let env = Env::new()?;
@@ -422,6 +423,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             spyres_next_star::recipe::CoreDefinition::Faces
         };
     }
+    // `STAR_CORE_END=1` (lab, `#2225`): also write `mass_conv_core_end`,
+    // the face definition, when `mass_conv_core` comes from the mixing
+    // table (default off: the history row then skips the core walk).
+    cfg.core_end_column = flag("STAR_CORE_END", cfg.core_end_column)?;
     // `STAR_FAULT_REMAP_T=<d>` (lab): plant a fault, `ln T` of the first
     // merged cell of each remap off by `d` after the energy solve.
     if let Some(d) = num("STAR_FAULT_REMAP_T")? {
@@ -769,7 +774,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
-    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tdiagnostics\n");
+    steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\tdiagnostics\n");
     let write_profile =
         |s: &spyres_next_engine::state::State| -> std::io::Result<()> {
             if profile_interval.is_none() {
@@ -896,12 +901,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
+    let mut post_sum = 0.0_f64;
     let res = evolve::<Exact>(
         &cfg,
         start,
         xc_stop,
         max_steps,
         |row, rec, st| {
+            let t_write = std::time::Instant::now();
             if profile_interval.is_some_and(|n| st.model_number % n == 0) {
                 let _ = write_profile(st);
             }
@@ -959,6 +966,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             nuc_sums.0 += e_struct;
             nuc_sums.1 += e_comp;
             let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_comp:.6e}");
+            // The row's work after engine.step (rec.post_s) and this
+            // callback's writing up to here; what is left of it (one line
+            // of text and the progress line) is negligible.
+            let post = rec.post_s + t_write.elapsed().as_secs_f64();
+            post_sum += post;
+            let _ =
+                write!(steps_tsv, "\t{:.3}\t{}", post * 1e3, rec.row_glc_calls);
             let d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
                 .map(|(k, v)| format!("{k}: {v}"))
@@ -1014,6 +1028,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             *t += v;
         }
     }
+    let run_s = t_main.elapsed().as_secs_f64();
+    let _ = writeln!(
+        txt,
+        "run time: {run_s:.3} s = engine.step {step_wall:.3} s + rows \
+         {post_sum:.3} s (post_ms: row microphysics, energy balance, \
+         composition term, convection, writing) + start and end {:.3} s",
+        run_s - step_wall - post_sum
+    );
     let _ = writeln!(
         txt,
         "time in engine.step: {step_wall:.3} s over {} steps",
@@ -1445,6 +1467,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_COMPOSE_QUIET_RULE", Form::Flag),
     ("STAR_COMPOSE_STOP", Form::Real),
     ("STAR_CORE_MIXING", Form::Flag),
+    ("STAR_CORE_END", Form::Flag),
     ("STAR_CORRECTOR", Form::Flag),
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
     ("STAR_DT_HISTORY", Form::Text),

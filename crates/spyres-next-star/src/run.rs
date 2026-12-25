@@ -23,9 +23,12 @@ use spyres_next_num::{CostCounters, Exact, MathPolicy, Real};
 
 use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
 use crate::error::ToyError as StarError;
+use crate::ledoux_term::WindowedTerm;
 use crate::mixing::face_profile_with;
 use crate::mlt::Convection;
-use crate::physics::{abar_zbar, thermo_batch};
+use crate::physics::{
+    abar_zbar, face_masses, face_mixing, thermo_batch, CellData,
+};
 use crate::recipe::{StarConfig, StarRecipe};
 use crate::remesh::{PlanInputs, RemapRecord};
 use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
@@ -68,6 +71,37 @@ impl Micro {
                 )
                 .map_err(StarError::Model)
             },
+        )
+    }
+
+    /// The history row of `state` after a step of `dt` (s) from its fresh
+    /// evaluation `eval` (`iters` Newton iterations and `retries` retries in
+    /// the step), with the composition term formed only where the
+    /// row reads it ([`HistoryRow::of_evaluated_windowed`]); also the EOS
+    /// calls of that term. Without `core_walk` the row's `mass_conv_core`
+    /// is `NaN`, for the caller to take from the mixing table.
+    ///
+    /// # Errors
+    /// On an EOS failure or a non-finite term.
+    pub fn history_row(
+        &self,
+        state: &State,
+        dt: f64,
+        eval: &(Derived, NetOut),
+        conv: Convection,
+        (iters, retries): (u64, u64),
+        core_walk: bool,
+    ) -> Result<(HistoryRow, u64), StarError> {
+        HistoryRow::of_evaluated_windowed(
+            &self.net.species,
+            state,
+            dt,
+            eval,
+            conv,
+            self.ledoux.as_ref().map(|(eos, sm)| (eos, *sm)),
+            iters,
+            retries,
+            core_walk,
         )
     }
 
@@ -633,17 +667,9 @@ impl HistoryRow {
         retries: u64,
     ) -> Result<Self, StarError> {
         let eval = micro.evaluate(state)?;
-        let glc = micro.composition_term(state, &eval.0)?;
-        Ok(Self::of_evaluated(
-            &micro.net.species,
-            state,
-            dt,
-            &eval,
-            conv,
-            &glc,
-            iters,
-            retries,
-        ))
+        Ok(micro
+            .history_row(state, dt, &eval, conv, (iters, retries), true)?
+            .0)
     }
 
     /// [`HistoryRow::of`] from a fresh evaluation of `state` already made
@@ -660,7 +686,101 @@ impl HistoryRow {
         iters: u64,
         retries: u64,
     ) -> Self {
-        let (d, net) = eval;
+        let prof = face_profile_with::<Exact>(state, &eval.0, conv, glc);
+        let walked = Self::of_walks(
+            species,
+            state,
+            dt,
+            eval,
+            (iters, retries),
+            true,
+            |k, _| {
+                Ok::<_, core::convert::Infallible>(prof[k].1.d_mix.val() > 0.0)
+            },
+        );
+        match walked {
+            Ok(row) => row,
+            Err(never) => match never {},
+        }
+    }
+
+    /// [`HistoryRow::of_evaluated`] with the convection of each face the
+    /// row reads formed on its own, and under the Ledoux criterion
+    /// (`ledoux`: the term's EOS and smoothing) the composition term only
+    /// where those faces read it ([`WindowedTerm`]); the same row bit for
+    /// bit. Also returns the EOS calls of the term.
+    ///
+    /// # Errors
+    /// On an EOS failure or a non-finite term.
+    #[allow(clippy::too_many_arguments)]
+    pub fn of_evaluated_windowed(
+        species: &Species,
+        state: &State,
+        dt: f64,
+        eval: &(Derived, NetOut),
+        conv: Convection,
+        ledoux: Option<(
+            &Arc<spyres_next_eos::FastEos>,
+            crate::ledoux::Smoothing,
+        )>,
+        iters: u64,
+        retries: u64,
+        core_walk: bool,
+    ) -> Result<(Self, u64), StarError> {
+        let d = &eval.0;
+        let cells = CellData {
+            trial: state,
+            derived: d,
+            net: None,
+        };
+        let m = face_masses(&state.dm);
+        let mut term = ledoux
+            .map(|(eos, sm)| WindowedTerm::<Exact>::new(state, d, eos, sm));
+        let row = Self::of_walks(
+            species,
+            state,
+            dt,
+            eval,
+            (iters, retries),
+            core_walk,
+            |k, outward| {
+                let glc = match term.as_mut() {
+                    Some(t) => {
+                        t.at_walking(k, outward).map_err(StarError::Model)?
+                    }
+                    None => 0.0,
+                };
+                let (_, f, _) = face_mixing(
+                    &cells.plain::<Exact>(k - 1),
+                    &cells.plain::<Exact>(k),
+                    state.dm[k - 1],
+                    state.dm[k],
+                    m[k],
+                    conv,
+                    glc,
+                );
+                Ok::<_, StarError>(f.d_mix.val() > 0.0)
+            },
+        )?;
+        Ok((row, term.map_or(0, |t| t.eos_calls)))
+    }
+
+    /// The row with `convects(k, outward)` saying whether face `k`
+    /// (`1 <= k < nz`) convects, asked in the order of the two walks:
+    /// the core walk from the centre outward (`outward` true), then the
+    /// envelope walk from the surface inward. Without `core_walk` the core
+    /// walk is skipped and `mass_conv_core` is `NaN`.
+    #[allow(clippy::too_many_arguments)]
+    fn of_walks<E>(
+        species: &Species,
+        state: &State,
+        dt: f64,
+        eval: &(Derived, NetOut),
+        (iters, retries): (u64, u64),
+        core_walk: bool,
+        mut convects: impl FnMut(usize, bool) -> Result<bool, E>,
+    ) -> Result<Self, E> {
+        let (_, net) = eval;
         let nz = state.n_zones();
         let c = nz - 1;
         let lum = state.lum[0];
@@ -668,13 +788,13 @@ impl HistoryRow {
         let teff4 = lum / (FOUR_PI * r * r * SIGMA_SB);
         let mass: f64 = state.dm.iter().sum();
         let lnuc: f64 = (0..nz).map(|k| state.dm[k] * net.eps_nuc.val[k]).sum();
-        let prof = face_profile_with::<Exact>(state, d, conv, glc);
-        // Convective core: from the centre outwards while faces convect.
-        let mut mcc = 0.0;
+        // Convective core: from the centre outwards while faces convect
+        // (not walked without `core_walk`: NaN, for the mixing table's).
+        let mut mcc = if core_walk { 0.0 } else { f64::NAN };
         let mut m = 0.0;
-        for k in (1..nz).rev() {
+        for k in (1..nz).rev().take_while(|_| core_walk) {
             m += state.dm[k];
-            if prof[k].1.d_mix.val() > 0.0 {
+            if convects(k, true)? {
                 mcc = m;
             } else {
                 break;
@@ -688,7 +808,7 @@ impl HistoryRow {
         let mut inside = false;
         for k in 1..nz {
             m += state.dm[k - 1];
-            if prof[k].1.d_mix.val() > 0.0 {
+            if convects(k, false)? {
                 inside = true;
                 menv = m;
             } else if inside {
@@ -708,7 +828,7 @@ impl HistoryRow {
                 .sum();
             l10((l / L_SUN).max(1e-99))
         };
-        Self {
+        Ok(Self {
             model_number: state.model_number,
             star_age: state.age / YEAR,
             log_dt: l10(dt / YEAR),
@@ -730,7 +850,7 @@ impl HistoryRow {
             cno: category_l(1),
             tri_alpha: category_l(2),
             mass_conv_core_end: None,
-        }
+        })
     }
 
     /// Moves the default `mass_conv_core` to `mass_conv_core_end` and puts
@@ -742,6 +862,14 @@ impl HistoryRow {
         if let Some(c) = core {
             self.mass_conv_core = c / M_SUN;
         }
+        self
+    }
+
+    /// `mass_conv_core` set to `core` (g), from the mixing table, with no
+    /// `mass_conv_core_end` column.
+    #[must_use]
+    pub fn with_core(mut self, core: f64) -> Self {
+        self.mass_conv_core = core / M_SUN;
         self
     }
 
@@ -839,6 +967,15 @@ pub struct StepRecord {
     /// Row microphysics: wall time (s) and what the shift did (`None` for a
     /// fresh evaluation, [`crate::rowmicro`]).
     pub row: (f64, Option<ShiftStats>),
+    /// Wall time (s) of the work after `engine.step` that builds the
+    /// step's history row: the row microphysics and energy balance
+    /// ([`measure`]), the composition term and convection the row reads,
+    /// and the row itself; not in `wall_s`. The output callback's own
+    /// writing comes after it and is timed by the caller.
+    pub post_s: f64,
+    /// EOS calls of the row's composition term (`0` under the
+    /// Schwarzschild criterion).
+    pub row_glc_calls: u64,
     /// Balance of the remap the step began with, if any
     /// ([`RemapBalance`]).
     pub remap: Option<RemapBalance>,
@@ -1039,17 +1176,11 @@ fn start_rows(
     cfg: &StarConfig,
 ) -> Result<(Vec<HistoryRow>, Option<(State, (Derived, NetOut))>), StarError> {
     let start_eval = micro.evaluate(start)?;
-    let glc = micro.composition_term(start, &start_eval.0)?;
-    let history = vec![HistoryRow::of_evaluated(
-        &micro.net.species,
-        start,
-        start.dt,
-        &start_eval,
-        cfg.conv,
-        &glc,
-        0,
-        0,
-    )];
+    let history = vec![
+        micro
+            .history_row(start, start.dt, &start_eval, cfg.conv, (0, 0), true)?
+            .0,
+    ];
     Ok((
         history,
         cfg.energy_check.then(|| (start.clone(), start_eval)),
@@ -1493,7 +1624,7 @@ pub fn evolve<P: MathPolicy>(
     }
     let (mut engine, mesh, budgeted) = star_engine(cfg, &micro, start)?;
     let (mesh_generation, plan_slot) = (&mesh.generation, &mesh.plan);
-    if mesh.core.is_some() {
+    if mesh.core.is_some() && cfg.core_end_column {
         for r in &mut history {
             *r = r.with_table_core(None);
         }
@@ -1519,6 +1650,7 @@ pub fn evolve<P: MathPolicy>(
         let tm1 = timers::snapshot();
         let ct1 = timers::counts();
         let wall = t0.elapsed().as_secs_f64();
+        let t_post = Instant::now();
         let (dt, assessment) = match outcome {
             Ok(StepOutcome::Accepted {
                 dt,
@@ -1549,6 +1681,8 @@ pub fn evolve<P: MathPolicy>(
             energy: None,
             total_energy: f64::NAN,
             row: (0.0, None),
+            post_s: 0.0,
+            row_glc_calls: 0,
             remap: None,
             ledger: None,
             scheme: None,
@@ -1589,27 +1723,29 @@ pub fn evolve<P: MathPolicy>(
         if let Some(slot) = plan_slot {
             hand_to_plan(slot, engine.state(), &cur_eval, exact.as_deref());
         }
-        let glc = micro.composition_term(engine.state(), &cur_eval.0)?;
-        let mut row = HistoryRow::of_evaluated(
-            &micro.net.species,
+        let (mut row, row_glc_calls) = micro.history_row(
             engine.state(),
             dt,
             &cur_eval,
             cfg.conv,
-            &glc,
-            w.iterations,
-            w.tries.saturating_sub(1),
-        );
+            (w.iterations, w.tries.saturating_sub(1)),
+            mesh.core.is_none() || cfg.core_end_column,
+        )?;
+        rec.row_glc_calls = row_glc_calls;
         if let Some(c) = &mesh.core {
-            row = row.with_table_core(Some(
-                c.lock().map_or(f64::NAN, |mut g| {
-                    core::mem::replace(&mut *g, f64::NAN)
-                }),
-            ));
+            let core = c.lock().map_or(f64::NAN, |mut g| {
+                core::mem::replace(&mut *g, f64::NAN)
+            });
+            row = if cfg.core_end_column {
+                row.with_table_core(Some(core))
+            } else {
+                row.with_core(core)
+            };
         }
         if cfg.energy_check {
             kept = Some((engine.state().clone(), cur_eval));
         }
+        rec.post_s = t_post.elapsed().as_secs_f64();
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);

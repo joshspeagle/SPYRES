@@ -218,52 +218,69 @@ where
         ));
     }
     let mut b = vec![0.0; nz];
-    // `crad` of `const_def` (erg cm^-3 K^-4).
-    let crad = crate::consts::A_RAD;
-    for k in 1..nz {
-        let t_face = face_value(inp.t, inp.dq, k);
-        let rho_face = face_value(inp.rho, inp.dq, k);
-        let chi_t_face = face_value(inp.chi_t, inp.dq, k);
-        let log_t = P::log10(t_face);
-        let log_rho = P::log10(rho_face);
-        if !log_t.is_finite() || !log_rho.is_finite() {
-            return Err(format!(
-                "brunt_b: face {k} has logT {log_t}, logRho {log_rho}"
-            ));
-        }
-        let prad_face = crad * t_face * t_face * t_face * t_face / 3.0;
-        let xa_own = &inp.xa[k * ns..(k + 1) * ns];
-        let xa_out = &inp.xa[(k - 1) * ns..k * ns];
-        let same = xa_own
-            .iter()
-            .zip(xa_out)
-            .all(|(a, c)| a.to_bits() == c.to_bits());
-        let (ln_p1, ln_p2) = if same {
-            (0.0, 0.0)
-        } else {
-            // MESA's `lnP1` with `xa(:, k)`, `lnP2` with `xa(:, k-1)`.
-            let own =
-                P::ln(prad_face + P::exp(ln_pgas(rho_face, t_face, xa_own)?));
-            let out =
-                P::ln(prad_face + P::exp(ln_pgas(rho_face, t_face, xa_out)?));
-            (own, out)
-        };
-        let mut delta_lnp = inp.ln_peos[k - 1] - inp.ln_peos[k];
-        if delta_lnp > -1e-50 {
-            let alfa = inp.dq[k - 1] / (inp.dq[k - 1] + inp.dq[k]);
-            let p_point = alfa * inp.peos[k] + (1.0 - alfa) * inp.peos[k - 1];
-            let r = inp.r[k];
-            let dlnp_dm = -inp.cgrav * inp.m[k]
-                / (crate::consts::FOUR_PI * (r * r * r * r) * p_point);
-            delta_lnp = dlnp_dm * inp.dm_bar[k];
-        }
-        let bk = (ln_p1 - ln_p2) / delta_lnp / chi_t_face;
-        if !bk.is_finite() {
-            return Err(format!("brunt_b: bad B at face {k}: {bk}"));
-        }
-        b[k] = bk;
+    for (k, bk) in b.iter_mut().enumerate().skip(1) {
+        *bk = brunt_b_face::<P, F>(inp, k, &mut ln_pgas)?;
     }
     Ok(b)
+}
+
+/// [`brunt_b`] at face `k >= 1` alone, the same operations in the same
+/// order; reads cells `k - 1` and `k` of `inp` and nothing else (the
+/// caller checks the slice lengths).
+///
+/// # Errors
+///
+/// As [`brunt_b`], for this face.
+pub(crate) fn brunt_b_face<P: MathPolicy, F>(
+    inp: &BruntIn<'_>,
+    k: usize,
+    ln_pgas: &mut F,
+) -> Result<f64, String>
+where
+    F: FnMut(f64, f64, &[f64]) -> Result<f64, String>,
+{
+    let ns = inp.ns;
+    // `crad` of `const_def` (erg cm^-3 K^-4).
+    let crad = crate::consts::A_RAD;
+    let t_face = face_value(inp.t, inp.dq, k);
+    let rho_face = face_value(inp.rho, inp.dq, k);
+    let chi_t_face = face_value(inp.chi_t, inp.dq, k);
+    let log_t = P::log10(t_face);
+    let log_rho = P::log10(rho_face);
+    if !log_t.is_finite() || !log_rho.is_finite() {
+        return Err(format!(
+            "brunt_b: face {k} has logT {log_t}, logRho {log_rho}"
+        ));
+    }
+    let prad_face = crad * t_face * t_face * t_face * t_face / 3.0;
+    let xa_own = &inp.xa[k * ns..(k + 1) * ns];
+    let xa_out = &inp.xa[(k - 1) * ns..k * ns];
+    let same = xa_own
+        .iter()
+        .zip(xa_out)
+        .all(|(a, c)| a.to_bits() == c.to_bits());
+    let (ln_p1, ln_p2) = if same {
+        (0.0, 0.0)
+    } else {
+        // MESA's `lnP1` with `xa(:, k)`, `lnP2` with `xa(:, k-1)`.
+        let own = P::ln(prad_face + P::exp(ln_pgas(rho_face, t_face, xa_own)?));
+        let out = P::ln(prad_face + P::exp(ln_pgas(rho_face, t_face, xa_out)?));
+        (own, out)
+    };
+    let mut delta_lnp = inp.ln_peos[k - 1] - inp.ln_peos[k];
+    if delta_lnp > -1e-50 {
+        let alfa = inp.dq[k - 1] / (inp.dq[k - 1] + inp.dq[k]);
+        let p_point = alfa * inp.peos[k] + (1.0 - alfa) * inp.peos[k - 1];
+        let r = inp.r[k];
+        let dlnp_dm = -inp.cgrav * inp.m[k]
+            / (crate::consts::FOUR_PI * (r * r * r * r) * p_point);
+        delta_lnp = dlnp_dm * inp.dm_bar[k];
+    }
+    let bk = (ln_p1 - ln_p2) / delta_lnp / chi_t_face;
+    if !bk.is_finite() {
+        return Err(format!("brunt_b: bad B at face {k}: {bk}"));
+    }
+    Ok(bk)
 }
 
 /// Binomial-weighted smoothing over `2 ns + 1` cells, end points kept
@@ -274,14 +291,7 @@ where
 pub fn weighted_smoothing(dd: &mut [f64], ns: usize) {
     let n = dd.len();
     let old = dd.to_vec();
-    let mweight = 2 * ns + 1;
-    let mut weight = vec![0.0_f64; mweight];
-    weight[0] = 1.0;
-    for i in 0..mweight - 1 {
-        for j in (1..=i + 1).rev() {
-            weight[j] += weight[j - 1];
-        }
-    }
+    let weight = smoothing_weights(ns);
     for i in 1..n.saturating_sub(1) {
         let mut sweight = 0.0_f64;
         let mut v = 0.0_f64;
@@ -329,6 +339,79 @@ pub fn threshold_smoothing(dd: &mut [f64], thresh: f64, ns: usize) {
             weighted_smoothing(&mut dd[i_a..=i_b], ns);
         }
     }
+}
+
+/// The binomial weights of [`weighted_smoothing`] with half-width `ns`,
+/// formed in the same order.
+#[must_use]
+pub fn smoothing_weights(ns: usize) -> Vec<f64> {
+    let mweight = 2 * ns + 1;
+    let mut weight = vec![0.0_f64; mweight];
+    weight[0] = 1.0;
+    for i in 0..mweight - 1 {
+        for j in (1..=i + 1).rev() {
+            weight[j] += weight[j - 1];
+        }
+    }
+    weight
+}
+
+/// Entry `k` of [`composition_term`] of `b`, bit for bit, from the
+/// entries of `b` in `k - ns ..= k + ns` alone (`ns = s.num_cells`;
+/// `weight`: [`smoothing_weights`] of `ns`). Entries outside that window
+/// are not read, so they may be unset.
+///
+/// [`threshold_smoothing`] smooths each run of entries with
+/// `|b| >= threshold` on its own and keeps the run's two ends; within a
+/// run [`weighted_smoothing`] reads at most `ns` entries on either side,
+/// clipped to the run. Whether `k` is in a run, is one of its ends, and
+/// where the run is clipped within the window are all decided by the
+/// window's entries, and the sums are taken in the same order.
+#[must_use]
+pub fn composition_term_at(
+    b: &[f64],
+    k: usize,
+    s: Smoothing,
+    weight: &[f64],
+) -> f64 {
+    let ns = s.num_cells;
+    let n = b.len();
+    let above = |j: usize| b[j].abs() >= s.threshold;
+    if ns == 0 || !above(k) {
+        return b[k];
+    }
+    // Run ends, as threshold_smoothing finds them, clipped to the window.
+    let (lo, hi) = (k.saturating_sub(ns), (k + ns).min(n - 1));
+    let mut run_lo = k;
+    while run_lo > lo && above(run_lo - 1) {
+        run_lo -= 1;
+    }
+    let mut run_hi = k;
+    while run_hi < hi && above(run_hi + 1) {
+        run_hi += 1;
+    }
+    let first = k == 0 || !above(k - 1);
+    let last = k == n - 1 || !above(k + 1);
+    if first || last {
+        return b[k];
+    }
+    let mut sweight = 0.0_f64;
+    let mut v = 0.0_f64;
+    for j in (run_lo..=k).rev() {
+        let w = weight[ns + j - k];
+        sweight += w;
+        v += b[j] * w;
+    }
+    for j in k + 1..=run_hi {
+        let w = weight[ns + j - k];
+        sweight += w;
+        v += b[j] * w;
+    }
+    if sweight > 0.0 {
+        let inv = 1.0 / sweight;
+        v *= inv;
+    }
+    v
 }
 
 /// `gradL_composition_term` from the unsmoothed `brunt_B`

@@ -413,18 +413,21 @@ fn glitch_removal_and_the_min_d_mix_floor_come_from_the_inlist() {
 }
 
 #[test]
-fn a_surface_face_without_mixing_is_refused_and_its_default_is_not() {
-    // `mlt_make_surface_no_mixing` (`turb_info.f90:138`) is not ported:
-    // set, it is refused; at MESA's default `.false.` it is not.
+fn a_surface_face_without_mixing_is_read_into_the_configuration() {
+    // `mlt_make_surface_no_mixing` (`turb_info.f90:138-141`): set, the
+    // surface face of the mixing table does not mix; at MESA's default
+    // `.false.` it mixes as the mixing-length theory says. Neither is
+    // refused.
     let s = scratch_case("surfmix", "  mlt_make_surface_no_mixing = .true.\n");
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     assert!(
-        c.report
+        !c.report
             .refused_keys()
             .contains("mlt_make_surface_no_mixing"),
         "{:?}",
         c.report.refused_keys()
     );
+    assert!(c.config.surface_no_mixing);
     let s =
         scratch_case("surfmix0", "  mlt_make_surface_no_mixing = .false.\n");
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
@@ -432,6 +435,7 @@ fn a_surface_face_without_mixing_is_refused_and_its_default_is_not() {
         .report
         .refused_keys()
         .contains("mlt_make_surface_no_mixing"));
+    assert!(!c.config.surface_no_mixing);
 }
 
 #[test]

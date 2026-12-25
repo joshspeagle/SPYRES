@@ -241,7 +241,8 @@ fn a_table_without_overshoot_reports_the_core_top_inside_its_cell() {
 }
 
 /// The history's `mass_conv_core` takes MESA's definition wherever the
-/// mixing table exists, with the face definition as `mass_conv_core_end`;
+/// mixing table exists, with the face definition as `mass_conv_core_end`
+/// when that column is requested ([`StarConfig::core_end_column`]);
 /// without the table it keeps the face definition and the settings say so,
 /// and asking for the table's definition there stops the run with an
 /// error that names it (`#2225`).
@@ -273,7 +274,23 @@ fn the_core_column_follows_the_mixing_table_by_default_and_names_the_faces_witho
     let out = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
         .expect("run with the table");
     assert!(out.history.len() > 1);
-    assert!(out.history.iter().all(|r| r.mass_conv_core_end.is_some()));
+    // The face definition is a requested column (off by default): the
+    // row then skips the core walk and every other column is unchanged.
+    assert!(out.history.iter().all(|r| r.mass_conv_core_end.is_none()));
+    cfg.core_end_column = true;
+    let with_end = evolve::<Exact>(&cfg, s.clone(), 0.0, 2, |_, _, _| {})
+        .expect("run with the table and the face column");
+    assert!(with_end
+        .history
+        .iter()
+        .all(|r| r.mass_conv_core_end.is_some()));
+    assert_eq!(with_end.history.len(), out.history.len());
+    for (a, b) in with_end.history.iter().zip(&out.history) {
+        let mut a = *a;
+        a.mass_conv_core_end = None;
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+    }
+    cfg.core_end_column = false;
 
     cfg.glitches = None;
     cfg.core_definition = CoreDefinition::Table;

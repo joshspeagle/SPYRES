@@ -199,6 +199,10 @@ pub struct StarConfig {
     /// MESA's `set_min_D_mix` (`None`: off, MESA's default)
     /// ([`crate::mixing::ConvectiveMixing::min_d_mix`]).
     pub min_d_mix: Option<crate::glitches::MinDMix>,
+    /// MESA's `mlt_make_surface_no_mixing` (default off): the surface face
+    /// of the mixing table does not mix
+    /// ([`crate::mixing::ConvectiveMixing::surface_no_mixing`]).
+    pub surface_no_mixing: bool,
     /// MESA's predictive mixing (`#2225`, P3b; no sets, MESA's default:
     /// off) ([`crate::mixing::ConvectiveMixing::predictive`]). It needs
     /// the coupled composition, so that the search sees the try's start
@@ -254,6 +258,11 @@ pub struct StarConfig {
     /// ([`CoreDefinition`], `#2225`); default [`CoreDefinition::Auto`]:
     /// MESA's wherever the mixing table exists.
     pub core_definition: CoreDefinition,
+    /// Whether the history carries `mass_conv_core_end`, the face
+    /// definition of the core mass, when `mass_conv_core` comes from the
+    /// mixing table (`#2225`); default off. It costs the history row a walk
+    /// of the convection of every core face, with its composition term.
+    pub core_end_column: bool,
     /// MESA's `conv_core_gap_dq_limit` for that column (default 0).
     pub conv_core_gap_dq_limit: f64,
     /// How the composition block system is solved: LU in the form without
@@ -490,6 +499,7 @@ impl StarConfig {
             overshoot: crate::overshoot::Overshoot::default(),
             glitches: None,
             min_d_mix: None,
+            surface_no_mixing: false,
             predictive: crate::predictive::Predictive::default(),
             remesh_once: false,
             mesh_mesa_merge_only: false,
@@ -505,6 +515,7 @@ impl StarConfig {
             sig_term_limit: crate::mixing::SIG_TERM_LIMIT,
             face_log: None,
             core_definition: CoreDefinition::Auto,
+            core_end_column: false,
             conv_core_gap_dq_limit: 0.0,
             compose_block: crate::block_solve::Settings::new(
                 crate::block_solve::Kernel::Lu,
@@ -923,6 +934,7 @@ impl StarConfig {
                     .collect();
                 t.glitches = self.glitches;
                 t.min_d_mix = self.min_d_mix;
+                t.surface_no_mixing = self.surface_no_mixing;
                 t.keep_first_pass_d =
                     self.keep_first_pass_d && self.corrector.is_on();
                 t.sig_term_limit = self.sig_term_limit;
@@ -983,6 +995,7 @@ impl StarConfig {
             overshoot,
             glitches,
             min_d_mix,
+            surface_no_mixing,
             predictive,
             remesh_once,
             mesh_mesa_merge_only,
@@ -998,6 +1011,7 @@ impl StarConfig {
             sig_term_limit,
             face_log,
             core_definition,
+            core_end_column,
             conv_core_gap_dq_limit,
             compose_block,
             compose_quiet_rule,
@@ -1082,6 +1096,7 @@ impl StarConfig {
             ("overshoot", d(overshoot)),
             ("glitches", d(glitches)),
             ("min_d_mix", d(min_d_mix)),
+            ("surface_no_mixing", d(surface_no_mixing)),
             ("predictive", d(predictive)),
             ("remesh_once", d(remesh_once)),
             ("mesh_mesa_merge_only", d(mesh_mesa_merge_only)),
@@ -1097,6 +1112,7 @@ impl StarConfig {
             ("sig_term_limit", d(sig_term_limit)),
             ("face_log", d(&face_log.is_some())),
             ("core_definition", core_definition.resolved(self)),
+            ("core_end_column", d(core_end_column)),
             ("conv_core_gap_dq_limit", d(conv_core_gap_dq_limit)),
             ("compose_block", d(compose_block)),
             ("compose_quiet_rule", d(compose_quiet_rule)),

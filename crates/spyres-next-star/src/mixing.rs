@@ -227,6 +227,12 @@ pub struct ConvectiveMixing {
     pub glitches: Option<Glitches>,
     /// MESA's `set_min_D_mix` (`None`: off, MESA's default).
     pub min_d_mix: Option<MinDMix>,
+    /// MESA's `mlt_make_surface_no_mixing` (default off): the surface face
+    /// of the mixing table does not mix
+    /// ([`crate::mixinfo::MixTable::set_surface_no_mixing`]). Acts only
+    /// through the mixing table; without it the surface face never mixes
+    /// in this engine, so the switch changes nothing there.
+    pub surface_no_mixing: bool,
     /// MESA's predictive mixing (`#2225`, P3b; `None`: off, MESA's
     /// default).
     pub predictive: Option<crate::predictive_trial::PredictiveMixing>,
@@ -322,6 +328,7 @@ impl ConvectiveMixing {
             species: Vec::new(),
             glitches: None,
             min_d_mix: None,
+            surface_no_mixing: false,
         }
     }
 
@@ -351,6 +358,7 @@ impl ConvectiveMixing {
             species: Vec::new(),
             glitches: None,
             min_d_mix: None,
+            surface_no_mixing: false,
         }
     }
 }

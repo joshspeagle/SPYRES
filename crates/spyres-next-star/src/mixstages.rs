@@ -67,6 +67,11 @@ impl ConvectiveMixing {
             self.conv.alpha,
             &self.species,
         );
+        // MESA sets the surface face in its mixing-length pass, before the
+        // table's stages (`turb_info.f90:138-141`).
+        if self.surface_no_mixing {
+            t.set_surface_no_mixing();
+        }
         if let Some(g) = &self.glitches {
             t.remove_glitches(g).map_err(mix_error)?;
         }
