@@ -15,7 +15,11 @@ HEADER = '''// SPDX-License-Identifier: GPL-3.0-or-later
 //! `approx21_dydt.rs` and `approx21_dfdy_heavy.rs` (structure extraction
 //! only, #2228): the same statements, with `Quad` sums replaced by term
 //! lists over a symbolic type.
-#![allow(clippy::all, clippy::pedantic, unused_variables, unused_mut)]
+#![allow(
+    clippy::explicit_iter_loop,
+    clippy::if_not_else,
+    clippy::too_many_arguments,
+)]
 use spyres_net::approx21::Approx21Indices;
 use crate::a21sym::{add_terms, m2, m3, m4, m5, m6, S, T};
 

@@ -13,7 +13,6 @@ HEADER = '''// SPDX-License-Identifier: GPL-3.0-or-later
 //! `approx21_eps.rs` category block (#2228): the same `add` calls, summed in
 //! `f64` instead of `Quad`, without the per-reaction diagnostics. Multiply
 //! by `QCONV`.
-#![allow(clippy::all, clippy::pedantic, unused_variables, unused_mut)]
 use spyres_net::approx21::Approx21Indices;
 use spyres_net::approx21_eps::Approx21ReactionQs;
 use spyres_net::types::NUM_CATEGORIES;

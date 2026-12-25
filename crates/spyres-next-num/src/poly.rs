@@ -14,8 +14,9 @@
 const LN2_HI: f64 = f64::from_bits(0x3FE6_2E42_FEE0_0000);
 /// Low part of ln 2.
 const LN2_LO: f64 = f64::from_bits(0x3DEA_39EF_3579_3C76);
-/// 1 / ln 2.
-const INV_LN2: f64 = std::f64::consts::LOG2_E;
+/// 1 / ln 2 (`log2(e) = 1.4426950408889634`, exact IEEE-754 `f64`; absent
+/// from frozen `spyres_const`).
+const INV_LN2: f64 = f64::from_bits(0x3ff7_1547_652b_82fe);
 
 /// `e^x` by Cody-Waite reduction `x = n ln 2 + r`, `|r| <= ln 2 / 2`, and a
 /// degree-13 Taylor polynomial for `e^r` (truncation below `5e-18`).

@@ -168,7 +168,7 @@ pub fn third_power(x: f64, recip: bool) -> Option<f64> {
                     + v * (35.0 / 243.0 + v * (-91.0 / 729.0)))));
     let scale = f64::from_bits(((1023 - k) as u64) << 52);
     let r = g.rc[j][i] * p * scale;
-    let ln_x = f64::from(3 * k) * core::f64::consts::LN_2
+    let ln_x = f64::from(3 * k) * crate::consts::LN_2
         + g.ln[j][i]
         + v * (1.0 + v * (-0.5 + v * (1.0 / 3.0)));
     // Newton step with the residual in double-double.

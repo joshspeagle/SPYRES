@@ -44,7 +44,7 @@ pub fn load(dir: &Path, every: usize) -> (Vec<usize>, Vec<Zone>) {
                 .unwrap_or_else(|| panic!("species {n}"))
         })
         .collect();
-    let ln10 = core::f64::consts::LN_10;
+    let ln10 = spyres_const::LN10;
     let mut out = Vec::new();
     for (i, s) in cap.manifest.snapshots.iter().enumerate() {
         if i % every != 0 {

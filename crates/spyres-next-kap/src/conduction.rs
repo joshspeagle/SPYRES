@@ -145,13 +145,16 @@ const LOG10_6: f64 = 0.778_151_250_383_643_6;
 /// An upper bound on `log10 x` for finite `x >= 1` from its binary exponent
 /// (`+inf` otherwise).
 fn log10_upper(x: f64) -> f64 {
+    // `log10(2) = 0.3010299956639812`, exact IEEE-754 `f64`; absent from
+    // frozen `spyres_const`.
+    const LOG10_2: f64 = f64::from_bits(0x3fd3_4413_509f_79ff);
     if !(x >= 1.0 && x.is_finite()) {
         return f64::INFINITY;
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let e = ((x.to_bits() >> 52) & 0x7ff) as i64 - 1023;
     #[allow(clippy::cast_precision_loss)]
-    let r = (e + 1) as f64 * std::f64::consts::LOG10_2;
+    let r = (e + 1) as f64 * LOG10_2;
     r
 }
 
